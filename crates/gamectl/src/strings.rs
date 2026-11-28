@@ -620,6 +620,65 @@ pub fn match_brief_refused(message: &str) -> String {
     format!("(refused: {message})")
 }
 
+/// `match tally` in a folder whose match has played no round yet.
+#[must_use]
+pub fn tally_no_round(directory: &str) -> String {
+    let directory = pharmakos_proto::json::grammar::escaped(directory);
+    format!(
+        "{BINARY} match tally: the match under `{directory}` has no round's chain yet, so \
+         nothing has been played to count. Play a round (`{BINARY} match call set_ready`) and \
+         ask again."
+    )
+}
+
+/// `match tally` whose replay wrote another chain than the match's own.
+#[must_use]
+pub fn tally_chain_differs(dir: &str, round: u32, line: usize) -> String {
+    let dir = pharmakos_proto::json::grammar::escaped(dir);
+    format!(
+        "{BINARY} match tally: the replay of `{dir}` is not the match that folder holds: round \
+         {round}'s chain differs from the folder's own (`replay/{round}.hashes.txt`) at line \
+         {line} of that file. Nothing is counted, because the events of another match are not \
+         this one's. This build, or a file in the folder, differs from what the match was \
+         played with."
+    )
+}
+
+/// `match tally` under a rules table that is not the one the match records.
+#[must_use]
+pub fn tally_rules_differ(rules: &str, ours: &str, recorded: &str) -> String {
+    let rules = pharmakos_proto::json::grammar::escaped(rules);
+    let recorded = pharmakos_proto::json::grammar::escaped(recorded);
+    format!(
+        "{BINARY} match tally: this match was played under other rules. `{rules}` hashes to \
+         {ours}, and the match's `match.json` records `{recorded}`. Nothing is replayed or \
+         counted: a replay under other rules is another match."
+    )
+}
+
+/// `match tally` in a folder that holds a later round's chain and not an
+/// earlier one's.
+#[must_use]
+pub fn tally_round_missing(directory: &str, missing: u32, later: u32) -> String {
+    let directory = pharmakos_proto::json::grammar::escaped(directory);
+    format!(
+        "{BINARY} match tally: the match under `{directory}` holds round {later}'s chain and \
+         not round {missing}'s (`replay/{missing}.hashes.txt`). Nothing is counted across a \
+         missing round."
+    )
+}
+
+/// `match tally` over a folder whose path the text of a path does not name.
+#[must_use]
+pub fn tally_folder_unnamed(shown: &str) -> String {
+    let shown = pharmakos_proto::json::grammar::escaped(shown);
+    format!(
+        "{BINARY} match tally: the match's folder has a name this command cannot write down and \
+         read back as the same folder (it would read `{shown}`). Move the match's folder to \
+         a path of plain names and ask again."
+    )
+}
+
 /// A flag that only means something beside another one, given without it.
 #[must_use]
 pub fn flag_needs(command: &str, flag: &str, needs: &str) -> String {

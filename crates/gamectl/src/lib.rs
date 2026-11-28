@@ -30,6 +30,11 @@
 //! | [`scenario`] | a match hosted by the gateway's `Host` behind a `Surface` |
 //! | [`doctor`] | all four of the above, asked whether they work here |
 //! | [`external`] | the gateway's answers to one seat's calls, as written |
+//! | [`tally`] | a match's own feed, from a replay of its folder held to its chain |
+//!
+//! [`tally`] is the one command that is not a seat's: it reads a match's
+//! folder, with no fog, for whoever keeps that folder (decisions-log item
+//! 234).
 //!
 //! Nothing in this crate re-implements a rule, re-words a diagnostic or does
 //! arithmetic on `$`, `kW` or a duration. It is not a walled crate either
@@ -56,6 +61,7 @@ pub mod scenario;
 pub mod schema;
 pub mod seat;
 pub mod strings;
+pub mod tally;
 pub mod verify;
 
 use std::ffi::OsString;

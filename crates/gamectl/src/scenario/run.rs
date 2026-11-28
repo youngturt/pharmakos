@@ -259,6 +259,10 @@ pub struct Played {
     /// (`Sealed::plan_fingerprint`): what an arena result names a playbook
     /// contestant's text by.
     pub fingerprints: BTreeMap<u8, u64>,
+    /// How many events the sim's bus dropped for want of room over the run
+    /// (`EventBus::dropped`), read as the run ends: events that reached no
+    /// feed line, so `events` lacks them.
+    pub dropped: u64,
 }
 
 impl Played {
@@ -421,12 +425,39 @@ pub fn play_to_end_for(
     Ok((played, ending))
 }
 
+/// Play the first `rounds` rounds of the match `scenario` describes (at least
+/// one: a match's first Push is the least a run plays), or the whole match
+/// where it ends sooner, and say how it ended when it did: what
+/// `gamectl match tally` replays a match's folder with (decisions-log item
+/// 234).
+///
+/// The scenario's `segments` are not read: every round runs the length the
+/// match's own settings give it, as a match does. Its seats are `sealed`
+/// ones, so every round's file goes through `submit_plan` and a refusal
+/// fails the run ([`SeatKind::Sealed`]).
+///
+/// # Errors
+///
+/// As [`play`], and [`Exit::Failed`] for a sealed file `submit_plan` refused.
+pub fn replay(
+    root: &Path,
+    scenario: &Scenario,
+    rounds: std::num::NonZeroU32,
+) -> Result<(Played, Option<Ending>), Failure> {
+    let mut ending = None;
+    let played = play_until(root, scenario, Until::Rounds(rounds.get(), &mut ending))?;
+    Ok((played, ending))
+}
+
 /// How far [`play_until`] plays.
 enum Until<'a> {
     /// The file's segments, each to its full length, or the run fails.
     Segments,
     /// The match's end, wherever the sim puts it; the ending goes here.
     MatchEnd(&'a mut Option<Ending>, ToEnd),
+    /// That many rounds, or the match's end where it comes sooner; the
+    /// ending goes here when the match ended.
+    Rounds(u32, &'a mut Option<Ending>),
 }
 
 fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<Played, Failure> {
@@ -470,6 +501,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         rules_hash,
         hunts: Hunts::default(),
         fingerprints: BTreeMap::new(),
+        dropped: 0,
     };
     let mut seen = 0_usize;
     let mut index = 0_usize;
@@ -494,7 +526,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         }
 
         let to_end = match &until {
-            Until::Segments => None,
+            Until::Segments | Until::Rounds(..) => None,
             Until::MatchEnd(_, whose) => Some(*whose),
         };
         seal_all(
@@ -534,25 +566,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         }
 
         surface.end_recap().map_err(internal)?;
-        let more = match &mut until {
-            Until::Segments => next_index(index)? < scenario.segments.len(),
-            Until::MatchEnd(ending, _) => {
-                if phase(&surface)? == MatchPhase::Ended {
-                    **ending = Some(ending_of(&surface)?);
-                    false
-                } else if round(&surface)? > scenario.round_limit {
-                    // The sim ends a match at its round limit, so this is the
-                    // sim and this runner disagreeing, not an arm's doing.
-                    return Err(Failure::internal(format!(
-                        "the match played past its round limit of {} without ending",
-                        scenario.round_limit
-                    )));
-                } else {
-                    true
-                }
-            }
-        };
-        if !more {
+        if !goes_on(&surface, scenario, &mut until, index, opened)? {
             break;
         }
         surface
@@ -561,7 +575,51 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         surface.open_lull().map_err(internal)?;
         index = next_index(index)?;
     }
+    played.dropped = surface
+        .host()
+        .map_err(internal)?
+        .world()
+        .event_bus()
+        .dropped();
     Ok(played)
+}
+
+/// Whether [`play_until`] opens another round after the one whose recap has
+/// just ended, by how far it was asked to play; a run to the match's end, or
+/// over a count of rounds, is handed how the match ended when it has.
+fn goes_on(
+    surface: &Surface,
+    scenario: &Scenario,
+    until: &mut Until<'_>,
+    index: usize,
+    opened: u32,
+) -> Result<bool, Failure> {
+    Ok(match until {
+        Until::Segments => next_index(index)? < scenario.segments.len(),
+        Until::MatchEnd(ending, _) => {
+            if phase(surface)? == MatchPhase::Ended {
+                **ending = Some(ending_of(surface)?);
+                false
+            } else if round(surface)? > scenario.round_limit {
+                // The sim ends a match at its round limit, so this is the
+                // sim and this runner disagreeing, not an arm's doing.
+                return Err(Failure::internal(format!(
+                    "the match played past its round limit of {} without ending",
+                    scenario.round_limit
+                )));
+            } else {
+                true
+            }
+        }
+        Until::Rounds(rounds, ending) => {
+            if phase(surface)? == MatchPhase::Ended {
+                **ending = Some(ending_of(surface)?);
+                false
+            } else {
+                opened < *rounds
+            }
+        }
+    })
 }
 
 /// Whether an Attack row, read after a tick, has launched this segment: a
@@ -1502,6 +1560,7 @@ mod tests {
             rules_hash: 0,
             hunts: Hunts::default(),
             fingerprints: std::collections::BTreeMap::new(),
+            dropped: 0,
         }
     }
 
