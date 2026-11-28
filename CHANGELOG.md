@@ -28,6 +28,10 @@ to that tag's version.
   `gamectl match tally` gains `eliminated`, the seats eliminated with their ticks, and
   `gamectl scenario run` accepts a last segment cut short by the match's end and fails a
   scenario whose match ends with segments still listed.
+- **Easy no longer guards after its commander's death.** A defeated seat plans no further
+  round, so the built-in operator's guard post "after the commander died" could never be
+  placed and is removed; it still weighs the post by the threat of the armed enemies in sight
+  inside its core's sphere, and its "why" says only that (decisions-log item 236).
 - **Experimental: the external seat.** `gamectl match new`, `call`, `submit`, `brief` and `serve`
   let a program outside the game play one seat of a headless match against the built-in
   operator, with a seat's rights and no token. The commands and their output may change in any

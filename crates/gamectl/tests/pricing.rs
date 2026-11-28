@@ -267,9 +267,9 @@ fn easy_prices_a_step_at_the_settings_cap_as_the_verifier_does() {
 /// the map here: round 1 sees the enemy commander and raids it (its staging
 /// at the post's site, its retarget `NONE`). A raid that kills the commander
 /// defeats its seat and ends a match of two (the defeat rule, decisions-log
-/// item 235), so no seat plans a round after its commander's death and no
-/// hosted match composes the guard post that death used to bring; the guard
-/// post is the Defend the Core template's own place step, which
+/// item 235), so no seat plans a round after its commander's death, and
+/// Easy no longer reads for one (item 236); the guard post, which threat
+/// alone now brings, is the Defend the Core template's own place step, which
 /// `easy_prices_every_step_it_composes_as_the_verifier_does` prices.
 #[test]
 fn easy_prices_its_composed_raid_as_the_verifier_does() {

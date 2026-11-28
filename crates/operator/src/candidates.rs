@@ -107,19 +107,17 @@
 //! live seam the seat covers nearest its core -- its starting seam, inside
 //! the core's sphere -- that protects the core and "my commander". It is
 //! enumerated every round the seat can afford one, first, so the cut never
-//! drops it and the wizard is offered its site. In the round after a Push in
-//! which the commander died it is funded ahead of the ranking, as ruled
-//! ([`guard`]; [`crate::compose`]); otherwise it is ranked with every other
-//! candidate, on its threat.
+//! drops it and the wizard is offered its site. It is ranked with every
+//! other candidate, on its threat ([`crate::compose`]).
 //!
 //! Its **defence** term is the threat model's (S2's plan, decision 12): the
 //! summed threat of the other seats' assets the view shows inside the core's
 //! sphere, each its weapon's damage per second from the rules rows and zero
-//! if unarmed ([`core_threat`]), at [`DEFENCE_POINTS_PER_HP_PER_SECOND`]; and
-//! [`COMMANDER_DIED_POINTS`] in the round after a Push in which the seat's
-//! commander died (spec section 14, "adds a Defend guard on its commander when
-//! the commander has died recently", which decision 35 reads as the previous
-//! round's Push). Its economy is its price, negated, its expansion nothing,
+//! if unarmed ([`core_threat`]), at [`DEFENCE_POINTS_PER_HP_PER_SECOND`].
+//! (Until the defeat rule it was also worth a fixed sum in the round after a
+//! Push in which the seat's commander died, S2's plan, decision 35; a seat
+//! whose Keybearer dies now plans no further round, decisions-log items 235
+//! and 236.) Its economy is its price, negated, its expansion nothing,
 //! and it is charged no risk: the enemies near it are what it guards against.
 //! Every other goal's defence is zero.
 //!
@@ -189,12 +187,12 @@
 use pharmakos_proto::json::Json;
 
 use crate::easy::{
-    BALANCED, COMMANDER_DIED_POINTS, DEFENCE_POINTS_PER_HP_PER_SECOND, DOLLARS_PER_KW,
-    EASY_CANDIDATES, EASY_TOP_K, EXPANSION_POINTS_PER_BEACON, RAID_POINTS, RAID_TARGETS_MAX,
-    RISK_POINTS_PER_ENEMY, STONE_TARGETS_MAX, SURVEY_RAID_ROUNDS,
+    BALANCED, DEFENCE_POINTS_PER_HP_PER_SECOND, DOLLARS_PER_KW, EASY_CANDIDATES, EASY_TOP_K,
+    EXPANSION_POINTS_PER_BEACON, RAID_POINTS, RAID_TARGETS_MAX, RISK_POINTS_PER_ENEMY,
+    STONE_TARGETS_MAX, SURVEY_RAID_ROUNDS,
 };
 use crate::playbook::Declared;
-use crate::situation::{Asset, Feature, Kind, LastPush, Situation, UnitKind};
+use crate::situation::{Asset, Feature, Kind, Situation, UnitKind};
 use crate::tuning::{Richness, Tuning};
 use crate::wire::{
     Misread, Refused, Wire, array_of, bool_of, int_of, location_voxel, malformed, object, string,
@@ -1838,19 +1836,12 @@ fn raid_attack(situation: &Situation, tuning: &Tuning, target: &RaidTarget) -> O
 }
 
 /// A guard post's defence, in points: the threat inside the core's sphere at
-/// [`DEFENCE_POINTS_PER_HP_PER_SECOND`], and [`COMMANDER_DIED_POINTS`] when
-/// the commander died in the last Push (decision 35); `None` when a figure
-/// does not fit.
+/// [`DEFENCE_POINTS_PER_HP_PER_SECOND`]; `None` when a figure does not fit.
 fn guard_defence(situation: &Situation, tuning: &Tuning) -> Option<i64> {
     let threat = i64::try_from(core_threat(situation, tuning)?).ok()?;
-    let from_threat = threat
+    threat
         .checked_mul(DEFENCE_POINTS_PER_HP_PER_SECOND)?
-        .checked_div(1_000)?;
-    let from_death = match situation.last_push {
-        LastPush::Died => COMMANDER_DIED_POINTS,
-        LastPush::Survived | LastPush::Unread(_) => 0,
-    };
-    from_threat.checked_add(from_death)
+        .checked_div(1_000)
 }
 
 /// What a goal's step costs on site, priced from the step exactly as it is
@@ -2109,21 +2100,14 @@ fn score(
 }
 
 /// The top-k by utility per second, ties to the lowest id, of every
-/// candidate worth something whose time fits `share` -- what the share holds
-/// once whatever was funded ahead of the ranking has taken its part (fix pass
-/// 2, item 3): a goal it cannot hold is no goal this round, and ranked among
-/// the top-k it would only crowd out one that fits -- less the one funded
-/// ahead of it (`ahead`, by id: the guard after the commander's death).
-pub(crate) fn ranked(
-    candidates: &[Candidate],
-    share: i64,
-    ahead: Option<usize>,
-) -> Vec<&Candidate> {
+/// candidate worth something whose time fits `share` (fix pass 2, item 3):
+/// a goal the share cannot hold is no goal this round, and ranked among the
+/// top-k it would only crowd out one that fits.
+pub(crate) fn ranked(candidates: &[Candidate], share: i64) -> Vec<&Candidate> {
     let mut ranked: Vec<&Candidate> = candidates
         .iter()
         .filter(|candidate| candidate.rate.is_positive())
         .filter(|candidate| candidate.time_ms <= share)
-        .filter(|candidate| ahead != Some(candidate.id))
         .collect();
     ranked.sort_by_key(|candidate| (std::cmp::Reverse(candidate.rate), candidate.id));
     ranked.truncate(EASY_TOP_K);
@@ -2136,16 +2120,6 @@ pub(crate) fn guard_site(candidates: &[Candidate]) -> Option<&Candidate> {
     candidates
         .iter()
         .find(|candidate| matches!(candidate.goal, Goal::Guard { .. }))
-}
-
-/// The guard post Easy funds ahead of the ranking in the round after a Push
-/// in which its commander died: the evaluated one, when it is worth
-/// something. Spec section 14: Easy "adds a Defend guard on its commander when
-/// the commander has died recently", which decision 35 reads as the round
-/// after a Push in which its commander died; decision 12's threat inside the
-/// core's sphere scores it too, and ranks it in any other round.
-pub(crate) fn guard(candidates: &[Candidate]) -> Option<&Candidate> {
-    guard_site(candidates).filter(|candidate| candidate.rate.is_positive())
 }
 
 /// The raid the wizard's Raid an Enemy Beacon page is pre-filled with: the

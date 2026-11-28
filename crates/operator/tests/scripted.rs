@@ -215,11 +215,8 @@ struct Script {
     /// it in a Lull, withheld (no `reachable`, no `travel_ms`, as outside a
     /// Lull), or `reachable: true` with no `travel_ms`.
     travel: Travel,
-    /// The seats whose commander the last Push's feed says died, one
-    /// `commander_died` line each.
-    feed_deaths: Vec<u8>,
     /// The seat's own step lines in the last Push's feed, `(kind, text)`, in
-    /// order, after the deaths; the digest counts their `step_failed`s.
+    /// order; the digest counts their `step_failed`s.
     feed_steps: Vec<(&'static str, String)>,
     /// Whether the feed shows the last Push: its digest counts the Push's
     /// `segment_ended`.
@@ -301,7 +298,6 @@ impl Script {
             bare_legs: false,
             malformed_feature: false,
             travel: Travel::Written,
-            feed_deaths: Vec::new(),
             feed_steps: Vec::new(),
             push: Push::Shown,
             unserved_failures: 0,
@@ -569,36 +565,17 @@ impl Script {
         }
     }
 
-    /// The last Push's feed: one `commander_died` line per seat in
-    /// `feed_deaths`, and the one digest counting them.
+    /// The last Push's feed: the seat's own step lines, and the digests
+    /// counting them.
     fn segment_feed(&self, cursor: &str) -> Json {
         // Paged to the bound, the lines are never reached: every page but
         // the digest's count is empty.
-        let lines: &[u8] = if self.paging == Paging::ToTheBound {
-            &[]
-        } else {
-            &self.feed_deaths
-        };
         let steps: &[(&'static str, String)] = if self.paging == Paging::ToTheBound {
             &[]
         } else {
             &self.feed_steps
         };
-        let mut events: Vec<Json> = lines
-            .iter()
-            .map(|seat| {
-                obj(vec![
-                    ("at_ms", num(1_000)),
-                    ("kind", Json::String(String::from("commander_died"))),
-                    (
-                        "text",
-                        Json::String(format!(
-                            "The commander of seat {seat} died. That is death 1 in this Push."
-                        )),
-                    ),
-                ])
-            })
-            .collect();
+        let mut events: Vec<Json> = Vec::new();
         events.extend(steps.iter().map(|(kind, line)| {
             obj(vec![
                 ("at_ms", num(2_000)),
@@ -611,13 +588,6 @@ impl Script {
             counts.push(obj(vec![
                 ("kind", Json::String(String::from("segment_ended"))),
                 ("count", num(1)),
-            ]));
-        }
-        let count = i64::try_from(self.feed_deaths.len()).unwrap();
-        if count > 0 {
-            counts.push(obj(vec![
-                ("kind", Json::String(String::from("commander_died"))),
-                ("count", num(count)),
             ]));
         }
         let failed = i64::try_from(
@@ -1786,9 +1756,9 @@ fn the_operator_reads_no_notebook_and_writes_nothing_but_its_own_seal() {
 fn worst_round() -> Script {
     let mut worst = short_with_four_lit(1);
     worst.paging = Paging::ToTheBound;
-    // Another seat's commander died where this one could see, and the line
-    // is never reached: the feed is paged to its bound.
-    worst.feed_deaths = vec![0];
+    // A step of the seat's own failed, and its line is never reached: the
+    // feed is paged to its bound.
+    worst.unserved_failures = 1;
     worst.verify = Verify::NeverButFixable;
     worst.treasury = 10_000;
     for n in 0..40 {
@@ -1954,8 +1924,7 @@ fn a_built_in_seat_says_ready_even_when_it_could_plan_nothing() {
 /// dig depth. Its note records the seed it did not use. The covered seam
 /// offers no Mine goal; it is estimated once, as the guard post's site (a
 /// Survey post stands already), and
-/// the post is not placed, since nothing threatens the core and the commander
-/// did not die.
+/// the post is not placed, since nothing threatens the core.
 #[test]
 fn easy_names_the_vent_it_covers_and_writes_no_site_of_its_own() {
     // The busy seat without its uncovered seam, whose Mine beacon would
@@ -2618,15 +2587,29 @@ fn composed_template(transcript: &[String]) -> String {
     note
 }
 
-/// Spec section 14 and decision 35: in the round after a Push in which its
-/// commander died, Easy adds a Defend guard on it -- the Defend the Core
-/// template's place step, naming the seam its core covers, inserted right
-/// after the core's own step and ahead of the round's goal.
+/// Two raiders of seat 1 inside the core's sphere: the threat decision 12's
+/// model scores a guard post on.
+fn threaten(world: &mut Script) {
+    for (n, at) in [[30, 28, GROUND], [34, 28, GROUND]].into_iter().enumerate() {
+        world.entities.push(Entity {
+            id: format!("u_9{n}"),
+            kind: "unit",
+            subtype: "raider",
+            owner: 1,
+            at,
+        });
+    }
+}
+
+/// Spec section 14 and decision 12: with armed enemies in sight inside its
+/// core's sphere, Easy adds a Defend guard on its commander -- the Defend the
+/// Core template's place step, naming the seam its core covers, inserted
+/// right after the core's own step and ahead of the round's goal.
 #[test]
-fn easy_adds_a_guard_post_in_the_round_after_its_commander_died() {
+fn easy_adds_a_guard_post_when_armed_enemies_are_by_its_core() {
     let mut world = Script::busy(0);
     world.round = 2;
-    world.feed_deaths = vec![0];
+    threaten(&mut world);
     let (script, played) = play(world);
     assert_eq!(played.submitted, Submitted::Own, "{:#?}", script.transcript);
     let ops = composing_ops(&script.transcript);
@@ -2661,24 +2644,8 @@ fn easy_adds_a_guard_post_in_the_round_after_its_commander_died() {
     assert_eq!(deepen, Some("deepen_core"));
     let note = composed_template(&script.transcript);
     assert!(
-        note.contains("your commander died in the last Push"),
+        note.contains("It guards because the enemies in sight inside your core's sphere"),
         "{note}"
-    );
-}
-
-/// Only this seat's death counts: another seat's commander dying where this
-/// seat could see adds no guard.
-#[test]
-fn another_seats_death_adds_no_guard_post() {
-    let mut world = Script::busy(0);
-    world.round = 2;
-    world.feed_deaths = vec![1];
-    let (script, played) = play(world);
-    assert_eq!(played.submitted, Submitted::Own);
-    let ops = composing_ops(&script.transcript);
-    assert!(
-        !compact(&Json::Array(ops)).contains("place_guard"),
-        "no guard post"
     );
 }
 
@@ -2691,7 +2658,7 @@ fn a_guard_post_alone_fills_the_defend_template() {
     start.covered = true;
     world.features.push(start);
     world.round = 3;
-    world.feed_deaths = vec![0];
+    threaten(&mut world);
     let (script, played) = play(world);
     assert_eq!(played.submitted, Submitted::Own, "{:#?}", script.transcript);
     let ops = composing_ops(&script.transcript);
@@ -2713,7 +2680,7 @@ fn a_guard_post_alone_fills_the_defend_template() {
 
 /// Decision 12's threat model scores the post: armed enemies the view shows
 /// inside the core's sphere, by their weapons' damage per second from the
-/// rules rows, place it with no death; unarmed ones do not.
+/// rules rows, place it; unarmed ones do not.
 #[test]
 fn armed_enemies_inside_the_cores_sphere_place_a_guard_post_and_unarmed_ones_do_not() {
     let armed = |subtype: &'static str| {
@@ -2751,37 +2718,21 @@ fn the_advisor_suggests_the_guard_posts_seam_by_name() {
         "{defend:#?}"
     );
     assert!(
-        defend.why.contains("did not die in the last Push"),
+        defend
+            .why
+            .ends_with("No threat is in sight inside your core's sphere."),
         "{}",
         defend.why
     );
 }
 
-/// A feed paged past the operator's bound before the line naming whose
-/// commander died is reached adds no guard, and the why says so.
-#[test]
-fn an_unread_death_adds_no_guard_and_the_why_says_so() {
-    let mut world = Script::busy(0);
-    world.paging = Paging::ToTheBound;
-    world.feed_deaths = vec![0];
-    let (script, played) = play(world);
-    assert!(
-        !script
-            .transcript
-            .iter()
-            .any(|line| line.starts_with("patch_plan") && line.contains("place_guard")),
-        "no guard post"
-    );
-    assert!(played.why.contains("not read within"), "{}", played.why);
-}
-
 /// Posts never stack: with a Defend beacon already standing inside the
-/// core's sphere, no second post is weighed, even after a death.
+/// core's sphere, no second post is weighed, even under threat.
 #[test]
 fn a_post_already_beside_the_core_is_not_placed_again() {
     let mut world = Script::busy(0);
     world.round = 2;
-    world.feed_deaths = vec![0];
+    threaten(&mut world);
     world.defend_post = Some([34, 34, GROUND]);
     let (script, played) = play(world);
     assert_eq!(played.submitted, Submitted::Own);
@@ -3122,7 +3073,7 @@ fn raid_targets_are_cut_nearest_first() {
 
 /// An Attack beacon of the seat's already beside the core regroups and
 /// relaunches every segment, so no second raid post is placed; a guard post
-/// added for a death takes the seam a raid post would cover, so that round
+/// placed under threat takes the seam a raid post would cover, so that round
 /// makes no raid either.
 #[test]
 fn no_raid_post_stacks_on_one_or_on_a_guard() {
@@ -3136,10 +3087,10 @@ fn no_raid_post_stacks_on_one_or_on_a_guard() {
             .any(|line| line.starts_with("estimate_route") && line.contains("e_01")),
         "no raid weighed beside a standing post"
     );
-    let mut died = raid_world();
-    died.round = 2;
-    died.feed_deaths = vec![0];
-    let (script, played) = play(died);
+    let mut threatened = raid_world();
+    threatened.round = 2;
+    threaten(&mut threatened);
+    let (script, played) = play(threatened);
     assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
     let ops = compact(&Json::Array(composing_ops(&script.transcript)));
     assert!(ops.contains("A Defend beacon beside the core"), "{ops}");
@@ -3494,7 +3445,9 @@ fn the_advisor_weighs_no_stone() {
 fn the_worst_stone_round_spends_every_term() {
     let mut worst = short_with_four_lit(1);
     worst.paging = Paging::ToTheBound;
-    worst.feed_deaths = vec![0];
+    // A step of the seat's own failed, and its line is never reached: the
+    // feed is paged to its bound.
+    worst.unserved_failures = 1;
     worst.verify = Verify::NeverButFixable;
     worst.treasury = 10_000;
     for n in 0..40 {
@@ -3638,19 +3591,23 @@ fn a_fresh_sighting_places_no_survey_post_and_a_stale_one_does() {
 }
 
 /// One Survey post at a time: one standing beside the core is not placed
-/// again; a guard post added for a death takes the seam it would cover, so
+/// again; a guard post placed under threat takes the seam it would cover, so
 /// that round places none; and a treasury below its beacon and two scouts
 /// places none.
 #[test]
 fn a_survey_post_never_stacks_contends_with_the_guard_or_overspends() {
     let mut standing = Script::busy(0);
     standing.survey_post = Some([34, 34, GROUND]);
-    let mut died = Script::busy(0);
-    died.round = 2;
-    died.feed_deaths = vec![0];
+    let mut threatened = Script::busy(0);
+    threatened.round = 2;
+    threaten(&mut threatened);
     let mut poor = Script::busy(0);
     poor.treasury = 79;
-    for (what, world) in [("standing", standing), ("died", died), ("poor", poor)] {
+    for (what, world) in [
+        ("standing", standing),
+        ("threatened", threatened),
+        ("poor", poor),
+    ] {
         let (script, _) = play(world);
         let placed = script
             .transcript
@@ -3752,20 +3709,20 @@ fn one_kw_budget_never_composes_more_draw_than_the_headroom() {
         "the Spire alone fits 4 kW: {}",
         played.why
     );
-    for died in [false, true] {
+    for threatened in [false, true] {
         for headroom in 0..=8_i64 {
             let mut world = licensed();
             world.supply = 10;
             world.draw = 10 - headroom;
-            if died {
+            if threatened {
                 world.round = 2;
-                world.feed_deaths = vec![0];
+                threaten(&mut world);
             }
             let (script, _) = play(world);
             let drawn = new_draw(&script.transcript);
             assert!(
                 drawn <= headroom,
-                "{drawn} kW against {headroom} (died {died})"
+                "{drawn} kW against {headroom} (threatened {threatened})"
             );
         }
     }
@@ -3989,25 +3946,25 @@ fn composed_placements(transcript: &[String]) -> Vec<Json> {
 }
 
 /// The worlds the timeout property is held over: a busy round, a far vent's
-/// stone, a raid, a licensed core, the round after a commander's death (a
+/// stone, a raid, a licensed core, a round with armed enemies by the core (a
 /// guard beside the goals) and the same with every goal gone (the guard
 /// alone fills Defend the Core).
 fn timeout_worlds() -> Vec<(&'static str, Script)> {
-    let mut died = Script::busy(0);
-    died.round = 2;
-    died.feed_deaths = vec![0];
+    let mut threatened = Script::busy(0);
+    threatened.round = 2;
+    threaten(&mut threatened);
     let mut guard_alone = Script::new(0);
     let mut start = Feature::new("seam", "standard", [36, 34]);
     start.covered = true;
     guard_alone.features.push(start);
     guard_alone.round = 3;
-    guard_alone.feed_deaths = vec![0];
+    threaten(&mut guard_alone);
     vec![
         ("busy", Script::busy(0)),
         ("far vent", far_vent()),
         ("raid", raid_world()),
         ("licensed", licensed()),
-        ("died", died),
+        ("threatened", threatened),
         ("guard alone", guard_alone),
     ]
 }
@@ -4088,29 +4045,6 @@ fn crowded(y: i32) -> Script {
     vent.site = Some([36, 32, GROUND]);
     world.features.push(vent);
     world
-}
-
-/// The top-k cuts against what is funded ahead of the ranking, not the whole
-/// share (fix pass 2, item 3): in the round after the commander's death the
-/// guard post is funded first, and stones that fit the 42 s share but not
-/// what the guard leaves of it are no goals this round, so they never crowd
-/// out the near vent, which fits: Easy composes the guard and the vent.
-#[test]
-fn goals_that_do_not_fit_what_the_guard_leaves_do_not_crowd_out_one_that_does() {
-    for y in [44_i32, 48, 52, 56] {
-        let mut world = crowded(y);
-        world.round = 2;
-        world.feed_deaths = vec![0];
-        let (script, played) = play(world);
-        let ops = compact(&Json::Array(composing_ops(&script.transcript)));
-        assert!(
-            ops.contains("place_guard"),
-            "y {y}: {} -- {ops}",
-            played.why
-        );
-        assert!(ops.contains("vent_40_32"), "y {y}: {} -- {ops}", played.why);
-        assert!(!ops.contains("toward"), "y {y}: {} -- {ops}", played.why);
-    }
 }
 
 /// The reviewer's probe itself (fix pass 2, items 2 and 3), a Survey post due
@@ -4430,42 +4364,8 @@ fn the_funding_order_is_the_exact_rate_order() {
 }
 
 // ---------------------------------------------------------------------------
-// Fix pass 3: the top-k cut and the segment fit, held by their own cases
+// Fix pass 3: the segment fit, held by its own case
 // ---------------------------------------------------------------------------
-
-/// The top-k is cut against what the guard leaves (fix pass 3, item 3): in
-/// the round after the commander's death the guard is funded first and
-/// leaves 23 s of the 42 s share. Three stones toward rich seams, each 27 s
-/// of route, outrank the near lean vent and fit the whole share, but not
-/// what the guard leaves; the vent, 17.5 s, does. Cut against the whole share
-/// the stones would take the top-k and nothing past the guard would be
-/// composed; cut against what the guard leaves, the vent is.
-#[test]
-fn stones_that_fit_the_share_but_not_what_the_guard_leaves_never_crowd_out_the_vent() {
-    let mut world = Script::new(0);
-    world.treasury = 1_000;
-    world.segment_ms = 60_000;
-    world.remaining_ms = 60_000;
-    world.round = 2;
-    world.feed_deaths = vec![0];
-    let mut start = Feature::new("seam", "standard", [36, 34]);
-    start.covered = true;
-    start.travel_ms = Some(3_000);
-    world.features.push(start);
-    for x in [30, 32, 34] {
-        let mut seam = Feature::new("seam", "rich", [x, 70]);
-        seam.site = None;
-        seam.stone = Some([x, 62, GROUND]);
-        world.features.push(seam);
-    }
-    world.features.push(vent_at("lean", 36));
-    let (script, played) = play(world);
-    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
-    let ops = compact(&Json::Array(composing_ops(&script.transcript)));
-    assert!(ops.contains("place_guard"), "{} -- {ops}", played.why);
-    assert!(ops.contains("vent_36_32"), "{} -- {ops}", played.why);
-    assert!(!ops.contains("toward"), "{} -- {ops}", played.why);
-}
 
 /// A step whose timeout is longer than the segment is not composed (fix pass
 /// 3, item 4): in a 40 s segment, so a 28 s share, a vent 27.5 s of route
@@ -4714,16 +4614,15 @@ fn a_built_in_seat_writes_no_draft() {
 }
 
 /// A Lull after the first whose feed shows no Push, as a Lull resumed from a
-/// save opens (fix pass 4, item 2), knows neither the last Push's deaths nor
-/// its failed steps: both are the one typed state, no carried seal is read,
-/// every stone is weighed, no guard is added for a death, and the "why" says
+/// save opens (fix pass 4, item 2), does not know the last Push's failed
+/// steps: that is the one typed state, no carried seal is read, every stone
+/// is weighed, no guard is placed with no threat in sight, and the "why" says
 /// so. A first round, which had no Push, reads nothing as unread.
 #[test]
 fn a_lull_whose_feed_shows_no_push_reads_it_as_unread() {
     let mut resumed = a_stone_failed_last_round();
     resumed.push = Push::NotShown;
     resumed.feed_steps.clear();
-    resumed.feed_deaths.clear();
     let (script, played) = play(resumed);
     assert_eq!(
         played.failed_stones,
@@ -4755,7 +4654,7 @@ fn a_lull_whose_feed_shows_no_push_reads_it_as_unread() {
         !composing_ops(&script.transcript)
             .iter()
             .any(|op| compact(op).contains("DEFEND")),
-        "no guard for a death it cannot see"
+        "no guard without a threat"
     );
     let mut first = far_vent();
     first.push = Push::NotShown;

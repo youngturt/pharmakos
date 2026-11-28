@@ -6,12 +6,12 @@
 //! Spec section 14's first step, "read the briefing, beacons, known enemies,
 //! economy and capabilities", over the methods an ordinary client has
 //! (decisions-log item 111, section A3): `get_status`, `get_briefing`,
-//! `list_beacons`, `get_economy_forecast`, `get_map_summary`, `get_view`,
-//! `get_segment_feed` and `list_templates`. Known enemies are what `get_view`
+//! `list_beacons`, `get_economy_forecast`, `get_map_summary`, `get_view`
+//! and `list_templates`, and for a built-in seat `get_segment_feed`. Known enemies are what `get_view`
 //! shows of another seat's assets, each by what it is, so the threat model
 //! can weigh it by its weapon's row (S2's plan, decision 12); the segment
-//! feed the Lull still holds says whether the seat's commander died in the
-//! last Push (decision 35); and capabilities are the briefing's
+//! feed the Lull still holds says which of the seat's own route steps failed
+//! in the last Push; and capabilities are the briefing's
 //! `licences_held` since S3 (decisions-log item 153 (3)), whose one licence,
 //! the Resonance Spire's, is read with the core's sphere radius and the
 //! seat's own Spire in the view ([`crate::compose::spire`]).
@@ -50,8 +50,8 @@ use pharmakos_proto::json::Json;
 use crate::easy::PAGES_MAX;
 use crate::tuning::Richness;
 use crate::wire::{
-    COMMANDER_DIED, Misread, Refused, Wire, array_of, bool_of, int_of, location_voxel, malformed,
-    object, string, text_of, voxel, whose_commander_died,
+    Misread, Refused, Wire, array_of, bool_of, int_of, location_voxel, malformed, object, string,
+    text_of, voxel,
 };
 
 /// One beacon as `list_beacons` answers it.
@@ -290,22 +290,8 @@ pub(crate) fn seat_of(method: &str, owner: &str) -> Result<u8, Refused> {
     digits.parse::<u8>().map_err(|_| unread())
 }
 
-/// Whether the seat's commander died in the Push before this Lull: what
-/// decision 35 reads "recently" as (S2's plan; decisions-log item 144 (11)).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum LastPush {
-    /// No `commander_died` line names this seat's commander: the feed was
-    /// read to its end, or there was no Push before this Lull.
-    Survived,
-    /// A `commander_died` line names this seat's commander.
-    Died,
-    /// Not known, for this reason. Easy then adds no guard for a death, and
-    /// its "why" says why it could not tell.
-    Unread(PushUnread),
-}
-
 /// Why the last Push's lines are not all known to a Lull (fix pass 4, items
-/// 2 and 3): one state for a death and for a failed step.
+/// 2 and 3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PushUnread {
     /// The Lull's feed does not show the last Push at all: a Lull resumed
@@ -362,8 +348,6 @@ pub(crate) struct Situation {
     /// reach its complete page within [`PAGES_MAX`] pages, so no part of a list
     /// is ever read as the whole (S3's `outcap`, fix pass 1).
     view: Option<Seen>,
-    /// Whether the seat's commander died in the last Push.
-    pub(crate) last_push: LastPush,
     /// The route steps of the seat's own that failed in the last Push
     /// ([`read_last_push`]).
     pub(crate) failed_steps: FailedSteps,
@@ -417,9 +401,8 @@ impl Situation {
     /// # Errors
     ///
     /// The first refusal, and `MALFORMED` for an answer whose member is not
-    /// the shape the schema gives it, a feature row or an entity that does not
-    /// read, or a `commander_died` line that does not say whose: a round the
-    /// operator cannot read is a round it does not plan.
+    /// the shape the schema gives it, or a feature row or an entity that does
+    /// not read: a round the operator cannot read is a round it does not plan.
     pub(crate) fn read(
         wire: &mut Wire<'_, '_>,
         seat: u8,
@@ -468,7 +451,7 @@ impl Situation {
             .collect::<Result<Vec<Feature>, Refused>>()?;
 
         let seen = read_view(wire, &own)?;
-        let (last_push, failed_steps) = read_last_push(wire, seat, round, steps)?;
+        let failed_steps = read_last_push(wire, round, steps)?;
         let templates = read_templates(wire)?;
 
         Ok(Situation {
@@ -481,7 +464,6 @@ impl Situation {
             economy,
             features,
             view: seen,
-            last_push,
             failed_steps,
             templates,
             spire_licensed,
@@ -812,28 +794,27 @@ fn started_index(text: &str) -> Result<usize, Refused> {
         .ok_or_else(unread)
 }
 
-/// Whether this seat's commander died in the last Push, and which of its own
-/// route steps failed in it, from the segment feed the Lull still holds: the
-/// Push's own (the gateway starts a new feed when the next Push begins).
+/// Which of this seat's own route steps failed in the last Push, from the
+/// segment feed the Lull still holds: the Push's own (the gateway starts a
+/// new feed when the next Push begins). An advisor asks for none
+/// ([`Steps::Skip`]) and the feed is then not read at all.
 ///
 /// The feed's digests count every kind over the whole segment, so the first
 /// page says whether it shows the last Push at all (its `segment_ended`,
-/// which every seat is shown), whether any commander died where this seat
-/// could see and how many of the seat's own steps failed (a step's lines are
-/// told to its seat alone); only then are the lines read, at most
-/// [`PAGES_MAX`] pages. A line says whose commander it was in its words
-/// alone, since a feed event carries no seat field until its per-kind
-/// payload (`gateway.proto`'s `Event`, held to after S4), so the words are
-/// read strictly: the gateway's one string table writes "The commander of
-/// seat N died." and a line that does not read so is refused, never taken
-/// for another seat's. A failed step is the one whose `step_started` line
-/// came last outside a rule's body (`rule_fired` to `rule_ended`).
+/// which every seat is shown) and how many of the seat's own steps failed (a
+/// step's lines are told to its seat alone); only then are the lines read,
+/// at most [`PAGES_MAX`] pages. A failed step is the one whose
+/// `step_started` line came last outside a rule's body (`rule_fired` to
+/// `rule_ended`).
+///
+/// Whether the seat's commander died is not read: a seat whose Keybearer
+/// dies is defeated on that tick (decisions-log item 235) and plans no
+/// further round, so a seat that is planning lost none.
 ///
 /// What is not known is said, never read as "nothing happened": in a Lull
 /// after the first whose feed shows no Push (one resumed from a save made
-/// before the save carried the last Push) both the death and the failed
-/// steps are
-/// [`PushUnread::Resumed`]; deaths or failures past the pages read are
+/// before the save carried the last Push) the failed steps are
+/// [`PushUnread::Resumed`]; failures past the pages read are
 /// [`PushUnread::PastPages`], with the failed steps that were seen kept.
 ///
 /// # Errors
@@ -841,80 +822,60 @@ fn started_index(text: &str) -> Result<usize, Refused> {
 /// The refusal, and `MALFORMED` for an answer that does not read.
 fn read_last_push(
     wire: &mut Wire<'_, '_>,
-    seat: u8,
     round: u32,
     steps: Steps,
-) -> Result<(LastPush, FailedSteps), Refused> {
+) -> Result<FailedSteps, Refused> {
+    if steps == Steps::Skip {
+        return Ok(FailedSteps::NotRead);
+    }
     let misread = |misread: Misread| misread.refused("get_segment_feed");
     // The fullest page the detail ladder serves (256 events), so the bound
     // reaches as far into a busy Push as the page count allows.
     let feed = |cursor: &str| object(vec![("cursor", string(cursor)), ("detail", string("full"))]);
     let mut page = wire.call("get_segment_feed", feed(""))?;
-    let shown = counted(&page, SEGMENT_ENDED).map_err(misread)? > 0;
-    let failed_of = |seen: Vec<usize>, unread: Option<PushUnread>| match (steps, unread) {
-        (Steps::Skip, _) => FailedSteps::NotRead,
-        (Steps::Read, None) => FailedSteps::Known(seen),
-        (Steps::Read, Some(why)) => FailedSteps::Unread { seen, why },
-    };
-    if !shown {
+    if counted(&page, SEGMENT_ENDED).map_err(misread)? == 0 {
         // No Push is shown: before the first round's Push there was none,
         // and after it the feed was not kept (a Lull resumed from a save
         // made before the save carried it).
         return Ok(if round > 1 {
-            (
-                LastPush::Unread(PushUnread::Resumed),
-                failed_of(Vec::new(), Some(PushUnread::Resumed)),
-            )
+            FailedSteps::Unread {
+                seen: Vec::new(),
+                why: PushUnread::Resumed,
+            }
         } else {
-            (LastPush::Survived, failed_of(Vec::new(), None))
+            FailedSteps::Known(Vec::new())
         });
     }
-    let deaths = counted(&page, COMMANDER_DIED).map_err(misread)?;
-    let failures = match steps {
-        Steps::Read => counted(&page, STEP_FAILED).map_err(misread)?,
-        Steps::Skip => 0,
-    };
-    let mut died = false;
+    let failures = counted(&page, STEP_FAILED).map_err(misread)?;
     let mut failed: Vec<usize> = Vec::new();
-    let (mut deaths_seen, mut failures_seen) = (0_u64, 0_u64);
-    let more = |seen: u64, of: u64| seen < of;
-    if deaths > 0 || failures > 0 {
+    let mut failures_seen = 0_u64;
+    if failures > 0 {
         let mut running = Running::default();
         for read in 1..=PAGES_MAX {
             for event in array_of(&page, "events").map_err(misread)? {
                 let kind = text_of(event, "kind").map_err(misread)?;
                 let text = text_of(event, "text").map_err(misread)?;
-                let one = |seen: u64| {
-                    seen.checked_add(1).ok_or_else(|| {
-                        malformed("get_segment_feed", "a count of lines that does not fit")
-                    })
-                };
                 match kind {
-                    COMMANDER_DIED => {
-                        if whose_commander_died(text)? == seat {
-                            died = true;
-                        }
-                        deaths_seen = one(deaths_seen)?;
-                    }
-                    "rule_fired" if steps == Steps::Read => running.in_rule = true,
-                    "rule_ended" if steps == Steps::Read => running.in_rule = false,
-                    "step_started" if steps == Steps::Read && !running.in_rule => {
+                    "rule_fired" => running.in_rule = true,
+                    "rule_ended" => running.in_rule = false,
+                    "step_started" if !running.in_rule => {
                         running.step = Some(started_index(text)?);
                     }
-                    STEP_FAILED if steps == Steps::Read => {
+                    STEP_FAILED => {
                         if !running.in_rule
                             && let Some(index) = running.step
                             && !failed.contains(&index)
                         {
                             failed.push(index);
                         }
-                        failures_seen = one(failures_seen)?;
+                        failures_seen = failures_seen.checked_add(1).ok_or_else(|| {
+                            malformed("get_segment_feed", "a count of lines that does not fit")
+                        })?;
                     }
                     _ => {}
                 }
             }
-            let deaths_left = !died && more(deaths_seen, deaths);
-            if !deaths_left && !more(failures_seen, failures) {
+            if failures_seen >= failures {
                 break;
             }
             let cursor = text_of(&page, "next_cursor").map_err(misread)?.to_owned();
@@ -924,16 +885,15 @@ fn read_last_push(
             page = wire.call("get_segment_feed", feed(&cursor))?;
         }
     }
-    let last_push = if died {
-        LastPush::Died
-    } else if more(deaths_seen, deaths) {
-        LastPush::Unread(PushUnread::PastPages)
-    } else {
-        LastPush::Survived
-    };
     failed.sort_unstable();
-    let unread = more(failures_seen, failures).then_some(PushUnread::PastPages);
-    Ok((last_push, failed_of(failed, unread)))
+    Ok(if failures_seen < failures {
+        FailedSteps::Unread {
+            seen: failed,
+            why: PushUnread::PastPages,
+        }
+    } else {
+        FailedSteps::Known(failed)
+    })
 }
 
 /// The feed's kind for a segment's end, the gateway's `segment_ended`: a
@@ -1068,26 +1028,6 @@ mod tests {
                 seat_of("list_beacons", owner).map_err(|refused| refused.code),
                 Err(String::from("MALFORMED")),
                 "{owner}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_death_line_names_its_seat_and_any_other_line_is_refused() {
-        assert_eq!(
-            whose_commander_died("The commander of seat 1 died. That is death 2 in this Push."),
-            Ok(1)
-        );
-        for line in [
-            "The commander of seat one died.",
-            "The commander of seat 1 came back after 3 ticks.",
-            "A commander died.",
-            "The commander of seat 300 died.",
-        ] {
-            assert_eq!(
-                whose_commander_died(line).map_err(|refused| refused.code),
-                Err(String::from("MALFORMED")),
-                "{line}"
             );
         }
     }

@@ -22,8 +22,8 @@
 // or a seam by its name, such as {"feature_id": "seam_348_31"}, which is what
 // the built-in operator suggests. A name is a fixed target for this map only.
 //
-// The built-in operator adds this guard in the round after a Push in which its
-// commander died (S2's plan, decision 35).
+// The built-in operator weighs this guard by the threat of the armed enemies in
+// sight inside its core's sphere (S2's plan, decision 12).
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {
