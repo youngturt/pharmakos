@@ -13,13 +13,15 @@
 //! the Survey post -- is scored in the same terms ([`crate::candidates`]) and
 //! funded in score order from **one** budget: the share, the treasury and the
 //! kW headroom (the forecast's supply less its draw; S3's `opr3`, fix pass 2,
-//! item 2). Two things are funded ahead of the ranking, as ruled: the guard
-//! post in the round after a Push in which the commander died (spec section
-//! 14: Easy "adds a Defend guard on its commander when the commander has died
-//! recently", decision 35), and the Resonance Spire once the licence is held
-//! (S3's plan, decisions 6 and 13). The top-k of what they leave -- every
-//! candidate worth something whose time fits the share they leave, by utility
-//! per second, ties to the lowest id -- is walked in rank order:
+//! item 2). One thing is funded ahead of the ranking, as ruled: the
+//! Resonance Spire once the licence is held (S3's plan, decisions 6 and 13).
+//! The guard post was funded ahead too, in the round after a Push in which
+//! the commander died (S2's plan, decision 35), until the defeat rule: a seat
+//! whose Keybearer dies plans no further round (decisions-log items 235 and
+//! 236), so the guard is ranked on its threat like every other candidate.
+//! The top-k of what the Spire leaves -- every candidate worth something
+//! whose time fits the share, by utility per second, ties to the lowest id
+//! -- is walked in rank order:
 //!
 //! * a **post** (the guard, the Survey post) is funded when no post is yet:
 //!   both cover the post seam beside the core, so a round places one; its step
@@ -95,7 +97,7 @@ use crate::easy::{
     CORE_DIG_MAX_DEPTH, DEFEND_THE_CORE, EASY_ROUTE_FILL_PERCENT, SAFE_PLAYBOOK, SURVEY_SCOUT_COUNT,
 };
 use crate::playbook::{Declared, op, pointer_get, with_member, with_pointer};
-use crate::situation::{Kind, LastPush, PushUnread, Situation};
+use crate::situation::{Kind, Situation};
 use crate::tuning::Tuning;
 use crate::wire::{number, object, string, voxel_json};
 
@@ -340,9 +342,8 @@ pub(crate) fn fundable(
         .count()
 }
 
-/// Fund the round from one budget (module docs, "One ranking"): the guard
-/// post after the commander's death and the Spire first, as ruled, then the
-/// top-k of the rest in rank order. `None` when the headroom does not fit the
+/// Fund the round from one budget (module docs, "One ranking"): the Spire
+/// first, as ruled, then the top-k of the rest in rank order. `None` when the headroom does not fit the
 /// arithmetic.
 fn fund<'a>(
     situation: &Situation,
@@ -366,12 +367,6 @@ fn fund<'a>(
         spire: None,
         goals: Vec::new(),
     };
-    if defend && matches!(situation.last_push, LastPush::Died) {
-        funded.post = crate::candidates::guard(evaluated)
-            .filter(|guard| timeout_within(0, guard, tuning, situation).is_some())
-            .filter(|guard| purse.spend(guard.time_ms, guard.cost_dollars, tuning.guard_draw_kw))
-            .map(Post::Guard);
-    }
     // Its step is at the core the route opens at, so a seat shown no core
     // queues no Spire; its time comes out of the hold, as the core's step's
     // does, rather than the share.
@@ -379,8 +374,7 @@ fn fund<'a>(
     funded.spire = spire
         .filter(|spire| core == Some(spire.core.as_str()))
         .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
-    let ahead = funded.post.map(|post| post.candidate().id);
-    for candidate in crate::candidates::ranked(evaluated, purse.share, ahead) {
+    for candidate in crate::candidates::ranked(evaluated, purse.share) {
         match candidate.goal {
             Goal::Guard { .. } | Goal::Survey { .. } => {
                 if defend {
@@ -1197,27 +1191,9 @@ pub(crate) fn seed_note(situation: &Situation) -> String {
 }
 
 /// A "why" with the seed line in front of it: every "why" Easy gives, for a
-/// plan it seals and for each suggestion, records the seed (decision C15),
-/// and says so when the last Push's feed could not tell whether the
-/// commander died, which is why no guard post was added for it: the feed was
-/// not read far enough, or it shows no Push (a resumed Lull).
+/// plan it seals and for each suggestion, records the seed (decision C15).
 pub(crate) fn with_seed(situation: &Situation, why: &str) -> String {
-    match situation.last_push {
-        LastPush::Unread(PushUnread::Resumed) => format!(
-            "{} {why} (The last Push is not in this Lull's feed, as in a Lull resumed from a \
-             save, so whether your commander died in it is not known, and no guard post was \
-             added for it.)",
-            seed_note(situation)
-        ),
-        LastPush::Unread(PushUnread::PastPages) => format!(
-            "{} {why} (A commander died where you could see in the last Push, and the feed was \
-             not read within {} pages far enough to say whose, so no guard post was added for \
-             it.)",
-            seed_note(situation),
-            crate::easy::PAGES_MAX
-        ),
-        LastPush::Survived | LastPush::Died => format!("{} {why}", seed_note(situation)),
-    }
+    format!("{} {why}", seed_note(situation))
 }
 
 /// One sentence for why a goal was chosen.
@@ -1288,41 +1264,18 @@ pub(crate) fn why_for(candidate: &Candidate, goals: usize, fill: i64) -> String 
     }
 }
 
-/// Why a guard post is worth placing: decision 35's death and decision 12's
-/// threat, as the operator read them.
+/// Why a guard post is worth placing: decision 12's threat, as the operator
+/// read it.
 ///
 /// PLACEHOLDER: the wording is the operator's, in English, until the one string table exists — owner, S6
 pub(crate) fn guard_reason(situation: &Situation, tuning: &Tuning) -> String {
-    let died = match situation.last_push {
-        LastPush::Died => Some("your commander died in the last Push"),
-        LastPush::Survived | LastPush::Unread(_) => None,
-    };
-    let threat = core_threat(situation, tuning)
-        .filter(|threat| *threat > 0)
-        .map(|threat| {
-            format!(
-                "the enemies in sight inside your core's sphere deal {} HP a second",
-                threat.div_ceil(1_000)
-            )
-        });
-    match (died, threat) {
-        (Some(died), Some(threat)) => format!("It guards because {died}, and {threat}."),
-        (Some(died), None) => format!("It guards because {died}."),
-        (None, Some(threat)) => format!("It guards because {threat}."),
-        (None, None) => match situation.last_push {
-            LastPush::Unread(PushUnread::PastPages) => String::from(
-                "No threat is in sight inside your core's sphere, and the last Push's feed was not \
-                 read far enough to say whether your commander died.",
-            ),
-            LastPush::Unread(PushUnread::Resumed) => String::from(
-                "No threat is in sight inside your core's sphere, and the last Push is not in \
-                 this Lull's feed to say whether your commander died.",
-            ),
-            LastPush::Survived | LastPush::Died => String::from(
-                "No threat is in sight inside your core's sphere and your commander did not die \
-                 in the last Push.",
-            ),
-        },
+    match core_threat(situation, tuning).filter(|threat| *threat > 0) {
+        Some(threat) => format!(
+            "It guards because the enemies in sight inside your core's sphere deal {} HP a \
+             second.",
+            threat.div_ceil(1_000)
+        ),
+        None => String::from("No threat is in sight inside your core's sphere."),
     }
 }
 

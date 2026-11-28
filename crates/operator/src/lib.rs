@@ -62,9 +62,10 @@
 //! beside its core whose scouts look over the half of the ground away from
 //! it, ranked with its goals and worth the raid it buys (S3's `opr3`, fix pass
 //! 2), so a raid has a fresh target in a later Lull. Its Defend guard is: S2's plan,
-//! decision 35, moved it from S5 to S2, and `oprd` built it (a guard post in
-//! the round after a Push in which the commander died, scored by decision
-//! 12's threat model; [`easy`]'s Defend the Core). So are its raids, S2's
+//! decision 35, moved it from S5 to S2, and `oprd` built it (a guard post
+//! scored by decision 12's threat model; [`easy`]'s Defend the Core; its
+//! other half, a post in the round after a Push in which the commander died,
+//! left with the defeat rule, decisions-log items 235 and 236). So are its raids, S2's
 //! `opra`: an Attack beacon beside the core raiding the nearest fixed target
 //! the seat knows of, an enemy beacon or an enemy commander in sight, scored
 //! alike (Raid an Enemy Beacon). And from S3 it queues the Resonance Spire

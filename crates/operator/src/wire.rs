@@ -278,44 +278,6 @@ pub(crate) fn location_voxel(value: &Json) -> Result<[i32; 3], Misread> {
 }
 
 // ---------------------------------------------------------------------------
-// The segment feed's words
-// ---------------------------------------------------------------------------
-
-/// The feed's kind for a commander's death (`crates/sim/src/events.rs`'
-/// `EventKind::CommanderDied`, a shipped name that never changes, AGENTS.md
-/// section 5's event vocabulary).
-pub const COMMANDER_DIED: &str = "commander_died";
-
-/// The seat a `commander_died` line names: "The commander of seat N died."
-///
-/// A feed event carries no seat field until its per-kind payload
-/// (`gateway.proto`'s `Event`, held to after S4), so whose commander died is
-/// in the line's words alone, and they are read strictly. The gateway's one
-/// string table writes them (its `strings` module's `event_text`), and
-/// `crates/gamectl/tests/operator_host.rs` holds this reader to it.
-///
-/// # Errors
-///
-/// `MALFORMED` for a line that does not read so, never taken for another
-/// seat's.
-pub fn whose_commander_died(line: &str) -> Result<u8, Refused> {
-    let unread = || {
-        malformed(
-            "get_segment_feed",
-            &format!("a `{COMMANDER_DIED}` line that does not say whose: `{line}`"),
-        )
-    };
-    let rest = line
-        .strip_prefix("The commander of seat ")
-        .ok_or_else(unread)?;
-    let (number, tail) = rest.split_once(' ').ok_or_else(unread)?;
-    if !tail.starts_with("died.") {
-        return Err(unread());
-    }
-    number.parse::<u8>().map_err(|_| unread())
-}
-
-// ---------------------------------------------------------------------------
 // Writing values
 // ---------------------------------------------------------------------------
 

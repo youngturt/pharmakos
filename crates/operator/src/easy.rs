@@ -27,11 +27,12 @@
 //!
 //! # What the last Push says, and what it cannot
 //!
-//! A built-in seat reads two things from the last Push's feed: whether its
-//! commander died (decision 35's guard) and which of its own route steps
-//! failed, which it reads against last round's own seal as the gateway
-//! carried it into the Lull ([`CARRIED_DRAFT_ID`]) to leave out a stone that
-//! failed. What the feed cannot show is one typed state,
+//! A built-in seat reads one thing from the last Push's feed: which of its
+//! own route steps failed, which it reads against last round's own seal as
+//! the gateway carried it into the Lull ([`CARRIED_DRAFT_ID`]) to leave out a
+//! stone that failed. (It no longer reads whether its commander died: a seat
+//! whose Keybearer dies plans no further round, decisions-log items 235 and
+//! 236.) What the feed cannot show is one typed state,
 //! `PushUnread`, never "nothing happened":
 //!
 //! * a Lull after the first whose feed shows no Push, as a Lull resumed from
@@ -40,8 +41,7 @@
 //! * lines past the [`PAGES_MAX`] pages a round reads
 //!   ([`PushUnread::PastPages`]).
 //!
-//! Under it Easy adds no guard post for a death it cannot see, leaves out the
-//! stones it knows failed, and weighs every other stone as if it had not
+//! Under it Easy leaves out the stones it knows failed, and weighs every other stone as if it had not
 //! failed; its "why" says which, and so does `gamectl host`'s standard error
 //! ([`Played::failed_stones`]). A Lull resumed from a save of this build reads
 //! the last Push as the live one did and seals what it would (lane `opsave`):
@@ -56,7 +56,8 @@
 //!
 //! | term | calls |
 //! |---|---|
-//! | the fixed reads ([`FIXED_READS`]) | `get_status`, `get_briefing`, `get_economy_forecast`, `get_map_summary`, and at most [`PAGES_MAX`] pages each of `list_beacons`, `get_view`, `get_segment_feed` and `list_templates` |
+//! | the fixed reads ([`FIXED_READS`]) | `get_status`, `get_briefing`, `get_economy_forecast`, `get_map_summary`, and at most [`PAGES_MAX`] pages each of `list_beacons`, `get_view` and `list_templates` |
+//! | the last Push's feed ([`FEED_READS`]) | at most [`PAGES_MAX`] pages of `get_segment_feed`, read for the seat's own failed steps; a built-in seat's only |
 //! | the tap probe ([`TAP_PROBE_CALLS`]) | one `resolve_refs` over every tap Easy could make, when there is one (the register's S1-15), and at most [`TAP_PROBE_VERIFIES`] QUICK `verify_plan`s, each over the pairs not yet answered, read through the report's typed `left_out` field (S3's `vcap` and `leftout`) |
 //! | the guard probe ([`GUARD_PROBE_CALLS`]) | one `estimate_route` to the nearest own Defend beacon, so a post beside the core is never placed twice |
 //! | the raid probe ([`RAID_PROBE_CALLS`]) | one `estimate_route` to the nearest own Attack beacon, so a raid post is never placed twice |
@@ -75,8 +76,9 @@
 //! reads, and its step rides the composing `patch_plan`.
 //!
 //! An advisor makes the fixed reads, the three probes, the estimates, the
-//! instantiates and the safe playbook's calls, and nothing else: no stone
-//! ([`EASY_ADVISOR_CALL_BUDGET`]).
+//! instantiates and the safe playbook's calls, and nothing else: no stone,
+//! and no read of the feed, which told it only whether the commander died
+//! until the defeat rule ([`EASY_ADVISOR_CALL_BUDGET`]).
 //! `easy_never_exceeds_its_derived_call_budget` asserts both on a worst-case
 //! scripted round, and the hosted tests in `crates/gamectl` assert them on
 //! every round they play.
@@ -322,13 +324,6 @@ pub const RISK_POINTS_PER_ENEMY: i64 = 100;
 /// PLACEHOLDER: the points a hit point a second of threat is worth — owner, S5, with the Balanced weights
 pub const DEFENCE_POINTS_PER_HP_PER_SECOND: i64 = 10;
 
-/// What a guard post is worth in the round after a Push in which the
-/// commander died, in points (spec section 14's Defend guard; decision 35):
-/// more than the post's price, so a death alone places one.
-///
-/// PLACEHOLDER: the points a guard post is worth after the commander's death — owner, S5, with the Balanced weights
-pub const COMMANDER_DIED_POINTS: i64 = 300;
-
 /// What a raid on one target is worth in points, before the threat that
 /// defends it: the same for an enemy beacon and an enemy commander (spec
 /// section 14: Easy "scores enemy-commander raids like any other target"),
@@ -341,9 +336,13 @@ pub const RAID_POINTS: i64 = 300;
 // The budget
 // ---------------------------------------------------------------------------
 
-/// The fixed reads: four single calls and four paged reads (`list_beacons`,
-/// `get_view`, the segment feed and `list_templates`).
-pub const FIXED_READS: u32 = 4 + 4 * PAGES_MAX;
+/// The fixed reads: four single calls and three paged reads (`list_beacons`,
+/// `get_view` and `list_templates`).
+pub const FIXED_READS: u32 = 4 + 3 * PAGES_MAX;
+
+/// The last Push's feed, paged: a built-in seat reads it for its own failed
+/// steps, and an advisor does not read it.
+pub const FEED_READS: u32 = PAGES_MAX;
 
 /// The most pairs each of the tap probe's QUICK `verify_plan`s after the
 /// first must answer for the probe to finish within [`TAP_PROBE_VERIFIES`]:
@@ -422,6 +421,7 @@ pub const CARRIED_DRAFT_ID: &str = "carried";
 /// The most calls a built-in seat's round makes, derived term by term (see
 /// the module docs).
 pub const EASY_CALL_BUDGET: u32 = FIXED_READS
+    + FEED_READS
     + TAP_PROBE_CALLS
     + GUARD_PROBE_CALLS
     + RAID_PROBE_CALLS
