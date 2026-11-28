@@ -556,16 +556,6 @@
         }
       }
     },
-    "CmdrDeaths": {
-      "type": "object",
-      "description": "gp.v1.CmdrDeaths",
-      "additionalProperties": false,
-      "properties": {
-        "deaths": {
-          "$ref": "#/$defs/IntCompare"
-        }
-      }
-    },
     "CmdrHpPct": {
       "type": "object",
       "description": "gp.v1.CmdrHpPct",
@@ -621,9 +611,6 @@
         },
         "cmdr_took_damage_within": {
           "$ref": "#/$defs/CmdrTookDamageWithin"
-        },
-        "cmdr_deaths": {
-          "$ref": "#/$defs/CmdrDeaths"
         },
         "segment_elapsed": {
           "$ref": "#/$defs/SegmentElapsed"
@@ -711,14 +698,6 @@
           "not": {
             "required": [
               "all",
-              "cmdr_deaths"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "all",
               "segment_elapsed"
             ]
           }
@@ -871,14 +850,6 @@
           "not": {
             "required": [
               "any",
-              "cmdr_deaths"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "any",
               "segment_elapsed"
             ]
           }
@@ -1023,14 +994,6 @@
           "not": {
             "required": [
               "not",
-              "cmdr_deaths"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "not",
               "segment_elapsed"
             ]
           }
@@ -1167,14 +1130,6 @@
           "not": {
             "required": [
               "cmdr_hp_pct",
-              "cmdr_deaths"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_hp_pct",
               "segment_elapsed"
             ]
           }
@@ -1303,14 +1258,6 @@
           "not": {
             "required": [
               "cmdr_took_damage_within",
-              "cmdr_deaths"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_took_damage_within",
               "segment_elapsed"
             ]
           }
@@ -1431,134 +1378,6 @@
           "not": {
             "required": [
               "cmdr_took_damage_within",
-              "rule_fired"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "segment_elapsed"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "beacon_hp_pct"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "beacon_under_attack"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "beacon_powered"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "beacon_units_by_role"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "beacon_mandate"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "beacon_has_structure"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "enemy_units_near"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "enemy_beacon_known"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "enemy_structure_near"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "treasury"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "kw_headroom"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "kw_supply"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "kw_draw"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
-              "step_reached"
-            ]
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "cmdr_deaths",
               "rule_fired"
             ]
           }
@@ -3642,27 +3461,6 @@
         }
       }
     },
-    "OnDeath": {
-      "type": "object",
-      "description": "gp.v1.OnDeath",
-      "additionalProperties": false,
-      "properties": {
-        "on_respawn": {
-          "$ref": "#/$defs/OnDeath.OnRespawn"
-        },
-        "max_deaths_before_fallback": {
-          "type": "integer"
-        }
-      }
-    },
-    "OnDeath.OnRespawn": {
-      "type": "string",
-      "description": "`gp.v1.OnDeath.OnRespawn`. A playbook on disk carries the value name verbatim.",
-      "enum": [
-        "ON_RESPAWN_UNSPECIFIED",
-        "CONTINUE"
-      ]
-    },
     "OnFail": {
       "type": "object",
       "description": "gp.v1.OnFail",
@@ -3728,9 +3526,6 @@
         },
         "declarative": {
           "$ref": "#/$defs/Declarative"
-        },
-        "on_death": {
-          "$ref": "#/$defs/OnDeath"
         },
         "fallback": {
           "$ref": "#/$defs/Fallback"

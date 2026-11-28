@@ -32,7 +32,6 @@
       // at the end of an array
     ]
   },
-  "on_death": { "on_respawn": "CONTINUE" },
   "fallback": { "hold": { "at": { "beacon_anchor": { "safest": {
     // inside an empty object
   } } } } },

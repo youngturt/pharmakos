@@ -21,6 +21,5 @@
       { "hold": { "ms": 1 }, "on_fail": { "action": "SKIP" } }
     ]
   },
-  "on_death": { "on_respawn": "CONTINUE", "max_deaths_before_fallback": 1 },
   "fallback": { "hold": { "at": { "beacon_anchor": { "safest": {} } } } }
 }

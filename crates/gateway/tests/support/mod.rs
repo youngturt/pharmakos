@@ -643,7 +643,6 @@ pub fn walk_east(surface: &Surface, seat: u8, east: i32, holds: usize) -> String
             "{{\"schema_version\": {{\"major\": 1}},\n",
             " \"meta\": {{\"title\": \"East\", \"author_kind\": \"HUMAN\"}},\n",
             " \"declarative\": {{\"route\": [{}]}},\n",
-            " \"on_death\": {{\"on_respawn\": \"CONTINUE\"}},\n",
             " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},\n",
             " \"kind\": \"PLAYBOOK\"}}\n"
         ),

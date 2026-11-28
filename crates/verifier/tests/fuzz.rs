@@ -1182,15 +1182,6 @@ impl Shape {
         }
         fields.push(("declarative".to_owned(), Json::Object(body)));
         if !self.damage(10) {
-            fields.push((
-                "on_death".to_owned(),
-                Json::Object(vec![
-                    ("on_respawn".to_owned(), Json::String("CONTINUE".to_owned())),
-                    ("max_deaths_before_fallback".to_owned(), self.number(0, 4)),
-                ]),
-            ));
-        }
-        if !self.damage(10) {
             let place = self.location();
             fields.push((
                 "fallback".to_owned(),
@@ -1708,7 +1699,7 @@ const EDIT_BASES: [&str; 2] = [
     concat!(
         r#"{"schema_version":{"major":1},"meta":{"title":"patrol","author_kind":"HUMAN"},"#,
         r#""kind":"PLAYBOOK","declarative":{"route":[{"label":"s1","hold":{"ms":1000}}]},"#,
-        r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"#,
+        r#""#,
         r#""fallback":{"patrol":{"waypoints":[{"voxel":{"x":80,"y":12,"z":55}},"#,
         r#"{"beacon_anchor":{"beacon_id":"b_01"}}]}}}"#
     ),
@@ -1722,7 +1713,7 @@ const EDIT_BASES: [&str; 2] = [
         r#""anchor":{"voxel":{"x":78,"y":10,"z":55}}}}},"#,
         r#"{"remove_build_target":{"anchor":{"voxel":{"x":82,"y":12,"z":55}}}}]}}],"#,
         r#""options":{"allow_dormant_beacons":true}},"#,
-        r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"#,
+        r#""#,
         r#""fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#
     ),
 ];

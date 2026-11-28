@@ -374,7 +374,7 @@ fn many_scouts(scouts: u64) -> String {
     "handlers": [],
     "options": {{"allow_dormant_beacons": true}}
   }},
-  "on_death": {{"on_respawn": "CONTINUE"}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}
 "#

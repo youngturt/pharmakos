@@ -68,7 +68,7 @@ fn playbook(settings: &str) -> String {
       ]}}, "timeout_ms": 120000}}
     ]
   }},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 3}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}
 "#

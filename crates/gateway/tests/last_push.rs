@@ -1113,6 +1113,11 @@ fn every_end_is_reported_at_its_final_tick() {
 /// The hunt's segment: eight minutes, `scenarios/s2/hunt-the-commander`'s.
 const HUNT_MS: i32 = 480_000;
 
+/// The hunt's match seats three: seat 1's commander dies in it, which
+/// defeats seat 1 (the defeat rule, decisions-log item 235), and a match of
+/// two would end there with no Lull to save.
+const HUNT_SEATS: [SeatId; 3] = [SeatId::new(0), SeatId::new(1), SeatId::new(2)];
+
 /// The quarry's playbook with two first steps that fail, each for its own
 /// reason: a beacon placed on the column of its own core, which no seat may
 /// stack on (an illegal site), and a move to where it walks anyway given
@@ -1169,7 +1174,7 @@ fn resume_hunt(match_id: &str, saved: &SavedMatch) -> Surface {
     let host = Host::open_from(
         &rules_json(),
         SEED,
-        2,
+        3,
         &Settings {
             segment_lengths_ms: vec![HUNT_MS],
             round_limit: 2,
@@ -1182,7 +1187,7 @@ fn resume_hunt(match_id: &str, saved: &SavedMatch) -> Surface {
         SEED,
         host.rules().clone(),
         FogPolicy::fogged(),
-        &SEATS,
+        &HUNT_SEATS,
     )
     .expect("a surface")
     .resume(host, saved, CONTINUATION)
@@ -1207,15 +1212,15 @@ fn lines_of(member: &Json) -> Vec<(String, String)> {
 }
 
 /// The differential on a match that holds what the owner's ruling is about:
-/// seat 1's commander dies in the hunt, and its steps fail for two reasons
-/// (a step out of time, a step its commander's death ended). The save carries
+/// seat 1's commander dies in the hunt, which defeats seat 1 (the match seats
+/// three, so it goes on), and its steps fail for two reasons. The save carries
 /// those lines by kind; the resumed Lull reads them as the live one does, its
 /// feed's clock (the anchor every later line is dated from) is the live one's,
 /// and the next round, played on both, is the same feed and recap.
 #[test]
 fn a_lull_after_a_death_and_failed_steps_resumes_as_played() {
     const MATCH_ID: &str = "m-opsave-hunt";
-    let mut live = hosted_with(MATCH_ID, FogPolicy::fogged(), 2, HUNT_MS, 2, None);
+    let mut live = hosted_with(MATCH_ID, FogPolicy::fogged(), 3, HUNT_MS, 2, None);
     plan_the_hunt(&mut live);
     play_round(&mut live);
     assert_eq!(live.time().phase, Phase::Lull, "round 2's Lull");

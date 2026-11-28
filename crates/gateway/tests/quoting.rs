@@ -67,7 +67,7 @@ fn assert_clean(message: &str, what: &str) {
 /// A playbook whose route walks to a beacon named `beacon_id`.
 fn walking_to(beacon_id: &str) -> String {
     format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"s1","move":{{"to":{{"beacon_anchor":{{"beacon_id":{}}}}}}}}}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"s1","move":{{"to":{{"beacon_anchor":{{"beacon_id":{}}}}}}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
         json::write(&Json::String(beacon_id.to_owned()))
     )
 }

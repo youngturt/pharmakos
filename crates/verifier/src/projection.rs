@@ -82,7 +82,7 @@
 //!   over the file, so a Generator the route builds adds no supply here, and a
 //!   recycle refunds nothing (its refund follows the beacon's HP at the
 //!   time).
-//! * **Handler bodies, `on_death` and the fallback.** A handler fires at most
+//! * **Handler bodies and the fallback.** A handler fires at most
 //!   `max_fires` times and may not fire at all; counting it would be the same
 //!   claim about the future.
 //!

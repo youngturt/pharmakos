@@ -1067,7 +1067,7 @@ fn a_predicate_reads_only_its_own_seats_knowledge() {
   "meta": {{"title": "Asking about another seat's ground", "author_kind": "HUMAN"}},
   "kind": "PLAYBOOK",
   "declarative": {{"route": [{{"label": "stay", "hold": {{"ms": 12000}}}}], "handlers": [{handlers}]}},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}"#
     );
@@ -1822,16 +1822,6 @@ impl Shape {
                 ]),
             ),
             (
-                "on_death".to_owned(),
-                Json::Object(vec![
-                    ("on_respawn".to_owned(), Json::String("CONTINUE".to_owned())),
-                    (
-                        "max_deaths_before_fallback".to_owned(),
-                        Json::Number("2".to_owned()),
-                    ),
-                ]),
-            ),
-            (
                 "fallback".to_owned(),
                 Json::Object(vec![(
                     "hold".to_owned(),
@@ -1849,7 +1839,7 @@ impl Shape {
 // The small builders the tests share
 // ---------------------------------------------------------------------------
 
-/// The smallest playbook that compiles: one hold, a fallback, an `on_death`.
+/// The smallest playbook that compiles: one hold and a fallback.
 fn minimal() -> gp::v1::Playbook {
     gp::v1::Playbook {
         schema_version: Some(gp::v1::SchemaVersion { major: 1, minor: 0 }),
@@ -1863,10 +1853,6 @@ fn minimal() -> gp::v1::Playbook {
             route: Vec::new(),
             handlers: Vec::new(),
             options: None,
-        }),
-        on_death: Some(gp::v1::OnDeath {
-            on_respawn: i32::from(gp::v1::on_death::OnRespawn::Continue),
-            max_deaths_before_fallback: 2,
         }),
         fallback: Some(gp::v1::Fallback {
             posture: Some(gp::v1::fallback::Posture::Hold(gp::v1::FallbackHold {
@@ -1989,7 +1975,7 @@ fn refusal_case(step: &str, handler: &str) -> gp::v1::Playbook {
   "meta": {{"title": "A refused construct", "author_kind": "HUMAN"}},
   "kind": "PLAYBOOK",
   "declarative": {{"route": [{route}], "handlers": [{handler}]}},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}"#
     );

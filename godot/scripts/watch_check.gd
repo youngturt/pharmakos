@@ -1703,7 +1703,7 @@ func _edit() -> bool:
 	print("[watch-check] Load refused the out-of-vocabulary file: %s" % shown)
 
 	# 1b. New, then one Go here, verifies clean at QUICK against the live gateway (the owner's
-	# ruling of 2026-11-17: the new playbook carries the verifier's own on_death and fallback, so
+	# ruling of 2026-11-17: the new playbook carries the verifier's own fallback, so
 	# only a route is missing). Load, next, replaces the text.
 	if not await _new_then_go_here():
 		return false

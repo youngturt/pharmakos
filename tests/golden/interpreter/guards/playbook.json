@@ -12,6 +12,5 @@
     ],
     "handlers": []
   },
-  "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 1},
   "fallback": {"patrol": {"waypoints": [{"safest": {}}, {"beacon_anchor": {"nearest": {}}}]}}
 }

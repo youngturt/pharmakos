@@ -105,14 +105,14 @@ pub enum EventKind {
     /// A structure became a neutral ruin: inert, no supply, no draw, no
     /// capability, unrepairable, zero audit value (item 20).
     StructureRuined,
-    /// A seat lost its last beacon: its units disband and its structures
-    /// become ruins (spec section 3, Elimination).
+    /// A seat is defeated: it lost its last beacon, or its Keybearer died
+    /// (the defeat rule). Its units disband and its structures become ruins
+    /// (spec section 3, Elimination).
     SeatEliminated,
-    /// A commander died. `value` carries how many times it has died in this
-    /// Push, counting this one.
+    /// A commander died, and its seat is defeated in the same tick: the
+    /// `seat_eliminated` line follows. `value` is 1 (it was the commander's
+    /// death count for the Push while a commander came back).
     CommanderDied,
-    /// A commander came back. `value` carries the ticks the respawn took.
-    CommanderRespawned,
     /// A unit was parked as sealed in: no route to its destination exists
     /// (item 60, "park and report").
     UnitSealedIn,
@@ -350,7 +350,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 60] = [
+    pub const ALL: [EventKind; 59] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -361,7 +361,6 @@ impl EventKind {
         EventKind::StructureRuined,
         EventKind::SeatEliminated,
         EventKind::CommanderDied,
-        EventKind::CommanderRespawned,
         EventKind::UnitSealedIn,
         EventKind::PlanSealed,
         EventKind::StepStarted,
@@ -427,7 +426,8 @@ impl EventKind {
             EventKind::StructureRuined => 8,
             EventKind::SeatEliminated => 9,
             EventKind::CommanderDied => 10,
-            EventKind::CommanderRespawned => 11,
+            // 11 was `commander_respawned`: retired with the defeat rule
+            // (nobody comes back), and never reused (AGENTS.md section 5).
             EventKind::UnitSealedIn => 12,
             EventKind::PlanSealed => 13,
             EventKind::StepStarted => 14,
@@ -494,7 +494,6 @@ impl EventKind {
             8 => Some(EventKind::StructureRuined),
             9 => Some(EventKind::SeatEliminated),
             10 => Some(EventKind::CommanderDied),
-            11 => Some(EventKind::CommanderRespawned),
             12 => Some(EventKind::UnitSealedIn),
             13 => Some(EventKind::PlanSealed),
             14 => Some(EventKind::StepStarted),
@@ -564,7 +563,6 @@ impl EventKind {
             EventKind::StructureRuined => "structure_ruined",
             EventKind::SeatEliminated => "seat_eliminated",
             EventKind::CommanderDied => "commander_died",
-            EventKind::CommanderRespawned => "commander_respawned",
             EventKind::UnitSealedIn => "unit_sealed_in",
             EventKind::PlanSealed => "plan_sealed",
             EventKind::StepStarted => "step_started",

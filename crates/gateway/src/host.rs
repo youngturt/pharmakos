@@ -1105,11 +1105,6 @@ mod tests {
         )
         .expect("the safe playbook is runnable");
         assert_eq!(plan.route().len(), 1, "one step, and it is stand still");
-        assert_eq!(
-            plan.max_deaths_before_fallback(),
-            0,
-            "and it names no death limit of its own"
-        );
     }
 
     /// The fourth call, and the one T13 did not have. A match that is given no

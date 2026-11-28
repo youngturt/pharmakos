@@ -1131,6 +1131,15 @@ pub fn scenario_segment_short(index: usize, played: u32, wanted: u32) -> String 
     )
 }
 
+/// The match ended in a segment the scenario lists others after.
+#[must_use]
+pub fn scenario_match_ended_early(index: usize, played: u32) -> String {
+    format!(
+        "the match ended in segment {index}, after {played} of its ticks, and the scenario lists \
+         segments after it, which were never played"
+    )
+}
+
 /// The closing line of a run that passed.
 #[must_use]
 pub fn scenario_passed(name: &str, assertions: usize) -> String {

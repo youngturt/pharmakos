@@ -443,7 +443,7 @@ fn a_scout_walking_to_a_due_cell_turns_to_an_unexplored_one_that_opens() {
 const RENEWAL_TICK: u32 = 3_961;
 
 /// The chain's hash on [`RENEWAL_TICK`].
-const RENEWAL_HASH: u64 = 0xf795_cf68_97a4_d21c;
+const RENEWAL_HASH: u64 = 0x99a8_fea6_8c68_e42a;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has

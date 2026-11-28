@@ -82,8 +82,6 @@
   "commander": {
     "hp": 300,
     "cost_per_second": 10,
-    "respawn_base_ms": 30000,
-    "respawn_growth_ms": 15000,
     "arrive_radius_voxels": 2,
     "placement_range_voxels": 12,
     "interface_range_voxels": 4,

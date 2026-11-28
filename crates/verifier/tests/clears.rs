@@ -96,7 +96,7 @@ fn playbook(route: &str, handlers: &str) -> String {
         concat!(
             r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"#,
             r#""kind":"PLAYBOOK","declarative":{{"route":[{route}]{handlers}}},"#,
-            r#""on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"#,
+            r#""#,
             r#""fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
         ),
         route = route,

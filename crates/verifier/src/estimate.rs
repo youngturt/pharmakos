@@ -76,8 +76,8 @@
 //!   names;
 //! * a `wait_until` counts nothing, because when its condition comes true is
 //!   a fact about the future;
-//! * handler bodies, `on_death` and the fallback count nothing, because they
-//!   may never run;
+//! * handler bodies and the fallback count nothing, because they may never
+//!   run;
 //! * a step's `skip_if` and `on_fail` are not evaluated, because they are
 //!   conditions over a future state: the schedule assumes every step runs,
 //!   and the message says so.

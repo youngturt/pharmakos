@@ -23,8 +23,7 @@ machine-readable half.
 ## What a playbook is
 
 A playbook is typed declarative data, not a script: a route of steps,
-prioritised handlers (rules), a required `on_death` block and a required
-`fallback`. It drives one seat's commander for one segment, and it is sealed
+prioritised handlers (rules) and a required `fallback`. It drives one seat's commander for one segment, and it is sealed
 during the planning Lull — nobody has live control once the Push starts.
 
 On disk it is a **JSONC** file: canonical proto JSON for the `gp.v1` package
@@ -57,9 +56,7 @@ proto JSON writes an enum as its value name verbatim — so `"author_kind":
 That is why `proto/buf.yaml` excepts `ENUM_VALUE_PREFIX` and
 `ENUM_ZERO_VALUE_SUFFIX` from buf lint STANDARD, and why every enum in `gp.v1`
 is nested inside the message that owns it: proto enum values live in the parent
-scope, so two top-level enums could not both spell `CONTINUE`
-(`Handler.Resume.CONTINUE` and `OnDeath.OnRespawn.CONTINUE` both exist in this
-example). The lint exceptions and the nesting are one decision, and it is
+scope, so two top-level enums could not both spell the same bare value. The lint exceptions and the nesting are one decision, and it is
 reversible only by changing the player-facing file format.
 
 `buf breaking` runs in **WIRE_JSON** mode for the same reason: renaming a field

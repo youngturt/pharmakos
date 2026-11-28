@@ -744,7 +744,6 @@ mod tests {
         "   // the site the wizard fills in\n",
         "   {\"label\":\"go\",\"place_beacon\":{\"at\":{\"voxel\":{\"x\":1,\"y\":2,\"z\":3}},",
         "\"tags\":[\"east\"]}}]},\n",
-        " \"on_death\":{\"on_respawn\":\"CONTINUE\"},\n",
         " \"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},\n",
         " \"kind\":\"TEMPLATE\"}\n"
     );
@@ -834,7 +833,6 @@ mod tests {
         "   {\"pointer\":\"/declarative/route/0/hold/ms\",\"label\":\"How long\"},\n",
         "   {\"pointer\":\"/fallback/hold/at\",\"label\":\"Where\"}]},\n",
         " \"declarative\":{\"route\":[{\"label\":\"h\",\"hold\":{\"ms\": 3000}}]},\n",
-        " \"on_death\":{\"on_respawn\":\"CONTINUE\"},\n",
         " \"fallback\":{\"hold\":{\"at\":{ /* why here */ \"safest\":{}}}},\n",
         " \"kind\":\"TEMPLATE\"}\n"
     );

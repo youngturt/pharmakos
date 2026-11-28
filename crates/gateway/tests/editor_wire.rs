@@ -36,7 +36,6 @@ const ONE_RULE: &str = r#"{
        "resume": "CONTINUE", "cooldown_ms": 30000, "max_fires": 3}
     ]
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}},
   "kind": "PLAYBOOK"
 }

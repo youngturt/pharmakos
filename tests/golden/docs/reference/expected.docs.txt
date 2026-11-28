@@ -60,7 +60,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-119 messages. A field's name is the one the canonical form writes, which is
+117 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -191,9 +191,6 @@ gp.v1.ByRichness
   standard                     2   uint32
   rich                         3   uint32
 
-gp.v1.CmdrDeaths
-  deaths                       1   gp.v1.IntCompare
-
 gp.v1.CmdrHpPct
   cmp                          1   gp.v1.CmdrHpPct.Cmp
   pct                          2   uint32
@@ -208,7 +205,6 @@ gp.v1.Condition
   not                          3   gp.v1.Not
   cmdr_hp_pct                  20  gp.v1.CmdrHpPct
   cmdr_took_damage_within      21  gp.v1.CmdrTookDamageWithin
-  cmdr_deaths                  22  gp.v1.CmdrDeaths
   segment_elapsed              30  gp.v1.SegmentElapsed
   beacon_hp_pct                40  gp.v1.BeaconHpPct
   beacon_under_attack          41  gp.v1.BeaconUnderAttack
@@ -225,6 +221,7 @@ gp.v1.Condition
   kw_draw                      73  gp.v1.KwDraw
   step_reached                 90  gp.v1.StepReached
   rule_fired                   91  gp.v1.RuleFired
+  reserved 22
   reserved 23 to 29
   reserved 31 to 39
   reserved 46 to 49
@@ -239,7 +236,7 @@ gp.v1.Condition
   reserved 111
   reserved 112
   reserved 120
-  reserved flag_clear, flag_set, grid_island, jammed, link_up, satellite_pass
+  reserved cmdr_deaths, flag_clear, flag_set, grid_island, jammed, link_up, satellite_pass
 
 gp.v1.Covered
 
@@ -423,10 +420,6 @@ gp.v1.Nearest
 gp.v1.Not
   item                         1   gp.v1.Condition
 
-gp.v1.OnDeath
-  on_respawn                   1   gp.v1.OnDeath.OnRespawn
-  max_deaths_before_fallback   2   uint32
-
 gp.v1.OnFail
   action                       1   gp.v1.OnFail.Action
   jump_to_label                2   string
@@ -450,11 +443,11 @@ gp.v1.Playbook
   schema_version               1   gp.v1.SchemaVersion
   meta                         2   gp.v1.Meta
   declarative                  3   gp.v1.Declarative
-  on_death                     4   gp.v1.OnDeath
   fallback                     5   gp.v1.Fallback
   kind                         7   gp.v1.Playbook.Kind
+  reserved 4
   reserved 6
-  reserved dispatch
+  reserved dispatch, on_death
 
 gp.v1.Program
   oneof: kind
@@ -528,12 +521,13 @@ gp.v1.RulesTable.Combat
 gp.v1.RulesTable.Commander
   hp                           1   uint32
   cost_per_second              2   uint32
-  respawn_base_ms              3   int32
-  respawn_growth_ms            4   int32
   arrive_radius_voxels         5   uint32
   placement_range_voxels       6   uint32
   interface_range_voxels       7   uint32
   vision_radius_voxels         8   uint32
+  reserved 3
+  reserved 4
+  reserved respawn_base_ms, respawn_growth_ms
 
 gp.v1.RulesTable.Defend
   picket_radius_voxels         1   uint32
@@ -783,7 +777,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-23 of them. JSON spells an enum by value name.
+22 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -908,10 +902,6 @@ gp.v1.MoveStep.Pace
   DIRECT                           1
   AVOID_KNOWN_THREATS              2
 
-gp.v1.OnDeath.OnRespawn
-  ON_RESPAWN_UNSPECIFIED           0
-  CONTINUE                         1
-
 gp.v1.OnFail.Action
   ON_FAIL_UNSPECIFIED              0
   SKIP                             1
@@ -941,8 +931,8 @@ E0002  ERROR  decode and version  raised at: decode
   There is a name here that the playbook vocabulary does not have. Nothing is removed for you: correct the name or take the line out yourself.
 
 E0003  ERROR  decode and version  raised at: decode
-  `{field}` is reserved: the schema holds it back for a later stage or version, and this build does not read it.
-  This is a word the game keeps for later. It is refused rather than quietly ignored, so nothing you wrote disappears without you seeing it.
+  `{field}` is reserved: {why}, and this build does not read it.
+  {plain} It is refused rather than quietly ignored, so nothing you wrote disappears without you seeing it.
 
 E0004  ERROR  decode and version  raised at: decode
   the schema version is {found}, and this build speaks {supported}.

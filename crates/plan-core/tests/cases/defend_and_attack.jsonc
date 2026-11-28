@@ -30,5 +30,4 @@
           "order":3,"wall_box":{"min":{"x":90,"y":12,"z":10},"max":{"x":94,"y":12,"z":13}}}}}
       ]}}
     ]},
-  "on_death": {"on_respawn":"CONTINUE","max_deaths_before_fallback":2},
   "fallback": {"hold":{"at":{"beacon_anchor":{"safest":{}}}}} }

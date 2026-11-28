@@ -19,6 +19,15 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **A seat whose Keybearer dies is defeated.** Nobody comes back: the respawn, its delay and
+  the death counter are gone, its Stakes go dark with it, and the match ends at once when one
+  seat is left. A playbook no
+  longer carries an `on_death` block, and the `cmdr_deaths` condition is retired; a playbook
+  that still writes either is refused (`E0003`) with a one-click fix that deletes it. Saves and
+  replays from earlier builds do not load (decisions-log items 229, point 68, and 235).
+  `gamectl match tally` gains `eliminated`, the seats eliminated with their ticks, and
+  `gamectl scenario run` accepts a last segment cut short by the match's end and fails a
+  scenario whose match ends with segments still listed.
 - **Experimental: the external seat.** `gamectl match new`, `call`, `submit`, `brief` and `serve`
   let a program outside the game play one seat of a headless match against the built-in
   operator, with a seat's rights and no token. The commands and their output may change in any

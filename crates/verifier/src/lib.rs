@@ -414,8 +414,13 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// from S3's `leftout` (decisions-log item 183 (5)): a report says what its
 /// per-code cap left out as typed data, `VerifyReport.left_out`, beside the
 /// closing `I0007`s, so the same five inputs give different report bytes and
-/// its reports are not comparable with `0.1.0-s3.8`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s3.9";
+/// its reports are not comparable with `0.1.0-s3.8`'s. `0.1.0-s4.0` from
+/// S4's `defeat` (the defeat rule, decisions-log item 235): the `on_death`
+/// block and the `cmdr_deaths` predicate are retired, so this build refuses
+/// either by name (`E0003`) where `0.1.0-s3.9` read them, no longer requires
+/// the block (`E0101`), and no longer raises `E0111` or `I0003` about it; its
+/// reports are not comparable with `0.1.0-s3.9`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.0";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

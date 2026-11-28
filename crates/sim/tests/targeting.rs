@@ -88,7 +88,6 @@ fn playbook(route: &str) -> gp::v1::Playbook {
             "{{\"schema_version\":{{\"major\":1}},",
             "\"meta\":{{\"title\":\"targeting\",\"author_kind\":\"HUMAN\"}},",
             "\"declarative\":{{\"route\":[{route}]}},",
-            "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
             "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
             "\"kind\":\"PLAYBOOK\"}}"
         ),
@@ -735,12 +734,30 @@ fn stacking_on_an_own_beacon_is_illegal() {
     );
 }
 
+/// Damage that leaves the commander a tenth of its hit points: under the
+/// reflex's 20 %, and alive. A commander that dies is its seat's defeat (the
+/// defeat rule, decisions-log item 235), so the reflex is what restarts a
+/// step.
+fn wound(world: &World) -> pharmakos_sim::math::quantity::Damage {
+    let full = i64::from(
+        world
+            .rules()
+            .unit_hp(pharmakos_sim::tables::UnitKind::Commander)
+            .raw(),
+    );
+    pharmakos_sim::math::quantity::Damage::new(
+        full - full.checked_div(10).expect("ten is not zero"),
+    )
+    .unwrap()
+}
+
 #[test]
 fn a_restarted_step_resumes_at_the_beacon_it_placed() {
     // Restart keeps the placed beacon (targeting.md, "Companion changes"): the
-    // commander dies after the deploy, while the initial rows commit; when it
-    // comes back the step resumes as a visit to the beacon it placed, with the
-    // rows it had left, and never pays for a second beacon.
+    // commander is wounded after the deploy, while the initial rows commit,
+    // and the reflex walks it to safety; back from it, the step resumes as a
+    // visit to the beacon it placed, with the rows it had left, and never
+    // pays for a second beacon.
     let world = world_at(SEED, 2, &[180_000]);
     let site = beside_core(&world, 3);
     let route = format!(
@@ -771,8 +788,7 @@ fn a_restarted_step_resumes_at_the_beacon_it_placed() {
                 world
                     .request_damage(DamageOrder {
                         target: DamageTarget::Unit(UnitId::new(commander.raw())),
-                        amount: pharmakos_sim::math::quantity::Damage::new(i64::from(10_000))
-                            .unwrap(),
+                        amount: wound(world),
                         by: SeatId::NEUTRAL,
                         source: None,
                     })
@@ -788,10 +804,11 @@ fn a_restarted_step_resumes_at_the_beacon_it_placed() {
         "one beacon, ever"
     );
     assert_eq!(
-        failures(&events),
-        vec![id(StepFailure::CommanderDead)],
-        "death interrupts the commit"
+        count(&events, EventKind::ReflexFired),
+        1,
+        "the reflex interrupts the commit"
     );
+    assert_eq!(failures(&events), Vec::new(), "and no step fails");
     let placed = events
         .iter()
         .find(|event| event.kind == EventKind::BeaconPlaced)
@@ -903,8 +920,9 @@ fn a_bound_step_and_a_resumed_visit_round_trip_through_a_snapshot() {
     assert!(bound, "a checkpoint carried the step's bindings");
     assert!(target, "a checkpoint carried a bound Build target");
 
-    // The same step, with the commander killed once the beacon lands: the
-    // step restarts and resumes as a visit to the beacon it placed.
+    // The same step, with the commander wounded once the beacon lands: the
+    // reflex fires, and the step restarts and resumes as a visit to the
+    // beacon it placed.
     let mut runner = open(world_at(SEED, 2, &[180_000]), COVER);
     let commander = runner
         .world()
@@ -912,7 +930,7 @@ fn a_bound_step_and_a_resumed_visit_round_trip_through_a_snapshot() {
         .expect("an occupied seat has a commander");
     let (mut killed, mut resumed) = (false, false);
     let events = play(&mut runner, 2_400, |world, events| {
-        // Checkpoints come before the kill is filed: a damage order waits for
+        // Checkpoints come before the wound is filed: a damage order waits for
         // the next tick's combat phase as a host input, and a save is taken
         // at a Lull boundary, where none is pending, so the snapshot does not
         // carry one.
@@ -929,8 +947,7 @@ fn a_bound_step_and_a_resumed_visit_round_trip_through_a_snapshot() {
                 world
                     .request_damage(DamageOrder {
                         target: DamageTarget::Unit(UnitId::new(commander.raw())),
-                        amount: pharmakos_sim::math::quantity::Damage::new(i64::from(10_000))
-                            .unwrap(),
+                        amount: wound(world),
                         by: SeatId::NEUTRAL,
                         source: None,
                     })

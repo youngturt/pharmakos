@@ -269,7 +269,6 @@ pub(crate) fn evaluate(view: &View<'_>, condition: &Cond) -> bool {
         Cond::Not(item) => !evaluate(view, item),
         Cond::CmdrHpPct(cmp, right) => cmp.holds(view.commander_hp_pct(), *right),
         Cond::CmdrTookDamageWithin(ms) => took_damage_within(view, *ms),
-        Cond::CmdrDeaths(cmp, right) => cmp.holds(i64::from(view.state.deaths_match), *right),
         Cond::SegmentElapsed(cmp, right) => cmp.holds(view.segment_elapsed_ms(), *right),
         Cond::BeaconHpPct(spec, cmp, right) => resolve_beacon(view, *spec)
             .and_then(|beacon| view.beacon_row(beacon))

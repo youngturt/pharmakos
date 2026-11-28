@@ -41,7 +41,7 @@ const ROWS: &str = "/declarative/route/0/interface/rows";
 /// the cap is still raised (`the_cap_never_moves_a_verdict_or_a_total`).
 fn codes(rows: &[String]) -> Vec<(String, String)> {
     let text = format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"slots","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"probe","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{}]}}}}]}},"on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"slots","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"probe","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{}]}}}}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
         rows.join(",")
     );
     let rules = rules();
@@ -201,7 +201,7 @@ fn the_sims_compile_takes_a_build_target_exactly_where_the_table_does() {
     for row in BLUEPRINT_SLOTS {
         let boxed = row.anchor == Anchor::VoxelInsideBox;
         let text = format!(
-            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"slots","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"probe","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{}]}}}}]}},"on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
+            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"slots","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"probe","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{}]}}}}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
             target(row.id, VOXEL, boxed)
         );
         let playbook: pharmakos_proto::gp::v1::Playbook =

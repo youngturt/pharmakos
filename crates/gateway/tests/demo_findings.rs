@@ -116,7 +116,6 @@ const DEPLOY_WEST: &str = r#"{"schema_version": {"major": 1},
       "initial": {"mandate": {"roe": "RETURN_FIRE", "build": {}}}},
     "on_fail": {"action": "ABORT_ROUTE"}}
  ]},
- "on_death": {"on_respawn": "CONTINUE"},
  "fallback": {"hold": {"at": {"voxel": {"x": 350, "y": 22, "z": 36}}}}}"#;
 
 #[test]

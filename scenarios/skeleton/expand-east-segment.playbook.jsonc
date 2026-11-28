@@ -40,5 +40,4 @@
        "body":[{"label":"f1","move":{"to":{"safest":{}}}},{"label":"f2","hold":{"ms":8000}}],
        "resume":"CONTINUE","cooldown_ms":30000,"max_fires":3}
     ]},
-  "on_death": {"on_respawn":"CONTINUE","max_deaths_before_fallback":2},
   "fallback": {"hold":{"at":{"beacon_anchor":{"safest":{}}}}} }

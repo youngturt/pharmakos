@@ -347,7 +347,7 @@ fn condition(id: usize, next: &mut usize) -> String {
 }
 
 const HEAD: &str = r#""schema_version":{"major":1},"meta":{"title":"vfyq2","author_kind":"HUMAN"},"kind":"PLAYBOOK""#;
-const TAIL: &str = r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
+const TAIL: &str = r#""fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
 
 /// `quick_cost.rs`' two shapes at the size budget: 63 handlers and 127 route
 /// steps, each with a 24-node condition.
@@ -615,7 +615,6 @@ const MINIMAL: &str = concat!(
     "{\"schema_version\":{\"major\":1},",
     "\"meta\":{\"title\":\"t\",\"author_kind\":\"HUMAN\"},",
     "\"declarative\":{\"route\":[{\"label\":\"a\",\"hold\":{\"ms\":1000}}]},",
-    "\"on_death\":{\"on_respawn\":\"CONTINUE\"},",
     "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
     "\"kind\":\"PLAYBOOK\"}"
 );

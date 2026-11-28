@@ -86,7 +86,7 @@ fn scope() -> Scope {
 /// A playbook whose route is `step`, with `handlers` and a plain tail.
 fn playbook(step: &str, handlers: &str) -> String {
     format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{step}],"handlers":[{handlers}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{step}],"handlers":[{handlers}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
     )
 }
 
@@ -456,8 +456,9 @@ fn a_well_formed_construct_qualifies_and_the_sim_compiles_it() {
 }
 
 /// S3's plan, decision 8: an absent `on_fail` reads as SKIP (the register's
-/// S3-08) and a `max_deaths_before_fallback` of 0 as no limit (S3-09), each
-/// said where it is omitted, as an `I0003` note and no more.
+/// S3-08), said where it is omitted, as an `I0003` note and no more. (Its
+/// twin, S3-09's `max_deaths_before_fallback`, went with the defeat rule: a
+/// playbook that writes it is refused with `E0003`.)
 #[test]
 fn decision_eights_readings_are_noted_where_they_are_omitted() {
     let rules = rules();
@@ -516,16 +517,6 @@ fn decision_eights_readings_are_noted_where_they_are_omitted() {
             "{written} is written"
         );
     }
-    let unlimited =
-        step(r#""on_fail":{"action":"SKIP"},"#).replace(r#","max_deaths_before_fallback":1"#, "");
-    assert_eq!(
-        notes(&unlimited),
-        [(
-            "/on_death/max_deaths_before_fallback".to_owned(),
-            "`max_deaths_before_fallback` is omitted and reads as 0, no limit.".to_owned(),
-            String::new(),
-        )]
-    );
 }
 
 /// S3's `vfyq2`: a `KNOWN_WITHIN` with no window is offered one, the window

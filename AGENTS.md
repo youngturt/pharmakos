@@ -1291,12 +1291,18 @@ most of them have a reserved proto seam waiting — filling the seam early is th
   heartbeat loop, no watchdog hooks. The lobby's opponents are the built-in operator. A local
   program plays a seat only through the experimental external seat (§2), a headless match the
   program starts itself, which the lobby does not offer (decisions-log items 229, point 44, and
-  231).
+  231). The AI play harness (the agents and the workflow under `.claude/`, decisions-log item
+  234) is the owner's Claude Code session's tool, outside the game: nothing the game ships reads
+  it, and it is no agent sandbox of the game's (the main session's wording of a recommendation the
+  owner accepted on 2026-11-28, decisions-log item 235 (7)).
 - **No manual control** of the commander or anything else. The playbook is the only input during a
   Push. (A manual-control round exists only as a gate fallback.)
 - **No `set_flag`, `clear_flag`, `branch`, `repeat` or flag predicates in playbooks.** The v1
   vocabulary is exactly what the editor renders: route steps with guards, handlers, selectors,
-  `on_death`, `fallback`, options. Their field numbers are reserved; Load *rejects* an
+  `fallback`, options. (The `on_death` block and the `cmdr_deaths` predicate were retired with
+  the defeat rule, decisions-log item 235: nobody comes back, so Load refuses either name, and
+  their numbers and names stay reserved.) The field numbers of `set_flag`, `clear_flag`, `branch`,
+  `repeat` and the flag predicates are reserved; Load *rejects* an
   out-of-vocabulary construct with a code and a JSON Pointer and never silently strips it. A report
   lists at most `MAX_PER_CODE` diagnostics of one code, so past that many the rest are counted in
   the report's typed `left_out` field (`VerifyReport.left_out`, one `LeftOut` a code with its

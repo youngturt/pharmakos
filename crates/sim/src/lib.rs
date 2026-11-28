@@ -27,7 +27,7 @@
 //!   guaranteed tail. Its per-seat state is hashed; the plans are inputs.
 //! * **The match** — [`runner`]: Lull, Push and recap in their fixed order, the
 //!   segment ladder, the frozen segment-end snapshot, the one-tick match-end
-//!   rule, elimination and the commander's respawn. [`runner::Runner`] is what
+//!   rule, elimination and the defeat rule. [`runner::Runner`] is what
 //!   a host drives; [`runner::MatchState`] is the hashed state it moves.
 //! * **The event bus** — [`events`]: what a tick reports, in a total order,
 //!   under a name a scenario file can assert on. Derived output, not hashed

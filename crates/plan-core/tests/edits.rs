@@ -58,7 +58,6 @@ const ONE_RULE: &str = r#"{
        "resume": "CONTINUE", "cooldown_ms": 30000, "max_fires": 3}
     ]
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}},
   "kind": "PLAYBOOK"
 }
@@ -230,8 +229,7 @@ fn a_camel_case_file_edits_through_its_chips_and_slots() {
         .replace("\"cooldown_ms\"", "\"cooldownMs\"")
         .replace("\"max_fires\"", "\"maxFires\"")
         .replace("\"cmdr_hp_pct\"", "\"cmdrHpPct\"")
-        .replace("\"on_death\"", "\"onDeath\"")
-        .replace("\"on_respawn\"", "\"onRespawn\"");
+        .replace("\"schema_version\"", "\"schemaVersion\"");
     let snake = chips(ONE_RULE);
     let camel_chips = chips(&camel);
     assert_eq!(
@@ -254,7 +252,7 @@ fn a_camel_case_file_edits_through_its_chips_and_slots() {
     decode_jsonc(&patched).expect("still one field per name");
 
     // A slot pick at the canonical pointer replaces the camelCase member.
-    let pick = r#"[{"op":"replace","path":"/declarative/handlers/0/when","value":{"cmdr_deaths":{"deaths":{"op":"GE","value":1}}}}]"#;
+    let pick = r#"[{"op":"replace","path":"/declarative/handlers/0/when","value":{"treasury":{"dollars":{"op":"GE","value":1}}}}]"#;
     let (picked, _) = patch_text(&camel, pick).expect("the pick lands");
     let read = decode_jsonc(&picked).expect("a canonical form");
     assert!(
@@ -268,7 +266,7 @@ fn a_camel_case_file_edits_through_its_chips_and_slots() {
                 .and_then(|rule| rule.when.as_ref())
                 .is_some_and(|when| matches!(
                     when.node,
-                    Some(pharmakos_proto::gp::v1::condition::Node::CmdrDeaths(_))
+                    Some(pharmakos_proto::gp::v1::condition::Node::Treasury(_))
                 ))),
         "{picked}"
     );
@@ -316,7 +314,7 @@ fn a_new_rule_is_added_at_the_end_with_a_fresh_id() {
     // A file with no rules, and one with no declarative block, take one.
     let none = ONE_RULE.replace(
         &ONE_RULE[ONE_RULE.find(",\n    \"handlers\"").expect("handlers")
-            ..ONE_RULE.find("\n  },\n  \"on_death\"").expect("end")],
+            ..ONE_RULE.find("\n  },\n  \"fallback\"").expect("end")],
         "",
     );
     let made = new_rule(&none, &rules()).expect("a rule");

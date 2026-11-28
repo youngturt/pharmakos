@@ -59,7 +59,6 @@
        "resume": "CONTINUE", "cooldown_ms": 30000, "max_fires": 3}
     ]
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   // Why: once the route is done, stay with the safest beacon rather than hold
   // one spot, so the commander goes with it if another beacon becomes safer.
   "fallback": {"shadow": {"beacon": {"safest": {}}}}

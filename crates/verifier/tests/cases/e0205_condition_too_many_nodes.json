@@ -183,10 +183,6 @@
       }
     ]
   },
-  "on_death": {
-    "on_respawn": "CONTINUE",
-    "max_deaths_before_fallback": 1
-  },
   "fallback": {
     "hold": {
       "at": {

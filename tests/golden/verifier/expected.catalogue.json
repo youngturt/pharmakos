@@ -20,8 +20,8 @@
     "family": "decode and version",
     "severity": "ERROR",
     "emitter": "decode",
-    "message": "`{field}` is reserved: the schema holds it back for a later stage or version, and this build does not read it.",
-    "beginner": "This is a word the game keeps for later. It is refused rather than quietly ignored, so nothing you wrote disappears without you seeing it."
+    "message": "`{field}` is reserved: {why}, and this build does not read it.",
+    "beginner": "{plain} It is refused rather than quietly ignored, so nothing you wrote disappears without you seeing it."
   },
   {
     "code": "E0004",

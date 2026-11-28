@@ -15,12 +15,9 @@
 //! Spec section 10: *"Segment end: the playbook stops, and nothing carries over
 //! except the world itself."* [`Interpreter::open_push`] resets every
 //! per-segment field — the cursor, the stage, the visit, every handler's
-//! cooldown and fire count, the reflex — and keeps exactly one thing:
-//! [`PlanState::deaths_match`], because `gp.v1.CmdrDeaths` asks how many times
-//! the commander has died **this match**, not this Push. (The per-Push count is
-//! the seat table's `commander_deaths`, which item 21 resets at the same
-//! boundary; the two are different questions and are counted in different
-//! places rather than one being derived wrongly from the other.)
+//! cooldown and fire count, the reflex — and keeps nothing. (It kept a
+//! match-long count of the commander's deaths until the defeat rule: a
+//! commander now dies once, and its seat is defeated.)
 //!
 //! # Sentinels rather than `Option`
 //!
@@ -35,11 +32,10 @@ use crate::math::quantity::Tick;
 use crate::reserved::Reserved;
 use crate::tables::BeaconId;
 
-/// "No tick": a deadline that is not set, a respawn that is not due, damage
-/// that has not been taken.
+/// "No tick": a deadline that is not set, damage that has not been taken.
 ///
 /// Not a tick any match reaches — `u32::MAX` ticks is over six years of game
-/// time — and the same sentinel convention as [`crate::tables::NO_RESPAWN`].
+/// time.
 pub const NO_TICK: u32 = u32::MAX;
 
 /// "No index": a route step, handler or beacon slot that is not set.
@@ -123,9 +119,6 @@ pub struct Binding {
     reason = "each flag is one fixed-width hashed field with its own meaning (pinned, the reflex's two, a resumed placement); folding them into a state machine would change the canonical encoding for no reader's gain"
 )]
 pub struct PlanState {
-    /// How many times this seat's commander has died **this match**
-    /// (`gp.v1.CmdrDeaths`). The only field that survives a segment.
-    pub deaths_match: u32,
     /// The route step in progress, or [`NO_INDEX`] once the route has ended and
     /// the fallback has taken over.
     pub cursor: u32,
@@ -213,7 +206,6 @@ pub struct PlanState {
 impl Default for PlanState {
     fn default() -> PlanState {
         PlanState {
-            deaths_match: 0,
             cursor: NO_INDEX,
             reached: NO_INDEX,
             stage: VisitState::NotStarted,
@@ -247,13 +239,9 @@ impl Default for PlanState {
 
 impl PlanState {
     /// The state a freshly sealed playbook starts in.
-    ///
-    /// `deaths_match` is carried over rather than zeroed: sealing a new
-    /// playbook for the next segment does not un-kill a commander.
     #[must_use]
-    pub fn sealed(plan: &Plan, deaths_match: u32, commander_hp: i32) -> PlanState {
+    pub fn sealed(plan: &Plan, commander_hp: i32) -> PlanState {
         PlanState {
-            deaths_match,
             cursor: 0,
             reached: NO_INDEX,
             stage: VisitState::NotStarted,
@@ -351,7 +339,6 @@ impl PlanState {
 
     /// Append this seat's block to the canonical encoding.
     fn encode(&self, enc: &mut Enc) {
-        enc.u32(self.deaths_match);
         enc.u32(self.cursor);
         enc.u32(self.reached);
         enc.u8(self.stage.id());
@@ -499,9 +486,7 @@ impl Interpreter {
     /// damage marker the reflex compares against — so sealing does not itself
     /// read as damage.
     pub fn seal(&mut self, seat: usize, plan: Plan, commander_hp: i32) {
-        // E7: rule: a seat with no state yet has died no times this match
-        let deaths = self.states.get(seat).map_or(0, |state| state.deaths_match);
-        let fresh = PlanState::sealed(&plan, deaths, commander_hp);
+        let fresh = PlanState::sealed(&plan, commander_hp);
         if let Some(slot) = self.plans.get_mut(seat) {
             *slot = Some(plan);
         }
@@ -510,30 +495,18 @@ impl Interpreter {
         }
     }
 
-    /// Book one commander death against a seat's match-long counter.
-    ///
-    /// Called by the match phase, which is the one place a death is booked, so
-    /// this counter and the seat table's per-Push one cannot drift apart.
-    pub fn book_death(&mut self, seat: usize) {
-        if let Some(state) = self.states.get_mut(seat) {
-            state.deaths_match = state.deaths_match.saturating_add(1);
-        }
-    }
-
     /// Reset every per-segment field as a Push opens.
     ///
     /// The playbook stops at segment end and nothing carries over except the
-    /// world itself (spec section 10) — and [`PlanState::deaths_match`], which
-    /// is a match-long question.
+    /// world itself (spec section 10).
     pub fn open_push(&mut self, commander_hp: &[i32]) {
         for (seat, state) in self.states.iter_mut().enumerate() {
             // E7: rule: a seat with no commander has no hit points to mark
             let hp = commander_hp.get(seat).copied().unwrap_or(0);
             match self.plans.get(seat).and_then(Option::as_ref) {
-                Some(plan) => *state = PlanState::sealed(plan, state.deaths_match, hp),
+                Some(plan) => *state = PlanState::sealed(plan, hp),
                 None => {
                     *state = PlanState {
-                        deaths_match: state.deaths_match,
                         last_hp: hp,
                         ..PlanState::default()
                     };
@@ -559,7 +532,6 @@ impl Interpreter {
     pub fn to_parts(&self) -> PlanParts {
         let mut parts = PlanParts::default();
         for state in &self.states {
-            parts.deaths_match.push(state.deaths_match);
             parts.cursor.push(state.cursor);
             parts.reached.push(state.reached);
             parts.stage.push(state.stage.id());
@@ -718,8 +690,6 @@ impl Interpreter {
 /// almost all padding.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct PlanParts {
-    /// Commander deaths this match, per seat.
-    pub deaths_match: Vec<u32>,
     /// The route cursor, per seat.
     pub cursor: Vec<u32>,
     /// The highest route index entered, per seat.
@@ -798,7 +768,6 @@ fn restored_state(
         return None;
     };
     Some(PlanState {
-        deaths_match: *parts.deaths_match.get(at)?,
         cursor: *parts.cursor.get(at)?,
         reached: *parts.reached.get(at)?,
         stage,
@@ -847,9 +816,6 @@ impl PlanParts {
     /// to notice.
     #[must_use]
     pub fn is_consistent(&self, seats: usize) -> bool {
-        if self.deaths_match.len() != seats {
-            return false;
-        }
         if self.cursor.len() != seats
             || self.reached.len() != seats
             || self.stage.len() != seats

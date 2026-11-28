@@ -44,7 +44,7 @@ fn prose(route: &str) -> String {
         r#"{{"schema_version":{{"major":1}},"kind":"PLAYBOOK",
         "meta":{{"title":"clauses","author_kind":"HUMAN"}},
         "declarative":{{"route":{route}}},
-        "on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":3}},
+        
         "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
     );
     let canonical =

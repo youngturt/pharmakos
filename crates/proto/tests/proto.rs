@@ -348,7 +348,6 @@ fn canonicalise_agrees_with_decode_then_encode() {
         "{\"schema_version\": {\"major\": 1, \"minor\": 0},\n",
         " \"meta\": {\"title\": \"Defaults\", \"author_kind\": \"HUMAN\", \"note\": \"\"},\n",
         " \"declarative\": {\"route\": [{\"label\": \"first\", \"hold\": {\"ms\": 1000}}]},\n",
-        " \"on_death\": {\"on_respawn\": \"CONTINUE\"},\n",
         " \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n",
         " \"kind\": \"PLAYBOOK\"}\n"
     );
@@ -909,8 +908,6 @@ fn the_rules_table_carries_item_90s_commander_beacon_and_map_numbers() {
     let commander = table.commander.expect("the commander block");
     assert_eq!(commander.hp, 300, "item 90");
     assert_eq!(commander.cost_per_second, 10, "item 90: 1.0 voxels/s");
-    assert_eq!(commander.respawn_base_ms, 30_000, "item 90");
-    assert_eq!(commander.respawn_growth_ms, 15_000, "item 90");
     assert_eq!(commander.arrive_radius_voxels, 2, "item 90");
     assert_eq!(commander.placement_range_voxels, 12, "item 90");
     assert_eq!(commander.interface_range_voxels, 4, "item 90, item 11");
@@ -2626,7 +2623,11 @@ fn an_omit_path_that_names_no_singular_field_is_refused() {
     }
     // A singular field the bytes do not carry is still a field: nothing is
     // left out, and the text is the whole message's.
-    for path in [&["on_death"][..], &["meta", "fingerprint"][..], &[][..]] {
+    for path in [
+        &["schema_version"][..],
+        &["meta", "fingerprint"][..],
+        &[][..],
+    ] {
         let mut out = String::new();
         json::write_wire_into("gp.v1.Playbook", &bytes, path, &mut out).expect("a field");
         assert_eq!(out, json::encode(&playbook).expect("it writes"), "{path:?}");

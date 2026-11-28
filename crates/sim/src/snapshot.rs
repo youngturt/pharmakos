@@ -85,7 +85,8 @@ use serde::{Deserialize, Serialize};
 /// round limit, the effective per-round length list, the segment's start tick
 /// and length, **the coming segment's length** and the outcome — and the three
 /// per-seat match columns (the elimination tick, the commander's death count
-/// for this Push and any pending respawn). The coming segment's length is the
+/// for this Push and any pending respawn; version 17 removes the last two).
+/// The coming segment's length is the
 /// number item 30 puts in this snapshot and nowhere else, and it is what
 /// `plan-core`'s `context::segment_length_ms` reads.
 ///
@@ -239,7 +240,18 @@ use serde::{Deserialize, Serialize};
 /// world restored from it would send a scout to a cell the unbroken run held
 /// fresh, or none to one it held due. The gateway's save refuses a version-15
 /// snapshot by its stamp first.
-pub const SNAPSHOT_VERSION: u32 = 16;
+///
+/// **Version 17 is the defeat rule** (S4's plan, step 1; decisions-log item
+/// 229, point 68). It removes three columns: each seat's commander death
+/// count for the Push (`seat_commander_deaths`), each seat's pending respawn
+/// tick (`seat_respawn_due`) and each seat's match-long death count
+/// (`plan_deaths_match`). Nobody comes back: a seat whose Keybearer dies is
+/// defeated on that tick, so none of the three has anything to hold. A
+/// version-16 file is refused rather than read, by its version before
+/// anything else is decoded: it was written under the respawn rule, and a
+/// world restored from it would defeat a seat the unbroken run brought back.
+/// The gateway's save refuses a version-16 snapshot by its stamp first.
+pub const SNAPSHOT_VERSION: u32 = 17;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -268,11 +280,6 @@ pub struct Snapshot {
     /// The tick each seat was eliminated at, or
     /// [`crate::tables::NOT_ELIMINATED`].
     pub seat_eliminated_at: Vec<u32>,
-    /// How many times each seat's commander has died in this Push (item 21).
-    pub seat_commander_deaths: Vec<u32>,
-    /// The tick each seat's commander is due back at, or
-    /// [`crate::tables::NO_RESPAWN`].
-    pub seat_respawn_due: Vec<u32>,
     /// The Quartermaster's round-robin cursor, per seat.
     pub seat_qm_cursor: Vec<u32>,
     /// Each seat's placement counter ([`crate::tables::SeatTable::placed`]).
@@ -563,8 +570,6 @@ pub struct Snapshot {
     /// The tick the match ended on; zero while it runs.
     pub match_ended_at: u32,
 
-    /// Commander deaths this **match**, per seat (`gp.v1.CmdrDeaths`).
-    pub plan_deaths_match: Vec<u32>,
     /// The route cursor, per seat, or [`crate::interpreter::state::NO_INDEX`]
     /// once the fallback has taken over.
     pub plan_cursor: Vec<u32>,
@@ -695,8 +700,6 @@ impl Default for Snapshot {
             seat_supply: Vec::new(),
             seat_draw: Vec::new(),
             seat_eliminated_at: Vec::new(),
-            seat_commander_deaths: Vec::new(),
-            seat_respawn_due: Vec::new(),
             seat_qm_cursor: Vec::new(),
             seat_placed: Vec::new(),
             seat_beacons_lost: Vec::new(),
@@ -819,7 +822,6 @@ impl Default for Snapshot {
             match_end_reason: 0,
             match_winner: SeatId::NEUTRAL.raw(),
             match_ended_at: 0,
-            plan_deaths_match: Vec::new(),
             plan_cursor: Vec::new(),
             plan_reached: Vec::new(),
             plan_stage: Vec::new(),
@@ -1335,8 +1337,6 @@ impl Snapshot {
             seat_supply: seats.supplies().iter().map(|k| k.raw()).collect(),
             seat_draw: seats.draws().iter().map(|k| k.raw()).collect(),
             seat_eliminated_at: seats.eliminated_at().to_vec(),
-            seat_commander_deaths: seats.commander_deaths().to_vec(),
-            seat_respawn_due: seats.respawn_due().to_vec(),
             seat_qm_cursor: seats.qm_cursors().to_vec(),
             seat_placed: seats.placed().to_vec(),
             seat_beacons_lost: seats.beacons_lost().to_vec(),
@@ -1496,7 +1496,6 @@ impl Snapshot {
             match_winner: state.winner,
             match_ended_at: state.ended_at,
 
-            plan_deaths_match: plan.deaths_match,
             plan_cursor: plan.cursor,
             plan_reached: plan.reached,
             plan_stage: plan.stage,
@@ -1682,8 +1681,6 @@ impl Snapshot {
             supply: self.seat_supply.iter().copied().map(Kw::new).collect(),
             draw: self.seat_draw.iter().copied().map(Kw::new).collect(),
             eliminated_at: self.seat_eliminated_at.clone(),
-            commander_deaths: self.seat_commander_deaths.clone(),
-            respawn_due: self.seat_respawn_due.clone(),
             qm_cursor: self.seat_qm_cursor.clone(),
             placed: self.seat_placed.clone(),
             beacons_lost: self.seat_beacons_lost.clone(),
@@ -2444,7 +2441,6 @@ impl Snapshot {
     /// through the restore's generic failure.
     fn restore_plan(&self) -> crate::interpreter::PlanParts {
         crate::interpreter::PlanParts {
-            deaths_match: self.plan_deaths_match.clone(),
             cursor: self.plan_cursor.clone(),
             reached: self.plan_reached.clone(),
             stage: self.plan_stage.clone(),

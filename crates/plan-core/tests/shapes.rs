@@ -126,7 +126,7 @@ fn at_or_under(text: &str, pointer: &str) -> Vec<(String, String)> {
 }
 
 /// A playbook with one route step and one rule: the frame every probe edits.
-const FRAME: &str = r#"{"schema_version":{"major":1},"meta":{"title":"Probe","author_kind":"HUMAN"},"kind":"PLAYBOOK","declarative":{"route":[{"label":"step_1","move":{"to":{"safest":{}}}}],"handlers":[{"id":"rule_1","when":{"segment_elapsed":{"ms":{"op":"GE","value":1000}}},"body":[{"label":"body_1","hold":{"ms":1000}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}]},"on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":2},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
+const FRAME: &str = r#"{"schema_version":{"major":1},"meta":{"title":"Probe","author_kind":"HUMAN"},"kind":"PLAYBOOK","declarative":{"route":[{"label":"step_1","move":{"to":{"safest":{}}}}],"handlers":[{"id":"rule_1","when":{"segment_elapsed":{"ms":{"op":"GE","value":1000}}},"body":[{"label":"body_1","hold":{"ms":1000}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}]},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
 
 /// `text` with `value` (JSON text) at `pointer`, every object on the way made.
 fn with_value(text: &str, pointer: &str, value: &str) -> String {
@@ -738,7 +738,7 @@ fn json_string(text: &str) -> String {
 fn naming(name: &str) -> String {
     let name = json_string(name);
     format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":{name},"author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":{name},"place_beacon":{{"at":{{"safest":{{}}}},"tags":[{name}]}}}},{{"label":"queue","interface":{{"beacon":{{"beacon_id":{name}}},"rows":[{{"queue_structure":{{"blueprint_id":{name}}}}}]}}}}],"handlers":[{{"id":{name},"when":{{"any":{{"items":[{{"step_reached":{{"label":{name}}}}},{{"rule_fired":{{"handler_id":{name}}}}}]}}}},"body":[{{"label":"body","hold":{{"ms":1000}}}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}}]}},"on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":{name},"author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":{name},"place_beacon":{{"at":{{"safest":{{}}}},"tags":[{name}]}}}},{{"label":"queue","interface":{{"beacon":{{"beacon_id":{name}}},"rows":[{{"queue_structure":{{"blueprint_id":{name}}}}}]}}}}],"handlers":[{{"id":{name},"when":{{"any":{{"items":[{{"step_reached":{{"label":{name}}}}},{{"rule_fired":{{"handler_id":{name}}}}}]}}}},"body":[{{"label":"body","hold":{{"ms":1000}}}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
     )
 }
 

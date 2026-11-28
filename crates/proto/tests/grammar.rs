@@ -111,14 +111,14 @@ fn a_quoted_zero_with_a_sign_or_a_leading_zero_is_refused_not_dropped_as_a_defau
 #[test]
 fn a_field_under_both_its_names_is_refused_by_both_readers() {
     for text in [
-        r#"{"on_death":{},"onDeath":{}}"#,
-        r#"{"onDeath":{},"on_death":{}}"#,
-        r#"{"on_death":null,"onDeath":{}}"#,
-        r#"{"on_death":{},"onDeath":null}"#,
-        r#"{"on_death":null,"onDeath":null}"#,
+        r#"{"schema_version":{},"schemaVersion":{}}"#,
+        r#"{"schemaVersion":{},"schema_version":{}}"#,
+        r#"{"schema_version":null,"schemaVersion":{}}"#,
+        r#"{"schema_version":{},"schemaVersion":null}"#,
+        r#"{"schema_version":null,"schemaVersion":null}"#,
         r#"{"meta":{"author_kind":"HUMAN","authorKind":"HUMAN"}}"#,
         r#"{"schema_version":{"major":1},"schemaVersion":{"minor":2}}"#,
-        r#"{"on_death":{"on_respawn":"CONTINUE","onRespawn":"CONTINUE"}}"#,
+        r#"{"meta":{"title":"a","author_kind":"HUMAN","authorKind":"SCRIPT"}}"#,
     ] {
         assert!(!accepted::<Playbook>(text), "{text}");
     }
@@ -127,12 +127,8 @@ fn a_field_under_both_its_names_is_refused_by_both_readers() {
         r#"{"probe_areas":[{"min":{"x":1}}],"probeAreas":[{"max":{"y":2}}]}"#
     ));
     // Either name alone is fine.
-    assert!(accepted::<Playbook>(
-        r#"{"on_death":{"on_respawn":"CONTINUE"}}"#
-    ));
-    assert!(accepted::<Playbook>(
-        r#"{"onDeath":{"onRespawn":"CONTINUE"}}"#
-    ));
+    assert!(accepted::<Playbook>(r#"{"schema_version":{"major":1}}"#));
+    assert!(accepted::<Playbook>(r#"{"schemaVersion":{"major":1}}"#));
 }
 
 #[test]

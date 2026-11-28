@@ -76,7 +76,7 @@ fn playbook(freshness: &str) -> String {
       "max_fires": 1
     }}]
   }},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 1}},
+  
   "fallback": {{"hold": {{"at": {{"beacon_anchor": {{"safest": {{}}}}}}}}}}
 }}
 "#

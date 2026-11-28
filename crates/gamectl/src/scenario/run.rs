@@ -263,6 +263,20 @@ pub struct Played {
     /// (`EventBus::dropped`), read as the run ends: events that reached no
     /// feed line, so `events` lacks them.
     pub dropped: u64,
+    /// The seats eliminated by the run's end, in seat order, each with the
+    /// tick it was eliminated at: the world's own hashed column
+    /// (`SeatTable::eliminated_at`), read as the run ends. The feed's
+    /// `seat_eliminated` line is everybody's and names no seat.
+    pub eliminated: Vec<Eliminated>,
+}
+
+/// A seat the match eliminated, and the tick it did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Eliminated {
+    /// The seat.
+    pub seat: u8,
+    /// The tick it was eliminated at.
+    pub tick: u32,
 }
 
 impl Played {
@@ -502,6 +516,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         hunts: Hunts::default(),
         fingerprints: BTreeMap::new(),
         dropped: 0,
+        eliminated: Vec::new(),
     };
     let mut seen = 0_usize;
     let mut index = 0_usize;
@@ -552,17 +567,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         drain(&surface, &mut seen, anchor, opened, &mut played)?;
         let ticks = play_push(&mut surface, &mut seen, opened, &mut played)?;
         if let Until::Segments = until {
-            let wanted = scenario
-                .segments
-                .get(index)
-                .map(|segment| ticks_of(segment.length_ms))
-                .ok_or_else(|| Failure::internal("a segment played past the file's list"))?;
-            if ticks != wanted {
-                return Err(Failure::new(
-                    Exit::Failed,
-                    strings::scenario_segment_short(index, ticks, wanted),
-                ));
-            }
+            segment_ran_its_length(&surface, scenario, index, ticks)?;
         }
 
         surface.end_recap().map_err(internal)?;
@@ -575,13 +580,67 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         surface.open_lull().map_err(internal)?;
         index = next_index(index)?;
     }
-    played.dropped = surface
+    let world = surface.host().map_err(internal)?.world();
+    played.dropped = world.event_bus().dropped();
+    played.eliminated = eliminated_in(world);
+    Ok(played)
+}
+
+/// Hold a listed segment to its length: segment `index` played `ticks`.
+///
+/// A match a defeat ends stops its segment short (the defeat rule,
+/// decisions-log item 235). In the file's last segment that is the match's own
+/// end and nothing below it goes unplayed; anywhere else the file lists a
+/// round the match never opens, and the run fails saying which.
+fn segment_ran_its_length(
+    surface: &Surface,
+    scenario: &Scenario,
+    index: usize,
+    ticks: u32,
+) -> Result<(), Failure> {
+    let wanted = scenario
+        .segments
+        .get(index)
+        .map(|segment| ticks_of(segment.length_ms))
+        .ok_or_else(|| Failure::internal("a segment played past the file's list"))?;
+    let ended = surface
         .host()
         .map_err(internal)?
-        .world()
-        .event_bus()
-        .dropped();
-    Ok(played)
+        .runner()
+        .outcome()
+        .is_some();
+    let last = next_index(index)? == scenario.segments.len();
+    // An ended match must have ended in the last segment, however many ticks
+    // of it ran: one that ends on an earlier segment's last tick still leaves
+    // the segments after it unplayed. A match still going must have run the
+    // segment's whole length.
+    if if ended { last } else { ticks == wanted } {
+        return Ok(());
+    }
+    Err(Failure::new(
+        Exit::Failed,
+        if ended {
+            strings::scenario_match_ended_early(index, ticks)
+        } else {
+            strings::scenario_segment_short(index, ticks, wanted)
+        },
+    ))
+}
+
+/// The seats `world` has eliminated, in seat order, each with its tick: the
+/// seat table's own hashed column.
+fn eliminated_in(world: &pharmakos_sim::World) -> Vec<Eliminated> {
+    let seats = world.seats();
+    seats
+        .seats()
+        .iter()
+        .zip(seats.eliminated_at())
+        .filter(|(_, at)| **at != pharmakos_sim::tables::NOT_ELIMINATED)
+        .map(|(seat, at)| Eliminated {
+            seat: *seat,
+            tick: *at,
+        })
+        .collect()
 }
 
 /// Whether [`play_until`] opens another round after the one whose recap has
@@ -1561,6 +1620,7 @@ mod tests {
             hunts: Hunts::default(),
             fingerprints: std::collections::BTreeMap::new(),
             dropped: 0,
+            eliminated: Vec::new(),
         }
     }
 

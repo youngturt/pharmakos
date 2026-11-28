@@ -68,14 +68,9 @@ pub fn event_text(event: &Event) -> String {
             String::from("The ash buried the oldest ruin to make room for a new one.")
         }
         EventKind::SeatEliminated => format!("{seat} was eliminated.", seat = capitalise(&seat)),
-        EventKind::CommanderDied => format!(
-            "The commander of {seat} died. That is death {} in this Push.",
-            event.value
-        ),
-        EventKind::CommanderRespawned => format!(
-            "The commander of {seat} came back after {} ticks.",
-            event.value
-        ),
+        // The defeat rule: nobody comes back, and the seat's elimination is
+        // the next line of the same tick.
+        EventKind::CommanderDied => format!("The commander of {seat} died."),
         EventKind::UnitSealedIn => {
             format!("A unit of {seat} is sealed in and has parked where it stopped.")
         }
@@ -723,10 +718,11 @@ pub const MEMO_DARK_STAKE: &str = "Notice of loss. A Stake has gone dark. Its wo
      neutral ruins, which any seat's drones may salvage, and its drones re-home to your nearest \
      beacon.";
 
-/// The commander's first death's memo.
-pub const MEMO_FIRST_DEATH: &str = "Notice of absence. Your Keybearer was lost and will return \
-     at your core after the usual delay, or at your nearest beacon if the core is gone. Nothing \
-     you sealed changes in the meantime.";
+/// The commander's death's memo: the defeat rule (decisions-log item 229,
+/// point 68). The memo keeps its id, `first_death`, which a save holds.
+pub const MEMO_FIRST_DEATH: &str = "Notice of loss. Your Keybearer was lost, and no other \
+     holds your seal. Your charter is closed: your Stakes go dark, your drones stand down and \
+     your works stand as neutral ruins.";
 
 /// The first licence's memo: what it now allows (S3's `gwr`; decision 4's
 /// copy). `vents` is the rules table's `licences.resonance_vents` and
@@ -1145,10 +1141,8 @@ mod tests {
     #[test]
     fn a_line_names_the_seat_it_is_about_and_never_a_playbook() {
         let text = event_text(&event(EventKind::CommanderDied, Some(2), 3));
-        assert_eq!(
-            text,
-            "The commander of seat 2 died. That is death 3 in this Push."
-        );
+        // The defeat rule: a commander dies once, so the line counts nothing.
+        assert_eq!(text, "The commander of seat 2 died.");
         let text = event_text(&event(EventKind::StructureRuined, None, 0));
         assert!(text.contains("an unclaimed asset"), "{text}");
     }

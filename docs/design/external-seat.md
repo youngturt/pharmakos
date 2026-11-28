@@ -166,8 +166,8 @@ gamectl match tally --dir <dir>
 seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
 holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
 then does it count: one JSON object, `pharmakos.match-tally.v1`, with the match's values, the
-rounds replayed, how the match ended when it has, `events_dropped`, and `counts`, one line for
-each round, seat and event kind that occurred
+rounds replayed, how the match ended when it has, `events_dropped`, `eliminated`, and `counts`,
+one line for each round, seat and event kind that occurred
 (`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).
 
 What a count is:
@@ -183,7 +183,11 @@ What a count is:
   lost. The match-wide kinds (`seat_eliminated`, `final_audit`, `match_ended` and the phases'
   openings) carry no seat (`"seat": null`), and neither does an event about something no seat
   owns; who won and each seat's audit line are in `ending`.
-  Which seat was eliminated is not in the tally yet.
+- **Who was eliminated** is `eliminated`: one line a seat, with the tick it was eliminated at
+  (`{"seat": 1, "tick": 7429}`), in seat order, for a seat whose Keybearer died or that lost its
+  last Stake (decisions-log item 235). It is read from the replayed world's own column, which the
+  matched chain hashes, and not from a feed line, so a dropped event cannot shorten it. The list
+  covers the rounds replayed, whether or not they ended the match.
 
 What is refused:
 

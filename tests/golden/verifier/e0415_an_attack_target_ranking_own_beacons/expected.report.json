@@ -23,10 +23,10 @@
       "beginner": "A Defend beacon protects your own beacons, and an Attack beacon attacks an enemy's, so a selector there has to look among the right side's beacons."
     }
   ],
-  "report_hash": "4MynPZU5AKQ=",
-  "rules_hash": "ZBBV6w04gVo=",
-  "plan_fingerprint": "spscYEjmU3c=",
-  "verifier_version": "0.1.0-s3.9",
+  "report_hash": "z1TuB2oDz7k=",
+  "rules_hash": "c38sXm4SM5s=",
+  "plan_fingerprint": "FLDEih5kANI=",
+  "verifier_version": "0.1.0-s4.0",
   "size_units": 1,
   "size_budget": 128
 }

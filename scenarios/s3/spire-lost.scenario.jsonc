@@ -22,7 +22,10 @@
 // `the_sphere_returns_to_its_base_on_the_tick_the_spire_is_destroyed` holds
 // the rule). The raiders then take the stone itself, still in reach of the
 // aim, at 22501. `event_fired` has no value predicate (register M-05), so the
-// chain is what pins which structure fell.
+// chain is what pins which structure fell. Seat 0's commander, standing at
+// the stone, dies to the same raid at 22571: the seat is defeated and the
+// match ends there, short of round 4's eight minutes (the defeat rule,
+// decisions-log item 235).
 {
   "format": "pharmakos.scenario.v1",
   "name": "spire-lost",
@@ -57,6 +60,10 @@
       "note": "Round 4: the Spire falls to the raid at tick 22324, seat 0's first loss of the match; the stone's sphere is its base from that tick." },
     { "assert": "event_fired", "event": "beacon_destroyed", "seat": 0, "by_tick": 22501,
       "note": "The raiders then take the stone, at tick 22501." },
+    { "assert": "event_fired", "event": "seat_eliminated", "by_tick": 22571,
+      "note": "The raid kills seat 0's commander at the stone: the seat is defeated on that tick. The line is everybody's and names no seat." },
+    { "assert": "event_fired", "event": "match_ended", "by_tick": 22571,
+      "note": "One seat is left, so the match ends there." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/spire-lost/expected.hashes.txt",
       "note": "crates/gamectl/tests/scenarios.rs' `the_s3_scenarios_pin_their_beats` holds the events log, the exact ticks and the verifier's codes round by round. Byte-identical on Windows, Linux and macOS." }

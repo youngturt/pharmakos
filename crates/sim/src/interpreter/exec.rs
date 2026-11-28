@@ -12,9 +12,12 @@
 //!    what `cmdr_took_damage_within` reads — and **re-arms the reflex**, which
 //!    is what "it re-fires only after new damage" means in code (item 24).
 //! 2. **A dead commander drives nothing.** Death interrupts any visit in
-//!    progress (spec section 4); the step is cleared, so the route resumes at
-//!    the step the commander was on when it comes back
-//!    (`on_death.on_respawn = CONTINUE`, the only value v1 defines).
+//!    progress (spec section 4): the step fails as `commander_dead` and is
+//!    cleared, by [`abort_for_death`], which the match phase calls on the
+//!    tick of the death whatever tick that is, a decision tick or not.
+//!    Nobody comes back: the same match phase defeats the seat (the defeat
+//!    rule, decisions-log item 229, point 68), and a defeated seat makes no
+//!    further decision.
 //! 3. **The reflex**, the only interrupt. At commander HP ≤
 //!    [`REFLEX_HP_PERCENT`] it aborts any visit, walks the commander to the
 //!    safest own beacon, and nothing else runs until it arrives; then the route
@@ -86,29 +89,10 @@ pub(crate) fn decide(
     state.last_hp = hp;
 
     if hp <= 0 {
-        // Spec section 4: death interrupts any visit in progress. The step is
-        // forgotten rather than failed, because `on_respawn: CONTINUE` resumes
-        // the route at the step the commander was on — and a step that starts
-        // again re-pins its selector and pays the handshake again.
-        if state.stage != VisitState::NotStarted {
-            let subject = state.pinned_beacon();
-            emit(
-                world,
-                tick,
-                EventKind::StepFailed,
-                seat,
-                subject,
-                None,
-                StepFailed::bare(StepFailure::CommanderDead).value(),
-            );
-            drop_step(world, seat, state);
-        }
-        state.reflex_active = false;
+        // A commander killed earlier in this tick: this tick's match phase
+        // fails its step and defeats its seat ([`abort_for_death`]), so that
+        // a death says the same thing on a decision tick as on any other.
         return;
-    }
-
-    if !state.in_fallback() && out_of_deaths(world, seat_index, plan) {
-        enter_fallback(world, seat, state, plan);
     }
 
     if run_reflex(world, seat, seat_index, state, units) {
@@ -145,28 +129,6 @@ pub(crate) fn decide(
     } else {
         advance_route(world, seat, seat_index, state, plan, units);
     }
-}
-
-/// Whether the commander has died more often this segment than the playbook's
-/// `on_death` block allows.
-///
-/// **A `max_deaths_before_fallback` of zero reads as no limit: ruled** (S3's
-/// plan, decision 8, by decisions-log item 154 (4); register S3-09), and the
-/// verifier says so with an `I0003` note. `max_deaths_before_fallback` is a
-/// `uint32` and proto3 has no presence on one, so zero and unset are the same
-/// bytes. Zero reads as **no limit** here, because the alternative — the
-/// fallback taking over before the commander has died at all — makes the
-/// required `on_death` block impossible to write without a number.
-fn out_of_deaths(world: &World, seat_index: usize, plan: &Plan) -> bool {
-    let limit = plan.max_deaths_before_fallback();
-    if limit == 0 {
-        return false;
-    }
-    world
-        .seats()
-        .commander_deaths()
-        .get(seat_index)
-        .is_some_and(|deaths| *deaths >= limit)
 }
 
 /// The fixed 20 % reflex. Returns `true` when it is holding the decision.
@@ -2060,6 +2022,43 @@ fn drop_step(world: &mut World, seat: SeatId, state: &mut PlanState) {
         world.refund_deploy(seat);
     }
     state.clear_step();
+}
+
+/// A seat's commander died: fail the step it was on and clear it.
+///
+/// Spec section 4: death interrupts any visit in progress. The step fails as
+/// `commander_dead`, and a deploy still running is refunded in full
+/// ([`drop_step`]; spec section 5). Called by the match phase on the tick of
+/// the death, before the seat is defeated, so the line and the refund do not
+/// depend on whether that tick was a decision tick. A seat that was on no
+/// step says nothing.
+pub(crate) fn abort_for_death(
+    world: &mut World,
+    interpreter: &mut crate::interpreter::state::Interpreter,
+    seat_index: usize,
+) {
+    let Some(seat) = world.seats().seats().get(seat_index).copied() else {
+        return;
+    };
+    let seat = SeatId::new(seat);
+    let Some(state) = interpreter.state_mut(seat_index) else {
+        return;
+    };
+    if state.stage != VisitState::NotStarted {
+        let subject = state.pinned_beacon();
+        let tick = world.tick();
+        emit(
+            world,
+            tick,
+            EventKind::StepFailed,
+            seat,
+            subject,
+            None,
+            StepFailed::bare(StepFailure::CommanderDead).value(),
+        );
+        drop_step(world, seat, state);
+    }
+    state.reflex_active = false;
 }
 
 /// Refund every deploy still running as the segment closes, and forget that

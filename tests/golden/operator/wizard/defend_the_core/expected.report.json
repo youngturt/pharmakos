@@ -5,16 +5,6 @@
     {
       "code": "I0003",
       "severity": "info",
-      "path": "/on_death/max_deaths_before_fallback",
-      "related_paths": [],
-      "message": "`max_deaths_before_fallback` is omitted and reads as 0, no limit.",
-      "beginner": "A setting left out takes its named default.",
-      "suggestions": [],
-      "map_refs": []
-    },
-    {
-      "code": "I0003",
-      "severity": "info",
       "path": "/declarative/route/0/on_fail",
       "related_paths": [],
       "message": "`on_fail` is omitted and reads as SKIP.",
@@ -61,26 +51,42 @@
       "map_refs": []
     },
     {
+      "code": "I0003",
+      "severity": "info",
+      "path": "/declarative/handlers/0/body/0/on_fail",
+      "related_paths": [],
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/handlers/0/body/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "machine_applicable"
+        }
+      ],
+      "map_refs": []
+    },
+    {
       "code": "I0007",
       "severity": "info",
       "path": "",
       "related_paths": [],
-      "message": "3 more `I0003` not listed: a report lists at most 4 of one code one by one.",
-      "beginner": "Not shown: 3 more `I0003`. They say the same kind of thing as the ones shown.",
+      "message": "2 more `I0003` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 2 more `I0003`. They say the same kind of thing as the ones shown.",
       "suggestions": [],
       "map_refs": []
     }
   ],
-  "report_hash": "zTbvGqRN+KQ=",
-  "rules_hash": "ZBBV6w04gVo=",
-  "plan_fingerprint": "4+I2x7IYKBI=",
-  "verifier_version": "0.1.0-s3.9",
+  "report_hash": "2WIubkIyvrw=",
+  "rules_hash": "c38sXm4SM5s=",
+  "plan_fingerprint": "xm1/4IZZ7kg=",
+  "verifier_version": "0.1.0-s4.0",
   "size_units": 8,
   "size_budget": 128,
   "left_out": [
     {
       "code": "I0003",
-      "count": 3,
+      "count": 2,
       "max": 4,
       "severity": "info"
     }

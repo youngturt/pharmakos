@@ -568,7 +568,7 @@ fn hold_playbook() -> pharmakos_proto::gp::v1::Playbook {
         r#"{"schema_version":{"major":1},"#,
         r#""meta":{"title":"hold","author_kind":"HUMAN"},"#,
         r#""declarative":{"route":[{"label":"h","hold":{"ms":60000}}]},"#,
-        r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":3},"#,
+        r#""#,
         r#""fallback":{"hold":{"at":{"safest":{}}}},"#,
         r#""kind":"PLAYBOOK"}"#
     ))

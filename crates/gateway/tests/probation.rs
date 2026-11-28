@@ -604,16 +604,18 @@ fn a_resumed_lull_forgets_a_countdown_of_0() {
 // ---------------------------------------------------------------------------
 
 /// A Probation match's human seat is issued **first death** at its
-/// commander's first death, once: on its own feed (the line's text and its
-/// `ledger_memo` payload), and on its recap. The memo survives a save and a
-/// resume, through the file's own text, as the store a later trigger is
-/// checked against. The same match `custom` issues no memo at all, nor does
-/// the other seat of the Probation match get one.
+/// commander's death, once: on its own feed (the line's text and its
+/// `ledger_memo` payload), and on its recap. That death defeats the seat and
+/// ends a match of two (the defeat rule, decisions-log item 235), so the memo
+/// is read on the ended match, and a memo's survival of a save and a resume
+/// is `a_beacon_destroyed_issues_the_dark_stake_memo`'s. The same match
+/// `custom` issues no memo at all, nor does the other seat of the Probation
+/// match get one.
 ///
 /// `scenarios/s2/hunt-the-commander`: seat 0's Attack beacon hunts seat 1's
 /// commander, here the human's, when it walks into sight.
 #[test]
-fn a_memo_fires_once_survives_a_resume_and_never_in_a_custom_match() {
+fn the_first_death_memo_fires_once_at_the_defeat_and_never_in_a_custom_match() {
     const SEGMENT_MS: i32 = 480_000;
     let hunter = committed("scenarios/s2/hunt-the-commander.playbook.jsonc");
     let quarry = committed("scenarios/s2/hunt-the-commander.enemy.playbook.jsonc");
@@ -643,46 +645,31 @@ fn a_memo_fires_once_survives_a_resume_and_never_in_a_custom_match() {
         if preset == Preset::Custom {
             continue;
         }
-        if let Some((_, text, _)) = feed_of(&mut surface, 1)
+        let memo = feed_of(&mut surface, 1)
             .into_iter()
             .find(|(kind, ..)| kind == "ledger_memo")
-        {
-            assert_eq!(text, pharmakos_gateway::strings::MEMO_FIRST_DEATH);
-        }
-
-        // A save at round 2's Lull, through the file's own text, resumed.
-        next_lull(&mut surface);
-        let saved = surface.lull_save().expect("a Lull saves");
+            .map(|(_, text, _)| text);
         assert_eq!(
-            saved
-                .seats
-                .iter()
-                .find(|seat| seat.seat == 1)
-                .map(|seat| seat.memos.clone()),
-            Some(vec![Memo::FirstDeath]),
-            "the save holds the memo issued"
+            memo.as_deref(),
+            Some(pharmakos_gateway::strings::MEMO_FIRST_DEATH),
+            "the memo's own words, on the seat's feed"
         );
-        let mut resumed = resume("m-memo", &saved, Preset::Probation, SEGMENT_MS, 2);
+        assert!(surface.end_recap().expect("the recap ends"));
         assert_eq!(
-            memos_on_the_recap(&mut resumed, 1),
-            vec![String::from(Memo::FirstDeath.name())],
-            "the memo the match issued is still the seat's"
+            surface.time().phase,
+            Phase::Ended,
+            "the death defeats the seat, which ends a match of two"
         );
-        // What a resume put back is the store a memo is checked against
-        // before it is issued (`Surface::issue_memo`); the unit test
-        // `a_memo_is_the_human_seats_once_and_never_a_recycles` pins that a
-        // held memo is never issued again. A resumed Lull's feed is a fresh
-        // segment's, so asserting it holds no memo could not fail, and is
-        // not asserted.
     }
 }
 
 /// **Dark Stake**: one of the human seat's beacons destroyed issues the memo
 /// once (`scenarios/s2/breach-and-raze`: seat 0's raiders destroy seat 1's
-/// walled beacon).
+/// walled beacon). The memo survives a save and a resume, through the file's
+/// own text, as the store a later trigger is checked against.
 #[test]
 fn a_beacon_destroyed_issues_the_dark_stake_memo() {
-    let mut surface = hosted_under("m-stake", Preset::Probation, Some(1), 480_000, 1);
+    let mut surface = hosted_under("m-stake", Preset::Probation, Some(1), 480_000, 2);
     let admin = admin_token(&mut surface);
     let mut elapsed = 0_i32;
     submit(
@@ -705,6 +692,30 @@ fn a_beacon_destroyed_issues_the_dark_stake_memo() {
         memos_on_the_feed(&mut surface, 1),
         vec![String::from(Memo::DarkStake.name())]
     );
+
+    // A save at round 2's Lull, through the file's own text, resumed.
+    next_lull(&mut surface);
+    let saved = surface.lull_save().expect("a Lull saves");
+    assert_eq!(
+        saved
+            .seats
+            .iter()
+            .find(|seat| seat.seat == 1)
+            .map(|seat| seat.memos.clone()),
+        Some(vec![Memo::DarkStake]),
+        "the save holds the memo issued"
+    );
+    let mut resumed = resume("m-stake", &saved, Preset::Probation, 480_000, 2);
+    assert_eq!(
+        memos_on_the_recap(&mut resumed, 1),
+        vec![String::from(Memo::DarkStake.name())],
+        "the memo the match issued is still the seat's"
+    );
+    // What a resume put back is the store a memo is checked against before
+    // it is issued (`Surface::issue_memo`); the unit test
+    // `a_memo_is_the_human_seats_once_and_never_a_recycles` pins that a held
+    // memo is never issued again. A resumed Lull's feed is a fresh segment's,
+    // so asserting it holds no memo could not fail, and is not asserted.
 }
 
 /// **Power shortfall**: the human seat's first brownout issues the memo

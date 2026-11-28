@@ -233,7 +233,7 @@ fn a_file_under_the_cap_whose_canonical_text_is_over_it_still_verifies() {
         })
         .collect();
     let text = format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"cap","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"cap","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
         steps.join(",")
     );
     let canonical = pharmakos_plan_core::canonicalise_text(&text)
@@ -272,7 +272,6 @@ fn a_long_pointer_is_printed_whole() {
       "initial": {"priority": "NORMAL", "mandate": {"roe": "FREE_FIRE", "defend": {
         "protect": [{"beacon": {"beacon_id": "b_77"}}]}}}}}
   ]},
-  "on_death": {"on_respawn": "CONTINUE"},
   "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}}
 }"#;
     let path = scratch_file("a_long_pointer.jsonc", text.as_bytes());

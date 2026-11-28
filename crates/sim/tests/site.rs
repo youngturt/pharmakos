@@ -123,7 +123,6 @@ fn playbook(route: &str) -> gp::v1::Playbook {
             "{{\"schema_version\":{{\"major\":1}},",
             "\"meta\":{{\"title\":\"site\",\"author_kind\":\"HUMAN\"}},",
             "\"declarative\":{{\"route\":[{route}]}},",
-            "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
             "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
             "\"kind\":\"PLAYBOOK\"}}"
         ),
@@ -1586,12 +1585,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (104, 0x7798_7618_afae_eeba),
-            (105, 0xd58b_fb5c_72bf_a5e2),
-            (106, 0x5416_8f40_1d06_1a0f),
-            (181, 0x1620_ef8d_0b41_833b),
-            (182, 0xf986_c544_cacb_fcfc),
-            (183, 0xc0a7_dbad_0c68_15d9)
+            (104, 0x57b3_6cc3_564f_ea89),
+            (105, 0x9364_8693_05c0_6b6f),
+            (106, 0x8e2f_142c_d3da_c022),
+            (181, 0xd544_c4a3_b9d2_f0fe),
+            (182, 0x2379_d9c6_718e_5650),
+            (183, 0x5d50_d5e1_6d65_0509)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1618,12 +1617,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (104, 0x3c33_5a34_a9e3_2c13),
-            (105, 0x2ed1_bebd_a928_98cf),
-            (106, 0x90ed_6241_0749_9069),
-            (138, 0xaa25_4f17_69d4_cea5),
-            (139, 0x003d_0d68_a7a8_a865),
-            (140, 0xda4d_1bd7_7c6a_7e76)
+            (104, 0xf0d9_25d0_7eb4_c372),
+            (105, 0x618e_bd5f_9c7b_4599),
+            (106, 0xdb39_c520_a76f_3508),
+            (138, 0xdf9b_13a6_eb10_4dfa),
+            (139, 0x6a2b_b949_0a14_0786),
+            (140, 0xd28f_5b62_454a_6e1c)
         ],
         "the duel's chain at its first shell and its first refill"
     );

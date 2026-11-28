@@ -739,7 +739,6 @@ const BROKEN: &str = concat!(
     "   {\"label\": \"first\", \"hold\": {\"ms\": -1}},\n",
     "   {\"label\": \"second\", \"hold\": {\"ms\": -2}}\n",
     " ]},\n",
-    " \"on_death\": {\"on_respawn\": \"CONTINUE\"},\n",
     " \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n",
     " \"kind\": \"PLAYBOOK\"}\n",
 );
@@ -792,7 +791,6 @@ fn walk_east(surface: &Surface) -> String {
             "{{\"schema_version\": {{\"major\": 1}},\n",
             " \"meta\": {{\"title\": \"East\", \"author_kind\": \"HUMAN\"}},\n",
             " \"declarative\": {{\"route\": [{}]}},\n",
-            " \"on_death\": {{\"on_respawn\": \"CONTINUE\"}},\n",
             " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},\n",
             " \"kind\": \"PLAYBOOK\"}}\n"
         ),

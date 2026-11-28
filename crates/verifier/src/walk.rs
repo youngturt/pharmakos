@@ -16,7 +16,7 @@
 //! way back, so a callback that raises nothing costs no allocation, and one
 //! that raises a diagnostic copies the pointer then (S3's `vfyq`).
 //!
-//! The order is document order — route before handlers, `on_death` before
+//! The order is document order — route before handlers, handlers before
 //! `fallback`, a list in its own order — which is the order diagnostics come out
 //! in, and therefore part of what `report_hash` covers.
 
@@ -650,7 +650,6 @@ fn walk_condition(node: &Condition, here: &mut Here, visitor: &mut dyn Visit) {
         Some(
             condition::Node::CmdrHpPct(_)
             | condition::Node::CmdrTookDamageWithin(_)
-            | condition::Node::CmdrDeaths(_)
             | condition::Node::SegmentElapsed(_)
             | condition::Node::EnemyBeaconKnown(_)
             | condition::Node::Treasury(_)

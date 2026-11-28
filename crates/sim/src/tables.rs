@@ -587,9 +587,9 @@ impl UnitTable {
 
     /// The hit-point column, to write into.
     ///
-    /// Three callers, all in [`crate::world`]'s tick: the combat phase's damage
-    /// drain, elimination disbanding a seat's units on the spot, and a
-    /// commander coming back from a respawn. A unit's hit points are the one
+    /// Two callers, both in [`crate::world`]'s tick: the combat phase's damage
+    /// drain and elimination disbanding a seat's units on the spot. A unit's
+    /// hit points are the one
     /// thing about it that a phase other than movement changes.
     pub fn hit_points_mut(&mut self) -> &mut [Hp] {
         &mut self.hp
@@ -598,8 +598,8 @@ impl UnitTable {
     /// The position column, to write into.
     ///
     /// Movement writes it through [`UnitTable::movement_columns`]; this is for
-    /// the one write that is not a walk — a commander reappearing at its core
-    /// after a respawn (item 21).
+    /// the writes that are not a walk (a unit carried by the ground it stands
+    /// on, [`crate::support`], among them).
     pub fn positions_mut(&mut self) -> &mut [[Fx; 3]] {
         &mut self.pos
     }
@@ -831,10 +831,6 @@ pub struct MovementColumns<'a> {
 /// of game time ([`crate::math::quantity::Tick::next`]).
 pub const NOT_ELIMINATED: u32 = u32::MAX;
 
-/// "No respawn is pending" — the value [`SeatTable::respawn_due`] carries for a
-/// seat whose commander is alive.
-pub const NO_RESPAWN: u32 = u32::MAX;
-
 /// "This unit is doing no timed work" — the value [`UnitTable::busy_until`]
 /// carries for a unit that is walking, idle or parked.
 ///
@@ -958,11 +954,9 @@ pub struct Tally {
 /// snapshot need from day one, so that adding the real columns is an ordinary
 /// extension rather than a new table.
 ///
-/// The last three columns are T10's, and two of them are **per-Push state**
-/// (item 21): the commander's death counter and its pending respawn are reset
-/// when a Push opens, so that a seat's fifth death in round 1 does not price
-/// its first death in round 2. `eliminated_at` is not — elimination is for the
-/// match.
+/// `eliminated_at` is T10's, and is for the match. (Two per-Push columns sat
+/// beside it until the defeat rule, the commander's death counter and its
+/// pending respawn: nobody comes back, decisions-log item 229, point 68.)
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SeatTable {
     count: u32,
@@ -971,8 +965,6 @@ pub struct SeatTable {
     supply: Reserved<Kw>,
     draw: Reserved<Kw>,
     eliminated_at: Reserved<u32>,
-    commander_deaths: Reserved<u32>,
-    respawn_due: Reserved<u32>,
     qm_cursor: Reserved<u32>,
     placed: Reserved<u32>,
     beacons_lost: Reserved<u32>,
@@ -992,8 +984,6 @@ impl SeatTable {
             supply: Reserved::with_capacity(n),
             draw: Reserved::with_capacity(n),
             eliminated_at: Reserved::with_capacity(n),
-            commander_deaths: Reserved::with_capacity(n),
-            respawn_due: Reserved::with_capacity(n),
             qm_cursor: Reserved::with_capacity(n),
             placed: Reserved::with_capacity(n),
             beacons_lost: Reserved::with_capacity(n),
@@ -1009,8 +999,6 @@ impl SeatTable {
         self.supply.push(supply);
         self.draw.push(draw);
         self.eliminated_at.push(NOT_ELIMINATED);
-        self.commander_deaths.push(0);
-        self.respawn_due.push(NO_RESPAWN);
         self.qm_cursor.push(BeaconId::NONE.raw());
         self.placed.push(0);
         self.beacons_lost.push(0);
@@ -1183,26 +1171,11 @@ impl SeatTable {
             .is_some_and(|at| *at == NOT_ELIMINATED)
     }
 
-    /// How many times each seat's commander has died **in this Push**
-    /// (item 21).
-    #[must_use]
-    pub fn commander_deaths(&self) -> &[u32] {
-        &self.commander_deaths
-    }
-
-    /// The tick each seat's commander is due back at, or [`NO_RESPAWN`].
-    #[must_use]
-    pub fn respawn_due(&self) -> &[u32] {
-        &self.respawn_due
-    }
-
-    /// The three match columns, to write into. [`crate::world`]'s match phase
+    /// The match column, to write into. [`crate::world`]'s match phase
     /// is the only caller.
     pub fn match_columns(&mut self) -> MatchColumns<'_> {
         MatchColumns {
             eliminated_at: &mut self.eliminated_at,
-            commander_deaths: &mut self.commander_deaths,
-            respawn_due: &mut self.respawn_due,
         }
     }
 
@@ -1214,8 +1187,6 @@ impl SeatTable {
             || columns.supply.len() != n
             || columns.draw.len() != n
             || columns.eliminated_at.len() != n
-            || columns.commander_deaths.len() != n
-            || columns.respawn_due.len() != n
             || columns.qm_cursor.len() != n
             || columns.placed.len() != n
             || columns.beacons_lost.len() != n
@@ -1233,8 +1204,6 @@ impl SeatTable {
         self.supply = columns.supply.into();
         self.draw = columns.draw.into();
         self.eliminated_at = columns.eliminated_at.into();
-        self.commander_deaths = columns.commander_deaths.into();
-        self.respawn_due = columns.respawn_due.into();
         self.qm_cursor = columns.qm_cursor.into();
         self.placed = columns.placed.into();
         self.beacons_lost = columns.beacons_lost.into();
@@ -1258,10 +1227,6 @@ pub struct SeatColumns {
     pub draw: Vec<Kw>,
     /// Elimination ticks, or [`NOT_ELIMINATED`].
     pub eliminated_at: Vec<u32>,
-    /// Commander deaths this Push.
-    pub commander_deaths: Vec<u32>,
-    /// Pending respawn ticks, or [`NO_RESPAWN`].
-    pub respawn_due: Vec<u32>,
     /// The Quartermaster's round-robin cursor, per seat.
     pub qm_cursor: Vec<u32>,
     /// The placement counter, per seat ([`SeatTable::placed`]).
@@ -1283,19 +1248,11 @@ pub struct PowerColumns<'a> {
     pub draw: &'a mut [Kw],
 }
 
-/// The three match columns, borrowed together.
-///
-/// One borrow rather than three accessors because the match phase writes all
-/// three in the same loop — a seat that is eliminated stops counting deaths and
-/// drops its pending respawn in one step.
+/// The match column, borrowed to write into.
 #[derive(Debug)]
 pub struct MatchColumns<'a> {
     /// Elimination ticks, or [`NOT_ELIMINATED`].
     pub eliminated_at: &'a mut [u32],
-    /// Commander deaths this Push.
-    pub commander_deaths: &'a mut [u32],
-    /// Pending respawn ticks, or [`NO_RESPAWN`].
-    pub respawn_due: &'a mut [u32],
 }
 
 /// A target row's wall top when the row is no wall ([`TargetTable::wall_tops`]):

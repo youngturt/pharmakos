@@ -176,7 +176,6 @@ fn visit(mut world: World, row: &str) -> (Vec<StepFailure>, Runner) {
             "{{\"label\":\"write\",\"interface\":{{\"beacon\":{{\"beacon_id\":\"b_01\"}},",
             "\"rows\":[{row}]}},\"timeout_ms\":800000,\"on_fail\":{{\"action\":\"SKIP\"}}}},",
             "{{\"label\":\"stand\",\"hold\":{{\"ms\":60000}}}}]}},",
-            "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
             "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
             "\"kind\":\"PLAYBOOK\"}}"
         ),

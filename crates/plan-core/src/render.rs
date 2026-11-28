@@ -86,8 +86,8 @@
 //! value the prose does not show (a step's label, a rule's id, a note, a
 //! setting a clause leaves out at zero) is no chip, and neither is a list, a
 //! wall's box, an Attack's staging voxel or a selector's filter, which no one
-//! [`crate::shape::Shape`] describes. The tail blocks (the death limit, the
-//! fallback, the options) are no rule or step, so they carry none.
+//! [`crate::shape::Shape`] describes. The tail blocks (the fallback, the
+//! options) are no rule or step, so they carry none.
 //!
 //! Every chip is built where its words are written, through [`Text`]: a span
 //! is counted, never searched for, so a value written twice in one sentence
@@ -118,11 +118,11 @@ use pharmakos_proto::gp::v1::feature_ref::{self, Coverage, Rank};
 use pharmakos_proto::gp::v1::{
     AttackSettings, BeaconFilter, BeaconRef, BuildSettings, Condition, DefendSettings, Fallback,
     FeatureRef, Freshness, Handler, InterfaceRow, Location, MandateSettings, MineSettings,
-    NearPlace, OnDeath, Options, Playbook, Step, SurveySettings, Voxel, attack_settings,
-    attack_target, beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct,
-    condition, defend_settings, enemy_structure_near, fallback, freshness, handler, int_compare,
-    interface_row, location, mandate_settings, meta, mine_settings, near_place, on_death, on_fail,
-    playbook, protected_asset, step,
+    NearPlace, Options, Playbook, Step, SurveySettings, Voxel, attack_settings, attack_target,
+    beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct, condition,
+    defend_settings, enemy_structure_near, fallback, freshness, handler, int_compare,
+    interface_row, location, mandate_settings, meta, mine_settings, near_place, on_fail, playbook,
+    protected_asset, step,
 };
 use pharmakos_proto::json::grammar::escaped;
 
@@ -857,7 +857,6 @@ const fn arm(node: &condition::Node) -> (SlotState, &'static str) {
         Node::Not(_) => (SlotState::Group, "not"),
         Node::CmdrHpPct(_) => (SlotState::Leaf, "cmdr_hp_pct"),
         Node::CmdrTookDamageWithin(_) => (SlotState::Leaf, "cmdr_took_damage_within"),
-        Node::CmdrDeaths(_) => (SlotState::Leaf, "cmdr_deaths"),
         Node::SegmentElapsed(_) => (SlotState::Leaf, "segment_elapsed"),
         Node::BeaconHpPct(_) => (SlotState::Leaf, "beacon_hp_pct"),
         Node::BeaconUnderAttack(_) => (SlotState::Leaf, "beacon_under_attack"),
@@ -2315,15 +2314,6 @@ fn condition(node: Option<&Condition>, here: &str) -> Text {
             "the commander took damage in the last ",
             nonzero_duration(test.ms, at(&at(here, "cmdr_took_damage_within"), "ms"))
         ),
-        condition::Node::CmdrDeaths(test) => cat!(
-            "the commander has died ",
-            compare(
-                test.deaths,
-                &at(&at(here, "cmdr_deaths"), "deaths"),
-                s::DEATHS_UNIT,
-                Shape::integer(None, None, UNIT_COUNT)
-            )
-        ),
         condition::Node::SegmentElapsed(test) => cat!(
             "the segment has run ",
             compare_ms(test.ms, &at(&at(here, "segment_elapsed"), "ms"))
@@ -2881,26 +2871,6 @@ fn firing(rule: &Handler, here: &str, limits: &Limits) -> Text {
 }
 
 fn blocks(book: &Playbook, out: &mut Out) {
-    heading(s::HEADING_ON_DEATH, out);
-    let death = book.on_death.as_ref();
-    line(
-        1,
-        cat!(match death.map(OnDeath::on_respawn) {
-            Some(on_death::OnRespawn::Continue) => s::RESPAWN_CONTINUE,
-            _ => s::RESPAWN_UNSET,
-        }),
-        out,
-    );
-    if let Some(limit) = death.map(|death| death.max_deaths_before_fallback)
-        && limit != 0
-    {
-        line(
-            1,
-            cat!(format!("After {limit} deaths the fallback takes over.")),
-            out,
-        );
-    }
-
     heading(s::HEADING_FALLBACK, out);
     line(1, cat!(fallback(book.fallback.as_ref())), out);
 
@@ -3124,7 +3094,6 @@ mod tests {
         "{\"schema_version\":{\"major\":1},",
         "\"meta\":{\"title\":\"Hold\",\"author_kind\":\"BUILTIN\"},",
         "\"declarative\":{\"route\":[{\"label\":\"wait\",\"hold\":{\"ms\":90000}}]},",
-        "\"on_death\":{\"on_respawn\":\"CONTINUE\"},",
         "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
         "\"kind\":\"PLAYBOOK\"}"
     );
@@ -3283,7 +3252,6 @@ mod tests {
             "{\"remove_build_target\":{\"anchor\":{\"on\":{\"feature_id\":\"vent_120_88\"}}}}]}},",
             "{\"label\":\"dig\",\"place_beacon\":{\"at\":{\"covering\":",
             "{\"feature_id\":\"seam_14_9\"}}}}]},",
-            "\"on_death\":{\"on_respawn\":\"CONTINUE\"},",
             "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
             "\"kind\":\"PLAYBOOK\"}"
         );
@@ -3361,7 +3329,6 @@ mod tests {
             "\"anchor\":{\"voxel\":{\"x\":30,\"y\":40,\"z\":5}},",
             "\"wall_box\":{\"min\":{\"x\":30,\"y\":40,\"z\":5},",
             "\"max\":{\"x\":38,\"y\":40,\"z\":7}}}}}]}}]},",
-            "\"on_death\":{\"on_respawn\":\"CONTINUE\"},",
             "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
             "\"kind\":\"PLAYBOOK\"}"
         );

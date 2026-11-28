@@ -425,10 +425,9 @@ fn in_budget_of(
 /// selectors a leaf may carry at their largest-rendering (`near`, `beacon`,
 /// `at`: the safest place), and the committed leaves with their values.
 fn every_leaf() -> Vec<String> {
-    const KINDS: [&str; 19] = [
+    const KINDS: [&str; 18] = [
         "cmdr_hp_pct",
         "cmdr_took_damage_within",
-        "cmdr_deaths",
         "segment_elapsed",
         "beacon_hp_pct",
         "beacon_under_attack",

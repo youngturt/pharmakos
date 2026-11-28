@@ -3,7 +3,7 @@
 
 //! The runner: the phases and their fixed order, the segment ladder, the frozen
 //! segment-end snapshot, the one-tick match-end rule, elimination, the
-//! commander's respawn and the event bus (T10).
+//! defeat rule and the event bus (T10).
 //!
 //! Every test here is named after the rule it enforces, which is the shape the
 //! skeleton plan asks for: a failure should say which rule broke, not which
@@ -29,7 +29,7 @@ use pharmakos_sim::runner::{
     SealRefused,
 };
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot, SnapshotError};
-use pharmakos_sim::tables::{BeaconId, NO_RESPAWN, NOT_ELIMINATED, SeatId, StructureKind};
+use pharmakos_sim::tables::{BeaconId, NOT_ELIMINATED, SeatId, StructureKind};
 use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 
@@ -655,12 +655,14 @@ fn a_beacon_death_ruins_the_structures_homed_to_it() {
 }
 
 // ---------------------------------------------------------------------------
-// The commander's death and respawn (item 21)
+// The defeat rule: a seat whose Keybearer dies is defeated, and nobody comes
+// back (decisions-log item 229, point 68)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_pending_respawn_always_completes_by_segment_end() {
-    let mut runner = runner(2, &[SHORT_MS]);
+fn a_keybearers_death_defeats_its_seat_on_that_tick() {
+    // Three seats, so the match goes on after one is defeated.
+    let mut runner = runner(3, &[SHORT_MS]);
     assert!(runner.begin_push().unwrap());
     play(&mut runner, 5);
 
@@ -669,93 +671,215 @@ fn a_pending_respawn_always_completes_by_segment_end() {
         .commander_of(SeatId::new(0))
         .expect("an occupied seat has a commander");
     assert!(commander.is_some(), "an occupied seat has a commander");
-    destroy(&mut runner, DamageTarget::Unit(commander));
-    runner.step().unwrap().expect("the tick runs");
-
-    let due = runner.world().seats().respawn_due()[0];
-    assert_ne!(due, NO_RESPAWN, "a death schedules a respawn");
-    assert!(
-        due > SHORT_TICKS,
-        "the 30 s base delay is 600 ticks and lands well past this 100-tick segment ({due})"
+    assert_eq!(
+        runner.world().seats().eliminated_at()[0],
+        NOT_ELIMINATED,
+        "the seat is in the match until its Keybearer dies"
     );
-    assert!(has(runner.events(), EventKind::CommanderDied));
+    runner.clear_events();
+    destroy(&mut runner, DamageTarget::Unit(commander));
+    let died = runner.step().unwrap().expect("the tick runs").tick;
 
-    // Run the segment out. The respawn is not due, and completes anyway.
+    let kinds: Vec<EventKind> = runner
+        .events()
+        .iter()
+        .filter(|event| event.seat == Some(SeatId::new(0)))
+        .map(|event| event.kind)
+        .filter(|kind| {
+            matches!(
+                kind,
+                EventKind::CommanderDied | EventKind::BeaconDestroyed | EventKind::SeatEliminated
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            EventKind::CommanderDied,
+            EventKind::BeaconDestroyed,
+            EventKind::SeatEliminated
+        ],
+        "the death is said first, then its Stake going dark, then the defeat, each once"
+    );
+    assert_eq!(
+        runner.world().seats().eliminated_at()[0],
+        died.raw(),
+        "the seat is defeated on the tick its Keybearer died"
+    );
+    // Every Stake of the seat went dark with its Keybearer: nothing of a
+    // defeated seat is left standing to fire, or to be raided for credit.
+    let standing = |world: &World, seat: u8| {
+        world
+            .beacons()
+            .seats()
+            .iter()
+            .zip(world.beacons().hit_points())
+            .filter(|(owner, hp)| **owner == seat && hp.is_alive())
+            .count()
+    };
+    assert_eq!(standing(runner.world(), 0), 0, "no Stake of seat 0 stands");
+    assert!(standing(runner.world(), 1) > 0 && standing(runner.world(), 2) > 0);
+    for seat in [1, 2] {
+        assert_eq!(
+            pharmakos_sim::audit::destroyed_value(runner.world(), SeatId::new(seat)).raw(),
+            0,
+            "a Stake that goes dark was destroyed by nobody, and pays nobody"
+        );
+    }
+    assert_eq!(runner.phase(), MatchPhase::Push, "two seats remain");
+
+    // A restore of the defeated seat is lossless, and it stays defeated.
+    let saved = runner.capture().unwrap();
+    let hash = runner.world().state_hash();
+    let mut second = Runner::new(world(3, &[])).unwrap_or_else(|error| panic!("{error}"));
+    second.restore(&saved).expect("the snapshot restores");
+    assert_eq!(second.world().state_hash(), hash, "a restore is lossless");
+    assert_eq!(second.world().seats().eliminated_at()[0], died.raw());
+    play(&mut second, 10);
+    assert!(!has(second.events(), EventKind::CommanderDied));
+    assert!(!has(second.events(), EventKind::SeatEliminated));
+
+    // Nobody comes back: not within the Push, not at its end, and the death
+    // is not said again.
+    runner.clear_events();
     play(&mut runner, SHORT_TICKS);
     assert_eq!(runner.phase(), MatchPhase::Recap);
-
-    let world = runner.world();
     let index = usize::try_from(commander.raw()).unwrap();
     assert!(
-        world.units().hit_points()[index].is_alive(),
-        "every Lull snapshot has a live commander at a known place (item 21)"
+        !runner.world().units().hit_points()[index].is_alive(),
+        "a dead Keybearer stays dead through the segment's end"
     );
-    assert_eq!(world.seats().respawn_due()[0], NO_RESPAWN);
-    assert_eq!(
-        world.units().positions()[index],
-        world.beacons().positions()[usize::try_from(core_of(world, 0).raw()).unwrap()],
-        "it comes back at the core"
-    );
-    assert_eq!(
-        runner.frozen().snapshot().seat_respawn_due[0],
-        NO_RESPAWN,
-        "and the frozen snapshot says so too"
-    );
+    assert!(!has(runner.events(), EventKind::CommanderDied));
+    assert!(!has(runner.events(), EventKind::SeatEliminated));
+    assert_eq!(runner.world().seats().eliminated_at()[0], died.raw());
 }
 
 #[test]
-fn the_respawn_delay_grows_with_each_death_in_the_same_push() {
-    let mut runner = runner(2, &[600_000]);
-    assert!(runner.begin_push().unwrap());
-    let commander = runner
-        .world()
-        .commander_of(SeatId::new(0))
-        .expect("an occupied seat has a commander");
-
-    let mut delays: Vec<u32> = Vec::new();
-    for _ in 0..3_u32 {
-        destroy(&mut runner, DamageTarget::Unit(commander));
-        let died = runner.step().unwrap().expect("the tick runs").tick;
-        let due = runner.world().seats().respawn_due()[0];
-        delays.push(due.saturating_sub(died.raw()));
-        // Run to the respawn.
-        while runner.world().seats().respawn_due()[0] != NO_RESPAWN {
-            runner.step().unwrap().expect("the segment is long enough");
-        }
-    }
-
-    // `commander.respawn_base_ms` = 30 000 and `respawn_growth_ms` = 15 000
-    // (item 90's rows), read from the rules table and never from a constant.
-    assert_eq!(delays, vec![600, 900, 1_200], "30 s, 45 s, 60 s at 20 Hz");
-    assert_eq!(runner.world().seats().commander_deaths()[0], 3);
-}
-
-#[test]
-fn a_new_push_resets_the_per_push_death_counter() {
+fn the_last_keybearer_standing_wins_the_match() {
     let mut runner = runner(2, &[SHORT_MS, SHORT_MS]);
     assert!(runner.begin_push().unwrap());
+    play(&mut runner, 5);
     let commander = runner
         .world()
         .commander_of(SeatId::new(0))
         .expect("an occupied seat has a commander");
     destroy(&mut runner, DamageTarget::Unit(commander));
-    runner.step().unwrap().expect("the tick runs");
-    assert_eq!(runner.world().seats().commander_deaths()[0], 1);
+    let died = runner.step().unwrap().expect("the tick runs").tick;
 
-    play(&mut runner, SHORT_TICKS);
-    assert!(runner.end_recap().unwrap());
-    assert!(runner.begin_push().unwrap());
+    let outcome = runner
+        .outcome()
+        .expect("one seat is left, so the match is decided");
+    assert_eq!(outcome.reason, MatchEndReason::LastSeatStanding);
+    assert_eq!(outcome.winner, Some(SeatId::new(1)));
     assert_eq!(
-        runner.world().seats().commander_deaths()[0],
-        0,
-        "the death counter is per-Push state, reset each segment (item 21)"
+        outcome.at, died,
+        "the one-tick rule ends the match on the tick of the death (item 16)"
     );
-    assert_eq!(runner.world().seats().respawn_due()[0], NO_RESPAWN);
+    assert!(has(runner.events(), EventKind::MatchEnded));
+}
+
+#[test]
+fn two_keybearers_dead_on_one_tick_leave_no_survivor_and_the_audit_decides() {
+    let mut runner = runner(2, &[SHORT_MS, SHORT_MS]);
+    assert!(runner.begin_push().unwrap());
+    play(&mut runner, 5);
+    for seat in [0, 1] {
+        let commander = runner
+            .world()
+            .commander_of(SeatId::new(seat))
+            .expect("an occupied seat has a commander");
+        destroy(&mut runner, DamageTarget::Unit(commander));
+    }
+    runner.clear_events();
+    let died = runner.step().unwrap().expect("the tick runs").tick;
+
+    let said: Vec<(EventKind, Option<SeatId>)> = runner
+        .events()
+        .iter()
+        .filter(|event| {
+            matches!(
+                event.kind,
+                EventKind::CommanderDied | EventKind::SeatEliminated
+            )
+        })
+        .map(|event| (event.kind, event.seat))
+        .collect();
+    assert_eq!(
+        said,
+        vec![
+            (EventKind::CommanderDied, Some(SeatId::new(0))),
+            (EventKind::CommanderDied, Some(SeatId::new(1))),
+            (EventKind::SeatEliminated, Some(SeatId::new(0))),
+            (EventKind::SeatEliminated, Some(SeatId::new(1))),
+        ],
+        "both deaths, then both defeats, in seat order"
+    );
+    let outcome = runner.outcome().expect("nobody is left");
+    assert_eq!(outcome.reason, MatchEndReason::NoSurvivor);
+    assert_eq!(outcome.at, died);
+    assert_eq!(
+        runner.world().seats().eliminated_at(),
+        [died.raw(), died.raw()]
+    );
+}
+
+#[test]
+fn a_keybearer_dead_on_the_tick_its_last_stake_falls_is_one_defeat() {
+    let mut runner = runner(3, &[SHORT_MS]);
+    assert!(runner.begin_push().unwrap());
+    play(&mut runner, 5);
+    let commander = runner
+        .world()
+        .commander_of(SeatId::new(0))
+        .expect("an occupied seat has a commander");
+    let core = core_of(runner.world(), 0);
+    destroy(&mut runner, DamageTarget::Unit(commander));
+    destroy(&mut runner, DamageTarget::Beacon(core));
+    runner.clear_events();
+    runner.step().unwrap().expect("the tick runs");
+
+    let said: Vec<EventKind> = runner
+        .events()
+        .iter()
+        .filter(|event| event.seat == Some(SeatId::new(0)))
+        .map(|event| event.kind)
+        .filter(|kind| {
+            matches!(
+                kind,
+                EventKind::CommanderDied | EventKind::BeaconDestroyed | EventKind::SeatEliminated
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        vec![
+            EventKind::CommanderDied,
+            EventKind::BeaconDestroyed,
+            EventKind::SeatEliminated
+        ],
+        "each line once, whichever of the two would have defeated the seat alone"
+    );
 }
 
 // ---------------------------------------------------------------------------
 // The event bus
 // ---------------------------------------------------------------------------
+
+/// A retired event kind's id and name are never reused (AGENTS.md section 5):
+/// `commander_respawned`, id 11, went with the defeat rule.
+#[test]
+fn the_retired_respawn_event_keeps_its_id_and_name_out_of_use() {
+    assert!(EventKind::from_id(11).is_none(), "id 11 stays retired");
+    for kind in EventKind::ALL {
+        assert_ne!(kind.id(), 11, "{} took the retired id", kind.name());
+        assert_ne!(kind.name(), "commander_respawned");
+    }
+    assert_eq!(
+        EventKind::CommanderDied.id(),
+        10,
+        "and its neighbour kept its own"
+    );
+}
 
 #[test]
 fn every_kind_is_assertable() {
@@ -991,14 +1115,12 @@ fn a_position_rides_with_an_event_that_happened_somewhere() {
 // Sealing a playbook (T13b, decisions-log item 103 (1))
 // ---------------------------------------------------------------------------
 
-/// The smallest playbook that compiles: one hold, a `CONTINUE` respawn and a
-/// fallback. Deliberately not a golden case — this file is about the runner's
+/// The smallest playbook that compiles: one hold and a fallback. Deliberately not a golden case — this file is about the runner's
 /// door, not about what the interpreter does once through it.
 const A_PLAYBOOK: &str = concat!(
     "{\"schema_version\":{\"major\":1},",
     "\"meta\":{\"title\":\"t\",\"author_kind\":\"HUMAN\"},",
     "\"declarative\":{\"route\":[{\"label\":\"a\",\"hold\":{\"ms\":1000}}]},",
-    "\"on_death\":{\"on_respawn\":\"CONTINUE\"},",
     "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
     "\"kind\":\"PLAYBOOK\"}"
 );

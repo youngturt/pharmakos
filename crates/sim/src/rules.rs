@@ -177,7 +177,7 @@ pub struct RulesTable {
     /// spend one cost unit per 20 accumulated) and estimates with
     /// `ceil(cost * 20 / cost_per_second)` ticks, which is where item 59's
     /// **ceiling** rule now lives. Nothing reads this row; it stays in the
-    /// schema because deleting a field is a `buf breaking` failure in
+    /// schema because deleting a field without reserving its number and name is a `buf breaking` failure in
     /// `WIRE_JSON` mode.
     move_cost_per_tick: i32,
     /// Repaths served per tick, round-robin by `(seat, beacon, unit)`. `16`
@@ -370,10 +370,6 @@ struct KindRows {
     recycle_refund_percent: u32,
     /// The decision cadence, `match.decision_tick_ms`.
     decision_tick_ms: i32,
-    /// The commander's respawn curve, `commander.respawn_base_ms` and
-    /// `commander.respawn_growth_ms`, each refused at load when negative.
-    respawn_base_ms: i32,
-    respawn_growth_ms: i32,
 }
 
 impl KindRows {
@@ -424,15 +420,6 @@ impl KindRows {
                 weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
             })
         };
-        let respawn = |field: &'static str, value: i32| -> Result<i32, RulesError> {
-            if value < 0 {
-                return Err(RulesError::OutOfRange {
-                    field: field.to_owned(),
-                    value: format!("{value}; a respawn delay is not negative"),
-                });
-            }
-            Ok(value)
-        };
         Ok(KindRows {
             commander: UnitRow {
                 cost: Money::ZERO,
@@ -473,8 +460,6 @@ impl KindRows {
                 .as_ref()
                 .ok_or(RulesError::MissingBlock("match"))?
                 .decision_tick_ms,
-            respawn_base_ms: respawn("commander.respawn_base_ms", commander.respawn_base_ms)?,
-            respawn_growth_ms: respawn("commander.respawn_growth_ms", commander.respawn_growth_ms)?,
         })
     }
 }
@@ -900,13 +885,6 @@ impl RulesTable {
     #[must_use]
     pub const fn mining_ms_per_voxel(&self) -> i32 {
         self.kinds.mining_ms_per_voxel
-    }
-
-    /// The commander's respawn curve in game milliseconds: the base delay and
-    /// the growth per earlier death in the same Push (item 90).
-    #[must_use]
-    pub const fn respawn_curve(&self) -> (i32, i32) {
-        (self.kinds.respawn_base_ms, self.kinds.respawn_growth_ms)
     }
 
     /// Read a rules table from canonical proto JSON.

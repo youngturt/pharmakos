@@ -123,7 +123,7 @@ fn condition(id: usize, next: &mut usize) -> String {
 }
 
 const HEAD: &str = r#""schema_version":{"major":1},"meta":{"title":"vfyq","author_kind":"HUMAN"},"kind":"PLAYBOOK""#;
-const TAIL: &str = r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
+const TAIL: &str = r#""fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
 
 /// Item 157 (7)'s shape: 63 handlers, each with a 24-node `when`.
 fn handler_shape() -> Vec<u8> {

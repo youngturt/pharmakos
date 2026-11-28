@@ -84,7 +84,8 @@
 //! in a table as large as the unit and structure rooms together (decision
 //! 25). A wreck that finds the table full buries the oldest wreck first,
 //! counted and announced (`wreck_buried`; the ash buries old wrecks). A
-//! commander is no asset and leaves none of this (it respawns, item 21); a
+//! commander is no asset and leaves none of this (its death defeats its
+//! seat, the Match phase's rule); a
 //! destroyed beacon is the Match phase's (`beacon_destroyed`, its structures
 //! ruined), and a ruin destroyed leaves nothing, being nobody's.
 //!

@@ -58,7 +58,6 @@ const MINIMAL: &str = concat!(
     "{\"schema_version\":{\"major\":1},",
     "\"meta\":{\"title\":\"t\",\"author_kind\":\"HUMAN\"},",
     "\"declarative\":{\"route\":[{\"label\":\"a\",\"hold\":{\"ms\":1000}}]},",
-    "\"on_death\":{\"on_respawn\":\"CONTINUE\"},",
     "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
     "\"kind\":\"PLAYBOOK\"}"
 );

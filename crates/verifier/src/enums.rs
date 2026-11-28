@@ -29,7 +29,7 @@ use pharmakos_proto::gp::v1::{
     MandateSettings, Playbook, Step, attack_settings, beacon_filter, beacon_units_by_role,
     build_settings, cmdr_hp_pct, condition, defend_settings, feature_ref, freshness, handler,
     int_compare, interface_row, location, mandate_settings, meta, mine_settings, move_step,
-    on_death, on_fail, playbook, step,
+    on_fail, playbook, step,
 };
 
 use crate::pointer;
@@ -42,14 +42,6 @@ pub(crate) fn run(document: &Playbook, out: &mut Builder) {
     check.raw::<playbook::Kind>("/kind", &[], "kind", document.kind);
     if let Some(about) = document.meta.as_ref() {
         check.raw::<meta::AuthorKind>("/meta/author_kind", &[], "author_kind", about.author_kind);
-    }
-    if let Some(death) = document.on_death.as_ref() {
-        check.raw::<on_death::OnRespawn>(
-            "/on_death/on_respawn",
-            &[],
-            "on_respawn",
-            death.on_respawn,
-        );
     }
     if let Some(declarative) = document.declarative.as_ref() {
         for (index, rule) in declarative.handlers.iter().enumerate() {
@@ -231,9 +223,6 @@ impl Visit for Enums<'_> {
         match node.node.as_ref() {
             Some(condition::Node::CmdrHpPct(predicate)) => {
                 self.raw::<cmdr_hp_pct::Cmp>(at, &["cmdr_hp_pct", "cmp"], "cmp", predicate.cmp);
-            }
-            Some(condition::Node::CmdrDeaths(predicate)) => {
-                self.compare(at, ["cmdr_deaths", "deaths"], predicate.deaths.as_ref());
             }
             Some(condition::Node::SegmentElapsed(predicate)) => {
                 self.compare(at, ["segment_elapsed", "ms"], predicate.ms.as_ref());

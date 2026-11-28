@@ -74,9 +74,9 @@ use crate::runner::{MatchEndReason, MatchPhase, MatchSettings, MatchState};
 use crate::seams::{BeaconMandate, MandateKind, ProgramId, WorkCounter};
 use crate::tables::{
     AreaKind, BeaconId, BeaconStart, BeaconTable, BuildOrder, ColumnBox, CreditTable, Csr,
-    MovementColumns, NO_RESPAWN, NOT_RUINED, QuarterTurns, SeatId, SeatTable, ShellTable,
-    SightingTable, StructureId, StructureKind, StructureTable, TargetKind, TargetTable,
-    TargetsFull, UnitId, UnitKind, UnitTable, WreckTable,
+    MovementColumns, NOT_RUINED, QuarterTurns, SeatId, SeatTable, ShellTable, SightingTable,
+    StructureId, StructureKind, StructureTable, TargetKind, TargetTable, TargetsFull, UnitId,
+    UnitKind, UnitTable, WreckTable,
 };
 use crate::targeting::{Ground, NO_FEATURE};
 use crate::voxels::{Material, VoxelEdit, VoxelStore};
@@ -111,7 +111,7 @@ pub enum Phase {
     /// settle the pathing graph: repair the clusters they marked and re-arm the
     /// units the repair freed (lane `settle`).
     Voxels,
-    /// Settle the match: respawns, local elimination, seat elimination, the
+    /// Settle the match: local elimination, seat elimination and defeat, the
     /// one-tick match-end rule and the segment's end (T10).
     ///
     /// **After everything that can kill and before the hash**, which is the
@@ -731,8 +731,7 @@ pub struct World {
     events: EventBus,
     /// Each seat's commander, or [`UnitId::NONE`] for a seat with none.
     /// Derived from the unit table: a commander's row is never freed (S2's
-    /// plan, E1; `settle_respawns` respawns it into its own row), so it is
-    /// built once and rebuilt on a restore.
+    /// plan, E1), so it is built once and rebuilt on a restore.
     commanders: Vec<UnitId>,
     /// Which beacons were alive at the end of the previous tick.
     ///
@@ -4934,7 +4933,7 @@ impl World {
     /// **What is T10's here and what is S2's.** The *source* of damage — who
     /// fires, at what, for how much, with what spread off `Stream::Combat` —
     /// is S2's `fire`, which files through the tick's own door. What exists is
-    /// the landing: elimination, local elimination and the commander's respawn
+    /// the landing: elimination, local elimination and the commander's death
     /// are all consequences of something dying, so T10 needs death to be a
     /// thing that can happen before it can implement the rules that follow from
     /// it.
@@ -5037,15 +5036,6 @@ impl World {
     /// only caller, so the phase machine cannot be walked around.
     pub(crate) fn open_push(&mut self, tick: Tick) {
         self.match_state.open_push(tick);
-        {
-            let columns = self.seats.match_columns();
-            for slot in columns.commander_deaths.iter_mut() {
-                *slot = 0;
-            }
-            for slot in columns.respawn_due.iter_mut() {
-                *slot = NO_RESPAWN;
-            }
-        }
         // The playbook stops at segment end and nothing carries over except the
         // world itself (spec section 10), so every per-segment field of the
         // interpreter is reset here — the cursor, the visit, every handler's
@@ -5278,7 +5268,7 @@ impl World {
     /// pending at its end, which is why the queue is never state.
     ///
     /// T10 needed the landing half because elimination, local elimination and
-    /// the commander's respawn are consequences of a death, and a rule about a
+    /// the commander's death are consequences of a death, and a rule about a
     /// death cannot be written -- or tested -- against a world in which nothing
     /// can die.
     fn phase_combat(&mut self) {
@@ -5857,20 +5847,19 @@ impl World {
     ///    somewhere, and this is the phase that owns the event bus. It runs
     ///    outside the Push gate because it is true of a world stepped by hand
     ///    as well.
-    /// 2. **Beacon deaths → local elimination** (item 20): the dead beacon's
+    /// 2. **A Keybearer's death** (the defeat rule, decisions-log items 229,
+    ///    point 68, and 235): the step it was on fails, and every Stake of
+    ///    its seat goes dark. First, because the two steps below are what
+    ///    then carry the defeat out.
+    /// 3. **Beacon deaths → local elimination** (item 20): the dead beacon's
     ///    structures become neutral ruins immediately.
-    /// 3. **Seat elimination** (spec section 3): a seat whose last beacon has
-    ///    fallen disbands its units on the spot and its structures become
-    ///    ruins. Its commander despawns with them (item 21), which is why this
-    ///    runs before anything that looks at a commander.
-    /// 4. **Respawns that are due** (item 21).
-    /// 5. **Commanders that died this tick** get their growing delay — after 4,
-    ///    so that a commander coming back this tick cannot also be counted as
-    ///    dying on it.
-    /// 6. **The one-tick match-end rule** (item 16), evaluated every tick.
-    /// 7. **The segment's end**, last, because a segment that ends must first
-    ///    let this tick's deaths settle — and because a pending respawn
-    ///    *always completes by segment end*, which is a force applied here.
+    /// 4. **Defeat** (spec section 3): a seat whose last beacon has fallen
+    ///    disbands its units on the spot and its structures become ruins.
+    ///    A seat whose Keybearer died this tick has no beacon left by now,
+    ///    so this is the one rule that defeats a seat. Nobody comes back.
+    /// 5. **The one-tick match-end rule** (item 16), evaluated every tick.
+    /// 6. **The segment's end**, last, because a segment that ends must first
+    ///    let this tick's deaths settle.
     ///
     /// Outside a Push, only step 1 runs: `World::step` is the tick and runs
     /// whatever phase it is in, and a world nobody opened a Push on is not
@@ -5880,10 +5869,9 @@ impl World {
         if self.match_state.phase() != MatchPhase::Push {
             return;
         }
+        self.settle_keybearer_deaths();
         self.settle_beacon_deaths();
         self.settle_eliminations();
-        self.settle_respawns(false);
-        self.settle_commander_deaths();
         if !self.check_match_end() {
             self.close_segment_if_over();
         }
@@ -5892,7 +5880,7 @@ impl World {
 
     /// Free every row whose asset is dead and whose death has settled (S2's
     /// plan, E1), last of the Match phase: after `settle_beacon_deaths` has
-    /// found the alive-to-dead edge, after the eliminations and the respawns,
+    /// found the alive-to-dead edge, after the eliminations,
     /// and after the match end and the segment's close have read the world.
     ///
     /// A death has settled once nobody holds kill credit against the asset:
@@ -5900,8 +5888,8 @@ impl World {
     /// the `KillCredit` phase, so a row is not freed while its credit is still
     /// owed -- a beacon recycled on this tick's decision waits for the next
     /// tick's `KillCredit`. Two kinds of row are **never freed**: a seat's
-    /// commander, which `settle_respawns` respawns into its own row, and a
-    /// seat's core, which stays its seat's lowest id and anchors the brownout
+    /// commander, whose row [`World::commander_of`] names for the whole match,
+    /// and a seat's core, which stays its seat's lowest id and anchors the brownout
     /// order from "the core or its former site" (spec section 5). A wreck is
     /// freed once it is picked clean.
     ///
@@ -6155,7 +6143,7 @@ impl World {
     }
 
     /// The seat's living beacon nearest `from`, ties to the lowest beacon id
-    /// (item 62's convention, the same key [`World::respawn_point`] uses).
+    /// (item 62's convention).
     fn nearest_living_beacon(&self, seat: SeatId, from: [Fx; 3]) -> Option<BeaconId> {
         let mut best: Option<(Sq, u32)> = None;
         let count = crate::math::index::row(self.beacons.len());
@@ -6294,8 +6282,59 @@ impl World {
         self.emit(tick, emission);
     }
 
+    /// **The defeat rule** (decisions-log item 229, point 68: "elimination of
+    /// the last keybearer a defeat"; item 235): a seat whose Keybearer has
+    /// died is defeated on the tick of the death. A seat has one Keybearer
+    /// today, so its death is the last one's.
+    ///
+    /// The death is carried out through the rule the sim already had, "a seat
+    /// with no Stake left is defeated": **every Stake of the seat goes dark**
+    /// here, its hit points written to zero, and the two steps after this one
+    /// do the rest. [`World::settle_beacon_deaths`] sees each Stake's death as
+    /// it sees any beacon's (`beacon_destroyed`, its structures neutral
+    /// ruins, its mandate ended), and [`World::settle_eliminations`] finds a
+    /// seat with no Stake standing. So nothing of a defeated seat is left
+    /// alive: no core that still fires, no beacon a raid can be sent at or
+    /// paid for. A Stake that goes dark was damaged by nobody, and kill
+    /// credit is booked as damage lands, so its going dark credits nobody.
+    ///
+    /// `commander_died` is said first, then the step the commander was on
+    /// fails ([`crate::interpreter::exec::abort_for_death`]), then each
+    /// Stake's `beacon_destroyed`, then `seat_eliminated`. The condition is
+    /// the state itself (a living seat with a dead commander) and the tick's
+    /// elimination is the write that makes it false, so no line fires twice.
+    /// A seat disbanded for its fallen beacons loses its commander in
+    /// [`World::disband_units`], after it stopped being a living seat, which
+    /// is no death of its own and says none.
+    fn settle_keybearer_deaths(&mut self) {
+        let seats = crate::math::index::row(self.seats.len());
+        let mut index: usize = 0;
+        while index < seats {
+            let Some(raw) = self.seats.seats().get(index).copied() else {
+                break;
+            };
+            if self.seats.is_alive(index) && self.commander_died(SeatId::new(raw)) {
+                let mut interpreter = core::mem::take(&mut self.interpreter);
+                crate::interpreter::exec::abort_for_death(self, &mut interpreter, index);
+                self.interpreter = interpreter;
+                let beacons = crate::math::index::row(self.beacons.len());
+                let mut row: usize = 0;
+                while row < beacons {
+                    if self.beacons.seats().get(row).copied() == Some(raw)
+                        && let Some(slot) = self.beacons.hit_points_mut().get_mut(row)
+                    {
+                        *slot = Hp::ZERO;
+                    }
+                    row = row.saturating_add(1);
+                }
+            }
+            index = index.saturating_add(1);
+        }
+    }
+
     /// Spec section 3: when a seat's last beacon falls, its units disband on
-    /// the spot and its structures become neutral ruins.
+    /// the spot and its structures become neutral ruins. A Keybearer's death
+    /// reaches here as fallen beacons ([`World::settle_keybearer_deaths`]).
     ///
     /// **A seat with no beacon row at all is not eliminated**, because it was
     /// never placed: the determinism harness runs four seats on a three-zone
@@ -6313,15 +6352,10 @@ impl World {
                 break;
             };
             let standing = self.seat_standing(raw);
-            if self.seats.is_alive(index) && standing == SeatStanding::Fallen {
-                {
-                    let columns = self.seats.match_columns();
-                    if let Some(slot) = columns.eliminated_at.get_mut(index) {
-                        *slot = tick.raw();
-                    }
-                    if let Some(slot) = columns.respawn_due.get_mut(index) {
-                        *slot = NO_RESPAWN;
-                    }
+            let alive = self.seats.is_alive(index);
+            if alive && standing == SeatStanding::Fallen {
+                if let Some(slot) = self.seats.match_columns().eliminated_at.get_mut(index) {
+                    *slot = tick.raw();
                 }
                 self.disband_units(SeatId::new(raw));
                 self.ruin_structures(None, Some(SeatId::new(raw)));
@@ -6389,155 +6423,32 @@ impl World {
         }
     }
 
-    /// Item 21: bring back every commander whose respawn is due.
-    ///
-    /// `force` completes every pending respawn regardless of its due tick, and
-    /// is what "a pending respawn always completes by segment end, so every
-    /// Lull snapshot has a live commander at a known place" means in code.
-    ///
-    /// The place is the core — the seat's lowest-id beacon — or, if the core is
-    /// gone, the surviving beacon nearest to where the commander died, ties to
-    /// the lowest beacon id (item 62's convention). A seat with no living
-    /// beacon at all is being eliminated in the same tick, so it has nowhere to
-    /// come back to and does not.
-    fn settle_respawns(&mut self, force: bool) {
-        let tick = self.tick;
-        let seats = crate::math::index::row(self.seats.len());
-        let hp = self.commander_hp();
-        let mut index: usize = 0;
-        while index < seats {
-            let Some(due) = self.seats.respawn_due().get(index).copied() else {
-                break;
-            };
-            let alive_seat = self.seats.is_alive(index);
-            if due == NO_RESPAWN || !alive_seat || (!force && due > tick.raw()) {
-                index = index.saturating_add(1);
-                continue;
-            }
-            let Some(raw) = self.seats.seats().get(index).copied() else {
-                break;
-            };
-            let commander = self.commander_of(SeatId::new(raw));
-            let Some((commander, unit)) = commander.and_then(|commander| {
-                self.units
-                    .row_of(commander)
-                    .ok()
-                    .map(|row| (commander, row.index()))
-            }) else {
-                index = index.saturating_add(1);
-                continue;
-            };
-            let Some(point) = self
-                .units
-                .positions()
-                .get(unit)
-                .copied()
-                .and_then(|died_at| self.respawn_point(raw, died_at))
-            else {
-                index = index.saturating_add(1);
-                continue;
-            };
-            if let Some(slot) = self.units.positions_mut().get_mut(unit) {
-                *slot = point;
-            }
-            if let Some(slot) = self.units.hit_points_mut().get_mut(unit) {
-                *slot = hp;
-            }
-            if let Some(slot) = self.units.destinations_mut().get_mut(unit) {
-                *slot = point;
-            }
-            if let Ok(id) = u32::try_from(unit) {
-                self.router.clear(id);
-                self.router.request(id);
-            }
-            // A respawn moves the commander further than any walk: the grid
-            // has not seen it where it stands, so a query this tick tests its
-            // row directly (S2's plan, E11).
-            if let Some(row) = Row::of_index(unit) {
-                self.placed_since_broadphase.push(row);
-            }
-            {
-                let columns = self.seats.match_columns();
-                if let Some(slot) = columns.respawn_due.get_mut(index) {
-                    *slot = NO_RESPAWN;
-                }
-            }
-            let waited = tick.raw().saturating_sub(due);
-            self.emit(
-                tick,
-                Emission::of(EventKind::CommanderRespawned)
-                    .seat(SeatId::new(raw))
-                    .subject_of(AssetId::of_unit(commander))
-                    .at(Position::from_array(point))
-                    .value(i64::from(waited)),
-            );
-            index = index.saturating_add(1);
+    /// Whether `seat`'s commander has reached zero hit points, saying so
+    /// with `commander_died` when it has. Called for a living seat only, by
+    /// [`World::settle_keybearer_deaths`], which darkens the seat's Stakes in
+    /// the same step, so the seat is defeated in the same tick.
+    fn commander_died(&mut self, seat: SeatId) -> bool {
+        let commander = self.commander_of(seat);
+        let unit = commander.and_then(|commander| self.units.row_of(commander).ok());
+        let dead = unit
+            .and_then(|row| self.units.hit_points().get(row.index()).copied())
+            .is_some_and(|hp| !hp.is_alive());
+        if !dead {
+            return false;
         }
-    }
-
-    /// Item 21: a commander that has reached zero hit points and has no
-    /// respawn pending has just died. Book the death and its growing delay.
-    ///
-    /// The condition is the state itself rather than a remembered edge, which
-    /// is what keeps it from firing twice: the write that books the death is
-    /// the write that makes the condition false.
-    fn settle_commander_deaths(&mut self) {
-        let tick = self.tick;
-        let (base, growth) = self.respawn_curve();
-        let seats = crate::math::index::row(self.seats.len());
-        let mut index: usize = 0;
-        while index < seats {
-            let Some(raw) = self.seats.seats().get(index).copied() else {
-                break;
-            };
-            let commander = self.commander_of(SeatId::new(raw));
-            let unit = commander.and_then(|commander| self.units.row_of(commander).ok());
-            let dead = unit
-                .and_then(|row| self.units.hit_points().get(row.index()).copied())
-                .is_some_and(|hp| !hp.is_alive());
-            let (Some(due), Some(deaths)) = (
-                self.seats.respawn_due().get(index).copied(),
-                self.seats.commander_deaths().get(index).copied(),
-            ) else {
-                break;
-            };
-            let pending = due != NO_RESPAWN;
-            if dead && !pending && self.seats.is_alive(index) {
-                let delay = Ms::new(
-                    // E7: rule: the respawn delay saturates, as every respawn sum does
-                    base.saturating_add(
-                        growth.saturating_mul(i32::try_from(deaths).unwrap_or(i32::MAX)),
-                    ),
-                );
-                let due = tick.raw().saturating_add(delay.to_ticks_ceil());
-                {
-                    let columns = self.seats.match_columns();
-                    if let Some(slot) = columns.commander_deaths.get_mut(index) {
-                        *slot = deaths.saturating_add(1);
-                    }
-                    if let Some(slot) = columns.respawn_due.get_mut(index) {
-                        *slot = due;
-                    }
-                }
-                // The match-long death count `gp.v1.CmdrDeaths` asks about is
-                // booked here, in the one place a death is booked, so it
-                // cannot drift from the per-Push counter beside it (item 21
-                // resets that one at every Push; this one is for the match).
-                self.interpreter.book_death(index);
-                let at = unit.and_then(|row| self.units.positions().get(row.index()).copied());
-                let mut emission = Emission::of(EventKind::CommanderDied)
-                    .seat(SeatId::new(raw))
-                    .subject_of(
-                        commander.map_or(Err(crate::ids::IdError::Sentinel), AssetId::of_unit),
-                    )
-                    .value(i64::from(deaths.saturating_add(1)));
-                if let Some(point) = at {
-                    emission = emission.at(Position::from_array(point));
-                }
-                self.emit(tick, emission);
-            }
-            index = index.saturating_add(1);
+        let at = unit.and_then(|row| self.units.positions().get(row.index()).copied());
+        // The value was the commander's death count this Push while it came
+        // back; a commander dies once now, and the count is 1.
+        let mut emission = Emission::of(EventKind::CommanderDied)
+            .seat(seat)
+            .subject_of(commander.map_or(Err(crate::ids::IdError::Sentinel), AssetId::of_unit))
+            .value(1);
+        if let Some(point) = at {
+            emission = emission.at(Position::from_array(point));
         }
+        let tick = self.tick;
+        self.emit(tick, emission);
+        true
     }
 
     /// Item 16, the one-tick rule: end conditions are evaluated **every tick**,
@@ -6565,11 +6476,6 @@ impl World {
         if remaining >= 2 {
             return false;
         }
-        // This is a segment end like any other, so item 21's rule holds
-        // without an exception: a pending respawn always completes by segment
-        // end. An eliminated seat's does not, because `settle_respawns` skips
-        // a seat that is out.
-        self.settle_respawns(true);
         self.abandon_deploys();
         let tick = self.tick;
         let ran = tick.since(self.match_state.segment_started());
@@ -6607,17 +6513,13 @@ impl World {
         true
     }
 
-    /// Close the segment once it has run its length, freeing every pending
-    /// respawn on the way out.
+    /// Close the segment once it has run its length.
     fn close_segment_if_over(&mut self) {
         let ticks = self.match_state.segment_ticks();
         let ran = self.tick.since(self.match_state.segment_started());
         if ran < ticks {
             return;
         }
-        // Item 21, in one line: the respawn always completes by segment end,
-        // so every Lull snapshot has a live commander at a known place.
-        self.settle_respawns(true);
         self.abandon_deploys();
         let tick = self.tick;
         self.emit(
@@ -6800,60 +6702,6 @@ impl World {
         }
     }
 
-    /// Where a seat's commander comes back: the core, or the surviving beacon
-    /// nearest `from`, ties to the lowest beacon id.
-    fn respawn_point(&self, seat: u8, from: [Fx; 3]) -> Option<[Fx; 3]> {
-        let mut core: Option<(u32, [Fx; 3], bool)> = None;
-        let mut nearest: Option<(Sq, u32, [Fx; 3])> = None;
-        let count = crate::math::index::row(self.beacons.len());
-        let mut index: usize = 0;
-        while index < count {
-            if self.beacons.seats().get(index).copied() == Some(seat)
-                && let (Some(id), Some(at)) = (
-                    self.beacons.ids().get(index).copied(),
-                    self.beacons.positions().get(index).copied(),
-                )
-            {
-                let alive = self
-                    .beacons
-                    .hit_points()
-                    .get(index)
-                    .is_some_and(|hp| hp.is_alive());
-                if core.is_none_or(|(best, _, _)| id < best) {
-                    core = Some((id, at, alive));
-                }
-                if alive {
-                    let distance = Sq::between(at, from);
-                    if nearest.is_none_or(|(best, best_id, _)| (distance, id) < (best, best_id)) {
-                        nearest = Some((distance, id, at));
-                    }
-                }
-            }
-            index = index.saturating_add(1);
-        }
-        match core {
-            Some((_, at, true)) => Some(at),
-            _ => nearest.map(|(_, _, at)| at),
-        }
-    }
-
-    /// The commander's hit points, from `commander.hp`.
-    const fn commander_hp(&self) -> Hp {
-        self.rules.unit_hp(UnitKind::Commander)
-    }
-
-    /// The respawn delay curve: `commander.respawn_base_ms` plus
-    /// `commander.respawn_growth_ms` per earlier death in the same Push
-    /// (item 90's rows, both PLACEHOLDER tuning the owner re-reads at S3's demo,
-    /// items 152 (1) 1 and 2).
-    ///
-    /// Read from the rules table and never from a constant (AGENTS.md §12),
-    /// which is also what makes the curve a tuning question rather than a code
-    /// change.
-    const fn respawn_curve(&self) -> (i32, i32) {
-        self.rules.respawn_curve()
-    }
-
     /// Encode the world and digest it.
     fn phase_hash(&self, enc: &mut Enc) -> u64 {
         self.encode(enc);
@@ -6902,9 +6750,9 @@ impl World {
     ///     cells, Attack and, from S3's `lic`, the Ledger's licences
     ///     ([`crate::licence::LicenceTable`]).
     ///
-    /// The seat block gained three columns with the match state: the tick a
-    /// seat was eliminated at, its commander's death count for this Push, and
-    /// the tick a pending respawn is due — hashed for the same reason.
+    /// The seat block gained a column with the match state: the tick a seat
+    /// was eliminated at. (It held the commander's death count for the Push
+    /// and the tick a pending respawn was due until the defeat rule.)
     ///
     /// The rules table, the voxel bytes, the broadphase and the work counter
     /// are **not** here. The first, third and fourth are inputs or derived
@@ -7421,23 +7269,15 @@ impl World {
             .zip(self.seats.supplies())
             .zip(self.seats.draws())
             .zip(self.seats.eliminated_at())
-            .zip(self.seats.commander_deaths())
-            .zip(self.seats.respawn_due())
             .zip(self.seats.qm_cursors())
             .zip(self.seats.placed())
             .zip(self.seats.beacons_lost());
-        for (
-            ((((((((seat, treasury), supply), draw), eliminated), deaths), due), cursor), placed),
-            lost,
-        ) in rows
-        {
+        for (((((((seat, treasury), supply), draw), eliminated), cursor), placed), lost) in rows {
             enc.u8(*seat);
             enc.i64(treasury.raw());
             enc.i32(supply.raw());
             enc.i32(draw.raw());
             enc.u32(*eliminated);
-            enc.u32(*deaths);
-            enc.u32(*due);
             enc.u32(*cursor);
             enc.u32(*placed);
             enc.u32(*lost);
@@ -9194,7 +9034,7 @@ mod ids_tests {
         let row = commander.row().must("a value").index();
         assert!(
             !world.units.frees()[row],
-            "a commander respawns into its row"
+            "a commander's row names its seat's Keybearer for the whole match"
         );
         assert_eq!(world.commander_of(SEAT), Some(commander));
         assert_eq!(
@@ -9406,7 +9246,6 @@ mod ids_tests {
             ],
             "handlers": []
           },
-          "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2},
           "fallback": {"hold": {"at": {"safest": {}}}}
         }"#;
         let playbook: pharmakos_proto::gp::v1::Playbook =
@@ -9892,11 +9731,11 @@ mod ids_tests {
                 let before = world.units.positions().to_vec();
                 world.step(&mut enc).must("a tick");
                 for (row, (was, now)) in before.iter().zip(world.units.positions()).enumerate() {
-                    let respawned = world
+                    let placed = world
                         .placed_since_broadphase
                         .iter()
                         .any(|placed| placed.index() == row);
-                    if !respawned {
+                    if !placed {
                         assert!(
                             crate::math::fixed::Sq::between(*was, *now) <= pad,
                             "seed {seed}: row {row} moved past the pad in one tick"
@@ -9963,7 +9802,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "641055eb0d38815a",
+            "737f2c5e6e12339b",
             "the committed table's rules hash is the one every golden names"
         );
     }

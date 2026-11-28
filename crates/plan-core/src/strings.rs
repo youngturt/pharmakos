@@ -42,8 +42,6 @@ pub const HEADING_ROUTE: &str = "Route";
 /// The handlers section. "Rules" is the player-facing word (spec section 13's
 /// rule list); `handlers` is the schema's.
 pub const HEADING_RULES: &str = "Rules";
-/// The `on_death` block.
-pub const HEADING_ON_DEATH: &str = "If the commander dies";
 /// The `fallback` block.
 pub const HEADING_FALLBACK: &str = "Fallback";
 /// The per-playbook switches.
@@ -249,12 +247,8 @@ pub const CMP_GT: &str = "above";
 /// An unset comparison operator, which the verifier rejects.
 pub const CMP_NONE: &str = "compared somehow to";
 
-// --- on_death, fallback, options -------------------------------------------
+// --- fallback, options ------------------------------------------------------
 
-/// `on_respawn` = CONTINUE.
-pub const RESPAWN_CONTINUE: &str = "On respawn, carry on from the step the route was on.";
-/// `on_respawn` unset.
-pub const RESPAWN_UNSET: &str = "On respawn, do what the file does not say.";
 /// `fallback.hold`.
 pub const FALLBACK_HOLD: &str = "Hold at";
 /// `fallback.shadow`.
@@ -307,8 +301,6 @@ pub const PRIORITY_UNSET: &str = "unset";
 
 // --- Conditions -------------------------------------------------------------
 
-/// The unit `cmdr_deaths` counts in.
-pub const DEATHS_UNIT: &str = "times";
 /// `beacon_powered` true.
 pub const POWERED: &str = "powered";
 /// `beacon_powered` false.
@@ -603,8 +595,6 @@ pub const PREDICATE_SEGMENT_ELAPSED: &str = "Time into the segment";
 pub const PREDICATE_CMDR_HP_PCT: &str = "Commander's HP";
 /// `cmdr_took_damage_within`.
 pub const PREDICATE_CMDR_TOOK_DAMAGE: &str = "Commander took damage recently";
-/// `cmdr_deaths`.
-pub const PREDICATE_CMDR_DEATHS: &str = "Commander's deaths";
 /// `beacon_hp_pct`.
 pub const PREDICATE_BEACON_HP_PCT: &str = "A beacon's HP";
 /// `beacon_under_attack`.

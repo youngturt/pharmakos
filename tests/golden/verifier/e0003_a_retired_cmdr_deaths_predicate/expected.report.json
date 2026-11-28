@@ -1,0 +1,24 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0003",
+      "severity": "ERROR",
+      "path": "/declarative/handlers/0/when/cmdr_deaths",
+      "message": "`cmdr_deaths` is reserved: the rule it served was retired, and the schema keeps the name so that it is never used again, and this build does not read it.",
+      "beginner": "This word belonged to a rule the game no longer has. It is refused rather than quietly ignored, so nothing you wrote disappears without you seeing it.",
+      "suggestions": [
+        {
+          "title": "Delete `cmdr_deaths`",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/handlers/0/when/cmdr_deaths\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    }
+  ],
+  "report_hash": "/HwqGHl8hh0=",
+  "rules_hash": "c38sXm4SM5s=",
+  "verifier_version": "0.1.0-s4.0",
+  "size_budget": 128
+}
+

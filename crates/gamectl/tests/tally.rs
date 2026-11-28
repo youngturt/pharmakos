@@ -177,6 +177,11 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
     );
     assert_eq!(number(ending, "rounds"), "2");
     assert_eq!(number(&tally, "events_dropped"), "0");
+    assert_eq!(
+        *member(&tally, "eliminated"),
+        Json::Array(Vec::new()),
+        "two standing seats played to the round limit"
+    );
 
     // Each seat sealed once a round, and each round's Push opened once for
     // nobody in particular.

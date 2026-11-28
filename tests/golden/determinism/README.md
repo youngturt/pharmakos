@@ -69,7 +69,7 @@ Two consequences worth knowing before reading a diff:
   decision 23).
 * **No segment boundary.** The chain stops inside the first Push, one tick
   before the tick that closes it (tick 3 600, whose `SegmentEnded`,
-  `RecapOpened`, respawn settlement and abandoned deploys no committed chain
+  `RecapOpened` and abandoned deploys no committed chain
   holds; the scenario chains cover segment ends). A diff that
   begins at a tick that is `1 mod 5` is a decision moving (a decision falls on
   every fifth tick of a Push, `match.decision_tick_ms` being 250 ms, starting

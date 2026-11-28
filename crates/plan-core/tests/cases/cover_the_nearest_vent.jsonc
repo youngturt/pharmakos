@@ -17,5 +17,4 @@
       ]}},
       {"label":"dig","place_beacon":{"at":{"covering":{"feature_id":"seam_14_9"}}}}
     ]},
-  "on_death": {"on_respawn":"CONTINUE","max_deaths_before_fallback":2},
   "fallback": {"hold":{"at":{"beacon_anchor":{"safest":{}}}}} }

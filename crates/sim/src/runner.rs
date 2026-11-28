@@ -1010,8 +1010,7 @@ impl Runner {
     /// Open the Push: every seat is ready, or the Lull's timer ran out.
     ///
     /// `Ok(false)` when the match is not in a Lull, which is the honest answer
-    /// to a host that asked twice. Resets the per-Push state item 21 makes
-    /// per-Push: the commander death counters and any pending respawn.
+    /// to a host that asked twice.
     ///
     /// # Errors
     ///

@@ -71,6 +71,5 @@
     // the verifier's power projection does not read the guards above.
     "options": {"allow_dormant_beacons": true}
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   "fallback": {"hold": {"at": {"safest": {}}}}
 }

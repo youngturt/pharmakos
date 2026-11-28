@@ -54,6 +54,5 @@
     "handlers": [],
     "options": {"allow_dormant_beacons": true}
   },
-  "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2},
   "fallback": {"hold": {"at": {"safest": {}}}}
 }

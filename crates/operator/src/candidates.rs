@@ -604,7 +604,6 @@ fn probe_text(pairs: &[(String, Feature)]) -> String {
         ),
         ("kind", string("PLAYBOOK")),
         ("declarative", object(vec![("route", Json::Array(route))])),
-        ("on_death", object(vec![("on_respawn", string("CONTINUE"))])),
         (
             "fallback",
             object(vec![(

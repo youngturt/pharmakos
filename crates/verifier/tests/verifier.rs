@@ -1334,6 +1334,45 @@ fn an_out_of_vocabulary_construct_is_rejected_with_a_code_and_a_pointer() {
     );
 }
 
+/// The defeat rule retired `on_death` (with its two fields) and the
+/// `cmdr_deaths` predicate: a commander dies once and its seat is out. A
+/// playbook that still writes either is refused where it writes it, never
+/// read past, and each word is offered for deletion.
+#[test]
+fn a_retired_death_construct_is_refused_where_it_stands() {
+    for (case, paths) in [
+        (
+            "e0003_a_retired_on_death_block",
+            // The block is named once: nothing beneath a reserved member
+            // is read, and deleting it deletes its fields.
+            &["/on_death"][..],
+        ),
+        (
+            "e0003_a_retired_cmdr_deaths_predicate",
+            &["/declarative/handlers/0/when/cmdr_deaths"][..],
+        ),
+    ] {
+        let report = report_for(case, Depth::Full);
+        assert!(!report.qualifies, "{case}");
+        let found: Vec<(&str, &str)> = report
+            .diagnostics
+            .iter()
+            .map(|diagnostic| (diagnostic.code.as_str(), diagnostic.path.as_str()))
+            .collect();
+        let wanted: Vec<(&str, &str)> = paths.iter().map(|path| ("E0003", *path)).collect();
+        assert_eq!(found, wanted, "{case}");
+        for diagnostic in &report.diagnostics {
+            let suggestion = diagnostic.suggestions.first().expect("a suggestion");
+            assert!(
+                suggestion.json_patch.contains("\"remove\"")
+                    && suggestion.json_patch.contains(&diagnostic.path),
+                "{case}: {}",
+                suggestion.json_patch
+            );
+        }
+    }
+}
+
 #[test]
 fn every_reserved_name_the_schema_holds_is_refused_by_name() {
     // One document, every held-back word. The scan is by name over the whole
@@ -1362,6 +1401,13 @@ fn every_reserved_name_the_schema_holds_is_refused_by_name() {
         "repair_drones",
         "reclaim_drones",
         "probe_directions",
+        // Retired with the defeat rule: a commander dies once.
+        "on_death",
+        "on_respawn",
+        "max_deaths_before_fallback",
+        "cmdr_deaths",
+        "respawn_base_ms",
+        "respawn_growth_ms",
     ];
     for (index, name) in held.iter().enumerate() {
         if index > 0 {
@@ -1937,8 +1983,7 @@ fn route_of(steps: &str, handlers: &str) -> String {
     format!(
         "{{\"schema_version\":{{\"major\":1}},\"meta\":{{\"title\":\"case\",\
          \"author_kind\":\"HUMAN\"}},\"kind\":\"PLAYBOOK\",\"declarative\":{{\"route\":[\
-         {steps}],\"handlers\":[{handlers}]}},\"on_death\":{{\"on_respawn\":\"CONTINUE\",\
-         \"max_deaths_before_fallback\":1}},\"fallback\":{{\"hold\":{{\"at\":\
+         {steps}],\"handlers\":[{handlers}]}},\"fallback\":{{\"hold\":{{\"at\":\
          {{\"beacon_anchor\":{{\"safest\":{{}}}}}}}}}}}}"
     )
 }
@@ -2299,17 +2344,17 @@ fn review_integer_rows() -> Vec<(String, String, bool)> {
             false,
         ),
         (
-            int("cmdr_deaths", "deaths", "GE", 1),
-            int("cmdr_deaths", "deaths", "EQ", 2),
+            int("treasury", "dollars", "GE", 1),
+            int("treasury", "dollars", "EQ", 2),
             true,
         ),
         (
-            int("cmdr_deaths", "deaths", "GE", 2),
-            int("cmdr_deaths", "deaths", "GE", 1),
+            int("treasury", "dollars", "GE", 2),
+            int("treasury", "dollars", "GE", 1),
             false,
         ),
         (
-            int("cmdr_deaths", "deaths", "GE", 1),
+            int("treasury", "dollars", "GE", 1),
             int("segment_elapsed", "ms", "GE", 1),
             false,
         ),
@@ -2786,13 +2831,13 @@ const CARRIES: &[(&str, Carries)] = &[
     (
         "E0001",
         Carries::Written(
-            r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":{H}},"declarative":{"route":[{"label":"a","hold":{"ms":1000}}]},"on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}},"kind":"PLAYBOOK"}"#,
+            r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":{H}},"declarative":{"route":[{"label":"a","hold":{"ms":1000}}]},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}},"kind":"PLAYBOOK"}"#,
         ),
     ),
     (
         "E0002",
         Carries::Written(
-            r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},"declarative":{"route":[{"label":"a","hold":{"ms":1000}}]},"on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}},"kind":"PLAYBOOK",{H}:1}"#,
+            r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},"declarative":{"route":[{"label":"a","hold":{"ms":1000}}]},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}},"kind":"PLAYBOOK",{H}:1}"#,
         ),
     ),
     ("E0003", Carries::Engine),
@@ -2913,7 +2958,7 @@ const CARRIES: &[(&str, Carries)] = &[
     (
         "W0502",
         Carries::Written(
-            r#"{"schema_version":{"major":1},"meta":{"title":"case","author_kind":"HUMAN"},"kind":"PLAYBOOK","declarative":{"route":[{"label":"s1","place_beacon":{"at":{"voxel":{"x":96,"y":11,"z":62}},"initial":{"mandate":{"roe":"RETURN_FIRE","defend":{"engagement_radius_pct":50,"pursue":"SPHERE_EDGE","protect":[{"beacon":{"beacon_id":{H}}},{"beacon":{"beacon_id":{H}}}]}}}}}]},"on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#,
+            r#"{"schema_version":{"major":1},"meta":{"title":"case","author_kind":"HUMAN"},"kind":"PLAYBOOK","declarative":{"route":[{"label":"s1","place_beacon":{"at":{"voxel":{"x":96,"y":11,"z":62}},"initial":{"mandate":{"roe":"RETURN_FIRE","defend":{"engagement_radius_pct":50,"pursue":"SPHERE_EDGE","protect":[{"beacon":{"beacon_id":{H}}},{"beacon":{"beacon_id":{H}}}]}}}}}]},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#,
         ),
     ),
     ("E0601", Carries::Engine),

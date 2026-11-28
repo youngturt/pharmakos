@@ -614,7 +614,7 @@ pub struct LocalView<'a> {
 /// `match.decision_tick_ms` of game time — 250 ms, which is exactly five ticks
 /// at 20 Hz, so no decision lands between ticks. Everything about what a
 /// decision *is* belongs to T11 (the v1 vocabulary: route steps, handlers,
-/// selectors, the fixed 20 % reflex, `on_death` and `fallback`), and **none of
+/// selectors, the fixed 20 % reflex and `fallback`), and **none of
 /// it is built here**: this trait exists so that the runner, the phases and the
 /// event bus can be written against a stable shape, and so that the tick's
 /// order does not move when the interpreter arrives.

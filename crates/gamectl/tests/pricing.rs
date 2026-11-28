@@ -80,7 +80,8 @@ fn label(step: &Json) -> String {
 }
 
 /// Every seal Easy makes on one seed in a hosted match of `rounds` rounds,
-/// every seat Easy, on the rules table's own segment ladder.
+/// every seat Easy, on the rules table's own segment ladder; fewer rounds
+/// when a defeat ends the match first.
 fn hosted_seals(seed: u64, seats: u32, rounds: u32, rules: &str) -> Vec<String> {
     let host = Host::open_from(
         rules,
@@ -130,6 +131,9 @@ fn hosted_seals(seed: u64, seats: u32, rounds: u32, rules: &str) -> Vec<String> 
             }
         }
         surface.end_recap().expect("the recap closes");
+        if surface.time().phase == pharmakos_proto::gp::api::v1::status::Phase::Ended {
+            break;
+        }
         if round < rounds {
             surface.open_lull().expect("the next Lull");
         }
@@ -257,14 +261,18 @@ fn easy_prices_a_step_at_the_settings_cap_as_the_verifier_does() {
     assert!(reached > 0, "a composed step reaches the cap");
 }
 
-/// Easy's own composed raid and guard post, priced as the verifier prices
-/// them (fix pass 2, item 6). No hosted seal on the committed rules holds
-/// either within the suite's rounds (no enemy is sighted in time, and no
-/// commander dies), so the commander sees across the map here: round 1 sees
-/// the enemy commander and raids it (its staging at the post's site, its
-/// retarget `NONE`), and a commander the raid kills is guarded in round 2.
+/// Easy's own composed raid, priced as the verifier prices it (fix pass 2,
+/// item 6). No hosted seal on the committed rules holds one within the
+/// suite's rounds (no enemy is sighted in time), so the commander sees across
+/// the map here: round 1 sees the enemy commander and raids it (its staging
+/// at the post's site, its retarget `NONE`). A raid that kills the commander
+/// defeats its seat and ends a match of two (the defeat rule, decisions-log
+/// item 235), so no seat plans a round after its commander's death and no
+/// hosted match composes the guard post that death used to bring; the guard
+/// post is the Defend the Core template's own place step, which
+/// `easy_prices_every_step_it_composes_as_the_verifier_does` prices.
 #[test]
-fn easy_prices_its_composed_raid_and_guard_as_the_verifier_does() {
+fn easy_prices_its_composed_raid_as_the_verifier_does() {
     let base = rules_json();
     let row = "\"vision_radius_voxels\": 10\n  },\n  \"beacon\"";
     let wide = base.replace(row, &row.replace("10", "500"));
@@ -283,11 +291,7 @@ fn easy_prices_its_composed_raid_and_guard_as_the_verifier_does() {
         .map(|(step, _)| step)
         .filter(|step| label(step).starts_with("place_raid"))
         .collect();
-    let guards = priced
-        .iter()
-        .filter(|(step, _)| label(step).starts_with("place_guard"))
-        .count();
-    eprintln!("composed raids {}, guards {guards}", raids.len());
+    eprintln!("composed raids {}", raids.len());
     assert!(!raids.is_empty(), "Easy composed a raid");
     for raid in &raids {
         let attack = raid
@@ -308,5 +312,4 @@ fn easy_prices_its_composed_raid_and_guard_as_the_verifier_does() {
             pharmakos_proto::json::write(raid)
         );
     }
-    assert!(guards > 0, "Easy composed a guard post");
 }
