@@ -22,9 +22,6 @@
       }
     ]
   },
-  "on_death": {
-    "on_respawn": "CONTINUE"
-  },
   "fallback": {
     "hold": {
       "at": {

@@ -2682,7 +2682,6 @@ impl Surface {
             // ruination: an opponent with eyes on the place sees it go.
             | EventKind::RuinBuried
             | EventKind::CommanderDied
-            | EventKind::CommanderRespawned
             | EventKind::UnitSealedIn
             | EventKind::BeaconPlaced
             // T14's one world line. A finished Generator is a building
@@ -6684,7 +6683,7 @@ mod tests {
     "handlers": [],
     "options": {{"allow_dormant_beacons": true}}
   }},
-  "on_death": {{"on_respawn": "CONTINUE"}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}
 "#

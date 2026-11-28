@@ -494,3 +494,18 @@ empty repeated field is not written). The gateway's `demo_*_verify`, `sighting_v
 alone in the verifier's commit. As with every bump, a save written under `0.1.0-s3.8`
 does not resume under `0.1.0-s3.9`: `SavedMatch::check` refuses a save stamped by another
 verifier (`crates/gateway/src/save.rs`, spec section 3).
+
+**S4's `defeat` (`VERIFIER_VERSION` 0.1.0-s4.0; decisions-log item 235).** Every `report_hash`
+moved, by three of its inputs at once: the verifier's version, the rules hash (the two respawn
+rows left the table) and the fixture snapshot (version 17: the seat's death count and respawn
+tick are gone). The `on_death` block and the `cmdr_deaths` predicate are retired with the defeat
+rule, so every case file lost its block; no report's rows moved for it, because only the deleted
+case `i0003_no_death_limit` held a row about the block. `E0003` now says why a word is reserved,
+through two arguments, `{why}` and `{plain}`: a word held for later reads as it did, and a retired
+word reads "the rule it served was retired, and the schema keeps the name so that it is never used
+again". The catalogue moves by the two templates, and no existing report's text moves. Two cases
+are new, each on the plain fixture: `e0003_a_retired_on_death_block` and
+`e0003_a_retired_cmdr_deaths_predicate`, which pin that Load refuses either word by name, once (a
+reserved member is named and nothing beneath it is), with a Fix that deletes it.
+`i0003_no_death_limit` is deleted with its field. A save written under `0.1.0-s3.9` does not
+resume: its stamp is refused, on the rules hash first.

@@ -139,7 +139,6 @@ fn opened(row: &str) -> (Runner, pharmakos_sim::tables::BeaconId) {
             "{{\"label\":\"switch\",\"interface\":{{\"beacon\":{{\"beacon_id\":\"b_01\"}},",
             "\"rows\":[{row}]}},\"timeout_ms\":60000,\"on_fail\":{{\"action\":\"SKIP\"}}}},",
             "{{\"label\":\"stand\",\"hold\":{{\"ms\":60000}}}}]}},",
-            "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
             "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
             "\"kind\":\"PLAYBOOK\"}}"
         ),

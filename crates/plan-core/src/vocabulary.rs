@@ -514,18 +514,6 @@ fn commander_family() -> Result<Family, VocabularyError> {
                 vec![parameter("/ms", s::VOCABULARY_WITHIN, Shape::duration())],
                 r#"{"ms":3000}"#,
             )?,
-            predicate(
-                "cmdr_deaths",
-                s::PREDICATE_CMDR_DEATHS,
-                comparison(
-                    "/deaths/op",
-                    "/deaths/value",
-                    s::VOCABULARY_COUNT,
-                    Shape::integer(None, None, UNIT_COUNT),
-                )?
-                .to_vec(),
-                r#"{"deaths":{"op":"GE","value":1}}"#,
-            )?,
             reserved(s::RESERVED_COMMANDER, "S6"),
         ],
     ))

@@ -51,7 +51,6 @@ const DEPLOY: &str = r#"{
     ],
     "handlers": []
   },
-  "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2},
   "fallback": {"hold": {"at": {"safest": {}}}}
 }"#;
 
@@ -211,12 +210,43 @@ fn a_deploy_charges_the_beacon_when_it_starts() {
 
 #[test]
 fn an_aborted_deploy_refunds_the_beacon_in_full() {
-    // Death: the commander is killed halfway through the 12 s deploy.
+    // Death: the commander is killed halfway through the 12 s deploy. On
+    // every tick of a decision period in turn: the step fails and the refund
+    // lands on the tick of the death, a decision tick or not (the match phase
+    // aborts the step, decisions-log item 235).
+    for kill_at in 100..105 {
+        death_refunds_the_deploy(kill_at);
+    }
+
+    // The segment's end: a 5 s Push cannot hold a 12 s deploy, and the
+    // playbook stops at segment end (spec section 10), which aborts it.
+    let cost = open(5_000, None).world().beacon_cost().raw();
+    let mut runner = open(5_000, None);
+    let mut moves: Vec<i64> = Vec::new();
+    let mut ended = false;
+    while let Some((_, unexplained, events)) = step(&mut runner) {
+        if unexplained != 0 {
+            moves.push(unexplained);
+        }
+        assert!(!has(&events, EventKind::BeaconPlaced));
+        ended = events
+            .iter()
+            .any(|event| event.kind == EventKind::SegmentEnded);
+    }
+    assert!(ended, "the Push ran out");
+    segment_end_refund(&runner, &moves, cost);
+}
+
+/// The commander is killed by an order filed after tick `kill_at`: its step
+/// fails as `commander_dead` and the deploy's whole price comes back, both on
+/// the tick the commander dies.
+fn death_refunds_the_deploy(kill_at: u32) {
     let mut runner = open(60_000, None);
     let cost = runner.world().beacon_cost().raw();
     let opening = treasury(runner.world());
     let mut moves: Vec<(u32, i64)> = Vec::new();
-    let mut failures: Vec<i64> = Vec::new();
+    let mut failures: Vec<(u32, i64)> = Vec::new();
+    let mut died: Vec<u32> = Vec::new();
     let mut killed = false;
     while let Some((tick, unexplained, events)) = step(&mut runner) {
         if unexplained != 0 {
@@ -226,13 +256,16 @@ fn an_aborted_deploy_refunds_the_beacon_in_full() {
             events
                 .iter()
                 .filter(|event| event.kind == EventKind::StepFailed)
-                .map(|event| event.value),
+                .map(|event| (tick, event.value)),
         );
+        if has(&events, EventKind::CommanderDied) {
+            died.push(tick);
+        }
         assert!(
             !has(&events, EventKind::BeaconPlaced),
             "a dead commander deploys nothing"
         );
-        if tick == 100 && !killed {
+        if tick == kill_at && !killed {
             let commander = runner
                 .world()
                 .commander_of(SeatId::new(SEAT))
@@ -255,35 +288,26 @@ fn an_aborted_deploy_refunds_the_beacon_in_full() {
             break;
         }
     }
+    let [died] = died.as_slice() else {
+        panic!("killed after tick {kill_at}: the commander dies once: {died:?}");
+    };
     assert_eq!(
-        failures.first().copied(),
-        Some(i64::from(StepFailure::CommanderDead.id())),
-        "the death aborted the deploy"
+        failures,
+        vec![(*died, i64::from(StepFailure::CommanderDead.id()))],
+        "killed after tick {kill_at}: the death aborts the deploy, once, on its own tick"
     );
     assert_eq!(moves.len(), 2, "a charge and its refund: {moves:?}");
     assert_eq!(moves.first().map(|(_, amount)| *amount), Some(-cost));
     assert_eq!(
-        moves.get(1).map(|(_, amount)| *amount),
-        Some(cost),
-        "the refund is the whole price, not a share of it"
+        moves.get(1).copied(),
+        Some((*died, cost)),
+        "killed after tick {kill_at}: the refund is the whole price, on the tick of the death"
     );
     assert!(opening >= cost, "the fixture could afford the deploy");
+}
 
-    // The segment's end: a 5 s Push cannot hold a 12 s deploy, and the
-    // playbook stops at segment end (spec section 10), which aborts it.
-    let mut runner = open(5_000, None);
-    let mut moves: Vec<i64> = Vec::new();
-    let mut ended = false;
-    while let Some((_, unexplained, events)) = step(&mut runner) {
-        if unexplained != 0 {
-            moves.push(unexplained);
-        }
-        assert!(!has(&events, EventKind::BeaconPlaced));
-        ended = events
-            .iter()
-            .any(|event| event.kind == EventKind::SegmentEnded);
-    }
-    assert!(ended, "the Push ran out");
+/// The tail of the segment-end case, which the test above opens.
+fn segment_end_refund(runner: &Runner, moves: &[i64], cost: i64) {
     assert_eq!(
         moves,
         vec![-cost, cost],

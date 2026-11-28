@@ -404,7 +404,7 @@ fn the_clear_is_patched_and_rendered_in_its_words() {
     let patch = format!(
         r#"[{{"op":"add","path":"/declarative/route/-","value":{{"label":"visit_1","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{{"set_mandate_settings":{settings}}}]}}}}}}]"#
     );
-    let text = r#"{"schema_version":{"major":1},"kind":"PLAYBOOK","meta":{"title":"clear","author_kind":"HUMAN"},"declarative":{"route":[]},"on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":3},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
+    let text = r#"{"schema_version":{"major":1},"kind":"PLAYBOOK","meta":{"title":"clear","author_kind":"HUMAN"},"declarative":{"route":[]},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let patched = result(
         &call_in_lull(
             &mut surface,
@@ -534,7 +534,7 @@ fn a_dead_protected_beacon_leaves_the_list_in_the_push() {
         extra = world.place_beacon_directly(SeatId::new(0), at, MandateKind::Build, 2);
     });
     let extra = extra.expect("b_01 placed");
-    let text = r#"{"schema_version":{"major":1},"kind":"PLAYBOOK","meta":{"title":"p","author_kind":"HUMAN"},"declarative":{"route":[{"label":"v","interface":{"beacon":{"beacon_id":"b_00"},"rows":[{"set_mandate_settings":{"defend":{"protect":[{"beacon":{"beacon_id":"b_01"}},{"my_commander":{}}]}}}]},"timeout_ms":60000,"on_fail":{"action":"SKIP"}}]},"on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#;
+    let text = r#"{"schema_version":{"major":1},"kind":"PLAYBOOK","meta":{"title":"p","author_kind":"HUMAN"},"declarative":{"route":[{"label":"v","interface":{"beacon":{"beacon_id":"b_00"},"rows":[{"set_mandate_settings":{"defend":{"protect":[{"beacon":{"beacon_id":"b_01"}},{"my_commander":{}}]}}}]},"timeout_ms":60000,"on_fail":{"action":"SKIP"}}]},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#;
     let token = seat_token(&mut surface, 0);
     let mut left = FIRST_LULL_MS;
     let submitted = result(

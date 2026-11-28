@@ -174,7 +174,7 @@ message RulesTable {
     // voxels/s on a 384-voxel map, so item 90 amends the REPRESENTATION while
     // keeping item 59's model in full (10 / 14 / 4, and cost converts to ticks
     // by ceiling, never optimistically). The row stays in the schema because
-    // deleting a field is a `buf breaking` failure in WIRE_JSON mode and it
+    // deleting a field without reserving its number and name is a `buf breaking` failure in WIRE_JSON mode and it
     // costs nothing to carry until the schema's first allowed break. Nothing
     // reads it.
     uint32 move_cost_per_tick = 4;   // item 59: 3, superseded
@@ -471,14 +471,11 @@ message RulesTable {
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 cost_per_second = 2;                    // item 90: 10
 
-    // Respawn after a death: `respawn_base_ms` plus `respawn_growth_ms` per
-    // earlier death in the same Push, always completing by segment end (the
-    // spec's "for example 30 s, growing with each death").
-    //
-    // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
-    int32 respawn_base_ms = 3;                     // item 90: 30000
-    // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
-    int32 respawn_growth_ms = 4;                   // item 90: 15000
+    // RETIRED — the respawn curve, `respawn_base_ms` and `respawn_growth_ms`
+    // (item 90: 30000 and 15000): nobody comes back (the defeat rule,
+    // decisions-log item 229, point 68). Never reused.
+    reserved 3, 4;
+    reserved "respawn_base_ms", "respawn_growth_ms";
 
     // How close a walked route has to get before it counts as arrived.
     //
@@ -493,7 +490,7 @@ message RulesTable {
     // lane (`tgt`, #81) nothing reads this row: the deploy needs only the
     // interface range (the sim's `site_is_legal`). The row stays in the
     // schema, as `locomotion.move_cost_per_tick` does, because deleting a
-    // field is a `buf breaking` failure in WIRE_JSON mode.
+    // field without reserving its number and name is a `buf breaking` failure in WIRE_JSON mode.
     //
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 placement_range_voxels = 6;             // item 90: 12

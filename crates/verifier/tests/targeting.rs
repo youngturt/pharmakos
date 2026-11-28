@@ -130,7 +130,6 @@ fn playbook(route: &str, fallback: &str) -> String {
             "{{\"schema_version\":{{\"major\":1}},",
             "\"meta\":{{\"title\":\"targeting\",\"author_kind\":\"HUMAN\"}},",
             "\"declarative\":{{\"route\":[{route}]}},",
-            "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":2}},",
             "\"fallback\":{fallback},",
             "\"kind\":\"PLAYBOOK\"}}"
         ),
@@ -581,7 +580,7 @@ fn an_earlier_placement_anywhere_that_may_run_first_is_named() {
     // A handler that places can fire before any route step.
     let bytes = playbook(&pick, HOLD_SAFEST).replace(
         r#""declarative":{"route":["#,
-        r#""declarative":{"handlers":[{"id":"h","when":{"cmdr_deaths":{"deaths":{"op":"GE","value":1}}},"body":[{"label":"b","place_beacon":{"at":{"voxel":{"x":85,"y":15,"z":55}}}}],"resume":"CONTINUE","cooldown_ms":30000,"max_fires":1}],"route":["#,
+        r#""declarative":{"handlers":[{"id":"h","when":{"segment_elapsed":{"ms":{"op":"GE","value":60000}}},"body":[{"label":"b","place_beacon":{"at":{"voxel":{"x":85,"y":15,"z":55}}}}],"resume":"CONTINUE","cooldown_ms":30000,"max_fires":1}],"route":["#,
     );
     let snapshot = snapshot();
     let rules = rules();

@@ -54,10 +54,6 @@
       }
     ,{"label":"go_1","move":{"to":{"beacon_anchor":{"nearest":{"filter":{"side":"OWN"}}}}}}]
   },
-  "on_death": {
-    "on_respawn": "CONTINUE",
-    "max_deaths_before_fallback": 2
-  },
   "fallback": {
     "hold": {
       "at": {

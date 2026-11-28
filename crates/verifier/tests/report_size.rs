@@ -63,7 +63,7 @@ fn cap() -> usize {
 
 fn report_for(steps: &str) -> VerifyReport {
     let text = format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"long","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{steps}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"long","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{steps}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
     );
     report_of_text(&text)
 }
@@ -283,7 +283,7 @@ fn a_code_lists_to_the_cap_and_counts_the_rest() {
             })
             .collect();
         let text = format!(
-            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
+            r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
             steps.join(",")
         );
         let input = Input::new(text.as_bytes(), &[], &scope, &rules).expect("the input");
@@ -354,7 +354,7 @@ fn a_report_lists_the_first_max_of_a_code_in_raise_order() {
         })
         .collect();
     let text = format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
         steps.join(",")
     );
     let input = Input::new(text.as_bytes(), &[], &scope, &rules).expect("the input");

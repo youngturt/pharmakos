@@ -35,6 +35,5 @@
         "resume": "END_ROUTE", "cooldown_ms": 5000, "max_fires": 1}
     ]
   },
-  "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2},
   "fallback": {"hold": {"at": {"beacon_anchor": {"weakest": {}}}}}
 }

@@ -84,7 +84,6 @@
     // the verifier's power projection does not read the guards above.
     "options": {"allow_dormant_beacons": true}
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   // After the route, stay with the guard post, inside the sphere where its
   // guards escort the commander.
   "fallback": {"shadow": {"beacon": {"nearest": {"filter": {"mandate": "DEFEND"}}}}}

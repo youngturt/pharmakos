@@ -97,7 +97,6 @@
        "resume": "CONTINUE", "cooldown_ms": 30000, "max_fires": 3}
     ]
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   // Why: after the hold, stay with the safest beacon and its drones.
   "fallback": {"shadow": {"beacon": {"safest": {}}}}
 }

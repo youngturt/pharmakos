@@ -472,11 +472,13 @@ fn the_reader_holds_an_arm_to_an_arms_rules() {
 }
 
 /// E14's hunt count sees a hunt launch: `scenarios/s2/hunt-the-commander`'s
-/// Attack beacon hunts seat 1's commander, launches by tick 6 300 and ends
-/// the attack when the commander dies, which resets the row's launch stamp
-/// (`attack.rs`' `end`). The hunt is filed and counted launched, so none is
-/// left unlaunched; the Hunter's one round, above, files one that never
-/// launches.
+/// Attack beacon hunts seat 1's commander, launches by tick 6 300 and kills
+/// it. The hunt is filed and counted launched, so none is left unlaunched;
+/// the Hunter's one round, above, files one that never launches. The kill
+/// defeats seat 1 and ends the match on that tick (the defeat rule,
+/// decisions-log item 235), before the beacon's next look at its target, so
+/// the count is read with the attack still launched; and the run says which
+/// seat was eliminated and when, on the tick its commander died.
 #[test]
 fn a_hunt_that_launches_is_not_counted_unlaunched() {
     let loaded = scenario::load(
@@ -513,5 +515,22 @@ fn a_hunt_that_launches_is_not_counted_unlaunched() {
     assert_eq!(
         (played.hunts.unlaunched_of(0), played.hunts.unlaunched_of(1)),
         (0, 0)
+    );
+    let died: Vec<u32> = played
+        .events
+        .iter()
+        .filter(|fired| fired.kind == "commander_died" && fired.seat == Some(1))
+        .map(|fired| fired.tick)
+        .collect();
+    let [died] = died.as_slice() else {
+        panic!("seat 1's commander dies once: {died:?}");
+    };
+    assert_eq!(
+        played.eliminated,
+        vec![run::Eliminated {
+            seat: 1,
+            tick: *died
+        }],
+        "the hunted seat is eliminated on the tick its commander died"
     );
 }

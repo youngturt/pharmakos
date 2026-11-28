@@ -16,10 +16,6 @@ pub struct Playbook {
     /// Required. The route and the handlers.
     #[prost(message, optional, tag="3")]
     pub declarative: ::core::option::Option<Declarative>,
-    /// Required block (spec section 4: "Playbooks must include an on_death
-    /// block").
-    #[prost(message, optional, tag="4")]
-    pub on_death: ::core::option::Option<OnDeath>,
     /// Required block. The guaranteed tail.
     #[prost(message, optional, tag="5")]
     pub fallback: ::core::option::Option<Fallback>,
@@ -215,7 +211,7 @@ const NAME: &'static str = "TemplateParameter";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.TemplateParameter".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.TemplateParameter".into() }}
 /// The body of the playbook. "Declarative" is the v1 vocabulary: route steps
-/// with guards, handlers, selectors, on_death, fallback and options — exactly
+/// with guards, handlers, selectors, fallback and options — exactly
 /// what the editor renders (spec section 10).
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Declarative {
@@ -949,7 +945,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Handler".into() }fn ty
 /// and that refusal, for these predicates.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Condition {
-    #[prost(oneof="condition::Node", tags="1, 2, 3, 20, 21, 22, 30, 40, 41, 42, 43, 44, 45, 60, 61, 62, 70, 71, 72, 73, 90, 91")]
+    #[prost(oneof="condition::Node", tags="1, 2, 3, 20, 21, 30, 40, 41, 42, 43, 44, 45, 60, 61, 62, 70, 71, 72, 73, 90, 91")]
     pub node: ::core::option::Option<condition::Node>,
 }
 /// Nested message and enum types in `Condition`.
@@ -967,8 +963,6 @@ pub mod condition {
         CmdrHpPct(super::CmdrHpPct),
         #[prost(message, tag="21")]
         CmdrTookDamageWithin(super::CmdrTookDamageWithin),
-        #[prost(message, tag="22")]
-        CmdrDeaths(super::CmdrDeaths),
         /// --- clock (30-39) ----------------------------------------------------
         #[prost(message, tag="30")]
         SegmentElapsed(super::SegmentElapsed),
@@ -1175,16 +1169,6 @@ impl ::prost::Name for IntCompare {
 const NAME: &'static str = "IntCompare";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.IntCompare".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.IntCompare".into() }}
-/// How many times the commander has died this match.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CmdrDeaths {
-    #[prost(message, optional, tag="1")]
-    pub deaths: ::core::option::Option<IntCompare>,
-}
-impl ::prost::Name for CmdrDeaths {
-const NAME: &'static str = "CmdrDeaths";
-const PACKAGE: &'static str = "gp.v1";
-fn full_name() -> ::prost::alloc::string::String { "gp.v1.CmdrDeaths".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.CmdrDeaths".into() }}
 /// How far into the current segment the Push has run, in game milliseconds.
 /// The segment's length is part of the frozen snapshot, so "at 4:00" and "with
 /// a minute left" are both expressible without a constant in the file.
@@ -1553,56 +1537,16 @@ const NAME: &'static str = "Freshness";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.Freshness".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Freshness".into() }}
 // =============================================================================
-// on_death and fallback
+// fallback
 // =============================================================================
 
-/// Required block. The commander respawns at the core after a delay that grows
-/// with each death; if the core is gone, at the surviving beacon nearest to
-/// where it died (spec section 4).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OnDeath {
-    #[prost(enumeration="on_death::OnRespawn", tag="1")]
-    pub on_respawn: i32,
-    /// After this many deaths the playbook stops and the fallback takes over.
-    #[prost(uint32, tag="2")]
-    pub max_deaths_before_fallback: u32,
-}
-/// Nested message and enum types in `OnDeath`.
-pub mod on_death {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-    #[repr(i32)]
-    pub enum OnRespawn {
-        Unspecified = 0,
-        /// Resume the route at the step the commander was on.
-        Continue = 1,
-    }
-    impl OnRespawn {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::Unspecified => "ON_RESPAWN_UNSPECIFIED",
-                Self::Continue => "CONTINUE",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "ON_RESPAWN_UNSPECIFIED" => Some(Self::Unspecified),
-                "CONTINUE" => Some(Self::Continue),
-                _ => None,
-            }
-        }
-    }
-}
-impl ::prost::Name for OnDeath {
-const NAME: &'static str = "OnDeath";
-const PACKAGE: &'static str = "gp.v1";
-fn full_name() -> ::prost::alloc::string::String { "gp.v1.OnDeath".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.OnDeath".into() }}
+// (The on_death block that stood here is retired with the defeat rule:
+// Playbook's reserved field 4. Its two fields, `on_respawn` and
+// `max_deaths_before_fallback`, went with it, and Load refuses either name
+// wherever it is written.)
+
 /// Required block. The guaranteed tail: what the commander does once the route
-/// is finished, aborted, or out of deaths. One of three postures (spec section
+/// is finished or aborted. One of three postures (spec section
 /// 10, "A guaranteed tail").
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Fallback {
@@ -3055,7 +2999,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Match".into
         /// voxels/s on a 384-voxel map, so item 90 amends the REPRESENTATION while
         /// keeping item 59's model in full (10 / 14 / 4, and cost converts to ticks
         /// by ceiling, never optimistically). The row stays in the schema because
-        /// deleting a field is a `buf breaking` failure in WIRE_JSON mode and it
+        /// deleting a field without reserving its number and name is a `buf breaking` failure in WIRE_JSON mode and it
         /// costs nothing to carry until the schema's first allowed break. Nothing
         /// reads it.
         ///
@@ -3454,20 +3398,6 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Power".into
         /// item 90: 10
         #[prost(uint32, tag="2")]
         pub cost_per_second: u32,
-        /// Respawn after a death: `respawn_base_ms` plus `respawn_growth_ms` per
-        /// earlier death in the same Push, always completing by segment end (the
-        /// spec's "for example 30 s, growing with each death").
-        ///
-        /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
-        ///
-        /// item 90: 30000
-        #[prost(int32, tag="3")]
-        pub respawn_base_ms: i32,
-        /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
-        ///
-        /// item 90: 15000
-        #[prost(int32, tag="4")]
-        pub respawn_growth_ms: i32,
         /// How close a walked route has to get before it counts as arrived.
         ///
         /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
@@ -3483,7 +3413,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Power".into
         /// lane (`tgt`, #81) nothing reads this row: the deploy needs only the
         /// interface range (the sim's `site_is_legal`). The row stays in the
         /// schema, as `locomotion.move_cost_per_tick` does, because deleting a
-        /// field is a `buf breaking` failure in WIRE_JSON mode.
+        /// field without reserving its number and name is a `buf breaking` failure in WIRE_JSON mode.
         ///
         /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
         ///

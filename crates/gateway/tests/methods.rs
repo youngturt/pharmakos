@@ -281,7 +281,6 @@ const BROKEN: &str = concat!(
     "   {\"label\": \"first\", \"hold\": {\"ms\": 0}},\n",
     "   {\"label\": \"second\", \"hold\": {\"ms\": 0}}\n",
     " ]},\n",
-    " \"on_death\": {\"on_respawn\": \"CONTINUE\"},\n",
     " \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n",
     " \"kind\": \"PLAYBOOK\"}\n",
 );
@@ -300,8 +299,8 @@ fn fix_from(report: &Json) -> String {
     };
     let mut operations: Vec<Json> = Vec::new();
     // The errors' fixes: since S3's `vfy6` a report also carries the notes
-    // decision 8 adds (an omitted `on_fail`, a death limit of 0), which are
-    // not what the walkthrough repairs.
+    // decision 8 adds (an omitted `on_fail`), which are not what the
+    // walkthrough repairs.
     for diagnostic in diagnostics.iter().filter(|found| is_error(found)) {
         let Some(Json::Array(suggestions)) = diagnostic.get("suggestions") else {
             panic!("`{diagnostic:?}` carries no suggestions, so there is no fix to apply");
@@ -1466,7 +1465,6 @@ const TEMPLATE: &str = concat!(
     "   // the site the wizard fills in\n",
     "   {\"label\":\"go\",\"place_beacon\":{\"at\":{\"voxel\":{\"x\":1,\"y\":2,\"z\":3}},",
     "\"tags\":[\"east\"]}}]},\n",
-    " \"on_death\":{\"on_respawn\":\"CONTINUE\"},\n",
     " \"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},\n",
     " \"kind\":\"TEMPLATE\"}\n"
 );
@@ -1966,7 +1964,6 @@ fn walk_east(surface: &Surface, seat: u8, east: i32, holds: usize) -> String {
             "{{\"schema_version\": {{\"major\": 1}},\n",
             " \"meta\": {{\"title\": \"East\", \"author_kind\": \"HUMAN\"}},\n",
             " \"declarative\": {{\"route\": [{}]}},\n",
-            " \"on_death\": {{\"on_respawn\": \"CONTINUE\"}},\n",
             " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},\n",
             " \"kind\": \"PLAYBOOK\"}}\n"
         ),
@@ -2389,7 +2386,6 @@ fn with_handlers(step: &str, handlers: &str) -> String {
             "{{\"schema_version\": {{\"major\": 1}},\n",
             " \"meta\": {{\"title\": \"Gap\", \"author_kind\": \"HUMAN\"}},\n",
             " \"declarative\": {{\"route\": [{step}]{handlers}}},\n",
-            " \"on_death\": {{\"on_respawn\": \"CONTINUE\"}},\n",
             " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},\n",
             " \"kind\": \"PLAYBOOK\"}}\n"
         ),
@@ -3137,9 +3133,9 @@ fn a_pick_sends_the_op_its_slot_names_and_changes_that_slot_alone() {
     let variant = fixture
         .replace(
             r#"{"id":"unwritten","body""#,
-            r#"{"id":"unwritten","when":{"cmdr_deaths":{"deaths":{"op":"GE","value":2}}},"body""#,
+            r#"{"id":"unwritten","when":{"kw_supply":{"kw":{"op":"GE","value":2}}},"body""#,
         )
-        .replace(r#"{"cmdr_deaths":{"deaths":{"op":"GE","value":1}}}"#, "{}");
+        .replace(r#"{"kw_supply":{"kw":{"op":"GE","value":1}}}"#, "{}");
     // The worked example too, so the FULL verdict a pick keeps is checked on
     // the spec's own playbook as well as on the fixture.
     let example = worked_example();
@@ -3163,7 +3159,7 @@ fn a_pick_sends_the_op_its_slot_names_and_changes_that_slot_alone() {
             &variant,
             "/declarative/handlers/1/when",
             PickOp::Replace,
-            "cmdr_deaths",
+            "kw_supply",
             None,
         ),
         (
@@ -3177,7 +3173,7 @@ fn a_pick_sends_the_op_its_slot_names_and_changes_that_slot_alone() {
             &fixture,
             "/declarative/handlers/0/when/all/items/2/any/items/1",
             PickOp::Replace,
-            "cmdr_deaths",
+            "kw_supply",
             Some("/declarative/handlers/0/when/all/items/2/any/items"),
         ),
         (
@@ -4012,7 +4008,7 @@ fn a_submission_past_the_cap_lists_the_cap_s_errors_and_counts_the_rest() {
         .map(|_| r#"{"hold":{"ms":1},"on_fail":{"action":"SKIP"}}"#)
         .collect();
     let playbook = format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"ten","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"ten","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
         holds.join(",")
     );
     let response = surface.call(
@@ -4145,7 +4141,6 @@ fn render_plans_wire_chips_carry_a_title_only_at_a_zero() {
           {"label":"b","place_beacon":{"at":{"voxel":{"x":2,"y":2,"z":0}},
             "initial":{"mandate":{"retreat_hp_pct":30,"defend":{"picket_scouts":2}}}}}
         ]},
-        "on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":3},
         "fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let mut surface = hosted();
     let token = seat_token(&mut surface, 0);

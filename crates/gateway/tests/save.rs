@@ -1009,15 +1009,22 @@ fn save_golden(file: &str, text: &str) {
 /// `vcap`, which moved `VERIFIER_VERSION` from `0.1.0-s3.6` to `0.1.0-s3.7`:
 /// the stamp's `verifier_version` and the two `report_hash` lines again, and
 /// nothing else. Main's version-3 file is kept as
-/// `tests/fixtures/save-v3-round-one-lull.json`, and still resumes
-/// (`a_version_3_save_written_by_main_still_resumes`). Re-blessed a fourth
+/// `tests/fixtures/save-v3-round-one-lull.json`
+/// (`a_save_written_before_the_defeat_rule_is_refused_by_its_snapshot_version`).
+/// Re-blessed a fourth
 /// time by lane `presence7`, which moved `VERIFIER_VERSION` from `0.1.0-s3.7`
 /// to `0.1.0-s3.8` (decisions-log item 184 (3)): the stamp's
 /// `verifier_version` and the `report_hash` lines, and no other line.
 /// Re-blessed a fifth time by lane `leftout`, which moved `VERIFIER_VERSION`
 /// from `0.1.0-s3.8` to `0.1.0-s3.9` (decisions-log item 183 (5)): the
 /// stamp's `verifier_version` and the two `report_hash` lines, and no other
-/// line.
+/// line. Re-blessed a sixth time by lane `defeat` (the defeat rule,
+/// decisions-log item 235): the stamp's `rules_hash` (the respawn rows left
+/// the table), `verifier_version` (`0.1.0-s3.9` to `0.1.0-s4.0`) and
+/// `snapshot_version` (16 to 17), the `snapshot` itself (no
+/// respawn columns), and every playbook text, `plan_fingerprint` and
+/// `report_hash`, because the committed playbooks lost their `on_death`
+/// block.
 #[test]
 fn a_save_is_written_byte_for_byte_and_a_committed_save_resumes() {
     const MATCH_ID: &str = "m-fpstream2-save";
@@ -1115,32 +1122,22 @@ fn a_saved_notebook_past_its_bound_is_refused() {
     );
 }
 
-/// A committed version-3 save fixture's text, its stamp's `verifier_version`
-/// and `rules_hash` written as this build's
-/// (`pharmakos_verifier::VERIFIER_VERSION` and the committed table's hash).
-///
-/// The fixtures pin the save FORMAT, version 3, as main wrote it; the
-/// stamp's verifier and rules table are not what they test, and
-/// `SavedMatch::check` refuses a save stamped by another verifier or made
-/// under another rules table (spec section 3), so without this every
-/// `VERIFIER_VERSION` bump and every rules revision would have to edit them.
-/// The saved state itself is left as main wrote it: a revision whose rows the
-/// state does not carry (rules revision 8's scout sight and Spire build time,
-/// S3's `tune3`, the first since the fixtures were written) restores it as it
-/// stands, and one that changed what a snapshot holds would raise the
-/// snapshot version, which this does not rewrite, and be refused by `check`.
-/// `check` reads no seal's `report_hash` (its stamp half compares the rules
-/// hash, the verifier version and the snapshot version), so those lines are
-/// left as written. Each member must stand exactly once, or the fixture is
-/// not the file this reads, and the test fails saying so.
-fn version_3_fixture(name: &str) -> String {
+/// The committed save main wrote before the defeat rule (format version 3,
+/// `bbddd094`'s round-1 `lull` file), its stamp's `verifier_version` and
+/// `rules_hash` written as this build's
+/// (`pharmakos_verifier::VERIFIER_VERSION` and the committed table's hash),
+/// so that the one thing left for `Save::check` to refuse it by is the
+/// snapshot's version, which this leaves as main wrote it. Each member must
+/// stand exactly once, or the fixture is not the file this reads, and the
+/// test fails saying so.
+fn earlier_build_fixture(name: &str) -> String {
     let text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("fixtures")
             .join(name),
     )
-    .unwrap_or_else(|error| panic!("the version-3 fixture {name}: {error}"));
+    .unwrap_or_else(|error| panic!("the fixture {name}: {error}"));
     let text = restamped(
         name,
         &text,
@@ -1170,22 +1167,64 @@ fn restamped(name: &str, text: &str, member: &str, value: &str) -> String {
     format!("{before}{lead}{value}\"{rest}")
 }
 
-/// A save main wrote before the save carried the last Push (format version 3,
-/// `bbddd094`'s round-1 `lull` file, committed as a fixture) still loads and
-/// resumes into its Lull, with no last Push (lane `opsave`): the format's
-/// version-4 member is additive. The fixture pins the save's FORMAT (version
-/// 3); the test supplies the verifier stamp ([`version_3_fixture`]), because
-/// a save loads only under the verifier that stamped it and this test is not
-/// about the verifier.
+/// A save an earlier build wrote does not load (the defeat rule,
+/// decisions-log item 235): the rule changed what a snapshot holds (no
+/// respawn columns), so the snapshot's version moved from 16 to 17, and the
+/// save main wrote before it, committed as a fixture, still reads as a file
+/// and is refused by `check` on its snapshot's version, in words that name
+/// both, with no converter. Its verifier stamp and rules hash are written as
+/// this build's ([`earlier_build_fixture`]), so the snapshot's version is
+/// what refuses it.
 #[test]
-fn a_version_3_save_written_by_main_still_resumes() {
+fn a_save_written_before_the_defeat_rule_is_refused_by_its_snapshot_version() {
     const MATCH_ID: &str = "m-fpstream2-save";
-    let text = version_3_fixture("save-v3-round-one-lull.json");
-    assert!(
-        text.contains("\"format_version\": 3"),
-        "the fixture is version 3"
+    let text = earlier_build_fixture("save-v3-round-one-lull.json");
+    let save = Save::parse(text.trim_end_matches('\n')).expect("the file itself still reads");
+    assert_eq!(save.stamp.snapshot_version, 16, "written before the rule");
+    assert_eq!(pharmakos_sim::snapshot::SNAPSHOT_VERSION, 17);
+    let refused = save
+        .check(&config_of(MATCH_ID), rules().rules_hash())
+        .expect_err("a snapshot of another version");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(
+        refused.message(),
+        "this save's snapshot is version 16 and this build reads version 17"
     );
-    let save = Save::parse(text.trim_end_matches('\n')).expect("a version-3 save reads");
+}
+
+/// `state` as a format-version-3 save holds it, written and read back: no
+/// last Push, under version 3's stamp. No file an earlier build wrote loads
+/// any more (the test above), so the format's additive rule is held on a
+/// save this build makes, written as version 3 wrote it.
+fn as_version_3(match_id: &str, state: &SavedMatch) -> Save {
+    let mut state = state.clone();
+    state.last_push = None;
+    let text = Save {
+        stamp: Stamp {
+            format_version: pharmakos_gateway::save::LAST_PUSH_ABSENT,
+            ..Stamp::current(rules().rules_hash())
+        },
+        config: config_of(match_id),
+        state,
+    }
+    .render();
+    assert!(
+        text.contains("\"format_version\": 3") && !text.contains("\"last_push\""),
+        "version 3's text: its stamp, and no last Push"
+    );
+    Save::parse(&text).expect("a version-3 save reads")
+}
+
+/// A save without the last Push (format version 3, lane `opsave`) still
+/// loads and resumes into its Lull, with no last Push: the format's
+/// version-4 member is additive.
+#[test]
+fn a_version_3_save_still_resumes() {
+    const MATCH_ID: &str = "m-fpstream2-save";
+    let mut surface = new_match(MATCH_ID);
+    plan_round(&mut surface);
+    let lull = surface.lull_save().expect("a Lull saves");
+    let save = as_version_3(MATCH_ID, &lull);
     assert_eq!(
         save.stamp.format_version,
         pharmakos_gateway::save::LAST_PUSH_ABSENT
@@ -1346,19 +1385,25 @@ fn each_damage_of_the_draft_rule_is_refused(match_id: &str, saved: &SavedMatch) 
     }
 }
 
-/// A `sealed` save main wrote before the save carried the last Push (format
-/// version 3, `34e2f427`'s round-1 `sealed` golden, committed as a fixture)
-/// resumes into its Push, as it always did: the Push was sealed, not played,
-/// so replaying it is the Push itself. Its next Lull's feed is that replayed
-/// Push's own, `segment_ended` and all, so the Lull reads the Push it follows
-/// (the operator does not read it as `PushUnread::Resumed`). As the `lull`
-/// fixture, it pins the FORMAT and the test supplies the verifier stamp
-/// ([`version_3_fixture`]).
+/// A `sealed` save without the last Push (format version 3) resumes into its
+/// Push, as it always did: the Push was sealed, not played, so replaying it
+/// is the Push itself. Its next Lull's feed is that replayed Push's own,
+/// `segment_ended` and all, so the Lull reads the Push it follows (the
+/// operator does not read it as `PushUnread::Resumed`). As the `lull` test,
+/// it is a save this build makes, written as version 3 wrote it
+/// ([`as_version_3`]).
 #[test]
 fn a_version_3_sealed_save_resumes_into_its_push_and_its_next_lull_shows_it() {
     const MATCH_ID: &str = "m-fpstream2-save";
-    let text = version_3_fixture("save-v3-round-one-sealed.json");
-    let save = Save::parse(text.trim_end_matches('\n')).expect("a version-3 save reads");
+    let mut surface = new_match(MATCH_ID);
+    plan_round(&mut surface);
+    assert!(surface.begin_push().expect("the Push begins"));
+    let sealed = surface
+        .take_persistence()
+        .save
+        .expect("a Push's beginning is saved");
+    let save = as_version_3(MATCH_ID, &sealed);
+    let text = save.render();
     assert_eq!(save.stamp.format_version, 3);
     assert_eq!(save.state.boundary, Boundary::Sealed);
     assert!(
@@ -1436,8 +1481,6 @@ fn the_save_bound_is_the_matchs_own_and_is_printed_beside_its_saves() {
     let root = support::workspace_root();
     for path in [
         "crates/gateway/tests/fixtures/save-v3-round-one-lull.json",
-        "crates/gateway/tests/fixtures/save-v3-round-one-sealed.json",
-        "crates/gamectl/tests/fixtures/save-v3-round-two-lull.json",
         "tests/golden/gateway/save_round_one/expected.lull.json",
         "tests/golden/gateway/save_round_one/expected.sealed.json",
     ] {

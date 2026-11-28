@@ -875,8 +875,6 @@ pub enum Cond {
     CmdrHpPct(Cmp, i64),
     /// Whether the commander took damage within a window of game milliseconds.
     CmdrTookDamageWithin(i32),
-    /// How many times the commander has died this match.
-    CmdrDeaths(Cmp, i64),
     /// How far into the current segment the Push has run, in game
     /// milliseconds.
     SegmentElapsed(Cmp, i64),
@@ -952,7 +950,6 @@ pub struct Plan {
     route: Vec<PlanStep>,
     handlers: Vec<Rule>,
     fallback: Posture,
-    max_deaths_before_fallback: u32,
     max_bindings: usize,
     times: InterfaceTimes,
 }
@@ -1058,13 +1055,6 @@ impl Plan {
         &self.fallback
     }
 
-    /// After this many commander deaths in the segment, the playbook stops and
-    /// the fallback takes over (`on_death.max_deaths_before_fallback`).
-    #[must_use]
-    pub const fn max_deaths_before_fallback(&self) -> u32 {
-        self.max_deaths_before_fallback
-    }
-
     /// The most bindings any one step of the plan reads: what a seat's state
     /// reserves at the seal, so that binding a step's targets allocates
     /// nothing inside a tick.
@@ -1097,10 +1087,6 @@ impl Plan {
             .declarative
             .as_ref()
             .ok_or(PlanError::MissingBlock("declarative"))?;
-        let on_death = playbook
-            .on_death
-            .as_ref()
-            .ok_or(PlanError::MissingBlock("on_death"))?;
         let fallback_block = playbook
             .fallback
             .as_ref()
@@ -1151,21 +1137,6 @@ impl Plan {
             handlers.push(compile_handler(handler, &names, limits)?);
         }
 
-        // `on_respawn` names one value in v1 and reserves the rest: CONTINUE,
-        // "resume the route at the step the commander was on". An unset value
-        // is an error rather than a default, like every other enum in the
-        // package (the one exception is `BeaconFilter`, and it is named there).
-        match gp::v1::on_death::OnRespawn::try_from(on_death.on_respawn) {
-            Ok(gp::v1::on_death::OnRespawn::Continue) => {}
-            Ok(_) => return Err(PlanError::UnsetEnum("on_death.on_respawn")),
-            Err(_) => {
-                return Err(PlanError::UnknownEnum {
-                    field: "on_death.on_respawn",
-                    value: on_death.on_respawn,
-                });
-            }
-        }
-
         let fallback = compile_fallback(fallback_block, &names)?;
 
         let max_bindings = route
@@ -1187,7 +1158,6 @@ impl Plan {
             route,
             handlers,
             fallback,
-            max_deaths_before_fallback: on_death.max_deaths_before_fallback,
             max_bindings,
             times,
         })
@@ -2726,10 +2696,6 @@ fn compile_cond(
                 return Err(PlanError::NegativeDuration("cmdr_took_damage_within.ms"));
             }
             Ok(Cond::CmdrTookDamageWithin(predicate.ms))
-        }
-        gp::v1::condition::Node::CmdrDeaths(predicate) => {
-            let (cmp, value) = int_compare(predicate.deaths.as_ref(), "cmdr_deaths.deaths")?;
-            Ok(Cond::CmdrDeaths(cmp, value))
         }
         gp::v1::condition::Node::SegmentElapsed(predicate) => {
             let (cmp, value) = int_compare(predicate.ms.as_ref(), "segment_elapsed.ms")?;

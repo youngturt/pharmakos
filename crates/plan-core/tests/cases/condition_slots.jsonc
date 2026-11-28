@@ -22,7 +22,7 @@
         {"not":{"item":{"step_reached":{"label":"wait"}}}},
         {"any":{"items":[
           {"segment_elapsed":{"ms":{"op":"GE","value":60000}}},
-          {"cmdr_deaths":{"deaths":{"op":"GE","value":1}}}
+          {"kw_supply":{"kw":{"op":"GE","value":1}}}
         ]}},
         {}
       ]}},"body":[
@@ -34,6 +34,5 @@
         "resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}
     ]
   },
-  "on_death": {"on_respawn":"CONTINUE","max_deaths_before_fallback":2},
   "fallback": {"hold":{"at":{"safest":{}}}}
 }

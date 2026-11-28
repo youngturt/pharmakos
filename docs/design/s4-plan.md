@@ -142,8 +142,17 @@ verifier report golden that holds an `on_death` block; the diagnostic catalogue 
 `get_schema`'s answer and `gamectl docs`). Each chain that moves is named, with this rule as the
 reason.
 
-**The harness counts** before it is closed: commander deaths to the seat's own fire (point 70's
-value, section 3, decides whether a raw Sentry adds to it once slice 1 lands).
+**The harness counts.** None of step 1's own: nothing in the game can fire on its own seat before
+slice 1's Sentry, so "commander deaths to the seat's own fire" is counted from slice 1 (section 7;
+decisions-log item 235 (6) (c)). `gamectl match tally` names the seats eliminated and their ticks.
+
+**As built (decisions-log item 235).** The rule, the retired fields and the refusal are as
+planned. Two things differ from "What moves": the save container's own format version stays 4,
+because its shape did not change and the save's stamp refuses an earlier build's save (on the
+rules hash first, then the verifier's version, then the snapshot's version, 16 to 17; all three
+moved); a Keybearer's death darkens every Stake of its seat, so that "no Stake left" is the one
+rule that defeats a seat and nothing of a defeated seat stays alive; and the scenario runner gained a rule, since a match can now end inside a listed
+segment (a short segment is accepted only when the match ended in the file's last listed one).
 
 ### Step 2: slice 1, the Sentry and raw cards
 
@@ -297,8 +306,10 @@ onto cards (item 229, point 51).
 Taken from the design's critics and its weak points (`holdfast.md`, section 19). Each count is per
 seat, recorded and not tuned on (item 227, point 35).
 
-- **Step 1:** commander deaths to the seat's own fire.
-- **Slice 1:** Sentries built per seat; friendly kills by cause (repair, pursuit, mining,
+- **Step 1:** none of its own; the seats eliminated and their ticks are in the tally (item 235).
+- **Slice 1:** commander deaths to the seat's own fire (moved here from step 1: nothing fires on
+  its own seat before the Sentry, and point 70's answer, "does not fire", is slice 1's to build);
+  Sentries built per seat; friendly kills by cause (repair, pursuit, mining,
   commander), per seat and per difficulty; how often a newcomer's first Sentry kills the seat's
   own drones; in three-seat matches, kill credit earned by Sentries against seats not targeting
   their owner.

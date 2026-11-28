@@ -51,8 +51,8 @@ gp.v1.BuildSettings
   names:   reclaim_drones, repair_drones
 
 gp.v1.Condition
-  numbers: 23-29, 31-39, 46-49, 50-59, 63-69, 74-79, 80-89, 92-99, 100, 101, 110, 111, 112, 120
-  names:   flag_clear, flag_set, grid_island, jammed, link_up, satellite_pass
+  numbers: 22, 23-29, 31-39, 46-49, 50-59, 63-69, 74-79, 80-89, 92-99, 100, 101, 110, 111, 112, 120
+  names:   cmdr_deaths, flag_clear, flag_set, grid_island, jammed, link_up, satellite_pass
 
 gp.v1.DefendSettings
   numbers: 5, 6, 7-15
@@ -77,8 +77,12 @@ gp.v1.Options
   names:   reflex_hp_pct
 
 gp.v1.Playbook
-  numbers: 6
-  names:   dispatch
+  numbers: 4, 6
+  names:   dispatch, on_death
+
+gp.v1.RulesTable.Commander
+  numbers: 3, 4
+  names:   respawn_base_ms, respawn_growth_ms
 
 gp.v1.RulesTable.Economy
   numbers: 13-15
@@ -117,7 +121,4 @@ gp.api.v1.Method
   names:   METHOD_CAST_VOTE, METHOD_CONNECT, METHOD_GET_BALLOT, METHOD_GET_DISPATCHES
 
 gp.v1.FeatureRef.Rank
-  numbers: 2-9
-
-gp.v1.OnDeath.OnRespawn
   numbers: 2-9

@@ -1263,7 +1263,7 @@ fn raise_fixture(raised_posts: i32, other_posts: i32) -> Raise {
     ],
     "handlers": []
   }},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}"#
     );

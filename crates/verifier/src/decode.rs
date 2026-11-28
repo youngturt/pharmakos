@@ -15,9 +15,12 @@
 //! * `E0002` — a field the schema does not declare;
 //! * `E0003` — a field name the schema **reserves**: `set_flag`, `clear_flag`,
 //!   `branch`, `repeat`, the flag predicates, `dispatch`, `team_id` and the rest
-//!   of the numbers held for later versions. The more specific code exists
-//!   because "this word comes back in v1.1" is a different thing to tell an
-//!   author than "there is no such word";
+//!   of the numbers held for later versions, and the names of a rule that was
+//!   retired ([`RETIRED_NAMES`]: the `on_death` block and `cmdr_deaths`, with
+//!   the defeat rule). The more specific code exists because "this word comes
+//!   back in v1.1", or "this word's rule is gone", is a different thing to
+//!   tell an author than "there is no such word", and the message says which
+//!   of the two it is;
 //! * `E0001` — anything else the codec refused: JSON that is not JSON, a value
 //!   that does not fit its field, two arms of one choice set at once.
 //!
@@ -64,6 +67,20 @@ use crate::report::{
     Builder, Diag, MAX_POINTER_BYTES, json_bytes, patch_add, patch_remove, patch_replace,
 };
 
+/// The reserved names that are not coming back: each belonged to a rule that
+/// was retired, and the schema keeps the name only so that nothing reuses
+/// it. `E0003` says so, where for every other reserved name it says the word
+/// is held for later. A subset of [`RESERVED_NAMES`], which a test holds.
+const RETIRED_NAMES: &[&str] = &[
+    // The defeat rule (decisions-log item 235): nobody comes back.
+    "on_death",
+    "on_respawn",
+    "max_deaths_before_fallback",
+    "cmdr_deaths",
+    "respawn_base_ms",
+    "respawn_growth_ms",
+];
+
 /// Field names `gp.v1` reserves, in the order the `.proto` files reserve them.
 ///
 /// A name here is out of the v1 vocabulary **wherever it appears**, which is why
@@ -73,6 +90,11 @@ use crate::report::{
 /// The codec would reject every one of these as an unknown field anyway; this
 /// list is what turns that into the precise answer.
 const RESERVED_NAMES: &[&str] = &[
+    // Playbook: the on_death block and its two fields, retired with the
+    // defeat rule (nobody comes back; decisions-log item 229, point 68).
+    "on_death",
+    "on_respawn",
+    "max_deaths_before_fallback",
     // Playbook: player Dispatches, back in v1.2 with the live conduit.
     "dispatch",
     // Meta: teams and more than three seats.
@@ -88,6 +110,9 @@ const RESERVED_NAMES: &[&str] = &[
     "reassign",
     "logistics",
     "capture",
+    // Condition: how often the commander has died, retired with the defeat
+    // rule (it dies once).
+    "cmdr_deaths",
     // Condition: the flag predicates, held back with set_flag/clear_flag.
     "flag_set",
     "flag_clear",
@@ -111,6 +136,11 @@ const RESERVED_NAMES: &[&str] = &[
     "broadcast_received",
     // SurveySettings: probe directions.
     "probe_directions",
+    // RulesTable.Commander: the respawn rows, retired with the defeat rule. A rules
+    // row, never a playbook member, so a playbook that writes one is refused
+    // by name as every other word the schema reserves is.
+    "respawn_base_ms",
+    "respawn_growth_ms",
 ];
 
 /// What the caller handed the decode stage beside the bytes (S3's `vfyq2`):
@@ -276,9 +306,26 @@ fn named_reserved(value: &Json, out: &mut Builder) -> bool {
     let mut reserved: Vec<(String, String)> = Vec::new();
     scan_reserved(value, pointer::ROOT, &mut reserved);
     for (path, name) in &reserved {
+        let retired = RETIRED_NAMES.contains(&name.as_str());
         out.emit(
             Diag::new("E0003", path.clone())
                 .arg_text("field", name)
+                .arg(
+                    "why",
+                    if retired {
+                        crate::strings::RESERVED_RETIRED
+                    } else {
+                        crate::strings::RESERVED_FOR_LATER
+                    },
+                )
+                .arg(
+                    "plain",
+                    if retired {
+                        crate::strings::RESERVED_RETIRED_PLAIN
+                    } else {
+                        crate::strings::RESERVED_FOR_LATER_PLAIN
+                    },
+                )
                 .fix(
                     pharmakos_proto::said!("Delete `{}`", quoted(name)),
                     patch_remove(path),
@@ -324,6 +371,11 @@ fn refuse(error: &json::Error, out: &mut Builder) {
 /// a member name of the player's own makes a pointer that long and no
 /// schema name sits beneath one. The document is then refused by the codec
 /// at the first member it does not know, which is never stripped either.
+///
+/// A reserved member is named once, and nothing beneath it is: this build
+/// reads none of it, deleting the member deletes all of it, and a retired
+/// block (`on_death`, with its `on_respawn`) would otherwise be three rows and
+/// three Fixes for one thing to do.
 fn scan_reserved(value: &Json, at: &str, found: &mut Vec<(String, String)>) {
     match value {
         Json::Object(entries) => {
@@ -333,7 +385,8 @@ fn scan_reserved(value: &Json, at: &str, found: &mut Vec<(String, String)>) {
                     continue;
                 }
                 if RESERVED_NAMES.contains(&key.as_str()) {
-                    found.push((here.clone(), key.clone()));
+                    found.push((here, key.clone()));
+                    continue;
                 }
                 scan_reserved(item, &here, found);
             }
@@ -601,6 +654,13 @@ mod tests {
         found
     }
 
+    /// Names [`RESERVED_NAMES`] holds that no `reserved` line spells: the
+    /// fields of a message the schema deleted whole, which leaves nothing to
+    /// write a `reserved` line in. `gp.v1.OnDeath` went with the defeat rule,
+    /// and `Playbook` reserves its `on_death` member; these are its two
+    /// fields, refused by name wherever they appear.
+    const RETIRED_WITH_THEIR_MESSAGE: &[&str] = &["on_respawn", "max_deaths_before_fallback"];
+
     #[test]
     fn the_held_back_list_is_every_name_the_schema_reserves() {
         // The list in this module is hand-ordered, so that `E0003`'s reasons
@@ -611,11 +671,19 @@ mod tests {
         let mut ours: Vec<String> = RESERVED_NAMES.iter().map(|&name| name.to_owned()).collect();
         ours.sort();
         ours.dedup();
+        let mut schema = reserved_in_the_schema();
+        schema.extend(
+            RETIRED_WITH_THEIR_MESSAGE
+                .iter()
+                .map(|&name| name.to_owned()),
+        );
+        schema.sort();
+        schema.dedup();
         assert_eq!(
-            ours,
-            reserved_in_the_schema(),
+            ours, schema,
             "`RESERVED_NAMES` and the reservations in `proto/gp/v1/**` have drifted apart; add \
-             the new name here, with the comment saying which version brings it back"
+             the new name here, with the comment saying which version brings it back or \
+             which rule's retirement took it (and then in `RETIRED_NAMES` too)"
         );
     }
 

@@ -2033,7 +2033,7 @@ fn timed_stone_playbook(timeout_ms: i64) -> String {
     ],
     "handlers": []
   }},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}
 "#
@@ -2308,8 +2308,8 @@ fn a_stone_made_to_time_out_is_not_weighed_again() {
 /// Round 2 of [`failed_stone_match`]'s match twice from one save (fix pass 4,
 /// item 2): its Lull saved, Easy plays seat 0 on the live surface, then on a
 /// fresh surface resumed from the save. Answers the live round and the
-/// resumed one. With `carried` false the save is the committed format-version-3
-/// one `main`'s build wrote of the same Lull (lane `opsave`).
+/// resumed one. With `carried` false the save is the same Lull as format
+/// version 3 held it, with no last Push (lane `opsave`).
 fn round_two_live_and_resumed(
     carried: bool,
 ) -> (pharmakos_operator::Played, pharmakos_operator::Played) {
@@ -2340,20 +2340,13 @@ fn round_two_live_and_resumed(
         );
         saved
     } else {
-        // The same Lull as `main`'s build saved it at `34e2f427` (format
-        // version 3, no last Push): `tests/fixtures/save-v3-round-two-lull.json`.
-        let text = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests")
-                .join("fixtures")
-                .join("save-v3-round-two-lull.json"),
-        )
-        .expect("the version-3 fixture");
-        let save = pharmakos_gateway::save::Save::parse(text.trim_end_matches('\n'))
-            .expect("a version-3 save reads");
-        assert_eq!(save.stamp.format_version, 3);
-        assert_eq!(save.state.last_push, None);
-        save.state
+        // The same Lull as a format-version-3 save holds it: no last Push.
+        // No file an earlier build wrote loads any more (the defeat rule
+        // moved the snapshot's version; decisions-log item 235), so the
+        // state is this build's own, less the member version 4 added.
+        let mut saved = surface.lull_save().expect("a Lull saves");
+        saved.last_push = None;
+        saved
     };
     let as_composed = |text: &str| text.to_owned();
     let mut easy = Easy::new(&rules).expect("the rules text");

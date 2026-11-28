@@ -18,7 +18,9 @@
 // `submit_plan`; the sim's hunt is what is pinned. When seat
 // 1's commander enters the Attack beacon's sphere the seat sights it, the
 // force launches at it, follows it while it sees it, and kills it; the
-// commander dead, the hunt is over (`retarget` NONE), and the force regroups.
+// commander dead, the hunt is over (`retarget` NONE), seat 1 is defeated on
+// that tick and the match ends there, short of the segment's eight minutes
+// (the defeat rule, decisions-log item 235).
 // The live retarget and the loss of a stale sighting are
 // crates/sim/tests/attack.rs's, played headless.
 {
@@ -40,7 +42,7 @@
   ],
 
   "segments": [
-    { "index": 0, "length_ms": 480000, "note": "The walk, the sighting, the launch and the kill." }
+    { "index": 0, "length_ms": 480000, "note": "The walk, the sighting, the launch and the kill, which ends the match short of the segment's length." }
   ],
 
   "assertions": [
@@ -49,9 +51,11 @@
     { "assert": "event_fired", "event": "attack_launched", "seat": 0, "by_tick": 6300,
       "note": "The force launches at the commander once the seat sights it." },
     { "assert": "event_fired", "event": "commander_died", "seat": 1, "by_tick": 7500,
-      "note": "The raiders kill the hunted commander." },
-    { "assert": "event_fired", "event": "attack_ended", "seat": 0, "by_tick": 7500,
-      "note": "The commander dead, the hunt is over and the force regroups." },
+      "note": "The raiders kill the hunted commander. The match ends on that tick, before the Attack beacon's next look at its target, so no `attack_ended` follows." },
+    { "assert": "event_fired", "event": "seat_eliminated", "by_tick": 7500,
+      "note": "A seat whose Keybearer dies is defeated on that tick. The line is everybody's and names no seat; `gamectl match tally`'s `eliminated` names it." },
+    { "assert": "event_fired", "event": "match_ended", "by_tick": 7500,
+      "note": "One seat is left, so the match ends there." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/hunt-the-commander/expected.hashes.txt",
       "note": "Byte-identical on Windows, Linux and macOS; pins the Attack table and the hunt. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }

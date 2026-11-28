@@ -2244,8 +2244,8 @@ fn the_map_opens_on_the_seats_own_commander_clear_of_the_panel() {
 /// resource, so `all_resources` alone would leave it out of the `.pck`. It starts a player's
 /// own file, so it carries no comment (comments round-trip into the player's text) and no
 /// header: it is MIT OR Apache-2.0 by its own `REUSE.toml` entry (the owner's ruling of
-/// 2026-11-17). It carries the verifier's own `on_death` and `fallback` stubs, so one map
-/// step makes it sealable. The button asks the bridge (`editor_new`) with the file's bytes,
+/// 2026-11-17). It carries the verifier's own `fallback` stub, so one map step makes it
+/// sealable. The button asks the bridge (`editor_new`) with the file's bytes,
 /// and the door gates it as it gates Fix.
 #[test]
 fn new_puts_the_shipped_empty_playbook_on_screen() {
@@ -2257,7 +2257,6 @@ fn new_puts_the_shipped_empty_playbook_on_screen() {
     for wanted in [
         "\"kind\": \"PLAYBOOK\"",
         "\"route\": []",
-        "\"on_death\": {\"on_respawn\": \"CONTINUE\", \"max_deaths_before_fallback\": 2}",
         "\"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}}",
     ] {
         assert!(text.contains(wanted), "{wanted}: {text}");

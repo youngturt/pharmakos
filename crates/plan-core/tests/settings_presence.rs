@@ -75,7 +75,7 @@ fn playbook(settings: &str) -> String {
       ]}}, "timeout_ms": 120000}}
     ]
   }},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 3}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}
 "#
@@ -446,7 +446,7 @@ fn case_playbook(row: &str, settings: &str, in_rule: bool) -> String {
   "meta": {{"title": "presence", "author_kind": "HUMAN"}},
   "kind": "PLAYBOOK",
   "declarative": {{"route": [{route}]{handlers}}},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 3}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}
 "#

@@ -89,7 +89,7 @@ fn scope() -> Scope {
 /// A playbook whose route is `step`, with `handlers` and `fallback`.
 fn playbook(step: &str, handlers: &str, fallback: &str) -> String {
     format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{step}],"handlers":[{handlers}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{fallback}}}"#
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{step}],"handlers":[{handlers}]}},"fallback":{fallback}}}"#
     )
 }
 

@@ -20,6 +20,5 @@
       ]}},"body":[{"label":"rest","hold":{"ms":1000}}],"resume":"CONTINUE"}
     ]
   },
-  "on_death": {"on_respawn":"CONTINUE"},
   "fallback": {"hold":{"at":{"beacon_anchor":{"safest":{}}}}}
 }

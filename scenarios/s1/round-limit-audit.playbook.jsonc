@@ -21,6 +21,5 @@
     ],
     "handlers": []
   },
-  "on_death": {"on_respawn": "CONTINUE"},
   "fallback": {"hold": {"at": {"voxel": {"x": 358, "y": 22, "z": 36}}}}
 }

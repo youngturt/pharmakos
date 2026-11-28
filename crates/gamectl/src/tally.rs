@@ -38,8 +38,8 @@
 //!
 //! One JSON object, [`TALLY_FORMAT`]: the match's values, the rounds
 //! replayed, how the match ended when it has, how many events the sim's bus
-//! dropped, and `counts`, one line for each round, seat and kind that
-//! occurred, with how often.
+//! dropped, the seats eliminated, and `counts`, one line for each round, seat
+//! and kind that occurred, with how often.
 //!
 //! * **A count is of feed lines.** The feed is the gateway's, read with no
 //!   fog: one line an event, except that a seat's sighting refreshes of one
@@ -59,6 +59,12 @@
 //!   are everybody's on the feed and carry no seat (`"seat": null`), and
 //!   neither does an event about something no seat owns; who won and each
 //!   seat's audit line are in `ending`.
+//! * **Who was eliminated** is `eliminated`, one line a seat with the tick it
+//!   was eliminated at (a seat whose Keybearer died, or that lost its last
+//!   Stake), in seat order, over the rounds replayed whether or not they
+//!   ended the match. It is read from the replayed world's own column, which
+//!   the chain the replay matched hashes, and not from a feed line, so a
+//!   dropped event cannot shorten it.
 //! * **The round** is the one the match was in when the line was read off
 //!   the feed ([`crate::scenario::run::Fired::round`]).
 //!
@@ -79,7 +85,7 @@ use pharmakos_sim::tables::SeatId;
 use crate::exit::Failure;
 use crate::external::{self, MATCH_ID};
 use crate::scenario::nightly::{compact, number, text};
-use crate::scenario::run::{self, Ending, Fired};
+use crate::scenario::run::{self, Eliminated, Ending, Fired};
 use crate::scenario::{Home, MAX_SEGMENT_MS, Scenario, Seat, SeatKind, seeds, ticks_of};
 use crate::strings;
 
@@ -143,6 +149,8 @@ pub struct Tally {
     /// How many events the sim's bus dropped over the replay, which are on
     /// no feed line and so in no count.
     pub events_dropped: u64,
+    /// The seats eliminated in those rounds, in seat order.
+    pub eliminated: Vec<Eliminated>,
     /// The counts, by round, then seat (everybody's last), then kind.
     pub counts: Vec<Count>,
 }
@@ -229,6 +237,7 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
         rounds: rounds.get(),
         ending,
         events_dropped: played.dropped,
+        eliminated: played.eliminated.clone(),
         counts: counts_of(&played.events)?,
     })
 }
@@ -457,6 +466,21 @@ pub fn render(tally: &Tally) -> String {
         ("ended", Json::Bool(tally.ending.is_some())),
         ("ending", ending),
         ("events_dropped", number(&tally.events_dropped)),
+        (
+            "eliminated",
+            Json::Array(
+                tally
+                    .eliminated
+                    .iter()
+                    .map(|out| {
+                        Json::Object(vec![
+                            (String::from("seat"), number(&out.seat)),
+                            (String::from("tick"), number(&out.tick)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
     ] {
         let _ = writeln!(out, "  {}: {},", compact(&text(key)), compact(&value));
     }
@@ -488,8 +512,55 @@ fn seat_json(seat: Option<u8>) -> Json {
 
 #[cfg(test)]
 mod tests {
-    use super::{Count, counts_of, first_difference};
-    use crate::scenario::run::Fired;
+    use super::{Count, TALLY_FORMAT, Tally, counts_of, first_difference, render};
+    use crate::scenario::run::{Eliminated, Fired};
+    use pharmakos_proto::json::{self, Json};
+
+    /// The eliminated seats are a member of their own, a line a seat with its
+    /// tick, in the order given (the world's seat order), and an empty list
+    /// when nobody was.
+    #[test]
+    fn the_eliminated_seats_are_rendered_with_their_ticks() {
+        let tally = |eliminated: Vec<Eliminated>| Tally {
+            seed: 1,
+            seats: 3,
+            outside_seat: Some(0),
+            round_limit: 2,
+            rules_hash: 2,
+            rounds: 1,
+            ending: None,
+            events_dropped: 0,
+            eliminated,
+            counts: vec![Count {
+                round: 1,
+                seat: None,
+                event: String::from("push_started"),
+                times: 1,
+            }],
+        };
+        let read = |tally: &Tally| json::read(&render(tally)).expect("one JSON object");
+        let out = read(&tally(vec![
+            Eliminated {
+                seat: 1,
+                tick: 7_429,
+            },
+            Eliminated { seat: 2, tick: 90 },
+        ]));
+        assert_eq!(
+            out.get("format"),
+            Some(&Json::String(TALLY_FORMAT.to_owned()))
+        );
+        assert_eq!(
+            out.get("eliminated")
+                .map(crate::scenario::nightly::compact)
+                .as_deref(),
+            Some("[{\"seat\": 1, \"tick\": 7429}, {\"seat\": 2, \"tick\": 90}]")
+        );
+        assert_eq!(
+            read(&tally(Vec::new())).get("eliminated"),
+            Some(&Json::Array(Vec::new()))
+        );
+    }
 
     fn fired(round: u32, seat: Option<u8>, kind: &str) -> Fired {
         Fired {

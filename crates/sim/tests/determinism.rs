@@ -882,7 +882,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // match fields none, so the chain in tests/golden/determinism did not.
     assert_eq!(
         hex(rules().rules_hash()),
-        "641055eb0d38815a",
+        "737f2c5e6e12339b",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1767,14 +1767,6 @@ fn a_row_out_of_range_is_refused_at_load() {
             }
         },
         "beacon.core_hp",
-    );
-    refused(
-        &|message| {
-            if let Some(commander) = message.commander.as_mut() {
-                commander.respawn_base_ms = -1;
-            }
-        },
-        "commander.respawn_base_ms",
     );
     refused(
         &|message| {

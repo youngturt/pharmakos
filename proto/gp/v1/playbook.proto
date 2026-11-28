@@ -4,8 +4,8 @@
 // CONTRACT FILE: changes need owner approval.
 //
 // The playbook envelope. A playbook is typed declarative data, not a script:
-// a route of steps, prioritised handlers (rules), a required on_death block
-// and a required fallback. It drives one seat's commander for one segment
+// a route of steps, prioritised handlers (rules) and a required fallback. It
+// drives one seat's commander for one segment
 // (spec section 10).
 //
 // On disk a playbook is a JSONC file: canonical proto JSON for this package
@@ -105,9 +105,14 @@ message Playbook {
   // Required. The route and the handlers.
   Declarative declarative = 3;
 
-  // Required block (spec section 4: "Playbooks must include an on_death
-  // block").
-  OnDeath on_death = 4;
+  // RETIRED — the on_death block (decisions-log item 229, point 68, and the
+  // defeat rule's item): a seat whose last Keybearer is eliminated is
+  // defeated, nobody comes back, and so a playbook has nothing to say about a
+  // death. The number and the name are never reused; a later respawn rule
+  // takes new ones. Load refuses a playbook that still writes the block
+  // (E0003).
+  reserved 4;
+  reserved "on_death";
 
   // Required block. The guaranteed tail.
   Fallback fallback = 5;
@@ -248,7 +253,7 @@ message TemplateParameter {
 }
 
 // The body of the playbook. "Declarative" is the v1 vocabulary: route steps
-// with guards, handlers, selectors, on_death, fallback and options — exactly
+// with guards, handlers, selectors, fallback and options — exactly
 // what the editor renders (spec section 10).
 message Declarative {
   // Ordered. The commander walks it from the top.
@@ -786,7 +791,6 @@ message Condition {
     // --- commander (20-29) ------------------------------------------------
     CmdrHpPct cmdr_hp_pct = 20;
     CmdrTookDamageWithin cmdr_took_damage_within = 21;
-    CmdrDeaths cmdr_deaths = 22;
 
     // --- clock (30-39) ----------------------------------------------------
     SegmentElapsed segment_elapsed = 30;
@@ -814,6 +818,12 @@ message Condition {
     StepReached step_reached = 90;
     RuleFired rule_fired = 91;
   }
+
+  // RETIRED — cmdr_deaths, "how many times the commander has died this
+  // match": a commander dies once, and its seat is defeated (the defeat rule,
+  // decisions-log item 229, point 68). Never reused.
+  reserved 22;
+  reserved "cmdr_deaths";
 
   // RESERVED — the rest of the commander family: position, and the "own
   // beacon" reports-since predicate's commander twin. S6, with the full
@@ -924,11 +934,6 @@ message IntCompare {
     GE = 5;
     GT = 6;
   }
-}
-
-// How many times the commander has died this match.
-message CmdrDeaths {
-  IntCompare deaths = 1;
 }
 
 // How far into the current segment the Push has run, in game milliseconds.
@@ -1131,32 +1136,16 @@ message Freshness {
 }
 
 // =============================================================================
-// on_death and fallback
+// fallback
 // =============================================================================
 
-// Required block. The commander respawns at the core after a delay that grows
-// with each death; if the core is gone, at the surviving beacon nearest to
-// where it died (spec section 4).
-message OnDeath {
-  OnRespawn on_respawn = 1;
-
-  // After this many deaths the playbook stops and the fallback takes over.
-  uint32 max_deaths_before_fallback = 2;
-
-  enum OnRespawn {
-    ON_RESPAWN_UNSPECIFIED = 0;
-
-    // Resume the route at the step the commander was on.
-    CONTINUE = 1;
-
-    // RESERVED — the rest of the on_respawn vocabulary. The spec names only
-    // CONTINUE; anything else is an owner decision, not an invention here.
-    reserved 2 to 9;
-  }
-}
+// (The on_death block that stood here is retired with the defeat rule:
+// Playbook's reserved field 4. Its two fields, `on_respawn` and
+// `max_deaths_before_fallback`, went with it, and Load refuses either name
+// wherever it is written.)
 
 // Required block. The guaranteed tail: what the commander does once the route
-// is finished, aborted, or out of deaths. One of three postures (spec section
+// is finished or aborted. One of three postures (spec section
 // 10, "A guaranteed tail").
 message Fallback {
   oneof posture {

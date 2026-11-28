@@ -327,7 +327,7 @@ fn deploy_against(handle: &str) -> gp::v1::Playbook {
         "target":{{"beacon":{{"beacon_id":"{handle}"}}}},"retarget":"NONE",
         "staging":{{"x":96,"y":11,"z":62}},"launch":{{"segment_ms":0}},
         "after_action":"RETURN_HOME","waves":1}}}}}}}}}}]}},
-        "on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},
+        
         "fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
     );
     pharmakos_proto::json::decode(&text).expect("a playbook")
@@ -431,7 +431,7 @@ fn a_seal_refuses_a_hunt_for_the_own_or_an_absent_commander() {
             "kind":"PLAYBOOK","declarative":{{"route":[{{"label":"s","interface":{{
             "beacon":{{"beacon_id":"b_01"}},"rows":[{{"set_mandate_settings":{{"attack":{{
             "target":{{"enemy_commander":{{"seat":{seat}}}}}}}}}}}]}}}}]}},
-            "on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},
+            
             "fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
         );
         let playbook: gp::v1::Playbook = pharmakos_proto::json::decode(&text).unwrap();
@@ -1027,7 +1027,7 @@ fn deploy_against_ref(reference: &str) -> gp::v1::Playbook {
         "target":{{"beacon":{reference}}},"retarget":"NONE",
         "staging":{{"x":96,"y":11,"z":62}},"launch":{{"segment_ms":0}},
         "after_action":"RETURN_HOME","waves":1}}}}}}}}}}]}},
-        "on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},
+        
         "fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
     );
     pharmakos_proto::json::decode(&text).expect("a playbook")
@@ -1173,7 +1173,6 @@ fn a_settings_row_compiles_the_nearest_known_enemy_beacon_too() {
         "kind":"PLAYBOOK","declarative":{"route":[{"label":"s","interface":{
         "beacon":{"beacon_id":"b_01"},"rows":[{"set_mandate_settings":{"attack":{
         "target":{"beacon":{"nearest":{"filter":{"side":"ENEMY_KNOWN"}}}}}}}]}}]},
-        "on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},
         "fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#;
     let playbook: gp::v1::Playbook = pharmakos_proto::json::decode(text).unwrap();
     let plan = Plan::compile(&playbook, &rules()).expect("it compiles");

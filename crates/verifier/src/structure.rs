@@ -94,7 +94,6 @@ use pharmakos_proto::gp::v1::handler::Resume;
 use pharmakos_proto::gp::v1::mandate_settings::Roe;
 use pharmakos_proto::gp::v1::mine_settings::SeamChoice;
 use pharmakos_proto::gp::v1::move_step::Pace;
-use pharmakos_proto::gp::v1::on_death::OnRespawn;
 use pharmakos_proto::gp::v1::on_fail::Action;
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
@@ -158,41 +157,6 @@ pub(crate) fn run(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
         handler_ceiling(declarative.handlers.len(), out);
     }
 
-    if let Some(on_death) = playbook.on_death.as_ref()
-        && on_death.on_respawn == i32::from(OnRespawn::Unspecified)
-    {
-        out.emit(
-            Diag::new("E0111", "/on_death/on_respawn")
-                .arg("field", "on_respawn")
-                .fix(
-                    "Continue the route after a respawn",
-                    // `add`: an unset enum is written by omitting the
-                    // member, so a `replace` would have nothing to land on.
-                    patch_add(
-                        "/on_death/on_respawn",
-                        &pharmakos_proto::json::Json::String("CONTINUE".to_owned()),
-                    ),
-                    Applicability::MaybeIncorrect,
-                ),
-        );
-    }
-
-    // S3's plan, decision 8 (the register's S3-09): a
-    // `max_deaths_before_fallback` of 0 means no limit, the sim's reading.
-    // No Fix: proto3 writes a zero by leaving it out, so there is no spelling
-    // of "0" for the note to go quiet on, and how many deaths to tolerate is
-    // the author's call.
-    if let Some(on_death) = playbook.on_death.as_ref()
-        && on_death.max_deaths_before_fallback == 0
-        && out.takes_default_note()
-    {
-        out.emit(
-            Diag::new("I0003", "/on_death/max_deaths_before_fallback")
-                .arg("field", "max_deaths_before_fallback")
-                .arg("value", strings::NO_DEATH_LIMIT),
-        );
-    }
-
     if let Some(tail) = playbook.fallback.as_ref() {
         // The guaranteed tail runs for the rest of the Push once the route is
         // done, so its places are checked exactly as a step's are: a fallback
@@ -236,17 +200,6 @@ fn required_blocks(playbook: &Playbook, out: &mut Builder) {
     if playbook.declarative.is_none() {
         out.emit(Diag::new("E0101", "/declarative").arg("what", "`declarative`"));
     }
-    if playbook.on_death.is_none() {
-        out.emit(
-            Diag::new("E0101", "/on_death")
-                .arg("what", "the `on_death` block")
-                .fix(
-                    "Add an on_death block",
-                    patch_add("/on_death", &on_death_stub()),
-                    Applicability::HasPlaceholders,
-                ),
-        );
-    }
     if playbook.fallback.is_none() {
         out.emit(
             Diag::new("E0101", "/fallback")
@@ -258,21 +211,6 @@ fn required_blocks(playbook: &Playbook, out: &mut Builder) {
                 ),
         );
     }
-}
-
-/// `{"on_respawn":"CONTINUE","max_deaths_before_fallback":2}`.
-///
-/// `HAS_PLACEHOLDERS`, not `MACHINE_APPLICABLE`: how many deaths a playbook
-/// tolerates is the author's judgement and this suggestion only makes the file
-/// loadable.
-fn on_death_stub() -> pharmakos_proto::json::Json {
-    pharmakos_proto::json::Json::Object(vec![
-        (
-            "on_respawn".to_owned(),
-            pharmakos_proto::json::Json::String("CONTINUE".to_owned()),
-        ),
-        ("max_deaths_before_fallback".to_owned(), number(2)),
-    ])
 }
 
 /// `{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}` — the guaranteed tail of
@@ -1392,7 +1330,8 @@ fn walk_handler(handler: &Handler, at: &str, limits: &Limits, out: &mut Builder)
                 .arg("field", "resume")
                 .fix(
                     "Continue the route after the body",
-                    // `add`, for the same reason `on_respawn` uses it.
+                    // `add`: an unset enum is written by omitting the
+                    // member, so a `replace` would have nothing to land on.
                     patch_add(
                         &pointer::child(at, "resume"),
                         &pharmakos_proto::json::Json::String("CONTINUE".to_owned()),
@@ -1626,16 +1565,6 @@ fn walk_predicate(node: &condition::Node, at: &str, out: &mut Builder) {
         }
         condition::Node::CmdrTookDamageWithin(predicate) => {
             negative_under(out, at, "cmdr_took_damage_within", "ms", predicate.ms);
-        }
-        condition::Node::CmdrDeaths(predicate) => {
-            compare(
-                predicate.deaths.as_ref(),
-                at,
-                "cmdr_deaths",
-                "deaths",
-                false,
-                out,
-            );
         }
         condition::Node::SegmentElapsed(predicate) => {
             compare(
@@ -2028,7 +1957,6 @@ mod tests {
                 "{{\"schema_version\":{{\"major\":1}},",
                 "\"meta\":{{\"title\":\"i0004\",\"author_kind\":\"HUMAN\"}},",
                 "\"declarative\":{{\"route\":[{route}]}},",
-                "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
                 "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
                 "\"kind\":\"PLAYBOOK\"}}"
             ),

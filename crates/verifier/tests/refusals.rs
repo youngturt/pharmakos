@@ -82,7 +82,7 @@ fn playbook_with(step: &str, handlers: &str, fallback: &str) -> String {
   "meta": {{"title": "case", "author_kind": "HUMAN"}},
   "kind": "PLAYBOOK",
   "declarative": {{"route": [{step}], "handlers": [{handlers}]}},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 1}},
+  
   "fallback": {fallback}
 }}"#
     )

@@ -95,9 +95,6 @@
       }
     ]
   },
-  "on_death": {
-    "on_respawn": "CONTINUE"
-  },
   "fallback": {
     "shadow": {
       "beacon": {

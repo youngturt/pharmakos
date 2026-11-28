@@ -94,15 +94,13 @@ use pharmakos_proto::gp::v1::handler::Resume;
 use pharmakos_proto::gp::v1::int_compare::Op;
 use pharmakos_proto::gp::v1::meta::AuthorKind;
 use pharmakos_proto::gp::v1::move_step::Pace;
-use pharmakos_proto::gp::v1::on_death::OnRespawn;
 use pharmakos_proto::gp::v1::playbook::Kind;
 use pharmakos_proto::gp::v1::{
     AddBuildTargetRow, All, Any, Area, BeaconHpPct, BeaconRef, BuildSettings, BuildTarget,
     Condition, Declarative, Fallback, FallbackHold, FeatureRef, Handler, HoldStep, IntCompare,
-    InterfaceRow, InterfaceStep, Location, MandateSettings, Meta, MoveStep, Nearest, OnDeath,
-    OnFail, PlaceBeaconStep, Playbook, Safest, SchemaVersion, SegmentElapsed, Step, Toward,
-    VentPick, beacon_ref, fallback, feature_ref, interface_row, location, mandate_settings,
-    on_fail, step,
+    InterfaceRow, InterfaceStep, Location, MandateSettings, Meta, MoveStep, Nearest, OnFail,
+    PlaceBeaconStep, Playbook, Safest, SchemaVersion, SegmentElapsed, Step, Toward, VentPick,
+    beacon_ref, fallback, feature_ref, interface_row, location, mandate_settings, on_fail, step,
 };
 use pharmakos_proto::json;
 use pharmakos_sim::interpreter::{MAX_HANDLERS, MAX_ROUTE_STEPS};
@@ -329,10 +327,6 @@ impl Shape {
             }),
             kind: i32::from(Kind::Playbook),
             declarative: Some(declarative),
-            on_death: Some(OnDeath {
-                on_respawn: i32::from(OnRespawn::Continue),
-                max_deaths_before_fallback: 1,
-            }),
             fallback: Some(Fallback {
                 posture: Some(fallback::Posture::Hold(FallbackHold { at: Some(safest()) })),
             }),

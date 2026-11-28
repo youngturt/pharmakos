@@ -86,7 +86,6 @@ const ROUND_1_SEAT_0: &str = r#"// Watch the outpost from the west.
         "scout_count": 1}}}},
     "on_fail": {"action": "ABORT_ROUTE"}}
  ], "handlers": []},
- "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2},
  "fallback": {"hold": {"at": {"safest": {}}}}}
 "#;
 
@@ -107,7 +106,6 @@ const ROUND_2_SEAT_0: &str = r#"// Look at the enemy core.
         "scout_count": 1}}}},
     "on_fail": {"action": "ABORT_ROUTE"}}
  ], "handlers": []},
- "on_death": {"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2},
  "fallback": {"hold": {"at": {"safest": {}}}}}
 "#;
 
@@ -124,7 +122,6 @@ const ROUND_2_ATTACK: &str = r#"// Raid what the scout found.
         "launch": {"force_size": 2}, "after_action": "RETURN_HOME", "waves": 1}}}},
     "on_fail": {"action": "SKIP"}}
  ], "handlers": []},
- "on_death": {"on_respawn": "CONTINUE"},
  "fallback": {"hold": {"at": {"safest": {}}}}}
 "#;
 
@@ -146,7 +143,6 @@ const NAMES_E_01: &str = r#"// e_01, three ways.
         "retarget": "NONE", "staging": {"x": 350, "y": 30, "z": 36},
         "launch": {"force_size": 2}, "after_action": "RETURN_HOME", "waves": 1}}}}}
  ], "handlers": []},
- "on_death": {"on_respawn": "CONTINUE"},
  "fallback": {"hold": {"at": {"safest": {}}}}}
 "#;
 

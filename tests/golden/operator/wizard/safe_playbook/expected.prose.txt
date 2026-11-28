@@ -14,9 +14,6 @@ Rules
     Then carry on with the route.
     Fires at most 3 times, and no sooner than every 30 s.
 
-If the commander dies
-  On respawn, carry on from the step the route was on.
-
 Fallback
   Stay with the safest own beacon.
 

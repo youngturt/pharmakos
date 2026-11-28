@@ -381,7 +381,6 @@ fn leaf_implies(a: &condition::Node, b: &condition::Node) -> bool {
             }
         }
         (Node::CmdrTookDamageWithin(a), Node::CmdrTookDamageWithin(b)) => a.ms <= b.ms,
-        (Node::CmdrDeaths(a), Node::CmdrDeaths(b)) => compare_implies(a.deaths, b.deaths),
         (Node::SegmentElapsed(a), Node::SegmentElapsed(b)) => compare_implies(a.ms, b.ms),
         (Node::BeaconHpPct(a), Node::BeaconHpPct(b)) => {
             a.beacon == b.beacon && compare_implies(a.pct, b.pct)

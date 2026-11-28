@@ -124,7 +124,7 @@ fn size_budget_shapes() -> [String; 2] {
         let wrap = |inner: String| format!(r#"{{"{group}":{{"items":[{inner}]}}}}"#);
         wrap(wrap(wrap(leaves.join(","))))
     };
-    let tail = r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
+    let tail = r#""fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
     let head = r#""schema_version":{"major":1},"meta":{"title":"p1","author_kind":"HUMAN"},"kind":"PLAYBOOK""#;
     let mut next = 0_usize;
     let handlers: Vec<String> = (0..63)
@@ -194,7 +194,7 @@ fn the_fingerprint_holds_no_copy_of_its_text() {
              read against"
         );
         if name == "budget_128" {
-            assert_eq!(fingerprint, 0x8c85_6401_4267_efef, "the pinned value");
+            assert_eq!(fingerprint, 0xaf8d_9b8e_acc8_e8c7, "the pinned value");
         }
         assert!(
             largest <= LARGEST_REQUEST,

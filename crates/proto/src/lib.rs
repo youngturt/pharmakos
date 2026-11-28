@@ -66,7 +66,9 @@
 //! field numbers: the v1 vocabulary's absentees (`set_flag`, `clear_flag`,
 //! `branch`, `repeat`, the flag predicates), player Dispatches, `team_id`,
 //! capture, logistics and the radio predicates, each naming the version or
-//! stage it returns in. Nothing on the script side executes in v1; the script
+//! stage it returns in; and the numbers and names of what a retired rule
+//! used (the `on_death` block, `cmdr_deaths` and the respawn rows, with the
+//! defeat rule), which never return. Nothing on the script side executes in v1; the script
 //! arm is v1.1 and the live conduit v1.2.
 //!
 //! `Playbook.kind` was the one held field number that this crate's walking-

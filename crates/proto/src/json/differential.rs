@@ -858,7 +858,7 @@ const REVIEW_CASES: &[&str] = &[
     r#"{"meta":{}}"#,
     r#"{"meta":{}, "meta":{}}"#,
     r#"{"meta":{"fingerprint":"AAAAAAAAAAE="},"meta":{}}"#,
-    r#"{"on_death":{},"onDeath":{}}"#,
+    r#"{"schema_version":{},"schemaVersion":{}}"#,
     r#"{"declarative":{"route":[null]}}"#,
     r#"{"declarative":{"route":null}}"#,
     r#"{"declarative":{"route":[[]]}}"#,
@@ -918,7 +918,7 @@ fn the_reviews_edge_cases_agree_with_the_reference() {
         let title = "y".repeat(length);
         cases.push((
             "gp.v1.Playbook",
-            format!(r#"{{"meta":{{"title":"{title}"}},"on_death":{{}}}}"#),
+            format!(r#"{{"meta":{{"title":"{title}"}},"schema_version":{{}}}}"#),
         ));
     }
     let mut accepted = 0_usize;
@@ -948,7 +948,7 @@ fn a_string_at_each_length_prefix_width_agrees_with_the_reference() {
     let shapes = |title: &str| {
         [
             format!(
-                r#"{{"on_death":{{"on_respawn":"CONTINUE"}},"meta":{{"title":"{title}","author_kind":"HUMAN"}},"kind":"PLAYBOOK","schema_version":{{"major":1}}}}"#
+                r#"{{"meta":{{"title":"{title}","author_kind":"HUMAN"}},"kind":"PLAYBOOK","schema_version":{{"major":1}}}}"#
             ),
             format!(
                 r#"{{"meta":{{"author_kind":"HUMAN","title":"\u0041{title}"}},"kind":"PLAYBOOK","schema_version":{{"major":1}}}}"#
@@ -984,10 +984,10 @@ fn a_string_at_each_length_prefix_width_agrees_with_the_reference() {
 #[test]
 fn a_field_under_both_names_and_padding_alone_are_refused() {
     for text in [
-        r#"{"on_death":{},"onDeath":{}}"#,
-        r#"{"on_death":{"on_respawn":"CONTINUE"},"onDeath":{"max_deaths_before_fallback":1}}"#,
-        r#"{"on_death":null,"onDeath":{}}"#,
-        r#"{"onDeath":{},"on_death":null}"#,
+        r#"{"schema_version":{},"schemaVersion":{}}"#,
+        r#"{"schema_version":{"major":1},"schemaVersion":{"minor":1}}"#,
+        r#"{"schema_version":null,"schemaVersion":{}}"#,
+        r#"{"schemaVersion":{},"schema_version":null}"#,
         r#"{"meta":{"author_kind":"HUMAN","authorKind":"HUMAN"}}"#,
         r#"{"meta":{"fingerprint":"===="}}"#,
         r#"{"meta":{"fingerprint":"="}}"#,
@@ -1004,18 +1004,18 @@ fn a_field_under_both_names_and_padding_alone_are_refused() {
     );
     let error = json_to_wire(
         "gp.v1.Playbook",
-        &read(r#"{"on_death":{},"onDeath":{}}"#).unwrap(),
+        &read(r#"{"schema_version":{},"schemaVersion":{}}"#).unwrap(),
     )
     .unwrap_err();
-    assert_eq!(error.pointer(), "/onDeath");
+    assert_eq!(error.pointer(), "/schemaVersion");
     assert_eq!(
         error.message(),
-        "`on_death` and `onDeath` both name the field `on_death`. A field is written once, \
+        "`schema_version` and `schemaVersion` both name the field `schema_version`. A field is written once, \
          under one of its names."
     );
     for (text, accepted) in [
-        (r#"{"on_death":{"on_respawn":"CONTINUE"}}"#, true),
-        (r#"{"onDeath":{"onRespawn":"CONTINUE"}}"#, true),
+        (r#"{"schema_version":{"major":1}}"#, true),
+        (r#"{"schemaVersion":{"major":1}}"#, true),
         (r#"{"meta":{"fingerprint":"AAAAAAAAAAE="}}"#, true),
         (r#"{"meta":{"fingerprint":""}}"#, true),
     ] {

@@ -820,7 +820,7 @@ mod tests {
         ));
         assert!(!has_feature_refs("not json at all"));
         assert!(
-            !has_feature_refs(r#"{"declarative":{"route":[{"label":"on","on_death":{}}]}}"#),
+            !has_feature_refs(r#"{"declarative":{"route":[{"label":"on","on_fail":{}}]}}"#),
             "a key that starts with `on` is not `on`"
         );
     }

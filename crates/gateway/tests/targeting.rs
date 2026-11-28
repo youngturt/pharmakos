@@ -286,7 +286,7 @@ fn a_hidden_or_foreign_name_answers_no_target() {
         format!(
             r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK",
             "declarative":{{"route":[{{"label":"p","place_beacon":{{"at":{{"covering":{{"feature_id":"{name}"}}}}}},"on_fail":{{"action":"SKIP"}}}}]}},
-            "on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+            "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
         )
     };
     let visit = |beacon: &str| {
@@ -294,7 +294,7 @@ fn a_hidden_or_foreign_name_answers_no_target() {
             r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK",
             "declarative":{{"route":[{{"label":"v","interface":{{"beacon":{{"beacon_id":"{beacon}"}},"rows":[
               {{"add_build_target":{{"target":{{"blueprint_id":"generator","anchor":{{"on":{{"vent":{{"rank":"NEAREST"}}}}}}}}}}}}]}},"on_fail":{{"action":"SKIP"}}}}]}},
-            "on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+            "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
         )
     };
     // The answer without its pointer: what a seat learns from it.
@@ -416,7 +416,7 @@ fn visit(beacon: &str, rows: &str) -> String {
     format!(
         r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK",
         "declarative":{{"route":[{{"label":"v","interface":{{"beacon":{{"beacon_id":"{beacon}"}},"rows":[{rows}]}},"on_fail":{{"action":"SKIP"}}}}]}},
-        "on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+        "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
     )
 }
 
@@ -510,7 +510,7 @@ fn round_two_with_a_beacon_on_a_free_vent(initial: &str) -> (Surface, Token) {
     let cover_only = format!(
         r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK",
         "declarative":{{"route":[{{"label":"p","place_beacon":{{"at":{{"covering":{{"vent":{{"rank":"NEAREST","coverage":"UNCOVERED"}}}}}}{initial}}},"on_fail":{{"action":"SKIP"}}}}]}},
-        "on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+        "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
     );
     let sealed = call_in_lull(
         &mut surface,
@@ -803,7 +803,7 @@ fn a_playbook_this_build_cannot_execute_reads_nothing() {
     // `covering` in a `move` is legal nowhere but a placement's `at`.
     let misplaced = r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},"kind":"PLAYBOOK",
         "declarative":{"route":[{"label":"m","move":{"to":{"covering":{"vent":{"rank":"NEAREST","coverage":"ANY"}}}}}]},
-        "on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
+        "fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let answer = call_in_lull(
         &mut surface,
         &token,
@@ -818,7 +818,7 @@ fn a_playbook_this_build_cannot_execute_reads_nothing() {
     // `covering`'s is) rather than a method error.
     let toward = r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},"kind":"PLAYBOOK",
         "declarative":{"route":[{"label":"p","place_beacon":{"at":{"toward":{"feature":{"vent":{"rank":"NEAREST","coverage":"UNCOVERED"}}}}}}]},
-        "on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
+        "fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let answer = call_in_lull(
         &mut surface,
         &token,
@@ -835,7 +835,7 @@ fn a_playbook_this_build_cannot_execute_reads_nothing() {
     // And outside a placement's `at` it is misplaced, as `covering` is.
     let misplaced_toward = r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},"kind":"PLAYBOOK",
         "declarative":{"route":[{"label":"m","move":{"to":{"toward":{"feature":{"vent":{"rank":"NEAREST","coverage":"ANY"}}}}}}]},
-        "on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
+        "fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let answer = call_in_lull(
         &mut surface,
         &token,
@@ -895,7 +895,7 @@ fn the_lull_says_what_this_round_will_do_and_round_two_finds_no_vent() {
     // builds nothing, since a Generator never stands on a seam).
     let seam = r#"{"schema_version":{"major":1},"meta":{"title":"t","author_kind":"HUMAN"},"kind":"PLAYBOOK",
         "declarative":{"route":[{"label":"p","place_beacon":{"at":{"covering":{"seam":{"rank":"NEAREST","coverage":"ANY"}}}},"on_fail":{"action":"SKIP"}}]},
-        "on_death":{"on_respawn":"CONTINUE"},"fallback":{"hold":{"at":{"safest":{}}}}}"#;
+        "fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let resealed = call_in_lull(
         &mut surface,
         &token,
@@ -1018,7 +1018,7 @@ fn the_verifier_scope_carries_the_maps_features() {
         let playbook = format!(
             r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK",
             "declarative":{{"route":[{{"label":"p","place_beacon":{{"at":{{"covering":{{"feature_id":"{name}"}}}}}},"on_fail":{{"action":"SKIP"}}}}]}},
-            "on_death":{{"on_respawn":"CONTINUE"}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+            "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
         );
         let answer = call_in_lull(
             surface,
@@ -1398,7 +1398,7 @@ fn covering_nearest(kind: &str) -> String {
     ],
     "handlers": []
   }},
-  "on_death": {{"on_respawn": "CONTINUE", "max_deaths_before_fallback": 2}},
+  
   "fallback": {{"hold": {{"at": {{"safest": {{}}}}}}}}
 }}"#
     )

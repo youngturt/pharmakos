@@ -68,10 +68,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0003",
-        message: "`{field}` is reserved: the schema holds it back for a later stage or version, \
-                  and this build does not read it.",
-        beginner: "This is a word the game keeps for later. It is refused rather than quietly \
-                   ignored, so nothing you wrote disappears without you seeing it.",
+        message: "`{field}` is reserved: {why}, and this build does not read it.",
+        beginner: "{plain} It is refused rather than quietly ignored, so nothing you wrote \
+                   disappears without you seeing it.",
     },
     Text {
         code: "E0004",
@@ -797,6 +796,16 @@ pub const VERIFIER_STRINGS: &[Text] = &[
 // `I0007` closes a report once per code it left diagnostics out of (S3's
 // `vcap`); its words are true for the code it names.
 
+/// `E0003`'s `{why}` for a word the schema holds for later.
+pub const RESERVED_FOR_LATER: &str = "the schema holds it back for a later stage or version";
+/// `E0003`'s `{plain}` for a word the schema holds for later.
+pub const RESERVED_FOR_LATER_PLAIN: &str = "This is a word the game keeps for later.";
+/// `E0003`'s `{why}` for a word whose rule was retired.
+pub const RESERVED_RETIRED: &str =
+    "the rule it served was retired, and the schema keeps the name so that it is never used again";
+/// `E0003`'s `{plain}` for a word whose rule was retired.
+pub const RESERVED_RETIRED_PLAIN: &str = "This word belonged to a rule the game no longer has.";
+
 /// `I0007`'s `{verdict}` for an error code: the left-out ones still refuse.
 pub const LEFT_OUT_STILL_REFUSE: &str =
     " Each left out still stops the playbook qualifying, as the ones listed do.";
@@ -839,9 +848,6 @@ pub const SEAM_PICK: &str = "the `seam` pick";
 pub const COVERED_SEAM: &str = "`covered`, whose deploy covers a seam,";
 /// I0003's `{value}` for an omitted `pillar_spacing`.
 pub const NO_PILLARS: &str = "0, no pillars";
-/// I0003's `{value}` for a `max_deaths_before_fallback` of 0 (S3's plan,
-/// decision 8; the register's S3-09).
-pub const NO_DEATH_LIMIT: &str = "0, no limit";
 /// E0209's Fix for an enemy predicate with no freshness block.
 pub const FIX_VISIBLE_NOW: &str = "Ask about what is visible now";
 /// E0209's Fix for an unset kind beside a window.
@@ -1080,15 +1086,17 @@ mod tests {
         }
     }
 
-    /// Only `I0007`'s beginner sentence is templated (S3's `vcap`): the client
-    /// shows the beginner sentence, and "some findings are not shown" without
-    /// which and how many would send the player looking for them. Every other
-    /// reads the same every time.
+    /// Two beginner sentences are templated, and every other reads the same
+    /// every time. `I0007`'s (S3's `vcap`): the client shows the beginner
+    /// sentence, and "some findings are not shown" without which and how many
+    /// would send the player looking for them. `E0003`'s (S4's defeat rule): a
+    /// word held for later and a word whose rule is gone are different things
+    /// to tell a player, and the row says which.
     #[test]
-    fn only_i0007_s_beginner_sentence_is_templated() {
+    fn only_two_beginner_sentences_are_templated() {
         for row in VERIFIER_STRINGS {
             assert!(
-                row.code == "I0007" || !row.beginner.contains('{'),
+                matches!(row.code, "I0007" | "E0003") || !row.beginner.contains('{'),
                 "{}'s beginner sentence is templated",
                 row.code
             );

@@ -5,16 +5,6 @@
     {
       "code": "I0003",
       "severity": "info",
-      "path": "/on_death/max_deaths_before_fallback",
-      "related_paths": [],
-      "message": "`max_deaths_before_fallback` is omitted and reads as 0, no limit.",
-      "beginner": "A setting left out takes its named default.",
-      "suggestions": [],
-      "map_refs": []
-    },
-    {
-      "code": "I0003",
-      "severity": "info",
       "path": "/declarative/route/0/on_fail",
       "related_paths": [],
       "message": "`on_fail` is omitted and reads as SKIP.",
@@ -61,6 +51,22 @@
       "map_refs": []
     },
     {
+      "code": "I0003",
+      "severity": "info",
+      "path": "/declarative/handlers/0/body/1/on_fail",
+      "related_paths": [],
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/handlers/0/body/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "machine_applicable"
+        }
+      ],
+      "map_refs": []
+    },
+    {
       "code": "I0005",
       "severity": "info",
       "path": "/declarative/route/0/move/pace",
@@ -69,30 +75,12 @@
       "beginner": "Avoiding threats needs an enemy your side can see. None is in sight now, so unless one is when the walk starts, it goes straight.",
       "suggestions": [],
       "map_refs": []
-    },
-    {
-      "code": "I0007",
-      "severity": "info",
-      "path": "",
-      "related_paths": [],
-      "message": "1 more `I0003` not listed: a report lists at most 4 of one code one by one.",
-      "beginner": "Not shown: 1 more `I0003`. They say the same kind of thing as the ones shown.",
-      "suggestions": [],
-      "map_refs": []
     }
   ],
-  "report_hash": "6S0ijYzwPYc=",
-  "rules_hash": "ZBBV6w04gVo=",
-  "plan_fingerprint": "D4gqdA0a4mc=",
-  "verifier_version": "0.1.0-s3.9",
+  "report_hash": "Nt9Gf/tPmKQ=",
+  "rules_hash": "c38sXm4SM5s=",
+  "plan_fingerprint": "axj+Xl9QtDg=",
+  "verifier_version": "0.1.0-s4.0",
   "size_units": 5,
-  "size_budget": 128,
-  "left_out": [
-    {
-      "code": "I0003",
-      "count": 1,
-      "max": 4,
-      "severity": "info"
-    }
-  ]
+  "size_budget": 128
 }

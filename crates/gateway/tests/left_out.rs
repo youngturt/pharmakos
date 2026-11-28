@@ -34,7 +34,7 @@ fn holds(steps: usize) -> String {
         .map(|index| format!(r#"{{"label":"s{index}","hold":{{"ms":1}}}}"#))
         .collect();
     format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":1}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"t","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
         route.join(",")
     )
 }
@@ -87,8 +87,7 @@ fn verify_plan_sends_the_left_out_field_as_the_verifier_wrote_it() {
         pharmakos_proto::gp::api::v1::diagnostic::Severity::Info,
         "the entry carries its code's severity"
     );
-    // Thirty steps' notes and the one for the death limit's absence are all
-    // there, listed or counted.
+    // Thirty steps' notes are all there, listed or counted.
     assert!(left.count >= 30 - cap, "{entries:?}");
     let markers: Vec<&str> = report
         .diagnostics

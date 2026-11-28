@@ -201,7 +201,7 @@ fn the_scenarios_playbook_is_the_example_but_its_site() {
     // The scenario's copy of the worked example differs from it in exactly
     // one thing, the first site, which both the walk and the deploy name; the
     // rest of what decides the run -- the steps, the timeout, the handler, the
-    // tail, `on_death` and the fallback -- is the example's.
+    // tail and the fallback -- is the example's.
     let copy = playbook();
     let mut original = example();
     let site = |playbook: &gp::v1::Playbook| -> Vec<String> {

@@ -126,47 +126,6 @@
             "skeleton_json": "{\"ms\":3000}"
           },
           {
-            "name": "cmdr_deaths",
-            "title": "Commander's deaths",
-            "parameters": [
-              {
-                "pointer": "/deaths/op",
-                "title": "Compared",
-                "shape": {
-                  "choice": {
-                    "values": [
-                      "\"LT\"",
-                      "\"LE\"",
-                      "\"EQ\"",
-                      "\"NE\"",
-                      "\"GE\"",
-                      "\"GT\""
-                    ],
-                    "titles": [
-                      "below",
-                      "at or below",
-                      "exactly",
-                      "anything but",
-                      "at or above",
-                      "above"
-                    ]
-                  }
-                }
-              },
-              {
-                "pointer": "/deaths/value",
-                "title": "Count",
-                "shape": {
-                  "integer": {
-                    "unit": "",
-                    "display_unit": ""
-                  }
-                }
-              }
-            ],
-            "skeleton_json": "{\"deaths\":{\"op\":\"GE\",\"value\":1}}"
-          },
-          {
             "name": "",
             "title": "Commander's position",
             "parameters": [],

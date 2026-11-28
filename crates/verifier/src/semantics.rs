@@ -1241,7 +1241,6 @@ mod tests {
                 r#"{{"label":"v","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":["#,
                 r#"{{"set_mandate_settings":{{"build":{build}}}}}]}},"timeout_ms":120000}}"#,
                 "]}},",
-                "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
                 "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
                 "\"kind\":\"PLAYBOOK\"}}"
             ),

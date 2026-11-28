@@ -387,9 +387,9 @@ fn the_plan_fingerprint_is_unmoved() {
         .join("tests")
         .join("cases");
     for (case, pinned) in [
-        ("expand_east", 0xb4f7_b813_f481_07ad_u64),
-        ("budget_128", 0x8c85_6401_4267_efef),
-        ("cover_the_nearest_vent", 0xf936_18e4_e517_7bbd),
+        ("expand_east", 0x5629_6aea_c7b4_997a_u64),
+        ("budget_128", 0xaf8d_9b8e_acc8_e8c7),
+        ("cover_the_nearest_vent", 0xf37a_f3e1_4dba_d1c9),
     ] {
         let text = std::fs::read_to_string(cases.join(format!("{case}.json")))
             .unwrap_or_else(|error| panic!("{case}: the verifier's case file: {error}"));

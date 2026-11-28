@@ -1303,7 +1303,6 @@ fn compile(route: &str) -> Result<Plan, pharmakos_sim::interpreter::PlanError> {
             "{{\"schema_version\":{{\"major\":1}},",
             "\"meta\":{{\"title\":\"nearest\",\"author_kind\":\"HUMAN\"}},",
             "\"declarative\":{{\"route\":[{route}]}},",
-            "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
             "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
             "\"kind\":\"PLAYBOOK\"}}"
         ),

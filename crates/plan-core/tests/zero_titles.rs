@@ -168,7 +168,6 @@ fn one_entry_two_readers() {
           {"label":"b","place_beacon":{"at":{"voxel":{"x":2,"y":2,"z":0}},
             "initial":{"mandate":{"retreat_hp_pct":30,"defend":{"picket_scouts":2}}}}}
         ]},
-        "on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":3},
         "fallback":{"hold":{"at":{"safest":{}}}}}"#;
     let canonical =
         pharmakos_plan_core::canonical::canonicalise_text(text).expect("the playbook decodes");
@@ -262,7 +261,7 @@ fn an_omitted_roe_is_said_as_the_note_reads_it() {
               {{"label":"a","on_fail":{{"action":"SKIP"}},"place_beacon":{{"at":{{"voxel":{{"x":1,"y":1,"z":0}}}},
                 "initial":{{"mandate":{{"{writ}":{arm}}}}}}}}}
             ]}},
-            "on_death":{{"on_respawn":"CONTINUE","max_deaths_before_fallback":3}},
+            
             "fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
         );
         let report =

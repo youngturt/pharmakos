@@ -323,7 +323,7 @@ fn harness_runner() -> Runner {
     // Driven through the `Runner`, and **in a Push**, because `World::phase_match`
     // returns at its first gate outside one: a world stepped by hand stays in
     // its opening Lull, and everything T10 put in that phase — the beacon
-    // deaths, elimination, the respawns, the one-tick match-end rule, the
+    // deaths, elimination, the defeat rule, the one-tick match-end rule, the
     // segment's end and every event they emit — would sit outside the counted
     // loop.
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
@@ -1261,7 +1261,6 @@ mod tick {
                 "\"meta\":{{\"title\":\"lists\",\"author_kind\":\"HUMAN\"}},",
                 "\"declarative\":{{\"route\":[{route},",
                 "{{\"label\":\"stand\",\"hold\":{{\"ms\":60000}}}}]}},",
-                "\"on_death\":{{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3}},",
                 "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
                 "\"kind\":\"PLAYBOOK\"}}"
             ),
@@ -2293,7 +2292,6 @@ mod tick {
             "{\"label\":\"wait\",\"hold\":{\"ms\":2000}},",
             "{\"label\":\"stone\",\"place_beacon\":{\"at\":{\"toward\":{\"feature\":{\"feature_id\":\"vent_232_96\"}}}},",
             "\"timeout_ms\":120000,\"on_fail\":{\"action\":\"SKIP\"}}]},",
-            "\"on_death\":{\"on_respawn\":\"CONTINUE\",\"max_deaths_before_fallback\":3},",
             "\"fallback\":{\"hold\":{\"at\":{\"safest\":{}}}},",
             "\"kind\":\"PLAYBOOK\"}"
         );

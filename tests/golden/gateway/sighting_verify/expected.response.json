@@ -9,16 +9,6 @@
         {
           "code": "I0003",
           "severity": "info",
-          "path": "/on_death/max_deaths_before_fallback",
-          "related_paths": [],
-          "message": "`max_deaths_before_fallback` is omitted and reads as 0, no limit.",
-          "beginner": "A setting left out takes its named default.",
-          "suggestions": [],
-          "map_refs": []
-        },
-        {
-          "code": "I0003",
-          "severity": "info",
           "path": "/declarative/route/0/on_fail",
           "related_paths": [],
           "message": "`on_fail` is omitted and reads as SKIP.",
@@ -59,6 +49,22 @@
             {
               "title": "Write the default out",
               "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+              "applicability": "machine_applicable"
+            }
+          ],
+          "map_refs": []
+        },
+        {
+          "code": "I0003",
+          "severity": "info",
+          "path": "/declarative/route/2/on_fail",
+          "related_paths": [],
+          "message": "`on_fail` is omitted and reads as SKIP.",
+          "beginner": "A setting left out takes its named default.",
+          "suggestions": [
+            {
+              "title": "Write the default out",
+              "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/2/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
               "applicability": "machine_applicable"
             }
           ],
@@ -109,22 +115,22 @@
           "severity": "info",
           "path": "",
           "related_paths": [],
-          "message": "2 more `I0003` not listed: a report lists at most 4 of one code one by one.",
-          "beginner": "Not shown: 2 more `I0003`. They say the same kind of thing as the ones shown.",
+          "message": "1 more `I0003` not listed: a report lists at most 4 of one code one by one.",
+          "beginner": "Not shown: 1 more `I0003`. They say the same kind of thing as the ones shown.",
           "suggestions": [],
           "map_refs": []
         }
       ],
-      "report_hash": "9oxezbAD9Gc=",
-      "rules_hash": "ZBBV6w04gVo=",
-      "plan_fingerprint": "GYBAq9LFb3M=",
-      "verifier_version": "0.1.0-s3.9",
+      "report_hash": "pnkiaIT+3dk=",
+      "rules_hash": "c38sXm4SM5s=",
+      "plan_fingerprint": "s/Nmt34GUnc=",
+      "verifier_version": "0.1.0-s4.0",
       "size_units": 3,
       "size_budget": 128,
       "left_out": [
         {
           "code": "I0003",
-          "count": 2,
+          "count": 1,
           "max": 4,
           "severity": "info"
         }

@@ -152,9 +152,9 @@ fn every_committed_playbook_has_one_fingerprint_both_ways() {
 #[test]
 fn the_pinned_fingerprints_come_out_of_the_wire_too() {
     for (case, pinned) in [
-        ("expand_east", 0xb4f7_b813_f481_07ad_u64),
-        ("budget_128", 0x8c85_6401_4267_efef),
-        ("cover_the_nearest_vent", 0xf936_18e4_e517_7bbd),
+        ("expand_east", 0x5629_6aea_c7b4_997a_u64),
+        ("budget_128", 0xaf8d_9b8e_acc8_e8c7),
+        ("cover_the_nearest_vent", 0xf37a_f3e1_4dba_d1c9),
     ] {
         let path = root()
             .join("crates")
@@ -178,7 +178,7 @@ fn a_stamped_doubled_or_odd_file_has_one_fingerprint_both_ways() {
         // second path: empty bytes spelled the long way, a field under both
         // its names. And a duplicate key, which is not JSON.
         r#"{"meta":{"title":"t","fingerprint":"===="}}"#,
-        r#"{"on_death":{"on_respawn":"CONTINUE"},"onDeath":{"max_deaths_before_fallback":1}}"#,
+        r#"{"schemaVersion":{"major":1},"schema_version":{"major":1}}"#,
         r#"{"meta":{"title":"a"},"meta":{"title":"b"}}"#,
         // Defaults spelled out, keys out of order, escapes.
         r#"{"kind":"PLAYBOOK","schema_version":{"minor":0,"major":1},"meta":{"title":"té\n","author_kind":"HUMAN"}}"#,
@@ -209,7 +209,7 @@ fn the_size_budget_shapes_have_one_fingerprint_both_ways() {
         let wrap = |inner: String| format!(r#"{{"{group}":{{"items":[{inner}]}}}}"#);
         wrap(wrap(wrap(leaves.join(","))))
     };
-    let tail = r#""on_death":{"on_respawn":"CONTINUE","max_deaths_before_fallback":1},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
+    let tail = r#""fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}"#;
     let head = r#""schema_version":{"major":1},"meta":{"title":"p1","author_kind":"HUMAN"},"kind":"PLAYBOOK""#;
     let mut next = 0_usize;
     let handlers: Vec<String> = (0..63)
@@ -355,17 +355,12 @@ fn variants(text: &str, seed: u64) -> Vec<(String, bool)> {
 
     let mut twice = value.clone();
     if let Some(top) = members(&mut twice) {
-        let again = ["on_death", "schema_version"].into_iter().find_map(|name| {
-            top.iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, item)| (name, item.clone()))
-        });
-        if let Some((name, item)) = again {
-            let camel = match name {
-                "on_death" => "onDeath",
-                _ => "schemaVersion",
-            };
-            top.push((camel.to_owned(), item));
+        let again = top
+            .iter()
+            .find(|(key, _)| key == "schema_version")
+            .map(|(_, item)| item.clone());
+        if let Some(item) = again {
+            top.push(("schemaVersion".to_owned(), item));
             out.push((json::write(&twice), false));
         }
     }
