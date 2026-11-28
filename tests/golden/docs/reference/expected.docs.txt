@@ -23,6 +23,7 @@ match new --dir <dir>       experimental: start a headless match in a new folder
 match call <method>         experimental: make one gp.api.v1 call as that seat and print the answer; `set_ready` is what lets the Push play
 match submit <playbook>     experimental: submit a playbook file as that seat's orders for the round and print the verifier's report
 match brief                 experimental: print what that seat is told this round, in the gateway's own words
+match tally                 experimental: not the seat's: replay that match from every seat's sealed playbooks, hold the replay to the match's own chain, and print every event counted by round, seat and kind
 match serve                 experimental: answer that seat's calls on this process's stdio, one JSON-RPC request a line in and one answer a line out, until standard input ends
 
 ## Options

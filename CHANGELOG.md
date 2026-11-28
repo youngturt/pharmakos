@@ -24,6 +24,10 @@ to that tag's version.
   operator, with a seat's rights and no token. The commands and their output may change in any
   release. The game itself is unchanged: the lobby does not offer the seat, and no AI runs
   inside the game (decisions-log item 231).
+- **Experimental: a match is counted from its folder.** `gamectl match tally` replays a match
+  played through the external seat from every seat's sealed playbooks, holds the replay to the
+  match's own chain, and prints every event counted by round, seat and kind. It is the folder's
+  keeper's command, with no fog, and not the seat's (decisions-log item 234).
 - **A match replays from its sealed files.** The scenario format gains the `sealed` seat kind,
   which seals a folder of a match's per-round sealed playbooks through `submit_plan` again, and
   the optional `segment_lengths_ms` key, a match's segment length list. A match played through

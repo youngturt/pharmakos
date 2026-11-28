@@ -70,6 +70,9 @@
 //!   list of reads, each under its method's name, the gateway's prose where an
 //!   answer has prose and the answer itself where it has none. Nothing is
 //!   re-worded here.
+//! * `tally` is not the seat's: it replays the match from every seat's
+//!   sealed playbooks, with no fog, and counts what happened, for whoever
+//!   keeps the folder ([`crate::tally`]).
 //! * `serve` answers calls on standard input until it ends: one request a
 //!   line, one response a line ([`pharmakos_proto::json::write_line`]), for a
 //!   program that plays many rounds without starting a process for each.
@@ -290,6 +293,9 @@ pub fn run(root: &Path, dir: &Path, verb: &MatchVerb) -> Result<String, Failure>
             let down = session.put_down();
             beside(Ok(text), down)
         }
+        MatchVerb::Tally => {
+            crate::tally::tally(root, dir).map(|tally| crate::tally::render(&tally))
+        }
         MatchVerb::Serve => Err(Failure::internal(
             "`match serve` owns the process's standard input and output and is not rendered",
         )),
@@ -449,13 +455,13 @@ fn without_line_ending(mut line: Vec<u8>, cut: bool) -> Vec<u8> {
 }
 
 /// The lock on a match's folder, held for as long as this value lives.
-struct Held {
+pub(crate) struct Held {
     path: std::path::PathBuf,
 }
 
 impl Held {
     /// Make the lock file, or refuse because it is there.
-    fn take(dir: &Path) -> Result<Held, Failure> {
+    pub(crate) fn take(dir: &Path) -> Result<Held, Failure> {
         let path = dir.join(LOCK_FILE);
         match std::fs::OpenOptions::new()
             .write(true)
@@ -786,7 +792,7 @@ fn start_line(
 /// the `custom` preset. A folder laid out like a match cache can hold other
 /// matches (the lobby's data folder does), and a line that named one would
 /// otherwise put a command in a seat of a match these commands did not start.
-fn kept_line(dir: &Path) -> Result<ConfigLine, Failure> {
+pub(crate) fn kept_line(dir: &Path) -> Result<ConfigLine, Failure> {
     let path = dir.join(LINE_FILE);
     let unreadable = |why: &str| {
         Failure::input(strings::unreadable(
@@ -862,18 +868,18 @@ fn ended_brief(dir: &Path) -> Result<String, Failure> {
 }
 
 /// Why a file was not read.
-struct Unread {
+pub(crate) struct Unread {
     /// There is no such file.
-    missing: bool,
+    pub(crate) missing: bool,
     /// The reason, in the operating system's words or this crate's.
-    why: String,
+    pub(crate) why: String,
 }
 
 /// The text of the file at `path`, when it is at most `cap` bytes of UTF-8.
 ///
 /// Every file these commands read is read to a stated length: a file is a
 /// caller's input, and a longer one is refused, never read into memory whole.
-fn read_capped(path: &Path, cap: usize) -> Result<String, Unread> {
+pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<String, Unread> {
     let other = |why: String| Unread {
         missing: false,
         why,

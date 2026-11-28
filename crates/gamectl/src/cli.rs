@@ -126,6 +126,13 @@ pub const COMMANDS: &[CommandRow] = &[
     },
     CommandRow {
         name: "match",
+        usage: "match tally",
+        about: "experimental: not the seat's: replay that match from every seat's sealed \
+                playbooks, hold the replay to the match's own chain, and print every event \
+                counted by round, seat and kind",
+    },
+    CommandRow {
+        name: "match",
         usage: "match serve",
         about: "experimental: answer that seat's calls on this process's stdio, one JSON-RPC \
                 request a line in and one answer a line out, until standard input ends",
@@ -462,6 +469,9 @@ pub enum MatchVerb {
     },
     /// Print what the seat is told.
     Brief,
+    /// Replay the match and count what happened: the folder's keeper's
+    /// command, not the seat's.
+    Tally,
     /// Answer calls on standard input until it ends.
     Serve,
 }
@@ -799,14 +809,14 @@ fn scenario_command(rest: &[OsString], options: RunOptions) -> Result<Command, F
 }
 
 /// The subcommands `match` has, in the order a refusal names them.
-pub const MATCH_VERBS: &[&str] = &["new", "call", "submit", "brief", "serve"];
+pub const MATCH_VERBS: &[&str] = &["new", "call", "submit", "brief", "tally", "serve"];
 
 /// `match <verb>`, with its folder and the flags that verb reads.
 fn match_command(rest: &[OsString], seat: MatchOptions) -> Result<Command, Failure> {
     let Some((sub, rest)) = rest.split_first() else {
         return Err(Failure::usage(strings::missing_operand(
             "match",
-            "subcommand (`new`, `call`, `submit`, `brief` or `serve`)",
+            "subcommand (`new`, `call`, `submit`, `brief`, `tally` or `serve`)",
         )));
     };
     let sub = sub.to_string_lossy().into_owned();
@@ -865,6 +875,10 @@ fn match_command(rest: &[OsString], seat: MatchOptions) -> Result<Command, Failu
         "brief" => {
             no_operands(&command, rest)?;
             MatchVerb::Brief
+        }
+        "tally" => {
+            no_operands(&command, rest)?;
+            MatchVerb::Tally
         }
         _ => {
             no_operands(&command, rest)?;

@@ -43,6 +43,7 @@ const SOURCES: &[&str] = &[
     "src/schema.rs",
     "src/seat.rs",
     "src/strings.rs",
+    "src/tally.rs",
     "src/verify.rs",
 ];
 

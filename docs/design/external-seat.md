@@ -56,6 +56,8 @@ gamectl match call <method> --dir <dir> [--params <file>]
 gamectl match submit <playbook.jsonc> --dir <dir>
 ```
 
+(`gamectl match tally` is the folder's keeper's and not the seat's; "Counting a match", below.)
+
 - `brief` prints what the seat is told this round: the answers of `get_status`, `get_recap`,
   `get_briefing`, `get_map_summary`, `list_beacons` and `get_economy_forecast`, each under its
   method's name, in the gateway's own words.
@@ -153,6 +155,120 @@ match worth keeping is committed as a scenario by copying the `sealed/` folders 
 (`scenarios/README.md`, "A `sealed` seat replays what a match sealed"). A match `match new`
 started took the rules table's segment lengths (its `match.json` holds an empty list), so its
 scenario states them whole in `segment_lengths_ms`. `scenarios/s4/sealed-replay.scenario.jsonc` is such a match.
+
+## Counting a match
+
+```sh
+gamectl match tally --dir <dir>
+```
+
+**This is not the seat's command.** It is for whoever keeps the match's folder. It seals every
+seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
+holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
+then does it count: one JSON object, `pharmakos.match-tally.v1`, with the match's values, the
+rounds replayed, how the match ended when it has, `events_dropped`, and `counts`, one line for
+each round, seat and event kind that occurred
+(`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).
+
+What a count is:
+
+- **A count of feed lines**, read with no fog. The feed has one line an event, except that a
+  seat's sighting refreshes of one tick are one line. An event the sim's bus dropped for want of
+  room is on no line; `events_dropped` says how many were.
+- **The sim's kinds, not the gateway's.** The gateway's own lines (`safe_playbook_filed`,
+  `ledger_memo`) say how a playbook came to be sealed. The replay seals the files the match
+  kept, so it does not repeat a filing, and those lines are not counted.
+- **The seat is the feed's.** For a seat's own events it is that seat. For an event in the world
+  it is the owner of what the event is about: `unit_destroyed` under seat 1 is a unit seat 1
+  lost. The match-wide kinds (`seat_eliminated`, `final_audit`, `match_ended` and the phases'
+  openings) carry no seat (`"seat": null`), and neither does an event about something no seat
+  owns; who won and each seat's audit line are in `ending`.
+  Which seat was eliminated is not in the tally yet.
+
+What is refused:
+
+- A replay whose chain differs is another match (another build, a file changed since): exit code
+  3, naming the round and the line of that round's chain file, and no count.
+- A rules table whose hash is not the one the match's `match.json` records: exit code 3, said as
+  other rules, before anything is replayed.
+- A match with no round played yet, and a folder that holds a later round's chain and not an
+  earlier one's: exit code 2.
+
+A match still being played is counted as far as it has got, and goes on afterwards. The command
+holds the folder's lock while it reads and leaves the folder as it was.
+
+A program that plays a seat and runs this has read what its seat is not told, as one that reads
+the folder has.
+
+## The AI play harness
+
+The folder is not secret from a program that can read it, so the harness gives the playing agent
+the commands and not the folder (decisions-log items 231 (8) (b) and 234). It is a tool of the
+owner's Claude Code session, outside the game: `.claude/workflows/play-match.js` and two agent
+definitions under `.claude/agents/`. Nothing the game ships reads them, and the game never
+starts, calls or pays for an AI.
+
+- **`seat-player`** is defined with no tools. It is shown what its seat is told (the text of
+  `match brief` and the answers to its calls) and answers with one action: calls to make, a
+  playbook to submit, or ready.
+- **`seat-runner`** has a shell and a file writer. It writes the one file and runs the one
+  command the workflow composes, and returns what the command printed. It never plays, and it
+  is trusted (below).
+- **The workflow** stands between them and composes every command and every request line.
+
+**The relay carries text as checked data.** The runner is a language model with a shell, so
+the player's words and the game's are handed to it as base64: text to copy, not words to act
+on. What goes to the game (request lines, a playbook) reaches the runner as base64 to write to
+files, a piece at a time, and the command holds each piece and the whole to the `cksum` the
+workflow computed before the game reads it. What the game prints goes to files; the runner is
+handed it as base64, in pieces, each with its `cksum`, and the workflow checks every piece and
+the whole before it decodes anything. A piece that fails is written or fetched again; a relay
+that cannot carry a piece in three tries stops the run. Nothing damaged is shown or repaired.
+Refusals that could name the folder (a command's standard error) stay with the harness.
+
+**A game command runs once.** The command makes a marker folder before the game runs and skips
+the game when the marker is there. So a runner that runs its command twice, or a reply the
+workflow cannot read, costs a look at the status file and never a second `set_ready`. The
+status file is written whole, carries its own `cksum`, and is read only as whole lines. A run
+makes its own scratch folder and stops if the folder is there already, so it reads no file of
+an earlier run.
+
+**The player is probed before the match.** It is asked to list its tools and to return a probe
+file's text. One that reports any tool other than the structured-output tool the workflow's
+answers use, or returns the text, voids the run before a match is started. A run with default
+agents has to be asked for (`unseparated: true`) and its result says so. After the match the
+workflow runs `match tally`, whose counts the player never sees.
+
+What it does not do, said plainly:
+
+- **The separation is the session's tool list, not an operating system's.** It holds for an
+  agent started from these definitions, as far as Claude Code holds an agent to its definition,
+  and for nothing else. An empty tool list in a definition is not documented behaviour; the
+  definition also names every tool it could find to deny, and that list is only as complete as
+  it was when written.
+- **The probe is the player's own report.** It catches a definition that did not load or loaded
+  with tools; it does not prove a tool the player does not list is absent. Before results are
+  recorded in a session, the session's own listing of the agent and its tools is read as well.
+- **The runner is trusted.** The checks catch a relay that miscopies. They do not bind one
+  that lies: the runner can read base64, it holds a shell, and every checksum the workflow
+  checks on the way back comes through it. A runner that lied could forge an answer, skip the
+  game, or read the match's folder and hand what it found to the player. Nothing outside its
+  own instructions stops that; a hook that holds it to the command shapes the workflow composes
+  is not built.
+- **A command has ten minutes.** That is the most the runner's shell gives one command. A Push
+  or a tally that took longer would leave no status, and the run would stop; use a release
+  build of `gamectl`.
+- **Three reads are not relayed**, and the player is told so: `get_schema`, `get_vocabulary` and
+  `get_view`, whose answers are very long. The player works from templates, the verifier's
+  reports and the reads a brief holds. A turn sends at most 16 calls, whose params together
+  hold at most 24 000 characters, and a submission at most 24 000 characters, and the player is
+  told those too.
+- Results are development evidence, never proof, and are recorded, not tuned on.
+
+`scripts/play/check-play-match.mjs` runs the workflow's script under Node, by hand, with a
+scripted player, a real `gamectl` and a relay that is spoiled on purpose; no step of
+`cargo xtask ci` runs it. Its stand-in for the runner copies exactly unless told to spoil a
+step and times nothing out, so what a model does as the runner is not shown by it.
 
 ## Game text is data
 
