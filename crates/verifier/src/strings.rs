@@ -763,6 +763,38 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "This Attack beacon's raiders wait until your side has recently seen an enemy \
                    beacon, then raid the nearest one. Scouts help them find one sooner.",
     },
+    Text {
+        code: "W0710",
+        message: "{sentry}, and {what} may stand in its arc; a Sentry fires on whatever moves \
+                  in the quarter in front of it, your own units included.",
+        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
+                   included. One of your beacons may be in front of this Sentry, and your \
+                   drones come and go there.",
+    },
+    Text {
+        code: "W0711",
+        message: "{sentry}, and {what} may cross its arc; your mining drones walk it, and a \
+                  Sentry fires on whatever moves in the quarter in front of it.",
+        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
+                   included. Your mining drones walk between their beacon and the seam, and \
+                   that walk may pass in front of this Sentry.",
+    },
+    Text {
+        code: "W0712",
+        message: "{sentry}, and {what} may cross its arc; under these rules a Sentry fires on \
+                  its own seat's Keybearer.",
+        beginner: "Under this match's rules a Sentry fires on its own Keybearer. Your \
+                   Keybearer's walk may pass in front of this Sentry.",
+    },
+    Text {
+        code: "W0713",
+        message: "{sentry}, and {what} may lie in its arc; your build drones walk to it and \
+                  work there, and a Sentry fires on whatever moves in the quarter in front of \
+                  it.",
+        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
+                   included. Your build drones walk to each Build site and work there, and one \
+                   of them may be in front of this Sentry.",
+    },
     // --- I...: information ---------------------------------------------------
     Text {
         code: "I0001",
@@ -843,6 +875,166 @@ pub const LEFT_OUT_NEXT_NOTE: &str = "They say the same kind of thing as the one
 // A template's `{what}`, `{why}`, `{feature}` and `{value}` are filled at the
 // call site, and the English they are filled with lives here rather than there,
 // so the one table holds every word a player reads.
+
+/// The way a Sentry faces, from its quarter turns clockwise from north, as
+/// the arc warnings say it (`W0710` to `W0712`).
+#[must_use]
+pub const fn facing_word(quarter_turns: u8) -> &'static str {
+    match quarter_turns % 4 {
+        0 => "north",
+        1 => "east",
+        2 => "south",
+        _ => "west",
+    }
+}
+
+/// The arc warnings' Fix: turn the Sentry to the facing named.
+#[must_use]
+pub const fn fix_face(quarter_turns: u8) -> &'static str {
+    match quarter_turns % 4 {
+        0 => "Turn the Sentry to face north",
+        1 => "Turn the Sentry to face east",
+        2 => "Turn the Sentry to face south",
+        _ => "Turn the Sentry to face west",
+    }
+}
+
+/// The arc warnings' `sentry`, for a Sentry a Build target raises: the row
+/// the warning sits on, and the way the Sentry will face.
+#[must_use]
+pub fn arc_raised(facing: u8) -> Said {
+    pharmakos_proto::said!(
+        "the Sentry this target raises will face {}",
+        facing_word(facing)
+    )
+}
+
+/// The arc warnings' `sentry`, for a Sentry that stands and that a Build
+/// settings row's target turns.
+#[must_use]
+pub fn arc_reset(facing: u8) -> Said {
+    pharmakos_proto::said!(
+        "the Sentry this target turns will face {}",
+        facing_word(facing)
+    )
+}
+
+/// The arc warnings' `sentry`, for a Sentry an install row turns.
+#[must_use]
+pub fn arc_turned(facing: u8) -> Said {
+    pharmakos_proto::said!(
+        "the Sentry this row turns will face {}",
+        facing_word(facing)
+    )
+}
+
+/// The arc warnings' `sentry`, for a Sentry that stands and that no row of
+/// the playbook touches: where it stands, by its voxel when the snapshot
+/// holds one and by its column otherwise, and the way it faces.
+#[must_use]
+pub fn arc_standing(
+    column: (i32, i32),
+    at: Option<pharmakos_proto::gp::v1::Voxel>,
+    facing: u8,
+) -> Said {
+    match at {
+        Some(at) => pharmakos_proto::said!(
+            "your Sentry at ({}, {}, {}), which an install row's turn at a visit re-faces, faces {}",
+            at.x,
+            at.y,
+            at.z,
+            facing_word(facing)
+        ),
+        None => pharmakos_proto::said!(
+            "your Sentry at ({}, {}), which an install row's turn at a visit re-faces, faces {}",
+            column.0,
+            column.1,
+            facing_word(facing)
+        ),
+    }
+}
+
+/// `W0710`'s `what`: the first of the seat's own beacons in the arc, by id,
+/// and how many more there are.
+#[must_use]
+pub fn arc_beacons(first: &str, more: usize) -> Said {
+    let first = pharmakos_proto::json::grammar::quoted(first);
+    match more {
+        0 => pharmakos_proto::said!("your beacon {}", first),
+        1 => pharmakos_proto::said!("your beacon {} and one more of your beacons", first),
+        more => pharmakos_proto::said!("your beacon {} and {} more of your beacons", first, more),
+    }
+}
+
+/// `W0711`'s `what`: the first haul that crosses the arc, by its Mine beacon
+/// and its seam's anchor, and how many more there are.
+#[must_use]
+pub fn arc_hauls(beacon: &str, seam: (i32, i32), more: usize) -> Said {
+    let beacon = pharmakos_proto::json::grammar::quoted(beacon);
+    let (x, y) = seam;
+    match more {
+        0 => pharmakos_proto::said!(
+            "the haul between {} and the {} ({}, {})",
+            beacon,
+            SEAM_NAME,
+            x,
+            y
+        ),
+        1 => pharmakos_proto::said!(
+            "the haul between {} and the {} ({}, {}), and one more haul,",
+            beacon,
+            SEAM_NAME,
+            x,
+            y
+        ),
+        more => pharmakos_proto::said!(
+            "the haul between {} and the {} ({}, {}), and {} more hauls,",
+            beacon,
+            SEAM_NAME,
+            x,
+            y,
+            more
+        ),
+    }
+}
+
+/// `W0712`'s `what`: the first leg of the route that crosses the arc, by the
+/// step it walks to (numbered from 1), and how many more there are.
+#[must_use]
+pub fn arc_legs(step: usize, more: usize) -> Said {
+    match more {
+        0 => pharmakos_proto::said!("your Keybearer's walk to step {}", step),
+        1 => pharmakos_proto::said!(
+            "your Keybearer's walk to step {}, and one more leg of the route,",
+            step
+        ),
+        more => pharmakos_proto::said!(
+            "your Keybearer's walk to step {}, and {} more legs of the route,",
+            step,
+            more
+        ),
+    }
+}
+
+/// `W0713`'s `what`: the first Build site in the arc, by its column, with
+/// the way to it when the beacon that holds it is named (`way`), and how many
+/// more sites there are.
+#[must_use]
+pub fn arc_sites(site: (i32, i32), way: bool, more: usize) -> Said {
+    let (x, y) = site;
+    let first = if way {
+        pharmakos_proto::said!("the Build site at ({}, {}), or the way to it,", x, y)
+    } else {
+        pharmakos_proto::said!("the Build site at ({}, {})", x, y)
+    };
+    match (more, way) {
+        (0, _) => first,
+        (1, true) => pharmakos_proto::said!("{} and one more Build site,", first),
+        (1, false) => pharmakos_proto::said!("{}, and one more Build site,", first),
+        (more, true) => pharmakos_proto::said!("{} and {} more Build sites,", first, more),
+        (more, false) => pharmakos_proto::said!("{}, and {} more Build sites,", first, more),
+    }
+}
 
 /// A heat vent's display name, before its anchor: "Heat vent (120, 88)"
 /// (docs/design/targeting.md, "Names").

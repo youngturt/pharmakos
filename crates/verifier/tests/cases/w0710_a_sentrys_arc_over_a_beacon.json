@@ -1,0 +1,84 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "sentry",
+                  "anchor": {
+                    "voxel": {
+                      "x": 88,
+                      "y": 11,
+                      "z": 55
+                    }
+                  },
+                  "rotation_quarter_turns": 3
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "sentry",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 14,
+                      "z": 55
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s2",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "turn": {
+                  "tower": {
+                    "x": 90,
+                    "y": 14,
+                    "z": 55
+                  },
+                  "rotation_quarter_turns": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

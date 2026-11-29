@@ -1,0 +1,104 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face west, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 88,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face west, and the Build site at (90, 14), or the way to it, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 88,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/1/interface/rows/0/install_rote/turn/rotation_quarter_turns",
+      "message": "the Sentry this row turns will face east, and your beacon b_02 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face north",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/interface/rows/0/install_rote/turn/rotation_quarter_turns\",\"value\":0}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 90,
+          "y": 14,
+          "z": 55
+        }
+      ]
+    }
+  ],
+  "report_hash": "lETVID4nPLY=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "CkXc33NLpWY=",
+  "verifier_version": "0.1.0-s4.0",
+  "size_units": 4,
+  "size_budget": 128
+}
+
