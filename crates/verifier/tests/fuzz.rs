@@ -161,11 +161,13 @@ const PADDED_PAST: u32 = 256;
 /// `beacon_under_attack`, and E0013, since S2's `atk` built Attack's
 /// settings; and E0020 to E0028, since S3's `pred` built the predicates and
 /// `toward`), for
-/// an enum number this build does not name (E0018), for S4's slice 1's
-/// install row (E0031) and for a `wall_box` on a target that is not a wall
-/// (E0509), in code order: the ten thousand runs reach every one.
-const REFUSALS: [&str; 8] = [
-    "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0031", "E0509",
+/// an enum number this build does not name (E0018), for an install row's
+/// rote of too many cards (E0115) or for a machine that runs none (E0516;
+/// E0031, the row itself, is retired since S4's slice 1 built it) and for a
+/// `wall_box` on a target that is not a wall (E0509), in code order: the ten
+/// thousand runs reach every one.
+const REFUSALS: [&str; 9] = [
+    "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0115", "E0509", "E0516",
 ];
 
 /// The coordinates at the ends of the field, so the walk and the semantics
@@ -817,7 +819,8 @@ impl Shape {
     /// other four are the rows the estimate stage prices (S1's `proj`): a
     /// settings edit and a switch, each with a mandate's settings, a Build
     /// target and a queued structure. A damaged run also writes S4's slice 1's
-    /// install row ([`Shape::install_row`]), refused until its lane (E0031).
+    /// install row ([`Shape::install_row`]), with its rote and its turn
+    /// damaged in the ways the verifier refuses.
     fn row(&mut self) -> Json {
         match self.below(6) {
             5 if !self.clean => self.install_row(),
@@ -875,7 +878,12 @@ impl Shape {
     fn install_row(&mut self) -> Json {
         let mut fields = Vec::new();
         if !self.rarely(4) {
-            let count = self.below(4);
+            // One rote in eight holds more cards than this build compiles.
+            let count = if self.rarely(8) {
+                9 + self.below(3)
+            } else {
+                self.below(4)
+            };
             let mut cards = Vec::new();
             for _ in 0..count {
                 let mut card = vec![(

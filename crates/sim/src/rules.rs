@@ -351,6 +351,12 @@ struct KindRows {
     mortar: StructureRow,
     survey_post: StructureRow,
     resonance_spire: StructureRow,
+    /// The Sentry's row, `structures.sentry` (S4's slice 1), refused at load
+    /// without its weapon: a Sentry is a gun.
+    sentry: StructureRow,
+    /// `structures.sentry_fires_on_own_keybearer` (decisions-log item 229,
+    /// point 70, ruled false by the owner; item 237).
+    sentry_fires_on_own_keybearer: bool,
     /// A placed beacon's row, `structures.beacon`.
     beacon: StructureRow,
     /// A seat's core's hit points, `beacon.core_hp`; its price is the placed
@@ -420,6 +426,10 @@ impl KindRows {
                 weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
             })
         };
+        let sentry = structure("structures.sentry", structures.sentry)?;
+        if sentry.weapon.is_none() {
+            return Err(RulesError::MissingBlock("structures.sentry.weapon"));
+        }
         Ok(KindRows {
             commander: UnitRow {
                 cost: Money::ZERO,
@@ -442,6 +452,8 @@ impl KindRows {
             mortar: structure("structures.mortar", structures.mortar)?,
             survey_post: structure("structures.survey_post", structures.survey_post)?,
             resonance_spire: structure("structures.resonance_spire", structures.resonance_spire)?,
+            sentry,
+            sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
             beacon: structure("structures.beacon", structures.beacon)?,
             core_hp: hit_points("beacon.core_hp", beacon.core_hp)?,
             core_weapon: crate::arms::WeaponRow::read(
@@ -764,8 +776,20 @@ impl RulesTable {
             StructureKind::Mortar => Some(self.kinds.mortar),
             StructureKind::SurveyPost => Some(self.kinds.survey_post),
             StructureKind::ResonanceSpire => Some(self.kinds.resonance_spire),
+            StructureKind::Sentry => Some(self.kinds.sentry),
             StructureKind::Wall => None,
         }
+    }
+
+    /// Whether a Sentry's fire may land on its own seat's Keybearer,
+    /// `structures.sentry_fires_on_own_keybearer`. The owner ruled it false
+    /// (decisions-log item 229, point 70; item 237): every deployment carries
+    /// its birthright, the trust its Keybearer hard-codes into it as it
+    /// deploys, and cannot turn on that Keybearer. A row, so the other answer
+    /// is a change of data.
+    #[must_use]
+    pub const fn sentry_fires_on_own_keybearer(&self) -> bool {
+        self.kinds.sentry_fires_on_own_keybearer
     }
 
     /// A placed beacon's row, `structures.beacon`.

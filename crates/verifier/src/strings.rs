@@ -248,15 +248,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Something went wrong inside the checker, not in your file, so this playbook \
                    cannot be sealed in this build. Report it.",
     },
-    // S4's slice 1's contract: the install row is on the wire before the
-    // Sentry that runs a rote, and is refused until that lane builds it, as
-    // E0009 to E0017 were.
+    // S4's slice 1's contract refused the install row until the slice's sim
+    // lane built it; retired, and kept so a saved report still reads.
     Text {
         code: "E0031",
-        message: "an `install_rote` row has no effect in this build, which has no Sentry yet \
-                  (S4's first slice adds it); it is refused rather than ignored.",
-        beginner: "Installing a rote on a tower comes later in the game. Nothing you wrote is \
-                   dropped: take the row out yourself.",
+        message: "an `install_rote` row had no effect in the build that wrote this report, \
+                  which had no Sentry yet; it was refused rather than ignored.",
+        beginner: "Installing a rote on a tower came later in the game. Nothing you wrote was \
+                   dropped.",
     },
     // --- E01xx: limits and required blocks -----------------------------------
     Text {
@@ -330,6 +329,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "the route has {found} steps; this build compiles at most {max}.",
         beginner: "A route can hold only so many steps, however small each one is. Take some \
                    out.",
+    },
+    Text {
+        code: "E0115",
+        message: "the rote has {found} cards; this build compiles at most {max}.",
+        beginner: "A rote is a short list: a machine reads all of it on every beat. Take some \
+                   cards out.",
     },
     // --- E02xx: conditions ---------------------------------------------------
     Text {
@@ -630,6 +635,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "A `clear_` setting empties a list the beacon already holds, so it goes in a \
                    Change settings row on its own: not beside entries of the same list, and \
                    not where the beacon or its new mandate starts with no list at all.",
+    },
+    Text {
+        code: "E0516",
+        message: "a rote names the machine `{id}`, which runs no rote; only `sentry` does.",
+        beginner: "A rote is written for one kind of machine. In this build the Sentry is the \
+                   only machine that runs one.",
     },
     Text {
         code: "W0501",

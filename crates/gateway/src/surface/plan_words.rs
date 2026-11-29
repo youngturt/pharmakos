@@ -195,6 +195,13 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             *found,
             *limit
         ),
+        E::RoteMachine(machine) => said!(
+            "a rote names the machine `{}`, which runs no rote; only `sentry` does",
+            quoted(machine)
+        ),
+        E::TooManyCards { found, limit } => {
+            said!("a rote holds {} cards; the ceiling is {}", *found, *limit)
+        }
         E::TooManyHandlers { found, limit } => said!(
             "the playbook holds {} handlers; the ceiling is {}",
             *found,

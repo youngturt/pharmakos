@@ -129,6 +129,10 @@ pub enum Phase {
 /// (S3's `lic`).
 const GROWN_HASH_TAG: u8 = 7;
 
+/// The rote block's tag in the state hash, after the sighted blueprints' 9
+/// (S4's slice 1).
+const ROTE_HASH_TAG: u8 = 10;
+
 /// The tick, in order. Determinism code: see the module docs.
 pub const PHASE_ORDER: [Phase; 12] = [
     Phase::Broadphase,
@@ -624,6 +628,18 @@ pub struct World {
     /// owner`, as credited (decision 36's kingmaking check, E15). Diagnostic;
     /// never hashed, never snapshotted.
     damage_dealt: Vec<u64>,
+    /// Every installed rote ([`crate::rote::RoteTable`]; S4's slice 1).
+    /// Hashed state, as a block after the tables that writes nothing while
+    /// nothing is installed, and carried by the snapshot.
+    rotes: crate::rote::RoteTable,
+    /// Where each unit row stood when this tick opened, with the unit's id:
+    /// what a motion sensor compares a unit's place with
+    /// ([`World::moved_this_beat`]). Filled by the Broadphase phase from the
+    /// positions the last tick's hash covered and read by Combat, after
+    /// Programs and Movement, so it is derived scratch and never state: a
+    /// restored world fills it at its first tick as one that never stopped
+    /// does. Sized to the unit ceiling; never hashed, never in the snapshot.
+    stood_at: Reserved<(u32, [Fx; 3])>,
     /// Scratch for the firing order, sized to every row that can fire.
     fire_order: Reserved<combat::Firer>,
     /// Scratch for `RETURN_FIRE`'s attacker set, sized as above.
@@ -1319,6 +1335,7 @@ pub(crate) struct RestoredTables {
     pub(crate) explored: crate::tables::ExploredTable,
     pub(crate) attack: crate::attack::AttackTable,
     pub(crate) licences: crate::licence::LicenceTable,
+    pub(crate) rotes: crate::rote::RoteTable,
     pub(crate) voxels: VoxelStore,
     pub(crate) chunks: ChunkDigests,
     /// The map's feature table, regenerated with the pristine map rather than
@@ -1592,6 +1609,8 @@ impl World {
             shell_landing,
             combat: CombatCounts::default(),
             damage_dealt: vec![0; seat_rows.saturating_mul(seat_rows)],
+            rotes: crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit)),
+            stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
             threat_scratch: Reserved::with_capacity(armed_rows),
@@ -3223,7 +3242,8 @@ impl World {
             | StructureKind::Autocannon
             | StructureKind::Mortar
             | StructureKind::SurveyPost
-            | StructureKind::Wall => return Err(StepFailure::NotLicensed),
+            | StructureKind::Wall
+            | StructureKind::Sentry => return Err(StepFailure::NotLicensed),
         };
         if !self.licences.holds(seat, licence) {
             return Err(StepFailure::NotLicensed);
@@ -5206,6 +5226,174 @@ impl World {
     fn phase_broadphase(&mut self) {
         self.broadphase.rebuild(self.units.positions());
         self.placed_since_broadphase.clear();
+        self.stood_at.clear();
+        self.stood_at.extend(
+            self.units
+                .ids()
+                .iter()
+                .copied()
+                .zip(self.units.positions().iter().copied()),
+        );
+    }
+
+    /// Whether the unit in `row` has moved on this beat: it stood in this
+    /// row when the tick opened, somewhere other than where it stands now. A
+    /// unit placed since then has not moved: it has no place before.
+    pub(crate) fn moved_this_beat(&self, row: Row) -> bool {
+        let index = row.index();
+        let (Some((id, stood)), Some(now), Some(current)) = (
+            self.stood_at.get(index),
+            self.units.positions().get(index),
+            self.units.ids().get(index),
+        ) else {
+            return false;
+        };
+        id == current && stood != now
+    }
+
+    /// Every installed rote.
+    #[must_use]
+    pub fn rotes(&self) -> &crate::rote::RoteTable {
+        &self.rotes
+    }
+
+    /// Install a rote at a beacon directly.
+    ///
+    /// Fixture API: a playbook installs through an `install_rote` row
+    /// ([`World::commit_install`]).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::rote::RoteRefusal`], changing nothing.
+    pub fn install_rote(
+        &mut self,
+        beacon: BeaconId,
+        kind: StructureKind,
+        cards: &[crate::rote::Card],
+    ) -> Result<(), crate::rote::RoteRefusal> {
+        self.rotes.install(beacon, kind, cards)
+    }
+
+    /// Turn a standing structure directly: `false` when `id` names none.
+    ///
+    /// Fixture API: a playbook turns a Sentry through an `install_rote` row
+    /// ([`World::commit_install`]), which rewrites its Build target as well.
+    pub fn turn_structure(&mut self, id: StructureId, facing: QuarterTurns) -> bool {
+        let Ok(row) = self.structures.row_of(id) else {
+            return false;
+        };
+        match self.structures.rotations_mut().get_mut(row.index()) {
+            Some(slot) => {
+                *slot = facing.raw();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The Build target of `beacon` anchored at `at` that names a machine of
+    /// `kind` with its structure standing, as `(target row, structure row)`:
+    /// what an install row's `turn` names. One unit to `meter` a target row
+    /// read.
+    fn machine_at(
+        &self,
+        beacon: BeaconId,
+        kind: StructureKind,
+        at: [Fx; 3],
+        meter: &dyn crate::seams::Meter,
+    ) -> Option<(usize, usize)> {
+        let count = crate::math::index::row(self.targets.len());
+        let mut row: usize = 0;
+        while row < count {
+            meter.rows(1);
+            if self.targets.beacons().get(row).copied() == Some(beacon)
+                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
+                && self.targets.anchors().get(row).copied() == Some(at)
+                && self.targets.blueprints().get(row).copied() == Some(kind.id())
+            {
+                let built = self.targets.built().get(row).copied()?;
+                let structure = self.structures.row_of(built).ok()?.index();
+                let alive = self
+                    .structures
+                    .hit_points()
+                    .get(structure)
+                    .is_some_and(|hp| hp.is_alive());
+                let same = self.structures.kinds().get(structure).copied() == Some(kind.id());
+                return (alive && same).then_some((row, structure));
+            }
+            row = row.saturating_add(1);
+        }
+        None
+    }
+
+    /// Commit an `install_rote` row at `beacon` (S4's slice 1;
+    /// `gp.v1.InstallRoteRow`): store `cards` as the beacon's rote for
+    /// `kind`, replacing the one before, and turn the Sentry `turn` names to
+    /// its facing, rewriting the rotation of the Build target that raised it
+    /// so a Sentry rebuilt after it falls faces the same way. Either part may
+    /// be absent (`cards` empty, `turn` `None`); the compile refuses a row
+    /// with neither.
+    ///
+    /// The row commits whole or not at all: the turn's machine is found
+    /// before anything is written.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailure::NoSuchMachine`] when `turn` names a voxel where no
+    /// machine of `kind` of this beacon's stands, and
+    /// [`StepFailure::RoteUnwritten`] when the rote table refuses the rote;
+    /// both write nothing.
+    pub(crate) fn commit_install(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        kind: StructureKind,
+        cards: &[crate::rote::Card],
+        turn: Option<([Fx; 3], QuarterTurns)>,
+        meter: &dyn crate::seams::Meter,
+    ) -> Result<(), StepFailure> {
+        let turned = match turn {
+            Some((at, facing)) => Some((
+                self.machine_at(beacon, kind, at, meter)
+                    .ok_or(StepFailure::NoSuchMachine)?,
+                facing,
+            )),
+            None => None,
+        };
+        // The cards counted from 1, so the last one's number is how many.
+        if let Some((count, _)) = (1_i64..).zip(cards).last() {
+            self.rotes
+                .install(beacon, kind, cards)
+                .map_err(|_| StepFailure::RoteUnwritten)?;
+            let mut emission = Emission::of(EventKind::RoteInstalled)
+                .seat(seat)
+                .value(count | (i64::from(kind.id()) << 8));
+            if let Ok(asset) = AssetId::of_beacon(beacon) {
+                emission = emission.subject(asset);
+            }
+            self.emit(self.tick, emission);
+        }
+        if let Some(((target, structure), facing)) = turned {
+            if let Some(slot) = self.targets.rotations_mut().get_mut(target) {
+                *slot = facing.raw();
+            }
+            if let Some(slot) = self.structures.rotations_mut().get_mut(structure) {
+                *slot = facing.raw();
+            }
+            let mut emission = Emission::of(EventKind::SentryTurned)
+                .seat(seat)
+                .value(i64::from(facing.raw()));
+            if let Some(id) = self.structures.ids().get(structure).copied()
+                && let Ok(asset) = AssetId::of_structure(StructureId::new(id))
+            {
+                emission = emission.subject(asset);
+            }
+            if let Some(at) = self.structures.positions().get(structure).copied() {
+                emission = emission.at(Position::from_array(at));
+            }
+            self.emit(self.tick, emission);
+        }
+        Ok(())
     }
 
     /// Units' and buildings' built-in programs: move, build, mine, scout and
@@ -6109,6 +6297,8 @@ impl World {
         self.defend.close(beacon);
         self.defend.forget(beacon);
         self.attack.close(beacon);
+        // A rote is installed at a Stake and goes with it.
+        self.rotes.forget(beacon);
     }
 
     /// Re-home every living unit of `seat` bound to `gone` on to the nearest
@@ -6958,6 +7148,30 @@ impl World {
         // structure (item 136's block rule).
         self.encode_explored_ticks(enc);
         self.encode_sighted_blueprints(enc);
+        // S4's slice 1: the installed rotes, writing nothing while none is
+        // installed (item 136's block rule).
+        self.encode_rotes(enc);
+    }
+
+    /// The installed rotes (S4's slice 1; [`crate::rote::RoteTable`]), as a
+    /// block after the sighted blueprints' that **writes nothing while no
+    /// rote is installed** and otherwise writes its tag, its count and its
+    /// rows in the table's order: each card's beacon, the kind of machine it
+    /// is for, its reading and its action. A chain in which no commander
+    /// installs a rote does not move for the table; a Sentry that runs its
+    /// kind's basic rote holds no row.
+    fn encode_rotes(&self, enc: &mut Enc) {
+        if self.rotes.is_empty() {
+            return;
+        }
+        enc.u8(ROTE_HASH_TAG);
+        enc.len(table_len(self.rotes.rows().len()));
+        for row in self.rotes.rows() {
+            enc.u32(row.beacon.raw());
+            enc.u8(row.kind);
+            enc.u8(row.card.when.id());
+            enc.u8(row.card.act.id());
+        }
     }
 
     /// The tick each explored cell was last explored on (S3's `pred`,
@@ -7512,6 +7726,7 @@ impl World {
         self.explored = restored.explored;
         self.attack = restored.attack;
         self.licences = restored.licences;
+        self.rotes = restored.rotes;
         // Every table's room, from the one statement of it
         // ([`World::reserve_table_rooms`]): a table assigned from the file
         // above holds its rows and no room for more.
@@ -7545,6 +7760,7 @@ impl World {
                 .saturating_add(self.beacon_limit),
         );
         let seat_rows = crate::math::index::row(self.seats.len());
+        self.stood_at = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.fire_order = Reserved::with_capacity(armed_rows);
         self.attackers = Reserved::with_capacity(armed_rows);
         self.deaths = Reserved::with_capacity(armed_rows);

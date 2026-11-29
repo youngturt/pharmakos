@@ -112,12 +112,13 @@ use crate::scope::Scope;
 /// a match on it and the strings go away.
 ///
 /// PLACEHOLDER: the blueprint catalogue as a typed list rather than strings — owner, S4, with licences.
-const BLUEPRINTS: [(&str, StructureKind); 5] = [
+const BLUEPRINTS: [(&str, StructureKind); 6] = [
     ("generator", StructureKind::Generator),
     ("autocannon", StructureKind::Autocannon),
     ("mortar", StructureKind::Mortar),
     ("survey_post", StructureKind::SurveyPost),
     ("resonance_spire", StructureKind::ResonanceSpire),
+    ("sentry", StructureKind::Sentry),
 ];
 
 /// The one blueprint priced per voxel rather than per structure: a `wall`
@@ -327,7 +328,7 @@ impl std::error::Error for ProjectionError {}
 pub struct Prices {
     beacon: Cost,
     scout: Cost,
-    structures: [Cost; 5],
+    structures: [Cost; 6],
     wall_voxel: Money,
     charge: Money,
 }
@@ -387,6 +388,7 @@ impl Prices {
                 // A wall is priced per voxel and is no blueprint a playbook
                 // names; `BLUEPRINTS` never asks for it.
                 StructureKind::Wall => (None, "structures.wall_cost_per_voxel"),
+                StructureKind::Sentry => (structures.sentry.as_ref(), "structures.sentry"),
             };
             let found = found.ok_or(RulesGap::MissingBlock(field))?;
             Ok(Cost {
@@ -409,6 +411,7 @@ impl Prices {
                 row(StructureKind::Mortar)?,
                 row(StructureKind::SurveyPost)?,
                 row(StructureKind::ResonanceSpire)?,
+                row(StructureKind::Sentry)?,
             ],
             wall_voxel: Money::new(i64::from(structures.wall_cost_per_voxel)),
             charge: Money::new(i64::from(structures.demolition_charge_cost_dollars)),

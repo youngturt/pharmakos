@@ -111,11 +111,12 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         // a budget past the ceiling let a 257-step route qualify.
         PlanError::TooManySteps { .. } => ("TooManySteps", Row::Refused(&["E0114"])),
         PlanError::TooManyHandlers { .. } => ("TooManyHandlers", Row::Refused(&["E0113"])),
+        PlanError::RoteMachine(_) => ("RoteMachine", Row::Refused(&["E0516"])),
+        PlanError::TooManyCards { .. } => ("TooManyCards", Row::Refused(&["E0115"])),
         PlanError::NotAtThisStage { .. } => (
             "NotAtThisStage",
             Row::Refused(&[
                 "E0009", "E0010", "E0011", "E0012", "E0013", "E0014", "E0015", "E0016", "E0017",
-                "E0031",
             ]),
         ),
     }
@@ -124,7 +125,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 42;
+pub(crate) const VARIANTS: usize = 44;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -205,6 +206,8 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0515_a_clear_beside_its_own_list",
         "e0515_a_clear_in_a_new_beacon",
         "e0010_a_blueprint_other_than_the_generator",
+        "e0115_a_rote_of_more_cards_than_this_build_compiles",
+        "e0516_a_rote_for_a_machine_that_runs_none",
     ]
     .into_iter()
     .map(|name| (name.to_owned(), case(name)))
@@ -278,6 +281,8 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             list: "x",
             why: ClearRefusal::BesideAList,
         },
+        PlanError::RoteMachine(String::new()),
+        PlanError::TooManyCards { found: 0, limit: 0 },
         PlanError::RotationOutOfRange { found: 0 },
         PlanError::WallBoxOffAWall {
             blueprint: String::new(),
@@ -354,6 +359,8 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::ScoutsOutOfRange { .. }
         | PlanError::RetreatOutOfRange { .. }
         | PlanError::ClearRefused { .. }
+        | PlanError::RoteMachine(_)
+        | PlanError::TooManyCards { .. }
         | PlanError::RotationOutOfRange { .. }
         | PlanError::WallBoxOffAWall { .. }
         | PlanError::AreaInsideOut

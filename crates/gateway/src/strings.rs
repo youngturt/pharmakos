@@ -220,6 +220,48 @@ pub fn event_text(event: &Event) -> String {
             "The Ledger voided {seat}'s licence on its elimination: {}.",
             licence_name(event.value)
         ),
+        // S4's slice 1: rotes and the Sentry. `value`'s layouts are the
+        // sim's (`pharmakos_sim::events::EventKind`).
+        EventKind::RoteInstalled => {
+            let cards = event.value & 0xFF;
+            let noun = if cards == 1 { "card" } else { "cards" };
+            format!("The commander of {seat} installed a rote of {cards} {noun} at a beacon.")
+        }
+        EventKind::SentryTurned => format!(
+            "A Sentry of {seat} was turned to face {}.",
+            facing_name(event.value)
+        ),
+        EventKind::FiredOnCard => {
+            let card = event.value & 0xFF;
+            let kind = u8::try_from((event.value >> 8) & 0xFF)
+                .ok()
+                .and_then(pharmakos_sim::tables::UnitKind::from_id);
+            let target = match kind {
+                Some(kind) => unit_title(kind).to_owned(),
+                None => String::from("a unit this build does not name"),
+            };
+            let own = event
+                .seat
+                .is_some_and(|seat| i64::from(seat.raw()) == (event.value >> 16) & 0xFF);
+            let whose = if own {
+                "its own seat's"
+            } else {
+                "another seat's"
+            };
+            format!("A Sentry of {seat} fired on card {card} (motion in arc) at {whose} {target}.")
+        }
+    }
+}
+
+/// The way a Sentry faces, from its quarter turns clockwise from north; a
+/// value past three is said as the number it is.
+fn facing_name(value: i64) -> String {
+    match value {
+        0 => String::from("north"),
+        1 => String::from("east"),
+        2 => String::from("south"),
+        3 => String::from("west"),
+        other => format!("a way this build does not name (code {other})"),
     }
 }
 
@@ -458,6 +500,11 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
         }
         StepFailure::NotLicensed => "the seat does not hold the licence that structure needs",
         StepFailure::NoStructureRoom => "the seat has no room for another structure",
+        StepFailure::NoSuchMachine => {
+            "no Sentry of that beacon's stands where the row said to turn one, so nothing was \
+             installed"
+        }
+        StepFailure::RoteUnwritten => "the rote could not be stored, so nothing was installed",
     }
 }
 
@@ -1224,6 +1271,31 @@ mod tests {
 
     /// S3's `lic`: the Ledger's licence lines name the licence, and a value no
     /// licence holds is said as its number.
+    #[test]
+    fn the_rote_lines_name_the_card_the_target_and_the_facing() {
+        assert_eq!(
+            event_text(&event(EventKind::RoteInstalled, Some(0), 1 | (7 << 8))),
+            "The commander of seat 0 installed a rote of 1 card at a beacon."
+        );
+        assert_eq!(
+            event_text(&event(EventKind::SentryTurned, Some(1), 3)),
+            "A Sentry of seat 1 was turned to face west."
+        );
+        // Card 1, a scout (kind 6), of the Sentry's own seat and of another.
+        assert_eq!(
+            event_text(&event(EventKind::FiredOnCard, Some(0), 1 | (6 << 8))),
+            "A Sentry of seat 0 fired on card 1 (motion in arc) at its own seat's Scout."
+        );
+        assert_eq!(
+            event_text(&event(
+                EventKind::FiredOnCard,
+                Some(0),
+                1 | (5 << 8) | (1 << 16)
+            )),
+            "A Sentry of seat 0 fired on card 1 (motion in arc) at another seat's Raider."
+        );
+    }
+
     #[test]
     fn the_licence_lines_name_the_licence() {
         assert_eq!(

@@ -314,6 +314,21 @@ struct Gun {
     /// The beacon it is homed to when that beacon is on the Attack writ: a
     /// raider of its force (S2's `atk`).
     raiding: Option<BeaconId>,
+    /// What a machine that runs a rote is (S4's slice 1): the beacon whose
+    /// rote it runs, its kind and the way it faces. `None` for every gun with
+    /// a rule of its own.
+    machine: Option<Machine>,
+}
+
+/// A machine that runs a rote ([`crate::rote`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Machine {
+    /// The beacon whose Build target raised it: its rote is installed there.
+    home: BeaconId,
+    /// Its kind.
+    kind: StructureKind,
+    /// The way it faces, quarter turns clockwise from north.
+    facing: crate::tables::QuarterTurns,
 }
 
 /// Which targets a gun's rule reaches.
@@ -510,6 +525,7 @@ impl World {
     fn gun_of(&self, firer: Firer) -> Option<Gun> {
         let tick = self.tick.raw();
         let index = firer.row.index();
+        let mut machine = None;
         let (arms, at, weapon, armament, home) = match firer.tag {
             AssetId::TAG_UNIT => {
                 let kind = UnitKind::from_id(*self.units.kinds().get(index)?)?;
@@ -523,12 +539,22 @@ impl World {
             }
             AssetId::TAG_STRUCTURE => {
                 let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
+                let home = self.structures.homes().get(index).copied()?;
+                if crate::rote::runs_a_rote(kind) {
+                    machine = Some(Machine {
+                        home,
+                        kind,
+                        facing: crate::tables::QuarterTurns::new(u32::from(
+                            *self.structures.rotations().get(index)?,
+                        ))?,
+                    });
+                }
                 (
                     *self.structures.arms().get(index)?,
                     *self.structures.positions().get(index)?,
                     self.rules.structure(kind)?.weapon?,
                     Armament::Structure(kind),
-                    Some(self.structures.homes().get(index).copied()?),
+                    Some(home),
                 )
             }
             _ => (
@@ -556,11 +582,16 @@ impl World {
                     (mandate == crate::seams::MandateKind::Defend && raider).then_some(home);
                 let raiding =
                     (mandate == crate::seams::MandateKind::Attack && raider).then_some(home);
-                (
-                    Roe::of_setting(self.beacons.commons().get(row.index())?.roe, mandate)?,
-                    guarding,
-                    raiding,
-                )
+                // A machine that runs a rote has no rules of engagement:
+                // everything it does is on a card, and its beacon's setting
+                // neither holds its fire nor frees it (`holdfast.md`,
+                // section 2).
+                let roe = if machine.is_some() {
+                    Roe::Free
+                } else {
+                    Roe::of_setting(self.beacons.commons().get(row.index())?.roe, mandate)?
+                };
+                (roe, guarding, raiding)
             }
         };
         if roe == Roe::Hold {
@@ -580,7 +611,121 @@ impl World {
             roe,
             guarding,
             raiding,
+            machine,
         })
+    }
+
+    /// A machine reads its rote from the top and the first card whose reading
+    /// is true acts (S4's slice 1; [`crate::rote`]). With no true card it
+    /// rests: a Sentry holds its fire.
+    fn run_rote(&mut self, firer: Firer, gun: &Gun, machine: Machine, rows: &mut Vec<Row>) {
+        // Each card with its place in the list, from 1, as the recap says it.
+        for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_i64..) {
+            let Some(card) = self.rotes.card(machine.home, machine.kind, index) else {
+                return;
+            };
+            let found = match card.when {
+                crate::rote::Reading::MotionInArc => self.nearest_mover(gun, machine, rows),
+            };
+            let Some((mark, kind, seat)) = found else {
+                continue;
+            };
+            match card.act {
+                crate::rote::Act::Fire => self.fire_on_card(firer, gun, mark, place, kind, seat),
+            }
+            return;
+        }
+    }
+
+    /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):
+    /// a live unit of any seat, the machine's own included, that is inside the
+    /// gun's range and the quarter the machine faces, has moved on this beat
+    /// and is seen by the machine's seat; ties as every gun's
+    /// ([`Mark::key`]). The machine's own seat's Keybearer is no contact while
+    /// `structures.sentry_fires_on_own_keybearer` is false: every deployment
+    /// carries its birthright and cannot turn on its Keybearer. With the
+    /// mark, the unit's kind id and its seat.
+    fn nearest_mover(
+        &self,
+        gun: &Gun,
+        machine: Machine,
+        rows: &mut Vec<Row>,
+    ) -> Option<(Mark, u8, u8)> {
+        self.units_within(gun.at, gun.weapon.range(), rows);
+        let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
+        let mut best: Option<(Mark, u8, u8)> = None;
+        for row in rows.iter() {
+            let index = row.index();
+            let (Some(seat), Some(hp), Some(kind), Some(at)) = (
+                self.units.seats().get(index).copied(),
+                self.units.hit_points().get(index).copied(),
+                self.units.kinds().get(index).copied(),
+                self.units.positions().get(index).copied(),
+            ) else {
+                continue;
+            };
+            if !hp.is_alive() || !SeatId::new(seat).is_some() {
+                continue;
+            }
+            if spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id() {
+                continue;
+            }
+            if !crate::rote::in_quarter(machine.facing, gun.at, at)
+                || !self.moved_this_beat(*row)
+                || !self.seen_by(gun.seat, at)
+            {
+                continue;
+            }
+            let Some(id) = self.units.id_of(*row) else {
+                continue;
+            };
+            let Ok(asset) = AssetId::of_unit(id) else {
+                continue;
+            };
+            let mark = Mark {
+                target: DamageTarget::Unit(id),
+                asset,
+                at,
+                d2: Sq::between(gun.at, at),
+            };
+            best = match best {
+                Some((held, ..)) if held.key() <= mark.key() => best,
+                _ => Some((mark, kind, seat)),
+            };
+        }
+        best
+    }
+
+    /// A card's `fire`: one direct shot at `mark`, the weapon's cooldown, and
+    /// `fired_on_card` when the machine was not already firing on that
+    /// target. The damage is the machine's seat's, so a hit on its own seat's
+    /// unit is credited to nobody, as every own-seat hit is.
+    fn fire_on_card(&mut self, firer: Firer, gun: &Gun, mark: Mark, card: i64, kind: u8, seat: u8) {
+        let order = DamageOrder {
+            target: mark.target,
+            amount: gun.weapon.damage,
+            by: SeatId::new(gun.seat),
+            source: Some(gun.asset),
+        };
+        let room = self.rooms.damage.saturating_mul(2);
+        if self.push_damage(order, room).is_err() {
+            self.combat.drop(CombatDrop::DamageQueueFull);
+            return;
+        }
+        self.combat.shots = self.combat.shots.saturating_add(1);
+        let ready_at = self.tick.raw().saturating_add(gun.weapon.cooldown_ticks());
+        self.set_ready_at(firer, ready_at);
+        if self.set_engaged(firer, mark.asset) {
+            let value = card | (i64::from(kind) << 8) | (i64::from(seat) << 16);
+            self.emit(
+                self.tick,
+                Emission::of(EventKind::FiredOnCard)
+                    .seat(SeatId::new(gun.seat))
+                    .subject(gun.asset)
+                    .at(Position::from_array(gun.at))
+                    .value(value),
+            );
+        }
     }
 
     /// One firer's choice and shot.
@@ -594,6 +739,10 @@ impl World {
         let Some(gun) = self.gun_of(firer) else {
             return;
         };
+        if let Some(machine) = gun.machine {
+            self.run_rote(firer, &gun, machine, rows);
+            return;
+        }
         let rule = match gun.armament {
             Armament::Core => Rule::UnitsOnly,
             Armament::Unit(_) => match (gun.guarding, gun.raiding) {

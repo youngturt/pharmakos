@@ -361,6 +361,7 @@ pub struct InterfaceTimes {
     recycle: i32,
     place_beacon_deploy: i32,
     queue_structure: i32,
+    install_rote: i32,
 }
 
 impl InterfaceTimes {
@@ -415,6 +416,7 @@ impl InterfaceTimes {
                 "interface_times.queue_structure_ms",
                 times.queue_structure_ms,
             )?,
+            install_rote: rate("interface_times.install_rote_ms", times.install_rote_ms)?,
         })
     }
 
@@ -626,6 +628,20 @@ pub enum Row {
         /// The structure the row queues.
         kind: crate::tables::StructureKind,
     },
+    /// Install a rote at the beacon for a kind of machine, turn one of its
+    /// standing Sentries, or both -- `interface_times.install_rote_ms`, one
+    /// rate for the row (S4's slice 1; `gp.v1.InstallRoteRow`). It commits
+    /// whole or not at all ([`crate::world::World::commit_install`]).
+    InstallRote {
+        /// The kind of machine the rote is for, and the kind `turn` turns.
+        kind: crate::tables::StructureKind,
+        /// The rote's cards, in the order they are read: empty on a row that
+        /// only turns.
+        cards: Vec<crate::rote::Card>,
+        /// The Sentry to turn, by its Build target's anchor voxel, and the
+        /// way it is to face: `None` on a row that only installs.
+        turn: Option<([i16; 3], QuarterTurns)>,
+    },
 }
 
 impl Row {
@@ -656,6 +672,7 @@ impl Row {
             Row::Recycle => i64::from(times.recycle),
             Row::AddTarget { .. } | Row::RemoveTarget { .. } => i64::from(times.build_target),
             Row::QueueStructure { .. } => i64::from(times.queue_structure),
+            Row::InstallRote { .. } => i64::from(times.install_rote),
             Row::Settings {
                 fields, targets, ..
             } => {
@@ -681,7 +698,8 @@ impl Row {
             | Row::Recycle
             | Row::AddTarget { .. }
             | Row::RemoveTarget { .. }
-            | Row::QueueStructure { .. } => true,
+            | Row::QueueStructure { .. }
+            | Row::InstallRote { .. } => true,
         }
     }
 
@@ -701,7 +719,8 @@ impl Row {
             Row::Priority { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
-            | Row::QueueStructure { .. } => 0,
+            | Row::QueueStructure { .. }
+            | Row::InstallRote { .. } => 0,
         }
     }
 }
@@ -1473,10 +1492,79 @@ fn compile_row(
                 .ok_or_else(|| REFUSE_QUEUE_STRUCTURE.error())?;
             Ok(Row::QueueStructure { kind })
         }
-        // The contract is on the wire before its effect (S4's slice 1): the
-        // row waits for the lane that stores a rote at a Stake.
-        gp::v1::interface_row::Row::InstallRote(_) => Err(REFUSE_INSTALL_ROTE.error()),
+        gp::v1::interface_row::Row::InstallRote(install) => compile_install(install, names),
     }
+}
+
+/// An `install_rote` row (S4's slice 1; `gp.v1.InstallRoteRow`): the rote to
+/// store at the visited beacon, the Sentry to turn, or both.
+///
+/// Refused, each with its own error: a row with neither part; a rote for a
+/// kind of machine that runs none; a rote of no card or of more than
+/// [`crate::rote::MAX_ROTE_CARDS`]; a card without its reading or its
+/// action; a turn without its tower, with a tower off the map or with a
+/// rotation past three quarter turns.
+fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
+    if install.rote.is_none() && install.turn.is_none() {
+        return Err(PlanError::MissingBlock("install_rote.rote"));
+    }
+    let mut kind = crate::tables::StructureKind::Sentry;
+    let mut cards = Vec::new();
+    if let Some(rote) = install.rote.as_ref() {
+        kind = crate::tables::StructureKind::from_blueprint_id(&rote.machine)
+            .filter(|kind| crate::rote::runs_a_rote(*kind))
+            .ok_or_else(|| PlanError::RoteMachine(rote.machine.clone()))?;
+        if rote.cards.is_empty() {
+            return Err(PlanError::MissingBlock("rote.cards"));
+        }
+        if rote.cards.len() > crate::rote::MAX_ROTE_CARDS {
+            return Err(PlanError::TooManyCards {
+                found: rote.cards.len(),
+                limit: crate::rote::MAX_ROTE_CARDS,
+            });
+        }
+        cards.reserve_exact(rote.cards.len());
+        for card in &rote.cards {
+            let when = card
+                .when
+                .as_ref()
+                .ok_or(PlanError::MissingBlock("card.when"))?
+                .reading
+                .as_ref()
+                .ok_or(PlanError::UnsetEnum("card.when"))?;
+            let act = card
+                .act
+                .as_ref()
+                .ok_or(PlanError::MissingBlock("card.act"))?
+                .action
+                .as_ref()
+                .ok_or(PlanError::UnsetEnum("card.act"))?;
+            cards.push(crate::rote::Card {
+                when: match when {
+                    gp::v1::reading::Reading::MotionInArc(_) => crate::rote::Reading::MotionInArc,
+                },
+                act: match act {
+                    gp::v1::card_action::Action::Fire(_) => crate::rote::Act::Fire,
+                },
+            });
+        }
+    }
+    let turn = match install.turn.as_ref() {
+        Some(turn) => {
+            let tower = turn
+                .tower
+                .as_ref()
+                .ok_or(PlanError::MissingBlock("turn.tower"))?;
+            let facing = QuarterTurns::new(turn.rotation_quarter_turns).ok_or(
+                PlanError::RotationOutOfRange {
+                    found: turn.rotation_quarter_turns,
+                },
+            )?;
+            Some((names.voxel(tower)?, facing))
+        }
+        None => None,
+    };
+    Ok(Row::InstallRote { kind, cards, turn })
 }
 
 /// The settings a `set_mandate` row writes after its switch, compiled as the
@@ -2057,6 +2145,9 @@ fn compile_build_target(
         "autocannon" => crate::tables::StructureKind::Autocannon,
         "mortar" => crate::tables::StructureKind::Mortar,
         "wall" => crate::tables::StructureKind::Wall,
+        // S4's slice 1: the tower that runs a rote. Its rotation is the way
+        // it faces (`BuildTarget.rotation_quarter_turns`).
+        "sentry" => crate::tables::StructureKind::Sentry,
         _ => {
             return Err(REFUSE_BUILD_BLUEPRINT.error());
         }
@@ -3149,6 +3240,16 @@ pub enum PlanError {
         /// [`MAX_ROUTE_STEPS`].
         limit: usize,
     },
+    /// A rote names a kind of machine that runs no rote (S4's slice 1): only
+    /// the Sentry does, until every gun moves onto cards.
+    RoteMachine(String),
+    /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
+    TooManyCards {
+        /// What the rote holds.
+        found: usize,
+        /// [`crate::rote::MAX_ROTE_CARDS`].
+        limit: usize,
+    },
     /// The playbook holds more handlers than the interpreter's own ceiling.
     TooManyHandlers {
         /// What the playbook holds.
@@ -3170,7 +3271,6 @@ pub enum PlanError {
     /// | a Build target (or a removal) anchored on a beacon selector rather than on a voxel or `on` a vent | S3 |
     /// | selector filter `side: ENEMY_KNOWN` | S3 |
     /// | selector filter `tags` | S3 |
-    /// | interface row `install_rote` (on the wire from S4's slice 1's contract) | S4's slice 1 (the Sentry and its rote) |
     ///
     /// S2's `dfnd` lifted Defend's settings, `most_threatened` and
     /// `beacon_under_attack`, and S2's `atk` Attack's settings, which have
@@ -3278,25 +3378,14 @@ pub const REFUSE_FILTER_TAGS: Refusal = Refusal {
             writing tags is legal, reading them is not)",
 };
 
-/// The interface row `install_rote`: S4's slice 1. The row, the rote and its
-/// cards are on the wire from slice 1's contract pull request (decisions-log
-/// item 237); the lane that stores a rote at a Stake and stands a Sentry
-/// lifts this entry and the verifier's `E0031` together.
-pub const REFUSE_INSTALL_ROTE: Refusal = Refusal {
-    name: "install_rote",
-    construct: "interface row `install_rote`",
-    stage: "S4's slice 1 (the Sentry, which is the first machine that runs a rote)",
-};
-
 /// Every construct the compile refuses for its stage, in the order
 /// [`PlanError::NotAtThisStage`]'s documentation lists them (E8).
-pub const REFUSALS: [Refusal; 6] = [
+pub const REFUSALS: [Refusal; 5] = [
     REFUSE_QUEUE_STRUCTURE,
     REFUSE_BUILD_BLUEPRINT,
     REFUSE_BUILD_BEACON_ANCHOR,
     REFUSE_ENEMY_KNOWN,
     REFUSE_FILTER_TAGS,
-    REFUSE_INSTALL_ROTE,
 ];
 
 /// [`PlanError::WallBoxOffAWall`]'s words, apart so that `Display`'s match
@@ -3469,6 +3558,13 @@ impl core::fmt::Display for PlanError {
             }
             PlanError::TooManySteps { found, limit } => {
                 write!(f, "the route holds {found} steps; the ceiling is {limit}")
+            }
+            PlanError::RoteMachine(machine) => write!(
+                f,
+                "a rote names the machine `{machine}`, which runs no rote; only `sentry` does"
+            ),
+            PlanError::TooManyCards { found, limit } => {
+                write!(f, "a rote holds {found} cards; the ceiling is {limit}")
             }
             PlanError::TooManyHandlers { found, limit } => {
                 write!(

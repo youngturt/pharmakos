@@ -249,6 +249,7 @@ const fn blueprint_title(kind: StructureKind) -> &'static str {
         StructureKind::SurveyPost => s::BLUEPRINT_SURVEY_POST,
         StructureKind::ResonanceSpire => s::BLUEPRINT_RESONANCE_SPIRE,
         StructureKind::Wall => s::BLUEPRINT_WALL,
+        StructureKind::Sentry => s::BLUEPRINT_SENTRY,
     }
 }
 
@@ -261,7 +262,8 @@ const fn licence_for(kind: StructureKind) -> Option<Licence> {
         | StructureKind::Autocannon
         | StructureKind::Mortar
         | StructureKind::SurveyPost
-        | StructureKind::Wall => None,
+        | StructureKind::Wall
+        | StructureKind::Sentry => None,
     }
 }
 

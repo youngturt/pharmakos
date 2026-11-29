@@ -426,13 +426,15 @@
                       "\"generator\"",
                       "\"autocannon\"",
                       "\"mortar\"",
-                      "\"resonance_spire\""
+                      "\"resonance_spire\"",
+                      "\"sentry\""
                     ],
                     "titles": [
                       "Generator",
                       "Autocannon",
                       "Mortar",
-                      "Resonance Spire"
+                      "Resonance Spire",
+                      "Sentry"
                     ]
                   }
                 }
@@ -656,13 +658,15 @@
                       "\"generator\"",
                       "\"autocannon\"",
                       "\"mortar\"",
-                      "\"resonance_spire\""
+                      "\"resonance_spire\"",
+                      "\"sentry\""
                     ],
                     "titles": [
                       "Generator",
                       "Autocannon",
                       "Mortar",
-                      "Resonance Spire"
+                      "Resonance Spire",
+                      "Sentry"
                     ]
                   }
                 }
@@ -1411,6 +1415,13 @@
         "parameters": [],
         "skeleton_json": "\"wall\"",
         "anchor_shape": "box"
+      },
+      {
+        "name": "sentry",
+        "title": "Sentry",
+        "parameters": [],
+        "skeleton_json": "\"sentry\"",
+        "anchor_shape": "point"
       }
     ],
     "queue_blueprints": [
@@ -1452,6 +1463,13 @@
       {
         "name": "wall",
         "title": "Wall",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+      },
+      {
+        "name": "sentry",
+        "title": "Sentry",
         "parameters": [],
         "skeleton_json": "",
         "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."

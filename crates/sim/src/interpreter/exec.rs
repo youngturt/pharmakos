@@ -752,7 +752,8 @@ fn bind_rows(
             | Row::Priority { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
-            | Row::QueueStructure { .. } => {
+            | Row::QueueStructure { .. }
+            | Row::InstallRote { .. } => {
                 continue;
             }
         };
@@ -1434,6 +1435,10 @@ fn commit_row_resolved(
         }
         Row::QueueStructure { kind } => {
             world.queue_capability(seat, beacon, *kind, units)?;
+        }
+        Row::InstallRote { kind, cards, turn } => {
+            let turn = turn.map(|(voxel, facing)| (point_of(voxel), facing));
+            world.commit_install(seat, beacon, *kind, cards, turn, units)?;
         }
         Row::AddTarget { target } => {
             let (at, bound) = match target.anchor {

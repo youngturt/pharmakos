@@ -212,9 +212,10 @@ pub const SHAPE_ENUM: &str = "gp.api.v1.ViewEntity.Look.Shape";
 pub const fn structure_shape(kind: StructureKind) -> Shape {
     match kind {
         StructureKind::Generator => Shape::Block,
-        StructureKind::Autocannon | StructureKind::SurveyPost | StructureKind::ResonanceSpire => {
-            Shape::Tower
-        }
+        StructureKind::Autocannon
+        | StructureKind::SurveyPost
+        | StructureKind::ResonanceSpire
+        | StructureKind::Sentry => Shape::Tower,
         StructureKind::Mortar => Shape::Dish,
         StructureKind::Wall => Shape::Slab,
     }

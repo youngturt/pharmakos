@@ -251,7 +251,15 @@ use serde::{Deserialize, Serialize};
 /// anything else is decoded: it was written under the respawn rule, and a
 /// world restored from it would defeat a seat the unbroken run brought back.
 /// The gateway's save refuses a version-16 snapshot by its stamp first.
-pub const SNAPSHOT_VERSION: u32 = 17;
+///
+/// **Version 18 is the rote table** (S4's slice 1; decisions-log item 239).
+/// It adds four columns, one row a stored card: the beacon a rote was
+/// installed at, the kind of machine it is for, and the card's reading and
+/// action (`rote_beacon`, `rote_kind`, `rote_reading`, `rote_act`). A
+/// version-17 file is refused rather than read: its bytes end before the
+/// four columns, and a file is read by exactly the layout its version names.
+/// The gateway's save refuses a version-17 snapshot by its stamp first.
+pub const SNAPSHOT_VERSION: u32 = 18;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -672,6 +680,17 @@ pub struct Snapshot {
     pub licence_kind: Vec<u8>,
     /// The round whose settlement awarded each licence, from 1.
     pub licence_round: Vec<u32>,
+    /// S4's slice 1 (version 18): the beacon each stored card's rote was
+    /// installed at, per row, grouped by beacon then kind in ascending order
+    /// with each rote's cards in the order they are read
+    /// ([`crate::rote::RoteTable`]).
+    pub rote_beacon: Vec<u32>,
+    /// The kind of machine each card's rote is for, by its structure kind id.
+    pub rote_kind: Vec<u8>,
+    /// Each card's reading, by [`crate::rote::Reading::id`].
+    pub rote_reading: Vec<u8>,
+    /// Each card's action, by [`crate::rote::Act::id`].
+    pub rote_act: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -868,6 +887,10 @@ impl Default for Snapshot {
             licence_seat: Vec::new(),
             licence_kind: Vec::new(),
             licence_round: Vec::new(),
+            rote_beacon: Vec::new(),
+            rote_kind: Vec::new(),
+            rote_reading: Vec::new(),
+            rote_act: Vec::new(),
         }
     }
 }
@@ -1568,6 +1591,25 @@ impl Snapshot {
                 .iter()
                 .map(|row| row.round)
                 .collect(),
+            rote_beacon: world
+                .rotes()
+                .rows()
+                .iter()
+                .map(|row| row.beacon.raw())
+                .collect(),
+            rote_kind: world.rotes().rows().iter().map(|row| row.kind).collect(),
+            rote_reading: world
+                .rotes()
+                .rows()
+                .iter()
+                .map(|row| row.card.when.id())
+                .collect(),
+            rote_act: world
+                .rotes()
+                .rows()
+                .iter()
+                .map(|row| row.card.act.id())
+                .collect(),
         }
     }
 
@@ -1881,6 +1923,7 @@ impl Snapshot {
         self.check_charges(world.rules(), beacon_limit)?;
         let attack = self.restore_attack(&beacons)?;
         let licences = self.restore_licences(&seats)?;
+        let rotes = self.restore_rotes(&beacons, beacon_limit)?;
 
         let targets = self.restore_targets(world)?;
         Self::check_list_rooms(&beacons, &targets, &attack, seat_count)?;
@@ -1930,6 +1973,7 @@ impl Snapshot {
             explored,
             attack,
             licences,
+            rotes,
             voxels,
             chunks,
             features,
@@ -2886,6 +2930,60 @@ impl Snapshot {
         self.attack
             .restore(live_on, &ascending, self.seat_id.len())
             .map_err(SnapshotError::OutOfRange)
+    }
+
+    /// The rote table (S4's slice 1, version 18), checked before anything is
+    /// written: the columns are one length, every row's beacon has a live
+    /// row, every reading and action is one this build defines, and the rows
+    /// are the ones a writer makes ([`crate::rote::RoteTable::restore`]).
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn restore_rotes(
+        &self,
+        beacons: &BeaconTable,
+        beacon_limit: u32,
+    ) -> Result<crate::rote::RoteTable, SnapshotError> {
+        let n = self.rote_beacon.len();
+        if self.rote_kind.len() != n || self.rote_reading.len() != n || self.rote_act.len() != n {
+            return Err(SnapshotError::Ragged("rote"));
+        }
+        let mut rows = Vec::with_capacity(n);
+        for (((beacon, kind), reading), act) in self
+            .rote_beacon
+            .iter()
+            .zip(&self.rote_kind)
+            .zip(&self.rote_reading)
+            .zip(&self.rote_act)
+        {
+            // A rote goes with its beacon: none is stored at a beacon with no
+            // live row.
+            let beacon = BeaconId::new(*beacon);
+            let live = beacons.row_of(beacon).is_ok_and(|row| {
+                beacons
+                    .hit_points()
+                    .get(row.index())
+                    .is_some_and(|hp| hp.is_alive())
+            });
+            if !live {
+                return Err(SnapshotError::OutOfRange("rote_beacon"));
+            }
+            let when = crate::rote::Reading::from_id(*reading)
+                .ok_or(SnapshotError::OutOfRange("rote_reading"))?;
+            let act =
+                crate::rote::Act::from_id(*act).ok_or(SnapshotError::OutOfRange("rote_act"))?;
+            rows.push(crate::rote::RoteRow {
+                beacon,
+                kind: *kind,
+                card: crate::rote::Card { when, act },
+            });
+        }
+        let mut table = crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit));
+        if !table.restore(&rows) {
+            return Err(SnapshotError::Ragged("rote"));
+        }
+        Ok(table)
     }
 
     /// The licence table (S3's `lic`, version 15), checked before anything is

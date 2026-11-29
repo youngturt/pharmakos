@@ -310,10 +310,7 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
             WideMs::of(rates.build_target)
         }
         Some(interface_row::Row::QueueStructure(_)) => WideMs::of(rates.queue_structure),
-        // One rate, whether the row installs, turns or both. The row is
-        // refused by `E0031` until S4's slice 1 builds it, and a refused
-        // playbook is still estimated and rendered, so its time is the real
-        // one.
+        // One rate, whether the row installs, turns or both.
         Some(interface_row::Row::InstallRote(_)) => WideMs::of(rates.install_rote),
         None => WideMs::ZERO,
     }

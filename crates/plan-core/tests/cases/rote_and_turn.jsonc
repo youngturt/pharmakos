@@ -1,0 +1,29 @@
+// rote_and_turn.jsonc - S4's slice 1's install row in every shape the prose
+// says: a rote with its turn, a turn alone, a rote alone with two cards, and
+// the shapes the verifier refuses (no cards, a card with no reading, a facing
+// past the fourth). Not a playbook the verifier accepts, on purpose.
+{ "schema_version": {"major":1},
+  "meta": {"title":"Rote and turn","author_kind":"HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label":"set the guns","interface":{"beacon":{"beacon_id":"b_01"},"rows":[
+        {"install_rote":{
+          "rote":{"id":"sentry.basic","machine":"sentry","cards":[
+            {"label":"anything that moves","when":{"motion_in_arc":{}},"act":{"fire":{}}}]},
+          "turn":{"tower":{"x":20,"y":20,"z":12},"rotation_quarter_turns":1}}},
+        {"install_rote":{"turn":{"tower":{"x":22,"y":20,"z":12},"rotation_quarter_turns":3}}},
+        {"install_rote":{"rote":{"id":"twice","machine":"sentry","cards":[
+          {"when":{"motion_in_arc":{}},"act":{"fire":{}}},
+          {"label":"and again","when":{"motion_in_arc":{}},"act":{"fire":{}}}]}}}
+      ]}},
+      {"label":"refused","interface":{"beacon":{"beacon_id":"b_01"},"rows":[
+        {"install_rote":{"rote":{"machine":"autocannon"}}},
+        {"install_rote":{"rote":{"id":"bare","cards":[{"label":"says nothing"}]},
+          "turn":{"rotation_quarter_turns":5}}},
+        {"install_rote":{}}
+      ]}}
+    ]
+  },
+  "fallback": {"hold":{"at":{"beacon_anchor":{"safest":{}}}}}
+}

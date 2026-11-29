@@ -346,11 +346,31 @@ pub enum EventKind {
     /// wire value. Emitted in the tick the seat is eliminated, after its
     /// `seat_eliminated` line.
     LicenceVoided,
+    /// A rote was installed at a beacon by hand (S4's slice 1;
+    /// `docs/design/holdfast.md`, sections 12 and 15). `seat` is the beacon's
+    /// seat, `subject` the beacon, and `value` the rote's card count in bits
+    /// 0-7 and the kind of machine it is for ([`crate::tables::StructureKind::id`])
+    /// in bits 8-15. Emitted when the install row commits, before its
+    /// `row_committed` line; a row that only turns a Sentry emits none.
+    RoteInstalled,
+    /// A standing Sentry was turned by an install row. `seat` is its seat,
+    /// `subject` the Sentry, and `value` its new facing in quarter turns
+    /// clockwise from north (0 to 3). Emitted when the row commits, after any
+    /// `rote_installed` line of the same row.
+    SentryTurned,
+    /// A machine's card fired on a contact it was not already firing on: the
+    /// shot that opens on a new target, once a target, as `returned_fire` is
+    /// once an engagement. `seat` is the machine's seat, `subject` the
+    /// machine, and `value` the card's place in its rote from 1 in bits 0-7,
+    /// the target unit's kind ([`crate::tables::UnitKind::id`]) in bits 8-15
+    /// and the target's seat in bits 16-23, which may be the machine's own: a
+    /// raw sensor cannot tell friend from foe.
+    FiredOnCard,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 59] = [
+    pub const ALL: [EventKind; 62] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -410,6 +430,9 @@ impl EventKind {
         EventKind::ChargeLost,
         EventKind::LicenceAwarded,
         EventKind::LicenceVoided,
+        EventKind::RoteInstalled,
+        EventKind::SentryTurned,
+        EventKind::FiredOnCard,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -477,6 +500,9 @@ impl EventKind {
             EventKind::ChargeLost => 58,
             EventKind::LicenceAwarded => 59,
             EventKind::LicenceVoided => 60,
+            EventKind::RoteInstalled => 61,
+            EventKind::SentryTurned => 62,
+            EventKind::FiredOnCard => 63,
         }
     }
 
@@ -543,6 +569,9 @@ impl EventKind {
             58 => Some(EventKind::ChargeLost),
             59 => Some(EventKind::LicenceAwarded),
             60 => Some(EventKind::LicenceVoided),
+            61 => Some(EventKind::RoteInstalled),
+            62 => Some(EventKind::SentryTurned),
+            63 => Some(EventKind::FiredOnCard),
             _ => None,
         }
     }
@@ -612,6 +641,9 @@ impl EventKind {
             EventKind::ChargeLost => "charge_lost",
             EventKind::LicenceAwarded => "licence_awarded",
             EventKind::LicenceVoided => "licence_voided",
+            EventKind::RoteInstalled => "rote_installed",
+            EventKind::SentryTurned => "sentry_turned",
+            EventKind::FiredOnCard => "fired_on_card",
         }
     }
 

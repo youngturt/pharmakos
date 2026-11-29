@@ -1,0 +1,33 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0115",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/8",
+      "message": "the rote has 9 cards; this build compiles at most 8.",
+      "beginner": "A rote is a short list: a machine reads all of it on every beat. Take some cards out."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "TiYEr+rmI7Y=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "elBKoX/G/Kg=",
+  "verifier_version": "0.1.0-s4.0",
+  "size_units": 10,
+  "size_budget": 128
+}
+

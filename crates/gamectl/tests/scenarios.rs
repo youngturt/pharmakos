@@ -73,7 +73,12 @@ const SCENARIOS: &[&str] = &[
     "scenarios/s3/breach-at-a-slant.scenario.jsonc",
     SURVEY_KEEPS_A_CORE_FRESH,
     SEALED_REPLAY,
+    A_SENTRY_AT_THE_CORE,
 ];
+
+/// S4's slice 1: a Sentry built, its rote installed and the Sentry turned,
+/// through the playbook (decisions-log item 239).
+const A_SENTRY_AT_THE_CORE: &str = "scenarios/s4/a-sentry-at-the-core.scenario.jsonc";
 
 /// A match played through the external seat, replayed from both seats' sealed
 /// files to the chain the match itself wrote (decisions-log item 232).
@@ -382,7 +387,7 @@ fn the_committed_list_is_the_whole_set() {
                 "survey-keeps-a-core-fresh",
             ][..],
         ),
-        ("s4", &["sealed-replay"][..]),
+        ("s4", &["a-sentry-at-the-core", "sealed-replay"][..]),
     ] {
         let dir = root().join("scenarios").join(stage);
         for name in names {
