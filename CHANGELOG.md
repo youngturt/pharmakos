@@ -33,6 +33,9 @@ to that tag's version.
   the Sentry, the row's interface time and the rule that a Sentry never fires on its own seat's
   Keybearer. Nothing reads them yet: a playbook that writes the row is refused (`E0031`) until
   the Sentry itself lands (decisions-log item 237).
+- **Easy plans around its guard post.** When Easy funds a guard or Survey post, it now picks the
+  round's other goals from those that still fit the time the post leaves, where before goals
+  that no longer fitted could crowd out one that did (decisions-log item 238).
 - **Easy no longer guards after its commander's death.** A defeated seat plans no further
   round, so the built-in operator's guard post "after the commander died" could never be
   placed and is removed; it still weighs the post by the threat of the armed enemies in sight
