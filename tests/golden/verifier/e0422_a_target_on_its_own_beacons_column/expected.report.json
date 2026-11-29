@@ -1,0 +1,41 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0422",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/anchor/voxel",
+      "message": "your beacon `b_01` stands on column 80, 11, and one building stands on a column: this target waits, unbuilt, while the beacon stands.",
+      "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it.",
+      "map_refs": [
+        {
+          "x": 80,
+          "y": 11,
+          "z": 56
+        }
+      ]
+    }
+  ],
+  "report_hash": "Kin/29F1ASw=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "8OGclCwP9LA=",
+  "verifier_version": "0.1.0-s4.1",
+  "size_units": 2,
+  "size_budget": 128
+}
+

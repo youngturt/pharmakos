@@ -54,14 +54,14 @@
       "code": "E0011",
       "severity": "ERROR",
       "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/anchor/beacon_anchor",
-      "message": "a Build target is anchored on `beacon_anchor`; until S3 a target stands on a voxel or `on` a vent.",
+      "message": "a Build target is anchored on `beacon_anchor`; a target stands on a voxel or `on` a vent.",
       "beginner": "A building is placed on a spot on the map, not on whichever beacon a selector picks. Pick the spot."
     }
   ],
-  "report_hash": "tiSOEVnp9F4=",
+  "report_hash": "U8PEUTke2yo=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "9oxswO2g3mc=",
-  "verifier_version": "0.1.0-s4.0",
+  "verifier_version": "0.1.0-s4.1",
   "size_units": 2,
   "size_budget": 128
 }
