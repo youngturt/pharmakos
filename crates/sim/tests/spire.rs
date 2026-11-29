@@ -527,6 +527,7 @@ const GROWN_NEEDLES: &[&str] = &[
     "radius_in_snapshot(",
     "inside_at_row(",
     "inside_sphere(",
+    "point_anchor(",
     "inside_own_sphere(",
     "in_sphere_of(",
     "anchor_in_sphere_of(",
@@ -560,6 +561,10 @@ const GROWS: &[&str] = &[
     "sim:world.rs::queue_target",
     "sim:world/site.rs::check_wall",
     "gateway:surface/planning.rs::sized_wall",
+    // The gateway's composition of a Build target on one column, judged by
+    // the mandate's own test (decisions-log item 243).
+    "sim:world/site.rs::point_anchor",
+    "gateway:surface/planning.rs::standing_anchor",
     "sim:world/site.rs::wall_voxel",
     "sim:world/site.rs::refill_voxel",
     "sim:world/site.rs::build_job",

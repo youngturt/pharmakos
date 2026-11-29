@@ -1233,6 +1233,17 @@ pub const WALL_BOX_OUTSIDE_SPHERE: &str =
     "outside the sphere: a wall is built only inside the sphere of the beacon that holds it";
 /// `compose_wall_box`: a corner, or the box's top, past the map's coordinates.
 pub const WALL_BOX_OFF_THE_MAP: &str = "no ground here: the box reaches past the map";
+/// `compose_build_target`: the column's standing voxel lies outside the
+/// beacon's sphere, building's only range (S4's slice 1).
+pub const TARGET_OUTSIDE_SPHERE: &str =
+    "outside the sphere: a structure is built only inside the sphere of the beacon that holds it";
+/// `compose_build_target`: a wall stands on the column's ground, inside the
+/// beacon's sphere.
+pub const TARGET_ON_A_WALL: &str =
+    "a wall stands here: a structure stands on the ground, and this column's ground is walled";
+/// `compose_build_target`: a rotation past three quarter turns.
+pub const TARGET_ROTATION_PAST_THREE: &str =
+    "`rotation_quarter_turns` is 0 to 3: quarter turns clockwise from north";
 
 /// One `gp.api.v1.LeftOut` entry in a refusal's words (S3's `leftout`, fix
 /// pass 1), from the field alone: `count` more of `code` past the `max` of

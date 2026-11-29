@@ -566,6 +566,57 @@ pub fn ground_under_walls(world: &World, x: i32, y: i32) -> Option<i32> {
     ground_under_walls_metered(world, x, y, &())
 }
 
+/// Why [`point_anchor`] answers no anchor on a column.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoPointAnchor {
+    /// The column is off the map, holds no ground, or its ground is the map's
+    /// top voxel, so no voxel stands over it.
+    NoGround,
+    /// The voxel on the column's ground lies outside the sphere of the beacon
+    /// whose mandate would hold the target, building's only range.
+    OutsideSphere,
+    /// The voxel on the column's ground is not air: a wall stands there.
+    Walled,
+}
+
+/// The voxel a structure of one column stands in on the column `(x, y)` for a
+/// Build target of `beacon`: the voxel over the column's ground under any
+/// wall ([`ground_under_walls`]), inside the beacon's sphere as the Build
+/// mandate judges every target before it is paid for
+/// ([`crate::mandate::inside_sphere`]), and air.
+///
+/// The sphere is judged first and at the voxel on the ground, whatever stands
+/// over it, so the answer about the sphere does not move with a wall; and the
+/// wall is told only of a voxel inside the sphere.
+///
+/// Public for one reader outside the sim: the gateway's
+/// `compose_build_target` (S4's slice 1; decisions-log item 243), a planning
+/// read over the frozen world in a Lull, so the anchor it answers is judged
+/// by the checks the mandate applies. It reads voxels, the pathing surface
+/// and the beacon and structure tables, and steps nothing.
+///
+/// # Errors
+///
+/// The first [`NoPointAnchor`] that holds, in the order of its variants.
+pub fn point_anchor(
+    world: &World,
+    beacon: BeaconId,
+    x: i32,
+    y: i32,
+) -> Result<[i32; 3], NoPointAnchor> {
+    let ground = ground_under_walls(world, x, y).ok_or(NoPointAnchor::NoGround)?;
+    let at = [x, y, ground.checked_add(1).ok_or(NoPointAnchor::NoGround)?];
+    let point = voxel_point(at).ok_or(NoPointAnchor::NoGround)?;
+    if !crate::mandate::inside_sphere(world, beacon, point) {
+        return Err(NoPointAnchor::OutsideSphere);
+    }
+    match world.voxels().get(at) {
+        Some(material) if material.is_air() => Ok(at),
+        Some(_) => Err(NoPointAnchor::Walled),
+        None => Err(NoPointAnchor::NoGround),
+    }
+}
+
 /// [`ground_under_walls`], one unit to `meter` a voxel of the column's fall
 /// it reads ([`crate::seams::Meter`]; dunit part 2): what [`check_wall`]
 /// charges a decision committing a wall row.

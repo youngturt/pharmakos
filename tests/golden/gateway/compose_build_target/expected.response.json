@@ -1,0 +1,23 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "target": {
+      "blueprint_id": "sentry",
+      "anchor": {
+        "voxel": {
+          "x": 364,
+          "y": 24,
+          "z": 36
+        }
+      },
+      "rotation_quarter_turns": 3
+    },
+    "_status": {
+      "phase": "lull",
+      "phase_remaining_ms": 599850,
+      "segment_length_ms": 1000,
+      "round": 1
+    }
+  }
+}
