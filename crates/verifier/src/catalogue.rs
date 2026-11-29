@@ -1125,10 +1125,10 @@ pub const CATALOGUE: &[Entry] = &[
         emitter: Emitter::Stage(Stage::Semantics),
     },
     // S4's slice 1 (`docs/design/holdfast.md`, section 13): a Sentry's arc may
-    // cover the seat's own beacon, a seam it covers, or its route. Advice,
-    // never a refusal: the arc is straight geometry between named places
-    // (`crate::arc`). `W0712` is raised only under a rules table whose
-    // Sentries fire on their own seat's Keybearer.
+    // cover the seat's own beacon, the haul to a seam it mines, its route, or
+    // a Build site. Advice, never a refusal: the arc is straight geometry
+    // between named places (`crate::arc`). `W0712` is raised only under a
+    // rules table whose Sentries fire on their own seat's Keybearer.
     Entry {
         code: "W0710",
         family: Family::ScheduleConflictsAndStaleness,
@@ -1143,6 +1143,12 @@ pub const CATALOGUE: &[Entry] = &[
     },
     Entry {
         code: "W0712",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0713",
         family: Family::ScheduleConflictsAndStaleness,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),

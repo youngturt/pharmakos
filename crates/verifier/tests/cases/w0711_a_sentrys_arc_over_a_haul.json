@@ -13,16 +13,19 @@
         "label": "s1",
         "interface": {
           "beacon": {
-            "beacon_id": "b_02"
+            "beacon_id": "b_01"
           },
           "rows": [
             {
-              "install_rote": {
-                "turn": {
-                  "tower": {
-                    "x": 102,
-                    "y": 24,
-                    "z": 58
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "sentry",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 24,
+                      "z": 58
+                    }
                   },
                   "rotation_quarter_turns": 1
                 }

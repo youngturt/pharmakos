@@ -828,9 +828,12 @@ pub fn verify_counted_at_cap(
         let symbols = resolve::run(playbook, input.scope, &mut out);
         semantics::run(playbook, input.scope, limits, &symbols, &mut out);
         if depth == Depth::Full {
-            estimate::run(playbook, input, &mut out);
+            // Decoded once, for the two stages that read it: the coming
+            // segment's length, and the Sentries that stand.
+            let snapshot = input.decode_snapshot();
+            estimate::run(playbook, input, &snapshot, &mut out);
             lint::run(playbook, input.scope, limits, &symbols, &mut out);
-            arc::run(playbook, input.scope, limits, &mut out);
+            arc::run(playbook, input.scope, &snapshot, limits, &mut out);
         }
     }
 

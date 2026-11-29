@@ -8,9 +8,10 @@
 //! empty snapshot, which holds no beacon for an arc to cover, so it never
 //! meets these. Here the snapshot holds the seat's beacons: each arc warning's
 //! Fix is applied with plan-core's own `patch_text`, to a file that writes the
-//! rotation under its `.proto` name, under its camelCase JSON name, and not at
+//! rotation under its `.proto` name, under its camelCase JSON name, not at
 //! all (proto3 JSON leaves a rotation of 0 out, which is why the Fix is an
-//! `add`), and the patched file raises no arc warning.
+//! `add`), and in an install row's turn, and the patched file raises no arc
+//! warning.
 
 #![allow(
     clippy::expect_used,
@@ -76,16 +77,24 @@ fn arcs(report: &VerifyReport) -> Vec<&Diagnostic> {
     report
         .diagnostics
         .iter()
-        .filter(|found| matches!(found.code.as_str(), "W0710" | "W0711" | "W0712"))
+        .filter(|found| matches!(found.code.as_str(), "W0710" | "W0711" | "W0712" | "W0713"))
         .collect()
+}
+
+/// A playbook with one visit to `b_01` whose rows are `rows`, a JSON list's
+/// inside.
+fn visit(rows: &str) -> String {
+    format!(
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"raise","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{rows}]}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+    )
 }
 
 /// A playbook with one visit to `b_01` that writes a Sentry whose target is
 /// `target`, a JSON object's inside.
 fn playbook(target: &str) -> String {
-    format!(
-        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"raise","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"add_build_target":{{"target":{{{target}}}}}}}]}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
-    )
+    visit(&format!(
+        r#"{{"add_build_target":{{"target":{{{target}}}}}}}"#
+    ))
 }
 
 #[test]
@@ -107,6 +116,13 @@ fn an_arc_warnings_fix_applies_however_the_rotation_is_written() {
             "north",
         ),
         ("left out", playbook(unwritten), "east"),
+        (
+            "by an install row's turn",
+            visit(&format!(
+                r#"{{"add_build_target":{{"target":{{{at}}}}}}},{{"install_rote":{{"turn":{{"tower":{{"x":88,"y":11,"z":55}},"rotation_quarter_turns":3}}}}}}"#
+            )),
+            "north",
+        ),
     ] {
         let report = check(&text);
         let found = arcs(&report);

@@ -951,7 +951,7 @@ gp.v1.Playbook.Kind
 
 ## Diagnostics
 
-126 codes. A code is language-neutral, append-only and never
+127 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1421,16 +1421,20 @@ W0709  WARNING  schedule, conflicts and staleness  raised at: semantics
   This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner.
 
 W0710  WARNING  schedule, conflicts and staleness  raised at: lint
-  this Sentry faces {facing}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.
-  A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this one. Turn the Sentry to face away from it.
+  {sentry}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.
+  A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.
 
 W0711  WARNING  schedule, conflicts and staleness  raised at: lint
-  this Sentry faces {facing}, and {what} may lie in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own drones at the seam included.
-  A basic Sentry fires on anything that moves in front of it, your own drones included. A seam your drones mine may be in front of this one. Turn the Sentry to face away from it.
+  {sentry}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.
+  A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.
 
 W0712  WARNING  schedule, conflicts and staleness  raised at: lint
-  this Sentry faces {facing}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer.
-  Under this match's rules a Sentry fires on its own commander. Your commander's walk may pass in front of this one. Turn the Sentry, or change the route.
+  {sentry}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer.
+  Under this match's rules a Sentry fires on its own Keybearer. Your Keybearer's walk may pass in front of this Sentry.
+
+W0713  WARNING  schedule, conflicts and staleness  raised at: lint
+  {sentry}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.
+  A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.

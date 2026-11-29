@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Ledger's arc warnings (`W0710` to `W0712`; `crates/verifier/src/arc.rs`):
+//! The Ledger's arc warnings (`W0710` to `W0713`; `crates/verifier/src/arc.rs`):
 //! what raises each, what a Fix turns the Sentry to, and what raises none.
-//! The committed cases pin the reports byte for byte
-//! (`w0710_a_sentrys_arc_over_a_beacon`, `w0711_a_sentrys_arc_over_a_seam`);
-//! this file holds the readings a case cannot, the rules row written true
-//! among them.
+//! The committed cases pin three reports byte for byte
+//! (`w0710_a_sentrys_arc_over_a_beacon`, `w0711_a_sentrys_arc_over_a_haul`,
+//! `w0713_a_sentrys_arc_over_a_build_site`); this file holds the readings a
+//! case cannot: the rules row written true, a Sentry that stands in the
+//! snapshot, and the rows' order.
 
 #![allow(
     clippy::expect_used,
@@ -20,10 +21,13 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_sim::knowledge::SeatEconomy;
+use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Kw, Money};
 use pharmakos_sim::rules::RulesTable;
+use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{BeaconId, SeatId, StructureKind};
+use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_verifier::{FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Scope, verify};
 use std::path::PathBuf;
 
@@ -47,7 +51,8 @@ fn rules_that_fire_on_the_keybearer() -> RulesTable {
     RulesTable::from_message(&message).expect("the edited table")
 }
 
-fn snapshot() -> Vec<u8> {
+/// A snapshot with no structure in it.
+fn empty_snapshot() -> Vec<u8> {
     Snapshot {
         version: SNAPSHOT_VERSION,
         match_seed: 0x0102_0304_0506_0708,
@@ -74,19 +79,20 @@ fn own(id: &str, mandate: MandateKind, at: (i32, i32, i32), is_core: bool) -> Kn
     }
 }
 
-/// A seat with its core at (80, 11), a Mine beacon at (100, 20) covering a
-/// seam at (104, 24), an uncovered seam at (110, 20), and its commander
-/// beside the core at (82, 13).
-fn scope() -> Scope {
-    let seam = |id: &str, at: (i32, i32), covered_by: Option<&str>| KnownFeature {
+fn seam(id: &str, at: (i32, i32)) -> KnownFeature {
+    KnownFeature {
         feature_id: id.to_owned(),
         kind: FeatureKind::Seam,
         grade: Richness::Standard,
         x: at.0,
         y: at.1,
         live: true,
-        covered_by: covered_by.map(str::to_owned),
-    };
+        covered_by: None,
+    }
+}
+
+/// A seat with nothing but money and power.
+fn bare() -> Scope {
     Scope::new(
         SeatId::new(0),
         SeatEconomy {
@@ -95,15 +101,22 @@ fn scope() -> Scope {
             draw: Kw::new(4),
         },
     )
-    .with_beacon(own("b_01", MandateKind::Build, (80, 11, 55), true))
-    .with_beacon(own("b_02", MandateKind::Mine, (100, 20, 58), false))
-    .with_feature(seam("seam_104_24", (104, 24), Some("b_02")))
-    .with_feature(seam("seam_110_20", (110, 20), None))
-    .with_commander(Voxel {
-        x: 82,
-        y: 13,
-        z: 55,
-    })
+}
+
+/// A seat with its core at (80, 11), a Mine beacon at (100, 20) with a seam
+/// at (104, 24) inside its sphere, a seam at (200, 60) inside nobody's, and
+/// its commander beside the core at (82, 13).
+fn scope() -> Scope {
+    bare()
+        .with_beacon(own("b_01", MandateKind::Build, (80, 11, 55), true))
+        .with_beacon(own("b_02", MandateKind::Mine, (100, 20, 58), false))
+        .with_feature(seam("seam_104_24", (104, 24)))
+        .with_feature(seam("seam_200_60", (200, 60)))
+        .with_commander(Voxel {
+            x: 82,
+            y: 13,
+            z: 55,
+        })
 }
 
 /// A playbook whose route is `route`, a JSON list's inside.
@@ -113,27 +126,44 @@ fn playbook(route: &str) -> String {
     )
 }
 
-/// One visit to `beacon` that writes a Sentry at `(x, y)` facing `turns`.
-fn sentry_at(beacon: &str, x: i32, y: i32, turns: u32) -> String {
+/// One visit to the core, `b_01`, whose rows are `rows`, a JSON list's inside.
+fn visit(rows: &str) -> String {
     format!(
-        r#"{{"label":"raise","interface":{{"beacon":{{"beacon_id":"{beacon}"}},"rows":[{{"add_build_target":{{"target":{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{x},"y":{y},"z":56}}}},"rotation_quarter_turns":{turns}}}}}}}]}}}}"#
+        r#"{{"label":"visit","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{rows}]}}}}"#
     )
 }
 
-fn report(text: &str, rules: &RulesTable, depth: Depth) -> VerifyReport {
-    let scope = scope();
-    let snapshot = snapshot();
-    let input = Input::new(text.as_bytes(), &snapshot, &scope, rules).expect("the input");
-    verify(&input, depth)
+/// A row that writes a `blueprint` target at `(x, y, 55)` facing `turns`.
+fn target(blueprint: &str, x: i32, y: i32, turns: u32) -> String {
+    format!(
+        r#"{{"add_build_target":{{"target":{{"blueprint_id":"{blueprint}","anchor":{{"voxel":{{"x":{x},"y":{y},"z":55}}}},"rotation_quarter_turns":{turns}}}}}}}"#
+    )
 }
 
-/// One arc warning: its code, its message and its Fix's title and patch.
-type Arc = (String, String, Option<(String, String)>);
+/// A row that turns the tower at `(x, y, 55)` to face `turns`.
+fn turn(x: i32, y: i32, turns: u32) -> String {
+    format!(
+        r#"{{"install_rote":{{"turn":{{"tower":{{"x":{x},"y":{y},"z":55}},"rotation_quarter_turns":{turns}}}}}}}"#
+    )
+}
 
-/// The one warning `found` holds.
-fn only(found: &[Arc]) -> &Arc {
-    assert_eq!(found.len(), 1, "{found:?}");
-    found.first().expect("counted")
+/// A step that walks to the beacon `id`.
+fn walk_to(id: &str) -> String {
+    format!(r#"{{"label":"walk","move":{{"to":{{"beacon_anchor":{{"beacon_id":"{id}"}}}}}}}}"#)
+}
+
+fn check(text: &str, scope: &Scope, snapshot: &[u8], rules: &RulesTable) -> VerifyReport {
+    let input = Input::new(text.as_bytes(), snapshot, scope, rules).expect("the input");
+    verify(&input, Depth::Full)
+}
+
+/// One arc warning: its code, its pointer, its message and its Fix's title
+/// and patch.
+struct Arc {
+    code: String,
+    path: String,
+    message: String,
+    fix: Option<(String, String)>,
 }
 
 /// Each arc warning of a report.
@@ -141,149 +171,451 @@ fn arcs(report: &VerifyReport) -> Vec<Arc> {
     report
         .diagnostics
         .iter()
-        .filter(|found| matches!(found.code.as_str(), "W0710" | "W0711" | "W0712"))
-        .map(|found| {
-            let fix = found
+        .filter(|found| matches!(found.code.as_str(), "W0710" | "W0711" | "W0712" | "W0713"))
+        .map(|found| Arc {
+            code: found.code.clone(),
+            path: found.path.clone(),
+            message: found.message.clone(),
+            fix: found
                 .suggestions
                 .first()
-                .map(|fix| (fix.title.clone(), fix.json_patch.clone()));
-            (found.code.clone(), found.message.clone(), fix)
+                .map(|fix| (fix.title.clone(), fix.json_patch.clone())),
         })
         .collect()
 }
 
-/// A Sentry east of the core facing west has the core in its arc: `W0710`,
-/// naming the beacon, with a Fix to the first facing clockwise that holds
-/// nothing. Facing north, which holds nothing, it raises none.
+/// The codes and messages of `found`, for a failure's report.
+fn said(found: &[Arc]) -> Vec<(&str, &str, &str)> {
+    found
+        .iter()
+        .map(|arc| (arc.code.as_str(), arc.path.as_str(), arc.message.as_str()))
+        .collect()
+}
+
+/// The one warning `found` holds.
+fn only(found: &[Arc]) -> &Arc {
+    assert_eq!(found.len(), 1, "{:?}", said(found));
+    found.first().expect("counted")
+}
+
+/// The arc warnings of a playbook over the usual seat, the shipped rules and
+/// a snapshot with no structure.
+fn warned(text: &str) -> Vec<Arc> {
+    arcs(&check(text, &scope(), &empty_snapshot(), &rules()))
+}
+
+const TARGET_ROTATION: &str =
+    "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns";
+
+/// A Sentry east of the core facing west has the core in its arc: `W0710` on
+/// the target's rotation, naming the beacon, with a Fix to the first facing
+/// clockwise that holds nothing. Facing north, which holds nothing, it raises
+/// none.
 #[test]
 fn a_sentry_facing_its_own_beacon_is_warned_and_its_fix_turns_it_clear() {
-    let rules = rules();
-    let found = arcs(&report(
-        &playbook(&sentry_at("b_01", 88, 11, 3)),
-        &rules,
-        Depth::Full,
-    ));
-    let (code, message, fix) = only(&found);
-    assert_eq!(code, "W0710");
-    assert!(
-        message.starts_with("this Sentry faces west, and your beacon b_01 may stand in its arc"),
-        "{message}"
-    );
-    let pointer =
-        "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns";
+    let found = warned(&playbook(&visit(&target("sentry", 88, 11, 3))));
+    let arc = only(&found);
     assert_eq!(
-        fix.as_ref()
-            .map(|(title, patch)| (title.as_str(), patch.as_str())),
+        (arc.code.as_str(), arc.path.as_str()),
+        ("W0710", TARGET_ROTATION)
+    );
+    assert_eq!(
+        arc.message,
+        "the Sentry this target raises will face west, and your beacon b_01 may stand in its \
+         arc; a Sentry fires on whatever moves in the quarter in front of it, your own units \
+         included."
+    );
+    assert_eq!(
+        arc.fix,
         Some((
-            "Turn the Sentry to face north",
-            format!(r#"[{{"op":"add","path":"{pointer}","value":0}}]"#).as_str()
+            String::from("Turn the Sentry to face north"),
+            format!(r#"[{{"op":"add","path":"{TARGET_ROTATION}","value":0}}]"#)
         )),
-        "west holds the core and east the Mine beacon; north, the first clockwise, holds nothing"
+        "west holds the core, east the Mine beacon and its haul; north, the first clockwise, \
+         holds nothing"
     );
-
-    let clear = arcs(&report(
-        &playbook(&sentry_at("b_01", 88, 11, 0)),
-        &rules,
-        Depth::Full,
-    ));
-    assert!(clear.is_empty(), "{clear:?}");
+    let clear = warned(&playbook(&visit(&target("sentry", 88, 11, 0))));
+    assert!(clear.is_empty(), "{:?}", said(&clear));
 }
 
-/// A covered seam in the arc is `W0711`; a seam no beacon of the seat's
-/// covers is nobody's working ground and raises nothing.
+/// Two of the seat's beacons in one arc are one warning that names the first
+/// by id and counts the other.
 #[test]
-fn a_covered_seam_in_the_arc_is_warned_and_an_uncovered_one_is_not() {
-    let rules = rules();
-    // Between the Mine beacon and its seam, facing east at the seam.
-    let found = arcs(&report(
-        &playbook(&sentry_at("b_02", 102, 24, 1)),
-        &rules,
-        Depth::Full,
-    ));
-    let (code, message, _) = only(&found);
-    assert_eq!(code, "W0711");
+fn several_beacons_in_one_arc_are_one_warning_that_counts_them() {
+    let scope = scope().with_beacon(own("b_03", MandateKind::Build, (96, 14, 55), false));
+    let text = playbook(&visit(&target("sentry", 88, 11, 1)));
+    let found = arcs(&check(&text, &scope, &empty_snapshot(), &rules()));
+    let beacons: Vec<&Arc> = found.iter().filter(|arc| arc.code == "W0710").collect();
+    assert_eq!(beacons.len(), 1, "{:?}", said(&found));
     assert!(
-        message.contains("the Scrap seam (104, 24), which b_02 covers, may lie in its arc"),
-        "{message}"
+        beacons.iter().all(|arc| arc
+            .message
+            .contains("and your beacon b_02 and one more of your beacons may stand in its arc")),
+        "{:?}",
+        said(&found)
     );
-    // East of the Mine beacon, facing east at the uncovered seam alone.
-    let none = arcs(&report(
-        &playbook(&sentry_at("b_02", 106, 20, 1)),
-        &rules,
-        Depth::Full,
-    ));
-    assert!(none.is_empty(), "{none:?}");
 }
 
-/// Every warning names the first hazard and counts the rest, and where every
-/// other facing holds something there is no Fix.
+/// The haul between a Mine beacon and a seam inside its sphere is where its
+/// drones walk: a Sentry whose arc the haul crosses is `W0711`, though
+/// neither the beacon nor any other holding is in that arc. With no Mine
+/// beacon there is no haul, and the same Sentry raises nothing.
+#[test]
+fn a_haul_across_the_arc_is_warned_and_a_seam_nobody_mines_is_not() {
+    let text = playbook(&visit(&target("sentry", 98, 24, 1)));
+    let found = warned(&text);
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0711");
+    assert!(
+        arc.message.starts_with(
+            "the Sentry this target raises will face east, and the haul between b_02 and the \
+             Scrap seam (104, 24) may cross its arc;"
+        ),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix.as_ref().map(|(title, _)| title.as_str()),
+        Some("Turn the Sentry to face west"),
+        "south holds the Mine beacon; west, the next clockwise, holds nothing"
+    );
+
+    let nobody_mines = bare()
+        .with_beacon(own("b_01", MandateKind::Build, (80, 11, 55), true))
+        .with_beacon(own("b_02", MandateKind::Build, (100, 20, 58), false))
+        .with_feature(seam("seam_104_24", (104, 24)));
+    let none = arcs(&check(&text, &nobody_mines, &empty_snapshot(), &rules()));
+    assert!(none.is_empty(), "{:?}", said(&none));
+}
+
+/// A Build site this playbook writes is where its build drones work, and the
+/// way to it from the beacon that holds it is where they walk: `W0713`, on
+/// the Sentry's row, naming the site.
+#[test]
+fn a_build_site_in_the_arc_is_warned() {
+    // An autocannon north of the Sentry; the core, which holds both, is west.
+    let text = playbook(&visit(&format!(
+        "{},{}",
+        target("autocannon", 84, 15, 0),
+        target("sentry", 86, 7, 0)
+    )));
+    let found = warned(&text);
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0713");
+    assert_eq!(
+        arc.path,
+        "/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns"
+    );
+    assert!(
+        arc.message.starts_with(
+            "the Sentry this target raises will face north, and the Build site at (84, 15), or \
+             the way to it, may lie in its arc;"
+        ),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix.as_ref().map(|(title, _)| title.as_str()),
+        Some("Turn the Sentry to face east")
+    );
+}
+
+/// Where every other facing holds something the warning carries no Fix.
 #[test]
 fn a_sentry_ringed_by_its_own_holdings_is_warned_with_no_fix() {
-    let rules = rules();
-    // On the line between the core and the Mine beacon, with a third beacon
-    // north and a fourth south: every arc holds one.
+    // The core west, the Mine beacon east, a third beacon north and a fourth
+    // south: every arc holds one.
     let scope = scope()
         .with_beacon(own("b_03", MandateKind::Build, (90, 26, 55), false))
         .with_beacon(own("b_04", MandateKind::Build, (90, 6, 55), false));
-    let text = playbook(&sentry_at("b_01", 90, 16, 3));
-    let snapshot = snapshot();
-    let input = Input::new(text.as_bytes(), &snapshot, &scope, &rules).expect("the input");
-    let found = arcs(&verify(&input, Depth::Full));
-    let (code, _, fix) = only(&found);
-    assert_eq!(code, "W0710");
-    assert_eq!(*fix, None, "no facing is clear, so no Fix is offered");
+    let text = playbook(&visit(&target("sentry", 90, 16, 3)));
+    let found = arcs(&check(&text, &scope, &empty_snapshot(), &rules()));
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0710");
+    assert_eq!(arc.fix, None, "no facing is clear, so no Fix is offered");
+}
+
+/// The rows are read in the file's order and the last one that writes a
+/// tower's facing is the one warned: a target turned clear by a later row
+/// raises nothing, one turned into a hazard is warned on the turn, and a turn
+/// that comes before the Sentry is raised turns nothing.
+#[test]
+fn the_last_row_that_faces_a_sentry_is_the_one_warned() {
+    let facing_west = target("sentry", 88, 11, 3);
+    let facing_north = target("sentry", 88, 11, 0);
+    let turned_clear = warned(&playbook(&visit(&format!(
+        "{facing_west},{}",
+        turn(88, 11, 0)
+    ))));
+    assert!(turned_clear.is_empty(), "{:?}", said(&turned_clear));
+
+    let turned_west = warned(&playbook(&visit(&format!(
+        "{facing_north},{}",
+        turn(88, 11, 3)
+    ))));
+    let arc = only(&turned_west);
+    assert_eq!(arc.code, "W0710");
+    let turn_rotation =
+        "/declarative/route/0/interface/rows/1/install_rote/turn/rotation_quarter_turns";
+    assert_eq!(arc.path, turn_rotation);
+    assert!(
+        arc.message
+            .starts_with("the Sentry this row turns will face west, and your beacon b_01"),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix,
+        Some((
+            String::from("Turn the Sentry to face north"),
+            format!(r#"[{{"op":"add","path":"{turn_rotation}","value":0}}]"#)
+        ))
+    );
+
+    let turned_too_soon = warned(&playbook(&visit(&format!(
+        "{},{facing_north}",
+        turn(88, 11, 3)
+    ))));
+    assert!(
+        turned_too_soon.is_empty(),
+        "no Sentry stood to turn, and the target that raises it faces north: {:?}",
+        said(&turned_too_soon)
+    );
+    // A turn that names a tower where nothing stands and nothing is raised
+    // fails in the Push, and is no Sentry to warn about.
+    let no_tower = warned(&playbook(&visit(&turn(88, 11, 3))));
+    assert!(no_tower.is_empty(), "{:?}", said(&no_tower));
+}
+
+/// A Build settings row's target is read as an `add_build_target` row's is.
+#[test]
+fn a_build_settings_rows_sentry_is_read() {
+    let row = r#"{"set_mandate_settings":{"build":{"targets":[{"blueprint_id":"sentry","anchor":{"voxel":{"x":88,"y":11,"z":55}},"rotation_quarter_turns":3}],"rebuild_destroyed":true,"terraform":"NONE"}}}"#;
+    let found = warned(&playbook(&visit(row)));
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0710");
+    assert_eq!(
+        arc.path,
+        "/declarative/route/0/interface/rows/0/set_mandate_settings/build/targets/0/rotation_quarter_turns"
+    );
 }
 
 /// The route is a hazard only under a table whose Sentries fire on their own
-/// seat's Keybearer: under the shipped one the same playbook raises no
-/// `W0712`, and with the row written true the walk from the commander's place
-/// to the Mine beacon, which passes in front of the Sentry, raises it, on
-/// the step the leg walks to.
+/// seat's Keybearer. Under the shipped one the playbook raises nothing; with
+/// the row written true the walk from the core to the Mine beacon, which
+/// passes in front of the Sentry, is `W0712` on the step the leg walks to,
+/// and a second leg back the same way is counted.
 #[test]
 fn a_route_through_an_arc_is_warned_only_where_a_sentry_fires_on_its_keybearer() {
-    // The commander stands at (82, 13) and walks to the Mine beacon at
-    // (100, 20). A Sentry at (92, 22) facing south watches the ground the
-    // leg crosses, and neither beacon nor the seam is in that arc.
-    let text = playbook(&sentry_at("b_02", 92, 22, 2));
-    let shipped = arcs(&report(&text, &rules(), Depth::Full));
-    assert!(shipped.is_empty(), "{shipped:?}");
-    let fires = arcs(&report(
-        &text,
-        &rules_that_fire_on_the_keybearer(),
-        Depth::Full,
-    ));
-    let (code, message, fix) = only(&fires);
-    assert_eq!(code, "W0712");
+    // A Sentry at (92, 22) facing south watches the ground between the core
+    // at (80, 11) and the Mine beacon at (100, 20); no holding is in that arc.
+    let sentry = visit(&target("sentry", 92, 22, 2));
+    let there = playbook(&format!("{sentry},{}", walk_to("b_02")));
+    let shipped = warned(&there);
+    assert!(shipped.is_empty(), "{:?}", said(&shipped));
+
+    let fires = rules_that_fire_on_the_keybearer();
+    let found = arcs(&check(&there, &scope(), &empty_snapshot(), &fires));
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0712");
     assert!(
-        message.contains("your commander's walk to step 1 may cross its arc"),
-        "{message}"
+        arc.message.starts_with(
+            "the Sentry this target raises will face south, and your Keybearer's walk to step 2 \
+             may cross its arc;"
+        ),
+        "{}",
+        arc.message
     );
     assert_eq!(
-        fix.as_ref().map(|(title, _)| title.as_str()),
+        arc.fix.as_ref().map(|(title, _)| title.as_str()),
         Some("Turn the Sentry to face north"),
-        "west holds the core; north, the first clockwise that holds nothing"
+        "west holds the core; north, the next clockwise, holds nothing"
+    );
+
+    let and_back = playbook(&format!("{sentry},{},{}", walk_to("b_02"), walk_to("b_01")));
+    let found = arcs(&check(&and_back, &scope(), &empty_snapshot(), &fires));
+    assert!(
+        only(&found).message.contains(
+            "your Keybearer's walk to step 2, and one more leg of the route, may cross its arc"
+        ),
+        "{:?}",
+        said(&found)
     );
 }
 
 /// The arc warnings are the FULL depth's: a QUICK report carries none.
 #[test]
 fn the_arc_warnings_are_fulls() {
-    let found = arcs(&report(
-        &playbook(&sentry_at("b_01", 88, 11, 3)),
-        &rules(),
-        Depth::Quick,
-    ));
-    assert!(found.is_empty(), "{found:?}");
+    let text = playbook(&visit(&target("sentry", 88, 11, 3)));
+    let scope = scope();
+    let snapshot = empty_snapshot();
+    let rules = rules();
+    let input = Input::new(text.as_bytes(), &snapshot, &scope, &rules).expect("the input");
+    let found = arcs(&verify(&input, Depth::Quick));
+    assert!(found.is_empty(), "{:?}", said(&found));
 }
 
-/// A place off the map is `E0402`'s and is not read as a Sentry: no arc
-/// warning, however far the coordinates run, and no long walk along a leg.
+/// A place off the map is `E0402`'s and is not read. A Sentry four columns
+/// past the map's east edge, facing a beacon just inside it, raises nothing,
+/// where the same Sentry on the edge is warned; and a leg to a place far off
+/// the map is not walked, though it would pass in front of a Sentry.
 #[test]
-fn a_sentry_off_the_map_is_not_read() {
-    let found = arcs(&report(
-        &playbook(&sentry_at("b_01", 2_000_000_000, -2_000_000_000, 3)),
-        &rules_that_fire_on_the_keybearer(),
-        Depth::Full,
+fn a_place_off_the_map_is_not_read() {
+    let edge = scope().with_beacon(own("b_05", MandateKind::Build, (380, 11, 55), false));
+    let facing_it = |x: i32| {
+        let text = playbook(&visit(&target("sentry", x, 11, 3)));
+        arcs(&check(&text, &edge, &empty_snapshot(), &rules()))
+    };
+    assert_eq!(
+        only(&facing_it(383)).code,
+        "W0710",
+        "on the map's last column"
+    );
+    let off = facing_it(388);
+    assert!(off.is_empty(), "{:?}", said(&off));
+
+    let fires = rules_that_fire_on_the_keybearer();
+    let far = playbook(&format!(
+        r#"{},{{"label":"walk","move":{{"to":{{"voxel":{{"x":2000000000,"y":16,"z":55}}}}}}}}"#,
+        visit(&target("sentry", 92, 22, 2))
     ));
-    assert!(found.is_empty(), "{found:?}");
+    let found = arcs(&check(&far, &scope(), &empty_snapshot(), &fires));
+    assert!(found.is_empty(), "{:?}", said(&found));
+}
+
+/// A playbook past the size budget is not read for arcs: `E0110` refuses it,
+/// and the work this pass does is bounded by the budget.
+#[test]
+fn a_playbook_past_the_size_budget_is_not_read() {
+    let rows: Vec<String> = (0..200)
+        .map(|index| target("sentry", 88, 11_i32.saturating_add(index), 3))
+        .collect();
+    let report = check(
+        &playbook(&visit(&rows.join(","))),
+        &scope(),
+        &empty_snapshot(),
+        &rules(),
+    );
+    assert!(
+        report.diagnostics.iter().any(|found| found.code == "E0110"),
+        "the fixture is past the budget"
+    );
+    let found = arcs(&report);
+    assert!(found.is_empty(), "{:?}", said(&found));
+}
+
+/// A world with seat 0's Sentry eight columns south of its core, facing north
+/// as built, as snapshot bytes; with the core's voxel and the Sentry's.
+fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
+    let config = WorldConfig {
+        match_seed: 0x00F1_2E00_C0DE_0001,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![60_000],
+            round_limit: 3,
+        },
+    };
+    let mut world = World::new(&config).expect("the world generates");
+    let row = (0..world.beacons().ids().len())
+        .find(|row| world.beacons().seats().get(*row) == Some(&0))
+        .expect("seat 0's core");
+    let core = BeaconId::new(world.beacons().ids().get(row).copied().expect("its id"));
+    let [x, y, z] = world
+        .beacons()
+        .positions()
+        .get(row)
+        .copied()
+        .expect("its place")
+        .map(Fx::floor_voxels);
+    let stand = world.standing_point([x, y.saturating_sub(8), 0]);
+    world
+        .raise_structure(SeatId::new(0), core, StructureKind::Sentry, stand)
+        .expect("room for a Sentry");
+    let [sx, sy, sz] = stand.map(Fx::floor_voxels);
+    let bytes = Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    (
+        bytes,
+        Voxel { x, y, z },
+        Voxel {
+            x: sx,
+            y: sy,
+            z: sz,
+        },
+    )
+}
+
+/// A Sentry that stands, which no row of the playbook touches, is read from
+/// the snapshot and warned at the root, with no Fix: turning it takes a
+/// visit. A turn row that faces it clear silences the warning, and one that
+/// leaves it facing the core is warned on the row, with the Fix.
+#[test]
+fn a_sentry_that_stands_is_read_from_the_snapshot() {
+    let (snapshot, core, sentry) = a_world_with_a_standing_sentry();
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    let rules = rules();
+    let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let found = arcs(&check(&idle, &scope, &snapshot, &rules));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with(&format!(
+            "your Sentry at ({}, {}, {}) faces north, and your beacon b_01 may stand in its arc;",
+            sentry.x, sentry.y, sentry.z
+        )),
+        "{}",
+        arc.message
+    );
+    assert_eq!(arc.fix, None);
+
+    let turn_it = |turns: u32| {
+        let row = format!(
+            r#"{{"install_rote":{{"turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":{turns}}}}}}}"#,
+            sentry.x, sentry.y, sentry.z
+        );
+        arcs(&check(&playbook(&visit(&row)), &scope, &snapshot, &rules))
+    };
+    let clear = turn_it(2);
+    assert!(
+        clear.is_empty(),
+        "turned south, away from the core: {:?}",
+        said(&clear)
+    );
+    let still = turn_it(0);
+    let arc = only(&still);
+    assert_eq!(
+        arc.path,
+        "/declarative/route/0/interface/rows/0/install_rote/turn/rotation_quarter_turns"
+    );
+    assert!(
+        arc.message
+            .starts_with("the Sentry this row turns will face north"),
+        "{}",
+        arc.message
+    );
+    assert!(arc.fix.is_some(), "a row is there to fix");
+
+    // The same bytes read for another seat hold no Sentry of its own.
+    let theirs = Scope::new(
+        SeatId::new(1),
+        SeatEconomy {
+            treasury: Money::new(200),
+            supply: Kw::new(10),
+            draw: Kw::new(4),
+        },
+    )
+    .with_beacon(KnownBeacon {
+        owner: SeatId::new(1),
+        ..own("b_01", MandateKind::Build, (core.x, core.y, core.z), true)
+    });
+    let found = arcs(&check(&idle, &theirs, &snapshot, &rules));
+    assert!(found.is_empty(), "{:?}", said(&found));
 }

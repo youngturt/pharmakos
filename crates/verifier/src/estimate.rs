@@ -94,6 +94,7 @@ use pharmakos_proto::gp::v1::{
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::math::quantity::Ms;
+use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 
 use crate::Input;
 use crate::interface::{self, WideMs};
@@ -110,15 +111,21 @@ const ROUTE: &str = "/declarative/route";
 /// Run the stage.
 ///
 /// The playbook, and the whole [`Input`] it was decoded from: the seat's
-/// view, the rules-table numbers and the snapshot, which is where the coming
-/// segment's length is.
-pub(crate) fn run(playbook: &Playbook, input: &Input<'_>, out: &mut Builder) {
+/// view and the rules-table numbers; and the snapshot as it decoded, which is
+/// where the coming segment's length is (decoded once by the caller, which
+/// hands the same one to the arc pass).
+pub(crate) fn run(
+    playbook: &Playbook,
+    input: &Input<'_>,
+    snapshot: &Result<Snapshot, SnapshotError>,
+    out: &mut Builder,
+) {
     let Some(body) = playbook.declarative.as_ref() else {
         return;
     };
     economy(body, input, out);
     seal_price(playbook, body, input, out);
-    schedule(body, input, out);
+    schedule(body, input, snapshot, out);
 }
 
 // ---------------------------------------------------------------------------
@@ -330,7 +337,12 @@ fn dollars(money: i128) -> Said {
 // ---------------------------------------------------------------------------
 
 /// `W0701`, then `I0001`.
-fn schedule(body: &Declarative, input: &Input<'_>, out: &mut Builder) {
+fn schedule(
+    body: &Declarative,
+    input: &Input<'_>,
+    snapshot: &Result<Snapshot, SnapshotError>,
+    out: &mut Builder,
+) {
     let scope = input.scope();
     let rates = input.rates();
     let walk = input.walk();
@@ -345,7 +357,7 @@ fn schedule(body: &Declarative, input: &Input<'_>, out: &mut Builder) {
     let mut walking = WideMs::ZERO;
     let mut elapsed = WideMs::ZERO;
     let mut first_late: Option<String> = None;
-    let segment = match segment(input) {
+    let segment = match segment(snapshot) {
         Segment::Coming(length) => Some(length),
         Segment::NoneYet => None,
         Segment::Unreadable => {
@@ -443,8 +455,8 @@ enum Segment {
     Unreadable,
 }
 
-fn segment(input: &Input<'_>) -> Segment {
-    match input.decode_snapshot() {
+fn segment(snapshot: &Result<Snapshot, SnapshotError>) -> Segment {
+    match snapshot {
         Ok(snapshot) if snapshot.coming_segment_ms > 0 => {
             Segment::Coming(Ms::new(snapshot.coming_segment_ms))
         }

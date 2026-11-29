@@ -30,24 +30,28 @@
                   "rotation_quarter_turns": 3
                 }
               }
-            }
-          ]
-        }
-      },
-      {
-        "label": "s2",
-        "interface": {
-          "beacon": {
-            "beacon_id": "b_02"
-          },
-          "rows": [
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "sentry",
+                  "anchor": {
+                    "voxel": {
+                      "x": 90,
+                      "y": 14,
+                      "z": 55
+                    }
+                  }
+                }
+              }
+            },
             {
               "install_rote": {
                 "turn": {
                   "tower": {
-                    "x": 92,
-                    "y": 20,
-                    "z": 58
+                    "x": 90,
+                    "y": 14,
+                    "z": 55
                   },
                   "rotation_quarter_turns": 1
                 }

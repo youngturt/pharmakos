@@ -303,7 +303,7 @@ const MAP_CASES: &[&str] = &[
     "w0704_a_lost_feature",
     "w0705_an_earlier_step_places_a_beacon",
     "w0706_a_fixed_site_by_a_covered_vent",
-    "w0711_a_sentrys_arc_over_a_seam",
+    "w0711_a_sentrys_arc_over_a_haul",
 ];
 
 fn feature(
@@ -2999,6 +2999,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0710", Carries::Engine),
     ("W0711", Carries::Engine),
     ("W0712", Carries::Engine),
+    ("W0713", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),
