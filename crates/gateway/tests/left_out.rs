@@ -127,7 +127,11 @@ fn refusing_library(name: &str) -> std::path::PathBuf {
     let entries = std::fs::read_dir(support::library_folder()).expect("the library");
     for entry in entries {
         let path = entry.expect("an entry").path();
-        if let Some(file) = path.file_name() {
+        // The templates are the library's files: a folder in it (the rotes)
+        // is no template, and the listing this test reads never opens one.
+        if path.is_file()
+            && let Some(file) = path.file_name()
+        {
             std::fs::copy(&path, folder.join(file)).expect("copied");
         }
     }
