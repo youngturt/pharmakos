@@ -21,7 +21,11 @@
 //! 236), so the guard is ranked on its threat like every other candidate.
 //! The top-k of what the Spire leaves -- every candidate worth something
 //! whose time fits the share, by utility per second, ties to the lowest id
-//! -- is walked in rank order:
+//! -- is walked in rank order. A funded post takes its time out of the
+//! share, so the places of the top-k the walk has not yet used are cut
+//! again against what the post leaves (the owner's "Re-cut it now",
+//! decisions-log item 238): a goal that no longer fits gives its place to
+//! the next that does. The walk:
 //!
 //! * a **post** (the guard, the Survey post) is funded when no post is yet:
 //!   both cover the post seam beside the core, so a round places one; its step
@@ -343,8 +347,9 @@ pub(crate) fn fundable(
 }
 
 /// Fund the round from one budget (module docs, "One ranking"): the Spire
-/// first, as ruled, then the top-k of the rest in rank order. `None` when the headroom does not fit the
-/// arithmetic.
+/// first, as ruled, then the top-k of the rest in rank order, its unwalked
+/// places cut again once a post is funded. `None` when the headroom does not
+/// fit the arithmetic.
 fn fund<'a>(
     situation: &Situation,
     tuning: &Tuning,
@@ -374,7 +379,15 @@ fn fund<'a>(
     funded.spire = spire
         .filter(|spire| core == Some(spire.core.as_str()))
         .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
-    for candidate in crate::candidates::ranked(evaluated, purse.share) {
+    // The walk uses the top-k's places one by one. When it funds a post, the
+    // places it has left are cut again against what the post leaves of the
+    // share (module docs, "One ranking").
+    let list = crate::candidates::ranked(evaluated, purse.share);
+    let mut walked: Vec<usize> = Vec::with_capacity(list.len());
+    let mut rest = list.into_iter();
+    while let Some(candidate) = rest.next() {
+        walked.push(candidate.id);
+        let posted = funded.post.is_some();
         match candidate.goal {
             Goal::Guard { .. } | Goal::Survey { .. } => {
                 if defend {
@@ -402,6 +415,14 @@ fn fund<'a>(
                     candidate,
                 );
             }
+        }
+        if !posted && funded.post.is_some() {
+            // The places left are the ones the first cut had not walked yet:
+            // every candidate the second cut can hold was in the first, so
+            // there are never more of them than places.
+            let places = rest.len();
+            rest =
+                crate::candidates::ranked_rest(evaluated, purse.share, &walked, places).into_iter();
         }
     }
     Some(funded)

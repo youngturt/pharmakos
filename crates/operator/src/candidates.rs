@@ -2104,13 +2104,29 @@ fn score(
 /// a goal the share cannot hold is no goal this round, and ranked among the
 /// top-k it would only crowd out one that fits.
 pub(crate) fn ranked(candidates: &[Candidate], share: i64) -> Vec<&Candidate> {
+    ranked_rest(candidates, share, &[], EASY_TOP_K)
+}
+
+/// The cut again, once a post has taken its time out of the share
+/// (decisions-log item 238): of the candidates not yet `walked`, those worth
+/// something whose time fits what is `left`, by the same order, up to
+/// `slots`, the places of the first cut the walk has not used. A goal that fitted
+/// the whole share and does not fit what the post leaves is no goal this
+/// round, and kept on the list it would only crowd out one that fits.
+pub(crate) fn ranked_rest<'c>(
+    candidates: &'c [Candidate],
+    left: i64,
+    walked: &[usize],
+    slots: usize,
+) -> Vec<&'c Candidate> {
     let mut ranked: Vec<&Candidate> = candidates
         .iter()
         .filter(|candidate| candidate.rate.is_positive())
-        .filter(|candidate| candidate.time_ms <= share)
+        .filter(|candidate| candidate.time_ms <= left)
+        .filter(|candidate| !walked.contains(&candidate.id))
         .collect();
     ranked.sort_by_key(|candidate| (std::cmp::Reverse(candidate.rate), candidate.id));
-    ranked.truncate(EASY_TOP_K);
+    ranked.truncate(slots);
     ranked
 }
 
@@ -2143,4 +2159,66 @@ pub(crate) fn best_for<'c>(candidates: &'c [Candidate], template: &str) -> Optio
         .filter(|candidate| candidate.rate.is_positive() && candidate.goal.template() == template)
         .filter(|candidate| !matches!(candidate.goal, Goal::Tap { .. } | Goal::Stone { .. }))
         .min_by_key(|candidate| (std::cmp::Reverse(candidate.rate), candidate.id))
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+
+    /// A Mine candidate worth `points` over `time_ms` of route.
+    fn candidate(id: usize, points: i64, time_ms: i64) -> Candidate {
+        Candidate {
+            id,
+            goal: Goal::Mine {
+                seam: format!("seam_{id}_0"),
+                grade: Richness::Lean,
+            },
+            place: [0, 0, 0],
+            time_ms,
+            lead_ms: 0,
+            walk_ms: 0,
+            on_site_ms: 0,
+            cost_dollars: 0,
+            utility: points,
+            rate: Rate::new(points, time_ms).expect("a positive time"),
+        }
+    }
+
+    fn ids(list: &[&Candidate]) -> Vec<usize> {
+        list.iter().map(|candidate| candidate.id).collect()
+    }
+
+    #[test]
+    fn the_first_cut_is_the_best_three_that_fit_ties_to_the_lowest_id() {
+        // Ids 0 and 1 tie on rate; 2 is too long for the share; 4 is worth
+        // nothing.
+        let all = [
+            candidate(0, 10_000, 10_000),
+            candidate(1, 10_000, 10_000),
+            candidate(2, 90_000, 50_000),
+            candidate(3, 5_000, 10_000),
+            candidate(4, 0, 10_000),
+            candidate(5, 4_000, 10_000),
+        ];
+        assert_eq!(ids(&ranked(&all, 42_000)), vec![0, 1, 3]);
+    }
+
+    #[test]
+    fn the_second_cut_leaves_out_what_was_walked_and_what_no_longer_fits() {
+        let all = [
+            candidate(0, 30_000, 19_000),
+            candidate(1, 28_000, 27_000),
+            candidate(2, 27_000, 27_000),
+            candidate(3, 9_000, 17_000),
+            candidate(4, 8_000, 17_000),
+        ];
+        // The first cut holds 0, 1 and 2; 0 is walked and leaves 23 s.
+        assert_eq!(ids(&ranked(&all, 42_000)), vec![0, 1, 2]);
+        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0], 2)), vec![3, 4]);
+        // No more than the places left, and none with no place left.
+        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0], 1)), vec![3]);
+        assert!(ranked_rest(&all, 23_000, &[0], 0).is_empty());
+        // A candidate walked before the cut never comes back.
+        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0, 3], 2)), vec![4]);
+    }
 }

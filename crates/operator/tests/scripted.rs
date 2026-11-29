@@ -4047,6 +4047,22 @@ fn crowded(y: i32) -> Script {
     world
 }
 
+/// Two raiders of seat 1 at the west edge of the core's sphere: the threat a
+/// guard post is scored on, far enough from a vent east of the core that the
+/// vent is charged no risk for them (risk is counted within one sphere radius
+/// of a goal's site).
+fn threaten_from_the_west(world: &mut Script) {
+    for (n, at) in [[10, 32, GROUND], [10, 34, GROUND]].into_iter().enumerate() {
+        world.entities.push(Entity {
+            id: format!("u_9{n}"),
+            kind: "unit",
+            subtype: "raider",
+            owner: 1,
+            at,
+        });
+    }
+}
+
 /// The reviewer's probe itself (fix pass 2, items 2 and 3), a Survey post due
 /// or not: the post is ranked with the goals, worth the raid it buys, so it
 /// never takes the share ahead of them and the round is never the post alone.
@@ -4361,6 +4377,72 @@ fn the_funding_order_is_the_exact_rate_order() {
         checked += 1;
     }
     assert!(checked > 100, "{checked} worlds composed");
+}
+
+// ---------------------------------------------------------------------------
+// The top-k cut after a funded post (decisions-log item 238)
+// ---------------------------------------------------------------------------
+
+/// With armed enemies by the core the guard ranks first and is funded, and
+/// leaves part of the 42 s share. Three stones toward rich seams, each 27 s
+/// of route, outrank the near lean vent and fit the whole share, but not
+/// what the guard leaves; the vent, 19.5 s, does. Kept on the list the
+/// stones would hold the top-k's other places and nothing past the guard
+/// would be composed; cut again against what the guard leaves, the vent is.
+#[test]
+fn stones_that_fit_the_share_but_not_what_the_guard_leaves_never_crowd_out_the_vent() {
+    let mut world = Script::new(0);
+    world.treasury = 1_000;
+    world.segment_ms = 60_000;
+    world.remaining_ms = 60_000;
+    world.round = 2;
+    threaten_from_the_west(&mut world);
+    let mut start = Feature::new("seam", "standard", [36, 34]);
+    start.covered = true;
+    start.travel_ms = Some(3_000);
+    world.features.push(start);
+    for x in [30, 32, 34] {
+        let mut seam = Feature::new("seam", "rich", [x, 70]);
+        seam.site = None;
+        seam.stone = Some([x, 62, GROUND]);
+        world.features.push(seam);
+    }
+    world.features.push(vent_at("lean", 40));
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = compact(&Json::Array(composing_ops(&script.transcript)));
+    assert!(ops.contains("place_guard"), "{} -- {ops}", played.why);
+    assert!(ops.contains("vent_40_32"), "{} -- {ops}", played.why);
+    assert!(!ops.contains("toward"), "{} -- {ops}", played.why);
+}
+
+/// The same world with no threat, which is what makes the test above a
+/// test of the second cut: the stones fit the whole share and outrank the
+/// vent, so with no post funded nothing is cut again and the round is a
+/// stone, the best goal by utility per second, and no guard.
+#[test]
+fn with_no_post_funded_the_cut_is_against_the_whole_share() {
+    let mut world = Script::new(0);
+    world.treasury = 1_000;
+    world.segment_ms = 60_000;
+    world.remaining_ms = 60_000;
+    world.round = 2;
+    let mut start = Feature::new("seam", "standard", [36, 34]);
+    start.covered = true;
+    start.travel_ms = Some(3_000);
+    world.features.push(start);
+    for x in [30, 32, 34] {
+        let mut seam = Feature::new("seam", "rich", [x, 70]);
+        seam.site = None;
+        seam.stone = Some([x, 62, GROUND]);
+        world.features.push(seam);
+    }
+    world.features.push(vent_at("lean", 40));
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = compact(&Json::Array(composing_ops(&script.transcript)));
+    assert!(!ops.contains("place_guard"), "{} -- {ops}", played.why);
+    assert!(ops.contains("toward"), "{} -- {ops}", played.why);
 }
 
 // ---------------------------------------------------------------------------
