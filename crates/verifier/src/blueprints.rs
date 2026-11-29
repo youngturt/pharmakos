@@ -63,10 +63,11 @@ pub struct BlueprintSlots {
 /// (`playbook.proto`'s `BuildTarget`), which the sim's `compile_build_target`
 /// builds since S2's `site` lane lifted the base kit's refusal (`E0019`, kept
 /// in the catalogue and raised by nothing, decisions-log item 145 (5)); every
-/// other id is S4's capability catalogue's. A queue may name the Resonance
+/// other id is S4's capability catalogue's. S4's slice 1 adds the Sentry, a
+/// Build target that needs no licence. A queue may name the Resonance
 /// Spire, since S3's `lic` gave it an effect; its licence and its one per
 /// beacon are the semantic stage's (`E0507`, `E0513`).
-pub const BLUEPRINT_SLOTS: [BlueprintSlots; 6] = [
+pub const BLUEPRINT_SLOTS: [BlueprintSlots; 7] = [
     BlueprintSlots {
         kind: StructureKind::Generator,
         id: "generator",
@@ -109,6 +110,13 @@ pub const BLUEPRINT_SLOTS: [BlueprintSlots; 6] = [
         queued: false,
         anchor: Anchor::VoxelInsideBox,
     },
+    BlueprintSlots {
+        kind: StructureKind::Sentry,
+        id: "sentry",
+        build_target: true,
+        queued: false,
+        anchor: Anchor::VoxelOrFeature,
+    },
 ];
 
 impl BlueprintSlots {
@@ -134,6 +142,7 @@ pub const fn slots_for(kind: StructureKind) -> &'static BlueprintSlots {
         StructureKind::SurveyPost => &BLUEPRINT_SLOTS[3],
         StructureKind::ResonanceSpire => &BLUEPRINT_SLOTS[4],
         StructureKind::Wall => &BLUEPRINT_SLOTS[5],
+        StructureKind::Sentry => &BLUEPRINT_SLOTS[6],
     }
 }
 

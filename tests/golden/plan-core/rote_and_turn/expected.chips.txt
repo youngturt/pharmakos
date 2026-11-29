@@ -1,0 +1,10 @@
+/declarative/route/0  lines 4+1
+  4:34-47 "beacon "b_01""
+    /declarative/route/0/interface/beacon
+    reference BEACON [beacon_id, nearest, weakest, most_threatened, safest]
+    = {"beacon_id":"b_01"}, replace
+/declarative/route/1  lines 5+1
+  5:29-42 "beacon "b_01""
+    /declarative/route/1/interface/beacon
+    reference BEACON [beacon_id, nearest, weakest, most_threatened, safest]
+    = {"beacon_id":"b_01"}, replace

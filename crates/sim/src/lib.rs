@@ -98,6 +98,7 @@ pub mod pathing;
 pub mod power;
 pub mod programs;
 pub mod reserved;
+pub mod rote;
 pub mod rules;
 pub mod runner;
 pub mod seams;

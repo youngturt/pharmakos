@@ -1241,8 +1241,77 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                 Slot::Queue
             )
         ),
-        Some(interface_row::Row::InstallRote(_)) => cat!(s::ROW_INSTALL_ROTE),
+        Some(interface_row::Row::InstallRote(install)) => install_words(install),
     }
+}
+
+/// An `install_rote` row: its rote, card by card in the order the machine
+/// reads them, and its turn. Plain words, with no chip yet: the editor's
+/// lane gives the row its picks.
+fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow) -> Text {
+    use pharmakos_proto::gp::v1::{card_action, reading};
+    let mut text = Text::default();
+    if let Some(rote) = install.rote.as_ref() {
+        text.push(s::ROW_INSTALL_ROTE);
+        text.push(" ");
+        if rote.id.is_empty() {
+            text.push(s::ROTE_NO_NAME);
+        } else {
+            text.push(escaped(&rote.id).as_str());
+        }
+        text.push(" ");
+        if rote.machine.is_empty() {
+            text.push(s::ROTE_NO_MACHINE);
+        } else {
+            text.push(s::ROTE_FOR);
+            text.push(" ");
+            text.push(escaped(&rote.machine).as_str());
+        }
+        if rote.cards.is_empty() {
+            text.push(" ");
+            text.push(s::ROTE_NO_CARDS);
+        }
+        for (card, place) in rote.cards.iter().zip(1_u32..) {
+            text.push(if place == 1 { ": " } else { "; " });
+            text.push(format!("{} {place}", s::ROTE_CARD));
+            let label = card.label.trim();
+            if !label.is_empty() {
+                text.push(", ");
+                text.push(escaped(label).as_str());
+            }
+            let when = match card.when.as_ref().and_then(|when| when.reading.as_ref()) {
+                Some(reading::Reading::MotionInArc(_)) => s::READING_MOTION_IN_ARC,
+                None => s::READING_NOTHING,
+            };
+            let act = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
+                Some(card_action::Action::Fire(_)) => s::ACT_FIRE,
+                None => s::ACT_NOTHING,
+            };
+            text.push(format!(": {} {when}, {act}", s::ROTE_WHEN));
+        }
+    }
+    if let Some(turn) = install.turn.as_ref() {
+        if install.rote.is_some() {
+            text.push(", and ");
+        }
+        let facing = match turn.rotation_quarter_turns {
+            0 => s::FACING_NORTH.to_owned(),
+            1 => s::FACING_EAST.to_owned(),
+            2 => s::FACING_SOUTH.to_owned(),
+            3 => s::FACING_WEST.to_owned(),
+            other => format!("{} {other}", s::FACING_NONE),
+        };
+        text.push(format!(
+            "{} {} {} {facing}",
+            s::ROW_TURN,
+            corner(turn.tower.as_ref()),
+            s::TURN_TO_FACE
+        ));
+    }
+    if install.rote.is_none() && install.turn.is_none() {
+        text.push(s::ROW_INSTALL_NOTHING);
+    }
+    text
 }
 
 /// A Build target as one sentence for a player: its blueprint's name in the

@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// S4's slice 1: a Build row names a Sentry at the core, the commander waits
+// while the build drones raise it, and a second visit installs the Stake's
+// rote and turns the Sentry. See a-sentry-at-the-core.scenario.jsonc for what
+// is asserted.
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "A Sentry at the core", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "raise",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"add_build_target": {"target":
+            {"blueprint_id": "sentry", "anchor": {"voxel": {"x": 362, "y": 30, "z": 36}}}}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      {"label": "wait for the drones", "hold": {"ms": 45000}},
+      {"label": "set the gun",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"install_rote": {
+            "rote": {"id": "sentry.basic", "machine": "sentry", "cards": [
+              {"label": "anything that moves", "when": {"motion_in_arc": {}}, "act": {"fire": {}}}
+            ]},
+            "turn": {"tower": {"x": 362, "y": 30, "z": 36}, "rotation_quarter_turns": 3}
+          }}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}}
+    ],
+    "handlers": []
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

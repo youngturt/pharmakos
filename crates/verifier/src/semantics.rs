@@ -357,6 +357,7 @@ impl Visit for Semantics<'_> {
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         self.licences(at, interface);
+        self.turns(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
             return;
         };
@@ -1142,6 +1143,42 @@ impl Semantics<'_> {
             Some(feature_ref::Ref::Seam(_)) => true,
             Some(feature_ref::Ref::FeatureId(id)) => self.is_seam(id),
             _ => false,
+        }
+    }
+
+    /// An install row's `turn` (S4's slice 1): a rotation past three quarter
+    /// turns is `E0505`, as a Build target's is, and a tower off the map is
+    /// `E0402`. Whether a Sentry stands there is the Push's to say
+    /// (`no_such_machine`): the Ledger does not know what will have been
+    /// raised by the time the commander arrives.
+    fn turns(&mut self, at: &str, interface: &InterfaceStep) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
+                continue;
+            };
+            let Some(turn) = install.turn.as_ref() else {
+                continue;
+            };
+            let turn_at = pointer::child(
+                &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
+                "turn",
+            );
+            if turn.rotation_quarter_turns > 3 {
+                let at_field = pointer::child(&turn_at, "rotation_quarter_turns");
+                self.out.emit(
+                    Diag::new("E0505", at_field.clone())
+                        .arg("found", turn.rotation_quarter_turns)
+                        .fix(
+                            "Bring the rotation into range",
+                            patch_replace(&at_field, &number(turn.rotation_quarter_turns % 4)),
+                            Applicability::MaybeIncorrect,
+                        ),
+                );
+            }
+            if let Some(tower) = turn.tower.as_ref() {
+                self.voxel(&pointer::child(&turn_at, "tower"), tower);
+            }
         }
     }
 

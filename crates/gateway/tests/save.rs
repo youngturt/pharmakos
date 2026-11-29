@@ -1181,14 +1181,17 @@ fn a_save_written_before_the_defeat_rule_is_refused_by_its_snapshot_version() {
     let text = earlier_build_fixture("save-v3-round-one-lull.json");
     let save = Save::parse(text.trim_end_matches('\n')).expect("the file itself still reads");
     assert_eq!(save.stamp.snapshot_version, 16, "written before the rule");
-    assert_eq!(pharmakos_sim::snapshot::SNAPSHOT_VERSION, 17);
+    const { assert!(pharmakos_sim::snapshot::SNAPSHOT_VERSION > 16) };
     let refused = save
         .check(&config_of(MATCH_ID), rules().rules_hash())
         .expect_err("a snapshot of another version");
     assert_eq!(refused.code(), Code::InvalidArgument);
     assert_eq!(
         refused.message(),
-        "this save's snapshot is version 16 and this build reads version 17"
+        format!(
+            "this save's snapshot is version 16 and this build reads version {}",
+            pharmakos_sim::snapshot::SNAPSHOT_VERSION
+        )
     );
 }
 

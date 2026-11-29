@@ -36,6 +36,14 @@ to that tag's version.
 - **Easy plans around its guard post.** When Easy funds a guard or Survey post, it now picks the
   round's other goals from those that still fit the time the post leaves, where before goals
   that no longer fitted could crowd out one that did (decisions-log item 238).
+- **The Sentry.** A Build row can raise a Sentry, a gun that fires only when a card of its rote
+  says so: at whatever moves in the quarter it faces, its own seat's drones included, and never
+  at its own seat's Keybearer. A unit that stands still in the arc is not seen. An
+  `install_rote` row, on site, writes the Stake's rote and turns a standing Sentry; a Sentry
+  rebuilt after it falls keeps the way it was turned. Installed rotes are saved, hashed match
+  state, so the snapshot's version moves to 18 and an earlier build's save does not load. The
+  verifier retires `E0031` and adds `E0115` and `E0516`. The editor, the map's arc and the
+  recap's sentence come with the slice's later changes (decisions-log item 239).
 - **Easy no longer guards after its commander's death.** A defeated seat plans no further
   round, so the built-in operator's guard post "after the commander died" could never be
   placed and is removed; it still weighs the post by the threat of the armed enemies in sight

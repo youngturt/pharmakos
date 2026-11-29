@@ -183,6 +183,7 @@ struct Threats {
     mortar: u64,
     survey_post: u64,
     resonance_spire: u64,
+    sentry: u64,
 }
 
 impl Threats {
@@ -213,6 +214,7 @@ impl Threats {
             mortar: structure("mortar", structures.mortar)?,
             survey_post: structure("survey_post", structures.survey_post)?,
             resonance_spire: structure("resonance_spire", structures.resonance_spire)?,
+            sentry: structure("sentry", structures.sentry)?,
         })
     }
 }
@@ -574,6 +576,10 @@ impl Tuning {
             Asset::Structure(StructureKind::Mortar) => t.mortar,
             Asset::Structure(StructureKind::SurveyPost) => t.survey_post,
             Asset::Structure(StructureKind::ResonanceSpire) => t.resonance_spire,
+            // A Sentry's gun, as the rules table gives it: it fires on what
+            // moves in its arc, which a threat sum does not model and need
+            // not until Easy plans around arcs.
+            Asset::Structure(StructureKind::Sentry) => t.sentry,
         }
     }
 

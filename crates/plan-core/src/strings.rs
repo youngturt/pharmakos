@@ -124,10 +124,44 @@ pub const WALL_BOX_TO: &str = "to";
 pub const ROW_REMOVE_TARGET: &str = "remove the build target at";
 /// `queue_structure`.
 pub const ROW_QUEUE: &str = "queue a";
-/// `install_rote`, until S4's slice 1 writes a rote's cards as prose: the
-/// verifier refuses the row (`E0031`), so this sentence stands beside that
-/// refusal and says no more than the row's name.
-pub const ROW_INSTALL_ROTE: &str = "install a rote, which this build does not do yet";
+/// `install_rote`, before the rote's name.
+pub const ROW_INSTALL_ROTE: &str = "install the rote";
+/// An `install_rote` row with neither a rote nor a turn.
+pub const ROW_INSTALL_NOTHING: &str = "install nothing, which is not a row the verifier accepts";
+/// A rote the file gives no name.
+pub const ROTE_NO_NAME: &str = "with no name";
+/// Between a rote's name and the machine it is written for.
+pub const ROTE_FOR: &str = "for the machine";
+/// A rote that names no machine.
+pub const ROTE_NO_MACHINE: &str = "for no machine";
+/// A rote with no cards.
+pub const ROTE_NO_CARDS: &str = "with no cards";
+/// Before a card's place in its rote, from 1.
+pub const ROTE_CARD: &str = "card";
+/// Before a card's reading.
+pub const ROTE_WHEN: &str = "when";
+/// `gp.v1.Reading.motion_in_arc`.
+pub const READING_MOTION_IN_ARC: &str = "something moves in its arc";
+/// A card whose reading is absent or unset.
+pub const READING_NOTHING: &str = "nothing the file names happens";
+/// `gp.v1.CardAction.fire`.
+pub const ACT_FIRE: &str = "fire";
+/// A card whose action is absent or unset.
+pub const ACT_NOTHING: &str = "do nothing the file names";
+/// An `install_rote` row's turn, before the tower's voxel.
+pub const ROW_TURN: &str = "turn the Sentry at";
+/// A turn, before the way the Sentry is to face.
+pub const TURN_TO_FACE: &str = "to face";
+/// `rotation_quarter_turns` 0.
+pub const FACING_NORTH: &str = "north";
+/// `rotation_quarter_turns` 1.
+pub const FACING_EAST: &str = "east";
+/// `rotation_quarter_turns` 2.
+pub const FACING_SOUTH: &str = "south";
+/// `rotation_quarter_turns` 3.
+pub const FACING_WEST: &str = "west";
+/// A `rotation_quarter_turns` past 3, before the number.
+pub const FACING_NONE: &str = "a way nothing faces: quarter turns";
 /// A row whose oneof is unset.
 pub const ROW_NOTHING: &str = "change nothing, which is not a row the verifier accepts";
 
@@ -766,6 +800,8 @@ pub const BLUEPRINT_SURVEY_POST: &str = "Survey post";
 pub const BLUEPRINT_RESONANCE_SPIRE: &str = "Resonance Spire";
 /// A wall.
 pub const BLUEPRINT_WALL: &str = "Wall";
+/// The Sentry (S4's slice 1).
+pub const BLUEPRINT_SENTRY: &str = "Sentry";
 
 /// A rendering whose line, character or chip count passed what it is
 /// counted in (E22): refused rather than saturated.

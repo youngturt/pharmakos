@@ -144,6 +144,8 @@ pub enum PowerRow {
     SurveyPost,
     /// `structures.resonance_spire`.
     ResonanceSpire,
+    /// `structures.sentry`.
+    Sentry,
     /// The `units` block, whose starting force the draw bound counts.
     Units,
 }
@@ -167,6 +169,7 @@ impl PowerRow {
             PowerRow::Mortar => "structures.mortar.draw_kw",
             PowerRow::SurveyPost => "structures.survey_post.draw_kw",
             PowerRow::ResonanceSpire => "structures.resonance_spire.draw_kw",
+            PowerRow::Sentry => "structures.sentry.draw_kw",
             PowerRow::Units => "units",
         }
     }
@@ -299,6 +302,8 @@ pub struct PowerRules {
     pub survey_post_draw: i32,
     /// `structures.resonance_spire.draw_kw`.
     pub spire_draw: i32,
+    /// `structures.sentry.draw_kw` (S4's slice 1).
+    pub sentry_draw: i32,
 }
 
 impl PowerRules {
@@ -360,6 +365,7 @@ impl PowerRules {
                 structures.resonance_spire.as_ref(),
                 PowerRow::ResonanceSpire,
             )?,
+            sentry_draw: draw(structures.sentry.as_ref(), PowerRow::Sentry)?,
         };
         let units = message
             .units
@@ -442,6 +448,9 @@ impl PowerRules {
             StructureKind::Mortar => self.mortar_draw,
             StructureKind::SurveyPost => self.survey_post_draw,
             StructureKind::ResonanceSpire => self.spire_draw,
+            // A Sentry is a machine on a Stake's grid, and is charged: unlike
+            // the autocannon, nothing in the spec runs it off the bore.
+            StructureKind::Sentry => self.sentry_draw,
         }
     }
 }
@@ -1716,7 +1725,8 @@ mod tests {
             power
                 .mortar_draw
                 .max(power.survey_post_draw)
-                .max(power.spire_draw),
+                .max(power.spire_draw)
+                .max(power.sentry_draw),
         );
         let fielded = i64::from(crate::world::UNIT_TABLE_ROOM)
             + 1

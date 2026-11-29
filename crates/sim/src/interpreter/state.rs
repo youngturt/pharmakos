@@ -952,6 +952,15 @@ pub enum StepFailure {
     /// structure table has no room for (S3's `lic`). The row writes nothing
     /// and charges nothing.
     NoStructureRoom,
+    /// An `install_rote` row whose `turn` names a voxel where no Sentry of
+    /// the visited beacon's stands (S4's slice 1): the Sentry fell, was never
+    /// raised, or its Build target was removed. The row commits whole or not
+    /// at all, so nothing is installed either.
+    NoSuchMachine,
+    /// An `install_rote` row whose rote the rote table had no room for, which
+    /// its reservation rules out; a rote of no card or of too many is refused
+    /// when the playbook compiles. The row writes nothing.
+    RoteUnwritten,
 }
 
 impl StepFailure {
@@ -960,7 +969,7 @@ impl StepFailure {
     /// `tests/interpreter.rs`'s `every_step_failure_has_a_unique_id` walks it,
     /// which is what makes the ordering claim checked rather than asserted —
     /// the array was out of order when it was only a doc comment.
-    pub const ALL: [StepFailure; 18] = [
+    pub const ALL: [StepFailure; 20] = [
         StepFailure::Timeout,
         StepFailure::NoTarget,
         StepFailure::NoPath,
@@ -979,6 +988,8 @@ impl StepFailure {
         StepFailure::SpirePresent,
         StepFailure::NotLicensed,
         StepFailure::NoStructureRoom,
+        StepFailure::NoSuchMachine,
+        StepFailure::RoteUnwritten,
     ];
 
     /// The id `not_own` carried until S1: **retired, never reused**. It told a
@@ -1009,6 +1020,8 @@ impl StepFailure {
             StepFailure::SpirePresent => 17,
             StepFailure::NotLicensed => 18,
             StepFailure::NoStructureRoom => 19,
+            StepFailure::NoSuchMachine => 20,
+            StepFailure::RoteUnwritten => 21,
         }
     }
 
@@ -1034,6 +1047,8 @@ impl StepFailure {
             StepFailure::SpirePresent => "spire_present",
             StepFailure::NotLicensed => "not_licensed",
             StepFailure::NoStructureRoom => "no_structure_room",
+            StepFailure::NoSuchMachine => "no_such_machine",
+            StepFailure::RoteUnwritten => "rote_unwritten",
         }
     }
 

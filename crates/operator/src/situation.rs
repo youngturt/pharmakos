@@ -193,6 +193,8 @@ pub(crate) enum StructureKind {
     ResonanceSpire,
     /// `wall`.
     Wall,
+    /// `sentry` (S4's slice 1).
+    Sentry,
 }
 
 /// What an asset of another seat is, as the view names it.
@@ -245,6 +247,7 @@ impl Asset {
                 "survey_post" => StructureKind::SurveyPost,
                 "resonance_spire" => StructureKind::ResonanceSpire,
                 "wall" => StructureKind::Wall,
+                "sentry" => StructureKind::Sentry,
                 _ => return Err(unknown()),
             }),
             Some("BEACON") => Asset::Beacon,

@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// S4's slice 1 (decisions-log item 239): the Sentry through the playbook
+// door, on the golden seed, in two minutes.
+//
+//   seat 0  seals scenarios/s4/a-sentry-at-the-core.playbook.jsonc: a visit
+//           to its core that writes a Sentry at (362, 30, 36), facing north
+//           as built; a wait while the core's build drones raise it; and a
+//           second visit whose one install row writes the Stake's rote
+//           (`sentry.basic`, one card) and turns the Sentry to face west;
+//   seat 1  seals nothing, so it files the safe playbook.
+//
+// At some point in the Push the Sentry fires on the seat's own drones as
+// they walk through its arc: a raw sensor reads motion, not sides. The file
+// does not say whether that is before the turn or after; the chain pins it.
+// What a standing Sentry does, case by case (a still unit unseen, the quarter
+// it faces, its own Keybearer spared), is crates/sim/tests/sentry.rs',
+// headless; the row's turns and failures are crates/sim/tests/install.rs'.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "a-sentry-at-the-core",
+  "summary": "Seat 0 builds a Sentry at its core, installs its rote and turns it, through the playbook.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+  "round_limit": 1,
+
+  "seats": [
+    { "seat": 0, "kind": "playbook", "playbook": "scenarios/s4/a-sentry-at-the-core.playbook.jsonc" },
+    { "seat": 1, "kind": "safe" }
+  ],
+
+  "segments": [
+    { "index": 0, "length_ms": 120000, "note": "The Build row, the Sentry, the install row." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 1100,
+      "note": "The Sentry is raised." },
+    { "assert": "event_fired", "event": "rote_installed", "seat": 0, "by_tick": 1400,
+      "note": "The install row writes the Stake's rote." },
+    { "assert": "event_fired", "event": "sentry_turned", "seat": 0, "by_tick": 1400,
+      "note": "The same row turns the Sentry." },
+    { "assert": "event_fired", "event": "fired_on_card", "seat": 0, "by_tick": 2400,
+      "note": "A raw Sentry fires on what moves in its arc, its own seat's drones included." },
+    { "assert": "hash_chain_equals",
+      "golden": "tests/golden/scenarios/a-sentry-at-the-core/expected.hashes.txt",
+      "note": "Byte-identical on Windows, Linux and macOS; the rote and the facing are hashed state. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
+  ]
+}

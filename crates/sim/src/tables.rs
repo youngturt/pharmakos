@@ -1662,6 +1662,13 @@ impl TargetTable {
         &self.rotation
     }
 
+    /// The rotation column, to write into: an install row that turns a
+    /// Sentry rewrites its Build target's rotation, so a rebuilt Sentry keeps
+    /// its last facing (S4's slice 1).
+    pub fn rotations_mut(&mut self) -> &mut [u8] {
+        &mut self.rotation
+    }
+
     /// Each wall target's top, the highest voxel its box fills (S2's
     /// `site`), or [`NO_WALL`] on every other row. A wall row's box of
     /// columns is its [`TargetTable::areas`] entry. Hashed: it decides how far
@@ -3067,17 +3074,22 @@ pub enum StructureKind {
     ResonanceSpire,
     /// A wall segment (S2), priced per voxel rather than per building.
     Wall,
+    /// A Sentry (S4's slice 1; docs/design/holdfast.md, section 12): a gun and
+    /// a motion sensor that covers a quarter-circle in front of it. It runs a
+    /// rote and has no behaviour of its own.
+    Sentry,
 }
 
 impl StructureKind {
     /// Every kind, in ascending id order.
-    pub const ALL: [StructureKind; 6] = [
+    pub const ALL: [StructureKind; 7] = [
         StructureKind::Generator,
         StructureKind::Autocannon,
         StructureKind::Mortar,
         StructureKind::SurveyPost,
         StructureKind::ResonanceSpire,
         StructureKind::Wall,
+        StructureKind::Sentry,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -3090,6 +3102,7 @@ impl StructureKind {
             StructureKind::SurveyPost => 4,
             StructureKind::ResonanceSpire => 5,
             StructureKind::Wall => 6,
+            StructureKind::Sentry => 7,
         }
     }
 
@@ -3118,6 +3131,7 @@ impl StructureKind {
             4 => Some(StructureKind::SurveyPost),
             5 => Some(StructureKind::ResonanceSpire),
             6 => Some(StructureKind::Wall),
+            7 => Some(StructureKind::Sentry),
             _ => None,
         }
     }
@@ -3134,13 +3148,14 @@ impl StructureKind {
             StructureKind::SurveyPost => "survey_post",
             StructureKind::ResonanceSpire => "resonance_spire",
             StructureKind::Wall => "wall",
+            StructureKind::Sentry => "sentry",
         }
     }
 
     /// Whether a structure row of this kind can stand in this build, so a
     /// predicate asking about one can ever be true (S3's `pred`, fix pass 1):
-    /// a Generator and the base kit, which Build targets raise, and the
-    /// Resonance Spire, which a queue raises. A wall is voxels and never a
+    /// a Generator, the base kit and the Sentry, which Build targets raise,
+    /// and the Resonance Spire, which a queue raises. A wall is voxels and never a
     /// structure row, and nothing in this build raises a Survey post, so a
     /// predicate naming either is refused rather than false for ever. The
     /// verifier's `BlueprintSlots::stands_as_a_structure` and the vocabulary's
@@ -3151,7 +3166,8 @@ impl StructureKind {
             StructureKind::Generator
             | StructureKind::Autocannon
             | StructureKind::Mortar
-            | StructureKind::ResonanceSpire => true,
+            | StructureKind::ResonanceSpire
+            | StructureKind::Sentry => true,
             StructureKind::SurveyPost | StructureKind::Wall => false,
         }
     }
@@ -4460,6 +4476,12 @@ impl StructureTable {
     #[must_use]
     pub fn rotations(&self) -> &[u8] {
         &self.rotation
+    }
+
+    /// The rotation column, to write into: an install row turns a standing
+    /// Sentry (S4's slice 1).
+    pub fn rotations_mut(&mut self) -> &mut [u8] {
+        &mut self.rotation
     }
 
     /// The under-construction column, to write into. The build program clears

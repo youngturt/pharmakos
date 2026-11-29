@@ -243,9 +243,9 @@
     "code": "E0031",
     "family": "decode and version",
     "severity": "ERROR",
-    "emitter": "structure",
-    "message": "an `install_rote` row has no effect in this build, which has no Sentry yet (S4's first slice adds it); it is refused rather than ignored.",
-    "beginner": "Installing a rote on a tower comes later in the game. Nothing you wrote is dropped: take the row out yourself."
+    "emitter": "none at the skeleton (retired by S4's slice 1's sim lane, which built the install row)",
+    "message": "an `install_rote` row had no effect in the build that wrote this report, which had no Sentry yet; it was refused rather than ignored.",
+    "beginner": "Installing a rote on a tower came later in the game. Nothing you wrote was dropped."
   },
   {
     "code": "E0101",
@@ -358,6 +358,14 @@
     "emitter": "structure",
     "message": "the route has {found} steps; this build compiles at most {max}.",
     "beginner": "A route can hold only so many steps, however small each one is. Take some out."
+  },
+  {
+    "code": "E0115",
+    "family": "limits and required blocks",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "the rote has {found} cards; this build compiles at most {max}.",
+    "beginner": "A rote is a short list: a machine reads all of it on every beat. Take some cards out."
   },
   {
     "code": "E0201",
@@ -766,6 +774,14 @@
     "emitter": "structure",
     "message": "`clear_{list}` cannot stand {place}.",
     "beginner": "A `clear_` setting empties a list the beacon already holds, so it goes in a Change settings row on its own: not beside entries of the same list, and not where the beacon or its new mandate starts with no list at all."
+  },
+  {
+    "code": "E0516",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a rote names the machine `{id}`, which runs no rote; only `sentry` does.",
+    "beginner": "A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one."
   },
   {
     "code": "W0501",

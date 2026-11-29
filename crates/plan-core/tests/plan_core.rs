@@ -292,6 +292,34 @@ fn the_example_renders_to_its_prose_golden() {
 }
 
 // ---------------------------------------------------------------------------
+// The install row (S4's slice 1)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_install_row_says_its_rote_card_by_card_and_its_turn() {
+    let text = read(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("cases")
+            .join("rote_and_turn.jsonc"),
+    );
+    let canonical = canonicalise_text(&text).expect("the install fixture canonicalises");
+    let prose = render_plan(&canonical.playbook, &context(), &rules())
+        .expect("the committed rules table is complete");
+    for said in [
+        "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire, and turn the Sentry at voxel 20, 20, 12 to face east",
+        "turn the Sentry at voxel 22, 20, 12 to face west",
+        "install the rote twice for the machine sentry: card 1: when something moves in its arc, fire; card 2, and again: when something moves in its arc, fire",
+        "install the rote with no name for the machine autocannon with no cards",
+        "card 1, says nothing: when nothing the file names happens, do nothing the file names, and turn the Sentry at nowhere the file names to face a way nothing faces: quarter turns 5",
+        "install nothing, which is not a row the verifier accepts",
+    ] {
+        assert!(prose.contains(said), "the prose lacks {said:?}:\n{prose}");
+    }
+    assert_golden("rote_and_turn", "prose.txt", &prose);
+}
+
+// ---------------------------------------------------------------------------
 // Targeting's sites (S1, task `tgtv`)
 // ---------------------------------------------------------------------------
 
@@ -493,6 +521,8 @@ fn rendered_cases() -> Vec<(&'static str, String)> {
         ("predicates_and_toward", case("predicates_and_toward")),
         // S3's `fixq`: values at their defaults, chipped, some outside.
         ("defaults", case("defaults")),
+        // S4's slice 1: the install row, its rote and its turn.
+        ("rote_and_turn", case("rote_and_turn")),
     ]
 }
 

@@ -487,13 +487,16 @@ pub const CATALOGUE: &[Entry] = &[
         emitter: Emitter::Stage(Stage::Decode),
     },
     // S4's slice 1's contract: the interface row `install_rote`, which the
-    // sim refuses at the seal until the lane that stores a rote at a Stake
-    // builds it (`crate::refusals`), E0009's kin.
+    // sim refused at the seal until the slice's sim lane built it and the
+    // Sentry (decisions-log items 237 and 239). The code keeps its number,
+    // raised by nothing.
     Entry {
         code: "E0031",
         family: Family::DecodeAndVersion,
         severity: Severity::Error,
-        emitter: Emitter::Stage(Stage::Structure),
+        emitter: Emitter::NoneYet(
+            "retired by S4's slice 1's sim lane, which built the install row",
+        ),
     },
     // --- E01xx: limits and required blocks -----------------------------------
     Entry {
@@ -587,6 +590,15 @@ pub const CATALOGUE: &[Entry] = &[
     // let a route the sim refuses qualify.
     Entry {
         code: "E0114",
+        family: Family::LimitsAndRequiredBlocks,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // S4's slice 1: a rote of more cards than the sim compiles
+    // (`PlanError::TooManyCards`), the ceiling read from the sim's own
+    // `MAX_ROTE_CARDS`, as E0113 reads `MAX_HANDLERS`.
+    Entry {
+        code: "E0115",
         family: Family::LimitsAndRequiredBlocks,
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
@@ -942,6 +954,15 @@ pub const CATALOGUE: &[Entry] = &[
     // nothing, which the sim's compile refuses (`PlanError::ClearRefused`).
     Entry {
         code: "E0515",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // S4's slice 1: a rote for a kind of machine that runs none
+    // (`PlanError::RoteMachine`). Only the Sentry runs a rote until every gun
+    // moves onto cards.
+    Entry {
+        code: "E0516",
         family: Family::SettingsAndRecycle,
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),

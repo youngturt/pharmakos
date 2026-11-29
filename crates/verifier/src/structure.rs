@@ -241,6 +241,74 @@ fn budget(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
     }
 }
 
+/// An `install_rote` row's shape (S4's slice 1), each as the sim's compile
+/// refuses it (`compile_install`): a row with neither a rote nor a turn, a
+/// rote with no card or with a card missing its reading or its action
+/// (`E0101`, and `E0111` for a block that says nothing), more cards than the
+/// sim compiles (`E0115`, the ceiling the sim's own `MAX_ROTE_CARDS`), a rote
+/// for a machine that runs none (`E0516`), and a turn that names no tower
+/// (`E0101`). The turn's rotation and its tower's place on the map are the
+/// semantic stage's (`E0505`, `E0402`).
+fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out: &mut Builder) {
+    if install.rote.is_none() && install.turn.is_none() {
+        out.emit(Diag::new("E0101", at).arg("what", "`rote` or `turn`"));
+        return;
+    }
+    if let Some(rote) = install.rote.as_ref() {
+        let rote_at = pointer::child(at, "rote");
+        let runs = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
+            .is_some_and(pharmakos_sim::rote::runs_a_rote);
+        if !runs {
+            out.emit(
+                Diag::new("E0516", pointer::child(&rote_at, "machine"))
+                    .arg_text("id", &rote.machine),
+            );
+        }
+        let cards_at = pointer::child(&rote_at, "cards");
+        if rote.cards.is_empty() {
+            out.emit(Diag::new("E0101", cards_at.clone()).arg("what", "`cards`"));
+        }
+        let max = pharmakos_sim::rote::MAX_ROTE_CARDS;
+        if rote.cards.len() > max {
+            out.emit(
+                Diag::new("E0115", pointer::at(&cards_at, max))
+                    .arg("found", rote.cards.len())
+                    .arg("max", max),
+            );
+        }
+        for (index, card) in rote.cards.iter().enumerate() {
+            let here = pointer::at(&cards_at, index);
+            match card.when.as_ref() {
+                None => out
+                    .emit(Diag::new("E0101", pointer::child(&here, "when")).arg("what", "`when`")),
+                Some(when) if when.reading.is_none() => out.emit(
+                    Diag::new("E0111", pointer::child(&here, "when")).arg("field", "reading"),
+                ),
+                Some(_) => {}
+            }
+            match card.act.as_ref() {
+                None => {
+                    out.emit(Diag::new("E0101", pointer::child(&here, "act")).arg("what", "`act`"));
+                }
+                Some(act) if act.action.is_none() => out
+                    .emit(Diag::new("E0111", pointer::child(&here, "act")).arg("field", "action")),
+                Some(_) => {}
+            }
+        }
+    }
+    if let Some(turn) = install.turn.as_ref()
+        && turn.tower.is_none()
+    {
+        out.emit(
+            Diag::new(
+                "E0101",
+                pointer::child(&pointer::child(at, "turn"), "tower"),
+            )
+            .arg("what", "`tower`"),
+        );
+    }
+}
+
 /// `E0113`: more handlers than the sim compiles (decisions-log item 145 (5)).
 ///
 /// The ceiling is the sim's own `MAX_HANDLERS`, read here and never written a
@@ -379,14 +447,11 @@ fn walk_action(kind: &step::Kind, at: &str, out: &mut Builder) {
                             Some(_) => {}
                         }
                     }
-                    // Refused whole by `E0031` (`crate::refusals`), so nothing
-                    // inside it is judged yet: the row with neither a rote
-                    // nor a turn, the empty rote and the card missing its
-                    // reading or its action are slice 1's verifier lane's,
-                    // which lifts the refusal.
+                    Some(interface_row::Row::InstallRote(install)) => {
+                        install_row(&pointer::child(&row_at, "install_rote"), install, out);
+                    }
                     Some(
-                        interface_row::Row::InstallRote(_)
-                        | interface_row::Row::SetMandate(_)
+                        interface_row::Row::SetMandate(_)
                         | interface_row::Row::SetMandateSettings(_)
                         | interface_row::Row::SetPriority(_)
                         | interface_row::Row::Recycle(_),

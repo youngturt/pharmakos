@@ -1,0 +1,68 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0101",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when",
+      "message": "`when` is required and is missing.",
+      "beginner": "A part that every playbook must have is not here."
+    },
+    {
+      "code": "E0111",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/1/when",
+      "message": "`reading` is unset; an unset choice is an error, never a default.",
+      "beginner": "One of the choices here has been left blank."
+    },
+    {
+      "code": "E0111",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/1/act",
+      "message": "`action` is unset; an unset choice is an error, never a default.",
+      "beginner": "One of the choices here has been left blank."
+    },
+    {
+      "code": "E0101",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/1/install_rote/turn/tower",
+      "message": "`tower` is required and is missing.",
+      "beginner": "A part that every playbook must have is not here."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0505",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/1/install_rote/turn/rotation_quarter_turns",
+      "message": "`rotation_quarter_turns` is 5; it must be between 0 and 3.",
+      "beginner": "A building turns in quarter turns: none, one, two or three.",
+      "suggestions": [
+        {
+          "title": "Bring the rotation into range",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/1/install_rote/turn/rotation_quarter_turns\",\"value\":1}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    }
+  ],
+  "report_hash": "RIkoADfxMQc=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "Y0K7cAWlJcc=",
+  "verifier_version": "0.1.0-s4.0",
+  "size_units": 3,
+  "size_budget": 128
+}
+

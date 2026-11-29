@@ -2792,7 +2792,14 @@ impl Surface {
             // ends (item 145 (7); S3's plan, item 156). What an onlooker sees
             // is the Spire itself, when one is built.
             | EventKind::LicenceAwarded
-            | EventKind::LicenceVoided => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::LicenceVoided
+            // S4's slice 1: a rote installed, a Sentry turned and a card that
+            // fired are a seat's own machines and orders (`holdfast.md`,
+            // section 13: holdfast events are private to their owner). What
+            // an onlooker sees is the shot's damage.
+            | EventKind::RoteInstalled
+            | EventKind::SentryTurned
+            | EventKind::FiredOnCard => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -5116,7 +5123,10 @@ mod tests {
         // Plus S3's `lic`'s two, `licence_awarded` and `licence_voided`: the
         // seat's own licences, announced to it alone until the recap's fog
         // rule opens them at the match's end (item 145 (7)).
-        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2);
+        //
+        // Plus S4's slice 1's three, `rote_installed`, `sentry_turned` and
+        // `fired_on_card`: a seat's own machines and orders.
+        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3);
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
             Ok(Audience::World { .. })
