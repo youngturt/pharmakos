@@ -128,8 +128,13 @@ fn playbook(route: &str) -> String {
 
 /// One visit to the core, `b_01`, whose rows are `rows`, a JSON list's inside.
 fn visit(rows: &str) -> String {
+    visit_as("visit", rows)
+}
+
+/// [`visit`] under another label, for a route that visits twice.
+fn visit_as(label: &str, rows: &str) -> String {
     format!(
-        r#"{{"label":"visit","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{rows}]}}}}"#
+        r#"{{"label":"{label}","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{rows}]}}}}"#
     )
 }
 
@@ -335,29 +340,44 @@ fn a_sentry_ringed_by_its_own_holdings_is_warned_with_no_fix() {
     assert_eq!(arc.fix, None, "no facing is clear, so no Fix is offered");
 }
 
-/// The rows are read in the file's order and the last one that writes a
-/// tower's facing is the one warned: a target turned clear by a later row
-/// raises nothing, one turned into a hazard is warned on the turn, and a turn
-/// that comes before the Sentry is raised turns nothing.
+/// Every facing a row may leave a Sentry with is warned on that row, and no
+/// row silences another's: the Ledger does not know what will stand when a
+/// row runs. A turn is read on a Sentry raised in an earlier step, and not on
+/// one raised in the same visit, which is not yet there to turn; a second
+/// `add_build_target` on a claimed anchor is skipped, as the sim skips it.
 #[test]
-fn the_last_row_that_faces_a_sentry_is_the_one_warned() {
-    let facing_west = target("sentry", 88, 11, 3);
-    let facing_north = target("sentry", 88, 11, 0);
-    let turned_clear = warned(&playbook(&visit(&format!(
-        "{facing_west},{}",
-        turn(88, 11, 0)
-    ))));
-    assert!(turned_clear.is_empty(), "{:?}", said(&turned_clear));
+fn each_row_is_warned_on_the_facing_it_may_leave() {
+    let west = target("sentry", 88, 11, 3);
+    let north = target("sentry", 88, 11, 0);
+    let target_row = TARGET_ROTATION;
+    let later_turn =
+        "/declarative/route/1/interface/rows/0/install_rote/turn/rotation_quarter_turns";
+    let paths =
+        |found: &[Arc]| -> Vec<String> { found.iter().map(|arc| arc.path.clone()).collect() };
 
-    let turned_west = warned(&playbook(&visit(&format!(
-        "{facing_north},{}",
-        turn(88, 11, 3)
-    ))));
-    let arc = only(&turned_west);
-    assert_eq!(arc.code, "W0710");
-    let turn_rotation =
-        "/declarative/route/0/interface/rows/1/install_rote/turn/rotation_quarter_turns";
-    assert_eq!(arc.path, turn_rotation);
+    // Raised facing the core, and turned clear in a later step: it stands
+    // facing the core until that visit, so the target is still warned.
+    let turned_clear_later = warned(&playbook(&format!(
+        "{},{}",
+        visit(&west),
+        visit_as("again", &turn(88, 11, 0))
+    )));
+    assert_eq!(
+        paths(&turned_clear_later),
+        vec![target_row],
+        "{:?}",
+        said(&turned_clear_later)
+    );
+
+    // Raised clear, and turned to face the core in a later step: the turn is
+    // warned, in its own words.
+    let turned_west_later = warned(&playbook(&format!(
+        "{},{}",
+        visit(&north),
+        visit_as("again", &turn(88, 11, 3))
+    )));
+    let arc = only(&turned_west_later);
+    assert_eq!(arc.path, later_turn);
     assert!(
         arc.message
             .starts_with("the Sentry this row turns will face west, and your beacon b_01"),
@@ -368,23 +388,39 @@ fn the_last_row_that_faces_a_sentry_is_the_one_warned() {
         arc.fix,
         Some((
             String::from("Turn the Sentry to face north"),
-            format!(r#"[{{"op":"add","path":"{turn_rotation}","value":0}}]"#)
+            format!(r#"[{{"op":"add","path":"{later_turn}","value":0}}]"#)
         ))
     );
 
-    let turned_too_soon = warned(&playbook(&visit(&format!(
-        "{},{facing_north}",
-        turn(88, 11, 3)
-    ))));
-    assert!(
-        turned_too_soon.is_empty(),
-        "no Sentry stood to turn, and the target that raises it faces north: {:?}",
-        said(&turned_too_soon)
+    // A turn in the same visit as the target finds no Sentry yet: it is not
+    // read, whichever way it would turn it.
+    let same_visit_clear = warned(&playbook(&visit(&format!("{west},{}", turn(88, 11, 0)))));
+    assert_eq!(
+        paths(&same_visit_clear),
+        vec![target_row],
+        "{:?}",
+        said(&same_visit_clear)
     );
-    // A turn that names a tower where nothing stands and nothing is raised
-    // fails in the Push, and is no Sentry to warn about.
+    let same_visit_west = warned(&playbook(&visit(&format!("{north},{}", turn(88, 11, 3)))));
+    assert!(same_visit_west.is_empty(), "{:?}", said(&same_visit_west));
+
+    // A turn before the step that raises its Sentry, and a turn on a tower
+    // where nothing stands and nothing is raised, turn nothing.
+    let too_soon = warned(&playbook(&format!(
+        "{},{}",
+        visit(&turn(88, 11, 3)),
+        visit_as("again", &north)
+    )));
+    assert!(too_soon.is_empty(), "{:?}", said(&too_soon));
     let no_tower = warned(&playbook(&visit(&turn(88, 11, 3))));
     assert!(no_tower.is_empty(), "{:?}", said(&no_tower));
+
+    // Two added targets on one anchor: the first claims it, the second is
+    // skipped.
+    let claimed = warned(&playbook(&visit(&format!("{west},{north}"))));
+    assert_eq!(paths(&claimed), vec![target_row], "{:?}", said(&claimed));
+    let claimed_clear = warned(&playbook(&visit(&format!("{north},{west}"))));
+    assert!(claimed_clear.is_empty(), "{:?}", said(&claimed_clear));
 }
 
 /// A Build settings row's target is read as an `add_build_target` row's is.
@@ -548,10 +584,13 @@ fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
     )
 }
 
-/// A Sentry that stands, which no row of the playbook touches, is read from
-/// the snapshot and warned at the root, with no Fix: turning it takes a
-/// visit. A turn row that faces it clear silences the warning, and one that
-/// leaves it facing the core is warned on the row, with the Fix.
+/// A Sentry that stands, which no row of the route re-faces, is read from the
+/// snapshot and warned at the root, with no Fix: turning it takes a visit.
+/// A turn naming its voxel, or a Build settings row's target on its anchor,
+/// re-faces it: the root warning goes and the row is warned on the facing it
+/// writes. An added target on its anchor is skipped by the sim and a turn at
+/// another height names no Sentry: neither is read, and the root warning
+/// stays.
 #[test]
 fn a_sentry_that_stands_is_read_from_the_snapshot() {
     let (snapshot, core, sentry) = a_world_with_a_standing_sentry();
@@ -562,13 +601,15 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
         true,
     ));
     let rules = rules();
+    let with_rows = |rows: &str| arcs(&check(&playbook(&visit(rows)), &scope, &snapshot, &rules));
     let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
     let found = arcs(&check(&idle, &scope, &snapshot, &rules));
     let arc = only(&found);
     assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
     assert!(
         arc.message.starts_with(&format!(
-            "your Sentry at ({}, {}, {}) faces north, and your beacon b_01 may stand in its arc;",
+            "your Sentry at ({}, {}, {}), which an install row's turn at a visit re-faces, \
+             faces north, and your beacon b_01 may stand in its arc;",
             sentry.x, sentry.y, sentry.z
         )),
         "{}",
@@ -576,20 +617,20 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
     );
     assert_eq!(arc.fix, None);
 
-    let turn_it = |turns: u32| {
-        let row = format!(
-            r#"{{"install_rote":{{"turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":{turns}}}}}}}"#,
-            sentry.x, sentry.y, sentry.z
-        );
-        arcs(&check(&playbook(&visit(&row)), &scope, &snapshot, &rules))
+    // A turn naming its voxel.
+    let turn_to = |z: i32, turns: u32| {
+        format!(
+            r#"{{"install_rote":{{"turn":{{"tower":{{"x":{},"y":{},"z":{z}}},"rotation_quarter_turns":{turns}}}}}}}"#,
+            sentry.x, sentry.y
+        )
     };
-    let clear = turn_it(2);
+    let clear = with_rows(&turn_to(sentry.z, 2));
     assert!(
         clear.is_empty(),
         "turned south, away from the core: {:?}",
         said(&clear)
     );
-    let still = turn_it(0);
+    let still = with_rows(&turn_to(sentry.z, 0));
     let arc = only(&still);
     assert_eq!(
         arc.path,
@@ -602,6 +643,42 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
         arc.message
     );
     assert!(arc.fix.is_some(), "a row is there to fix");
+    // A turn at another height names no Sentry: the root warning stays.
+    let wrong_height = with_rows(&turn_to(sentry.z.saturating_add(1), 2));
+    assert_eq!(only(&wrong_height).path, "", "{:?}", said(&wrong_height));
+
+    // A Build settings row whose target is on its anchor turns it.
+    let settings = |turns: u32| {
+        format!(
+            r#"{{"set_mandate_settings":{{"build":{{"targets":[{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{},"y":{},"z":{}}}}},"rotation_quarter_turns":{turns}}}],"rebuild_destroyed":true,"terraform":"NONE"}}}}}}"#,
+            sentry.x, sentry.y, sentry.z
+        )
+    };
+    let reset_clear = with_rows(&settings(2));
+    assert!(reset_clear.is_empty(), "{:?}", said(&reset_clear));
+    let reset_north = with_rows(&settings(0));
+    let arc = only(&reset_north);
+    assert!(
+        arc.path
+            .ends_with("/set_mandate_settings/build/targets/0/rotation_quarter_turns"),
+        "{}",
+        arc.path
+    );
+    assert!(
+        arc.message
+            .starts_with("the Sentry this target turns will face north"),
+        "{}",
+        arc.message
+    );
+
+    // An added target on its anchor is skipped by the sim: nothing is said of
+    // the row, and the Sentry is still warned as it stands.
+    let added = format!(
+        r#"{{"add_build_target":{{"target":{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{},"y":{},"z":{}}}}},"rotation_quarter_turns":2}}}}}}"#,
+        sentry.x, sentry.y, sentry.z
+    );
+    let skipped = with_rows(&added);
+    assert_eq!(only(&skipped).path, "", "{:?}", said(&skipped));
 
     // The same bytes read for another seat hold no Sentry of its own.
     let theirs = Scope::new(

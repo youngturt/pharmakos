@@ -833,7 +833,7 @@ pub fn verify_counted_at_cap(
             let snapshot = input.decode_snapshot();
             estimate::run(playbook, input, &snapshot, &mut out);
             lint::run(playbook, input.scope, limits, &symbols, &mut out);
-            arc::run(playbook, input.scope, &snapshot, limits, &mut out);
+            arc::run(playbook, input.scope, &snapshot, limits, units, &mut out);
         }
     }
 

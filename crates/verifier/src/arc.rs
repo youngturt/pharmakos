@@ -8,7 +8,7 @@
 //! A basic Sentry fires on whatever moves in the quarter it faces, its own
 //! seat's units included, so a Sentry whose arc lies over the ground the
 //! seat's own units walk is a hazard its player should see before the seal.
-//! Four warnings, one of each at most a Sentry:
+//! Four warnings, one of each at most for a facing a Sentry may be left with:
 //!
 //! * `W0710`: one of the seat's own beacons stands in the arc;
 //! * `W0711`: the haul between one of the seat's Mine beacons and a seam
@@ -21,25 +21,40 @@
 //!   beacon that holds it, lies in the arc, which is where its build drones
 //!   walk and work.
 //!
-//! # Which Sentries
+//! # Which facings
 //!
-//! One Sentry a column, facing the way it will after this playbook's rows:
+//! The Ledger does not know what the Push will have built by the time a row
+//! runs, so it does not work out the one facing a Sentry ends with. It warns
+//! on **every facing a Sentry may be left with**, each on the row that writes
+//! it, and lets a row silence another's warning only where the sim is sure to
+//! apply it:
 //!
-//! * **those that stand**, the seat's own, read from the frozen snapshot the
-//!   verifier is handed (a Sentry going up among them, a ruin not);
-//! * **those this playbook raises**: a `sentry` Build target anchored at a
-//!   voxel, or `on` a feature named by its id. A described anchor is the
-//!   sim's to place and is not read, and a beacon anchor is refused for a
-//!   Build target (`E0011`);
-//! * **a turn**, an install row's, re-faces the Sentry on the tower it names
-//!   when one stands there or an earlier row of this playbook raises one;
-//!   otherwise the row fails in the Push (`no_such_machine`) and there is no
-//!   Sentry to warn about.
-//!
-//! The rows are read in the order the file writes them and the last one that
-//! writes a column's facing is the one warned, on its own row, because that
-//! is the facing the Sentry is left with. A Sentry no row of this playbook
-//! touches is warned at the root, with no Fix: turning it takes a visit.
+//! * **A Sentry that stands**, the seat's own, read from the frozen snapshot
+//!   the verifier is handed (one going up among them, a ruin not), is warned
+//!   on the facing it has, at the file's root and with no Fix: turning it
+//!   takes a visit. That warning is silenced by a row of the route that
+//!   re-faces it: an install row's turn naming its voxel, or a Build settings
+//!   row whose target is anchored at its voxel (the sim keeps the Sentry and
+//!   turns it, decisions-log item 239 (6)). The row is then warned on the
+//!   facing it writes. A row of a rule's response re-faces it only if the
+//!   rule fires, so it is warned on its own facing and silences nothing.
+//! * **An `add_build_target` on an anchor a Sentry stands on** is skipped by
+//!   the sim (the anchor is claimed) and turns nothing: it is not read. Nor
+//!   is any target on a stood column at another height, which the sim never
+//!   builds while the Sentry stands there.
+//! * **A Sentry this playbook raises**, a `sentry` Build target anchored at a
+//!   voxel or `on` a feature named by its id, is warned on the facing the
+//!   target writes: it stands that way from the moment it is raised. The
+//!   first `add_build_target` on an anchor claims it and a later one is
+//!   skipped, as the sim skips it. A described anchor is the sim's to place
+//!   and is not read, and a beacon anchor is refused for a Build target
+//!   (`E0011`).
+//! * **A turn of a Sentry this playbook raises** is warned on its own facing
+//!   too, when the row that raises it is in an earlier step of the route (or
+//!   either row is in a rule's response): in the same visit the Sentry is not
+//!   yet there to turn, and the row fails in the Push (`no_such_machine`). A
+//!   turn that names a tower where nothing stands and nothing is raised is
+//!   not read.
 //!
 //! # They say "may"
 //!
@@ -51,11 +66,16 @@
 //!   is where inside its column a unit stands, so the edge of an arc is right
 //!   to within a column.
 //! * **Every walk is a straight leg** between two places the file and the
-//!   snapshot name: a Mine beacon and its seam, a beacon and its Build site,
+//!   snapshot name: a Mine beacon and a seam, a beacon and its Build site,
 //!   one route step's place and the next's. The Ledger holds no pathfinder
 //!   and never predicts what will cross an arc (AGENTS.md section 3, rule 2),
 //!   so a real walk may cross an arc these legs miss, and miss one they
 //!   cross.
+//! * **A haul is every live seam whose anchor is within a Mine beacon's
+//!   sphere on both axes.** The sim sends a beacon's miners to one seam and
+//!   judges its whole patch, which the snapshot's fact table does not hold,
+//!   so a haul may be named that no drone walks. Only the Mine beacons the
+//!   snapshot shows are read, not one this playbook places.
 //! * **Not every unit is read.** Guards that walk with the Keybearer, and
 //!   drones re-homing or fleeing, walk ground no playbook names.
 //!
@@ -70,12 +90,14 @@
 //!
 //! A playbook past the size budget (`E0110`) is not read: a Build target
 //! costs a size unit and so does a route step, so inside the budget the
-//! Sentries read are those that stand and at most the budget's worth more,
-//! and the legs at most the budget's. A place off the map is `E0402`'s and is
-//! not read, and a leg is walked only where it runs beside the Sentry, at
-//! most the arc's width in columns.
+//! targets read are at most the budget's and the legs at most the budget's.
+//! A turn-only install row costs no unit, so a file may hold thousands; one
+//! that names no Sentry costs a lookup and nothing more. A place off the map
+//! is `E0402`'s and is not read, and a leg is walked only where it runs
+//! beside the Sentry, at most the arc's width in columns.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
@@ -98,41 +120,40 @@ use crate::walk::{self, Holder, Visit};
 /// A column of the map, `(x, y)`.
 type Column = (i32, i32);
 
-/// Run the pass (the module doc).
+/// Run the pass (the module doc). `units` is the playbook's size, which the
+/// caller has counted.
 pub(crate) fn run(
     playbook: &Playbook,
     scope: &Scope,
     snapshot: &Result<Snapshot, SnapshotError>,
     limits: &Limits,
+    units: u32,
     out: &mut Builder,
 ) {
-    if crate::size::size_units(playbook) > limits.size_budget_units() {
+    if units > limits.size_budget_units() {
         return;
     }
     let mut written = Written {
         scope,
         limits,
-        rows: Vec::new(),
+        targets: Vec::new(),
+        turns: Vec::new(),
         sites: Vec::new(),
     };
     walk::walk(playbook, &mut written);
-    written.rows.sort_by(|a, b| a.order.cmp(&b.order));
-
-    let mut sentries = standing(snapshot, scope, limits);
-    for row in written.rows {
-        match row.kind {
-            RowKind::Target => {
-                sentries.insert(row.column, row.sentry);
-            }
-            // A turn re-faces a Sentry that is there to turn.
-            RowKind::Turn => {
-                if let Some(held) = sentries.get_mut(&row.column) {
-                    *held = row.sentry;
-                }
-            }
+    let mut standing = standing(snapshot, scope, limits);
+    let mut facings = written.facings(&mut standing);
+    for (column, stood) in &standing {
+        if !stood.silenced {
+            facings.push(Facing {
+                column: *column,
+                at: Some(stood.at),
+                turns: stood.facing,
+                source: Source::Standing,
+            });
         }
     }
-    if sentries.is_empty() {
+    if facings.is_empty() {
         return;
     }
 
@@ -146,39 +167,62 @@ pub(crate) fn run(
         },
     };
     let range = i64::from(limits.sentry_range_voxels());
-    for (column, sentry) in &sentries {
-        Hazards::of(*column, range, scope, &ground).report(*column, sentry, out);
+    // What a column's four arcs hold is the same for every facing written on
+    // it: worked out once a column.
+    let mut hazards: BTreeMap<Column, Hazards<'_>> = BTreeMap::new();
+    for facing in &facings {
+        hazards
+            .entry(facing.column)
+            .or_insert_with(|| Hazards::of(facing.column, range, scope, &ground))
+            .report(facing, out);
     }
 }
 
-/// One Sentry, as it will face.
-struct Sentry {
-    /// Its voxel, where the file or the snapshot says one, for the map.
+/// One facing a Sentry may be left with.
+struct Facing {
+    column: Column,
+    /// The Sentry's voxel, where the file or the snapshot says one, for the
+    /// map.
     at: Option<Voxel>,
-    /// The way it faces, 0 to 3: quarter turns clockwise from north.
-    facing: u8,
+    /// 0 to 3: quarter turns clockwise from north.
+    turns: u8,
     /// What says so.
     source: Source,
 }
 
-/// What a Sentry's facing was read from.
+/// What a facing was read from.
 enum Source {
-    /// The snapshot: it stands, and no row of this playbook touches it.
+    /// The snapshot: the Sentry stands, and no row of the route re-faces it.
     Standing,
-    /// A Build target's `rotation_quarter_turns`, at this JSON Pointer.
-    Target(String),
-    /// An install row's turn's `rotation_quarter_turns`, at this JSON Pointer.
-    Turn(String),
+    /// A Build target that raises the Sentry: its `rotation_quarter_turns`,
+    /// at this JSON Pointer.
+    Raised(String),
+    /// A Build settings row's target on a Sentry that stands, which the sim
+    /// turns: its `rotation_quarter_turns`, at this JSON Pointer.
+    Reset(String),
+    /// An install row's turn: its `rotation_quarter_turns`, at this JSON
+    /// Pointer.
+    Turned(String),
+}
+
+/// A Sentry the snapshot shows standing.
+struct Standing {
+    at: Voxel,
+    facing: u8,
+    /// A row of the route re-faces it, so the facing it has is not one it is
+    /// left with.
+    silenced: bool,
 }
 
 /// The seat's own Sentries in the snapshot, by column: standing or going up,
 /// never a ruin. A snapshot that does not decode holds none this pass can
-/// read (`W0707` says so, at the estimate stage).
+/// read (`W0707` says so, at the estimate stage), and a row whose columns do
+/// not all hold it is not a Sentry this pass can place.
 fn standing(
     snapshot: &Result<Snapshot, SnapshotError>,
     scope: &Scope,
     limits: &Limits,
-) -> BTreeMap<Column, Sentry> {
+) -> BTreeMap<Column, Standing> {
     let mut found = BTreeMap::new();
     let Ok(snapshot) = snapshot else {
         return found;
@@ -217,53 +261,49 @@ fn standing(
         }
         found.insert(
             (at.x, at.y),
-            Sentry {
-                at: Some(at),
+            Standing {
+                at,
                 facing,
-                source: Source::Standing,
+                silenced: false,
             },
         );
     }
     found
 }
 
-/// One row of the playbook that writes a Sentry's facing.
-struct Row {
-    /// Where it stands in the file, for the order the rows are read in.
-    order: Vec<Token>,
+/// The step of the route a JSON Pointer lies in, from 0, or `None` for a
+/// place outside the route (a rule's response).
+fn step_in_route(at: &str) -> Option<usize> {
+    let rest = at.strip_prefix("/declarative/route/")?;
+    let digits = match rest.split_once('/') {
+        Some((digits, _)) => digits,
+        None => rest,
+    };
+    digits.parse().ok()
+}
+
+/// A `sentry` Build target the playbook writes.
+struct Target {
+    /// The JSON Pointer of its `rotation_quarter_turns`.
+    rotation_at: String,
     column: Column,
-    kind: RowKind,
-    sentry: Sentry,
+    /// Its voxel, when it is anchored at one.
+    voxel: Option<Voxel>,
+    facing: u8,
+    /// An `add_build_target` row's, which the sim skips on a claimed anchor;
+    /// otherwise a Build settings row's, which rewrites the list.
+    added: bool,
+    /// The route step it is written in, or `None` in a rule's response.
+    step: Option<usize>,
 }
 
-/// What a row does.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RowKind {
-    /// A Build target: it raises the Sentry, or turns the one that stands.
-    Target,
-    /// An install row's turn.
-    Turn,
-}
-
-/// One token of a JSON Pointer, ordered so that list indexes compare as
-/// numbers: the tenth row comes after the second.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Token {
-    Index(u64),
-    Name(String),
-}
-
-/// A JSON Pointer as the order its place has in the file: inside a list, the
-/// rows' own order, which is the order a visit applies them in; down the
-/// route, the steps'.
-fn order_of(at: &str) -> Vec<Token> {
-    at.split('/')
-        .skip(1)
-        .map(|token| match token.parse::<u64>() {
-            Ok(index) => Token::Index(index),
-            Err(_) => Token::Name(token.to_owned()),
-        })
-        .collect()
+/// An install row's turn.
+struct Turn {
+    /// The JSON Pointer of its `rotation_quarter_turns`.
+    rotation_at: String,
+    tower: Voxel,
+    facing: u8,
+    step: Option<usize>,
 }
 
 /// A Build site the playbook writes: its column, and the column of the beacon
@@ -273,12 +313,96 @@ struct Site {
     holder: Option<Column>,
 }
 
-/// The walk that finds the rows and the sites.
+/// The walk that finds the targets, the turns and the sites.
 struct Written<'a> {
     scope: &'a Scope,
     limits: &'a Limits,
-    rows: Vec<Row>,
+    targets: Vec<Target>,
+    turns: Vec<Turn>,
     sites: Vec<Site>,
+}
+
+impl Written<'_> {
+    /// Every facing the playbook's rows may leave a Sentry with (the module
+    /// doc's "Which facings"), marking each standing Sentry a row of the
+    /// route re-faces.
+    fn facings(&self, standing: &mut BTreeMap<Column, Standing>) -> Vec<Facing> {
+        let mut facings = Vec::new();
+        // The Sentries this playbook raises, by column: the voxel each is
+        // anchored at and the step that raises it.
+        let mut raised: BTreeMap<Column, (Option<Voxel>, Option<usize>)> = BTreeMap::new();
+        for target in &self.targets {
+            let source = match standing.get_mut(&target.column) {
+                // On a standing Sentry's own anchor: an added target is
+                // skipped by the sim, and a settings row's turns the Sentry.
+                Some(stood) if target.voxel == Some(stood.at) => {
+                    if target.added {
+                        continue;
+                    }
+                    if target.step.is_some() {
+                        stood.silenced = true;
+                    }
+                    Source::Reset(target.rotation_at.clone())
+                }
+                // On a stood column at another height: never built while the
+                // Sentry stands there.
+                Some(_) => continue,
+                None => {
+                    match raised.entry(target.column) {
+                        // The anchor is claimed by an earlier row of this
+                        // file: an added target is skipped.
+                        Entry::Occupied(_) => {
+                            if target.added {
+                                continue;
+                            }
+                        }
+                        Entry::Vacant(free) => {
+                            free.insert((target.voxel, target.step));
+                        }
+                    }
+                    Source::Raised(target.rotation_at.clone())
+                }
+            };
+            facings.push(Facing {
+                column: target.column,
+                at: target.voxel,
+                turns: target.facing,
+                source,
+            });
+        }
+        for turn in &self.turns {
+            let column = (turn.tower.x, turn.tower.y);
+            let read = match standing.get_mut(&column) {
+                Some(stood) => {
+                    let named = stood.at == turn.tower;
+                    if named && turn.step.is_some() {
+                        stood.silenced = true;
+                    }
+                    named
+                }
+                None => match raised.get(&column) {
+                    // Raised in an earlier step of the route, or one of the
+                    // two rows is in a rule's response.
+                    Some((voxel, raised_in)) if *voxel == Some(turn.tower) => {
+                        match (raised_in, turn.step) {
+                            (Some(raised_in), Some(turned_in)) => turned_in > *raised_in,
+                            _ => true,
+                        }
+                    }
+                    _ => false,
+                },
+            };
+            if read {
+                facings.push(Facing {
+                    column,
+                    at: Some(turn.tower),
+                    turns: turn.facing,
+                    source: Source::Turned(turn.rotation_at.clone()),
+                });
+            }
+        }
+        facings
+    }
 }
 
 impl Visit for Written<'_> {
@@ -300,21 +424,17 @@ impl Visit for Written<'_> {
         let Ok(facing @ 0..=3) = u8::try_from(target.rotation_quarter_turns) else {
             return;
         };
-        let rotation_at = pointer::child(at, "rotation_quarter_turns");
-        self.rows.push(Row {
-            order: order_of(at),
+        self.targets.push(Target {
+            rotation_at: pointer::child(at, "rotation_quarter_turns"),
             column,
-            kind: RowKind::Target,
-            sentry: Sentry {
-                at: voxel,
-                facing,
-                source: Source::Target(rotation_at),
-            },
+            voxel,
+            facing,
+            added: at.ends_with("/add_build_target/target"),
+            step: step_in_route(at),
         });
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
-        let rows_base = pointer::child(at, "rows");
         for (index, row) in interface.rows.iter().enumerate() {
             let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
                 continue;
@@ -332,18 +452,17 @@ impl Visit for Written<'_> {
                 continue;
             }
             let turn_at = pointer::child(
-                &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
+                &pointer::child(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    "install_rote",
+                ),
                 "turn",
             );
-            self.rows.push(Row {
-                order: order_of(&turn_at),
-                column: (tower.x, tower.y),
-                kind: RowKind::Turn,
-                sentry: Sentry {
-                    at: Some(tower),
-                    facing,
-                    source: Source::Turn(pointer::child(&turn_at, "rotation_quarter_turns")),
-                },
+            self.turns.push(Turn {
+                rotation_at: pointer::child(&turn_at, "rotation_quarter_turns"),
+                tower,
+                facing,
+                step: step_in_route(at),
             });
         }
     }
@@ -432,9 +551,12 @@ struct Haul<'a> {
     leg: Leg,
 }
 
-/// Every haul the snapshot shows: each own Mine beacon against each live seam
-/// whose column is inside its sphere, the radius the view holds for it or the
-/// rules table's base (the sim sends a miner to a seam its beacon covers).
+/// Every haul the snapshot may show: each own Mine beacon against each live
+/// seam whose anchor is within its sphere's radius on both axes, the radius
+/// the view holds for the beacon or the rules table's base. The sim tests a
+/// seam's whole patch against that square and then its columns' distance,
+/// and the fact table holds the anchor alone, so the square is the reading
+/// that leaves no seam out for its anchor's place inside it.
 fn hauls<'a>(scope: &'a Scope, limits: &Limits) -> Vec<Haul<'a>> {
     let mut hauls = Vec::new();
     for own in scope.own_beacons() {
@@ -451,12 +573,11 @@ fn hauls<'a>(scope: &'a Scope, limits: &Limits) -> Vec<Haul<'a>> {
             if feature.kind != FeatureKind::Seam || !feature.live || !on_the_map(seam, limits) {
                 continue;
             }
-            // Both columns are on the map: the differences and their squares
-            // are far inside an `i64`.
+            // Both columns are on the map: the differences are far inside
+            // an `i64`.
             let dx = i64::from(seam.0).wrapping_sub(i64::from(home.0));
             let dy = i64::from(seam.1).wrapping_sub(i64::from(home.1));
-            if dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= radius.wrapping_mul(radius)
-            {
+            if dx.abs() <= radius && dy.abs() <= radius {
                 hauls.push(Haul {
                     beacon: own.beacon_id.as_str(),
                     seam,
@@ -545,6 +666,16 @@ fn facings_that_cover(at: Column, range: i64, to: Column) -> Facings {
 /// the longer side is within the gun's range of the Sentry's, at most the
 /// arc's width, whatever the leg's length.
 fn facings_a_leg_crosses(at: Column, range: i64, leg: Leg) -> Facings {
+    // The leg's box against the arc's: a leg that never comes within the
+    // range of the Sentry's column on both axes crosses nothing.
+    let near = |from: i32, to: i32, centre: i32| {
+        let (low, high) = if from <= to { (from, to) } else { (to, from) };
+        i64::from(high) >= i64::from(centre).wrapping_sub(range)
+            && i64::from(low) <= i64::from(centre).wrapping_add(range)
+    };
+    if !near(leg.from.0, leg.to.0, at.0) || !near(leg.from.1, leg.to.1, at.1) {
+        return 0;
+    }
     // Columns on the map: every sum and product here is far inside an `i64`.
     let dx = i64::from(leg.to.0).wrapping_sub(i64::from(leg.from.0));
     let dy = i64::from(leg.to.1).wrapping_sub(i64::from(leg.from.1));
@@ -622,8 +753,9 @@ struct Hazards<'a> {
     beacons: Vec<(&'a str, Facings)>,
     /// Hauls: the Mine beacon and the seam.
     hauls: Vec<(&'a str, Column, Facings)>,
-    /// Build sites, by column.
-    sites: Vec<(Column, Facings)>,
+    /// Build sites, by column, and whether the way to each from the beacon
+    /// that holds it was read.
+    sites: Vec<(Column, bool, Facings)>,
     /// Route legs, by the step each walks to.
     legs: Vec<(usize, Facings)>,
 }
@@ -667,7 +799,9 @@ impl<'a> Hazards<'a> {
                 None => facings_that_cover(at, range, site.column),
             };
             if facings != 0 {
-                hazards.sites.push((site.column, facings));
+                hazards
+                    .sites
+                    .push((site.column, site.holder.is_some(), facings));
             }
         }
         for (step, leg) in &ground.legs {
@@ -683,7 +817,7 @@ impl<'a> Hazards<'a> {
     fn held(&self) -> Facings {
         let beacons = self.beacons.iter().map(|(_, facings)| *facings);
         let hauls = self.hauls.iter().map(|(_, _, facings)| *facings);
-        let sites = self.sites.iter().map(|(_, facings)| *facings);
+        let sites = self.sites.iter().map(|(_, _, facings)| *facings);
         let legs = self.legs.iter().map(|(_, facings)| *facings);
         beacons
             .chain(hauls)
@@ -701,28 +835,37 @@ impl<'a> Hazards<'a> {
             .find(|other| held & (1 << other) == 0)
     }
 
-    /// Emit the warnings for the Sentry on `column` as it will face, each
-    /// with the Fix when a row writes its facing and there is a clear facing
-    /// to turn it to.
-    fn report(&self, column: Column, sentry: &Sentry, out: &mut Builder) {
-        let bit: Facings = 1 << sentry.facing;
-        let (path, subject) = match &sentry.source {
+    /// Emit the warnings for one facing, each with the Fix when a row writes
+    /// the facing and there is a clear one to turn it to.
+    fn report(&self, facing: &Facing, out: &mut Builder) {
+        let bit: Facings = 1 << facing.turns;
+        let (path, subject, fix) = match &facing.source {
             Source::Standing => (
                 pointer::ROOT.to_owned(),
-                strings::arc_standing(column, sentry.at, sentry.facing),
+                strings::arc_standing(facing.column, facing.at, facing.turns),
+                None,
             ),
-            Source::Target(at) => (at.clone(), strings::arc_raised(sentry.facing)),
-            Source::Turn(at) => (at.clone(), strings::arc_turned(sentry.facing)),
-        };
-        let fix = match sentry.source {
-            Source::Standing => None,
-            Source::Target(_) | Source::Turn(_) => self.clear_facing(sentry.facing),
+            Source::Raised(at) => (
+                at.clone(),
+                strings::arc_raised(facing.turns),
+                self.clear_facing(facing.turns),
+            ),
+            Source::Reset(at) => (
+                at.clone(),
+                strings::arc_reset(facing.turns),
+                self.clear_facing(facing.turns),
+            ),
+            Source::Turned(at) => (
+                at.clone(),
+                strings::arc_turned(facing.turns),
+                self.clear_facing(facing.turns),
+            ),
         };
         let warn = |code: &'static str, what: Said, out: &mut Builder| {
             let mut diag = Diag::new(code, path.clone())
                 .arg("sentry", &subject)
                 .arg("what", what);
-            if let Some(at) = sentry.at {
+            if let Some(at) = facing.at {
                 diag = diag.map_ref(at);
             }
             if let Some(other) = fix {
@@ -771,17 +914,17 @@ impl<'a> Hazards<'a> {
         let mut sites = self
             .sites
             .iter()
-            .filter(|(_, facings)| facings & bit != 0)
-            .map(|(site, _)| *site);
-        if let Some(site) = sites.next() {
-            warn("W0713", strings::arc_sites(site, sites.count()), out);
+            .filter(|(_, _, facings)| facings & bit != 0)
+            .map(|(site, way, _)| (*site, *way));
+        if let Some((site, way)) = sites.next() {
+            warn("W0713", strings::arc_sites(site, way, sites.count()), out);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Column, Leg, Token, facings_a_leg_crosses, facings_that_cover, order_of};
+    use super::{Column, Leg, facings_a_leg_crosses, facings_that_cover, step_in_route};
 
     const HERE: Column = (100, 100);
 
@@ -862,17 +1005,18 @@ mod tests {
         assert_eq!(crosses((108, 101), (106, 60)), 0b0110, "steep, downward");
     }
 
-    /// Rows are read in the file's order, a list's tenth row after its
-    /// second.
+    /// A pointer's route step, and none for a place outside the route.
     #[test]
-    fn a_pointers_order_is_its_place_in_the_file() {
-        let second = order_of("/declarative/route/0/interface/rows/2/install_rote/turn");
-        let tenth = order_of("/declarative/route/0/interface/rows/10/install_rote/turn");
-        let next_step = order_of("/declarative/route/1/interface/rows/0/add_build_target/target");
-        assert!(second < tenth && tenth < next_step);
+    fn a_pointer_names_its_step_in_route() {
         assert_eq!(
-            order_of("/a/3"),
-            vec![Token::Name(String::from("a")), Token::Index(3)]
+            step_in_route("/declarative/route/12/interface/rows/2/install_rote/turn"),
+            Some(12)
         );
+        assert_eq!(step_in_route("/declarative/route/3"), Some(3));
+        assert_eq!(
+            step_in_route("/declarative/handlers/0/do/0/interface"),
+            None
+        );
+        assert_eq!(step_in_route("/declarative/route/x/interface"), None);
     }
 }

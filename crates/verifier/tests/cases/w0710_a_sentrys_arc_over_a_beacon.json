@@ -44,7 +44,17 @@
                   }
                 }
               }
-            },
+            }
+          ]
+        }
+      },
+      {
+        "label": "s2",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
             {
               "install_rote": {
                 "turn": {

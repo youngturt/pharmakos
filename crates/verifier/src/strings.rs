@@ -909,6 +909,16 @@ pub fn arc_raised(facing: u8) -> Said {
     )
 }
 
+/// The arc warnings' `sentry`, for a Sentry that stands and that a Build
+/// settings row's target turns.
+#[must_use]
+pub fn arc_reset(facing: u8) -> Said {
+    pharmakos_proto::said!(
+        "the Sentry this target turns will face {}",
+        facing_word(facing)
+    )
+}
+
 /// The arc warnings' `sentry`, for a Sentry an install row turns.
 #[must_use]
 pub fn arc_turned(facing: u8) -> Said {
@@ -929,14 +939,14 @@ pub fn arc_standing(
 ) -> Said {
     match at {
         Some(at) => pharmakos_proto::said!(
-            "your Sentry at ({}, {}, {}) faces {}",
+            "your Sentry at ({}, {}, {}), which an install row's turn at a visit re-faces, faces {}",
             at.x,
             at.y,
             at.z,
             facing_word(facing)
         ),
         None => pharmakos_proto::said!(
-            "your Sentry at ({}, {}) faces {}",
+            "your Sentry at ({}, {}), which an install row's turn at a visit re-faces, faces {}",
             column.0,
             column.1,
             facing_word(facing)
@@ -1006,24 +1016,23 @@ pub fn arc_legs(step: usize, more: usize) -> Said {
     }
 }
 
-/// `W0713`'s `what`: the first Build site in the arc, by its column, and how
-/// many more there are.
+/// `W0713`'s `what`: the first Build site in the arc, by its column, with
+/// the way to it when the beacon that holds it is named (`way`), and how many
+/// more sites there are.
 #[must_use]
-pub fn arc_sites(site: (i32, i32), more: usize) -> Said {
+pub fn arc_sites(site: (i32, i32), way: bool, more: usize) -> Said {
     let (x, y) = site;
-    match more {
-        0 => pharmakos_proto::said!("the Build site at ({}, {}), or the way to it,", x, y),
-        1 => pharmakos_proto::said!(
-            "the Build site at ({}, {}), or the way to it, and one more Build site",
-            x,
-            y
-        ),
-        more => pharmakos_proto::said!(
-            "the Build site at ({}, {}), or the way to it, and {} more Build sites",
-            x,
-            y,
-            more
-        ),
+    let first = if way {
+        pharmakos_proto::said!("the Build site at ({}, {}), or the way to it,", x, y)
+    } else {
+        pharmakos_proto::said!("the Build site at ({}, {})", x, y)
+    };
+    match (more, way) {
+        (0, _) => first,
+        (1, true) => pharmakos_proto::said!("{} and one more Build site,", first),
+        (1, false) => pharmakos_proto::said!("{}, and one more Build site,", first),
+        (more, true) => pharmakos_proto::said!("{} and {} more Build sites,", first, more),
+        (more, false) => pharmakos_proto::said!("{}, and {} more Build sites,", first, more),
     }
 }
 

@@ -117,10 +117,12 @@ fn an_arc_warnings_fix_applies_however_the_rotation_is_written() {
         ),
         ("left out", playbook(unwritten), "east"),
         (
+            // Raised in one visit and turned in the next: a turn in the same
+            // visit finds no Sentry yet and is not read.
             "by an install row's turn",
-            visit(&format!(
-                r#"{{"add_build_target":{{"target":{{{at}}}}}}},{{"install_rote":{{"turn":{{"tower":{{"x":88,"y":11,"z":55}},"rotation_quarter_turns":3}}}}}}"#
-            )),
+            format!(
+                r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"raise","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"add_build_target":{{"target":{{{at}}}}}}}]}}}},{{"label":"turn","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"install_rote":{{"turn":{{"tower":{{"x":88,"y":11,"z":55}},"rotation_quarter_turns":3}}}}}}]}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+            ),
             "north",
         ),
     ] {
