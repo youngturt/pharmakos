@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Pharmakos contributors
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# The nightly adversarial arms
+# The nightly challenge arms
 
 Rusher, Turtle and Hunter: three hand-written playbooks played against the
 built-in operator, Easy, on a fixed seed set every night, each with a written

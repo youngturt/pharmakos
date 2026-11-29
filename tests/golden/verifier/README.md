@@ -253,7 +253,7 @@ cargo xtask golden --bless              # accepts them
   A Defend case also carries `E0012`, an Attack case `E0013` and a wall case
   `E0019`, because the sim refuses those arms and that blueprint whole until
   S2's `dfnd`, `atk` and `site` lanes; the case still isolates its own code.
-* **Every `report_hash` moved in S2's threat model's verifier lane (`vfy3`)**,
+* **Every `report_hash` moved in S2's threat estimate's verifier lane (`vfy3`)**,
   because `VERIFIER_VERSION` went from `0.1.0-s2.2` to `0.1.0-s2.3`, input 4.
   Reports moved for three rules and two wordings:
   * a move paced `AVOID_KNOWN_THREATS` while the view holds no enemy beacon in

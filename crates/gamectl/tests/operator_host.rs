@@ -571,7 +571,7 @@ fn a_two_seat_hosted_match_against_easy_reaches_the_recap_with_both_seats_sealed
 
 /// The operator reads every unit and structure subtype the gateway writes
 /// (`pharmakos_gateway::view`'s `unit_subtype` and `structure_subtype` over
-/// the sim's whole catalogue), so the threat model never refuses a round over
+/// the sim's whole catalogue), so the threat estimate never refuses a round over
 /// a kind it was not told about.
 #[test]
 fn the_operator_reads_every_subtype_the_view_writes() {

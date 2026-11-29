@@ -16,7 +16,7 @@ its reasoning. **Read the precedence order before you take a rule from any of th
    file the order is **§2.7 > §2.6 > §2.5 > §2.4 > §2.3 > §2.2 > §2.0 > §2.1 > §1**.
    Two wordings inside §2.7 are themselves superseded by later items in the same section: item 7's
    "v0.1 at about wk 19" is replaced by item 31 (v0.1 is the gated build at wk 35.5), and item 15's
-   "nightly league" by item 34 (three nightly adversarial scenarios).
+   "nightly league" by item 34 (three nightly challenge scenarios).
 2. **The spec, `../spec/pharmakos-spec-v0.6.html`** — draft 6, the readable whole. Authoritative for
    anything §2.7 does not settle. Nineteen sections; section 15 (architecture), 16 (gates) and 17
    (build plan) are what the harness implements against.
@@ -42,9 +42,10 @@ inventing it (`AGENTS.md` §12).
 | `s3-plan.md` | S3, authoring: the tasks, lanes, waves, re-bless ledger, the cut order, G2 + P3, P1 FULL, P6 and the owner's decisions (drafted under decisions-log item 153, adopted under item 154). | Closed with S3 (decisions-log item 226, 2026-11-27); its rulings stand; the stage that follows S3 is S4 "Signals", whose first half is "the three towers" (decisions-log item 227) |
 | `s4-plan.md` | S4 "Signals", its first half, "the three towers": the order of work (the external seat and the AI play harness, the defeat rule, three slices), what each step moves, the harness's counts, point 70's value, the weak points and fallbacks; the second half named, not planned (decisions-log item 229). | Current: S4's first half's plan |
 | `external-seat.md` | The experimental external seat as it stands: one seat of a headless match played by a program outside the game through `gamectl match` (what the seat is, the commands, the bridge, exit codes, what a player that cannot see still lacks), `match tally`, and the AI play harness that plays the seat with an agent given the commands and not the folder. Its decisions are decisions-log items 231 and 234. |
-| `holdfast.md` | The design of rotes and trust: rotes of cards, holdfast's five grades, surety, buried cable and network access control, the last Keybearer's defeat, the first round's match setting, and the direction for radio, each rule marked ruled, decided or open (decisions-log item 229). | Current: the design of record for S4; the later decision where the spec differs |
+| `holdfast.md` | The design of rotes and trust: rotes of cards, holdfast's five grades, surety, buried cable and the speaking rules, the last Keybearer's defeat, the first round's match setting, and the direction for radio, each rule marked ruled, decided or open (decisions-log item 229). | Current: the design of record for S4; the later decision where the spec differs |
 | `targeting.md` | How a playbook names where and what: names and descriptions, the three reading rules, "nearest", sites, the S1 slice (decisions-log item 127 (12)). | Current; the later decision where the spec differs |
 | `radar-lab-research.md` | The radar lab's research memo: monostatic, Doppler, bistatic and passive, and solar-illuminated radar, with published validation cases, the lab's architecture and a phased build plan (decisions-log items 138 (4) and 140); its appendix A, a reference script kept as text, reproduces its computed values. | Current: the radar lab's plan of record; its remaining operator questions open |
+| `terms.md` | The terms guide: plain words for the game and for the work. Applies to everything written from 2026-11-29 (decisions-log item 244). | Current |
 | `handoff.md` | State of the design at the end of pass 6: what was decided, what was next, working conventions, the build plan in one line. | History as of pass 6; for the plan's shape now, see decisions-log item 227 |
 | `6c-language-investigation.md` | The 36-agent investigation into the plan format and script language that produced the v1 simplification (JSONC now; TypeScript-family scripts run externally in v1.1; no embedded runtime). | Input to §2.7; roadmap material for v1.1 |
 | `review-agenda-draft5.md` | The draft-5 review agenda: 30 items, the editorial fixes applied, and the moot and rejected lists. | Historical |

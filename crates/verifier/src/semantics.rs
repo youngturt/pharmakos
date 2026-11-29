@@ -33,7 +33,7 @@
 //! name, or `covered {}` under a deploy that covers a seam — is `E0413`. This
 //! is S1's targeting verifier's reading (task `tgtv`): the page defines `on`
 //! over vents alone, and S1's only blueprint is the Generator.
-//! `seam_choice: SAFEST` read as NEAREST until S2's threat model and was
+//! `seam_choice: SAFEST` read as NEAREST until S2's threat estimate and was
 //! `W0501` (decisions-log item 127 (9), S1's plan's decision 6); S2's `dfnd`
 //! built the model, so nothing raises it now: SAFEST digs the nearest seam no
 //! known threat's weapon reaches (S2's plan, decision 12).

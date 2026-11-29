@@ -165,7 +165,7 @@ pub(crate) struct Tuning {
     pub(crate) commander_cost_per_second: i64,
     /// Each armed kind's threat (S2's plan, decision 12): its weapon's damage
     /// per second, in thousandths of a hit point per second, as the sim's own
-    /// threat model computes it from the same row.
+    /// threat estimate computes it from the same row.
     threats: Threats,
 }
 

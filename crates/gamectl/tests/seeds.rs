@@ -4,7 +4,7 @@
 //! The seed file decoder's property test (S2's plan, task `night`: "a property
 //! test holds that a crafted file only ever returns the typed error").
 //!
-//! The decoder reads a file a command line names, so it is untrusted input,
+//! The decoder reads a file a command line names, so it is outside input,
 //! and the global rule for such a decoder holds: whatever the bytes, it
 //! answers with seeds or with one of [`SeedFileError`]'s variants, and never
 //! panics. The generator is the project's own seeded split streams

@@ -2834,8 +2834,8 @@ impl Surface {
             // orders, treasury, spend or power state is the seat's own.
             //
             // * `beacon_browned_out` and `beacon_revived` are **power state** -
-            //   how close a seat is to its supply ceiling, which is what an
-            //   attacker most wants to know and what the seat has no way to
+            //   how close a seat is to its supply ceiling, which is what a
+            //   rival seat most wants to know and what the seat has no way to
             //   hide. The dome going dark is visible in the vista; the *line*
             //   naming the beacon is not.
             // * `unit_fabricated` and `structure_queued` are **spends**: both

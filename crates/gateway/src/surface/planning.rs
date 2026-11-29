@@ -425,7 +425,7 @@ impl Surface {
     /// `std::path::Component` (`plan-core`'s `library::resolve`, and the lesson
     /// decisions-log item 100's closing note records): a backslash is a
     /// separator on Windows and an ordinary filename byte elsewhere, and the
-    /// same hostile id must get the same answer on all three platforms.
+    /// same malformed id must get the same answer on all three platforms.
     ///
     /// # `suggested`
     ///
@@ -1481,7 +1481,7 @@ pub(crate) fn library_refusal(template_id: &str, refused: &pharmakos_plan_core::
 /// place, so they are refused by name before a path exists at all.
 ///
 /// Deliberately the same shape as [`is_draft_id`]: characters, never
-/// `std::path::Component`, so the same hostile id gets the same answer on all
+/// `std::path::Component`, so the same malformed id gets the same answer on all
 /// three platforms (decisions-log item 100's closing note).
 fn is_template_id(text: &str) -> bool {
     !text.is_empty()

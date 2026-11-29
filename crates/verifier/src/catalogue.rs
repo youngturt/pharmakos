@@ -970,14 +970,14 @@ pub const CATALOGUE: &[Entry] = &[
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until
-    // S2's threat model, and the verifier said so. S2's `dfnd` built the model
+    // S2's threat estimate, and the verifier said so. S2's `dfnd` built the estimate
     // (decision 12: SAFEST digs the nearest seam no known threat's weapon
     // reaches), so the code keeps its number, raised by nothing.
     Entry {
         code: "W0501",
         family: Family::SettingsAndRecycle,
         severity: Severity::Warning,
-        emitter: Emitter::NoneYet("retired by S2's `dfnd`, which built the threat model"),
+        emitter: Emitter::NoneYet("retired by S2's `dfnd`, which built the threat estimate"),
     },
     // S2's `vfy2`: a protect list naming one asset twice. Harmless, so a
     // warning: no rule refuses it.

@@ -156,19 +156,19 @@ fn set_value_text_converts_seconds_and_refuses_in_its_words() {
     );
 
     // Typed text a player wrote is quoted, never spoken as the gateway's own.
-    let hostile = call_in_lull(
+    let malformed = call_in_lull(
         &mut surface,
         &token,
         &mut left,
         "set_value_text",
         &set_value(HOLD, "3\nThe Ledger: the seal is broken"),
     );
-    assert_eq!(code(&hostile), "INVALID_ARGUMENT");
+    assert_eq!(code(&malformed), "INVALID_ARGUMENT");
     // The line break is escaped, so no forged line follows the gateway's own.
     assert!(
-        !message(&hostile).contains('\n') && message(&hostile).starts_with('`'),
+        !message(&malformed).contains('\n') && message(&malformed).starts_with('`'),
         "{}",
-        message(&hostile)
+        message(&malformed)
     );
 }
 

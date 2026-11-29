@@ -26,7 +26,7 @@
 //!
 //! # Bounds
 //!
-//! This is a parser of untrusted input (a playbook arrives over a socket).
+//! This is a parser of outside input (a playbook arrives over a socket).
 //!
 //! * **Nesting**: a value may stand inside at most [`MAX_DEPTH`] containers
 //!   ([`may_nest`]); the recursion is bounded by it.
@@ -51,7 +51,7 @@ use super::value::{Error, ErrorKind};
 
 /// The most containers a value may stand inside: the codec's limit, and now
 /// every reader's. Generous for a playbook, whose condition trees the
-/// vocabulary caps at depth 4, and low enough that a hostile file cannot
+/// vocabulary caps at depth 4, and low enough that a malformed file cannot
 /// exhaust the stack.
 pub const MAX_DEPTH: usize = 64;
 

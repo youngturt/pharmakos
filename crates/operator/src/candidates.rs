@@ -110,7 +110,7 @@
 //! drops it and the wizard is offered its site. It is ranked with every
 //! other candidate, on its threat ([`crate::compose`]).
 //!
-//! Its **defence** term is the threat model's (S2's plan, decision 12): the
+//! Its **defence** term is the threat estimate's (S2's plan, decision 12): the
 //! summed threat of the other seats' assets the view shows inside the core's
 //! sphere, each its weapon's damage per second from the rules rows and zero
 //! if unarmed ([`core_threat`]), at [`DEFENCE_POINTS_PER_HP_PER_SECOND`].

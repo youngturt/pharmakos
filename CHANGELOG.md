@@ -44,6 +44,10 @@ to that tag's version.
   state, so the snapshot's version moves to 18 and an earlier build's save does not load. The
   verifier retires `E0031` and adds `E0115` and `E0516`. The editor and the map's arc come
   with the slice's later changes (decisions-log item 239).
+- **Plain words.** The game's radio and trust rules, and the project's own process, are written in
+  the plain words of a new terms guide, `docs/design/terms.md`: static, false reports and
+  overhearing for radio interference, the kin mark, touch to change, skeptical review. Words
+  only; no rule changed (decisions-log item 244).
 - **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
   you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
   was installed, and an `install_rote` row takes it as written (decisions-log item 242).

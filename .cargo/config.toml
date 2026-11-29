@@ -29,7 +29,7 @@ overflow-checks = true
 # disallowed-method lists in clippy.toml (harness part 1, weeks 3–5).
 #
 # The only flag we do set globally: warnings are errors in CI. Left commented so a local
-# build is not hostile; `cargo xtask ci` passes -D warnings itself.
+# build does not fail on a warning; `cargo xtask ci` passes -D warnings itself.
 # [build]
 # rustflags = ["-D", "warnings"]
 

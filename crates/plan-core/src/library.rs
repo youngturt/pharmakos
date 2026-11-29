@@ -290,7 +290,7 @@ fn read_within_classified(
 /// The Win32 device names. `<dir>\CON.jsonc` resolves to the console device on
 /// Windows whatever the directory and whatever the extension, so a client-supplied
 /// id that spells one is refused **on every platform**: the three operating
-/// systems have to answer a hostile id identically or the gateway's behaviour is
+/// systems have to answer a malformed id identically or the gateway's behaviour is
 /// host-dependent, which is the same argument the listing order makes above.
 const DEVICE_NAMES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
@@ -755,7 +755,7 @@ mod tests {
         // The answer has to be the same on Windows, Linux and macOS: a
         // backslash is a separator on one and an ordinary filename byte on the
         // other two, and `con` is a device on one and a name on the other two.
-        for hostile in [
+        for malformed in [
             "",
             ".",
             "..",
@@ -768,8 +768,8 @@ mod tests {
             "LPT9",
         ] {
             assert!(
-                resolve(folder, hostile).is_err(),
-                "`{hostile}` walked out of the folder"
+                resolve(folder, malformed).is_err(),
+                "`{malformed}` walked out of the folder"
             );
         }
     }

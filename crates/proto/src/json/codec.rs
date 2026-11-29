@@ -93,7 +93,7 @@ use crate::wire::{
 };
 
 // Deeper than any message in either package, and shallow enough that a
-// hostile document cannot exhaust the stack: the grammar's one limit
+// malformed document cannot exhaust the stack: the grammar's one limit
 // ([`super::grammar::MAX_DEPTH`]), a message nesting counted as a value does.
 use super::grammar::{Said, may_nest, quoted};
 

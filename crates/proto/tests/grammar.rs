@@ -423,7 +423,7 @@ fn the_default_ignorables_are_escaped() {
 /// `vfyq2`, fix pass 5, item L2: the raw-pointer mutant survived without
 /// this pin).
 #[test]
-fn a_codec_refusal_shows_a_hostile_key_escaped() {
+fn a_codec_refusal_shows_a_hidden_character_key_escaped() {
     let text = "{\"meta\": {\"ti\u{202E}tle\": \"t\"}}";
     let error = json::decode::<Playbook>(text).expect_err("an unknown field");
     assert!(

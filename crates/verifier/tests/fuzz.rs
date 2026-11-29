@@ -301,7 +301,7 @@ impl Shape {
                 )]),
             };
         }
-        // `most_threatened`, legal since S2's `dfnd` built the threat model.
+        // `most_threatened`, legal since S2's `dfnd` built the threat estimate.
         if self.rarely(8) {
             return Json::Object(vec![(
                 "most_threatened".to_owned(),

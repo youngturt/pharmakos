@@ -382,7 +382,7 @@ mod engine_words {
 
     /// ESC, an OSC sequence, BEL, a right-to-left override, a tag character
     /// and a variation selector.
-    const HOSTILE: &str = "\u{1b}]0;x\u{7}\u{202e}z\u{e0041}\u{fe0f}";
+    const CONTROL_TEXT: &str = "\u{1b}]0;x\u{7}\u{202e}z\u{e0041}\u{fe0f}";
 
     fn clean(said: &Said, what: &str) {
         let raw: Vec<String> = said
@@ -398,8 +398,8 @@ mod engine_words {
         assert!(raw.is_empty(), "{what}: raw {raw:?} in {:?}", said.as_str());
     }
 
-    /// Every declared engine-words type that has a text field, with hostile
-    /// text in it, comes back escaped (S3's `vfyq2`, fix pass 4, item L-a):
+    /// Every declared engine-words type that has a text field, with text full of
+    /// control characters in it, comes back escaped (S3's `vfyq2`, fix pass 4, item L-a):
     /// `Said::engine_error` escapes whatever a declared type's words carry.
     /// The types with no text field (numbers, `&'static str`, enums) carry
     /// none to escape.
@@ -410,47 +410,47 @@ mod engine_words {
         use pharmakos_sim::snapshot::SnapshotError;
         clean(
             &engine(&RulesError::Io {
-                path: HOSTILE.to_owned(),
-                message: HOSTILE.to_owned(),
+                path: CONTROL_TEXT.to_owned(),
+                message: CONTROL_TEXT.to_owned(),
             }),
             "RulesError::Io",
         );
         clean(
             &engine(&RulesError::OutOfRange {
-                field: HOSTILE.to_owned(),
-                value: HOSTILE.to_owned(),
+                field: CONTROL_TEXT.to_owned(),
+                value: CONTROL_TEXT.to_owned(),
             }),
             "RulesError::OutOfRange",
         );
         clean(
             &engine(&MapError::OutOfRange {
                 field: "x",
-                why: HOSTILE.to_owned(),
+                why: CONTROL_TEXT.to_owned(),
             }),
             "MapError::OutOfRange",
         );
         clean(
-            &engine(&MapError::Codec(HOSTILE.to_owned())),
+            &engine(&MapError::Codec(CONTROL_TEXT.to_owned())),
             "MapError::Codec",
         );
         clean(
-            &engine(&SnapshotError::Decode(HOSTILE.to_owned())),
+            &engine(&SnapshotError::Decode(CONTROL_TEXT.to_owned())),
             "SnapshotError::Decode",
         );
         clean(
             &Said::engine_error(&pharmakos_verifier::ScopeError::UnknownBeacon(
-                HOSTILE.to_owned(),
+                CONTROL_TEXT.to_owned(),
             )),
             "ScopeError::UnknownBeacon",
         );
         clean(
             &Said::engine_error(&pharmakos_verifier::ScopeError::NotOwnBeacon(
-                HOSTILE.to_owned(),
+                CONTROL_TEXT.to_owned(),
             )),
             "ScopeError::NotOwnBeacon",
         );
         clean(
-            &engine(&std::io::Error::other(HOSTILE.to_owned())),
+            &engine(&std::io::Error::other(CONTROL_TEXT.to_owned())),
             "io::Error",
         );
     }

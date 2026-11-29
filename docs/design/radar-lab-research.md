@@ -76,7 +76,7 @@ estimate that rests on assumptions, as in section 5.5, it is never a golden.
 - **Phases 1 to 6 need no new dependency.** A small in-crate FFT, special functions, a complex
   least-squares solver and a seeded generator are reasonable and testable; `rustfft` is the one
   dependency worth asking for later, and only on a measured need (section 8.4).
-- **The lab's numbers are guarded like any untrusted input** (section 8.7): the wall lifts the cast
+- **The lab's numbers are guarded like any outside input** (section 8.7): the wall lifts the cast
   lints, so the lab carries its own rules for non-finite values, float-to-integer conversion and
   allocation sizes.
 
@@ -864,8 +864,8 @@ they are handled by algorithm choice, each pinned by a golden.
   decoder in the crate (not `plan-core`'s JSONC reader, which would be a forbidden edge) (no `serde`: AGENTS.md §3 rule 5
   approves `serde` only as postcard's derive companion). It names units explicitly in field names
   (`peak_power_w`, `freq_hz`, `rcs_m2`, `range_m`, `noise_figure_db`), so a scenario cannot be read
-  in the wrong unit. A scenario is untrusted input in the sense that it is hand-written, so the
-  decoder follows the operator's rule on decoders of untrusted input. It lands with phase 1a's first
+  in the wrong unit. A scenario is outside input in the sense that it is hand-written, so the
+  decoder follows the operator's rule on decoders of outside input. It lands with phase 1a's first
   fields, not with phase 0 (section 9), and it binds:
   - **Caps, each a named constant with its reason, stated by phase 1a:** the file's size, checked
     before the file is read; the nesting depth, because a stack overflow in recursive descent

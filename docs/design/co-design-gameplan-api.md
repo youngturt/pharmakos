@@ -339,7 +339,7 @@ A handler is `{id, label, enabled, when: Condition, body: Step[≤ 8], resume, c
 
 **Strictness at the boundary**
 - Unknown fields or unknown enum values in a *submitted* plan give **E0003** ("field not supported by this game's schema 1.3; you sent 1.4").
-- The storage layer preserves unknown fields when reading plan files; the gateway does not accept them. This follows the protobuf guidance that unknown-field passthrough from untrusted inputs enables smuggling ([protobuf unknown fields](https://kmcd.dev/posts/protobuf-unknown-fields/), [proto3 guide](https://protobuf.dev/programming-guides/proto3/)).
+- The storage layer preserves unknown fields when reading plan files; the gateway does not accept them. This follows the protobuf guidance that unknown-field passthrough from outside inputs enables smuggling ([protobuf unknown fields](https://kmcd.dev/posts/protobuf-unknown-fields/), [proto3 guide](https://protobuf.dev/programming-guides/proto3/)).
 - Every enum has `*_UNSPECIFIED = 0`, which is rejected by the verifier.
 
 **Compatibility gate**
@@ -350,7 +350,7 @@ A handler is `{id, label, enabled, when: Condition, body: Step[≤ 8], resume, c
 - **Custom operators.** `BeaconConfig.operator` is a oneof: `builtin = 1` or `program_ref = 2` (reserved; content hash plus ABI). The `install_operator` change is reserved at field 30. Mandate messages reserve 100–199.
 - **Connectivity.**
   - `RadioModel` enum: `MAST_ONLY = 1` in v1; `HORIZON`, `RELAY`, `JAMMABLE`, `SATELLITE` reserved.
-  - Conditions `in_radio_coverage` and `beacon_in_radio_coverage` are defined in terms of a *coverage query*, not mast geometry, so line-of-sight, relays and jamming change the answer, not the vocabulary.
+  - Conditions `in_radio_coverage` and `beacon_in_radio_coverage` are defined in terms of a *coverage query*, not mast geometry, so line-of-sight, relays and static change the answer, not the vocabulary.
   - Reserved predicates: `link_up(a, b)`, `jammed_at`, `satellite_pass_within`.
   - Reserved broadcast field `route_hint`.
 - **Capability-gated vocabulary.** Every step, change and predicate has a `requires` annotation in the proto options (for example `requires = "cap.messaging"`). The verifier and the schema-slicing tool (`get_schema {for_seat: true}`) use it, so an LLM only sees vocabulary its seat can use, while authoring in advance stays possible with warnings.
@@ -497,7 +497,7 @@ The log decides "Protobuf canonical schema with generated JSON Schema/MCP tools"
 
 ### 2.1 Definition of "qualifying" in v1 (replaces the §2a WASM definition)
 
-§2a defined qualifying as "compiles to ABI, allowed imports, floats disabled, memory caps, sandboxed dry run under fuel, mandate-contract-valid intents, content hash". That definition is for WASM programs and is **superseded** for v1.
+§2a defined qualifying for WASM programs: compiled to the ABI, allowed imports only, floats disabled, memory caps, an isolated dry run under fuel, mandate-contract-valid intents and a content hash. That definition is **superseded** for v1.
 
 **A v1 gameplan qualifies when all of these hold:**
 1. It decodes strictly as `gp.v1.Gameplan` at a supported minor version (no unknown fields or enums).
@@ -865,7 +865,7 @@ Plan *validity* problems are never tool errors. `verify_plan` and `submit_plan` 
   A token has a scope set chosen at issue. Presets: "AI player" = observe + plan + plan.submit + vote + docs; "Advisor" = observe + plan + docs (no submit).
 - **Advisor mode.** An LLM advisor can prepare drafts in a human's library, and the human submits. This is the log's copilot idea, in pause-only form.
 - **Rate limits** per token: 20 requests per second burst, 600 per minute; `verify_plan` 5 per second.
-- **Sandboxing.** Nothing the API accepts can touch the filesystem or network. Plans are data; drafts are stored in the game's own directory.
+- **Isolation.** Nothing the API accepts can touch the filesystem or network. Plans are data; drafts are stored in the game's own directory.
 - **Audit.** Each seat has an audit log (tool, time, plan_hash), shown in the post-match screen with an "agent" label.
 
 ### 3.9 Documentation for coding agents
@@ -1445,7 +1445,7 @@ Session total: 16 tool calls and about 14k tokens in results, well inside a 5-mi
 ## 8. Contradictions and stale items found in the decisions log (and how this design resolves them)
 
 1. **Default AI as WASM** (§2a "Default AI implemented as a WASM operator"; §2b "operators are WASM only"; G5 in Phase 0) vs **§2.0** "v1 ships built-in operators only; wasmi moves out of v1". *Resolved:* native Rust built-in operators; `OperatorRef.builtin` only; WASM field numbers reserved.
-2. **§2a "qualifying" definition** (ABI, imports, fuel dry run, content hash) assumes WASM uploads, and includes a *sandboxed dry run*. This conflicts with **"No dry runs"** and with v1's data-only plans. *Resolved:* §2.1 redefines qualifying; §2.2 lists what may be estimated.
+2. **§2a "qualifying" definition** (ABI, imports, fuel dry run, content hash) assumes WASM uploads, and includes an *isolated dry run*. This conflicts with **"No dry runs"** and with v1's data-only plans. *Resolved:* §2.1 redefines qualifying; §2.2 lists what may be estimated.
 3. **§2a "LLM uploads per-beacon operator script changes"** vs built-in only. *Resolved:* LLMs change beacons only via on-site interface changes in the plan.
 4. **Messaging with no sender.** Default operators are "receive-only until messaging is earned", but nothing else sends in v1. *Resolved:* no sender exists until Messaging is `ACTIVE`; then the commander can broadcast via mast coverage and operators send.
 5. **Radio mast status.** §2.0 "Mast only" radio versus the capability list, where Radio Mast is a capability structure. Is the mast the *Messaging* capability structure, or a basic building? *Assumed:* the mast is the Messaging structure.
@@ -1459,7 +1459,7 @@ Session total: 16 tool calls and about 14k tokens in results, well inside a 5-mi
 13. **Segment length.** Research suggests about 3 min vs the decided 8 min. 8 min is kept; handlers, selectors and fallback exist to make it work.
 14. **Voting requires 4+ players** vs local host max 4 seats: voting only ever happens at exactly 4 (OQ-11). Similarly, the pity vote at 4 seats has last place voting yes, and a 2–2 tie fails.
 15. **Tick rate.** Never stated; 60 Hz appears only in the superseded straw man. Assumed 20 Hz (OQ-1).
-16. **Program install timing** ("~10–30 s by size") and **Firewall Vault (operator fuel)** capability belong to custom operators and are out of v1 scope. Reserved only.
+16. **Program install timing** ("~10–30 s by size") and **Strongroom (operator fuel)** capability belong to custom operators and are out of v1 scope. Reserved only.
 17. **"Destroyed beacon → structures become unclaimed"** vs **"unfunded beacon → dormant, structures stay"**. These are consistent but need distinct statuses; the schema has `DESTROYED` and `DORMANT` separately.
 18. **Brief path mismatch.** The decisions-log path given in the brief did not exist; the real file is in the hyphen-joined directory. `switchyard-spec.html` is stale and was ignored.
 

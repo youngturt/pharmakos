@@ -22,7 +22,7 @@ use support::{FIRST_LULL_MS, SEGMENT_MS, call_in_lull, hosted_with, library_fold
 /// Text a player sent that a terminal or a message must never show raw:
 /// ESC, an OSC title sequence, BEL, a right-to-left override and a tag
 /// character.
-const HOSTILE: &str = "\u{1b}]0;owned\u{7}\u{202e}zz\u{e0041}";
+const CONTROL_TEXT: &str = "\u{1b}]0;owned\u{7}\u{202e}zz\u{e0041}";
 
 /// The most a refusal's message may be: a refusal that echoes a 200 KB id
 /// whole is a way to fill a log with one call.
@@ -84,14 +84,14 @@ fn every_planning_refusal_quotes_what_a_seat_sent() {
     );
     let token = support::seat_token(&mut surface, 0);
     let mut left = FIRST_LULL_MS;
-    let long = format!("{HOSTILE}{}", "x".repeat(200_000));
+    let long = format!("{CONTROL_TEXT}{}", "x".repeat(200_000));
     let mut call = |method: &str, params: String| {
         call_in_lull(&mut surface, &token, &mut left, method, &params)
     };
 
     // resolve_refs compiles without verifying, so the compile's refusal names
     // the beacon id the seat wrote.
-    for id in [HOSTILE, long.as_str()] {
+    for id in [CONTROL_TEXT, long.as_str()] {
         let answer = call(
             "resolve_refs",
             format!(r#"{{"playbook_jsonc":{}}}"#, quote(&walking_to(id))),
@@ -99,7 +99,7 @@ fn every_planning_refusal_quotes_what_a_seat_sent() {
         assert_clean(&refusal_message(&answer, "resolve_refs"), "resolve_refs");
     }
     // A draft id, a template id and a depth the gateway refuses, each echoed.
-    for id in [HOSTILE, long.as_str()] {
+    for id in [CONTROL_TEXT, long.as_str()] {
         let quoted_id = json::write(&Json::String(id.to_owned()));
         for (method, params) in [
             (

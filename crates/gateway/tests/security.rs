@@ -536,7 +536,7 @@ fn elimination_lifts_fog_without_reissuing_a_token() {
 /// The audit log is one record to a line and one field to a column, and the
 /// method string a client sent is not what goes in the action column.
 ///
-/// The attack this refuses is a seat holding nothing but `observe` sending a
+/// The misuse this refuses is a seat holding nothing but `observe` sending a
 /// method name that carries a newline and five tabs, so that `AuditLog::render`
 /// writes a second, well-formed-looking record saying another seat submitted a
 /// plan. The log's whole value is that it is the record nobody can edit.

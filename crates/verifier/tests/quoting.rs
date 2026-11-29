@@ -83,7 +83,7 @@ fn a_key_holding_terminal_controls_is_quoted_escaped() {
             "an unknown key",
             MINIMAL.replace(
                 "\"kind\":\"PLAYBOOK\"}",
-                "\"kind\":\"PLAYBOOK\",\"\\u001b]0;pwned\\u0007\":1}",
+                "\"kind\":\"PLAYBOOK\",\"\\u001b]0;title\\u0007\":1}",
             ),
         ),
         (

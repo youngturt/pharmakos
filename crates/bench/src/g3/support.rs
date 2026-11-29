@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The support search's adversarial tick (item 138 (3); S2's plan, section 5
+//! The support search's worst-case tick (item 138 (3); S2's plan, section 5
 //! and R4): many seeds from several charges, the layout's digs whose Mine
 //! checks run in Programs, a region of exactly `collapse.max_region_voxels`,
 //! and two interlocking regions, all on one tick, with the fall's passes on
@@ -17,7 +17,7 @@
 //!
 //! * **A**, a block of exactly `collapse.max_region_voxels` voxels (16 x 16
 //!   by however many layers make the bound), standing on one stone stem at a
-//!   corner, an air gap under the rest;
+//!   corner, a gap under the rest;
 //! * **Y**, a small block on its own stem; and **X**, a cradle around it: two
 //!   walls either side of Y, a slab over it one air layer above Y's top, each
 //!   wall on its own stem, its feet lower than Y's.
@@ -68,13 +68,13 @@ const CLEARANCE: i64 = 64;
 /// decisions and fabrications are behind it.
 const SETTLE_TICKS: u32 = 2;
 
-/// How many voxels of each stem the adversarial tick cuts, from its top down:
+/// How many voxels of each stem the worst-case tick cuts, from its top down:
 /// more than the one air layer between X's slab and Y, so X's walls cannot
 /// come to rest on their own stems before Y has fallen away from under the
 /// slab (the interlock), and Y falls farther than X's first drop.
 const CUT_DEPTH: i32 = 4;
 
-/// The charges filed on the adversarial tick.
+/// The charges filed on the worst-case tick.
 const CHARGES: i32 = 6;
 
 /// How many `set` checks one timed run of the footing query makes: one is
@@ -84,7 +84,7 @@ pub const SET_CALLS: u64 = 10_000;
 /// How many times the footing check is timed, the fastest kept.
 pub const FOOTING_RUNS: usize = 5;
 
-/// What the adversarial tick measured.
+/// What the worst-case tick measured.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SupportReport {
     /// The site's corner column.
@@ -97,7 +97,7 @@ pub struct SupportReport {
     pub build_ticks: u32,
     /// Voxels the build placed.
     pub built_voxels: u64,
-    /// The adversarial tick, whole, in nanoseconds.
+    /// The worst-case tick, whole, in nanoseconds.
     pub tick_ns: u128,
     /// Its phases but the hash, in order, with their nanoseconds.
     pub phases: Vec<(Phase, u128)>,
@@ -130,7 +130,7 @@ struct Run {
 struct Construct {
     /// Every column run of stone to place.
     runs: Vec<Run>,
-    /// The stems' top [`CUT_DEPTH`] voxels, which the adversarial tick cuts.
+    /// The stems' top [`CUT_DEPTH`] voxels, which the worst-case tick cuts.
     cuts: Vec<[i32; 3]>,
     /// A voxel of A's top layer, which must stand once the build is done.
     probe: [i32; 3],
@@ -510,7 +510,7 @@ pub(crate) fn footing_query(world: &World) -> Result<FootingQuery, Error> {
     })
 }
 
-/// File the adversarial tick's cuts and charges.
+/// File the worst-case tick's cuts and charges.
 fn arm(gate: &mut Gate, construct: &Construct, corner: [i32; 2]) -> Result<(), Error> {
     let charge = i32::try_from(
         hosted::world(&gate.surface)?
@@ -557,7 +557,7 @@ fn delta(now: u64, was: u64) -> Result<u64, Error> {
         .ok_or_else(|| Error::Drift("a support count went down".to_owned()))
 }
 
-/// Build the construct on the gate's match and play its adversarial tick.
+/// Build the construct on the gate's match and play its worst-case tick.
 ///
 /// # Errors
 ///
@@ -590,7 +590,7 @@ pub fn measure(root: &Path, seed: u64) -> Result<SupportReport, Error> {
     let block = u64::from(rows.max_region_voxels);
     if regions < 3 || moved < block {
         return Err(Error::Drift(format!(
-            "the adversarial tick dropped {regions} regions and {moved} voxels; the construct \
+            "the worst-case tick dropped {regions} regions and {moved} voxels; the construct \
              was built to drop A ({block} voxels), X and Y"
         )));
     }

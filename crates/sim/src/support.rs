@@ -53,7 +53,7 @@
 //!   so the rule holds no state between ticks.
 //! * **The fall, iterated.** Regions fall in ascending order of their lowest
 //!   voxel's `z`, then of their identifying index. Each drops by the smallest
-//!   air gap under any of its voxels, measured against the drops already made
+//!   gap under any of its voxels, measured against the drops already made
 //!   this tick, and the pass repeats, in the order recomputed from the
 //!   regions' current lowest voxels, until a pass moves nothing: two regions
 //!   can interlock, so the first to fall can come to rest on one that then
@@ -936,7 +936,7 @@ impl SupportRule {
         Ok(())
     }
 
-    /// Drop one region by the smallest air gap under it. Returns whether it
+    /// Drop one region by the smallest gap under it. Returns whether it
     /// moved.
     fn drop_region(
         &mut self,
