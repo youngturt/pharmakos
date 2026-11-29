@@ -254,17 +254,20 @@ owner's verdict (section 1).
 ## 3. Point 70's value
 
 The owner deferred whether a raw Sentry fires on its own seat's Keybearer (item 229, point 70),
-and the question is held. The build keeps the choice as **one rules-table value**, read by the
-sim's Sentry fire, so either answer is a change of data, not of code. **The main session's
-provisional proposal** for the first build that has Sentries is that a raw Sentry does not fire
-on its own seat's Keybearer, so that a test match is not lost to one's own tower; it is a
-proposal, not a setting. The owner is asked before the first build that includes Sentries:
-slice 1's pull request does not merge with a value the owner has not seen. The row lands in
-slice 1's proto and rules pull request, and until the owner answers it is a `PLACEHOLDER` naming
-the owner: the row's entry in `rules/README.md`'s table, and the sim constant or reader that names
-the row, carry the marker
-`PLACEHOLDER: whether a raw Sentry fires on its own seat's Keybearer (item 229, point 70) — owner, at the three towers' close`.
-A raw Sentry fires on its own seat's drones and units whatever the value.
+and has since answered (2026-11-28; decisions-log item 237 (1)). Asked with "does not fire"
+recommended, the owner said: "As recommended.  write it into the lore coherently.  keybearers hold
+an iff nfc transponder for anything that originated from it.  call it a birthright or something
+like that". So a Sentry's fire never lands on its own seat's Keybearer. Asked what the birthright
+is, the owner said: "birthright is the package of trust hardcoded by a keybearer to instantiate new deployments
+during deployment.  effectively unhackable.  effectively unjammable.  prevents units or
+deployments from betraying their 'master' directly as last line of defense failsafe."
+Every deployment carries it from the moment its Keybearer deploys it.
+
+The build keeps the choice as **one rules-table value**,
+`structures.sentry_fires_on_own_keybearer`, false, read by the sim's Sentry fire, so the other
+answer is a change of data, not of code. The row landed in slice 1's proto and rules pull request
+(item 237) as the owner's ruling, with no `PLACEHOLDER`. A raw Sentry fires on its own seat's
+drones and units whatever the value.
 
 ## 4. What each slice moves, in one table
 
@@ -287,7 +290,7 @@ slice's lane's to decide and to state, since it decides which chains move.
 ## 6. What the owner is asked, and when
 
 Nothing in this plan needs the owner before step 0. The owner is asked: point 70's value, before
-slice 1's pull request merges (section 3); the tag `v0.4.0-m1`, at step 5; the verdict on writing
+slice 1's pull request merges (section 3; asked and answered, item 237 (1)); the tag `v0.4.0-m1`, at step 5; the verdict on writing
 a tower's program, at the close; and the questions `holdfast.md` section 20 holds, each when the
 step that needs it arrives. A slice that finds a question outside the design holds that piece and
 batches it (CLAUDE.md, "What is asked and what is told").

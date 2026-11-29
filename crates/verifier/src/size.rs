@@ -86,7 +86,20 @@ fn row_units(row: &InterfaceRow) -> u32 {
             | interface_row::Row::SetMandateSettings(settings),
         ) => mandate_units(settings),
         Some(interface_row::Row::AddBuildTarget(add)) => u32::from(add.target.is_some()),
-        _ => 0,
+        // Every card counts, as `gp.v1.Rote` says: a rote is a program the
+        // sim reads on every beat.
+        Some(interface_row::Row::InstallRote(install)) => match install.rote.as_ref() {
+            Some(rote) => count(rote.cards.len()),
+            // A row that only turns a Sentry carries no card.
+            None => 0,
+        },
+        Some(
+            interface_row::Row::SetPriority(_)
+            | interface_row::Row::Recycle(_)
+            | interface_row::Row::RemoveBuildTarget(_)
+            | interface_row::Row::QueueStructure(_),
+        )
+        | None => 0,
     }
 }
 

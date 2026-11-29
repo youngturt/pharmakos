@@ -60,7 +60,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-117 messages. A field's name is the one the canonical form writes, which is
+125 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -191,6 +191,15 @@ gp.v1.ByRichness
   standard                     2   uint32
   rich                         3   uint32
 
+gp.v1.Card
+  label                        1   string
+  when                         2   gp.v1.Reading
+  act                          3   gp.v1.CardAction
+
+gp.v1.CardAction
+  oneof: action
+  fire                         1   gp.v1.Fire
+
 gp.v1.CmdrHpPct
   cmp                          1   gp.v1.CmdrHpPct.Cmp
   pct                          2   uint32
@@ -300,6 +309,8 @@ gp.v1.FeatureRef
   seam                         3   gp.v1.SeamPick
   covered                      4   gp.v1.Covered
 
+gp.v1.Fire
+
 gp.v1.Freshness
   kind                         1   gp.v1.Freshness.Kind
   known_within_ms              2   int32
@@ -324,6 +335,14 @@ gp.v1.InitialSettings
   priority                     1   gp.v1.InterfaceRow.QuartermasterPriority
   mandate                      2   gp.v1.MandateSettings
 
+gp.v1.InstallRoteRow
+  rote                         1   gp.v1.Rote
+  turn                         2   gp.v1.InstallRoteRow.Turn
+
+gp.v1.InstallRoteRow.Turn
+  tower                        1   gp.v1.Voxel
+  rotation_quarter_turns       2   uint32
+
 gp.v1.IntCompare
   op                           1   gp.v1.IntCompare.Op
   value                        2   int32
@@ -337,6 +356,7 @@ gp.v1.InterfaceRow
   add_build_target             5   gp.v1.AddBuildTargetRow
   remove_build_target          6   gp.v1.RemoveBuildTargetRow
   queue_structure              7   gp.v1.QueueStructureRow
+  install_rote                 8   gp.v1.InstallRoteRow
 
 gp.v1.InterfaceStep
   beacon                       1   gp.v1.BeaconRef
@@ -400,6 +420,8 @@ gp.v1.MineSettings
 
 gp.v1.MostThreatened
   filter                       1   gp.v1.BeaconFilter
+
+gp.v1.MotionInArc
 
 gp.v1.MoveStep
   to                           1   gp.v1.Location
@@ -465,10 +487,19 @@ gp.v1.QueueStructureRow
 gp.v1.Rally
   at                           1   gp.v1.Location
 
+gp.v1.Reading
+  oneof: reading
+  motion_in_arc                1   gp.v1.MotionInArc
+
 gp.v1.RecycleRow
 
 gp.v1.RemoveBuildTargetRow
   anchor                       1   gp.v1.Location
+
+gp.v1.Rote
+  id                           1   string
+  machine                      2   string
+  cards                        3   repeated gp.v1.Card
 
 gp.v1.RuleFired
   handler_id                   1   string
@@ -558,6 +589,7 @@ gp.v1.RulesTable.InterfaceTimes
   switch_mandate_ms            8   int32
   recycle_ms                   9   int32
   place_beacon_deploy_ms       10  int32
+  install_rote_ms              11  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -652,6 +684,8 @@ gp.v1.RulesTable.Structures
   build_hp_per_second          9   uint32
   resonance_spire_sphere_bonus_voxels 10  uint32
   resonance_spire_build_ms     11  uint32
+  sentry                       12  gp.v1.RulesTable.StructureKind
+  sentry_fires_on_own_keybearer 13  bool
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -917,7 +951,7 @@ gp.v1.Playbook.Kind
 
 ## Diagnostics
 
-120 codes. A code is language-neutral, append-only and never
+121 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1041,6 +1075,10 @@ E0029  ERROR  decode and version  raised at: decode
 E0030  ERROR  decode and version  raised at: decode
   the verifier could not write this playbook's canonical form to take its plan fingerprint; this is a fault in the verifier, not in the file.
   Something went wrong inside the checker, not in your file, so this playbook cannot be sealed in this build. Report it.
+
+E0031  ERROR  decode and version  raised at: structure
+  an `install_rote` row has no effect in this build, which has no Sentry yet (S4's first slice adds it); it is refused rather than ignored.
+  Installing a rote on a tower comes later in the game. Nothing you wrote is dropped: take the row out yourself.
 
 E0101  ERROR  limits and required blocks  raised at: structure
   {what} is required and is missing.

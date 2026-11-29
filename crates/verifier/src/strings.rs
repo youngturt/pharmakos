@@ -248,6 +248,16 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Something went wrong inside the checker, not in your file, so this playbook \
                    cannot be sealed in this build. Report it.",
     },
+    // S4's slice 1's contract: the install row is on the wire before the
+    // Sentry that runs a rote, and is refused until that lane builds it, as
+    // E0009 to E0017 were.
+    Text {
+        code: "E0031",
+        message: "an `install_rote` row has no effect in this build, which has no Sentry yet \
+                  (S4's first slice adds it); it is refused rather than ignored.",
+        beginner: "Installing a rote on a tower comes later in the game. Nothing you wrote is \
+                   dropped: take the row out yourself.",
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Text {
         code: "E0101",

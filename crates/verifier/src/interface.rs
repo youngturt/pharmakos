@@ -36,6 +36,7 @@
 //! | Edit mandate settings | `edit_settings_base_ms` + `edit_settings_per_field_ms` per **extra** field, capped at `edit_settings_max_ms` |
 //! | Add or remove a build target | `interface_times.build_target_ms`, each |
 //! | Queue a capability structure | `interface_times.queue_structure_ms` (plus the fabricator's own construction time, which is the mandate's and not counted here) |
+//! | Install a rote, or turn a Sentry | `interface_times.install_rote_ms` |
 //! | Switch mandate type | `interface_times.switch_mandate_ms` |
 //! | Recycle beacon | `interface_times.recycle_ms` |
 //! | `place_beacon` deploy | `interface_times.place_beacon_deploy_ms` |
@@ -159,6 +160,7 @@ pub struct Rates {
     edit_settings_max: Ms,
     build_target: Ms,
     queue_structure: Ms,
+    install_rote: Ms,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -203,6 +205,7 @@ impl Rates {
                 "interface_times.queue_structure_ms",
                 times.queue_structure_ms,
             )?,
+            install_rote: rate("interface_times.install_rote_ms", times.install_rote_ms)?,
             switch_mandate: rate("interface_times.switch_mandate_ms", times.switch_mandate_ms)?,
             recycle: rate("interface_times.recycle_ms", times.recycle_ms)?,
             place_beacon_deploy: rate(
@@ -307,6 +310,11 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
             WideMs::of(rates.build_target)
         }
         Some(interface_row::Row::QueueStructure(_)) => WideMs::of(rates.queue_structure),
+        // One rate, whether the row installs, turns or both. The row is
+        // refused by `E0031` until S4's slice 1 builds it, and a refused
+        // playbook is still estimated and rendered, so its time is the real
+        // one.
+        Some(interface_row::Row::InstallRote(_)) => WideMs::of(rates.install_rote),
         None => WideMs::ZERO,
     }
 }

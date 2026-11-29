@@ -240,6 +240,14 @@
     "beginner": "Something went wrong inside the checker, not in your file, so this playbook cannot be sealed in this build. Report it."
   },
   {
+    "code": "E0031",
+    "family": "decode and version",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "an `install_rote` row has no effect in this build, which has no Sentry yet (S4's first slice adds it); it is refused rather than ignored.",
+    "beginner": "Installing a rote on a tower comes later in the game. Nothing you wrote is dropped: take the row out yourself."
+  },
+  {
     "code": "E0101",
     "family": "limits and required blocks",
     "severity": "ERROR",

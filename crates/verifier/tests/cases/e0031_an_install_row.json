@@ -1,0 +1,72 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "anything that moves",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 20,
+                    "y": 20,
+                    "z": 12
+                  },
+                  "rotation_quarter_turns": 1
+                }
+              }
+            },
+            {
+              "install_rote": {
+                "turn": {
+                  "tower": {
+                    "x": 22,
+                    "y": 20,
+                    "z": 12
+                  },
+                  "rotation_quarter_turns": 3
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

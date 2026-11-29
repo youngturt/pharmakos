@@ -76,6 +76,9 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
             Some(tuning.times.build_target)
         }
         Some(interface_row::Row::QueueStructure(_)) => Some(tuning.times.queue_structure),
+        // Easy composes no install row until S4's slice 1 gives it Sentries;
+        // the price is the verifier's, one rate for the row.
+        Some(interface_row::Row::InstallRote(_)) => Some(tuning.times.install_rote),
         None => Some(0),
     }
 }

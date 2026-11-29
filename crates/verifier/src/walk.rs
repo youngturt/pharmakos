@@ -380,7 +380,15 @@ fn walk_row(
                 here.pop(at);
             }
         }
-        _ => {}
+        // An install row holds no location and no reference: its tower is a
+        // plain voxel, and its cards name nothing in the seat's view.
+        Some(
+            interface_row::Row::InstallRote(_)
+            | interface_row::Row::SetPriority(_)
+            | interface_row::Row::Recycle(_)
+            | interface_row::Row::QueueStructure(_),
+        )
+        | None => {}
     }
 }
 

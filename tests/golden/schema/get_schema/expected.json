@@ -556,6 +556,32 @@
         }
       }
     },
+    "Card": {
+      "type": "object",
+      "description": "gp.v1.Card",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/Reading"
+        },
+        "act": {
+          "$ref": "#/$defs/CardAction"
+        }
+      }
+    },
+    "CardAction": {
+      "type": "object",
+      "description": "gp.v1.CardAction",
+      "additionalProperties": false,
+      "properties": {
+        "fire": {
+          "$ref": "#/$defs/Fire"
+        }
+      }
+    },
     "CmdrHpPct": {
       "type": "object",
       "description": "gp.v1.CmdrHpPct",
@@ -2639,6 +2665,12 @@
         "NEAREST"
       ]
     },
+    "Fire": {
+      "type": "object",
+      "description": "gp.v1.Fire",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "Freshness": {
       "type": "object",
       "description": "gp.v1.Freshness",
@@ -2739,6 +2771,32 @@
         }
       }
     },
+    "InstallRoteRow": {
+      "type": "object",
+      "description": "gp.v1.InstallRoteRow",
+      "additionalProperties": false,
+      "properties": {
+        "rote": {
+          "$ref": "#/$defs/Rote"
+        },
+        "turn": {
+          "$ref": "#/$defs/InstallRoteRow.Turn"
+        }
+      }
+    },
+    "InstallRoteRow.Turn": {
+      "type": "object",
+      "description": "gp.v1.InstallRoteRow.Turn",
+      "additionalProperties": false,
+      "properties": {
+        "tower": {
+          "$ref": "#/$defs/Voxel"
+        },
+        "rotation_quarter_turns": {
+          "type": "integer"
+        }
+      }
+    },
     "IntCompare": {
       "type": "object",
       "description": "gp.v1.IntCompare",
@@ -2790,6 +2848,9 @@
         },
         "queue_structure": {
           "$ref": "#/$defs/QueueStructureRow"
+        },
+        "install_rote": {
+          "$ref": "#/$defs/InstallRoteRow"
         }
       },
       "allOf": [
@@ -2844,6 +2905,14 @@
         {
           "not": {
             "required": [
+              "set_mandate",
+              "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_mandate_settings",
               "set_priority"
             ]
@@ -2884,6 +2953,14 @@
         {
           "not": {
             "required": [
+              "set_mandate_settings",
+              "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_priority",
               "recycle"
             ]
@@ -2916,6 +2993,14 @@
         {
           "not": {
             "required": [
+              "set_priority",
+              "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle",
               "add_build_target"
             ]
@@ -2940,6 +3025,14 @@
         {
           "not": {
             "required": [
+              "recycle",
+              "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "add_build_target",
               "remove_build_target"
             ]
@@ -2956,8 +3049,32 @@
         {
           "not": {
             "required": [
+              "add_build_target",
+              "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "remove_build_target",
               "queue_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "remove_build_target",
+              "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "queue_structure",
+              "install_rote"
             ]
           }
         }
@@ -3371,6 +3488,12 @@
         }
       }
     },
+    "MotionInArc": {
+      "type": "object",
+      "description": "gp.v1.MotionInArc",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "MoveStep": {
       "type": "object",
       "description": "gp.v1.MoveStep",
@@ -3588,6 +3711,16 @@
         }
       }
     },
+    "Reading": {
+      "type": "object",
+      "description": "gp.v1.Reading",
+      "additionalProperties": false,
+      "properties": {
+        "motion_in_arc": {
+          "$ref": "#/$defs/MotionInArc"
+        }
+      }
+    },
     "RecycleRow": {
       "type": "object",
       "description": "gp.v1.RecycleRow",
@@ -3601,6 +3734,25 @@
       "properties": {
         "anchor": {
           "$ref": "#/$defs/Location"
+        }
+      }
+    },
+    "Rote": {
+      "type": "object",
+      "description": "gp.v1.Rote",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Card"
+          }
         }
       }
     },

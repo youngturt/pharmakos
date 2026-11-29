@@ -2871,6 +2871,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0028", Carries::Engine),
     ("E0029", Carries::Engine),
     ("E0030", Carries::Engine),
+    ("E0031", Carries::Engine),
     ("E0101", Carries::Engine),
     ("E0102", Carries::Engine),
     ("E0103", Carries::Engine),

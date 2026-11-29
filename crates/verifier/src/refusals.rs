@@ -74,6 +74,12 @@
 //! that when `pred` lifts a refusal and retires its code nothing inside is
 //! unjudged and no playbook qualifies that the sim's compile then refuses.
 //!
+//! S4's slice 1's contract (decisions-log item 237) put the interface row
+//! `install_rote`, with the rote and its cards, on the wire before the lane
+//! that gives it an effect, so `E0031` refuses the row wherever a visit
+//! carries one. A `sentry` Build target needs no code of its own: `E0010`
+//! refuses every blueprint the table of slots does not take.
+//!
 //! Nothing here reads the seat's view: every question is about the file alone,
 //! which is why the stage is structure's.
 
@@ -109,6 +115,7 @@ pub const REFUSED_CONSTRUCTS: &[(&str, &str)] = &[
     ),
     ("selector filter `side: ENEMY_KNOWN`", "E0015"),
     ("selector filter `tags`", "E0016"),
+    ("interface row `install_rote`", "E0031"),
 ];
 
 /// The code this crate refuses a construct by, keyed by the sim's name for it,
@@ -193,6 +200,16 @@ impl Visit for Refusals<'_> {
                 self.out.emit(Diag::new(
                     "E0009",
                     pointer::child(&pointer::at(&rows_at, index), "queue_structure"),
+                ));
+            }
+            // S4's slice 1 put the install row, the rote and its cards on the
+            // wire before the lane that stores a rote at a Stake: `E0031`
+            // refuses the row whole, as the sim's compile does, and nothing
+            // inside it is judged until that lane lifts both.
+            if let Some(interface_row::Row::InstallRote(_)) = row.row.as_ref() {
+                self.out.emit(Diag::new(
+                    "E0031",
+                    pointer::child(&pointer::at(&rows_at, index), "install_rote"),
                 ));
             }
         }

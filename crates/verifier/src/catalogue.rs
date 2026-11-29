@@ -486,6 +486,15 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Decode),
     },
+    // S4's slice 1's contract: the interface row `install_rote`, which the
+    // sim refuses at the seal until the lane that stores a rote at a Stake
+    // builds it (`crate::refusals`), E0009's kin.
+    Entry {
+        code: "E0031",
+        family: Family::DecodeAndVersion,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // --- E01xx: limits and required blocks -----------------------------------
     Entry {
         code: "E0101",

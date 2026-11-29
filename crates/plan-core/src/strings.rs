@@ -124,6 +124,10 @@ pub const WALL_BOX_TO: &str = "to";
 pub const ROW_REMOVE_TARGET: &str = "remove the build target at";
 /// `queue_structure`.
 pub const ROW_QUEUE: &str = "queue a";
+/// `install_rote`, until S4's slice 1 writes a rote's cards as prose: the
+/// verifier refuses the row (`E0031`), so this sentence stands beside that
+/// refusal and says no more than the row's name.
+pub const ROW_INSTALL_ROTE: &str = "install a rote, which this build does not do yet";
 /// A row whose oneof is unset.
 pub const ROW_NOTHING: &str = "change nothing, which is not a row the verifier accepts";
 

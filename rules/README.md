@@ -159,6 +159,25 @@ wider sight changes what its seat sees or does: the two Survey scenarios'
 chains moved, and no other committed chain did (`brownout-by-recycle` fields
 scouts, and its chain is as it was).
 
+Revision 9 (S4's slice 1 rows; S4's plan, step 2; `docs/design/holdfast.md`,
+sections 12 and 15; decisions-log item 237) adds three rows and moves no other
+value: `interface_times.install_rote_ms` 4000, the time of the new interface
+row that installs a rote or turns a Sentry; `structures.sentry`, the tower that
+runs a rote (50 `$`, 400 HP, 2 kW, sight 16, and the autocannon's gun at a reach
+of 16 rather than 20); and `structures.sentry_fires_on_own_keybearer`, false, the
+owner's answer to item 229's point 70. False is proto3's default, so the
+canonical JSON omits the key, as it omits the Generator's zero draw: the decoded
+row is still false, and the other answer is the key written `true`. The rows
+move `rules_hash`, and every `report_hash` golden and the nightly result's with
+it. The sim reads none of the three until slice 1's sim lane, so no chain
+moves; the verifier and the operator price the install row from this revision.
+
+Revision 9 is also the first revision number since the defeat rule took
+`commander.respawn_base_ms` and `commander.respawn_growth_ms` out of the table
+(decisions-log item 235). That change moved `rules_hash` and left `revision` at
+8, against the rule under "Editing it"; it is said here so the gap is on the
+record.
+
 On `tune3`'s final tree (this revision and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -296,6 +315,9 @@ so it is the first place the omission is visible.
 | `structures.resonance_spire_sphere_bonus_voxels` 12 | S3's plan decision 6, item 154 (4), spec §8 | **PLACEHOLDER** — tuning, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22. Half the base sphere, rounded down, 24 to 36: `crates/proto/tests/proto.rs`' `the_spire_bonus_is_half_the_base_sphere` holds the two together. Nothing reads it until `lic` |
 | `licences.resonance_vents` 2 | spec §8, S3's plan decision 6, item 153 (3) | **PLACEHOLDER** — tuning, the spec's 2, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22. Finished, powered Generators on this many different vents at a settlement earn the Spire's licence. Nothing reads it until `lic` |
 | `structures.resonance_spire_build_ms` 60000 | spec §8 ("A crystal lattice grows over about 60 s") | **PLACEHOLDER** — tuning, the spec's about 60 s, owner, at S3's demo, with `tune3`'s report. How long a Resonance Spire takes to go up while its beacon's fabricator works on it: the sim's `SPIRE_BUILD` given a row at its own value (revision 8), so no chain moves; the sim reads it at load (`RulesTable::spire_build_ticks`) and the constant is gone. The table loads only when it is a positive whole number of ticks, so it moves in steps of 50. The Spire's hit points are spread over the time by the tick, so the row prices time and `structures.resonance_spire`'s HP stays what the Spire withstands |
+| `interface_times.install_rote_ms` 4000 | `holdfast.md` §§12 and 15, S4's plan step 2 | **PLACEHOLDER** — tuning, owner, at the three towers' close. The time of `install_rote`, which installs a rote at a beacon or turns one of its standing Sentries; between adding a Build target (2.5 s) and queueing a structure (5 s). Nothing reads it until slice 1's sim lane |
+| `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at the three towers' close. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
+| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28 | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
 
 ## Editing it
 

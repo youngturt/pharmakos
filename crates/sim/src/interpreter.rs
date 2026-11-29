@@ -1473,6 +1473,9 @@ fn compile_row(
                 .ok_or_else(|| REFUSE_QUEUE_STRUCTURE.error())?;
             Ok(Row::QueueStructure { kind })
         }
+        // The contract is on the wire before its effect (S4's slice 1): the
+        // row waits for the lane that stores a rote at a Stake.
+        gp::v1::interface_row::Row::InstallRote(_) => Err(REFUSE_INSTALL_ROTE.error()),
     }
 }
 
@@ -3167,6 +3170,7 @@ pub enum PlanError {
     /// | a Build target (or a removal) anchored on a beacon selector rather than on a voxel or `on` a vent | S3 |
     /// | selector filter `side: ENEMY_KNOWN` | S3 |
     /// | selector filter `tags` | S3 |
+    /// | interface row `install_rote` (on the wire from S4's slice 1's contract) | S4's slice 1 (the Sentry and its rote) |
     ///
     /// S2's `dfnd` lifted Defend's settings, `most_threatened` and
     /// `beacon_under_attack`, and S2's `atk` Attack's settings, which have
@@ -3274,14 +3278,25 @@ pub const REFUSE_FILTER_TAGS: Refusal = Refusal {
             writing tags is legal, reading them is not)",
 };
 
+/// The interface row `install_rote`: S4's slice 1. The row, the rote and its
+/// cards are on the wire from slice 1's contract pull request (decisions-log
+/// item 237); the lane that stores a rote at a Stake and stands a Sentry
+/// lifts this entry and the verifier's `E0031` together.
+pub const REFUSE_INSTALL_ROTE: Refusal = Refusal {
+    name: "install_rote",
+    construct: "interface row `install_rote`",
+    stage: "S4's slice 1 (the Sentry, which is the first machine that runs a rote)",
+};
+
 /// Every construct the compile refuses for its stage, in the order
 /// [`PlanError::NotAtThisStage`]'s documentation lists them (E8).
-pub const REFUSALS: [Refusal; 5] = [
+pub const REFUSALS: [Refusal; 6] = [
     REFUSE_QUEUE_STRUCTURE,
     REFUSE_BUILD_BLUEPRINT,
     REFUSE_BUILD_BEACON_ANCHOR,
     REFUSE_ENEMY_KNOWN,
     REFUSE_FILTER_TAGS,
+    REFUSE_INSTALL_ROTE,
 ];
 
 /// [`PlanError::WallBoxOffAWall`]'s words, apart so that `Display`'s match

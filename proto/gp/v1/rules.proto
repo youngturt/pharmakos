@@ -264,6 +264,15 @@ message RulesTable {
     int32 switch_mandate_ms = 8;           // 8000
     int32 recycle_ms = 9;                  // 10000
     int32 place_beacon_deploy_ms = 10;     // 12000 (spec section 5)
+
+    // Installing a rote at a beacon, or turning one of its standing Sentries
+    // (`InterfaceRow.install_rote`; docs/design/holdfast.md, sections 12 and
+    // 15). Between adding a Build target and queueing a structure: the
+    // commander hands over a short list of cards. Nothing reads it until
+    // S4's slice 1 builds the row.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    int32 install_rote_ms = 11;            // 4000
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read
@@ -713,8 +722,8 @@ message RulesTable {
     // 144 (4); S1-34). The marker is on `Structures`.
     uint32 vision_radius_voxels = 4;
 
-    // The structure's weapon, on an armed kind only (the autocannon and the
-    // mortar). Absent on every other structure.
+    // The structure's weapon, on an armed kind only (the autocannon, the
+    // mortar and the Sentry). Absent on every other structure.
     Weapon weapon = 5;
   }
 
@@ -764,7 +773,8 @@ message RulesTable {
   // PLACEHOLDER: structure vision, decision 17's proposals — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
   // Every kind's `vision_radius_voxels`: autocannon 20, mortar 12, Generator
   // and survey post 8; decision 17 proposes none for a beacon, which sees by
-  // its sphere, or for the resonance spire, and both keep 8.
+  // its sphere, or for the resonance spire, and both keep 8. The Sentry's 16
+  // is S4's and sits under its own marker, on its row.
   message Structures {
     // A placed beacon. Its draw is `power.beacon_base_draw_kw` restated here
     // so the block reads as one structure; the two are the same number and
@@ -861,6 +871,42 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning, the spec's "about 60 s" — owner, at S3's demo, with `tune3`'s report (the demo's match finishes its Spire inside one Push at this value).
     uint32 resonance_spire_build_ms = 11;  // spec section 8: 60000
+
+    // The Sentry (S4's slice 1; docs/design/holdfast.md, section 12): a gun
+    // and a motion sensor that covers a quarter-circle in front of it, out to
+    // its weapon's range. It faces north, east, south or west. It runs a rote
+    // and has no behaviour of its own: with no true card it holds its fire.
+    // A Build target, like the autocannon; no licence.
+    //
+    // The autocannon's gun at a shorter reach, proposed: a raw Sentry "fires
+    // at once and hits anything", so it is the cheap tower whose price is the
+    // friends it shoots. Nothing reads the row until slice 1's sim lane.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    //
+    // PLACEHOLDER: the Sentry's gun — owner, at the three towers' close.
+    StructureKind sentry = 12;          // 50 / 400 / 2; sees 16; gun 16 / 12 / 250
+
+    // Whether a Sentry's fire may land on its own seat's Keybearer. The owner
+    // was asked (decisions-log item 229, point 70) with "does not fire"
+    // recommended, and answered (2026-11-28): "As recommended.  write it into
+    // the lore coherently.  keybearers hold an iff nfc transponder for
+    // anything that originated from it.  call it a birthright or something
+    // like that". So it is false. Asked what the birthright is, the owner
+    // said: "birthright is the package of trust hardcoded by a keybearer to
+    // instantiate new deployments during deployment.  effectively
+    // unhackable.  effectively unjammable.  prevents units or deployments
+    // from betraying their 'master' directly as last line of defense
+    // failsafe." Every deployment of a seat carries it from the moment its
+    // Keybearer deploys it, so a Sentry never takes its own seat's Keybearer
+    // for a target. A raw Sentry still fires on its seat's drones and units,
+    // whatever this row says; only a rote that challenges spares those.
+    //
+    // A row, not a rule in code, so that the other answer is a change of
+    // data (S4's plan, section 3). False is the proto3 default, so canonical
+    // JSON omits the key, as it omits the Generator's zero draw. Nothing
+    // reads it until slice 1's sim lane.
+    bool sentry_fires_on_own_keybearer = 13;  // point 70: false
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;
