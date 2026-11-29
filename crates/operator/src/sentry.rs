@@ -57,12 +57,19 @@
 //! where it stands, because the seat's holdings grow: when its facing is no
 //! longer clear, Easy turns it to the first clear quarter with an install
 //! row's turn at the core (`install_rote.turn`, no rote: it keeps the basic
-//! one), which costs the row's time and no `$`. With no clear quarter it is
-//! left as it faces and said ([`SentryRound::NoClearFacing`]): a structure
-//! cannot be recycled, and what a hemmed-in turret should do is the owner's
-//! (2026-11-29: "investigate further.  structures should probably be able to
-//! be recycled.  turning a turret should be a useful strategy as well, in
-//! general").
+//! one), which costs the row's time and no `$`.
+//!
+//! **A Sentry hemmed in is recycled.** With no clear quarter from where it
+//! stands, Easy never keeps it facing its own ways: its step takes the
+//! Sentry targets off the core's list (`remove_build_target`), and the sim
+//! recycles what a dropped target raised, refunding
+//! `economy.recycle_refund_percent` of its remaining value (S2's decision 26;
+//! the owner's answer of 2026-11-29: "Yes, in item 245 (Recommended)"). A
+//! later round raises one again by the rule above once a quarter clears. A
+//! Sentry no target on the core's list anchors is reached by no row Easy may
+//! write (a structure with no target of its own waits for the recycling row
+//! the owner's answer of the same day adds), so it is left as it faces and
+//! said ([`SentryRound::Stranded`]).
 //!
 //! **On the ground the gateway names.** The sim takes a Build target's voxel
 //! as written, so Easy asks the gateway's `compose_build_target` for the
@@ -125,6 +132,9 @@ pub(crate) const RAISE_SENTRY: &str = "raise_sentry";
 /// The turning step's label.
 pub(crate) const TURN_SENTRY: &str = "turn_sentry";
 
+/// The recycling step's label.
+pub(crate) const RECYCLE_SENTRY: &str = "recycle_sentry";
+
 /// What became of a round's Sentry.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SentryRound {
@@ -135,8 +145,8 @@ pub enum SentryRound {
     /// None was composed: a way, a column or the step's price did not fit
     /// Easy's own arithmetic, which no map holds.
     NotComposed(SentryFault),
-    /// None was raised, or the one that stands was left as it faces: the arc
-    /// of every quarter holds a way the seat's own units walk.
+    /// None was raised: from each column Easy would raise it on, the arc of
+    /// its quarter holds a way the seat's own units walk.
     NoClearFacing,
     /// A Sentry of the seat's stands facing `facing`, and its arc holds none
     /// of the seat's own ways: nothing is written.
@@ -150,6 +160,21 @@ pub enum SentryRound {
         /// The facing it stood with.
         from: u32,
         /// Quarter turns clockwise from north.
+        facing: u32,
+    },
+    /// A standing Sentry hemmed in, the arc of every quarter from where it
+    /// stands holding a way the seat's own units walk, was recycled: its
+    /// Build target taken off the core's list, which recycles what it raised,
+    /// and sealed.
+    Recycled {
+        /// The facing it stood with.
+        facing: u32,
+    },
+    /// A standing Sentry hemmed in, as for [`SentryRound::Recycled`], that no
+    /// Sentry target on the core's list anchors, so no row Easy may write
+    /// reaches it: left as it faces.
+    Stranded {
+        /// The facing it stands with.
         facing: u32,
     },
     /// The gateway refused a call composing it needed (`get_beacon` of the
@@ -219,6 +244,8 @@ pub(crate) enum Action {
         /// The facing it stands with.
         from: u32,
     },
+    /// Recycles the one that stands, hemmed in, by taking its target out.
+    Recycle,
 }
 
 /// A Sentry step composed for this round, before funding.
@@ -237,10 +264,11 @@ pub(crate) struct Sentry {
     pub(crate) clear: [bool; 4],
     /// Game milliseconds its step costs the route ([`crate::price`]).
     pub(crate) time_ms: i64,
-    /// Whole $ the target takes when it is paid for; 0 for a turn.
+    /// Whole $ the target takes when it is paid for; 0 for a turn or a
+    /// recycle.
     pub(crate) cost_dollars: i64,
-    /// Whole kW it draws once it stands; 0 for a turn, which draws nothing
-    /// more.
+    /// Whole kW it draws once it stands; 0 for a turn or a recycle, which
+    /// draw nothing more.
     pub(crate) draw_kw: i64,
 }
 
@@ -278,7 +306,10 @@ pub(crate) fn sentry(
     if let Some(standing) = situation.own_sentry_standing() {
         let [x, y, _] = standing.at;
         let clear = clear_from([x, y]).ok_or_else(|| arithmetic.clone())?;
-        return turned(&core.id, standing, clear, order, tuning);
+        return match turned(&core.id, standing, clear, order, tuning)? {
+            Some(turn) => Ok(turn),
+            None => recycled(wire, &core.id, standing, clear, tuning),
+        };
     }
     if situation.economy.treasury < tuning.sentry_cost_dollars
         || situation
@@ -337,15 +368,16 @@ pub(crate) fn sentry(
 }
 
 /// The turn of the Sentry that stands, by Easy's rule from where it stands
-/// (`clear`, by facing): none when its facing is clear, the first clear
-/// quarter in `order` otherwise, or none when no quarter is clear.
+/// (`clear`, by facing): [`SentryRound::Stands`] when its facing is clear,
+/// the turn to the first clear quarter in `order` otherwise, and `None`, so
+/// it is recycled, when no quarter is clear.
 fn turned(
     core: &str,
     standing: crate::situation::StandingSentry,
     clear: [bool; 4],
     order: [u32; 4],
     tuning: &Tuning,
-) -> Result<Sentry, SentryRound> {
+) -> Result<Option<Sentry>, SentryRound> {
     let open = |facing: u32| match facing {
         0 => clear[0],
         1 => clear[1],
@@ -357,14 +389,13 @@ fn turned(
             facing: standing.facing,
         });
     }
-    let facing = order
-        .into_iter()
-        .find(|facing| open(*facing))
-        .ok_or(SentryRound::NoClearFacing)?;
+    let Some(facing) = order.into_iter().find(|facing| open(*facing)) else {
+        return Ok(None);
+    };
     let step = turn_step(core, standing.at, facing);
     let time_ms = crate::price::step_ms(&step, tuning)
         .ok_or(SentryRound::NotComposed(SentryFault::Unpriced))?;
-    Ok(Sentry {
+    Ok(Some(Sentry {
         core: core.to_owned(),
         action: Action::Turn {
             from: standing.facing,
@@ -375,7 +406,67 @@ fn turned(
         time_ms,
         cost_dollars: 0,
         draw_kw: 0,
+    }))
+}
+
+/// The recycle of the Sentry that stands hemmed in: one step at the core
+/// taking every Sentry target on its list out, which recycles what the one
+/// anchored on the Sentry's column raised; [`SentryRound::Stranded`] when
+/// none is anchored there.
+fn recycled(
+    wire: &mut Wire<'_, '_>,
+    core: &str,
+    standing: crate::situation::StandingSentry,
+    clear: [bool; 4],
+    tuning: &Tuning,
+) -> Result<Sentry, SentryRound> {
+    let targets = sentry_targets(wire, core).map_err(SentryRound::Refused)?;
+    let [x, y, _] = standing.at;
+    let mut anchored = false;
+    for anchor in &targets {
+        let column = anchor_column(anchor)
+            .map_err(|misread| SentryRound::Refused(misread.refused("get_beacon")))?;
+        anchored |= column == Some([x, y]);
+    }
+    if !anchored {
+        return Err(SentryRound::Stranded {
+            facing: standing.facing,
+        });
+    }
+    let step = at_core(RECYCLE_SENTRY, core, removals(&targets));
+    let time_ms = crate::price::step_ms(&step, tuning)
+        .ok_or(SentryRound::NotComposed(SentryFault::Unpriced))?;
+    Ok(Sentry {
+        core: core.to_owned(),
+        action: Action::Recycle,
+        step,
+        facing: standing.facing,
+        clear,
+        time_ms,
+        cost_dollars: 0,
+        draw_kw: 0,
     })
+}
+
+/// The column a target's anchor stands on, when it is a voxel (`None` for
+/// an anchor on a feature, which no Sentry's is).
+///
+/// # Errors
+///
+/// [`Misread`] for a voxel anchor whose `x` or `y` is not a coordinate.
+fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
+    let Some(voxel) = anchor.get("voxel") else {
+        return Ok(None);
+    };
+    let axis = |key: &str| -> Result<i32, Misread> {
+        let wanted = || Misread::new(key, "a coordinate");
+        let at = voxel
+            .get(key)
+            .and_then(crate::wire::int)
+            .ok_or_else(wanted)?;
+        i32::try_from(at).map_err(|_| wanted())
+    };
+    Ok(Some([axis("x")?, axis("y")?]))
 }
 
 /// The anchors of the Sentry targets on the core's Build list
@@ -407,7 +498,17 @@ fn sentry_targets(wire: &mut Wire<'_, '_>, core: &str) -> Result<Vec<Json>, Refu
 /// one `add_build_target` row; skipped rather than retried if it fails (the
 /// core gone, the column taken).
 pub(crate) fn raise_step(core: &str, target: Json, stale: &[Json]) -> Json {
-    let mut rows: Vec<Json> = stale
+    let mut rows = removals(stale);
+    rows.push(object(vec![(
+        "add_build_target",
+        object(vec![("target", target)]),
+    )]));
+    at_core(RAISE_SENTRY, core, rows)
+}
+
+/// One `remove_build_target` row for each of `anchors`.
+fn removals(anchors: &[Json]) -> Vec<Json> {
+    anchors
         .iter()
         .map(|anchor| {
             object(vec![(
@@ -415,13 +516,14 @@ pub(crate) fn raise_step(core: &str, target: Json, stale: &[Json]) -> Json {
                 object(vec![("anchor", anchor.clone())]),
             )])
         })
-        .collect();
-    rows.push(object(vec![(
-        "add_build_target",
-        object(vec![("target", target)]),
-    )]));
+        .collect()
+}
+
+/// A step labelled `label` that visits the core and writes `rows`, skipped
+/// rather than retried if it fails.
+fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
     object(vec![
-        ("label", string(RAISE_SENTRY)),
+        ("label", string(label)),
         (
             "interface",
             object(vec![
@@ -598,29 +700,20 @@ fn in_arc(facing: u32, from: [i32; 2], at: [i32; 2], reach: i64) -> Option<bool>
 /// turn at the core, no rote (it keeps the one it runs), skipped rather than
 /// retried if it fails.
 pub(crate) fn turn_step(core: &str, tower: [i32; 3], facing: u32) -> Json {
-    object(vec![
-        ("label", string(TURN_SENTRY)),
-        (
-            "interface",
-            object(vec![
-                ("beacon", object(vec![("beacon_id", string(core))])),
-                (
-                    "rows",
-                    Json::Array(vec![object(vec![(
-                        "install_rote",
-                        object(vec![(
-                            "turn",
-                            object(vec![
-                                ("tower", voxel_json(tower)),
-                                ("rotation_quarter_turns", number(i64::from(facing))),
-                            ]),
-                        )]),
-                    )])]),
-                ),
-            ]),
-        ),
-        ("on_fail", object(vec![("action", string("SKIP"))])),
-    ])
+    at_core(
+        TURN_SENTRY,
+        core,
+        vec![object(vec![(
+            "install_rote",
+            object(vec![(
+                "turn",
+                object(vec![
+                    ("tower", voxel_json(tower)),
+                    ("rotation_quarter_turns", number(i64::from(facing))),
+                ]),
+            )]),
+        )])],
+    )
 }
 
 /// The quarter a way points along, `x` on a tie: 0 north (+y), 1 east (+x),
@@ -666,6 +759,13 @@ pub(crate) fn sentry_why(sentry: &Sentry) -> String {
             "Turn your Sentry from {} to {} at the core {}, so its arc holds none of the ways \
              your own units walk.",
             facing_word(from),
+            facing_word(sentry.facing),
+            sentry.core
+        ),
+        Action::Recycle => format!(
+            "Recycle your Sentry, facing {}, at the core {}: the arc of every quarter from where \
+             it stands holds a way your own units walk, so its Build target is taken out, and \
+             recycling it refunds part of what it is still worth.",
             facing_word(sentry.facing),
             sentry.core
         ),

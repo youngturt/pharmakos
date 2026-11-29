@@ -65,7 +65,7 @@
 //! | one estimate per candidate | [`EASY_CANDIDATES`] `estimate_route`, a placement's to a `covering` waypoint naming its feature, the guard post's and the raids' among them (a raid's by way of its post's site to its target) |
 //! | the stepping stones ([`STONE_CALLS`]) | one `estimate_route` to a `toward` waypoint per placement whose `covering` was refused `NOT_FOUND`, at most [`STONE_TARGETS_MAX`]; a built-in seat's only |
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
-//! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `get_beacon` of the core, for the Sentry targets a destroyed Sentry left on its list, and one `compose_build_target`; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
+//! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `get_beacon` of the core, for the Sentry targets a destroyed Sentry left on its list, and one `compose_build_target` (to recycle one hemmed in, the `get_beacon` alone); then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -971,7 +971,8 @@ fn machine_fix(report: &Json) -> Result<Option<String>, Misread> {
 /// own rule finds its facing clear ([`crate::sentry::Sentry`]'s `clear`),
 /// verified FULL again; and when the turned plan is still warned on the step
 /// or does not qualify, or no Fix is taken, the step taken out of the plan
-/// that qualified. The step is the one the warning's own pointer names:
+/// that qualified (a recycle writes no arc, so no warning names its step).
+/// The step is the one the warning's own pointer names:
 /// Easy's plan writes one Sentry step, and a warning on a Sentry that stands,
 /// which no row re-faces, is at the file's root and names no step.
 ///
@@ -991,6 +992,7 @@ fn arc_checked(
         crate::sentry::Action::Raise if by_fix => crate::SentryRound::Turned { facing },
         crate::sentry::Action::Raise => crate::SentryRound::Raised { facing },
         crate::sentry::Action::Turn { from } => crate::SentryRound::Faced { from, facing },
+        crate::sentry::Action::Recycle => crate::SentryRound::Recycled { facing },
     };
     let (kept, at) = match arc_warning(report) {
         Ok(None) => return (text, sealed(sentry.facing, false)),

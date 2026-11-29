@@ -5132,8 +5132,9 @@ fn standing_at(mut world: Script, at: [i32; 2], heading: u32) -> Script {
 /// for and no step written. Facing east from there, over the edge of its
 /// core's seam's disc, it is turned at the core to the first clear quarter,
 /// south, by one install row's turn naming its voxel, with no rote and no
-/// `$`. Standing inside the disc, every quarter holds the seat's own work,
-/// and it is left as it faces.
+/// `$`. Standing inside the disc, every quarter holds the seat's own work;
+/// with no target on the core's list anchoring it, no row reaches it, and it
+/// is left as it faces.
 #[test]
 fn a_standing_sentry_is_left_clear_or_turned_off_its_own_ways() {
     let (script, played) = play(standing_at(guarded([-12, 0]), [32, 28], 49_152));
@@ -5184,8 +5185,66 @@ fn a_standing_sentry_is_left_clear_or_turned_off_its_own_ways() {
     );
 
     let (script, played) = play(standing_at(guarded([-12, 0]), [36, 32], 0));
-    assert_eq!(played.sentry, SentryRound::NoClearFacing);
+    assert_eq!(played.sentry, SentryRound::Stranded { facing: 1 });
     assert!(sentry_asks(&script.transcript).is_empty());
+    assert!(
+        !composing_ops(&script.transcript)
+            .iter()
+            .any(|op| compact(op).contains("recycle_sentry")),
+        "nothing is written"
+    );
+}
+
+/// A standing Sentry hemmed in, inside its core's seam's disc, whose target
+/// is on the core's list: Easy recycles it, one step at the core taking
+/// every Sentry target out and adding none, with no install row and no `$`.
+#[test]
+fn a_hemmed_in_sentry_is_recycled_by_taking_its_target_out() {
+    let mut world = standing_at(guarded([-12, 0]), [36, 32], 0);
+    world.core_targets = vec![
+        read(&format!(
+            r#"{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":36,"y":32,"z":{}}}}},"rotation_quarter_turns":1}}"#,
+            GROUND + 1
+        ))
+        .unwrap(),
+        read(r#"{"blueprint_id":"sentry","anchor":{"voxel":{"x":28,"y":32,"z":12}},"rotation_quarter_turns":3}"#).unwrap(),
+        read(r#"{"blueprint_id":"generator","anchor":{"on":{"feature_id":"vent_56_32"}}}"#).unwrap(),
+    ];
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.sentry, SentryRound::Recycled { facing: 1 });
+    assert!(
+        sentry_asks(&script.transcript).is_empty(),
+        "no target to ask for"
+    );
+    let steps: Vec<String> = composing_ops(&script.transcript)
+        .iter()
+        .filter_map(|op| op.get("value"))
+        .flat_map(|value| match value {
+            Json::Array(steps) => steps.clone(),
+            other => vec![other.clone()],
+        })
+        .filter(|step| step.get("label").and_then(text) == Some("recycle_sentry"))
+        .map(|step| compact(&step))
+        .collect();
+    assert_eq!(steps.len(), 1, "{steps:#?}");
+    let step = steps.first().unwrap();
+    assert_eq!(step.matches("remove_build_target").count(), 2, "{step}");
+    assert!(
+        step.contains(r#""beacon": { "beacon_id": "b_00" }"#)
+            && step.contains(r#""x": 36, "y": 32"#)
+            && step.contains(r#""x": 28, "y": 32"#)
+            && !step.contains("vent_56_32")
+            && !step.contains("add_build_target")
+            && !step.contains("install_rote")
+            && step.contains(r#""on_fail": { "action": "SKIP" }"#),
+        "{step}"
+    );
+    assert!(
+        played.why.contains("Recycle your Sentry, facing east"),
+        "{}",
+        played.why
+    );
 }
 
 /// Holdings on every side: every quarter's arc holds a way the seat's own

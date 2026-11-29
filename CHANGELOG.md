@@ -49,8 +49,9 @@ to that tag's version.
   beacon's sphere, for any blueprint that stands on one column. A seat that does not draw the
   map can now place one (decisions-log item 243).
 - **Easy raises a Sentry.** The built-in operator raises one Sentry beside its core from what a
-  round leaves over, facing where none of its own units walk, and turns it when that changes; the
-  Ledger's arc warnings now read a core's own mining as the sim does (decisions-log item 245).
+  round leaves over, facing where none of its own units walk, turns it when that changes, and
+  recycles it when no way is left clear; the Ledger's arc warnings now read a core's own mining
+  as the sim does (decisions-log item 245).
 - **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
   you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
   was installed, and an `install_rote` row takes it as written (decisions-log item 242).

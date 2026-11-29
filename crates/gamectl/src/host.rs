@@ -438,6 +438,8 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | SentryRound::NoClearFacing
         | SentryRound::Stands { .. }
         | SentryRound::Faced { .. }
+        | SentryRound::Recycled { .. }
+        | SentryRound::Stranded { .. }
         | SentryRound::Unfunded
         | SentryRound::NotSealed
         | SentryRound::Raised { .. }
@@ -744,6 +746,8 @@ mod tests {
             SentryRound::NoClearFacing,
             SentryRound::Stands { facing: 3 },
             SentryRound::Faced { from: 0, facing: 2 },
+            SentryRound::Recycled { facing: 1 },
+            SentryRound::Stranded { facing: 3 },
             SentryRound::Unfunded,
             SentryRound::NotSealed,
             SentryRound::Raised { facing: 1 },
