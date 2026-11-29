@@ -13,9 +13,10 @@
 //
 // Its one card fires on anything that moves in the quarter the Sentry faces,
 // out to its gun's range. A raw sensor reads motion, not sides: that is your
-// own drones too, though never your own Keybearer. A unit that stands still in
-// the arc is not seen. So face a Sentry away from the ground your own units
-// walk; the Ledger warns when its arc may cover it.
+// own drones and units too, though under the shipped rules never your own
+// Keybearer. A unit that stands still in the arc is not seen, and neither is
+// one your side cannot see. So face a Sentry away from the ground your own
+// units walk; the Ledger warns when its arc may cover it.
 //
 // A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
 // without the extension.

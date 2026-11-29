@@ -78,8 +78,17 @@ fn files(dir: &Path, suffix: &str) -> Vec<PathBuf> {
 fn every_committed_jsonc_playbook_has_one_fingerprint_three_ways() {
     let corpora = [
         (
+            // The templates are the library's top level: a file in a folder
+            // below it is a rote, and no playbook (decisions-log item 242).
             "the template library",
-            files(&root().join("library"), ".jsonc"),
+            files(&root().join("library"), ".jsonc")
+                .into_iter()
+                .filter(|path| {
+                    path.parent()
+                        .and_then(Path::file_name)
+                        .is_some_and(|folder| folder == "library")
+                })
+                .collect(),
             5_usize,
         ),
         (

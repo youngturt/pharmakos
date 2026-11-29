@@ -638,24 +638,39 @@ fn copy_folder_files(from: &Path, to: &Path) -> Result<(), String> {
 fn copy_library(from: &Path, to: &Path) -> Result<(), String> {
     let mut files: Vec<PathBuf> = Vec::new();
     walk(from, &mut files).map_err(|error| format!("reading {}: {error}", from.display()))?;
-    let mut copied = 0_usize;
+    // The templates are the JSONC files at the library's top level: a file in
+    // a folder below it (a rote) is copied and is no template.
+    let mut templates = 0_usize;
+    let mut licensed = false;
     for file in files {
         let name = crate::file_name(&file)
             .ok_or_else(|| format!("{}: a walked file without a name", file.display()))?;
-        let template = Path::new(&name)
+        let jsonc = Path::new(&name)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("jsonc"));
-        if template || name == "LICENSE" {
+        if jsonc || name == "LICENSE" {
             let relative = file
                 .strip_prefix(from)
                 .map_err(|error| format!("{}: {error}", file.display()))?;
+            let top_level = relative.parent() == Some(Path::new(""));
             copy_file(&file, &to.join(relative))?;
-            copied += 1;
+            if top_level && jsonc {
+                templates += 1;
+            }
+            if top_level && name == "LICENSE" {
+                licensed = true;
+            }
         }
     }
-    if copied < 2 {
+    if templates == 0 {
         return Err(format!(
             "{} holds no template; Easy and the wizard read it (item 117 (3))",
+            from.display()
+        ));
+    }
+    if !licensed {
+        return Err(format!(
+            "{} holds no LICENSE; the zip's licence manifest names it",
             from.display()
         ));
     }
@@ -1915,6 +1930,64 @@ mod tests {
         // The encoded flag is the flag the C runtime check names, as one
         // argument.
         assert_eq!(CRT_STATIC_ENCODED, CRT_STATIC_FLAGS.replace(' ', ""));
+    }
+
+    /// The library is copied with its folders: a template stays at the top,
+    /// a rote stays in `rotes/`, a nested `LICENSE` stays beside what it
+    /// covers, and a file that is neither is left behind. A library with a
+    /// rote and no template, or with no `LICENSE`, is refused in words that
+    /// say which (decisions-log item 242).
+    #[test]
+    fn the_library_is_copied_with_its_folders() {
+        let base = env::temp_dir().join(format!(
+            "pharmakos-xtask-package-library-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let from = base.join("library");
+        let to = base.join("copied");
+        let write = |relative: &str| {
+            let path = from.join(relative);
+            fs::create_dir_all(path.parent().expect("a parent")).expect("temp");
+            fs::write(&path, relative).expect("temp");
+        };
+        for file in [
+            "LICENSE",
+            "hold.jsonc",
+            "notes.txt",
+            "rotes/sentry.basic.jsonc",
+            "rotes/LICENSE",
+            "rotes/draft.txt",
+        ] {
+            write(file);
+        }
+        copy_library(&from, &to).expect("a library with a template and a LICENSE");
+        for kept in [
+            "LICENSE",
+            "hold.jsonc",
+            "rotes/sentry.basic.jsonc",
+            "rotes/LICENSE",
+        ] {
+            assert_eq!(
+                fs::read_to_string(to.join(kept)).expect("copied"),
+                kept,
+                "{kept} is copied to its own place"
+            );
+        }
+        for left in ["notes.txt", "rotes/draft.txt", "sentry.basic.jsonc"] {
+            assert!(!to.join(left).exists(), "{left} is not in the copy");
+        }
+
+        // A rote is no template.
+        fs::remove_file(from.join("hold.jsonc")).expect("temp");
+        let refused = copy_library(&from, &base.join("no-template")).expect_err("no template");
+        assert!(refused.contains("holds no template"), "{refused}");
+        // A nested LICENSE is not the library's.
+        write("hold.jsonc");
+        fs::remove_file(from.join("LICENSE")).expect("temp");
+        let refused = copy_library(&from, &base.join("no-licence")).expect_err("no LICENSE");
+        assert!(refused.contains("holds no LICENSE"), "{refused}");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
