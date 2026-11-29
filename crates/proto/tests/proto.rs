@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 8,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows and revision 8 the Spire's build time, and moved the scout's vision"
+        table.revision, 9,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), and revision 9 S4's slice 1 rows"
     );
 
     let pathing = table.pathing.expect("the pathing block");
@@ -1261,6 +1261,90 @@ fn the_rules_table_carries_s3s_rows() {
         table.licences.expect("the licences block").resonance_vents,
         2,
         "spec section 8: Generators on 2 vents"
+    );
+}
+
+#[test]
+fn the_rules_table_carries_slice_ones_rows() {
+    // S4's plan, step 2 (decisions-log item 237): the install row's time, the
+    // Sentry, and the owner's answer to item 229's point 70.
+    let table = committed_rules_table();
+    assert_eq!(
+        table
+            .interface_times
+            .expect("the interface times block")
+            .install_rote_ms,
+        4_000,
+        "between adding a Build target (2.5 s) and queueing a structure (5 s)"
+    );
+    let structures = table.structures.expect("the structures block");
+    let sentry = structures.sentry.expect("the Sentry's row");
+    let autocannon = structures.autocannon.expect("the autocannon's row");
+    assert_eq!(
+        (
+            sentry.cost_dollars,
+            sentry.hp,
+            sentry.draw_kw,
+            sentry.vision_radius_voxels
+        ),
+        (50, 400, 2, 16),
+        "holdfast.md, section 12: the cheap tower"
+    );
+    let gun = sentry.weapon.expect("the Sentry's gun");
+    let cannon = autocannon.weapon.expect("the autocannon's gun");
+    assert_eq!(
+        (gun.range_voxels, gun.damage_hp, gun.cooldown_ms),
+        (16, cannon.damage_hp, cannon.cooldown_ms),
+        "the autocannon's gun at a shorter reach"
+    );
+    assert!(
+        gun.range_voxels < cannon.range_voxels,
+        "a shorter reach than the autocannon's {}",
+        cannon.range_voxels
+    );
+    assert_eq!(
+        sentry.vision_radius_voxels, gun.range_voxels,
+        "the arc is a quarter-circle out to the gun's range, so the tower sees what it can hit"
+    );
+    assert!(
+        !structures.sentry_fires_on_own_keybearer,
+        "item 229, point 70, the owner's answer: a Sentry never fires on its own seat's Keybearer"
+    );
+}
+
+#[test]
+fn point_seventys_row_is_omitted_from_the_table_and_ruled_in_the_readme() {
+    // False is proto3's default, so canonical JSON leaves the key out; the
+    // other answer is the key written `true`. The README's line says the row
+    // is ruled, where the two tuning rows beside it are marked PLACEHOLDERs.
+    let text = fs::read_to_string(workspace_root().join("rules").join("rules.v1.json"))
+        .expect("reading rules/rules.v1.json");
+    assert!(
+        !text.contains("\"sentry_fires_on_own_keybearer\""),
+        "canonical JSON omits a false bool"
+    );
+    let readme = fs::read_to_string(workspace_root().join("rules").join("README.md"))
+        .expect("reading rules/README.md");
+    let line = |opening: &str| {
+        readme
+            .lines()
+            .find(|line| line.starts_with(opening))
+            .unwrap_or_else(|| panic!("rules/README.md has no table row opening {opening}"))
+            .to_owned()
+    };
+    for opening in [
+        "| `interface_times.install_rote_ms` 4000 |",
+        "| `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 |",
+    ] {
+        assert!(
+            line(opening).contains("**PLACEHOLDER**"),
+            "rules/README.md's line opening {opening} is not marked a PLACEHOLDER"
+        );
+    }
+    let ruled = line("| `structures.sentry_fires_on_own_keybearer` false (omitted) |");
+    assert!(
+        ruled.contains("Ruled, not a placeholder") && !ruled.contains("**PLACEHOLDER**"),
+        "point 70 is the owner's ruling, not a guess"
     );
 }
 

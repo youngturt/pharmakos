@@ -299,17 +299,17 @@ What follows from it:
   with the whole match, and hunting the enemy's Keybearer is a way to win.
 - **It changes how a match ends,** so it moves every recorded match, and it is built as its own
   reviewed change, early in the three towers (`s4-plan.md`, step 1).
-- **Whether a raw Sentry fires on its own seat's Keybearer is open**: the owner deferred it (item
-  229, point 70), and it is held. The build keeps the choice as one rules-table value, so either
-  answer is a change of data. The main session's provisional proposal for the first build that has
-  Sentries is "does not fire"; it is a proposal, not a setting. Its reasons: the spec says the
-  key-core "only cares that it is physically present", so it senses the key, and even an Unkeyed
-  Stake's machines would stay quiet for the bearer of their seat's key; without that, walking into
-  one's own arc would lose the match on the spot, sometimes with no warning, because the Ledger's
-  arc warnings are rough. The owner is asked before the first build that includes Sentries:
-  slice 1's pull request does not merge with a value the owner has not seen, and until then the
-  rules row is a `PLACEHOLDER` naming the owner (`s4-plan.md`, section 3). A seat's drones and
-  units stay in danger from its raw Sentries either way.
+- **A raw Sentry does not fire on its own seat's Keybearer.** The owner deferred the question
+  (item 229, point 70) and has answered it (2026-11-28; decisions-log item 237 (1)): "As
+  recommended.  write it into the lore coherently.  keybearers hold an iff nfc transponder for
+  anything that originated from it.  call it a birthright or something like that". The build keeps
+  the choice as one rules-table value, `structures.sentry_fires_on_own_keybearer`, false, so the
+  other answer is a change of data. The lore's own wording arrives with the Sentry. The reasons
+  the recommendation gave: the spec says the key-core "only cares that it is physically present",
+  so it senses the key, and even an Unkeyed Stake's machines stay quiet for the bearer of their
+  seat's key; without that, walking into one's own arc would lose the match on the spot, sometimes
+  with no warning, because the Ledger's arc warnings are rough. A seat's drones and units stay in
+  danger from its raw Sentries either way.
 
 ## 10. The first round is a match setting
 
@@ -429,7 +429,7 @@ owner as its own batch:
 | Question | Answer |
 |---|---|
 | What makes a unit answer a challenge? | It belongs to the seat. Units are given the answer where they are made. |
-| Does a raw Sentry fire on its own Keybearer? | Open: the owner deferred it (item 229, point 70). It is one rules-table value; the main session proposes "no" for the first build with Sentries, and the owner is asked before that build (section 9). A raw Sentry does fire on its seat's drones and units. |
+| Does a raw Sentry fire on its own Keybearer? | No: the owner's answer to item 229's point 70 (decisions-log item 237 (1)). The Keybearer carries its birthright, a transponder its own seat's machines know. It is one rules-table value (section 9). A raw Sentry does fire on its seat's drones and units. |
 | What happens when my Keybearer dies? | If it was the seat's last, the seat is defeated (section 9). Nobody comes back. |
 | What rote does a new machine run? | The one last installed at its Stake for its kind; otherwise its kind's basic rote. |
 | A Stake under two guarantors loses one. | Nothing changes until the last is gone. |
@@ -599,9 +599,9 @@ lore pass decides whether they share the word.
 Items 1 to 7 are the owner's questions, each held in `decisions-log.md` item 229 (12). Item 8
 lists calls the main session has decided, which the owner can veto.
 
-1. **Whether a raw Sentry fires on its own seat's Keybearer** (item 229, point 70; deferred by the
-   owner). It is one rules-table value. The main session's provisional proposal for the first
-   build with Sentries is "does not fire"; the owner is asked before slice 1 merges (section 9).
+1. **Whether a raw Sentry fires on its own seat's Keybearer** (item 229, point 70). Answered by
+   the owner on 2026-11-28: it does not (decisions-log item 237 (1)). It is one rules-table
+   value, false. The number stays so the list keeps its order.
 2. **Whether a guarantor may be commissioned.** The ruling (point 69) bars only the wards; point
    57's price as put covered the guarantor too, and the design's earlier wording ("a guarantor and
    its wards cannot be commissioned") is wider. It matters only once surety is built, in S4's

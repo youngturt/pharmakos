@@ -2030,6 +2030,13 @@ fn the_refusal_table_and_the_arms_agree() {
             ),
             String::new(),
         ),
+        (
+            "install_rote",
+            interface(
+                r#"{"install_rote": {"rote": {"id": "sentry.basic", "machine": "sentry", "cards": [{"label": "anything that moves", "when": {"motion_in_arc": {}}, "act": {"fire": {}}}]}}}"#,
+            ),
+            String::new(),
+        ),
     ];
     let named: Vec<&str> = cases.iter().map(|(name, _, _)| *name).collect();
     let table: Vec<&str> = pharmakos_sim::interpreter::REFUSALS
@@ -2113,6 +2120,7 @@ fn the_refusal_table_and_the_arms_agree() {
         "REFUSE_BUILD_BEACON_ANCHOR",
         "REFUSE_ENEMY_KNOWN",
         "REFUSE_FILTER_TAGS",
+        "REFUSE_INSTALL_ROTE",
     ] {
         let uses = source.matches(&format!("{constant}.error()")).count();
         assert!(

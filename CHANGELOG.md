@@ -28,6 +28,11 @@ to that tag's version.
   `gamectl match tally` gains `eliminated`, the seats eliminated with their ticks, and
   `gamectl scenario run` accepts a last segment cut short by the match's end and fails a
   scenario whose match ends with segments still listed.
+- **The Sentry's schema and rules rows, ahead of the Sentry.** A playbook's schema gains the
+  `install_rote` interface row with a rote and its cards, and the rules table (revision 9) gains
+  the Sentry, the row's interface time and the rule that a Sentry never fires on its own seat's
+  Keybearer. Nothing reads them yet: a playbook that writes the row is refused (`E0031`) until
+  the Sentry itself lands (decisions-log item 237).
 - **Easy no longer guards after its commander's death.** A defeated seat plans no further
   round, so the built-in operator's guard post "after the commander died" could never be
   placed and is removed; it still weighs the post by the threat of the armed enemies in sight

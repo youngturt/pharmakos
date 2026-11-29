@@ -541,7 +541,9 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
                     Some(
                         interface_row::Row::SetPriority(_)
                         | interface_row::Row::Recycle(_)
-                        | interface_row::Row::RemoveBuildTarget(_),
+                        | interface_row::Row::RemoveBuildTarget(_)
+                        // Installing a rote buys nothing: the cards are data.
+                        | interface_row::Row::InstallRote(_),
                     )
                     | None => {}
                 }

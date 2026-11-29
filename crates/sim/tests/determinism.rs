@@ -882,7 +882,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // match fields none, so the chain in tests/golden/determinism did not.
     assert_eq!(
         hex(rules().rules_hash()),
-        "737f2c5e6e12339b",
+        "55558e88110ebf40",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

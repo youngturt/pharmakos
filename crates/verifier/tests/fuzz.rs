@@ -161,11 +161,11 @@ const PADDED_PAST: u32 = 256;
 /// `beacon_under_attack`, and E0013, since S2's `atk` built Attack's
 /// settings; and E0020 to E0028, since S3's `pred` built the predicates and
 /// `toward`), for
-/// an enum number this build does not name (E0018) and for a `wall_box` on a
-/// target that is not a wall (E0509), in code order: the ten thousand runs
-/// reach every one.
-const REFUSALS: [&str; 7] = [
-    "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0509",
+/// an enum number this build does not name (E0018), for S4's slice 1's
+/// install row (E0031) and for a `wall_box` on a target that is not a wall
+/// (E0509), in code order: the ten thousand runs reach every one.
+const REFUSALS: [&str; 8] = [
+    "E0009", "E0010", "E0011", "E0015", "E0016", "E0018", "E0031", "E0509",
 ];
 
 /// The coordinates at the ends of the field, so the walk and the semantics
@@ -816,9 +816,11 @@ impl Shape {
     /// core cannot be recycled, so a clean run sets a priority instead. The
     /// other four are the rows the estimate stage prices (S1's `proj`): a
     /// settings edit and a switch, each with a mandate's settings, a Build
-    /// target and a queued structure.
+    /// target and a queued structure. A damaged run also writes S4's slice 1's
+    /// install row ([`Shape::install_row`]), refused until its lane (E0031).
     fn row(&mut self) -> Json {
-        match self.below(5) {
+        match self.below(6) {
+            5 if !self.clean => self.install_row(),
             0 if self.clean => Json::Object(vec![(
                 "set_priority".to_owned(),
                 Json::String("NORMAL".to_owned()),
@@ -864,6 +866,65 @@ impl Shape {
                 )])
             }
         }
+    }
+
+    /// An `install_rote` row as a hand editor leaves one: a rote of nought to
+    /// three cards, each sometimes missing its reading or its action, a turn
+    /// naming any voxel and any number of quarter turns, either, both or
+    /// neither.
+    fn install_row(&mut self) -> Json {
+        let mut fields = Vec::new();
+        if !self.rarely(4) {
+            let count = self.below(4);
+            let mut cards = Vec::new();
+            for _ in 0..count {
+                let mut card = vec![(
+                    "label".to_owned(),
+                    Json::String("anything that moves".to_owned()),
+                )];
+                if !self.rarely(5) {
+                    card.push((
+                        "when".to_owned(),
+                        Json::Object(vec![("motion_in_arc".to_owned(), Json::Object(Vec::new()))]),
+                    ));
+                }
+                if !self.rarely(5) {
+                    card.push((
+                        "act".to_owned(),
+                        Json::Object(vec![("fire".to_owned(), Json::Object(Vec::new()))]),
+                    ));
+                }
+                cards.push(Json::Object(card));
+            }
+            let machine = if self.rarely(3) {
+                self.blueprint()
+            } else {
+                Json::String("sentry".to_owned())
+            };
+            fields.push((
+                "rote".to_owned(),
+                Json::Object(vec![
+                    ("id".to_owned(), Json::String("sentry.basic".to_owned())),
+                    ("machine".to_owned(), machine),
+                    ("cards".to_owned(), Json::Array(cards)),
+                ]),
+            ));
+        }
+        if self.rarely(2) {
+            let tower = if self.rarely(2) {
+                self.wild_voxel()
+            } else {
+                self.voxel()
+            };
+            fields.push((
+                "turn".to_owned(),
+                Json::Object(vec![
+                    ("tower".to_owned(), tower),
+                    ("rotation_quarter_turns".to_owned(), self.number(0, 7)),
+                ]),
+            ));
+        }
+        Json::Object(vec![("install_rote".to_owned(), Json::Object(fields))])
     }
 
     /// A mandate's settings, as the `(arm, block)` pair a settings message

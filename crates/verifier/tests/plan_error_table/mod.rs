@@ -115,6 +115,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
             "NotAtThisStage",
             Row::Refused(&[
                 "E0009", "E0010", "E0011", "E0012", "E0013", "E0014", "E0015", "E0016", "E0017",
+                "E0031",
             ]),
         ),
     }

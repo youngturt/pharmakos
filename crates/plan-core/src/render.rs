@@ -1241,6 +1241,7 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                 Slot::Queue
             )
         ),
+        Some(interface_row::Row::InstallRote(_)) => cat!(s::ROW_INSTALL_ROTE),
     }
 }
 

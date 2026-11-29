@@ -377,7 +377,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 /// A visit: the commander walks to a beacon and changes it on site (touch to
 /// change). The row catalogue is InterfaceRow's oneof below, which is spec
 /// section 5's on-site change list, complete (the register's M-11, enumerated
-/// here as decisions-log item 128's decision 11 asked). Each row's duration is
+/// here as decisions-log item 128's decision 11 asked), and from S4's slice 1
+/// the install row, which docs/design/holdfast.md adds. Each row's duration is
 /// a rules-table row (gp.v1.RulesTable.InterfaceTimes), never a constant here;
 /// the durations below are rules/rules.v1.json's values today, quoted for
 /// the reader, and the table is their source:
@@ -396,6 +397,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 ///    remove_build_target   remove a Build target     build_target_ms, 2.5 s
 ///    queue_structure       queue a licensed          queue_structure_ms, 5 s,
 ///                          capability structure      plus construction time
+///    install_rote          install a rote, or turn   install_rote_ms, 4 s
+///                          a standing Sentry
 ///
 /// The visit handshake (visit_handshake_ms, 1.5 s, once per visit) is charged
 /// by the engine and is not an authored row; a deploy pays no separate
@@ -423,10 +426,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() 
 /// per visit) is charged by the engine and is not an authored row, and the
 /// per-row durations are rules-table data (gp.v1.RulesTable), not schema.
 ///
-/// Numbers 8 and 9 are free for a further row inside the one-byte tag range.
+/// Number 8 is the install row (S4's slice 1), which is holdfast's and not in
+/// the spec's list. Number 9 is held for the press row, whose kind field names
+/// the press (vouch, commission, underwrite, oath, strike), so every press
+/// shares one row (docs/design/holdfast.md, section 15); it arrives with S4's
+/// slice 2. It is held in this comment and not by a `reserved` line: the next
+/// row takes the next number whatever it is, and a reservation would only buy
+/// an `ignore_only` block to lift it one pull request later.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceRow {
-    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8")]
     pub row: ::core::option::Option<interface_row::Row>,
 }
 /// Nested message and enum types in `InterfaceRow`.
@@ -501,6 +510,12 @@ pub mod interface_row {
         /// construction time, which is not interface time.
         #[prost(message, tag="7")]
         QueueStructure(super::QueueStructureRow),
+        /// Install a rote at the beacon by hand, or turn one of its standing
+        /// Sentries — 4 s (S4's slice 1; docs/design/holdfast.md, sections 2, 12
+        /// and 15). This is how a rote travels: inside the sealed playbook, to the
+        /// Stake, on the commander's legs.
+        #[prost(message, tag="8")]
+        InstallRote(super::InstallRoteRow),
     }
 }
 impl ::prost::Name for InterfaceRow {
@@ -564,6 +579,194 @@ impl ::prost::Name for QueueStructureRow {
 const NAME: &'static str = "QueueStructureRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.QueueStructureRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.QueueStructureRow".into() }}
+/// Installs a rote at the visited beacon for the rote's kind of machine, and
+/// may turn one standing Sentry (docs/design/holdfast.md, sections 12 and 15;
+/// S4's plan, step 2).
+///
+/// The rote is stored at the beacon, per kind of machine: every machine of
+/// that kind this beacon's Build targets raised runs it from the row's
+/// commit, and so does one it raises later ("What rote does a new machine
+/// run? The one last installed at its Stake for its kind; otherwise its
+/// kind's basic rote"). A machine is its own beacon's, however another
+/// beacon's sphere grows over it. An install replaces the one before it;
+/// nothing merges.
+///
+/// `turn`, when present, turns one standing Sentry of the beacon's: turning
+/// is an install, never a rebuild. It rewrites the rotation of the Build
+/// target that raised the Sentry as well, so a Sentry rebuilt after it falls
+/// faces the way it was last turned. A row may carry the rote, the turn or
+/// both; the verifier refuses a row with neither.
+///
+/// The row commits whole or not at all, as every row does: when `turn` names
+/// a voxel where no Sentry of the beacon's stands, nothing is installed
+/// either.
+///
+/// The row is safe to repeat: a visit interrupted and resumed pays again and
+/// installs the same rote.
+///
+/// The reserved `program {builtin|script}` seam is left alone and carries
+/// nothing: a rote is data in this row (AGENTS.md section 2).
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct InstallRoteRow {
+    /// The rote to install. Absent on a row that only turns a Sentry.
+    #[prost(message, optional, tag="1")]
+    pub rote: ::core::option::Option<Rote>,
+    /// Which Sentry to turn, and to where. Absent on a row that only installs.
+    #[prost(message, optional, tag="2")]
+    pub turn: ::core::option::Option<install_rote_row::Turn>,
+}
+/// Nested message and enum types in `InstallRoteRow`.
+pub mod install_rote_row {
+    /// One standing Sentry and the way it is to face.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Turn {
+        /// The Sentry, named by its Build target's anchor voxel. A voxel and not
+        /// a `Location`, because a description names no one tower to turn.
+        #[prost(message, optional, tag="1")]
+        pub tower: ::core::option::Option<super::Voxel>,
+        /// The way it is to face: quarter turns clockwise from north, seen from
+        /// above, exactly as `BuildTarget.rotation_quarter_turns` reads on a
+        /// `sentry` target: 0 north (+y), 1 east (+x), 2 south, 3 west. An
+        /// integer, as there, because there are no free rotations in a playbook.
+        #[prost(uint32, tag="2")]
+        pub rotation_quarter_turns: u32,
+    }
+impl ::prost::Name for Turn {
+const NAME: &'static str = "Turn";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow.Turn".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.InstallRoteRow.Turn".into() }}
+}
+impl ::prost::Name for InstallRoteRow {
+const NAME: &'static str = "InstallRoteRow";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.InstallRoteRow".into() }}
+/// A rote: a machine's program, as a short numbered list of cards
+/// (docs/design/holdfast.md, section 2; the spec's term table maps "Program"
+/// to "rote"). The machine reads the list from the top on every beat, and the
+/// first card whose reading is true acts. Everything the machine does is on a
+/// card: there is no hidden behaviour behind the list, and a machine with no
+/// true card rests (a Sentry holds its fire).
+///
+/// A rote is data with a closed vocabulary, like the playbook that carries
+/// it: it cannot loop, read a file or run code, it is bounded in size and
+/// cost, and it always finishes (decisions-log item 227, point 28; AGENTS.md
+/// section 2). Every card counts toward the playbook's size budget.
+///
+/// S4's slice 1 has one kind of machine that runs a rote, the Sentry, one
+/// reading and one action. Later slices add readings and actions to the
+/// oneofs below, each with the grade of holdfast its word needs; they never
+/// change a number or a name already here.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Rote {
+    /// The rote's name: a shipped rote's id (`sentry.basic`, which the library
+    /// will hold from slice 1's library lane) or the player's own name for one
+    /// they wrote. It names the rote in the editor. The sim never reads a
+    /// library by it and never compares rotes by it: the cards travel in the
+    /// row, and the cards are the rote.
+    #[prost(string, tag="1")]
+    pub id: ::prost::alloc::string::String,
+    /// The kind of machine the rote is for, by its blueprint id, spelled
+    /// exactly as `BuildTarget.blueprint_id` spells it and checked against the
+    /// same catalogue. A string for good, as that field is. `sentry` is the
+    /// only one a rote may name until every gun moves onto cards (S4's second
+    /// half).
+    #[prost(string, tag="2")]
+    pub machine: ::prost::alloc::string::String,
+    /// The cards, in the order they are read. At least one.
+    #[prost(message, repeated, tag="3")]
+    pub cards: ::prost::alloc::vec::Vec<Card>,
+}
+impl ::prost::Name for Rote {
+const NAME: &'static str = "Rote";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Rote".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Rote".into() }}
+/// One card: "when this reading, do that".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Card {
+    /// The player's label for the card, shown in the editor. May be empty; a
+    /// card is always also named by its place in the list, from 1, which is how
+    /// the recap names it ("Sentry 2 fired on card 1 (motion in arc)").
+    #[prost(string, tag="1")]
+    pub label: ::prost::alloc::string::String,
+    /// The reading that makes the card act. Required.
+    #[prost(message, optional, tag="2")]
+    pub when: ::core::option::Option<Reading>,
+    /// What the machine does when the reading is true. Required.
+    ///
+    /// `act`, not `do`, which Rust reserves as a keyword.
+    #[prost(message, optional, tag="3")]
+    pub act: ::core::option::Option<CardAction>,
+}
+impl ::prost::Name for Card {
+const NAME: &'static str = "Card";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Card".into() }}
+/// What a card reads: only what its machine's own sensors read (and, from
+/// slice 3, the marks sent to it). One oneof, extended at the end.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Reading {
+    #[prost(oneof="reading::Reading", tags="1")]
+    pub reading: ::core::option::Option<reading::Reading>,
+}
+/// Nested message and enum types in `Reading`.
+pub mod reading {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Reading {
+        /// A contact is inside the machine's arc on this beat: any unit or
+        /// commander, of any seat, moving or standing. A raw sensor cannot tell
+        /// friend from foe, with the one exception the rules table's
+        /// `structures.sentry_fires_on_own_keybearer` rules: while that row is
+        /// false, the machine's own seat's Keybearer is no contact, to this
+        /// reading or to `Fire`, so a Keybearer alone in the arc leaves the card
+        /// false.
+        #[prost(message, tag="1")]
+        MotionInArc(super::MotionInArc),
+    }
+}
+impl ::prost::Name for Reading {
+const NAME: &'static str = "Reading";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Reading".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Reading".into() }}
+/// The Sentry's motion sensor: a quarter-circle in front of it, out to its
+/// weapon's range (the rules table's `structures.sentry`). The arc's reach is
+/// the range: holdfast.md's "motion in the arc, range" is this one word, and
+/// a card that reads a nearer distance is a field added here.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MotionInArc {
+}
+impl ::prost::Name for MotionInArc {
+const NAME: &'static str = "MotionInArc";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInArc".into() }}
+/// What a card does: only what its machine has. One oneof, extended at the
+/// end.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CardAction {
+    #[prost(oneof="card_action::Action", tags="1")]
+    pub action: ::core::option::Option<card_action::Action>,
+}
+/// Nested message and enum types in `CardAction`.
+pub mod card_action {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Action {
+        /// Fire the machine's weapon at the nearest contact the reading found,
+        /// ties broken as every gun's are (the sim's combat rule).
+        #[prost(message, tag="1")]
+        Fire(super::Fire),
+    }
+}
+impl ::prost::Name for CardAction {
+const NAME: &'static str = "CardAction";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.CardAction".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.CardAction".into() }}
+/// Fire the machine's own weapon.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Fire {
+}
+impl ::prost::Name for Fire {
+const NAME: &'static str = "Fire";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Fire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Fire".into() }}
 /// One entry in a Build mandate's target list: blueprint, anchor, rotation,
 /// order (spec section 6, the Build row).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -572,10 +775,13 @@ pub struct BuildTarget {
     /// The blueprint catalogue is spec section 8's contract.
     /// The skeleton's minimal Build mandate shipped one blueprint, the
     /// Generator; S2 adds the base kit beside it (spec section 9; S2's plan,
-    /// task `con4`): `generator`, `autocannon`, `mortar` and `wall`. These four
-    /// are every id a Build target names before S4's licensed blueprints, and
-    /// the sim refuses each of the three new ones, and the verifier with it,
-    /// until S2's `site` lane gives it an effect (S2's plan, E8).
+    /// task `con4`): `generator`, `autocannon`, `mortar` and `wall`. The
+    /// sim refused each of the base kit's three new ones, and the verifier with
+    /// it, until S2's `site` lane gave it an effect (S2's plan, E8). S4's
+    /// slice 1 adds `sentry`, the tower that runs a rote
+    /// (docs/design/holdfast.md, section 12), refused the same way until
+    /// slice 1's sim lane gives it an effect. These five are every id a Build
+    /// target names before S4's licensed blueprints.
     #[prost(string, tag="1")]
     pub blueprint_id: ::prost::alloc::string::String,
     /// Where it goes. Must lie inside one of your own spheres: inside the
@@ -596,6 +802,10 @@ pub struct BuildTarget {
     /// Quarter turns about the vertical axis, 0-3. An integer because the sim is
     /// integer-only: there are no free rotations and no angles in a playbook
     /// (AGENTS.md section 4.2).
+    ///
+    /// On a `sentry` target (S4's slice 1) this is the way the Sentry faces, and
+    /// so where its arc lies: quarter turns clockwise from north, seen from
+    /// above: 0 north (+y), 1 east (+x), 2 south, 3 west.
     #[prost(uint32, tag="3")]
     pub rotation_quarter_turns: u32,
     /// Build order. The mandate builds the highest-order affordable target that
@@ -3132,6 +3342,17 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 12000 (spec section 5)
         #[prost(int32, tag="10")]
         pub place_beacon_deploy_ms: i32,
+        /// Installing a rote at a beacon, or turning one of its standing Sentries
+        /// (`InterfaceRow.install_rote`; docs/design/holdfast.md, sections 12 and
+        /// 15). Between adding a Build target and queueing a structure: the
+        /// commander hands over a short list of cards. Nothing reads it until
+        /// S4's slice 1 builds the row.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 4000
+        #[prost(int32, tag="11")]
+        pub install_rote_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";
@@ -3734,8 +3955,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Units".into
         /// 144 (4); S1-34). The marker is on `Structures`.
         #[prost(uint32, tag="4")]
         pub vision_radius_voxels: u32,
-        /// The structure's weapon, on an armed kind only (the autocannon and the
-        /// mortar). Absent on every other structure.
+        /// The structure's weapon, on an armed kind only (the autocannon, the
+        /// mortar and the Sentry). Absent on every other structure.
         #[prost(message, optional, tag="5")]
         pub weapon: ::core::option::Option<Weapon>,
     }
@@ -3802,7 +4023,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
     /// PLACEHOLDER: structure vision, decision 17's proposals — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     /// Every kind's `vision_radius_voxels`: autocannon 20, mortar 12, Generator
     /// and survey post 8; decision 17 proposes none for a beacon, which sees by
-    /// its sphere, or for the resonance spire, and both keep 8.
+    /// its sphere, or for the resonance spire, and both keep 8. The Sentry's 16
+    /// is S4's and sits under its own marker, on its row.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Structures {
         /// A placed beacon. Its draw is `power.beacon_base_draw_kw` restated here
@@ -3927,6 +4149,42 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// spec section 8: 60000
         #[prost(uint32, tag="11")]
         pub resonance_spire_build_ms: u32,
+        /// The Sentry (S4's slice 1; docs/design/holdfast.md, section 12): a gun
+        /// and a motion sensor that covers a quarter-circle in front of it, out to
+        /// its weapon's range. It faces north, east, south or west. It runs a rote
+        /// and has no behaviour of its own: with no true card it holds its fire.
+        /// A Build target, like the autocannon; no licence.
+        ///
+        /// The autocannon's gun at a shorter reach, proposed: a raw Sentry "fires
+        /// at once and hits anything", so it is the cheap tower whose price is the
+        /// friends it shoots. Nothing reads the row until slice 1's sim lane.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// PLACEHOLDER: the Sentry's gun — owner, at the three towers' close.
+        ///
+        /// 50 / 400 / 2; sees 16; gun 16 / 12 / 250
+        #[prost(message, optional, tag="12")]
+        pub sentry: ::core::option::Option<StructureKind>,
+        /// Whether a Sentry's fire may land on its own seat's Keybearer. The owner
+        /// was asked (decisions-log item 229, point 70) with "does not fire"
+        /// recommended, and answered (2026-11-28): "As recommended.  write it into
+        /// the lore coherently.  keybearers hold an iff nfc transponder for
+        /// anything that originated from it.  call it a birthright or something
+        /// like that". So it is false: a Keybearer carries a short-range
+        /// transponder, its birthright, that every machine risen from its own key
+        /// knows without being taught, and a Sentry of its seat never takes it for
+        /// a target. A raw Sentry still fires on its seat's drones and units,
+        /// whatever this row says; only a rote that challenges spares those.
+        ///
+        /// A row, not a rule in code, so that the other answer is a change of
+        /// data (S4's plan, section 3). False is the proto3 default, so canonical
+        /// JSON omits the key, as it omits the Generator's zero draw. Nothing
+        /// reads it until slice 1's sim lane.
+        ///
+        /// point 70: false
+        #[prost(bool, tag="13")]
+        pub sentry_fires_on_own_keybearer: bool,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";

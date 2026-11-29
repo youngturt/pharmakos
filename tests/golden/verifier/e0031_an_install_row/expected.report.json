@@ -1,0 +1,40 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0031",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote",
+      "message": "an `install_rote` row has no effect in this build, which has no Sentry yet (S4's first slice adds it); it is refused rather than ignored.",
+      "beginner": "Installing a rote on a tower comes later in the game. Nothing you wrote is dropped: take the row out yourself."
+    },
+    {
+      "code": "E0031",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/1/install_rote",
+      "message": "an `install_rote` row has no effect in this build, which has no Sentry yet (S4's first slice adds it); it is refused rather than ignored.",
+      "beginner": "Installing a rote on a tower comes later in the game. Nothing you wrote is dropped: take the row out yourself."
+    }
+  ],
+  "report_hash": "VmdI+ej4cFM=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "SuAqlY3ZsUI=",
+  "verifier_version": "0.1.0-s4.0",
+  "size_units": 2,
+  "size_budget": 128
+}
+

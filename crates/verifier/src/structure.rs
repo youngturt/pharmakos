@@ -379,7 +379,18 @@ fn walk_action(kind: &step::Kind, at: &str, out: &mut Builder) {
                             Some(_) => {}
                         }
                     }
-                    Some(_) => {}
+                    // Refused whole by `E0031` (`crate::refusals`), so nothing
+                    // inside it is judged yet: the row with neither a rote
+                    // nor a turn, the empty rote and the card missing its
+                    // reading or its action are slice 1's verifier lane's,
+                    // which lifts the refusal.
+                    Some(
+                        interface_row::Row::InstallRote(_)
+                        | interface_row::Row::SetMandate(_)
+                        | interface_row::Row::SetMandateSettings(_)
+                        | interface_row::Row::SetPriority(_)
+                        | interface_row::Row::Recycle(_),
+                    ) => {}
                 }
             }
         }

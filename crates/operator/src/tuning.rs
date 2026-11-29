@@ -320,7 +320,8 @@ fn survey_draw(kw_per_unit: u32) -> Result<i64, RulesError> {
 /// Spec section 5's interface rates, read out of `interface_times` once:
 /// what [`crate::price`] prices every composed step with. A rate whose zero
 /// means a row costs nothing at all -- the handshake, a settings edit's base
-/// and cap, a priority row, a Build target, a queued structure, the deploy --
+/// and cap, a priority row, a Build target, a queued structure, an installed
+/// rote, the deploy --
 /// is refused at zero or below; the per-field step, the switch and the
 /// recycle are refused below zero only, as the verifier's rate card reads
 /// them.
@@ -340,6 +341,8 @@ pub(crate) struct Times {
     pub(crate) build_target: i64,
     /// `queue_structure_ms`.
     pub(crate) queue_structure: i64,
+    /// `install_rote_ms` (S4's slice 1).
+    pub(crate) install_rote: i64,
     /// `switch_mandate_ms`.
     pub(crate) switch_mandate: i64,
     /// `recycle_ms`.
@@ -377,6 +380,7 @@ impl Times {
             edit_settings_max: rate("edit_settings_max_ms", times.edit_settings_max_ms, true)?,
             build_target: rate("build_target_ms", times.build_target_ms, true)?,
             queue_structure: rate("queue_structure_ms", times.queue_structure_ms, true)?,
+            install_rote: rate("install_rote_ms", times.install_rote_ms, true)?,
             switch_mandate: rate("switch_mandate_ms", times.switch_mandate_ms, false)?,
             recycle: rate("recycle_ms", times.recycle_ms, false)?,
             place_beacon_deploy: rate(
