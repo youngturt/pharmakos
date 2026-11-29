@@ -232,8 +232,9 @@ pub fn event_text(event: &Event) -> String {
             facing_name(event.value)
         ),
         EventKind::FiredOnCard => {
-            let card = event.value & 0xFF;
-            let kind = u8::try_from((event.value >> 8) & 0xFF)
+            let fire = CardFire::of(event.value);
+            let card = fire.card;
+            let kind = u8::try_from(fire.target_kind)
                 .ok()
                 .and_then(pharmakos_sim::tables::UnitKind::from_id);
             let target = match kind {
@@ -242,13 +243,48 @@ pub fn event_text(event: &Event) -> String {
             };
             let own = event
                 .seat
-                .is_some_and(|seat| i64::from(seat.raw()) == (event.value >> 16) & 0xFF);
+                .is_some_and(|seat| i64::from(seat.raw()) == fire.target_seat);
             let whose = if own {
                 "its own seat's"
             } else {
                 "another seat's"
             };
-            format!("A Sentry of {seat} fired on card {card} (motion in arc) at {whose} {target}.")
+            format!(
+                "A Sentry of {seat} fired on card {card} ({READING_MOTION_IN_ARC}) at {whose} \
+                 {target}."
+            )
+        }
+    }
+}
+
+/// The one reading a card of S4's slice 1 holds, in the player's words: the
+/// feed's line and the recap's say it alike. A `fired_on_card` event names
+/// its card and not the card's reading; while the vocabulary holds one
+/// reading, the card's is this one.
+pub const READING_MOTION_IN_ARC: &str = "motion in arc";
+
+/// What a `fired_on_card` event's value holds, by the sim's layout
+/// (`pharmakos_sim::events::EventKind::FiredOnCard`): the card in the low
+/// byte, the target's unit kind in the next and the target's seat in the
+/// third. Each as the number it is; a reader that wants a `u8` asks for one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CardFire {
+    /// The card that fired: its place in the rote, from 1.
+    pub card: i64,
+    /// The unit kind fired on, the sim's id.
+    pub target_kind: i64,
+    /// The seat of the unit fired on.
+    pub target_seat: i64,
+}
+
+impl CardFire {
+    /// The three fields of `value`.
+    #[must_use]
+    pub const fn of(value: i64) -> CardFire {
+        CardFire {
+            card: value & 0xFF,
+            target_kind: (value >> 8) & 0xFF,
+            target_seat: (value >> 16) & 0xFF,
         }
     }
 }
@@ -789,6 +825,81 @@ pub fn memo_first_licence(vents: core::num::NonZeroU32, title: &str) -> String {
     )
 }
 
+/// The first friendly fire's memo (S4's plan, step 2): why a Sentry fired on
+/// the seat's own unit, what to do about it, and what the rules table's
+/// `structures.sentry_fires_on_own_keybearer` says of the Keybearer
+/// (decisions-log item 229, point 70), so the memo says this build's rule
+/// and never one of its own.
+#[must_use]
+pub fn memo_friendly_fire(fires_on_own_keybearer: bool) -> String {
+    let keybearer = if fires_on_own_keybearer {
+        "It fires on your Keybearer too."
+    } else {
+        "It holds its fire for your Keybearer alone."
+    };
+    format!(
+        "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads motion in \
+         the quarter it faces and not whose unit moves. Turn it away from the ground your units \
+         cross, or raise it where they do not walk. {keybearer}"
+    )
+}
+
+/// The recap's line for one of the seat's own Sentries and one card of its
+/// rote (S4's plan, step 2: "the recap names the Sentry, the card and the
+/// reading"): where the Sentry stands, in whole voxels, the card, its reading
+/// and how often the gun opened fire on a unit of the seat's own (`own`) and
+/// of another seat's (`other`). What is counted is the gun opening fire, the
+/// sim's `fired_on_card`: its first shot at a target since it rested, since
+/// it fired on another, or since the Push began, and not each shot.
+#[must_use]
+pub fn recap_sentry_fire(at: [i32; 3], card: u8, own: u32, other: u32) -> String {
+    let [x, y, z] = at;
+    let lead = format!(
+        "Your Sentry at ({x}, {y}, {z}) opened fire on card {card} ({READING_MOTION_IN_ARC})"
+    );
+    let times = |many: u32| match many {
+        1 => String::from("once"),
+        2 => String::from("twice"),
+        many => format!("{many} times"),
+    };
+    match (own, other) {
+        (0, 0) => format!("{lead} at nothing."),
+        (1, 0) => format!("{lead} once, on one of your own units."),
+        (0, 1) => format!("{lead} once, on another seat's unit."),
+        (own, 0) => format!("{lead} {}, each time on one of your own units.", times(own)),
+        (0, other) => format!("{lead} {}, each time on another seat's unit.", times(other)),
+        (own, other) => format!(
+            "{lead}, {} on your own units and {} on other seats'.",
+            times(own),
+            times(other)
+        ),
+    }
+}
+
+/// The recap's sentence after its Sentry lines when the seat's Sentries
+/// have more than the recap lists: `listed` were said and `more` were not.
+/// The recap's prose is bounded, and what it leaves out is counted.
+#[must_use]
+pub fn recap_sentry_fire_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!(
+        "Those are the first {listed} of your Sentries' lines; {more} more are not listed here."
+    )
+}
+
+/// The recap's sentence after its failed-step lines when the seat's playbook
+/// met more distinct failures than the recap lists, as
+/// [`recap_sentry_fire_unlisted`] is for the Sentry lines.
+#[must_use]
+pub fn recap_step_failures_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} kinds of failed step; {more} more are not listed here.")
+}
+
+/// The recap's sentence in place of its Sentry lines when the round's
+/// record holds no count of them: it was resumed from a save of format
+/// version 4, which kept none (`crate::save::SENTRY_FIRE_ABSENT`).
+pub const RECAP_SENTRY_FIRE_UNCOUNTED: &str = "This match was resumed from a save an earlier \
+     build wrote, which kept no count of Sentry fire for this round.";
+
 /// A count as the Ledger's prose writes it: in words to ten, in figures past.
 fn number_word(many: u32) -> String {
     let word = match many {
@@ -1309,6 +1420,71 @@ mod tests {
         assert_eq!(
             event_text(&event(EventKind::LicenceAwarded, Some(0), 9)),
             "The Ledger awarded seat 0 a licence: a licence this build does not name (code 9)."
+        );
+    }
+
+    /// S4's slice 1: the friendly-fire memo says what the rules row says of
+    /// the Keybearer, either way, in one line of single spaces.
+    #[test]
+    fn the_friendly_fire_memo_says_the_rules_row_of_the_keybearer() {
+        assert_eq!(
+            super::memo_friendly_fire(false),
+            "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads \
+             motion in the quarter it faces and not whose unit moves. Turn it away from the \
+             ground your units cross, or raise it where they do not walk. It holds its fire \
+             for your Keybearer alone."
+        );
+        let fires = super::memo_friendly_fire(true);
+        assert!(
+            fires.ends_with("do not walk. It fires on your Keybearer too."),
+            "{fires}"
+        );
+        assert!(!fires.contains("  "), "{fires}");
+    }
+
+    /// S4's slice 1: the recap's Sentry line names the place, the card and
+    /// the reading, and counts the gun's openings by whose unit it opened on.
+    #[test]
+    fn the_recaps_sentry_line_names_the_place_the_card_and_the_reading() {
+        let line = |own, other| super::recap_sentry_fire([362, 30, 36], 2, own, other);
+        let lead = "Your Sentry at (362, 30, 36) opened fire on card 2 (motion in arc)";
+        assert_eq!(
+            line(1, 0),
+            format!("{lead} once, on one of your own units.")
+        );
+        assert_eq!(line(0, 1), format!("{lead} once, on another seat's unit."));
+        assert_eq!(
+            line(3, 0),
+            format!("{lead} 3 times, each time on one of your own units.")
+        );
+        assert_eq!(
+            line(0, 2),
+            format!("{lead} twice, each time on another seat's unit.")
+        );
+        assert_eq!(
+            line(5, 1),
+            format!("{lead}, 5 times on your own units and once on other seats'.")
+        );
+        assert_eq!(
+            super::recap_sentry_fire([-4, 0, 7], 1, 2, 2),
+            "Your Sentry at (-4, 0, 7) opened fire on card 1 (motion in arc), twice on your own \
+             units and twice on other seats'."
+        );
+        assert_eq!(line(0, 0), format!("{lead} at nothing."));
+    }
+
+    /// A `fired_on_card` value's three bytes, as the sim lays them out.
+    #[test]
+    fn a_card_fires_value_is_read_byte_by_byte() {
+        let fire = super::CardFire::of(3 | (6 << 8) | (1 << 16));
+        assert_eq!((fire.card, fire.target_kind, fire.target_seat), (3, 6, 1));
+        assert_eq!(
+            super::CardFire::of(0),
+            super::CardFire {
+                card: 0,
+                target_kind: 0,
+                target_seat: 0
+            }
         );
     }
 

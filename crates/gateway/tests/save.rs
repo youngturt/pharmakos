@@ -1251,6 +1251,184 @@ fn a_version_3_save_still_resumes() {
     assert!(again.last_push.is_some(), "and is saved again as version 4");
 }
 
+/// The member `key` of the object `value`.
+fn member_mut<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
+    let Json::Object(members) = value else {
+        panic!("`{key}` is asked of an object");
+    };
+    match members.iter_mut().find(|(held, _)| held == key) {
+        Some((_, value)) => value,
+        None => panic!("no `{key}`"),
+    }
+}
+
+/// A save this build wrote, whose last Push holds a round's record, as format
+/// version 4 wrote it: the stamp's version, and the record without its count
+/// of Sentry fire. This build writes version 5's shape only, so the older
+/// text is made from its own, member by member.
+fn as_version_4(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    *member_mut(member_mut(&mut root, "stamp"), "format_version") =
+        Json::Number(pharmakos_gateway::save::SENTRY_FIRE_ABSENT.to_string());
+    let facts = member_mut(
+        member_mut(member_mut(&mut root, "last_push"), "recap"),
+        "facts",
+    );
+    let Json::Object(members) = facts else {
+        panic!("the record is an object");
+    };
+    let before = members.len();
+    members.retain(|(key, _)| key != "sentry_fire");
+    assert_eq!(
+        members.len().saturating_add(1),
+        before,
+        "the count was there to leave out"
+    );
+    pharmakos_proto::json::write(&root)
+}
+
+/// A save item 239's build wrote (format version 4, snapshot version 18),
+/// committed as a fixture: main's own round-one Lull save, as it stood when
+/// this lane began. It reads, passes the stamp's check and resumes into its
+/// Lull, and the Lull saved again is a version-5 file. When the snapshot's
+/// version next moves this file is refused by it, as the version-3 fixture
+/// is, and this test says so then.
+#[test]
+fn a_version_4_save_an_earlier_build_wrote_still_resumes() {
+    const MATCH_ID: &str = "m-fpstream2-save";
+    let text = earlier_build_fixture("save-v4-round-one-lull.json");
+    let save = Save::parse(text.trim_end_matches('\n')).expect("the file reads");
+    assert_eq!(
+        save.stamp.format_version,
+        pharmakos_gateway::save::SENTRY_FIRE_ABSENT
+    );
+    save.check(&config_of(MATCH_ID), rules().rules_hash())
+        .expect("the same rules, the same verifier, the same snapshot version");
+    let host = pristine();
+    let resumed = Surface::new(
+        MATCH_ID,
+        SEED,
+        host.rules().clone(),
+        FogPolicy::fogged(),
+        &SEATS,
+    )
+    .expect("a surface")
+    .resume(host, &save.state, CONTINUATION)
+    .expect("a version-4 save resumes");
+    assert_eq!(resumed.time().phase, Phase::Lull);
+    let again = save_text(MATCH_ID, &resumed.lull_save().expect("its Lull saves"));
+    assert!(
+        again.contains("\"format_version\": 5"),
+        "saved again as version 5"
+    );
+}
+
+/// A save whose last Push holds no count of Sentry fire (format version 4,
+/// before S4's slice 1) still loads and resumes into its Lull: the format's
+/// version-5 member is additive. Its recap says the count was not kept, which
+/// the live Lull's never says; and saved again it is a version-5 file whose
+/// count is written as not kept, never as an empty one.
+#[test]
+fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
+    const MATCH_ID: &str = "m-sen3-save";
+    let mut surface = new_match(MATCH_ID);
+    plan_round(&mut surface);
+    assert!(surface.begin_push().expect("the Push begins"));
+    let _ = play_push(&mut surface);
+    close_round(&mut surface);
+    let lull = surface.lull_save().expect("round 2's Lull saves");
+    let recap_of = |surface: &mut Surface| {
+        let token = seat_token(surface, 0);
+        text_of(
+            &result(&call(surface, &token, "get_recap", "{}"), "get_recap"),
+            "prose",
+        )
+    };
+    let live = recap_of(&mut surface);
+    assert!(!live.contains("Sentry"), "no Sentry stood: {live}");
+
+    let hash = rules().rules_hash();
+    let current = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: lull,
+    }
+    .render();
+    assert!(
+        current.contains("\"sentry_fire\": []"),
+        "the live count, empty"
+    );
+    let text = as_version_4(&current);
+    assert!(
+        text.contains("\"format_version\": 4")
+            && text.contains("\"last_push\"")
+            && text.contains("\"facts\"")
+            && !text.contains("\"sentry_fire\""),
+        "version 4's text: its stamp, the round's record, and no count"
+    );
+    let save = Save::parse(&text).expect("a version-4 save reads");
+    assert_eq!(
+        Save::parse(&save.render()).expect("written back, it reads"),
+        save,
+        "a version-4 save is written back as it was read"
+    );
+    save.check(&config_of(MATCH_ID), hash)
+        .expect("the same rules, the same verifier, the same match");
+    let host = pristine();
+    let mut resumed = Surface::new(
+        MATCH_ID,
+        SEED,
+        host.rules().clone(),
+        FogPolicy::fogged(),
+        &SEATS,
+    )
+    .expect("a surface")
+    .resume(host, &save.state, CONTINUATION)
+    .expect("a version-4 save resumes");
+    assert_eq!(resumed.time().phase, Phase::Lull);
+    let told = recap_of(&mut resumed);
+    assert_eq!(
+        told,
+        format!(
+            "{live} This match was resumed from a save an earlier build wrote, which kept no \
+             count of Sentry fire for this round."
+        ),
+        "the live recap, and the sentence for the count that was not kept"
+    );
+
+    let again = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: resumed.lull_save().expect("its Lull saves"),
+    }
+    .render();
+    assert!(
+        again.contains("\"format_version\": 5") && again.contains("\"sentry_fire\": null"),
+        "saved again as version 5, the count still not kept"
+    );
+    let reread = Save::parse(&again).expect("its own file");
+    assert_eq!(reread.stamp.format_version, 5);
+
+    // A version-4 text that carries a count is not one version 4 wrote, and a
+    // version-5 text without one is not one this build wrote.
+    for (damaged, why) in [
+        (
+            current.replacen("\"format_version\": 5", "\"format_version\": 4", 1),
+            "version 4 with a count",
+        ),
+        (
+            text.replacen("\"format_version\": 4", "\"format_version\": 5", 1),
+            "version 5 without one",
+        ),
+    ] {
+        assert_eq!(
+            Save::parse(&damaged).expect_err(why).code(),
+            Code::InvalidArgument,
+            "{why}"
+        );
+    }
+}
+
 /// One damage of a seat's saved drafts.
 type DraftsDamage = Box<dyn Fn(&mut Vec<pharmakos_gateway::surface::Draft>)>;
 

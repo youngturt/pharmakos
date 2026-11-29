@@ -345,7 +345,8 @@ struct Condition {
     /// Hit points now and at full condition, whole HP, or `None` for a thing
     /// that shows none.
     hp: Option<(u32, u32)>,
-    /// A unit's heading in the sim's own units, 65 536 to the turn.
+    /// A unit's heading, or the way a Sentry faces, in the sim's own units,
+    /// 65 536 to the turn.
     heading: Option<u32>,
     /// True on a structure going up, where the viewer may be told it.
     building: bool,
@@ -659,14 +660,27 @@ fn visible_structures<V: Vision>(
         } else {
             String::from(name)
         };
+        // The way a Sentry faces (S4's slice 1), standing or going up, the
+        // viewer's own or another seat's in live vision alike: what a seat
+        // sees of a gun, as a heading is of a unit (S2's plan's decision 5).
+        // A ruin faces nowhere.
+        let heading = if kind == StructureKind::Sentry && !ruined {
+            Some(view::facing_heading(column(
+                structures.rotations().get(row),
+                "structure",
+                "rotation",
+            )?)?)
+        } else {
+            None
+        };
         let condition = Condition {
             hp,
+            heading,
             building,
             look: Some(Look {
                 shape: view::structure_shape(kind),
                 size: view::STRUCTURE_SIZE,
             }),
-            ..Condition::default()
         };
         let listed = if ruined { "RUIN" } else { "STRUCTURE" };
         out.push(entity(

@@ -19,8 +19,8 @@ use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{
-    BeaconId, Common, PRIORITY_NORMAL, QuarterTurns, SeatId, StructureId, StructureKind, UnitId,
-    UnitKind,
+    BeaconId, Common, PRIORITY_HIGH, PRIORITY_NORMAL, QuarterTurns, SeatId, StructureId,
+    StructureKind, UnitId, UnitKind,
 };
 use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
@@ -505,5 +505,207 @@ fn a_stake_that_falls_takes_its_rotes_with_it() {
     assert!(
         runner.world().rotes().is_empty(),
         "the Stake fell, and its rote is no longer state"
+    );
+}
+
+/// How many times a feed says a Sentry opened fire.
+fn openings(feed: &[Event]) -> usize {
+    feed.iter()
+        .filter(|event| event.kind == EventKind::FiredOnCard)
+        .count()
+}
+
+#[test]
+fn a_sentry_that_rested_opens_again_on_the_same_unit() {
+    // Seat 1's Keybearer walks one column inside the arc and stops (a unit
+    // crosses a column in some twenty ticks). While
+    // it walks the gun opens once and keeps firing; when it stands still it
+    // is not seen, the gun rests on its ready beats, and nothing more is
+    // announced. Sent back the way it came, the same unit is opened on again:
+    // `fired_on_card` is the gun opening fire, not the gun meeting a target
+    // it has never fired on.
+    let (mut world, here, _, _) = with_a_sentry(rules());
+    let keybearer = world.commander_of(seat(1)).expect("seat 1's Keybearer");
+    let from = ground(&world, here, -1, 9);
+    assert!(world.place_unit_directly(keybearer, from));
+    let to = ground(&world, here, 0, 9);
+    walk(&mut world, keybearer, to);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 50, &mut feed);
+    assert_eq!(openings(&feed), 1, "one walk, one opening");
+    let stood = unit_hp(runner.world(), keybearer);
+    assert!(stood < full(runner.world(), UnitKind::Commander) && stood > 0);
+    play(&mut runner, 20, &mut feed);
+    assert_eq!(
+        unit_hp(runner.world(), keybearer),
+        stood,
+        "it stands still in the arc and is not seen"
+    );
+    assert_eq!(openings(&feed), 1, "and a resting gun announces nothing");
+
+    // The world as it stands, with the Keybearer sent back.
+    let saved = Snapshot::capture(runner.world()).expect("between ticks");
+    let mut sent = world_of(rules());
+    saved.restore_into(&mut sent).expect("the world restores");
+    walk(&mut sent, keybearer, from);
+    let again = Snapshot::capture(&sent).expect("between ticks");
+    let mut resumed = Runner::new(world_of(rules())).unwrap_or_else(|error| panic!("{error}"));
+    resumed.restore(&again).expect("the save restores");
+    let mut after = Vec::new();
+    play(&mut resumed, 50, &mut after);
+    assert!(
+        unit_hp(resumed.world(), keybearer) < stood,
+        "it walks again and is fired on again"
+    );
+    assert_eq!(
+        openings(&after),
+        1,
+        "the gun rested, so its next shot at the same unit opens fire again"
+    );
+}
+
+#[test]
+fn a_sentry_opens_again_in_the_next_push_on_the_unit_it_was_firing_on() {
+    // A raider is still walking the arc when round 1's Push closes, and walks
+    // on in round 2's. The gun never rested between its last shot of one Push
+    // and its first of the next, and round 2 still opens with a
+    // `fired_on_card` of its own: a recap tells the fire of its own round.
+    let mut world = World::new(&WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![1_000],
+            round_limit: 3,
+        },
+    })
+    .unwrap_or_else(|error| panic!("generating the world: {error}"));
+    let here = field(&world);
+    let spot = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), spot);
+    world
+        .raise_structure(seat(0), home, StructureKind::Sentry, here)
+        .expect("a Sentry");
+    let far = ground(&world, here, 0, 40);
+    let theirs = beacon(&mut world, seat(1), far);
+    let from = ground(&world, here, -8, 9);
+    let walker = unit(&mut world, seat(1), theirs, UnitKind::Raider, from);
+    let to = ground(&world, here, 8, 12);
+    walk(&mut world, walker, to);
+
+    let mut runner = pushing(world);
+    let mut first = Vec::new();
+    loop {
+        let report = runner
+            .step()
+            .unwrap_or_else(|error| panic!("the tick runs: {error}"))
+            .expect("still in the Push");
+        first.extend_from_slice(runner.events());
+        runner.clear_events();
+        if report.segment_ended {
+            break;
+        }
+    }
+    assert_eq!(openings(&first), 1, "round 1: it opens on the walker, once");
+    let before = unit_hp(runner.world(), walker);
+    assert!(before > 0, "the walker lives into round 2");
+    assert_eq!(runner.end_recap(), Ok(true), "the recap closes");
+    assert_eq!(runner.begin_push(), Ok(true), "round 2's Push begins");
+    runner.clear_events();
+    let mut second = Vec::new();
+    play(&mut runner, 15, &mut second);
+    assert!(
+        unit_hp(runner.world(), walker) < before,
+        "the gun goes on firing at the same walker in round 2"
+    );
+    assert_eq!(
+        openings(&second),
+        1,
+        "and round 2 says so, once: it opens on its first target of the Push"
+    );
+}
+
+#[test]
+fn a_sentry_whose_stake_went_dark_opens_again_when_it_is_lit() {
+    // Seat 1's Keybearer walks four columns through the arc, some eighty
+    // ticks. The gun opens on it. Then seat 0's grid runs a deficit and the
+    // brownout sheds the Sentry's Stake: the gun, ready and unable to fire,
+    // deals nothing. The load falls away, the Stake is lit, and the gun fires
+    // on the same unit, still walking, and says so: it opened fire again.
+    let (mut world, here, home, _) = with_a_sentry(rules());
+    let keybearer = world.commander_of(seat(1)).expect("seat 1's Keybearer");
+    let from = ground(&world, here, -2, 9);
+    assert!(world.place_unit_directly(keybearer, from));
+    let to = ground(&world, here, 2, 9);
+    walk(&mut world, keybearer, to);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 15, &mut feed);
+    assert_eq!(openings(&feed), 1, "it opens on the walker");
+
+    // Four beacons of high priority by the core, a Mortar on each: the
+    // brownout sheds the lowest priority first, and the Sentry's Stake is of
+    // normal priority.
+    let core_row = runner
+        .world()
+        .beacons()
+        .row_of(core(runner.world(), seat(0)))
+        .expect("seat 0's core");
+    let core_at = runner.world().beacons().positions()[core_row.index()];
+    let mut mortars = Vec::new();
+    for step in 0..4 {
+        let at = ground(runner.world(), core_at, 6 + 5 * step, 14);
+        let beacon = runner
+            .world_mut()
+            .place_beacon_directly(seat(0), at, MandateKind::None, PRIORITY_HIGH)
+            .expect("room for a beacon");
+        let spot = ground(runner.world(), core_at, 6 + 5 * step, 17);
+        mortars.push(
+            runner
+                .world_mut()
+                .raise_structure(seat(0), beacon, StructureKind::Mortar, spot)
+                .expect("room for a Mortar"),
+        );
+    }
+    let mut quiet = Vec::new();
+    play(&mut runner, 2, &mut quiet);
+    let home_row = runner.world().beacons().row_of(home).expect("the Stake");
+    assert!(
+        runner.world().beacons().dormant()[home_row.index()],
+        "the fixture sheds the Sentry's Stake"
+    );
+    let dark = unit_hp(runner.world(), keybearer);
+    quiet.clear();
+    play(&mut runner, 20, &mut quiet);
+    assert_eq!(
+        unit_hp(runner.world(), keybearer),
+        dark,
+        "a dark Stake's Sentry deals nothing"
+    );
+    assert_eq!(openings(&quiet), 0);
+
+    // The Mortars fall, the deficit with them, and the Stake is lit again.
+    for mortar in mortars {
+        runner
+            .world_mut()
+            .request_damage(pharmakos_sim::world::DamageOrder {
+                target: pharmakos_sim::world::DamageTarget::Structure(mortar),
+                amount: pharmakos_sim::math::quantity::Damage::new(1_000_000).expect("a damage"),
+                by: SeatId::NEUTRAL,
+                source: None,
+            })
+            .expect("files");
+    }
+    let mut after = Vec::new();
+    play(&mut runner, 20, &mut after);
+    assert!(
+        unit_hp(runner.world(), keybearer) < dark,
+        "lit again, it fires on the walker again"
+    );
+    assert_eq!(
+        openings(&after),
+        1,
+        "and the first of those shots is announced: the gun opened fire again"
     );
 }

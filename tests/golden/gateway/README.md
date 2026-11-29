@@ -631,6 +631,9 @@ to `0.1.0-s3.6`, and lane `vcap` from `0.1.0-s3.6` to `0.1.0-s3.7`, each moving 
 `verifier_version` and both seals' `report_hash` (the report hash takes the verifier
 version as an input); and lane `opsave` (#227) made the save format version 4, moving the
 stamp's `format_version` and adding each file's `last_push`. No `plan_fingerprint` moved.
+Lane `sen3` (S4's slice 1, the gateway's; decisions-log item 240) made the save format
+version 5, moving the stamp's `format_version` and nothing else: the new member is the
+recap's count of Sentry fire, and round 1's files hold no recap.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

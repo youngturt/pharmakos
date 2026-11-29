@@ -221,6 +221,29 @@ pub const fn structure_shape(kind: StructureKind) -> Shape {
     }
 }
 
+/// The way a Sentry faces as the wire's heading
+/// (`gp.api.v1.ViewEntity.heading`): the sim's quarter turns clockwise from
+/// north, seen from above (0 north, +y; 1 east, +x; 2 south; 3 west), in the
+/// sim's angle units, 65 536 to the full turn with 0 east and 16 384 north.
+/// A table and no arithmetic, so each facing is the number the schema names.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a count past three, which the sim
+/// never stores (`QuarterTurns`).
+pub fn facing_heading(quarter_turns: u8) -> Result<u32, Error> {
+    match quarter_turns {
+        0 => Ok(16_384),
+        1 => Ok(0),
+        2 => Ok(49_152),
+        3 => Ok(32_768),
+        other => Err(Error::internal(said!(
+            "a Sentry row holds {} quarter turns, which is no facing",
+            other
+        ))),
+    }
+}
+
 /// A structure's size in whole voxels, `[x, y, z]`, as the sim gives it: a
 /// structure stands on **one column** (spec section 5; `pharmakos_sim::footing`,
 /// "A structure and a beacon each stand on one column"; and
@@ -347,11 +370,38 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
 #[cfg(test)]
 mod tests {
     use super::{
-        dollars_wire, hp_wire, mandate_from_id, mandate_name, mandate_of, seed_text, voxel_of,
-        voxel_of_position,
+        dollars_wire, facing_heading, hp_wire, mandate_from_id, mandate_name, mandate_of,
+        seed_text, voxel_of, voxel_of_position,
     };
     use crate::error::Code;
     use pharmakos_sim::math::quantity::{Hp, Money};
+
+    /// S4's slice 1: each of a Sentry's four facings is the heading the
+    /// schema names for it, a quarter turn apart and clockwise from north, in
+    /// the sim's own angle units; a fifth is refused, never wrapped.
+    #[test]
+    fn a_sentrys_facing_is_the_heading_the_schema_names() {
+        use pharmakos_sim::math::fixed::{Angle, Fx};
+        // The sim's own heading for a step due north, east, south and west.
+        let toward = |dx: i16, dy: i16| {
+            u32::from(Angle::from_delta(Fx::from_voxels(dx), Fx::from_voxels(dy)).raw())
+        };
+        for (quarter_turns, (dx, dy)) in [(0, (0, 1)), (1, (1, 0)), (2, (0, -1)), (3, (-1, 0))] {
+            assert_eq!(
+                facing_heading(quarter_turns).expect("a facing"),
+                toward(dx, dy),
+                "{quarter_turns} quarter turns"
+            );
+        }
+        assert_eq!(facing_heading(0).expect("north"), 16_384);
+        assert_eq!(facing_heading(1).expect("east"), 0);
+        assert_eq!(facing_heading(2).expect("south"), 49_152);
+        assert_eq!(facing_heading(3).expect("west"), 32_768);
+        assert_eq!(
+            facing_heading(4).expect_err("no fifth facing").code(),
+            Code::Internal
+        );
+    }
 
     /// Hit points and `$` reach the wire by `try_from` (S2's `wgw`, the carry
     /// of decisions-log item 145 (5)): a figure that fits is itself, and one

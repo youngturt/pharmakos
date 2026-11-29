@@ -526,6 +526,12 @@ pub struct Surface {
     /// `(seat, value)` in the order the sim emitted them: moved into the
     /// recap's record when the segment ends ([`Surface::note_for_the_recap`]).
     segment_failures: Vec<(SeatId, i64)>,
+    /// The `fired_on_card` events of the segment now being played, counted as
+    /// they arrive: for each seat's Sentry (by where it stands, in whole
+    /// voxels) and card, how often the gun opened on a unit of its own seat
+    /// and on another seat's. Moved into the recap's record when the segment
+    /// ends ([`Surface::note_for_the_recap`]). Ordered, so the record is.
+    segment_sentry_fire: std::collections::BTreeMap<(u8, [i32; 3], u8), (u32, u32)>,
     /// How many events the sim's bus had dropped, ever, when the host loop
     /// last drained it (`EventBus::dropped`): the mark the next drain's loss
     /// is counted from.
@@ -595,6 +601,33 @@ pub(crate) struct RecapFacts {
     /// feed, so a recap tells the counters of the round it describes in every
     /// phase, a Push included.
     pub(crate) tallies: Vec<(SeatId, pharmakos_sim::tables::Tally)>,
+    /// How often each seat's Sentries opened fire during the segment, a row a
+    /// Sentry and card, ascending by seat, place and card (S4's slice 1): the
+    /// segment's `fired_on_card` events counted as they arrived, so when
+    /// `dropped` is not 0 a count may be short. A Sentry that opened on
+    /// nothing has no row. `None` when the record was read from a save of
+    /// format version 4, which kept no count
+    /// ([`crate::save::SENTRY_FIRE_ABSENT`]): not counted, which is not the
+    /// same as nothing fired, and the recap says so.
+    pub(crate) sentry_fire: Option<Vec<SentryFire>>,
+}
+
+/// How often one of a seat's Sentries opened fire on one card of its rote
+/// during a segment ([`RecapFacts::sentry_fire`]). What is counted is the gun
+/// opening on a target, the sim's `fired_on_card`, which it emits each time
+/// the gun turns to a new target, and not each shot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct SentryFire {
+    /// The Sentry's seat.
+    pub(crate) seat: SeatId,
+    /// Where the Sentry stands, in whole voxels, `[x, y, z]`.
+    pub(crate) at: [i32; 3],
+    /// The card that fired: its place in the rote, from 1.
+    pub(crate) card: u8,
+    /// How many times it opened on a unit of its own seat.
+    pub(crate) own: u32,
+    /// How many times it opened on another seat's unit.
+    pub(crate) other: u32,
 }
 
 /// Why [`RecapFacts::band`] tells no band.
@@ -798,6 +831,7 @@ impl Surface {
             chain: Vec::new(),
             recap: None,
             segment_failures: Vec::new(),
+            segment_sentry_fire: std::collections::BTreeMap::new(),
             bus_dropped: 0,
             segment_dropped: 0,
             recap_lost: None,
@@ -1282,6 +1316,13 @@ impl Surface {
     pub fn begin_segment(&mut self, round: u32, segment: u32) {
         self.feed = SegmentFeed::new(self.match_seed, round, segment);
         self.recycled.clear();
+        // What the last segment's events counted for its recap was taken when
+        // that segment ended. Anything still here is a segment's whose end
+        // the bus dropped (`take_drops`), every event of its closing drain
+        // that survived included: it is that lost record's, and is never told
+        // as the new segment's.
+        self.segment_failures.clear();
+        self.segment_sentry_fire.clear();
         // The anchor is the SIM's tick, never [`MatchTime::tick`]: an event's
         // `at_ms` is game milliseconds since the segment began, and the sim
         // stamps its events with sim ticks. `MatchTime::tick` also counts the
@@ -2513,16 +2554,17 @@ impl Surface {
     /// segment end: the host drains the bus right after the tick that closed
     /// the segment ([`Surface::step`]). It takes the segment's `step_failed`
     /// events with it, which arrive before it (the sim closes a segment at its
-    /// tick's end). Each `settled` that follows it in the same tick adds what
-    /// the Ledger credited one seat. Every other kind is the feed's alone.
+    /// tick's end), and the count of its `fired_on_card` events, a row a
+    /// Sentry and card. Each `settled` that follows it in the same tick adds
+    /// what the Ledger credited one seat. Every other kind is the feed's alone.
     ///
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when a `segment_ended` carries a tick
     /// count that is not one, a `settled` arrives naming no seat or with no
-    /// segment end before it, a `step_failed` names no seat, or the grid's
-    /// shed read refuses: each is the sim and this crate disagreeing
-    /// about the event's shape.
+    /// segment end before it, a `step_failed` names no seat, a `fired_on_card`
+    /// names no seat or no place, or the grid's shed read refuses: each is the
+    /// sim and this crate disagreeing about the event's shape.
     fn note_for_the_recap(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
         use pharmakos_sim::events::EventKind;
         match event.kind {
@@ -2544,6 +2586,18 @@ impl Surface {
                     tallies: tallies_of(world)?,
                     failures: std::mem::take(&mut self.segment_failures),
                     dropped: core::mem::take(&mut self.segment_dropped),
+                    sentry_fire: Some(
+                        std::mem::take(&mut self.segment_sentry_fire)
+                            .into_iter()
+                            .map(|((seat, at, card), (own, other))| SentryFire {
+                                seat: SeatId::new(seat),
+                                at,
+                                card,
+                                own,
+                                other,
+                            })
+                            .collect(),
+                    ),
                 };
                 self.recap = Some(facts);
                 self.recap_lost = None;
@@ -2553,6 +2607,45 @@ impl Surface {
                     Error::internal("a step failed and the sim named no seat for it")
                 })?;
                 self.segment_failures.push((seat, event.value));
+            }
+            EventKind::FiredOnCard => {
+                let seat = event.seat.ok_or_else(|| {
+                    Error::internal("a Sentry fired on a card and the sim named no seat for it")
+                })?;
+                let at = event.at.ok_or_else(|| {
+                    Error::internal("a Sentry fired on a card and the sim named no place for it")
+                })?;
+                let at = crate::view::voxel_of_position(at);
+                let fire = crate::strings::CardFire::of(event.value);
+                // A card's place in a rote, from 1: the bound the save holds a
+                // record to (`last_push`'s `check_sentry_fire`), held here too,
+                // so the gateway never writes a save it would refuse.
+                let card = match u8::try_from(fire.card) {
+                    Ok(card)
+                        if card >= 1
+                            && usize::from(card) <= pharmakos_sim::rote::MAX_ROTE_CARDS =>
+                    {
+                        card
+                    }
+                    _ => {
+                        return Err(Error::internal(said!(
+                            "a Sentry fired on card {}, which is not a card's place in a rote",
+                            fire.card
+                        )));
+                    }
+                };
+                let (own, other) = self
+                    .segment_sentry_fire
+                    .entry((seat.raw(), [at.x, at.y, at.z], card))
+                    .or_insert((0, 0));
+                let count = if fire.target_seat == i64::from(seat.raw()) {
+                    own
+                } else {
+                    other
+                };
+                *count = count.checked_add(1).ok_or_else(|| {
+                    Error::internal("a Sentry opened fire more times than a count holds")
+                })?;
             }
             EventKind::Settled => {
                 let seat = event.seat.ok_or_else(|| {
@@ -2616,6 +2709,9 @@ impl Surface {
         if !ended && matches!(phase, MatchPhase::Recap | MatchPhase::Ended) && unrecorded {
             // The segment closed in this drain and its `segment_ended` was
             // dropped with the rest: no record of this round's end opens.
+            // What was counted for that record, and what this drain's
+            // surviving events add to it, is dropped when the next segment
+            // opens (`begin_segment`).
             self.recap = None;
             self.recap_lost = Some(core::mem::take(&mut self.segment_dropped));
         }
@@ -4620,6 +4716,7 @@ mod tests {
             failures: Vec::new(),
             dropped,
             tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
         }
     }
 
@@ -7253,6 +7350,149 @@ mod tests {
             .issue_memo(&of(EventKind::CommanderDied, 0, None), Ms::new(1_000), &[])
             .expect("nothing to issue");
         assert!(memos(&custom).is_empty(), "a custom match issues no memo");
+    }
+
+    /// S4's slice 1: a segment's `fired_on_card` events are counted by Sentry
+    /// (its seat and where it stands), card and whose unit the gun opened on,
+    /// in ascending order; the person's Sentry first opening on the person's
+    /// own unit issues the friendly-fire memo, once; and an event with no
+    /// place is the sim and this crate disagreeing.
+    #[test]
+    fn a_segments_sentry_fire_is_counted_and_the_first_on_its_own_issues_the_memo() {
+        use crate::probation::{Memo, Preset};
+        use pharmakos_sim::events::EventKind;
+        use pharmakos_sim::knowledge::Position;
+        use pharmakos_sim::math::fixed::Fx;
+        let at = |x: i16, y: i16| {
+            Position::from_array([Fx::from_voxels(x), Fx::from_voxels(y), Fx::from_voxels(7)])
+        };
+        let fired = |seat: u8, place: Option<Position>, card: i64, target_seat: i64| {
+            pharmakos_sim::events::Event {
+                tick: Tick::new(9),
+                seq: 0,
+                kind: EventKind::FiredOnCard,
+                seat: Some(SeatId::new(seat)),
+                subject: None,
+                at: place,
+                value: card | (6 << 8) | (target_seat << 16),
+            }
+        };
+        let mut surface = surface().with_preset(Preset::Probation, Some(SeatId::new(0)));
+        for event in [
+            fired(0, Some(at(20, 5)), 1, 1),
+            fired(0, Some(at(20, 5)), 1, 0),
+            fired(0, Some(at(3, 9)), 2, 0),
+            fired(1, Some(at(3, 9)), 1, 0),
+            fired(0, Some(at(20, 5)), 1, 0),
+        ] {
+            surface.note_for_the_recap(&event).expect("counted");
+            surface
+                .issue_memo(&event, Ms::new(1_000), &[])
+                .expect("issued or not");
+        }
+        // Seat, place, card, then the openings on its own units and on others'.
+        let counted: Vec<(u8, [i32; 3], u8, u32, u32)> = surface
+            .segment_sentry_fire
+            .iter()
+            .map(|((seat, at, card), (own, other))| (*seat, *at, *card, *own, *other))
+            .collect();
+        assert_eq!(
+            counted,
+            vec![
+                (0, [3, 9, 7], 2, 1, 0),
+                (0, [20, 5, 7], 1, 2, 1),
+                (1, [3, 9, 7], 1, 0, 1),
+            ]
+        );
+        let issued: Vec<(Option<Memo>, String)> = surface
+            .feed()
+            .events()
+            .iter()
+            .filter(|event| event.kind.name() == crate::probation::LEDGER_MEMO_KIND)
+            .map(|event| (event.memo, event.text.clone()))
+            .collect();
+        assert_eq!(
+            issued,
+            vec![(
+                Some(Memo::FriendlyFire),
+                crate::strings::memo_friendly_fire(false)
+            )],
+            "once, at the first opening on the person's own unit"
+        );
+        assert_eq!(
+            surface
+                .note_for_the_recap(&fired(0, None, 1, 0))
+                .expect_err("a Sentry stands somewhere")
+                .code(),
+            Code::Internal
+        );
+        // A card past what a rote holds is refused here, as the save would
+        // refuse a record that held it.
+        for card in [0, 9, 255] {
+            assert_eq!(
+                surface
+                    .note_for_the_recap(&fired(0, Some(at(20, 5)), card, 0))
+                    .expect_err("no such card")
+                    .code(),
+                Code::Internal,
+                "card {card}"
+            );
+        }
+    }
+
+    /// A segment end the bus dropped loses its record, and what was counted
+    /// for that record with it, the events that survived its closing drain
+    /// included: the lost round's failed steps and Sentry fire are gone when
+    /// the next segment opens, and are not carried into its recap.
+    #[test]
+    fn a_lost_segment_end_takes_what_was_counted_for_it() {
+        use pharmakos_sim::events::EventKind;
+        use pharmakos_sim::knowledge::Position;
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::runner::MatchPhase;
+        let of = |kind: EventKind, value: i64| pharmakos_sim::events::Event {
+            tick: Tick::new(9),
+            seq: 0,
+            kind,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: Some(Position::from_array([
+                Fx::from_voxels(4),
+                Fx::from_voxels(5),
+                Fx::from_voxels(6),
+            ])),
+            value,
+        };
+        let mut surface = surface();
+        surface
+            .note_for_the_recap(&of(EventKind::StepFailed, 1))
+            .expect("counted");
+        surface
+            .note_for_the_recap(&of(EventKind::FiredOnCard, 1 | (6 << 8)))
+            .expect("counted");
+        assert_eq!(surface.segment_failures.len(), 1);
+        assert_eq!(surface.segment_sentry_fire.len(), 1);
+        // The recap opened, three events were dropped, and no `segment_ended`
+        // arrived for round 1.
+        surface
+            .take_drops(3, MatchPhase::Recap, 1, false)
+            .expect("the drops are counted");
+        assert_eq!(surface.recap_loss().map(|lost| lost.dropped), Some(3));
+        // The drain's surviving events are read after its drops are counted.
+        surface
+            .note_for_the_recap(&of(EventKind::StepFailed, 1))
+            .expect("counted");
+        surface
+            .note_for_the_recap(&of(EventKind::FiredOnCard, 2 | (6 << 8)))
+            .expect("counted");
+        assert_eq!(surface.segment_failures.len(), 2);
+        assert_eq!(surface.segment_sentry_fire.len(), 2);
+        surface.begin_segment(2, 0);
+        assert!(surface.segment_failures.is_empty(), "gone with the record");
+        assert!(
+            surface.segment_sentry_fire.is_empty(),
+            "gone with the record"
+        );
     }
 
     /// S3's plan, E5, the fourth memo (`gwr`): the human seat's first licence

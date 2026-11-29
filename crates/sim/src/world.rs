@@ -5070,6 +5070,21 @@ impl World {
             .map(|seat| self.commander_hp_of(SeatId::new(*seat)))
             .collect();
         self.interpreter.open_push(&hp);
+        // A machine that runs a rote opens fire on its first target of a
+        // Push, whatever it was firing on when the Push before it closed: its
+        // `fired_on_card` is the round's own, so a recap tells the fire of
+        // the round it describes (decisions-log item 240).
+        for row in 0..self.structures.kinds().len() {
+            let runs_a_rote = self
+                .structures
+                .kinds()
+                .get(row)
+                .and_then(|kind| StructureKind::from_id(*kind))
+                .is_some_and(crate::rote::runs_a_rote);
+            if runs_a_rote && let Some(arms) = self.structures.arms_mut().get_mut(row) {
+                arms.engaged = crate::tables::NO_ATTACKER;
+            }
+        }
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.

@@ -1385,6 +1385,231 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
     the_match_end_names_the_award_that_stands(&mut surface);
 }
 
+/// S4's slice 1, the gateway's lane: the person's Sentry, facing north with
+/// the basic rote installed, opens fire on the person's own scout and on the
+/// other seat's raider as each walks its arc. The person's view carries the
+/// Sentry's facing as a heading; its feed carries the Sentry's lines and the
+/// friendly-fire memo, once, and the other seat's feed carries none of the
+/// Sentry's lines; its recap names the Sentry by where it stands, the card
+/// and the reading, with the counts its feed's lines add up to, while the
+/// other seat's recap says nothing of it; and a Lull resumed from its save
+/// tells the same recap. The other seat, whose raider stands in sight of the
+/// Sentry, and a spectator with no fog are shown the same facing.
+#[test]
+fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
+    let (mut surface, [x, y, z]) = a_match_with_the_persons_sentry();
+
+    // The view: the Sentry faces north, 16 384 in the sim's units, for its
+    // own seat, for the other seat in live vision and for a spectator with no
+    // fog alike.
+    let viewers = [
+        ("the person", seat_token(&mut surface, 1)),
+        ("the other seat", seat_token(&mut surface, 0)),
+        (
+            "a spectator with no fog",
+            spectator_token(&mut surface, true),
+        ),
+    ];
+    for (who, token) in &viewers {
+        let sentries = sentries_in_view(&mut surface, token);
+        assert_eq!(sentries.len(), 1, "{who} is shown the Sentry: {sentries:?}");
+        assert_eq!(
+            sentries.first().and_then(|sentry| sentry.get("heading")),
+            Some(&Json::Number(String::from("16384"))),
+            "{who}: {sentries:?}"
+        );
+    }
+    play_push(&mut surface);
+    let lines = feed_of(&mut surface, 1);
+    let fire: Vec<&str> = lines
+        .iter()
+        .filter(|(kind, ..)| kind == "fired_on_card")
+        .map(|(_, text, _)| text.as_str())
+        .collect();
+    // Every line is the Sentry opening on the person's scout or on the other
+    // seat's raider, and it opened on each.
+    let on = |whose: &str| {
+        fire.iter()
+            .filter(|text| text.ends_with(&format!("(motion in arc) at {whose}.")))
+            .count()
+    };
+    let (own, other) = (on("its own seat's Scout"), on("another seat's Raider"));
+    assert!(own >= 1 && other >= 1, "{fire:?}");
+    assert_eq!(own.saturating_add(other), fire.len(), "{fire:?}");
+    assert_eq!(
+        memos_on_the_feed(&mut surface, 1),
+        vec![String::from(Memo::FriendlyFire.name())],
+        "the person's first friendly fire issues its memo, once"
+    );
+    assert!(
+        feed_of(&mut surface, 0)
+            .iter()
+            .all(|(kind, ..)| kind != "fired_on_card"),
+        "a Sentry's lines are its seat's alone"
+    );
+
+    // The recap's counts are the feed's lines, by whose unit each named.
+    let times = |many: usize| match many {
+        1 => String::from("once"),
+        2 => String::from("twice"),
+        many => format!("{many} times"),
+    };
+    let line = format!(
+        "Your Sentry at ({x}, {y}, {z}) opened fire on card 1 (motion in arc), {} on your own \
+         units and {} on other seats'.",
+        times(own),
+        times(other)
+    );
+    let recap_of = |surface: &mut Surface, seat: u8| {
+        let token = seat_token(surface, seat);
+        result(&call(surface, &token, "get_recap", "{}"), "get_recap")
+    };
+    let prose = text_of(&recap_of(&mut surface, 1), "prose");
+    assert!(prose.contains(&line), "{line}\n{prose}");
+    assert_eq!(
+        memos_on_the_recap(&mut surface, 1),
+        vec![String::from(Memo::FriendlyFire.name())]
+    );
+    let theirs = text_of(&recap_of(&mut surface, 0), "prose");
+    assert!(
+        !theirs.contains("Sentry"),
+        "another seat's Sentry is on no recap of this seat's: {theirs}"
+    );
+
+    // The next Lull tells the same recap, and so does that Lull resumed.
+    next_lull(&mut surface);
+    assert_eq!(text_of(&recap_of(&mut surface, 1), "prose"), prose);
+    let saved = surface.lull_save().expect("a Lull saves");
+    let mut resumed = resume("m-sentry", &saved, Preset::Probation, 10_000, 3);
+    assert_eq!(text_of(&recap_of(&mut resumed, 1), "prose"), prose);
+    assert_eq!(
+        memos_on_the_recap(&mut resumed, 1),
+        vec![String::from(Memo::FriendlyFire.name())]
+    );
+}
+
+/// A two-seat Probation match in its opening Lull, the person seat 1: in the
+/// field between the cores stands the person's Sentry, facing north, its
+/// Stake's rote the basic one, with the person's scout and seat 0's raider
+/// each sent walking across its arc. Every beacon holds its fire, so nothing
+/// but the Sentry shoots. Answers the match and the voxel the Sentry stands
+/// in.
+fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{Common, PRIORITY_NORMAL, StructureKind, UnitKind};
+    use pharmakos_sim::world::World;
+    let config = WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![10_000],
+            round_limit: 3,
+        },
+    };
+    let mut world = World::new(&config).expect("the world generates");
+    // The field between the two cores, out of either core's reach.
+    let core_at = |world: &World, seat: u8| {
+        let row = (0..world.beacons().ids().len())
+            .find(|row| world.beacons().seats().get(*row) == Some(&seat))
+            .expect("the seat's core");
+        let [x, y, _] = world
+            .beacons()
+            .positions()
+            .get(row)
+            .copied()
+            .expect("its place");
+        [x.floor_voxels(), y.floor_voxels()]
+    };
+    let [ax, ay] = core_at(&world, 0);
+    let [bx, by] = core_at(&world, 1);
+    let field = [i32::midpoint(ax, bx), i32::midpoint(ay, by)];
+    let ground = |world: &World, dx: i32, dy: i32| {
+        world.standing_point([field[0].saturating_add(dx), field[1].saturating_add(dy), 0])
+    };
+    // A beacon that holds its fire, so nothing but the Sentry shoots.
+    let beacon = |world: &mut World, seat: SeatId, at: [Fx; 3]| {
+        let id = world
+            .place_beacon_directly(seat, at, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a beacon");
+        world.set_common(
+            id,
+            Common {
+                roe: 1,
+                retreat_hp_pct: 0,
+            },
+        );
+        id
+    };
+    let person = SeatId::new(1);
+    let here = ground(&world, 0, 0);
+    let home_at = ground(&world, -6, 0);
+    let home = beacon(&mut world, person, home_at);
+    world
+        .raise_structure(person, home, StructureKind::Sentry, here)
+        .expect("room for a Sentry");
+    world
+        .install_rote(
+            home,
+            StructureKind::Sentry,
+            &pharmakos_sim::rote::SENTRY_BASIC,
+        )
+        .expect("room for the rote");
+    let (scout_from, scout_to) = (ground(&world, -5, 9), ground(&world, 5, 12));
+    let scout = world
+        .field_unit(person, home, UnitKind::Scout, scout_from)
+        .expect("the person's scout");
+    world.send_unit_directly(scout.raw(), scout_to);
+    let their_at = ground(&world, 0, 40);
+    let their_home = beacon(&mut world, SeatId::new(0), their_at);
+    let (raider_from, raider_to) = (ground(&world, 5, 9), ground(&world, -5, 12));
+    let raider = world
+        .field_unit(SeatId::new(0), their_home, UnitKind::Raider, raider_from)
+        .expect("the other seat's raider");
+    world.send_unit_directly(raider.raw(), raider_to);
+
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut host = Host::open(&config, Some(library_folder())).expect("a match");
+    host.resume(&bytes).expect("the world resumes");
+    let mut surface = Surface::new("m-sentry", SEED, rules(), FogPolicy::fogged(), &SEATS)
+        .expect("a match id")
+        .with_preset(Preset::Probation, Some(person));
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    (surface, here.map(Fx::floor_voxels))
+}
+
+/// Every Sentry the view of `token`'s holder lists, over every page of one
+/// listing.
+fn sentries_in_view(surface: &mut Surface, token: &Token) -> Vec<Json> {
+    let mut cursor = String::new();
+    let mut sentries = Vec::new();
+    for _ in 0..64 {
+        let page = result(
+            &call(
+                surface,
+                token,
+                "get_view",
+                &format!("{{\"cursor\":{}}}", quote(&cursor)),
+            ),
+            "get_view",
+        );
+        sentries.extend(
+            array_of(&page, "entities")
+                .into_iter()
+                .filter(|entity| entity.get("subtype") == Some(&Json::String("sentry".into()))),
+        );
+        cursor = text_of(&page, "next_cursor");
+        if page.get("complete") == Some(&Json::Bool(true)) {
+            break;
+        }
+    }
+    sentries
+}
+
 /// S3's `probw`, item 6, played on from round 2's Lull of the licence test
 /// above: between rounds no recap names the awards that stand; at the match's
 /// end (round 3 of 3) every recap does, in words, with the seat and the round
