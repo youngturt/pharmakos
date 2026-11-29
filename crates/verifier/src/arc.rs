@@ -583,9 +583,10 @@ fn mining_homes(snapshot: &Result<Snapshot, SnapshotError>, scope: &Scope) -> BT
         let Some(start) = row.checked_mul(3) else {
             continue;
         };
+        let next = start.checked_add(1);
         if let (Some(x), Some(y)) = (
             snapshot.beacon_pos.get(start),
-            snapshot.beacon_pos.get(start.wrapping_add(1)),
+            next.and_then(|at| snapshot.beacon_pos.get(at)),
         ) {
             homes.insert((
                 Fx::from_raw(*x).floor_voxels(),

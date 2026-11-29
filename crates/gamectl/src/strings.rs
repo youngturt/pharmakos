@@ -274,6 +274,13 @@ pub fn operator_sentry_refused(method: &str, code: &str, message: &str) -> Strin
     )
 }
 
+/// A built-in seat's Sentry was not composed: `why`, its own arithmetic or
+/// pricing.
+#[must_use]
+pub fn operator_sentry_not_composed(why: &str) -> String {
+    format!("The Sentry was not composed: {why}.")
+}
+
 /// A built-in seat's Sentry: the check of its arc was refused or did not
 /// read, so it was taken out of the plan.
 #[must_use]

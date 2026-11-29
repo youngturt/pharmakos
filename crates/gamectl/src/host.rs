@@ -95,7 +95,8 @@ use pharmakos_gateway::advice::{Advice, StartHere, SuggestedValue, Suggestion};
 use pharmakos_gateway::rpc::Request;
 use pharmakos_gateway::serve::{self, Advisor, BuiltInSeat, Operators, Setup};
 use pharmakos_operator::{
-    Easy, FailedStones, Played, PushUnread, RulesError, SentryRound, StonesUnread, TapsUnread,
+    Easy, FailedStones, Played, PushUnread, RulesError, SentryFault, SentryRound, StonesUnread,
+    TapsUnread,
 };
 use pharmakos_proto::json::Json;
 
@@ -424,7 +425,16 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
             &refused.code,
             &refused.message,
         )),
+        SentryRound::NotComposed(fault) => {
+            Some(strings::operator_sentry_not_composed(match fault {
+                SentryFault::Arithmetic => {
+                    "a way, a column or a distance did not fit the arithmetic"
+                }
+                SentryFault::Unpriced => "its step could not be priced",
+            }))
+        }
         SentryRound::NotWanted
+        | SentryRound::Withdrawn
         | SentryRound::NoClearFacing
         | SentryRound::Stands { .. }
         | SentryRound::Faced { .. }
@@ -730,6 +740,7 @@ mod tests {
         );
         for quiet in [
             SentryRound::NotWanted,
+            SentryRound::Withdrawn,
             SentryRound::NoClearFacing,
             SentryRound::Stands { facing: 3 },
             SentryRound::Faced { from: 0, facing: 2 },

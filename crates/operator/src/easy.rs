@@ -65,7 +65,7 @@
 //! | one estimate per candidate | [`EASY_CANDIDATES`] `estimate_route`, a placement's to a `covering` waypoint naming its feature, the guard post's and the raids' among them (a raid's by way of its post's site to its target) |
 //! | the stepping stones ([`STONE_CALLS`]) | one `estimate_route` to a `toward` waypoint per placement whose `covering` was refused `NOT_FOUND`, at most [`STONE_TARGETS_MAX`]; a built-in seat's only |
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
-//! | the Sentry ([`SENTRY_CALLS`]) | one `compose_build_target` for the Sentry beside the core, when one is wanted ([`crate::sentry`]), and, when the qualifying plan carries an arc warning on its row, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the Sentry out; a built-in seat's only |
+//! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `get_beacon` of the core, for the Sentry targets a destroyed Sentry left on its list, and one `compose_build_target`; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -256,13 +256,15 @@ pub const SURVEY_RAID_ROUNDS: i64 = 2;
 /// at most, and Easy evaluates [`EASY_CANDIDATES`] candidates, so no round
 /// can have more refused placements than that: the largest retry count there
 /// can be is [`EASY_CANDIDATES`], and its worst case fits. With it the
-/// built-in seat's budget is [`EASY_CALL_BUDGET`], 123 calls, 5 under the
-/// limit (4 %), which is the stated margin (110 and 18 before S3's `vcap`
+/// built-in seat's budget is [`EASY_CALL_BUDGET`], 124 calls, 4 under the
+/// limit (3 %), which is the stated margin (110 and 18 before S3's `vcap`
 /// asked the tap probe in parts of three, 119 and 9 before S4's Sentry);
 /// `crates/gamectl/tests/operator.rs`' `easy_fits_the_in_process_limits`
-/// holds the two together when it compiles, and
-/// `easy_never_exceeds_its_derived_call_budget` builds the worst case (every
-/// candidate a refused placement, every stone answered) and counts it.
+/// holds the two together when it compiles,
+/// `easy_never_exceeds_its_derived_call_budget` builds the worst case of the
+/// terms before the Sentry's (every candidate a refused placement, every
+/// stone answered) and counts it, and `crates/operator/tests/scripted.rs`'
+/// `a_qualifying_round_spends_every_sentry_call` spends the Sentry's term.
 pub const STONE_TARGETS_MAX: u32 = EASY_CANDIDATES;
 
 // ---------------------------------------------------------------------------
@@ -390,10 +392,22 @@ pub const SURVEY_PROBE_CALLS: u32 = 1;
 /// weighs no stone, since none is offered to the wizard.
 pub const STONE_CALLS: u32 = STONE_TARGETS_MAX;
 
-/// The Sentry beside the core ([`crate::sentry`]): one
-/// `compose_build_target`, and [`ARC_CALLS`] when the Ledger warns on its
-/// arc. A built-in seat's only: the advisor raises none.
-pub const SENTRY_CALLS: u32 = 1 + ARC_CALLS;
+/// The Sentry beside the core ([`crate::sentry`]): one `get_beacon` of the
+/// core and one `compose_build_target` when one is raised, and then
+/// [`ARC_CALLS`] when the Ledger warns on its arc, or the two calls of the
+/// plan composed again without it ([`RECOMPOSE_CALLS`]), never both: the
+/// plan without it carries no Sentry to check. A built-in seat's only: the
+/// advisor raises none.
+pub const SENTRY_CALLS: u32 = 2 + if ARC_CALLS > RECOMPOSE_CALLS {
+    ARC_CALLS
+} else {
+    RECOMPOSE_CALLS
+};
+
+/// The plan composed again without the Sentry's step, when the plan with it
+/// does not qualify: one `patch_plan` and one FULL `verify_plan`; its repairs
+/// share the round's [`EASY_REPAIRS`].
+pub const RECOMPOSE_CALLS: u32 = 2;
 
 /// The Ledger's arc warning on the Sentry's row, answered: one `patch_plan`
 /// taking the warning's Fix, one FULL `verify_plan` of the turned plan, and
@@ -724,33 +738,58 @@ impl Easy {
         // the composition then fails and the safe playbook is submitted.
         let spire = compose::spire(situation, &self.tuning);
         // Composed before funding, since its price is the gateway's answer;
-        // funded last, from what the rest leave ([`crate::sentry`]).
-        let sentry = match crate::sentry::sentry(wire, situation, &self.tuning) {
+        // funded last, from what the rest leave ([`crate::sentry`]). Its
+        // ways include the site of every goal weighed, funded or not.
+        let sites: Vec<[i32; 2]> = evaluated
+            .iter()
+            .map(|candidate| [candidate.place[0], candidate.place[1]])
+            .collect();
+        let sentry = match crate::sentry::sentry(wire, situation, &self.tuning, &sites) {
             Ok(sentry) => Some(sentry),
             Err(why) => {
                 round.sentry = why;
                 None
             }
         };
-
-        if let Some(composed) = compose::compose(
-            situation,
-            &self.tuning,
-            &evaluated,
-            spire.as_ref(),
-            sentry.as_ref(),
-            &declared,
-        ) && let Some((text, report)) = verified(wire, &declared, &composed, &mut round.repairs)
-        {
-            let action = sentry.as_ref().map(|sentry| sentry.action);
-            let (text, sentry_round) = match (composed.sentry_facing, action) {
-                (Some(facing), Some(action)) => arc_checked(wire, text, &report, action, facing),
+        let compose_with = |sentry: Option<&crate::sentry::Sentry>| {
+            compose::compose(
+                situation,
+                &self.tuning,
+                &evaluated,
+                spire.as_ref(),
+                sentry,
+                &declared,
+            )
+        };
+        let mut composed = compose_with(sentry.as_ref());
+        let funded = composed
+            .as_ref()
+            .is_some_and(|composed| composed.sentry_step.is_some());
+        let mut checked = match &composed {
+            Some(composed) => verified(wire, &declared, composed, &mut round.repairs),
+            None => None,
+        };
+        // A plan that does not qualify with the Sentry's step is composed
+        // again without it: the Sentry never costs the round its goals.
+        let mut withdrawn = false;
+        if checked.is_none() && funded {
+            composed = compose_with(None);
+            checked = match &composed {
+                Some(composed) => verified(wire, &declared, composed, &mut round.repairs),
+                None => None,
+            };
+            withdrawn = checked.is_some();
+        }
+        if let (Some(composed), Some((text, report))) = (composed, checked) {
+            let (text, sentry_round) = match (composed.sentry_step.as_deref(), sentry.as_ref()) {
+                (Some(step), Some(sentry)) => arc_checked(wire, text, &report, sentry, step),
                 _ => (text, round.sentry.clone()),
             };
             let sealed = submit(wire, &text);
-            round.sentry = match (sentry.is_some(), composed.sentry_facing, sealed) {
-                (true, None, _) => crate::SentryRound::Unfunded,
-                (true, Some(_), false) => crate::SentryRound::NotSealed,
+            round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
+                (true, true, _, true) => crate::SentryRound::Withdrawn,
+                (true, _, false, _) => crate::SentryRound::Unfunded,
+                (true, _, _, false) => crate::SentryRound::NotSealed,
                 _ => sentry_round,
             };
             if !sealed {
@@ -766,7 +805,11 @@ impl Easy {
             return;
         }
         if sentry.is_some() {
-            round.sentry = crate::SentryRound::NotSealed;
+            round.sentry = if funded {
+                crate::SentryRound::NotSealed
+            } else {
+                crate::SentryRound::Unfunded
+            };
         }
         seal_safe(wire, situation, &declared, round);
     }
@@ -922,72 +965,87 @@ fn machine_fix(report: &Json) -> Result<Option<String>, Misread> {
 }
 
 /// The Ledger's arc warnings (`W0710` to `W0713`) on the Sentry's step (the
-/// raise or the turn), answered ([`crate::sentry`], "The Ledger has the last
-/// word"): none, and the plan is sealed as it is; else the first warning's
-/// Fix, which turns the Sentry, verified FULL again; and when the turned plan
-/// is still warned on the step or does not qualify, or no Fix was offered,
-/// the step taken out of the plan that qualified. The step is the one the
-/// warning's own pointer names: Easy's plan writes one Sentry step, and a
-/// warning on a Sentry that stands, which no row re-faces, is at the file's
-/// root and names no step.
+/// raise or the turn, at `step` in the composed route), answered
+/// ([`crate::sentry`], "The Ledger has the last word"): none, and the plan is
+/// sealed as it is; else the first warning's Fix, when it reads and Easy's
+/// own rule finds its facing clear ([`crate::sentry::Sentry`]'s `clear`),
+/// verified FULL again; and when the turned plan is still warned on the step
+/// or does not qualify, or no Fix is taken, the step taken out of the plan
+/// that qualified. The step is the one the warning's own pointer names:
+/// Easy's plan writes one Sentry step, and a warning on a Sentry that stands,
+/// which no row re-faces, is at the file's root and names no step.
 ///
-/// Returns the text to seal and what became of the Sentry. A check refused,
-/// or one that does not read, takes the Sentry out too, since whether its
-/// arc covers the seat's own ground is then not known; a removal refused, or
-/// a first report that does not read (so no step is named), leaves the plan
-/// that qualified as it is, and says so.
+/// Returns the text to seal and what became of the Sentry. A report that does
+/// not read, a Fix's check refused, or one that does not read, takes the step
+/// out too, since whether its arc covers the seat's own ground is then not
+/// known; a removal refused leaves the plan that qualified as it is, and says
+/// so.
 fn arc_checked(
     wire: &mut Wire<'_, '_>,
     text: String,
     report: &Json,
-    action: crate::sentry::Action,
-    facing: u32,
+    sentry: &crate::sentry::Sentry,
+    step: &str,
 ) -> (String, crate::SentryRound) {
-    let sealed = |facing: u32, by_fix: bool| match action {
+    let sealed = |facing: u32, by_fix: bool| match sentry.action {
         crate::sentry::Action::Raise if by_fix => crate::SentryRound::Turned { facing },
         crate::sentry::Action::Raise => crate::SentryRound::Raised { facing },
         crate::sentry::Action::Turn { from } => crate::SentryRound::Faced { from, facing },
     };
-    let warning = match arc_warning(report) {
-        Ok(None) => return (text, sealed(facing, false)),
-        Ok(Some(warning)) => warning,
-        Err(misread) => {
-            return (
-                text,
-                crate::SentryRound::Kept {
-                    code: None,
+    let (kept, at) = match arc_warning(report) {
+        Ok(None) => return (text, sealed(sentry.facing, false)),
+        Ok(Some(warning)) => {
+            let dropped = || crate::SentryRound::Dropped {
+                code: warning.code.clone(),
+            };
+            let kept = match &warning.fix {
+                Fix::Offered(json_patch, facing) if clear_to(sentry, *facing) => {
+                    match turned_by_fix(wire, &text, &warning.step, (json_patch, *facing)) {
+                        Ok(Some((turned, facing))) => return (turned, sealed(facing, true)),
+                        Ok(None) => dropped(),
+                        Err(refused) => crate::SentryRound::Unchecked { refused },
+                    }
+                }
+                // Easy's own rule refuses the Fix's facing, or none was offered.
+                Fix::Offered(..) | Fix::None => dropped(),
+                Fix::Unreadable(misread) => crate::SentryRound::Unchecked {
                     refused: misread.refused("verify_plan"),
                 },
-            );
+            };
+            (kept, warning.step)
         }
+        Err(misread) => (
+            crate::SentryRound::Unchecked {
+                refused: misread.refused("verify_plan"),
+            },
+            step.to_owned(),
+        ),
     };
-    let kept = match turned_by_fix(wire, &text, &warning) {
-        Ok(Some((turned, facing))) => return (turned, sealed(facing, true)),
-        Ok(None) => crate::SentryRound::Dropped {
-            code: warning.code.clone(),
-        },
-        Err(refused) => crate::SentryRound::Unchecked { refused },
+    let code = match &kept {
+        crate::SentryRound::Dropped { code } => Some(code.clone()),
+        _ => None,
     };
-    let removal = compact(&Json::Array(vec![crate::playbook::op(
-        "remove",
-        &warning.step,
-        None,
-    )]));
+    let removal = compact(&Json::Array(vec![crate::playbook::op("remove", &at, None)]));
     match patch_text(wire, &text, &removal) {
         Ok(removed) => (removed, kept),
-        Err(refused) => (
-            text,
-            crate::SentryRound::Kept {
-                code: Some(warning.code),
-                refused,
-            },
-        ),
+        Err(refused) => (text, crate::SentryRound::Kept { code, refused }),
     }
 }
 
-/// The Fix of `warning`, taken and verified: the turned plan and its facing
-/// when it qualifies with no arc warning on the step, `None` when it is
-/// still warned, does not qualify, or no Fix was offered.
+/// Whether Easy's own rule finds `facing` clear from the Sentry's column.
+const fn clear_to(sentry: &crate::sentry::Sentry, facing: u32) -> bool {
+    match facing {
+        0 => sentry.clear[0],
+        1 => sentry.clear[1],
+        2 => sentry.clear[2],
+        3 => sentry.clear[3],
+        _ => false,
+    }
+}
+
+/// The Fix `(json_patch, facing)` of a warning on `step`, taken and
+/// verified: the turned plan and its facing when it qualifies with no arc
+/// warning on the step, `None` when it is still warned or does not qualify.
 ///
 /// # Errors
 ///
@@ -996,11 +1054,9 @@ fn arc_checked(
 fn turned_by_fix(
     wire: &mut Wire<'_, '_>,
     text: &str,
-    warning: &ArcWarning,
+    step: &str,
+    (json_patch, facing): (&str, u32),
 ) -> Result<Option<(String, u32)>, Refused> {
-    let Some((json_patch, facing)) = &warning.fix else {
-        return Ok(None);
-    };
     let turned = patch_text(wire, text, json_patch)?;
     let answer = wire.call(
         "verify_plan",
@@ -1016,8 +1072,18 @@ fn turned_by_fix(
         bool_of(again, "qualifies").map_err(|misread| misread.refused("verify_plan"))?;
     let warned = arc_warning(again)
         .map_err(|misread| misread.refused("verify_plan"))?
-        .is_some_and(|again| again.step == warning.step);
-    Ok((qualifies && !warned).then_some((turned, *facing)))
+        .is_some_and(|again| again.step == step);
+    Ok((qualifies && !warned).then_some((turned, facing)))
+}
+
+/// The Fix an arc warning offers.
+enum Fix {
+    /// Its JSON Patch and the facing it writes.
+    Offered(String, u32),
+    /// None offered: every facing holds the seat's own ground.
+    None,
+    /// One offered that is not one operation writing a facing of 0 to 3.
+    Unreadable(Misread),
 }
 
 /// An arc warning on a step of the plan's route.
@@ -1026,8 +1092,8 @@ struct ArcWarning {
     code: String,
     /// The step it names, `/declarative/route/<n>`.
     step: String,
-    /// The Fix's JSON Patch and the facing it writes, when it offers one.
-    fix: Option<(String, u32)>,
+    /// The Fix it offers.
+    fix: Fix,
 }
 
 /// The first arc warning on a step of the plan's route.
@@ -1047,9 +1113,12 @@ fn arc_warning(report: &Json) -> Result<Option<ArcWarning>, Misread> {
         let fix = match array_of(diagnostic, "suggestions")?.first() {
             Some(suggestion) => {
                 let json_patch = text_of(suggestion, "json_patch")?;
-                Some((json_patch.to_owned(), facing_written(json_patch)?))
+                match facing_written(json_patch) {
+                    Ok(facing) => Fix::Offered(json_patch.to_owned(), facing),
+                    Err(misread) => Fix::Unreadable(misread),
+                }
             }
-            None => None,
+            None => Fix::None,
         };
         return Ok(Some(ArcWarning {
             code: code.to_owned(),
@@ -1075,26 +1144,23 @@ fn route_step(path: &str) -> Option<String> {
 ///
 /// # Errors
 ///
-/// [`Misread`] for a Fix that is not one operation writing a facing.
+/// [`Misread`] for a Fix that is not exactly one operation writing a facing.
 fn facing_written(json_patch: &str) -> Result<u32, Misread> {
     let unread = || Misread::new("json_patch", "one operation writing a facing of 0 to 3");
     let Json::Array(ops) = pharmakos_proto::json::read(json_patch).map_err(|_| unread())? else {
         return Err(unread());
     };
-    let value = ops
-        .first()
-        .and_then(|op| op.get("value"))
+    let [op] = ops.as_slice() else {
+        return Err(unread());
+    };
+    let value = op
+        .get("value")
         .and_then(crate::wire::int)
         .ok_or_else(unread)?;
-    u32::try_from(value)
-        .map_err(|_| unread())
-        .and_then(|facing| {
-            if facing <= 3 {
-                Ok(facing)
-            } else {
-                Err(unread())
-            }
-        })
+    match u32::try_from(value).map_err(|_| unread())? {
+        facing @ 0..=3 => Ok(facing),
+        _ => Err(unread()),
+    }
 }
 
 /// Apply a JSON Patch text through `patch_plan`.

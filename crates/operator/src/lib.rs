@@ -122,7 +122,7 @@ pub mod steps {
     /// `compose_build_target` answered it.
     #[must_use]
     pub fn sentry(core: &str, target: Json) -> Json {
-        crate::sentry::raise_step(core, target)
+        crate::sentry::raise_step(core, target, &[])
     }
 
     /// The Sentry standing at `tower` turned at the core to `facing`, quarter
@@ -144,7 +144,7 @@ pub use easy::{
     Suggestion,
 };
 pub use sentry::{
-    SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryRound,
+    SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryFault, SentryRound,
 };
 pub use situation::PushUnread;
 pub use tuning::RulesError;

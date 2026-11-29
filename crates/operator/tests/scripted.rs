@@ -149,6 +149,9 @@ enum ArcWarn {
     NoFix,
     /// A `W0710` on the Sentry's step whose Fix turns it this way.
     Fix(u32),
+    /// A `W0710` on the Sentry's step whose Fix is not one operation writing
+    /// a facing.
+    Unreadable,
 }
 
 /// How the scripted map summary writes a feature's travel.
@@ -275,6 +278,14 @@ struct Script {
     /// The heading `get_view` gives an entity, by id, in the sim's units (a
     /// Sentry's facing; S4's slice 1): none for an id not here.
     headings: BTreeMap<String, u32>,
+    /// The core's Build list `get_beacon` answers (S4's slice 1: a destroyed
+    /// Sentry's target stays on it).
+    core_targets: Vec<Json>,
+    /// FULL verifies of a plan whose composing patch writes the Sentry's
+    /// step do not qualify, with this error, which no machine fix answers.
+    sentry_fails: Option<&'static str>,
+    /// `patch_plan` refuses a patch whose text holds this.
+    refuse_patch: Option<&'static str>,
     /// The arc warning each FULL verify of a qualifying plan that raises a
     /// Sentry carries, in order, one entry a verify (decisions-log item 241);
     /// the list spent, no warning.
@@ -340,6 +351,9 @@ impl Script {
             licences: Vec::new(),
             sentry_ground: None,
             headings: BTreeMap::new(),
+            core_targets: Vec::new(),
+            sentry_fails: None,
+            refuse_patch: None,
             arc_warns: std::cell::RefCell::new(std::collections::VecDeque::new()),
             transcript: Vec::new(),
         }
@@ -528,20 +542,13 @@ impl Script {
             "estimate_route" => self.estimate_route(params),
             "instantiate_template" => self.instantiate(params),
             "resolve_refs" => self.resolve_refs(params),
-            "patch_plan" => {
-                // Not applied: the patch is in the transcript, and the text
-                // gains one line saying it went through a patch.
-                let text_in = params.get("playbook_jsonc").and_then(text).unwrap_or("");
-                self.ok(obj(vec![
-                    (
-                        "playbook_jsonc",
-                        Json::String(format!("{text_in}// patched\n")),
-                    ),
-                    ("inverse_json_patch", Json::String(String::from("[]"))),
-                ]))
-            }
+            "patch_plan" => self.patch_plan(params),
             "verify_plan" => self.verify_plan(params),
             "compose_build_target" => self.compose_build_target(params),
+            "get_beacon" => self.ok(obj(vec![(
+                "build_targets",
+                Json::Array(self.core_targets.clone()),
+            )])),
             "save_draft" => {
                 let id = params
                     .get("draft_id")
@@ -982,6 +989,9 @@ impl Script {
                 ),
             ]));
         }
+        if !quick && let Some(error) = self.sentry_error() {
+            diagnostics.push(error);
+        }
         let qualifies = diagnostics.is_empty()
             && (quick
                 || (self.verify != Verify::NeverButFixable && self.verify != Verify::NeverUnfixed));
@@ -1001,20 +1011,73 @@ impl Script {
             obj(vec![
                 ("qualifies", Json::Bool(qualifies)),
                 ("diagnostics", Json::Array(diagnostics)),
-                (
-                    "left_out",
-                    match self.quick_fault {
-                        QuickFault::LeftOutNotAList if quick => num(5),
-                        QuickFault::LeftOutCodeNotText if quick => Json::Array(vec![obj(vec![
-                            ("code", num(503)),
-                            ("count", num(1)),
-                            ("max", num(4)),
-                        ])]),
-                        _ => Json::Array(left_out),
-                    },
-                ),
+                ("left_out", self.left_out(quick, left_out)),
             ]),
         )]))
+    }
+
+    /// A report's `left_out`, or the malformed one a QUICK fault asks for.
+    fn left_out(&self, quick: bool, left_out: Vec<Json>) -> Json {
+        match self.quick_fault {
+            QuickFault::LeftOutNotAList if quick => num(5),
+            QuickFault::LeftOutCodeNotText if quick => Json::Array(vec![obj(vec![
+                ("code", num(503)),
+                ("count", num(1)),
+                ("max", num(4)),
+            ])]),
+            _ => Json::Array(left_out),
+        }
+    }
+
+    /// The error a FULL verify carries when the Script fails a plan with the
+    /// Sentry's step in it: the composing patch, the one applied to a
+    /// template's own text (which carries no `// patched` line yet), writes
+    /// `raise_sentry`.
+    fn sentry_error(&self) -> Option<Json> {
+        let code = self.sentry_fails?;
+        let carries = self
+            .transcript
+            .iter()
+            .rev()
+            .find(|line| line.starts_with("patch_plan ") && !line.contains("// patched"))
+            .is_some_and(|line| line.contains("raise_sentry"));
+        carries.then(|| {
+            obj(vec![
+                ("code", Json::String(code.to_owned())),
+                ("severity", Json::String(String::from("error"))),
+                (
+                    "path",
+                    Json::String(String::from(
+                        "/declarative/route/1/interface/rows/0/add_build_target",
+                    )),
+                ),
+            ])
+        })
+    }
+
+    /// `patch_plan`: not applied. The patch is in the transcript, and the
+    /// text gains one line saying it went through a patch; a patch holding
+    /// [`Script::refuse_patch`]'s text is refused.
+    fn patch_plan(&self, params: &Json) -> Json {
+        let text_in = params.get("playbook_jsonc").and_then(text).unwrap_or("");
+        if let Some(held) = self.refuse_patch
+            && params
+                .get("json_patch")
+                .and_then(text)
+                .is_some_and(|patch| patch.contains(held))
+        {
+            return Script::refuse("INVALID_ARGUMENT");
+        }
+        self.ok(obj(vec![
+            (
+                "playbook_jsonc",
+                Json::String(format!(
+                    "{text_in}// patched
+"
+                )),
+            ),
+            ("inverse_json_patch", Json::String(String::from("[]"))),
+        ]))
     }
 
     /// `compose_build_target`: the clicked column's ground, the anchor one
@@ -1056,10 +1119,10 @@ impl Script {
     /// step is where the composition puts it: route 1, behind the core's dig
     /// depth.
     fn arc_diagnostic(&self, params: &Json) -> Option<Json> {
-        let raised = self
-            .transcript
-            .iter()
-            .any(|line| line.starts_with("patch_plan") && line.contains("raise_sentry"));
+        let raised = self.transcript.iter().any(|line| {
+            line.starts_with("patch_plan")
+                && (line.contains("raise_sentry") || line.contains("turn_sentry"))
+        });
         let text_in = params.get("playbook_jsonc").and_then(text)?;
         if !raised || text_in.is_empty() {
             return None;
@@ -1068,25 +1131,29 @@ impl Script {
         let fix = match self.arc_warns.borrow_mut().pop_front()? {
             ArcWarn::Clear => return None,
             ArcWarn::NoFix => None,
-            ArcWarn::Fix(turns) => Some(turns),
+            ArcWarn::Fix(turns) => Some(Some(turns)),
+            ArcWarn::Unreadable => Some(None),
         };
         let path = format!(
             "/declarative/route/{index}/interface/rows/0/add_build_target/target/rotation_quarter_turns"
         );
-        let suggestions = match fix {
-            Some(turns) => vec![obj(vec![
+        let suggestion = |json_patch: String| {
+            vec![obj(vec![
                 ("title", Json::String(String::from("turn it"))),
-                (
-                    "json_patch",
-                    Json::String(format!(
-                        r#"[{{"op":"add","path":"{path}","value":{turns}}}]"#
-                    )),
-                ),
+                ("json_patch", Json::String(json_patch)),
                 (
                     "applicability",
                     Json::String(String::from("maybe_incorrect")),
                 ),
-            ])],
+            ])]
+        };
+        let suggestions = match fix {
+            Some(Some(turns)) => suggestion(format!(
+                r#"[{{"op":"add","path":"{path}","value":{turns}}}]"#
+            )),
+            Some(None) => suggestion(format!(
+                r#"[{{"op":"add","path":"{path}","value":1}},{{"op":"add","path":"{path}","value":2}}]"#
+            )),
             None => Vec::new(),
         };
         Some(obj(vec![
@@ -1837,6 +1904,7 @@ fn the_operator_reads_no_notebook_and_writes_nothing_but_its_own_seal() {
         "verify_plan",
         "patch_plan",
         "compose_build_target",
+        "get_beacon",
     ];
     let method = |line: &String| line.split(' ').next().unwrap_or("").to_owned();
 
@@ -5262,8 +5330,8 @@ fn a_sentry_still_warned_or_with_no_fix_is_taken_out() {
 }
 
 /// The Sentry's calls, spent in full by a round whose own plan qualifies and
-/// whose Sentry is warned again after its Fix: its target, the Fix, the
-/// second verify and the removal.
+/// whose Sentry is warned again after its Fix: the core's Build list, its
+/// target, the Fix, the second verify and the removal.
 #[test]
 fn a_qualifying_round_spends_every_sentry_call() {
     let world = guarded([-12, 0]);
@@ -5284,7 +5352,15 @@ fn a_qualifying_round_spends_every_sentry_call() {
         .count();
     assert_eq!(u32::try_from(arc).unwrap(), ARC_CALLS, "{after:#?}");
     assert_eq!(sentry_asks(&script.transcript).len(), 1);
-    assert_eq!(SENTRY_CALLS, 1 + ARC_CALLS);
+    assert_eq!(
+        script
+            .transcript
+            .iter()
+            .filter(|line| line.starts_with("get_beacon "))
+            .count(),
+        1
+    );
+    assert_eq!(SENTRY_CALLS, 2 + ARC_CALLS);
     assert!(played.calls <= EASY_CALL_BUDGET);
 }
 
@@ -5353,4 +5429,142 @@ fn a_round_with_only_the_sentry_fills_the_safe_template_as_its_own() {
 fn the_advisor_never_asks_for_a_sentry() {
     let (script, _) = advise(guarded([-12, 0]));
     assert!(sentry_asks(&script.transcript).is_empty());
+}
+
+/// The patches a round sent after its composing patch, as their text.
+fn later_patches(transcript: &[String]) -> Vec<&String> {
+    transcript
+        .iter()
+        .filter(|line| line.starts_with("patch_plan ") && line.contains("// patched"))
+        .collect()
+}
+
+/// A destroyed Sentry leaves its target on the core's Build list, and the sim
+/// skips a new target on the anchor it claims: the raise reads the list and
+/// its step takes every Sentry target on it out before it adds its own.
+#[test]
+fn a_destroyed_sentrys_target_is_taken_out_before_the_new_one() {
+    let mut world = guarded([-12, 0]);
+    world.core_targets = vec![
+        read(r#"{"blueprint_id":"sentry","anchor":{"voxel":{"x":36,"y":32,"z":13}},"rotation_quarter_turns":1}"#).unwrap(),
+        read(r#"{"blueprint_id":"generator","anchor":{"on":{"feature_id":"vent_56_32"}}}"#).unwrap(),
+    ];
+    let (script, played) = play(world);
+    assert_eq!(played.sentry, SentryRound::Raised { facing: 2 });
+    let steps = sentry_steps(&composing_ops(&script.transcript));
+    let step = compact(steps.first().unwrap());
+    let removal = step
+        .find("remove_build_target")
+        .expect("the old target taken out");
+    let addition = step.find("add_build_target").expect("the new one added");
+    assert!(removal < addition, "{step}");
+    assert!(
+        step.contains(r#""x": 36, "y": 32, "z": 13"#) && !step.contains("vent_56_32"),
+        "only the Sentry's: {step}"
+    );
+}
+
+/// A structure of the seat's own south of the core, where its drones go:
+/// with a holding to the north, east (the seam's disc) and south are not
+/// clear, and the next quarter clockwise, west, is.
+#[test]
+fn a_structure_of_the_seats_own_keeps_the_sentry_off_its_way() {
+    let mut world = guarded([0, 12]);
+    world.entities.push(Entity {
+        id: String::from("g_1"),
+        kind: "structure",
+        subtype: "generator",
+        owner: 0,
+        at: [32, 20, GROUND + 1],
+    });
+    let (script, played) = play(world);
+    assert_eq!(played.sentry, SentryRound::Raised { facing: 3 });
+    let ask = sentry_asks(&script.transcript).into_iter().next().unwrap();
+    let at = voxel_of(ask.get("at").unwrap());
+    assert_eq!([at[0], at[1]], [32 - SENTRY_OFFSET_COLUMNS, 32]);
+}
+
+/// The Ledger's Fix is taken only to a facing Easy's own rule finds clear:
+/// east, into the core's seam's disc, is refused, the step is taken out,
+/// and the round says the warning; a Fix that does not read takes it out
+/// as unchecked.
+#[test]
+fn a_fix_easy_finds_unclear_or_unreadable_takes_the_step_out() {
+    let world = guarded([-12, 0]);
+    world.arc_warns.borrow_mut().push_back(ArcWarn::Fix(1));
+    let (script, played) = play(world);
+    assert_eq!(
+        played.sentry,
+        SentryRound::Dropped {
+            code: String::from("W0710")
+        }
+    );
+    let later = later_patches(&script.transcript);
+    assert_eq!(later.len(), 1, "only the removal: {later:#?}");
+    let removal = later.first().unwrap();
+    assert!(removal.contains("remove") && removal.contains("/declarative/route/1"));
+
+    let world = guarded([-12, 0]);
+    world.arc_warns.borrow_mut().push_back(ArcWarn::Unreadable);
+    let (script, played) = play(world);
+    assert!(
+        matches!(played.sentry, SentryRound::Unchecked { .. }),
+        "{:?}",
+        played.sentry
+    );
+    let later = later_patches(&script.transcript);
+    assert_eq!(later.len(), 1, "only the removal: {later:#?}");
+}
+
+/// Taking the step out refused: the plan that qualified is sealed as it is,
+/// and the round says the warning and the refusal.
+#[test]
+fn a_refused_removal_keeps_the_plan_and_says_so() {
+    let mut world = guarded([-12, 0]);
+    world.arc_warns.borrow_mut().push_back(ArcWarn::NoFix);
+    world.refuse_patch = Some("remove");
+    let (_, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(
+        matches!(
+            &played.sentry,
+            SentryRound::Kept { code: Some(code), .. } if code == "W0710"
+        ),
+        "{:?}",
+        played.sentry
+    );
+}
+
+/// The turn of a standing Sentry is checked by the Ledger as a raise is: its
+/// Fix, to a facing Easy finds clear, is taken and verified again.
+#[test]
+fn a_turn_takes_the_ledgers_fix_as_a_raise_does() {
+    let world = standing_at(guarded([-12, 0]), [32, 28], 0);
+    world
+        .arc_warns
+        .borrow_mut()
+        .extend([ArcWarn::Fix(2), ArcWarn::Clear]);
+    let (_, played) = play(world);
+    assert_eq!(played.sentry, SentryRound::Faced { from: 1, facing: 2 });
+}
+
+/// A plan that does not qualify with the Sentry's step is composed again
+/// without it, and that plan is sealed: the Sentry never costs the round
+/// its goals.
+#[test]
+fn a_plan_that_fails_with_the_sentry_is_composed_again_without_it() {
+    let mut world = guarded([-12, 0]);
+    world.sentry_fails = Some("E0599");
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.sentry, SentryRound::Withdrawn);
+    let composing: Vec<&String> = script
+        .transcript
+        .iter()
+        .filter(|line| line.starts_with("patch_plan ") && !line.contains("// patched"))
+        .collect();
+    assert_eq!(composing.len(), 2, "{composing:#?}");
+    assert!(composing.first().unwrap().contains("raise_sentry"));
+    assert!(!composing.get(1).unwrap().contains("raise_sentry"));
+    assert!(played.calls <= EASY_CALL_BUDGET);
 }

@@ -1227,7 +1227,7 @@ fn easy_fits_the_in_process_limits() {
         // stones, the composition, the verifies, the commit and the last seal.
         // S4's slice 1 adds the Sentry's 4: its target, and the arc
         // warning's Fix, second verify and removal.
-        assert!(EASY_CALL_BUDGET == 123);
+        assert!(EASY_CALL_BUDGET == 124);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
     }
 }
@@ -2727,12 +2727,27 @@ fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
 /// Easy's Sentry fires on none of Easy's own units (the owner's word of
 /// 2026-11-29: ship once its shots stop hitting its own units; decisions-log
 /// item 245): over three rounds on Probation's seed and on both of the
-/// nightly fixture's seeds, seat 0's own feed never says one of its Sentries
-/// opened fire on one of its own units.
+/// nightly fixture's seeds, a Sentry of seat 0's is raised and stands at the
+/// end, and seat 0's own feed never says one of its Sentries opened fire on
+/// one of its own units.
 #[test]
 fn easys_sentry_never_opens_fire_on_its_own_units() {
     for seed in [PROBATION_SEED, 0x0102_0304_0506_0708, 0x0000_0000_ca5c_aded] {
         let played = sentry_match(seed);
+        assert!(
+            played.rounds.iter().any(|round| matches!(
+                round,
+                pharmakos_operator::SentryRound::Raised { .. }
+                    | pharmakos_operator::SentryRound::Turned { .. }
+            )),
+            "seed {seed:#x}: no round raised one: {:?}",
+            played.rounds
+        );
+        assert_eq!(
+            played.sentries.len(),
+            1,
+            "seed {seed:#x}: one stands at the end"
+        );
         assert!(
             played.own_fire.is_empty(),
             "seed {seed:#x}: {:?} ({:?})",
@@ -2740,6 +2755,16 @@ fn easys_sentry_never_opens_fire_on_its_own_units() {
             played.rounds
         );
     }
+}
+
+/// The operator restates the map generator's seam disc, which no answer a
+/// seat is given carries; the two are one number.
+#[test]
+fn easys_seam_disc_is_the_map_generators() {
+    assert_eq!(
+        pharmakos_operator::SEAM_DISC_COLUMNS,
+        pharmakos_sim::mapgen::SEAM_DISC_RADIUS
+    );
 }
 
 /// Seat 0's Sentries, standing or going up, after a Push: each one's voxel

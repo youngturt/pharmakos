@@ -118,9 +118,10 @@ pub(crate) struct Composed {
     pub(crate) removals: Vec<Vec<Json>>,
     /// Why, in the sentences the playbook's note carries after its seed line.
     pub(crate) why: String,
-    /// The facing of the Sentry the patch raises at the core, if it raises
-    /// one ([`crate::sentry`]).
-    pub(crate) sentry_facing: Option<u32>,
+    /// The JSON Pointer of the Sentry's step in the composed route, when the
+    /// patch writes one ([`crate::sentry`]): right after the core's dig depth,
+    /// so the arc check can take it out whatever its report says.
+    pub(crate) sentry_step: Option<String>,
 }
 
 /// The Resonance Spire Easy queues at its core (S3's plan, `opr3`; decisions
@@ -667,7 +668,9 @@ pub(crate) fn compose(
         patch,
         removals,
         why,
-        sentry_facing: sentry.map(|sentry| sentry.facing),
+        // The core's dig depth goes in last, so it is route 0 and the
+        // Sentry's step route 1 ([`front_steps`]).
+        sentry_step: sentry.map(|_| String::from("/declarative/route/1")),
     })
 }
 
@@ -819,12 +822,14 @@ fn additions_alone(
     };
     let fill = fill_ms(situation)?;
     let mut route = vec![own.first()?.clone(), deepen_core(core)];
+    let mut sentry_step = None;
     let mut why: Vec<String> = Vec::new();
     if let Some(spire) = spire {
         route.push(spire_step(&spire.core));
         why.push(spire_why(spire, tuning, true));
     }
     if let Some(sentry) = sentry {
+        sentry_step = Some(format!("/declarative/route/{}", route.len()));
         route.push(sentry.step.clone());
         why.push(sentry_why(sentry));
     }
@@ -841,7 +846,7 @@ fn additions_alone(
         ],
         removals: Vec::new(),
         why,
-        sentry_facing: sentry.map(|sentry| sentry.facing),
+        sentry_step,
     })
 }
 

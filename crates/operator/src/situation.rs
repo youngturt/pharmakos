@@ -399,18 +399,21 @@ impl Situation {
         self.view.as_ref().is_some_and(|view| view.own_spire)
     }
 
-    /// True when a complete view shows a Sentry of the seat's own, finished
-    /// or still going up: a raised Sentry stands as a structure from the
-    /// moment its target is paid for, as every structure does.
-    pub(crate) fn own_sentry_seen(&self) -> bool {
-        self.view.as_ref().is_some_and(|view| view.own_sentry)
-    }
-
     /// The seat's own Sentry a complete view shows standing or going up,
-    /// with its facing; the least by position when it shows two, and none
-    /// for a ruin, which faces nowhere.
+    /// with its facing; the least by position when it shows two. A raised
+    /// Sentry stands as a structure from the moment its target is paid for,
+    /// as every structure does.
     pub(crate) fn own_sentry_standing(&self) -> Option<StandingSentry> {
         self.view.as_ref().and_then(|view| view.standing_sentry)
+    }
+
+    /// Where each structure of the seat's own that a complete view shows
+    /// stands, finished or going up; none when the view did not complete.
+    pub(crate) fn own_structures(&self) -> &[[i32; 3]] {
+        match &self.view {
+            Some(view) => view.own_structures.as_slice(),
+            None => &[],
+        }
     }
 
     /// Make the fixed reads.
@@ -699,13 +702,13 @@ struct Seen {
     commander: Option<[i32; 3]>,
     enemies: Vec<Enemy>,
     own_spire: bool,
-    own_sentry: bool,
     standing_sentry: Option<StandingSentry>,
+    own_structures: Vec<[i32; 3]>,
 }
 
 /// A Sentry of the seat's own that a complete view shows standing or going
-/// up, with the way it faces (`ViewEntity.heading`, which a ruin does not
-/// carry).
+/// up, with the way it faces (`ViewEntity.heading`, which every living
+/// Sentry carries; a ruin is nobody's, and a destroyed one is not shown).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct StandingSentry {
     /// Its voxel, as the view places it and an install row's turn names it.
@@ -740,8 +743,8 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         commander: None,
         enemies: Vec::new(),
         own_spire: false,
-        own_sentry: false,
         standing_sentry: None,
+        own_structures: Vec::new(),
     };
     let mut cursor = String::new();
     for _ in 0..PAGES_MAX {
@@ -758,25 +761,27 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
             let subtype = text_of(entity, "subtype").map_err(misread)?;
             let owner = text_of(entity, "owner").map_err(misread)?;
             if owner == own {
+                if kind.as_deref() == Some("STRUCTURE") {
+                    seen.own_structures.push(at);
+                }
                 if kind.as_deref() == Some("STRUCTURE") && subtype == "resonance_spire" {
                     seen.own_spire = true;
                 }
                 if kind.as_deref() == Some("STRUCTURE") && subtype == "sentry" {
-                    seen.own_sentry = true;
-                    if let Some(heading) = entity.get("heading") {
-                        let facing = crate::wire::int(heading)
-                            .and_then(quarter_of_heading)
-                            .ok_or_else(|| {
-                                malformed("get_view", "a Sentry's heading is not a quarter")
-                            })?;
-                        // The least position when the view shows two, so
-                        // the answer does not hang on the order of the list.
-                        let standing = StandingSentry { at, facing };
-                        seen.standing_sentry = Some(match seen.standing_sentry {
-                            Some(held) if held.at <= at => held,
-                            _ => standing,
-                        });
-                    }
+                    let facing = entity
+                        .get("heading")
+                        .and_then(crate::wire::int)
+                        .and_then(quarter_of_heading)
+                        .ok_or_else(|| {
+                            malformed("get_view", "a Sentry of the seat's carries no quarter")
+                        })?;
+                    // The least position when the view shows two, so the
+                    // answer does not hang on the order of the list.
+                    let standing = StandingSentry { at, facing };
+                    seen.standing_sentry = Some(match seen.standing_sentry {
+                        Some(held) if held.at <= at => held,
+                        _ => standing,
+                    });
                 }
                 if kind.as_deref() == Some("UNIT") && subtype == "commander" {
                     // The least position when the view shows two, so the
