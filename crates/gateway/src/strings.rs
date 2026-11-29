@@ -254,7 +254,56 @@ pub fn event_text(event: &Event) -> String {
                  {target}."
             )
         }
+        EventKind::BuildTargetBlocked => {
+            let reason = u8::try_from(event.value & 0xFF)
+                .ok()
+                .and_then(pharmakos_sim::mandate::TargetBlocked::from_id);
+            match reason {
+                Some(pharmakos_sim::mandate::TargetBlocked::ColumnClaimed) => format!(
+                    "A Build target of {seat} was not written: {}.",
+                    target_wait(pharmakos_sim::mandate::TargetBlocked::ColumnClaimed)
+                ),
+                Some(reason) => format!("A Build target of {seat} waits: {}.", target_wait(reason)),
+                None => format!(
+                    "A Build target of {seat} waits, for a reason this build does not name."
+                ),
+            }
+        }
     }
+}
+
+/// Why a Build target waits, or was not written, in the player's words
+/// (decisions-log item 246): a clause, lower case and unstopped, that the
+/// feed's line and `get_beacon`'s Build lines both close. Another seat's
+/// building is "something": whose or what is never said (item 243 (5)).
+#[must_use]
+pub const fn target_wait(reason: pharmakos_sim::mandate::TargetBlocked) -> &'static str {
+    use pharmakos_sim::mandate::TargetBlocked;
+    match reason {
+        TargetBlocked::OwnBuildingOnColumn => {
+            "one of its seat's own buildings stands on its column, and one building stands on \
+             a column"
+        }
+        TargetBlocked::OtherBuildingOnColumn => {
+            "something stands on its column, and one building stands on a column"
+        }
+        TargetBlocked::OutsideSphere => {
+            "it lies outside its beacon's sphere as the sphere stands now"
+        }
+        TargetBlocked::Protected => "it lies in one of its beacon's protected areas",
+        TargetBlocked::FeatureLost => "the vent or seam it was written on is lost",
+        TargetBlocked::NoStructureRoom => "its seat holds as many structures as a seat may",
+        TargetBlocked::ColumnClaimed => {
+            "another Build target of the same seat already holds that anchor"
+        }
+    }
+}
+
+/// A Build target's line in `get_beacon`'s `build_target_lines`, closed by
+/// why it waits: "It waits: " and [`target_wait`].
+#[must_use]
+pub fn target_waits_line(line: &str, reason: pharmakos_sim::mandate::TargetBlocked) -> String {
+    format!("{line} It waits: {}.", target_wait(reason))
 }
 
 /// The one reading a card of S4's slice 1 holds, in the player's words: the
@@ -1241,6 +1290,9 @@ pub const TARGET_OUTSIDE_SPHERE: &str =
 /// beacon's sphere.
 pub const TARGET_ON_A_WALL: &str =
     "a wall stands here: a structure stands on the ground, and this column's ground is walled";
+/// `compose_build_target`: a beacon or a structure of the seat's own stands
+/// on the column (decisions-log item 246).
+pub const TARGET_ON_OWN_BUILDING: &str = "a building of your own stands on this column: one building stands on a column, so a target here would wait";
 /// `compose_build_target`: a rotation past three quarter turns.
 pub const TARGET_ROTATION_PAST_THREE: &str =
     "`rotation_quarter_turns` is 0 to 3: quarter turns clockwise from north";
@@ -1275,7 +1327,7 @@ mod tests {
     use super::{
         briefing, capitalise, clock, count, event_text, failure_reason, feed_lost, map_summary,
         no_recap, recap, recap_step_failed, settlement, settlement_unbanded, shortfall, standing,
-        step_failed,
+        step_failed, target_wait, target_waits_line,
     };
     use pharmakos_sim::events::{Event, EventKind};
     use pharmakos_sim::math::quantity::{Ms, Tick};
@@ -1415,6 +1467,53 @@ mod tests {
                 1 | (5 << 8) | (1 << 16)
             )),
             "A Sentry of seat 0 fired on card 1 (motion in arc) at another seat's Raider."
+        );
+    }
+
+    /// Item 246: a Build target's wait says why in one sentence per reason,
+    /// never whose or what another seat's building is; a target written on
+    /// a claimed anchor says it was not written; and a reason this build
+    /// does not name is said as such. `get_beacon`'s line closes with the
+    /// same words.
+    #[test]
+    fn a_build_targets_wait_says_why() {
+        use pharmakos_sim::mandate::TargetBlocked;
+        let line = |reason: TargetBlocked| {
+            event_text(&event(
+                EventKind::BuildTargetBlocked,
+                Some(0),
+                i64::from(reason.id()) | (2 << 8),
+            ))
+        };
+        assert_eq!(
+            line(TargetBlocked::OtherBuildingOnColumn),
+            "A Build target of seat 0 waits: something stands on its column, and one building \
+             stands on a column."
+        );
+        assert_eq!(
+            line(TargetBlocked::ColumnClaimed),
+            "A Build target of seat 0 was not written: another Build target of the same seat \
+             already holds that anchor."
+        );
+        for reason in TargetBlocked::ALL {
+            let said = line(reason);
+            assert!(
+                said.ends_with('.') && said.contains(target_wait(reason)),
+                "{said}"
+            );
+            assert!(
+                !said.contains("seat 1") && !said.contains("seat 2"),
+                "{said}"
+            );
+        }
+        assert_eq!(
+            event_text(&event(EventKind::BuildTargetBlocked, Some(0), 200)),
+            "A Build target of seat 0 waits, for a reason this build does not name."
+        );
+        assert_eq!(
+            target_waits_line("A Mortar at (1, 2, 3).", TargetBlocked::OutsideSphere),
+            "A Mortar at (1, 2, 3). It waits: it lies outside its beacon's sphere as the sphere \
+             stands now."
         );
     }
 

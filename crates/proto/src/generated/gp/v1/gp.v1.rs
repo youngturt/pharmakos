@@ -798,9 +798,21 @@ pub struct BuildTarget {
     /// of the site `covering` chose), measured from that beacon; a vent is a
     /// candidate only if no live Generator of any seat and no Build target of
     /// this seat stands on its footprint. The `on` column is the anchor column
-    /// if it is free, otherwise the next free footprint column in (y, x) order.
-    /// One structure stands per voxel across seats: a site where any live
-    /// structure already stands is `illegal_site`.
+    /// if it is free, otherwise the next free footprint column in (y, x) order;
+    /// a column a building stands on is not free.
+    ///
+    /// One building stands on a column, across seats (decisions-log item 246):
+    /// a building is a live structure, a ruin included, or a live beacon of any
+    /// seat. A target on a column one stands on is not bought, costs nothing,
+    /// and waits until the column clears; the wait, and each other reason a
+    /// target waits for (outside the sphere, in a protected area, its feature
+    /// lost, no structure room), is told by the `build_target_blocked` event
+    /// once when it begins, and again only if it changes to another reason.
+    /// The sphere is judged before the column, so another seat's building is
+    /// told only of a column inside the beacon's sphere. A second target on an
+    /// anchor one of the seat's
+    /// targets already claims is not written: quietly when it is the same
+    /// target again, told (`column_claimed`) when it is another.
     #[prost(message, optional, tag="2")]
     pub anchor: ::core::option::Option<Location>,
     /// Quarter turns about the vertical axis, 0-3. An integer because the sim is

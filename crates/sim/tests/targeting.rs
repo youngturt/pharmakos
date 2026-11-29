@@ -1866,11 +1866,13 @@ fn a_covering_decision_counts_its_resolve_binding_and_seam_choice() {
     // sweeps of its two walks, which S3's `walk3` reads from the clusters'
     // transition fields instead (6,831 without them), and whose second
     // commit counts the 1,924 visits of the searches' loops that pop nothing.
+    // Item 246 adds 4: the `on` column's "free" test reads the beacon rows
+    // once its column holds no structure (one building per column).
     println!(
         "covering: {covering} = {resolve} for the resolve + {start} for the start + {bind} for the binding + {look} for the look + {seam} for the seam choice"
     );
     assert_eq!(
-        covering, 8_755,
+        covering, 8_759,
         "a covering resolution ranks every feature, walks and searches a spiral: {covering}"
     );
 }

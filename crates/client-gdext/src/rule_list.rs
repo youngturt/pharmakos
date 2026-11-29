@@ -678,7 +678,19 @@ pub fn picked_value(kind: PickKind, arms: &[String], target: &Target) -> Result<
             _ => return Err(PickRefusal::NotThisKind),
         },
         (PickKind::Location, Target::Beacon(id)) => ("beacon_anchor", by_name("beacon_id", id)),
-        (PickKind::Location, Target::Feature(id)) => ("covering", by_name("feature_id", id)),
+        // A feature is a site covering it where the gateway lists `covering` (a
+        // `place_beacon`'s site), and the anchor `on` it where it lists `on` (a Build
+        // target's anchor).
+        (PickKind::Location, Target::Feature(id)) => {
+            let arm = if !arms.iter().any(|listed| listed == "covering")
+                && arms.iter().any(|listed| listed == "on")
+            {
+                "on"
+            } else {
+                "covering"
+            };
+            (arm, by_name("feature_id", id))
+        }
         (PickKind::Beacon, Target::Beacon(id)) => ("beacon_id", Json::String(id.clone())),
         (PickKind::Feature, Target::Feature(id)) => ("feature_id", Json::String(id.clone())),
         _ => return Err(PickRefusal::NotThisKind),

@@ -138,6 +138,7 @@ pub(crate) fn run(
         step: None,
         spires: BTreeMap::new(),
         flow: Flow::of(playbook, symbols),
+        sites: Vec::new(),
     };
     walk::walk(playbook, &mut visitor);
 
@@ -312,6 +313,9 @@ struct Semantics<'a> {
     spires: BTreeMap<(ListKey, String), Vec<Queued>>,
     /// Where each list's steps can be stepped over, for `E0513`.
     flow: Flow,
+    /// The columns of the `place_beacon` voxel sites met so far, in file
+    /// order, for `E0422`.
+    sites: Vec<[i32; 2]>,
 }
 
 impl Visit for Semantics<'_> {
@@ -418,6 +422,8 @@ impl Visit for Semantics<'_> {
             // `E0402` already says the voxel is off the map.
             return;
         }
+        self.one_building(at, voxel, strings::SITE_FAILS);
+        self.sites.push([voxel.x, voxel.y]);
         if self.scope.own_beacons().next().is_none() {
             // The seat knows no beacon of its own, so there is no sphere to test
             // against. A seat always has a core, so this is a scope the gateway
@@ -569,6 +575,13 @@ impl Visit for Semantics<'_> {
     fn held_target(&mut self, at: &str, target: &BuildTarget, holder: Holder<'_>) {
         self.anchor_sphere(at, target, holder);
         self.wall_sphere(at, target, holder);
+        if let Some(Location {
+            place: Some(location::Place::Voxel(voxel)),
+        }) = target.anchor.as_ref()
+            && self.in_bounds(voxel)
+        {
+            self.one_building(&pointer::child(at, "anchor"), voxel, strings::TARGET_WAITS);
+        }
     }
 
     fn build_target(&mut self, at: &str, target: &BuildTarget) {
@@ -589,6 +602,36 @@ impl Visit for Semantics<'_> {
 }
 
 impl Semantics<'_> {
+    /// `E0422` (decisions-log item 246): one building stands on a column, so
+    /// `voxel`, a Build target's anchor or a `place_beacon` site, cannot
+    /// stand on the column of one of the seat's own beacons the view shows,
+    /// or of a site this playbook places one at earlier in the file. The
+    /// seat's own facts only: another seat's buildings, and the seat's own
+    /// structures, are the Push's to find, and the Ledger sees no terrain
+    /// (items 243 (5) and 146 (4)). `then` says what follows.
+    fn one_building(&mut self, at: &str, voxel: &Voxel, then: &'static str) {
+        let column = [voxel.x, voxel.y];
+        let what = if let Some(beacon) = self
+            .scope
+            .own_beacons()
+            .find(|beacon| [beacon.at.x, beacon.at.y] == column)
+        {
+            pharmakos_proto::said!("your beacon `{}` stands", quoted(&beacon.beacon_id))
+        } else if self.sites.contains(&column) {
+            Said::from(strings::BEACON_THIS_PLAYBOOK_PLACES)
+        } else {
+            return;
+        };
+        self.out.emit(
+            Diag::new("E0422", pointer::child(at, "voxel"))
+                .arg("what", what)
+                .arg("x", voxel.x)
+                .arg("y", voxel.y)
+                .arg("then", then)
+                .map_ref(*voxel),
+        );
+    }
+
     /// S2's Defend settings against the seat's view: a protect list names the
     /// seat's own beacons (`E0414`), and a picket is as many scouts as a
     /// beacon holds (`E0508`, as Survey's count).

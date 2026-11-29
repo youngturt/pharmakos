@@ -52,6 +52,13 @@ to that tag's version.
   the plain words of a new terms guide, `docs/design/terms.md`: static, false reports and
   overhearing for radio interference, the kin mark, touch to change, skeptical review. Words
   only; no rule changed (decisions-log item 244).
+- **One building per column, and every wait told.** A Build target on a column a beacon or a
+  structure stands on, of any seat, waits instead of being bought, and no target waits on its site
+  silently: a new event, `build_target_blocked`, says once why a target waits, and a beacon's Build
+  list says it too. A FILL target on a beacon's column no longer drains its site fund for ever,
+  the editor's click on the ground asks the gateway for the target on that column, and the Ledger
+  warns of a target on one of your own beacons' columns (`E0422`) and of two targets one step
+  writes on one column (`W0714`) (decisions-log item 246).
 - **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
   you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
   was installed, and an `install_rote` row takes it as written (decisions-log item 242).

@@ -367,6 +367,22 @@ impl Ground<'_> {
         metered::structure_on(self, [x, y], &())
     }
 
+    /// Whether a live beacon of **any** seat stands on the column `(x, y)`.
+    #[must_use]
+    pub fn beacon_on(&self, x: i32, y: i32) -> bool {
+        metered::beacon_on(self, [x, y], &())
+    }
+
+    /// **One building per column, across seats** (targeting.md, "Sites";
+    /// decisions-log item 246): whether a building -- a live structure, a
+    /// ruin included ([`Ground::structure_on`]), or a live beacon of any seat
+    /// ([`Ground::beacon_on`]) -- stands on the column `(x, y)`. A Build
+    /// target on such a column is not bought, and waits.
+    #[must_use]
+    pub fn building_on(&self, x: i32, y: i32) -> bool {
+        metered::building_on(self, [x, y], &())
+    }
+
     /// Whether a Build target of one of `seat`'s own beacons -- `except`
     /// excluded -- is anchored on the column `(x, y)`. A queued target is a
     /// per-seat claim, so another seat's stays hidden.
@@ -377,8 +393,8 @@ impl Ground<'_> {
 
     /// The feature's **`on` column**: its anchor column if it is free,
     /// otherwise the next free footprint column in `(y, x)` order. Free means
-    /// no live structure stands on it and no Build target of `seat` (but
-    /// `except`'s) claims it. `None` when no footprint column is free.
+    /// no building stands on it ([`Ground::building_on`]) and no Build target
+    /// of `seat` (but `except`'s) claims it. `None` when no footprint column is free.
     #[must_use]
     pub fn on_column(
         &self,
@@ -559,6 +575,35 @@ pub(crate) mod metered {
         on
     }
 
+    /// [`Ground::beacon_on`]: one unit a beacon row it reads, up to the live
+    /// beacon on the column.
+    pub(crate) fn beacon_on<M: Meter + ?Sized>(
+        ground: &Ground<'_>,
+        [x, y]: [i32; 2],
+        meter: &M,
+    ) -> bool {
+        let mut read: usize = 0;
+        let on = ground
+            .beacons
+            .hit_points()
+            .iter()
+            .zip(ground.beacons.positions())
+            .inspect(|_| read += 1)
+            .any(|(hp, at)| hp.is_alive() && same_column(*at, x, y));
+        meter.rows(read);
+        on
+    }
+
+    /// [`Ground::building_on`]: the rows [`structure_on`] reads, and then,
+    /// when no structure stands there, the rows [`beacon_on`] reads.
+    pub(crate) fn building_on<M: Meter + ?Sized>(
+        ground: &Ground<'_>,
+        column: [i32; 2],
+        meter: &M,
+    ) -> bool {
+        structure_on(ground, column, meter) || beacon_on(ground, column, meter)
+    }
+
     /// [`Ground::own_target_on`]: one unit a target row it reads, up to the
     /// claim on the column.
     pub(crate) fn own_target_on<M: Meter + ?Sized>(
@@ -595,15 +640,16 @@ pub(crate) mod metered {
         claimed
     }
 
-    /// Whether no live structure stands on the column and no Build target of
-    /// `seat` (but `except`'s) claims it: [`Ground::on_column`]'s "free".
+    /// Whether no building stands on the column ([`building_on`]: a live
+    /// structure or a live beacon of any seat) and no Build target of `seat`
+    /// (but `except`'s) claims it: [`Ground::on_column`]'s "free".
     fn free<M: Meter + ?Sized>(
         ground: &Ground<'_>,
         owner: (SeatId, Option<BeaconId>),
         column: [i32; 2],
         meter: &M,
     ) -> bool {
-        !structure_on(ground, column, meter) && !own_target_on(ground, owner, column, meter)
+        !building_on(ground, column, meter) && !own_target_on(ground, owner, column, meter)
     }
 
     /// [`Ground::on_column`]: the footprint columns its anchor test compares,

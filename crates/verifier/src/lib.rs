@@ -420,8 +420,14 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// block and the `cmdr_deaths` predicate are retired, so this build refuses
 /// either by name (`E0003`) where `0.1.0-s3.9` read them, no longer requires
 /// the block (`E0101`), and no longer raises `E0111` or `I0003` about it; its
-/// reports are not comparable with `0.1.0-s3.9`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.0";
+/// reports are not comparable with `0.1.0-s3.9`'s. `0.1.0-s4.1` from the
+/// build sites' first lane (one building per column, decisions-log item
+/// 246): it warns of a Build target or a `place_beacon` site on the column
+/// of one of the seat's own beacons (`E0422`) and of two Build targets one
+/// step writes on one column (`W0714`), and the snapshot it is handed holds
+/// each Build target's wait, so its reports are not comparable with
+/// `0.1.0-s4.0`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.1";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

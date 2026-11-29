@@ -68,9 +68,9 @@ use pharmakos_proto::gp::api::v1::LeftOut;
 use pharmakos_proto::gp::api::v1::diagnostic::Severity;
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::api::v1::{
-    ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse, ListDraftsResponse,
-    NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SetValueTextResponse,
-    SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
+    ComposeBuildTargetResponse, ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse,
+    ListDraftsResponse, NewRuleResponse, PatchPlanResponse, SaveNotesResponse,
+    SetValueTextResponse, SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -1207,6 +1207,30 @@ enum Job {
         blueprint: String,
         corners: [[i32; 3]; 2],
     },
+    /// A point target from a click on ground: `compose_build_target` for the clicked column,
+    /// anchored on the ground the gateway reads (decisions-log item 246), facing `rotation`,
+    /// and written where `into` says: one Visit & change `add_build_target` row at `beacon`, or
+    /// the anchor of a Build target a rule-list chip draws.
+    ComposeTarget {
+        beacon: String,
+        blueprint: String,
+        at: [i32; 3],
+        rotation: u32,
+        into: Composed,
+    },
+}
+
+/// Where a composed Build target goes ([`Job::ComposeTarget`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Composed {
+    /// One Visit & change `add_build_target` row, the whole target.
+    Row,
+    /// The anchor alone, written at a rule-list chip's `pointer` with the op the gateway
+    /// named for the chip.
+    Chip {
+        pointer: String,
+        op: rule_list::SlotOp,
+    },
 }
 
 impl Job {
@@ -1231,6 +1255,7 @@ impl Job {
                 | Self::VisitValue { .. }
                 | Self::VisitValueText { .. }
                 | Self::WallBox { .. }
+                | Self::ComposeTarget { .. }
         )
     }
 }
@@ -1341,6 +1366,12 @@ enum Wire {
     },
     /// `compose_wall_box` for the wall named, asked again as `retry` after a drop.
     WallBox { beacon: String, retry: Box<Job> },
+    /// `compose_build_target` for the clicked column, asked again as `retry` after a drop.
+    ComposeTarget {
+        beacon: String,
+        into: Composed,
+        retry: Box<Job>,
+    },
 }
 
 /// One call to send: the method and its params.
@@ -2251,6 +2282,9 @@ impl Editor {
         {
             return self.pick_corner(&beacon, &blueprint, first, target);
         }
+        if let Some(asked) = self.compose_for_chip(target) {
+            return asked;
+        }
         let outcome = self.pick_patch(target);
         let on = match self.picking.as_ref() {
             Some(PickOn::Chip { pointer, .. }) => pointer.clone(),
@@ -2280,6 +2314,63 @@ impl Editor {
             RuleEditRefusal::NotPicking
         };
         Err(self.refuse_rule_edit(refusal))
+    }
+
+    /// A click on ground for a chip that draws a point Build target's anchor, in a step that
+    /// visits one beacon by its id: the gateway is asked for the target on the clicked column
+    /// ([`Job::ComposeTarget`] into the chip), so the anchor written is the voxel a structure
+    /// stands in there, never the clicked face, wall top or air (decisions-log item 246 (7)).
+    /// `None` when the click or the chip is not that, and the pick goes on as any other: a
+    /// `place_beacon`'s list and a selector's visit name no beacon to compose against, and a
+    /// wall's anchor goes with its box.
+    fn compose_for_chip(&mut self, target: &Target) -> Option<Result<(), RuleEditRefusal>> {
+        let Target::Voxel(at) = target else {
+            return None;
+        };
+        let Some(PickOn::Chip {
+            chip,
+            rendering,
+            pointer,
+        }) = self.picking.clone()
+        else {
+            return None;
+        };
+        let (beacon, blueprint, rotation) = composable_anchor(self.text.as_deref()?, &pointer)?;
+        let boxed = self.vocabulary.as_ref().is_some_and(|words| {
+            words.blueprints.iter().any(|entry| {
+                entry.name == blueprint && entry.anchor_shape == vocabulary::AnchorShape::Box
+            })
+        });
+        if boxed {
+            return None;
+        }
+        let op = match self.chip_drawn(chip, rendering, &pointer) {
+            Ok(found) => match &found.editor {
+                ChipEditor::Pick {
+                    kind: rule_list::PickKind::Location,
+                    arms,
+                } if arms.iter().any(|arm| arm == "voxel") => (found.op, found.pointer.clone()),
+                _ => return None,
+            },
+            Err(refusal) => {
+                self.picking = None;
+                return Some(self.refuse_on(refusal, &pointer));
+            }
+        };
+        self.picking = None;
+        let (op, pointer) = op;
+        if op == rule_list::SlotOp::None {
+            return Some(self.refuse_on(RuleEditRefusal::NoPickOp, &pointer));
+        }
+        self.queue.push_back(Job::ComposeTarget {
+            beacon,
+            blueprint,
+            at: *at,
+            rotation,
+            into: Composed::Chip { pointer, op },
+        });
+        self.say("target_composing", "");
+        Some(Ok(()))
     }
 
     fn pick_patch(&self, target: &Target) -> Result<(String, String), RuleEditRefusal> {
@@ -2933,10 +3024,13 @@ impl Editor {
         }
     }
 
-    /// The anchor pick's click: ground gives the target's anchor as a voxel, a vent gives it
-    /// `on` the feature by its name, and either makes one route step with one
-    /// `add_build_target` row. A click on a beacon or a selector is refused with its words
-    /// (`NotThisKind("location")`) and the pick stays on, for the player to click again.
+    /// The anchor pick's click: ground asks the gateway for the target on the clicked column
+    /// (`compose_build_target`, [`Job::ComposeTarget`]), anchored on the ground it reads, so a
+    /// click on a cliff face, a wall top or the air over the ground never writes that voxel
+    /// (decisions-log item 246); a vent gives the anchor `on` the feature by its name. Either
+    /// makes one route step with one `add_build_target` row. A click on a beacon or a selector
+    /// is refused with its words (`NotThisKind("location")`) and the pick stays on, for the
+    /// player to click again; the gateway's refusal of a column is said on the status line.
     fn pick_anchor(
         &mut self,
         beacon: &str,
@@ -2944,7 +3038,31 @@ impl Editor {
         target: &Target,
     ) -> Result<(), RuleEditRefusal> {
         let anchor = match target {
-            Target::Voxel(at) => voxel_location(*at),
+            Target::Voxel(at) => {
+                self.picking = None;
+                let outcome = self.visit_gate(beacon).and_then(|()| {
+                    let entry = self
+                        .words()?
+                        .blueprints
+                        .get(blueprint)
+                        .ok_or(RuleEditRefusal::NoSuchEntry)?;
+                    Ok(vocabulary::usable_name(entry)?)
+                });
+                return match outcome {
+                    Ok(name) => {
+                        self.queue.push_back(Job::ComposeTarget {
+                            beacon: beacon.to_owned(),
+                            blueprint: name,
+                            at: *at,
+                            rotation: 0,
+                            into: Composed::Row,
+                        });
+                        self.say("target_composing", "");
+                        Ok(())
+                    }
+                    Err(refusal) => Err(self.refuse_rule_edit(refusal)),
+                };
+            }
             Target::Feature(id) => vocabulary::on_feature(id),
             Target::Beacon(_) | Target::Selector(_) | Target::NearestUncovered(_) => {
                 return Err(self.refuse_rule_edit(RuleEditRefusal::NotThisKind("location")));
@@ -3510,7 +3628,9 @@ impl Editor {
                     };
                 }
             }
-            Sent::Wire(Wire::WallBox { retry, .. }) => self.queue.push_front(*retry),
+            Sent::Wire(Wire::WallBox { retry, .. } | Wire::ComposeTarget { retry, .. }) => {
+                self.queue.push_front(*retry);
+            }
             Sent::Undo { base } => {
                 if base == self.revision {
                     self.queue.push_front(Job::Undo);
@@ -4066,7 +4186,8 @@ impl Editor {
             | Job::NewRule
             | Job::VisitValue { .. }
             | Job::VisitValueText { .. }
-            | Job::WallBox { .. }) => self.render_wire(job),
+            | Job::WallBox { .. }
+            | Job::ComposeTarget { .. }) => self.render_wire(job),
             other => self.render(other),
         }
     }
@@ -4142,6 +4263,13 @@ impl Editor {
                 blueprint,
                 corners,
             } => Some(self.render_wall_box(beacon, blueprint, corners)),
+            Job::ComposeTarget {
+                beacon,
+                blueprint,
+                at,
+                rotation,
+                into,
+            } => Some(self.render_compose_target(beacon, blueprint, at, (rotation, into))),
             other => self.render(other),
         }
     }
@@ -4225,6 +4353,43 @@ impl Editor {
                 retry: Box::new(retry),
             }),
             "compose_wall_box",
+            params,
+        )
+    }
+
+    /// A point target ([`Job::ComposeTarget`]): `compose_build_target` with the clicked voxel
+    /// and the target's facing, left out when it is north (a new row's, which a player then
+    /// sets on the row).
+    fn render_compose_target(
+        &mut self,
+        beacon: String,
+        blueprint: String,
+        at: [i32; 3],
+        (rotation, into): (u32, Composed),
+    ) -> Call {
+        let mut fields = vec![
+            ("beacon_id", Json::String(beacon.clone())),
+            ("blueprint_id", Json::String(blueprint.clone())),
+            ("at", voxel_params(at)),
+        ];
+        if rotation != 0 {
+            fields.push(("rotation_quarter_turns", Json::Number(rotation.to_string())));
+        }
+        let params = object(fields);
+        let retry = Job::ComposeTarget {
+            beacon: beacon.clone(),
+            blueprint,
+            at,
+            rotation,
+            into: into.clone(),
+        };
+        self.send(
+            Sent::Wire(Wire::ComposeTarget {
+                beacon,
+                into,
+                retry: Box::new(retry),
+            }),
+            "compose_build_target",
             params,
         )
     }
@@ -4563,6 +4728,46 @@ impl Editor {
                     row: vocabulary::add_composed_target_row(target),
                     field: None,
                 });
+            }
+            Wire::ComposeTarget { beacon, into, .. } => {
+                let answer: ComposeBuildTargetResponse =
+                    json::decode_json(&body(result, "gp.api.v1.ComposeBuildTargetResponse"))?;
+                let target = answer.target.ok_or_else(|| {
+                    BridgeError::Rpc("compose_build_target answered no target".to_owned())
+                })?;
+                match into {
+                    Composed::Row => {
+                        // The target as the gateway composed it, in the playbook's canonical
+                        // spelling.
+                        let target = json::encode_json(&target)?;
+                        self.queue.push_front(Job::Visit {
+                            beacon,
+                            row: vocabulary::add_composed_target_row(target),
+                            field: None,
+                        });
+                    }
+                    Composed::Chip { pointer, op } => {
+                        // The chip draws the anchor alone: the composed target's anchor is
+                        // written there, in the canonical spelling, with the chip's op.
+                        let anchor = target.anchor.ok_or_else(|| {
+                            BridgeError::Rpc(
+                                "compose_build_target answered a target with no anchor".to_owned(),
+                            )
+                        })?;
+                        let anchor = json::encode_json(&anchor)?;
+                        let patch =
+                            rule_list::chip_patch(op, &pointer, anchor).ok_or_else(|| {
+                                BridgeError::Rpc(
+                                    "a chip with no pick op was composed for".to_owned(),
+                                )
+                            })?;
+                        self.queue.push_front(Job::RuleEdit {
+                            patch,
+                            pointer,
+                            field: None,
+                        });
+                    }
+                }
             }
         }
         Ok(())
@@ -5446,6 +5651,56 @@ pub fn strip_comments(text: &str) -> String {
 /// (`targeting`'s and `vocabulary`'s), which never go deeper than the tree it built.
 pub(crate) fn lax_document(text: &str) -> Option<Json> {
     json::read(&strip_comments(text)).ok()
+}
+
+/// The beacon, blueprint and facing of the Build target whose anchor the chip at `pointer`
+/// draws, when a click on ground can be composed for it: the pointer ends at a target's
+/// `anchor` inside an `interface` step that visits one beacon by its `beacon_id`, and the target
+/// names its blueprint. A lax read of the player's file, like the editor's other readers, to
+/// ask the gateway with; the gateway judges the answer (AGENTS.md section 3 rule 4). `None`
+/// for anything else: a `place_beacon`'s list, a selector's visit, an unreadable file.
+fn composable_anchor(text: &str, pointer: &str) -> Option<(String, String, u32)> {
+    let segments: Vec<String> = pointer
+        .strip_prefix('/')?
+        .split('/')
+        .map(|segment| segment.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    let (last, parent) = segments.split_last()?;
+    if last != "anchor" {
+        return None;
+    }
+    let document = lax_document(text)?;
+    let descend = |path: &[String]| {
+        path.iter().try_fold(&document, |node, segment| match node {
+            Json::Object(_) => node.get(segment),
+            Json::Array(items) => segment.parse::<usize>().ok().and_then(|at| items.get(at)),
+            _ => None,
+        })
+    };
+    let interface = segments
+        .iter()
+        .rposition(|segment| segment == "interface")?;
+    if segments.get(interface.checked_add(1)?).map(String::as_str) != Some("rows") {
+        return None;
+    }
+    let beacon = match descend(segments.get(..=interface)?)?
+        .get("beacon")
+        .and_then(|beacon| beacon.get("beacon_id"))
+    {
+        Some(Json::String(id)) => id.clone(),
+        _ => return None,
+    };
+    let target = descend(parent)?;
+    let blueprint = match target.get("blueprint_id") {
+        Some(Json::String(name)) => name.clone(),
+        _ => return None,
+    };
+    let rotation = match target.get("rotation_quarter_turns") {
+        None => 0,
+        Some(Json::Number(lexeme)) => lexeme.parse::<u32>().ok()?,
+        Some(_) => return None,
+    };
+    Some((beacon, blueprint, rotation))
 }
 
 /// The route's steps, read laxly out of a JSONC text.
@@ -9291,6 +9546,69 @@ mod tests {
         );
     }
 
+    /// **A point target's ground click is the gateway's** (decisions-log item 246): a beacon or a
+    /// selector is refused and the pick stays on; ground asks `compose_build_target` and the row
+    /// is the target it composed, not the clicked voxel; its refusal is said, and nothing written.
+    #[test]
+    fn a_point_targets_ground_click_is_composed_by_the_gateway() {
+        let mut editor = visit_editor();
+        let blueprints = editor
+            .vocabulary()
+            .map(|words| words.blueprints.clone())
+            .expect("words");
+        let generator = entry_named(&blueprints, "generator");
+        assert_eq!(editor.begin_build_target("b_00", generator), Ok(()));
+        assert!(editor.anchoring());
+        assert_eq!(editor.picking(), None, "an anchor pick is no chip's");
+        assert_eq!(
+            editor.pick(&Target::Beacon("b_01".to_owned())),
+            Err(RuleEditRefusal::NotThisKind("location"))
+        );
+        assert!(
+            editor.anchoring(),
+            "a click on something else keeps the pick on"
+        );
+        // A click on ground asks the gateway for the target on that column, and the row is the
+        // target as it composed it, anchored on the ground it read (decisions-log item 246),
+        // not the clicked voxel.
+        assert_eq!(editor.pick(&Target::Voxel([360, 30, 36])), Ok(()));
+        assert!(!editor.anchoring());
+        assert_eq!(editor.status().key, "target_composing");
+        let call = editor.next_call(false).expect("the target");
+        assert_eq!(call.method, "compose_build_target");
+        assert_eq!(
+            compact(&call.params),
+            r#"{"beacon_id":"b_00","blueprint_id":"generator","at":{"x":360,"y":30,"z":36}}"#
+        );
+        editor
+            .answered(Ok(&read(
+                r#"{"target":{"blueprint_id":"generator","anchor":{"voxel":{"x":360,"y":30,"z":31}}}}"#,
+            )))
+            .expect("settled");
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(
+                r#"{"add_build_target":{"target":{"blueprint_id":"generator","anchor":{"voxel":{"x":360,"y":30,"z":31}}}}}"#
+            )
+        );
+        // The gateway refuses the column: said in its words, and nothing is appended.
+        let mut refused = visit_editor();
+        assert_eq!(refused.begin_build_target("b_00", generator), Ok(()));
+        assert_eq!(refused.pick(&Target::Voxel([80, 11, 56])), Ok(()));
+        let _ = refused.next_call(false).expect("the target");
+        refused
+            .answered(Err((
+                "INVALID_ARGUMENT",
+                "a building of your own stands on this column",
+            )))
+            .expect("settled");
+        assert_eq!(
+            refused.status().detail,
+            "INVALID_ARGUMENT: a building of your own stands on this column"
+        );
+        assert!(!refused.has_pending_jobs());
+    }
+
     /// **Item 6: each Visit & change row is one route step with one row**, each exact.
     #[test]
     fn each_visit_and_change_row_is_one_exact_step() {
@@ -9331,31 +9649,6 @@ mod tests {
             visit_step_patch(&format!(r#"{{"set_mandate":{{"defend":{skeleton}}}}}"#))
         );
         let mut editor = visit_editor();
-        let blueprints = editor
-            .vocabulary()
-            .map(|words| words.blueprints.clone())
-            .expect("words");
-        let generator = entry_named(&blueprints, "generator");
-        assert_eq!(editor.begin_build_target("b_00", generator), Ok(()));
-        assert!(editor.anchoring());
-        assert_eq!(editor.picking(), None, "an anchor pick is no chip's");
-        assert_eq!(
-            editor.pick(&Target::Beacon("b_01".to_owned())),
-            Err(RuleEditRefusal::NotThisKind("location"))
-        );
-        assert!(
-            editor.anchoring(),
-            "a click on something else keeps the pick on"
-        );
-        assert_eq!(editor.pick(&Target::Voxel([360, 30, 36])), Ok(()));
-        assert!(!editor.anchoring());
-        assert_eq!(
-            visit_patch(&mut editor),
-            visit_step_patch(
-                r#"{"add_build_target":{"target":{"blueprint_id":"generator","anchor":{"voxel":{"x":360,"y":30,"z":36}}}}}"#
-            )
-        );
-        let mut editor = visit_editor();
         if let Some(detail) = editor.beacon.as_mut() {
             detail.targets.push(vocabulary::HeldTarget {
                 blueprint_id: "generator".to_owned(),
@@ -9370,6 +9663,106 @@ mod tests {
                 r#"{"remove_build_target":{"anchor":{"on":{"feature_id":"vent_120_88"}}}}"#
             )
         );
+    }
+
+    /// **A rule-list pick of a Build target's anchor goes through the gateway** (decisions-log
+    /// item 246 (7)): a click on ground asks `compose_build_target` for the visited beacon, the
+    /// row's blueprint and its facing, and writes the anchor it answers, not the clicked voxel,
+    /// with the chip's op; a refusal is said; and a click on a vent is the chip's own arm.
+    #[test]
+    fn a_chip_pick_of_a_targets_anchor_is_composed_by_the_gateway() {
+        const TEXT: &str = r#"{
+  "schema_version": {"major": 1},
+  "meta": {"title": "anchor", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {"route": [{"label": "site", "interface": {"beacon": {"beacon_id": "b_00"},
+    "rows": [{"add_build_target": {"target": {"blueprint_id": "autocannon",
+      "anchor": {"voxel": {"x": 360, "y": 30, "z": 40}}, "rotation_quarter_turns": 2}}}]}}]},
+  "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}}
+}"#;
+        const POINTER: &str =
+            "/declarative/route/0/interface/rows/0/add_build_target/target/anchor";
+        let render = read(&format!(
+            concat!(
+                r#"{{"prose":"Route\n  1. raise it at the spot here\n","rules":[{{"pointer":"/declarative/route/0","line":1,"line_count":1,"slots":[],"#,
+                r#""chips":[{{"pointer":"{pointer}","line":1,"start":13,"end":25,"shape":{{"reference":{{"kind":"location","arms":["voxel","on"]}}}},"#,
+                r#""value_json":"{{\"voxel\":{{\"x\":360,\"y\":30,\"z\":40}}}}","value_text":"","outside":false,"pick_op":"replace"}}]}}]}}"#
+            ),
+            pointer = POINTER
+        ));
+        let ready = || {
+            let mut editor = loaded(TEXT);
+            rerender(&mut editor, &render);
+            editor
+        };
+        let mut editor = ready();
+        let (chip, revision, pointer) = drawn(&editor, "/add_build_target/target/anchor");
+        assert_eq!(pointer, POINTER);
+        assert_eq!(editor.begin_pick(chip, revision, &pointer), Ok(()));
+        assert_eq!(editor.pick(&Target::Voxel([361, 30, 52])), Ok(()));
+        assert_eq!(editor.picking(), None);
+        assert_eq!(editor.status().key, "target_composing");
+        let call = editor.next_call(false).expect("the compose");
+        assert_eq!(call.method, "compose_build_target");
+        assert_eq!(
+            compact(&call.params),
+            r#"{"beacon_id":"b_00","blueprint_id":"autocannon","at":{"x":361,"y":30,"z":52},"rotation_quarter_turns":2}"#
+        );
+        editor
+            .answered(Ok(&read(
+                r#"{"target":{"blueprint_id":"autocannon","anchor":{"voxel":{"x":361,"y":30,"z":33}},"rotation_quarter_turns":2}}"#,
+            )))
+            .expect("settled");
+        let call = editor.next_call(false).expect("the patch");
+        assert_eq!(
+            patch_of_call(&call),
+            format!(
+                r#"[{{"op":"replace","path":"{POINTER}","value":{{"voxel":{{"x":361,"y":30,"z":33}}}}}}]"#
+            )
+        );
+        // The gateway refuses the column: said in its words, and nothing is written.
+        let mut refused = ready();
+        let (chip, revision, pointer) = drawn(&refused, "/add_build_target/target/anchor");
+        assert_eq!(refused.begin_pick(chip, revision, &pointer), Ok(()));
+        assert_eq!(refused.pick(&Target::Voxel([360, 30, 40])), Ok(()));
+        let _ = refused.next_call(false).expect("the compose");
+        refused
+            .answered(Err((
+                "INVALID_ARGUMENT",
+                "a building of your own stands on this column",
+            )))
+            .expect("settled");
+        assert_eq!(
+            refused.status().detail,
+            "INVALID_ARGUMENT: a building of your own stands on this column"
+        );
+        assert!(!refused.has_pending_jobs());
+        // A vent is the chip's `on` arm, written as any pick writes it.
+        let mut vent = ready();
+        let (chip, revision, pointer) = drawn(&vent, "/add_build_target/target/anchor");
+        assert_eq!(vent.begin_pick(chip, revision, &pointer), Ok(()));
+        assert_eq!(
+            vent.pick(&Target::Feature("vent_120_88".to_owned())),
+            Ok(())
+        );
+        let call = vent.next_call(false).expect("the patch");
+        assert_eq!(
+            patch_of_call(&call),
+            format!(
+                r#"[{{"op":"replace","path":"{POINTER}","value":{{"on":{{"feature_id":"vent_120_88"}}}}}}]"#
+            )
+        );
+        // Only a target in a visit to one beacon by its id is composed for.
+        assert_eq!(
+            composable_anchor(TEXT, POINTER),
+            Some(("b_00".to_owned(), "autocannon".to_owned(), 2))
+        );
+        assert_eq!(
+            composable_anchor(TEXT, "/declarative/route/0/interface/beacon/beacon_id"),
+            None
+        );
+        let selector = TEXT.replace(r#"{"beacon_id": "b_00"}"#, r#"{"selector": {}}"#);
+        assert_eq!(composable_anchor(&selector, POINTER), None);
     }
 
     /// The gateway's `get_beacon` golden for a Build core holding two protected areas, by its

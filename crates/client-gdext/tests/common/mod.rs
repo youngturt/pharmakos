@@ -193,8 +193,7 @@ impl Gateway {
             );
         }
         let result = match method.as_str() {
-            name @ ("new_rule" | "set_value_text" | "compose_wall_box" | "get_beacon"
-            | "get_vocabulary") => fixq_answer(name, &params),
+            name if FIXQ_METHODS.contains(&name) => fixq_answer(name, &params),
             "report_host_clock" => self.report_host_clock(&params),
             "end_recap" => {
                 self.close_phase();
@@ -318,6 +317,17 @@ impl Gateway {
     }
 }
 
+/// The planning-wire methods [`fixq_answer`] answers (S3's `fixq`, and decisions-log item 246's
+/// point target).
+const FIXQ_METHODS: [&str; 6] = [
+    "new_rule",
+    "set_value_text",
+    "compose_wall_box",
+    "compose_build_target",
+    "get_beacon",
+    "get_vocabulary",
+];
+
 /// `patch_plan`'s answer: the text with the new step's label in a trailing comment. A label
 /// the text already quotes fails the test (E0105): every click in a burst must get its own.
 /// S3's `fixq` wire, and the one own beacon's detail and the vocabulary the burst's typed values
@@ -337,10 +347,13 @@ fn fixq_answer(method: &str, params: &Json) -> String {
                 ]))
             }
             "compose_wall_box" => r#"{"target":{"blueprint_id":"wall","anchor":{"voxel":{"x":1,"y":1,"z":1}},"wall_box":{"min":{"x":1,"y":1,"z":1},"max":{"x":2,"y":2,"z":3}}}}"#.to_owned(),
-            // One own beacon's detail with a number setting, and a vocabulary with the wall, for
-            // the burst's typed values and wall box.
+            // A point target on the clicked column, anchored on the ground the gateway reads
+            // (decisions-log item 246).
+            "compose_build_target" => r#"{"target":{"blueprint_id":"autocannon","anchor":{"voxel":{"x":3,"y":3,"z":2}}}}"#.to_owned(),
+            // One own beacon's detail with a number setting, and a vocabulary with the wall and
+            // the Autocannon, for the burst's typed values, wall box and point target.
             "get_beacon" => r#"{"summary":{"beacon_id":"b_00"},"mandate":"build","settings":[{"pointer":"/retreat_hp_pct","title":"Retreat","value_json":"0","value_text":"0","shape":{"integer":{"min":0,"max":100,"unit":"%","display_unit":"%","zero_title":"retreat off","min_text":"0","max_text":"100"}},"value_title":"retreat off"}]}"#.to_owned(),
-            "get_vocabulary" => r#"{"blueprints":[{"name":"wall","title":"Wall","anchor_shape":"box"}]}"#.to_owned(),
+            "get_vocabulary" => r#"{"blueprints":[{"name":"wall","title":"Wall","anchor_shape":"box"},{"name":"autocannon","title":"Autocannon","anchor_shape":"point"}]}"#.to_owned(),
         other => panic!("not a fixq method: {other}"),
     }
 }

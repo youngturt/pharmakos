@@ -237,16 +237,22 @@ pub enum StaleRef {
     CreditSlot,
     /// A beacon the interpreter pinned, visited or resumes at, since freed.
     PinnedBeacon,
+    /// A Build target row, or its beacon, that the tables no longer hold,
+    /// met by the mandate's judgment of its site
+    /// ([`crate::mandate::blocked_by`]): the target is never bought, and no
+    /// wait is told of it.
+    TargetBeacon,
 }
 
 impl StaleRef {
     /// Every reason.
-    pub const ALL: [StaleRef; 5] = [
+    pub const ALL: [StaleRef; 6] = [
         StaleRef::TargetBuilt,
         StaleRef::StructureHome,
         StaleRef::UnitHome,
         StaleRef::CreditSlot,
         StaleRef::PinnedBeacon,
+        StaleRef::TargetBeacon,
     ];
 
     /// The reason's name.
@@ -258,6 +264,7 @@ impl StaleRef {
             StaleRef::UnitHome => "unit_home",
             StaleRef::CreditSlot => "credit_slot",
             StaleRef::PinnedBeacon => "pinned_beacon",
+            StaleRef::TargetBeacon => "target_beacon",
         }
     }
 }
@@ -301,6 +308,7 @@ pub struct RefCounts {
     unit_home: Counter,
     credit_slot: Counter,
     pinned_beacon: Counter,
+    target_beacon: Counter,
     retired: Counter,
     nothing_to_bury: Counter,
     subject_refused: Counter,
@@ -336,6 +344,7 @@ impl RefCounts {
             StaleRef::UnitHome => &self.unit_home,
             StaleRef::CreditSlot => &self.credit_slot,
             StaleRef::PinnedBeacon => &self.pinned_beacon,
+            StaleRef::TargetBeacon => &self.target_beacon,
         }
     }
 

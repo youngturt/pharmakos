@@ -2895,7 +2895,9 @@ impl Surface {
             // an onlooker sees is the shot's damage.
             | EventKind::RoteInstalled
             | EventKind::SentryTurned
-            | EventKind::FiredOnCard => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::FiredOnCard
+            // Item 246: a Build target's wait is its seat's own orders.
+            | EventKind::BuildTargetBlocked => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -4365,9 +4367,15 @@ fn push_own_beacons(
     own.sort_unstable();
     let core = crate::surface::knowledge::core_beacon_of(world, seat);
     let mut told: Vec<(u32, usize)> = Vec::new();
+    // A beacon dead but not yet settled is told as a gone one is, at the site
+    // below: its place no longer holds it (decisions-log item 246, `E0422`).
+    let mut dead: Vec<u32> = Vec::new();
     for (ordinal, index) in own {
         if column_of(beacons.hit_points(), index, "hit points")?.is_alive() {
             told.push((ordinal, index));
+        } else {
+            dead.push(ordinal);
+            continue;
         }
         let id = beacons
             .ids()
@@ -4422,7 +4430,9 @@ fn push_own_beacons(
     };
     let at = column_of(beacons.positions(), anchor, "position")?;
     for ordinal in 0..placed {
-        if beacons.ordinal(seat, ordinal, placed) != pharmakos_sim::tables::Ordinal::Gone {
+        if beacons.ordinal(seat, ordinal, placed) != pharmakos_sim::tables::Ordinal::Gone
+            && !dead.contains(&ordinal)
+        {
             continue;
         }
         scope.push_beacon(pharmakos_verifier::KnownBeacon {
@@ -5223,8 +5233,9 @@ mod tests {
         // rule opens them at the match's end (item 145 (7)).
         //
         // Plus S4's slice 1's three, `rote_installed`, `sentry_turned` and
-        // `fired_on_card`: a seat's own machines and orders.
-        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3);
+        // `fired_on_card`: a seat's own machines and orders; and item 246's
+        // `build_target_blocked`, a seat's own Build target waiting.
+        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1);
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
             Ok(Audience::World { .. })

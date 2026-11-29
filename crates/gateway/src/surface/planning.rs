@@ -916,7 +916,7 @@ impl Surface {
                 Error::internal(said!("the beacon table has no id in row {}", row))
             })?,
         );
-        let anchor = standing_anchor(world, beacon, at)?;
+        let anchor = standing_anchor(world, (beacon, seat), at)?;
         Ok(point_target_json(blueprint, anchor, rotation))
     }
 
@@ -1611,21 +1611,25 @@ pub(crate) fn is_draft_id(text: &str) -> bool {
 /// # Errors
 ///
 /// `INVALID_ARGUMENT` in the gateway's words: no ground here, outside the
-/// sphere, or a wall stands here.
+/// sphere, a building of the seat's own stands here, or a wall stands here.
 fn standing_anchor(
     world: &pharmakos_sim::world::World,
-    beacon: pharmakos_sim::tables::BeaconId,
+    whose: (
+        pharmakos_sim::tables::BeaconId,
+        pharmakos_sim::tables::SeatId,
+    ),
     at: [i32; 3],
 ) -> Result<[i32; 3], Error> {
     use pharmakos_sim::site::NoPointAnchor;
     let [x, y, _] = at;
-    pharmakos_sim::site::point_anchor(world, beacon, x, y).map_err(|why| match why {
+    pharmakos_sim::site::point_anchor(world, whose, x, y).map_err(|why| match why {
         NoPointAnchor::NoGround => Error::invalid(said!(
             "no ground here: column {}, {} is off the map or holds no ground",
             x,
             y
         )),
         NoPointAnchor::OutsideSphere => Error::invalid(crate::strings::TARGET_OUTSIDE_SPHERE),
+        NoPointAnchor::OwnBuilding => Error::invalid(crate::strings::TARGET_ON_OWN_BUILDING),
         NoPointAnchor::Walled => Error::invalid(crate::strings::TARGET_ON_A_WALL),
     })
 }

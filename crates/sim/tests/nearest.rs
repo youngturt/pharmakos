@@ -1601,10 +1601,30 @@ impl Steps<'_> {
         (false, rows)
     }
 
-    /// A column no live structure and no claim of `seat`'s stands on.
+    /// Whether a live beacon of any seat stands on `(x, y)`.
+    fn beacon_on(&self, x: i32, y: i32) -> (bool, u64) {
+        let beacons = self.world.beacons();
+        let mut rows = 0;
+        for row in 0..beacons.hit_points().len() {
+            rows += 1;
+            if beacons.hit_points()[row].is_alive() && column_of(beacons.positions()[row]) == [x, y]
+            {
+                return (true, rows);
+            }
+        }
+        (false, rows)
+    }
+
+    /// A column no building (a live structure or a live beacon of any seat)
+    /// and no claim of `seat`'s stands on.
     fn free(&self, seat: SeatId, except: Option<BeaconId>, x: i32, y: i32) -> (bool, u64) {
         let (on, rows) = self.structure_on(x, y);
         if on {
+            return (false, rows);
+        }
+        let (beacon, more) = self.beacon_on(x, y);
+        let rows = rows + more;
+        if beacon {
             return (false, rows);
         }
         let (claimed, more) = self.own_target_on(seat, except, x, y);

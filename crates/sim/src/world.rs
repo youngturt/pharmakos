@@ -133,6 +133,10 @@ const GROWN_HASH_TAG: u8 = 7;
 /// (S4's slice 1).
 const ROTE_HASH_TAG: u8 = 10;
 
+/// The Build targets' wait block's tag in the state hash, after the rote
+/// block's 10 (decisions-log item 246).
+const TARGET_WAIT_HASH_TAG: u8 = 11;
+
 /// The tick, in order. Determinism code: see the module docs.
 pub const PHASE_ORDER: [Phase; 12] = [
     Phase::Broadphase,
@@ -249,7 +253,15 @@ pub(crate) struct BuildEntry {
 struct Carried {
     anchor: [Fx; 3],
     feature: u32,
+    /// Its blueprint: a link is carried only to an entry of the same one, so
+    /// a structure of one kind never stands for a target of another
+    /// (decisions-log item 246).
+    blueprint: u8,
     built: StructureId,
+    /// Its wait ([`crate::tables::TargetTable::blocked`]): an entry that
+    /// carries the old target keeps it, so the same target written again is
+    /// not told again (decisions-log item 246 (3)).
+    blocked: u8,
     /// A wall row's box of columns and top ([`crate::tables::NO_WALL`] for a
     /// structure row), and whether the wall had been filled whole once: a
     /// re-sealed wall with the same anchor and box keeps that flag, so a
@@ -3030,6 +3042,12 @@ impl World {
             .saturating_add(room_per_seat(UNIT_TABLE_ROOM, self.seats.len()))
     }
 
+    /// Whether `seat`'s share of the structure table is full, so no purchase
+    /// of a Build target could place one more ([`room_per_seat`]).
+    pub(crate) fn structure_room_full(&self, seat: SeatId) -> bool {
+        self.structures_held_by(seat) >= room_per_seat(STRUCTURE_TABLE_ROOM, self.seats.len())
+    }
+
     /// How many structure rows `seat` holds: the structures it owns, standing
     /// or going up, and the dead ones whose death has not settled yet (S2's
     /// plan, E1). A ruin is nobody's and counts against no seat's share; it
@@ -3150,13 +3168,14 @@ impl World {
         if !crate::mandate::inside_sphere(self, beacon, anchor) {
             return false;
         }
-        // **One structure per voxel, across seats** (targeting.md, "Sites"):
-        // construction is refused where any live structure already stands, so
-        // the first seat to build wins and the other's target is never paid
-        // for. The Build mandate skips such a target rather than asking for it
-        // ([`crate::mandate::next_unpaid_target`]); this is the backstop.
+        // **One building per column, across seats** (targeting.md, "Sites";
+        // decisions-log item 246): construction is refused where any live
+        // structure or live beacon already stands, so the first seat to build
+        // wins and the other's target waits. The Build mandate skips such a
+        // target rather than asking for it, and reports the wait
+        // ([`crate::mandate::blocked_by`]); this is the backstop.
         let [x, y] = crate::targeting::column_of(anchor);
-        if self.ground().structure_on(x, y) {
+        if self.ground().building_on(x, y) {
             return false;
         }
         // A `set` already filed on the column this tick (a dig credited, a
@@ -3167,7 +3186,7 @@ impl World {
         if self.set_queued_on(x, y) {
             return false;
         }
-        if self.structures_held_by(seat) >= room_per_seat(STRUCTURE_TABLE_ROOM, self.seats.len()) {
+        if self.structure_room_full(seat) {
             return false;
         }
         let ready_at = self.armed_ready_at(self.structure_weapon(kind));
@@ -3318,8 +3337,9 @@ impl World {
     /// stands (S3's `lic`): the first column of the sphere's spiral
     /// ([`crate::targeting::spiral_offsets`], nearest the beacon first, then
     /// `y`, then `x`) other than the beacon's own that is standable, outside
-    /// every feature's footprint, holds no live structure and no other own
-    /// beacon (one structure per voxel and no stacking, targeting.md "Sites"),
+    /// every feature's footprint, holds no building of any seat (a live
+    /// structure or a live beacon: one building per column, targeting.md
+    /// "Sites"; decisions-log item 246),
     /// is claimed by none of the seat's Build targets, lies in no protected
     /// area of the beacon ([`crate::mandate::protected`]: ground its mandate
     /// will not build on) and in no box one of the seat's wall targets will
@@ -3352,8 +3372,7 @@ impl World {
             };
             if !ground.surface.walkable(node)
                 || ground.features.at_column_metered(x, y, meter).is_some()
-                || crate::targeting::metered::structure_on(&ground, [x, y], meter)
-                || crate::targeting::metered::stacks_on_own(&ground, seat, [x, y], meter)
+                || crate::targeting::metered::building_on(&ground, [x, y], meter)
                 || crate::targeting::metered::own_target_on(&ground, (seat, None), [x, y], meter)
                 || self.set_queued_on_metered([x, y], meter)
                 || self.wall_box_holds(seat, x, y, meter)
@@ -4008,28 +4027,71 @@ impl World {
         at: [Fx; 3],
         meter: &dyn crate::seams::Meter,
     ) -> bool {
+        self.claim_on_metered(seat, at, meter).is_some()
+    }
+
+    /// The blueprint of the Build target of `seat`'s that claims the anchor
+    /// `at` ([`World::anchor_is_claimed`]), or `None` when none does,
+    /// reporting the rows it reads to `meter`.
+    pub(crate) fn claim_on_metered(
+        &self,
+        seat: SeatId,
+        at: [Fx; 3],
+        meter: &dyn crate::seams::Meter,
+    ) -> Option<u8> {
         let rows = self
             .targets
             .beacons()
             .iter()
             .zip(self.targets.kinds())
-            .zip(self.targets.anchors());
+            .zip(self.targets.anchors().iter().zip(self.targets.blueprints()));
         let mut read: usize = 0;
-        let mut claimed = false;
-        for ((beacon, kind), anchor) in rows {
+        let mut claim = None;
+        for ((beacon, kind), (anchor, blueprint)) in rows {
             read += 1;
             if *kind == TargetKind::Build.id()
                 && *anchor == at
                 && self.seat_of_beacon(*beacon) == seat
             {
-                claimed = true;
+                claim = Some(*blueprint);
                 break;
             }
         }
         // One unit a target row read, to the meter the caller passed (dunit
         // part 2).
         meter.rows(read);
-        claimed
+        claim
+    }
+
+    /// Whether a Build target of `blueprint` that `beacon` writes at `at` is
+    /// written (decisions-log item 246): `true` when no target of the seat's
+    /// claims the anchor; `false`, quietly, when one of the same blueprint
+    /// does, which is the same target written again (item 239 (6)); and
+    /// `false`, told by a `column_claimed` wait
+    /// ([`crate::mandate::TargetBlocked::ColumnClaimed`]), when one of
+    /// another blueprint does, since the first target holds the ground and
+    /// the second would never be built.
+    pub(crate) fn claim_admits(
+        &mut self,
+        beacon: BeaconId,
+        (at, blueprint): ([Fx; 3], u8),
+        meter: &dyn crate::seams::Meter,
+    ) -> bool {
+        let seat = self.seat_of_beacon(beacon);
+        match self.claim_on_metered(seat, at, meter) {
+            None => true,
+            Some(held) if held == blueprint => false,
+            Some(_) => {
+                let tick = self.tick;
+                self.emit_wait(
+                    tick,
+                    (seat, beacon),
+                    (crate::mandate::TargetBlocked::ColumnClaimed, blueprint),
+                    Some(at),
+                );
+                false
+            }
+        }
     }
 
     /// Add a Build target written through `on`, bound to `feature` and
@@ -4232,40 +4294,7 @@ impl World {
         I: Iterator<Item = BuildEntry> + Clone,
     {
         let seat = self.seat_of_beacon(beacon);
-        // The carry-over has to be read before the list is cleared. It is read
-        // **whole**, every old Build row of the beacon with its `built` link,
-        // into a scratch buffer sized to the table's own capacity at
-        // construction, so no entry past the first eight loses what it was
-        // paid for (decisions-log item 136 (5)) and nothing allocates inside a
-        // tick.
-        self.carry.clear();
-        let count = self.targets.row_count();
-        // One unit a target row the carry-over reads (dunit part 2).
-        meter.rows(count);
-        for row in 0..count {
-            if self.targets.beacons().get(row).copied() == Some(beacon)
-                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
-                && let (Some(anchor), Some(feature), Some(built)) = (
-                    self.targets.anchors().get(row).copied(),
-                    self.targets.features().get(row).copied(),
-                    self.targets.built().get(row).copied(),
-                )
-                && let (Some(area), Some(top), Some(done)) = (
-                    self.targets.areas().get(row).copied(),
-                    self.targets.wall_tops().get(row).copied(),
-                    self.targets.walls_done().get(row).copied(),
-                )
-            {
-                let wall = (area, top, done);
-                self.carry.push(Carried {
-                    anchor,
-                    feature,
-                    built,
-                    wall,
-                    kept: false,
-                });
-            }
-        }
+        self.read_carry(beacon, meter);
         self.clear_targets(beacon, TargetKind::Build, meter);
         for entry in list {
             // One unit an entry of the list written.
@@ -4273,7 +4302,9 @@ impl World {
             let anchor = entry.anchor;
             // A target outside the sphere as it stands now is written and
             // waits for it (S3's plan, decision 6; `crate::mandate::buildable`).
-            if self.anchor_is_claimed_metered(seat, anchor, meter) {
+            // A claimed anchor writes nothing: quietly for the same target
+            // again, told for another (decisions-log item 246).
+            if !self.claim_admits(beacon, (anchor, entry.blueprint), meter) {
                 continue;
             }
             self.targets.add_bound_metered(
@@ -4308,17 +4339,23 @@ impl World {
             let mut read: usize = 0;
             let carried = self.carry.iter_mut().find(|old| {
                 read += 1;
-                if entry.feature == NO_FEATURE {
+                let placed = if entry.feature == NO_FEATURE {
                     old.anchor == anchor
                 } else {
                     old.feature == entry.feature
-                }
+                };
+                // A structure of one kind never stands for a target of
+                // another: the old one, not carried, is recycled (S2-10).
+                placed && old.blueprint == entry.blueprint
             });
             meter.rows(read);
-            let built = carried.map_or(StructureId::NONE, |old| {
+            let (built, blocked) = carried.map_or((StructureId::NONE, 0), |old| {
                 old.kept = true;
-                old.built
+                (old.built, old.blocked)
             });
+            if blocked != 0 {
+                self.set_blocked_at(beacon, anchor, blocked, meter);
+            }
             if built.is_some() {
                 self.set_built_at(beacon, anchor, built, meter);
                 self.face_as_its_target(seat, beacon, anchor, meter);
@@ -4556,6 +4593,77 @@ impl World {
     }
 
     /// Write the `built` link of `beacon`'s Build target at `at`.
+    /// Read `beacon`'s Build rows into the carry-over scratch buffer, before
+    /// [`World::replace_build_targets`] clears them: what each was anchored at
+    /// or bound to, its blueprint, the structure it had been paid for, its wait
+    /// and its wall.
+    fn read_carry(&mut self, beacon: BeaconId, meter: &dyn crate::seams::Meter) {
+        // The carry-over has to be read before the list is cleared. It is read
+        // **whole**, every old Build row of the beacon with its `built` link,
+        // into a scratch buffer sized to the table's own capacity at
+        // construction, so no entry past the first eight loses what it was
+        // paid for (decisions-log item 136 (5)) and nothing allocates inside a
+        // tick.
+        self.carry.clear();
+        let count = self.targets.row_count();
+        // One unit a target row the carry-over reads (dunit part 2).
+        meter.rows(count);
+        for row in 0..count {
+            if self.targets.beacons().get(row).copied() == Some(beacon)
+                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
+                && let (Some(anchor), Some(feature), Some(built), Some(blueprint), Some(blocked)) = (
+                    self.targets.anchors().get(row).copied(),
+                    self.targets.features().get(row).copied(),
+                    self.targets.built().get(row).copied(),
+                    self.targets.blueprints().get(row).copied(),
+                    self.targets.blocked().get(row).copied(),
+                )
+                && let (Some(area), Some(top), Some(done)) = (
+                    self.targets.areas().get(row).copied(),
+                    self.targets.wall_tops().get(row).copied(),
+                    self.targets.walls_done().get(row).copied(),
+                )
+            {
+                let wall = (area, top, done);
+                self.carry.push(Carried {
+                    anchor,
+                    feature,
+                    blueprint,
+                    built,
+                    blocked,
+                    wall,
+                    kept: false,
+                });
+            }
+        }
+    }
+
+    /// Set the wait of `beacon`'s Build target at `at` to `reason`: the one
+    /// row [`World::replace_build_targets`] just wrote there, carrying the old
+    /// target's wait.
+    fn set_blocked_at(
+        &mut self,
+        beacon: BeaconId,
+        at: [Fx; 3],
+        reason: u8,
+        meter: &dyn crate::seams::Meter,
+    ) {
+        let count = crate::math::index::row(self.targets.len());
+        let mut row: usize = 0;
+        while row < count {
+            // One unit a target row read, up to the one set.
+            meter.rows(1);
+            if self.targets.beacons().get(row).copied() == Some(beacon)
+                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
+                && self.targets.anchors().get(row).copied() == Some(at)
+            {
+                self.targets.set_blocked(row, reason);
+                return;
+            }
+            row = row.saturating_add(1);
+        }
+    }
+
     fn set_built_at(
         &mut self,
         beacon: BeaconId,
@@ -5615,6 +5723,7 @@ impl World {
         }
         self.reread_lost_targets();
         self.mark_walls_done();
+        self.report_build_waits();
         let mut requests = core::mem::take(&mut self.requests);
         requests.clear();
         self.gather_requests(&mut requests);
@@ -5622,6 +5731,106 @@ impl World {
         self.fill_requests(&requests);
         requests.clear();
         self.requests = requests;
+    }
+
+    /// Read why each unbought point Build target waits
+    /// ([`crate::mandate::blocked_by`]), store it in the target table's wait
+    /// column, and tell a wait that begins: one `build_target_blocked` event
+    /// when a row's reason changes to one (decisions-log item 246: nothing
+    /// waits silently). A wait that clears, and a target bought or no longer
+    /// to be bought, go back to zero and say nothing: a purchase is
+    /// `structure_queued`. Run on a decision tick, before the requests are
+    /// gathered, so the mandate asks on the same reading; walls are bought by
+    /// the voxel and never wait here. It allocates nothing.
+    fn report_build_waits(&mut self) {
+        let build = crate::tables::TargetKind::Build.id();
+        let tick = self.tick;
+        let mut row: usize = 0;
+        while let (
+            Some(beacon),
+            Some(kind),
+            Some(built),
+            Some(held),
+            Some(blueprint),
+            Some(anchor),
+        ) = (
+            self.targets.beacons().get(row).copied(),
+            self.targets.kinds().get(row).copied(),
+            self.targets.built().get(row).copied(),
+            self.targets.blocked().get(row).copied(),
+            self.targets.blueprints().get(row).copied(),
+            self.targets.anchors().get(row).copied(),
+        ) {
+            let here = row;
+            row = row.saturating_add(1);
+            // A beacon killed earlier this tick, or a seat put out, is not
+            // judged: its rows are cleared when the deaths settle, later in
+            // the tick, and a reading of its site now would tell a wait of
+            // ground it no longer works (its own column clear, its sphere
+            // gone). The row is left as it stands.
+            let Some(seat) = self.standing_seat_of(beacon) else {
+                continue;
+            };
+            let reason = if kind == build
+                && !crate::mandate::is_wall(self, here)
+                && crate::mandate::needs_buying(self, beacon, here, built)
+            {
+                match crate::mandate::blocked_by(self, beacon, here) {
+                    Ok(reason) => reason,
+                    Err(stale) => {
+                        self.stale_refs().stale(stale);
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let id = reason.map_or(0, crate::mandate::TargetBlocked::id);
+            if id != held {
+                self.targets.set_blocked(here, id);
+                if let Some(reason) = reason {
+                    self.emit_wait(tick, (seat, beacon), (reason, blueprint), Some(anchor));
+                }
+            }
+        }
+    }
+
+    /// The seat of `beacon` while the beacon stands and its seat is in the
+    /// match: `None` for a beacon killed this tick or a seat put out, whose
+    /// rows the tick's deaths are about to clear.
+    fn standing_seat_of(&self, beacon: BeaconId) -> Option<SeatId> {
+        let row = self.beacons.row_of(beacon).ok()?.index();
+        let alive = self
+            .beacons
+            .hit_points()
+            .get(row)
+            .is_some_and(|hp| hp.is_alive());
+        let seat = SeatId::new(*self.beacons.seats().get(row)?);
+        let in_match = self
+            .seat_row(seat)
+            .is_some_and(|index| self.seats.is_alive(index));
+        (alive && in_match).then_some(seat)
+    }
+
+    /// Emit one `build_target_blocked` event (decisions-log item 246): the
+    /// seat, the beacon, `at`, and `reason` in bits 0-7 of the value with
+    /// `blueprint` in bits 8-15.
+    pub(crate) fn emit_wait(
+        &mut self,
+        tick: Tick,
+        (seat, beacon): (SeatId, BeaconId),
+        (reason, blueprint): (crate::mandate::TargetBlocked, u8),
+        at: Option<[Fx; 3]>,
+    ) {
+        let value = i64::from(reason.id()) | (i64::from(blueprint) << 8);
+        let mut emission = Emission::of(EventKind::BuildTargetBlocked)
+            .subject_of(AssetId::of_beacon(beacon))
+            .value(value)
+            .seat(seat);
+        if let Some(at) = at {
+            emission = emission.at(Position::from_array(at));
+        }
+        self.emit(tick, emission);
     }
 
     /// Step 1: every awake beacon's one request.
@@ -7231,6 +7440,36 @@ impl World {
         // S4's slice 1: the installed rotes, writing nothing while none is
         // installed (item 136's block rule).
         self.encode_rotes(enc);
+        // Item 246: the Build targets' waits, writing nothing while no
+        // target waits (item 136's block rule).
+        self.encode_target_waits(enc);
+    }
+
+    /// Why each unbought Build target waits (decisions-log item 246;
+    /// [`crate::tables::TargetTable::blocked`]), as a block after the rote
+    /// block that **writes nothing while no target waits** and otherwise
+    /// writes its tag, how many rows wait, and for each in the table's order
+    /// its row and its reason. A chain in which no target ever waits does not
+    /// move for the column; one in which one does moves from the decision
+    /// tick its wait is read on.
+    fn encode_target_waits(&self, enc: &mut Enc) {
+        let waiting = self
+            .targets
+            .blocked()
+            .iter()
+            .filter(|reason| **reason != 0)
+            .count();
+        if waiting == 0 {
+            return;
+        }
+        enc.u8(TARGET_WAIT_HASH_TAG);
+        enc.len(table_len(waiting));
+        for (row, reason) in self.targets.blocked().iter().enumerate() {
+            if *reason != 0 {
+                enc.u32(table_len(row));
+                enc.u8(*reason);
+            }
+        }
     }
 
     /// The installed rotes (S4's slice 1; [`crate::rote::RoteTable`]), as a
