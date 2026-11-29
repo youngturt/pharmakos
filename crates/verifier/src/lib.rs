@@ -156,7 +156,7 @@
 // A crate that reads a player's text, or a socket's, may not panic on it or
 // wrap silently (S3's `vfyq2`, fix pass 1, item 4): the workspace's
 // `[lints]` deny `unwrap_used` and `indexing_slicing`, and the crates that
-// parse untrusted input deny these three as well, in the code they ship. A
+// parse outside input deny these three as well, in the code they ship. A
 // test's panic is its failure report, so the `lib` target is held to them
 // and the test build is not. Each `#[allow]` of one carries its reason.
 #![cfg_attr(
@@ -344,7 +344,7 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// freshness, prices the new fields, refuses more handlers than the sim
 /// compiles, and notes an omitted `roe` and a repair threshold of 0, so its
 /// reports are not comparable with `0.1.0-s2`'s. `0.1.0-s2.3` from S2's
-/// threat model's verifier lane (task `vfy3`): this build notes a move that
+/// threat estimate's verifier lane (task `vfy3`): this build notes a move that
 /// avoids known threats with no enemy beacon in sight (`I0005`), reads an
 /// omitted `roe` by writ, and refuses a half-written area, so its reports are
 /// not comparable with `0.1.0-s2.2`'s. `0.1.0-s2.4` from S2's `vfy4`: this

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Defend mandate and the threat model (spec section 6's Defend row,
+//! The Defend mandate and the threat estimate (spec section 6's Defend row,
 //! section 4's bodyguard; S2's plan, task `dfnd`, decisions 6, 12, 13 and 21,
 //! decisions-log item 148).
 //!
-//! # The threat model (decision 12)
+//! # The threat estimate (decision 12)
 //!
 //! An enemy asset's **threat** is its weapon's damage per second, from its
 //! row ([`crate::arms::Threat`]), zero when it is unarmed. A seat reads only

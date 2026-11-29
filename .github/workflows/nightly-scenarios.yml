@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Pharmakos contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Nightly adversarial scenarios — Rusher, Turtle, Hunter — and G4's ten matches.
+# Nightly challenge scenarios — Rusher, Turtle, Hunter — and G4's ten matches.
 #
 # Every job here but the last is gated on the repository variable
 # NIGHTLY_SCENARIOS_ENABLED, which only the owner sets: once S2's `arms` lane has
@@ -9,7 +9,7 @@
 # written (`arms` #150, `vfy4` #151, `atk2` #154, `rush` #155; scenarios/nightly/README.md).
 # A manual run forces every job on with the `force` input.
 #
-# What it does (spec section 15, "Adversarial scenarios"; AGENTS.md sections 9 and 10
+# What it does (spec section 15, "Challenge scenarios"; AGENTS.md sections 9 and 10
 # item 5; S2's plan, task `night`):
 #
 #   * `scenarios`: each arm, one matrix leg each, plays against Easy (which carries the
@@ -344,7 +344,7 @@ jobs:
       - name: Say so, and stop
         run: |
           {
-            echo "### Nightly adversarial scenarios"
+            echo "### Nightly challenge scenarios"
             echo
             echo "Not run: the repository variable \`NIGHTLY_SCENARIOS_ENABLED\` is not \`true\`"
             echo "for this run, and the run was not forced. The three arms are written and"

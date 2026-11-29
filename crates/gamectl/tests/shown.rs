@@ -9,7 +9,7 @@
 
 use pharmakos_gamectl::strings;
 
-const HOSTILE: &str = "a\u{202E}b\u{1b}[2Jc";
+const CONTROL_TEXT: &str = "a\u{202E}b\u{1b}[2Jc";
 
 fn escaped(line: &str) -> bool {
     !line.contains('\u{202E}') && !line.contains('\u{1b}') && line.contains("\\u202e")
@@ -18,54 +18,54 @@ fn escaped(line: &str) -> bool {
 #[test]
 fn a_path_an_operand_or_a_name_the_user_typed_is_printed_escaped() {
     let lines = [
-        strings::unknown_command(HOSTILE),
-        strings::unknown_subcommand("scenario", HOSTILE),
-        strings::extra_operand("verify", HOSTILE),
-        strings::bad_depth(HOSTILE),
-        strings::bad_value("--depth", HOSTILE, &["quick", "full"]),
-        strings::unreadable("scenario", HOSTILE, "no such file"),
-        strings::path_escapes(HOSTILE),
-        strings::rules_gap(HOSTILE, "a gap"),
-        strings::verify_heading(HOSTILE, "quick", &strings::verify_view_reference()),
-        strings::verify_diagnostic("error", "E0001", HOSTILE, "a message"),
+        strings::unknown_command(CONTROL_TEXT),
+        strings::unknown_subcommand("scenario", CONTROL_TEXT),
+        strings::extra_operand("verify", CONTROL_TEXT),
+        strings::bad_depth(CONTROL_TEXT),
+        strings::bad_value("--depth", CONTROL_TEXT, &["quick", "full"]),
+        strings::unreadable("scenario", CONTROL_TEXT, "no such file"),
+        strings::path_escapes(CONTROL_TEXT),
+        strings::rules_gap(CONTROL_TEXT, "a gap"),
+        strings::verify_heading(CONTROL_TEXT, "quick", &strings::verify_view_reference()),
+        strings::verify_diagnostic("error", "E0001", CONTROL_TEXT, "a message"),
         // A problem's message is a sentence the reader composed, its leaves
         // escaped where it wrote them (fix pass 6, item 1); the path and the
         // pointer are leaves.
         strings::scenario_invalid(
-            HOSTILE,
+            CONTROL_TEXT,
             &[(
-                format!("/{HOSTILE}"),
+                format!("/{CONTROL_TEXT}"),
                 format!(
                     "`{}` must be one of playbook, sealed, safe, builtin",
-                    pharmakos_proto::json::grammar::escaped(HOSTILE)
+                    pharmakos_proto::json::grammar::escaped(CONTROL_TEXT)
                 ),
             )],
         ),
-        strings::scenario_heading(HOSTILE, 2, 10, "0"),
-        strings::scenario_playbook_refused(0, HOSTILE, "why"),
-        strings::sealed_replay_refused(0, HOSTILE, 1, "why"),
-        strings::tally_no_round(HOSTILE),
-        strings::tally_chain_differs(HOSTILE, 1, 3),
-        strings::tally_rules_differ(HOSTILE, "0123456789abcdef", HOSTILE),
-        strings::tally_round_missing(HOSTILE, 1, 2),
-        strings::tally_folder_unnamed(HOSTILE),
-        strings::scenario_event_missing(HOSTILE, None, &[HOSTILE.to_owned()]),
-        strings::scenario_passed(HOSTILE, 1),
-        strings::seeds_refused(HOSTILE, "why"),
-        strings::result_written(HOSTILE, 1, 0),
-        strings::arena_layout(HOSTILE),
-        strings::scenario_playbook_changed(0, HOSTILE, 2),
-        strings::arena_playbook_refused(0, HOSTILE, 1, "why"),
-        strings::arena_written(HOSTILE, 1),
-        strings::operator_unused("arena", HOSTILE),
+        strings::scenario_heading(CONTROL_TEXT, 2, 10, "0"),
+        strings::scenario_playbook_refused(0, CONTROL_TEXT, "why"),
+        strings::sealed_replay_refused(0, CONTROL_TEXT, 1, "why"),
+        strings::tally_no_round(CONTROL_TEXT),
+        strings::tally_chain_differs(CONTROL_TEXT, 1, 3),
+        strings::tally_rules_differ(CONTROL_TEXT, "0123456789abcdef", CONTROL_TEXT),
+        strings::tally_round_missing(CONTROL_TEXT, 1, 2),
+        strings::tally_folder_unnamed(CONTROL_TEXT),
+        strings::scenario_event_missing(CONTROL_TEXT, None, &[CONTROL_TEXT.to_owned()]),
+        strings::scenario_passed(CONTROL_TEXT, 1),
+        strings::seeds_refused(CONTROL_TEXT, "why"),
+        strings::result_written(CONTROL_TEXT, 1, 0),
+        strings::arena_layout(CONTROL_TEXT),
+        strings::scenario_playbook_changed(0, CONTROL_TEXT, 2),
+        strings::arena_playbook_refused(0, CONTROL_TEXT, 1, "why"),
+        strings::arena_written(CONTROL_TEXT, 1),
+        strings::operator_unused("arena", CONTROL_TEXT),
         // `verify --preset`'s refusals (fix pass 1 of #219, item 12): the
         // gateway's sentence is a leaf, escaped once more where it is said,
         // which leaves text the gateway already escaped as it was.
-        strings::lobby_line_refused(HOSTILE),
-        strings::lobby_match_refused(HOSTILE),
-        strings::lobby_text_refused(HOSTILE),
-        strings::lobby_answer_unread(HOSTILE),
-        strings::verify_preset_too_long(HOSTILE, Some(1), 2, 3),
+        strings::lobby_line_refused(CONTROL_TEXT),
+        strings::lobby_match_refused(CONTROL_TEXT),
+        strings::lobby_text_refused(CONTROL_TEXT),
+        strings::lobby_answer_unread(CONTROL_TEXT),
+        strings::verify_preset_too_long(CONTROL_TEXT, Some(1), 2, 3),
     ];
     for line in &lines {
         assert!(escaped(line), "printed raw: {line:?}");
@@ -101,13 +101,13 @@ fn a_moved_chain_prints_on_its_own_lines() {
     assert_eq!(printed, expected);
 }
 
-/// A leaf inside a composed sentence is still escaped: a hostile line read
-/// from the golden, and a hostile golden path.
+/// A leaf inside a composed sentence is still escaped: a line full of control
+/// characters read from the golden, and a golden path full of them.
 #[test]
-fn a_hostile_leaf_inside_a_moved_chain_is_escaped() {
-    let why = strings::scenario_chain_moved(HOSTILE, 12, HOSTILE, "0012", 40, 40);
+fn a_control_text_leaf_inside_a_moved_chain_is_escaped() {
+    let why = strings::scenario_chain_moved(CONTROL_TEXT, 12, CONTROL_TEXT, "0012", 40, 40);
     let printed =
-        strings::scenario_assertion_failed(1, &strings::scenario_hash_chain(HOSTILE), &why);
+        strings::scenario_assertion_failed(1, &strings::scenario_hash_chain(CONTROL_TEXT), &why);
     assert!(escaped(&printed), "printed raw: {printed:?}");
     assert_eq!(printed.lines().count(), 6, "its own lines kept: {printed}");
 }
@@ -137,9 +137,11 @@ fn a_scenario_file_s_words_are_escaped_where_the_reader_composes_them() {
         .to_path_buf();
     let scratch = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shown-scenario");
     std::fs::create_dir_all(&scratch).expect("a scratch folder");
-    let file = scratch.join("hostile.scenario.jsonc");
-    // The hostile text as JSON writes it, `` and all.
-    let h = pharmakos_proto::json::write(&pharmakos_proto::json::Json::String(HOSTILE.to_owned()));
+    let file = scratch.join("control.scenario.jsonc");
+    // The control text as JSON writes it, `` and all.
+    let h = pharmakos_proto::json::write(&pharmakos_proto::json::Json::String(
+        CONTROL_TEXT.to_owned(),
+    ));
     let h = h.trim_end().trim_matches('"');
     let text = format!(
         r#"{{"format":"{h}","name":"n","seed":"0000000000000001","seats":[{{"seat":0,"kind":"{h}"}}],"segments":[{{"index":0,"length_ms":3000}}],"assertions":[{{"assert":"{h}"}},{{"assert":"event_fired","event":"{h}","by_tick":1}}]}}"#,

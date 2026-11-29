@@ -1009,7 +1009,7 @@ E0013  ERROR  decode and version  raised at: none at the skeleton (retired by S2
   An Attack beacon takes its settings in this build.
 
 E0014  ERROR  decode and version  raised at: none at the skeleton (retired by S2's `dfnd`, which built `most_threatened`)
-  selector `most_threatened` had no effect until S2's threat model landed; this code is retired and raised by nothing.
+  selector `most_threatened` had no effect until S2's threat estimate landed; this code is retired and raised by nothing.
   "Most threatened" picks your own beacon with the most enemy firepower seen inside its sphere.
 
 E0015  ERROR  decode and version  raised at: structure
@@ -1348,8 +1348,8 @@ E0516  ERROR  settings and recycle  raised at: structure
   a rote names the machine `{id}`, which runs no rote; only `sentry` does.
   A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one.
 
-W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat model)
-  `seam_choice` SAFEST read as NEAREST until S2's threat model landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.
+W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
+  `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.
   "Safest" digs the nearest seam that no enemy weapon your side sees can reach.
 
 W0502  WARNING  settings and recycle  raised at: structure

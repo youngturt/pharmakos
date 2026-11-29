@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Seeded property tests over the two decoders of untrusted bytes in this
+//! Seeded property tests over the two decoders of outside bytes in this
 //! crate: `chunk_rle::decode`, which a client runs on the gateway's view feed,
 //! and `base64::decode`, which the JSON codec runs on every `bytes` field and
 //! the gateway's handshake runs on a client's key.
 //!
 //! The property is the one the global verification rule asks of a decoder of
-//! untrusted input: only the typed error escapes. `chunk_rle::decode` answers
+//! outside input: only the typed error escapes. `chunk_rle::decode` answers
 //! `Ok` with exactly `CHUNK_VOXELS` voxels or a `ChunkError`, and
 //! `base64::decode` answers `Some` or `None`; neither panics, whatever the
 //! bytes. Overflow checks are on in every profile (AGENTS.md section 4.1), so

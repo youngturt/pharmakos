@@ -375,8 +375,8 @@ impl TokenStore {
     /// [`crate::error::Code::Unauthenticated`] for a token this store never
     /// minted, one minted for another match, one that has been revoked, and one
     /// past its expiry. The message says which, because the client is the
-    /// gateway's own editor and a wrong-match token is a bug rather than an
-    /// attack; the *code* is the same in every case, so nothing downstream can
+    /// gateway's own editor and a wrong-match token is a bug rather than
+    /// misuse; the *code* is the same in every case, so nothing downstream can
     /// branch on the difference.
     pub fn authenticate(&self, token: &Token, match_id: &str, now: Tick) -> Result<&Grant, Error> {
         let mut found: Option<usize> = None;

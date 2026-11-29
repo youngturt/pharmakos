@@ -2560,7 +2560,7 @@ fn a_leg_is_read_in_the_declared_shape_and_the_bare_one() {
 }
 
 // ---------------------------------------------------------------------------
-// The guard post: Defend and the threat model under Easy (S2's `oprd`)
+// The guard post: Defend and the threat estimate under Easy (S2's `oprd`)
 // ---------------------------------------------------------------------------
 
 /// The patched text's template: the `template_id` of the instantiate the
@@ -2678,7 +2678,7 @@ fn a_guard_post_alone_fills_the_defend_template() {
     assert!(note.contains("A Defend beacon beside the core"), "{note}");
 }
 
-/// Decision 12's threat model scores the post: armed enemies the view shows
+/// Decision 12's threat estimate scores the post: armed enemies the view shows
 /// inside the core's sphere, by their weapons' damage per second from the
 /// rules rows, place it; unarmed ones do not.
 #[test]

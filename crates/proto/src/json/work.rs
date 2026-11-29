@@ -4,7 +4,7 @@
 //! A meter of the bytes the readers and writers of a player's text touch
 //! (S3's `vfyq2`, fix pass 1).
 //!
-//! The readers are parsers of untrusted input, so their work must be bounded
+//! The readers are parsers of outside input, so their work must be bounded
 //! by a constant per byte of input: a scan that starts again from some early
 //! byte for every token is quadratic, and a 256 KiB frame then costs billions
 //! of byte reads (the security review found one, in the comment blanker).

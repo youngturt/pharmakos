@@ -55,7 +55,7 @@ pub(super) fn read(text: &str) -> Result<Json, Error> {
 
 /// The deepest nesting a document may have. Generous for a playbook, whose
 /// condition trees are capped at depth 4 by the vocabulary, and low enough
-/// that a hostile file cannot exhaust the stack — the verifier's fuzz target
+/// that a malformed file cannot exhaust the stack — the verifier's fuzz target
 /// throws 10,000 generated playbooks at this path.
 const MAX_DEPTH: usize = 64;
 

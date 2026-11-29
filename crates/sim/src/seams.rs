@@ -580,8 +580,8 @@ impl IntentSink {
     }
 }
 
-/// The messages a seat may read. Radio carries data and never control, and is
-/// treated as untrusted input (AGENTS.md §1).
+/// The messages a seat may read. What radio carries is an unconfirmed report: it
+/// informs and never commands (AGENTS.md §1).
 ///
 /// PLACEHOLDER: the message vocabulary — owner, at S4, with the Radio Mast.
 /// The message vocabulary arrives at S4 with the Radio Mast. The

@@ -810,9 +810,10 @@ message HoldStep {
 // PLACEHOLDER: the radio message bodies, field by field — owner, at S4, with the Radio Mast.
 // The message bodies are named in spec section 10 ("Sent:
 // mark target, threat at, go-code, rally") but not specified field by field.
-// A radio message is untrusted data and is stamped by the engine with its
-// sender and its Mast of origin; the author does not write those fields, and
-// nothing over the air can reconfigure a beacon.
+// A radio message is an unconfirmed report: it informs and never commands.
+// The engine stamps it with its sender and its Mast of origin; the author
+// does not write those fields, and nothing over the air can reconfigure a
+// beacon.
 message BroadcastStep {
   oneof payload {
     MarkTarget mark_target = 1;
@@ -1019,8 +1020,9 @@ message Condition {
   reserved 100, 101;
   reserved "flag_set", "flag_clear";
 
-  // RESERVED — radio predicates: link up, jammed, satellite pass. Roadmap, no
-  // version fixed (spec section 18, "Radio warfare").
+  // RESERVED — radio predicates: link up, drowned in static (`jammed`),
+  // satellite pass. Roadmap, no version fixed (spec section 18, "The radio
+  // contest").
   reserved 110, 111, 112;
   reserved "link_up", "jammed", "satellite_pass";
 
@@ -2132,7 +2134,7 @@ message MineSettings {
     // serves from the origin to the seam, ties to the lowest anchor y, then x.
     NEAREST = 2;
 
-    // Reads as NEAREST until S2's threat model, and the verifier warns that
+    // Reads as NEAREST until S2's threat estimate, and the verifier warns that
     // it does.
     SAFEST = 3;
   }

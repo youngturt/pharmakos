@@ -31,8 +31,8 @@ The spec's own words are used as the spec uses them.
 
 - A **Stake** is a beacon. Its sealed heart is the **key-core**, whose lit **seal** shows that it
   holds power. Its sphere is its **holding**.
-- The commander is a **Keybearer**. In the spec's words, a Keybearer "carries an air-gapped key
-  and presses it to a Stake's key-core by hand".
+- The commander is a **Keybearer**. A Keybearer holds a hand-carried key and presses it to a
+  Stake's key-core on site (the spec, section 2).
 - The **Ledger** pays, inspects every sealed playbook before the Push, and settles accounts at
   each **settlement** between rounds.
 - A unit's or a structure's program is a **rote** (the spec's term table already maps "Program"
@@ -46,9 +46,9 @@ The spec's own words are used as the spec uses them.
   challenged and unanswered" (section 4).
 - **Cable** is buried wire that joins two Stakes and carries marks (section 8).
 
-The spec calls the air gap "the commander's legs": orders reach a Stake only by a body that walks
-there. Holdfast lives inside that air gap. It never sends a key, a grade or an order over any
-medium.
+The spec's rule is touch to change, and the distance is the commander's legs: orders reach a
+Stake only by a body that walks there. Holdfast lives inside that rule. It never sends a key, a
+grade or an order over any medium.
 
 ## 2. The form, in four sentences
 
@@ -188,7 +188,7 @@ traffic an enemy has turned against it, so both arrive with radio (section 11).
 ## 7. Surety: one press that covers neighbours (after the three towers)
 
 *Surety is ruled, with its price, and is built after the three towers (item 229, point 57); its
-price on the cable network was settled for its wards by network access control (point 69). Its
+price on the cable network was settled for its wards by the speaking rules (point 69). Its
 mechanics are decided.*
 
 A Keybearer may **underwrite** a Stake it has vouched by hand: one more press there. The pledge
@@ -218,12 +218,12 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
 ## 8. The network: buried cable
 
 *Ruled: buried cable is the network for the three towers' third slice, with almost no
-counterplay until radio arrives (item 229, point 65, on the owner's points 59 and 64); network
-access control is ruled as below (point 69). The engineering is decided.*
+counterplay until radio arrives (item 229, point 65, on the owner's points 59 and 64); the
+speaking rules are ruled as below (point 69). The engineering is decided.*
 
 **What a cable is.** A run of cable voxels, one per column, a set depth below the surface, between
-two of a seat's Stakes; it carries marks only between Stakes on the seat's roll (network access
-control, below). It is its own kind of build target and its own material, not
+two of a seat's Stakes; it carries marks only between Stakes on the seat's roll (the speaking
+rules, below). It is its own kind of build target and its own material, not
 a wall: a wall is an upright box at least two voxels high, and enemy raiders look for walls to
 breach. Build drones dig the trench, lay the cable and cover it, at a price and a time per voxel
 of length, so only a Stake with a Build writ lays or re-lays cable, and only inside its own
@@ -257,23 +257,23 @@ worth its price, so that one cut parts nothing.
 short of killing the Stakes it joins, or a deliberate charge on a run the enemy has guessed. Risk
 comes with radio.
 
-### Network access control
+### The speaking rules
 
-*Ruled (item 229, point 69): default deny; admission by hand, Stake by Stake; a continuous check
-with automatic quarantine; inherited trust never admits; allow-lists in cards; a stricter,
-separate admission for radio when it is designed.*
+*Ruled (item 229, point 69): silent unless on the roll; admission by hand, Stake by Stake; a
+continuous check that sets a failing Stake apart automatically; inherited trust never admits;
+named lists in cards; a stricter, separate admission for radio when it is designed.*
 
-- **The network refuses by default.** Being cabled is not enough, and laying cable admits nobody:
-  a cable to a Stake that is not on the roll carries nothing.
+- **The network is silent to a Stake not on the roll.** Being cabled is not enough, and laying cable admits
+  nobody: a cable to a Stake that is not on the roll carries nothing.
 - **Admission is by hand, Stake by Stake.** The commission press is the admission: the Keybearer,
   on site, at a Stake it has vouched by hand, has the Ledger put that Stake on the seat's
   **roll**. Inherited trust never admits: a ward, vouched only on a neighbour's surety, cannot be
   put on the roll until a hand vouches for it.
 - **Admission is checked all the time.** A Stake on the roll is on the network only while Vouched
   is in force there and whole cable joins it to another Stake on the roll. A Stake that fails the
-  check is **quarantined** at once: it sends no marks, receives none, and works as Vouched. It
+  check is **set apart** at once: it sends no marks, receives none, and works as Vouched. It
   returns by itself when the check passes again, and nothing has to be pressed twice.
-- **Allow-lists in cards.** What an admitted Stake may do is set by its grade and its cards. A
+- **Named lists in cards.** What an admitted Stake may do is set by its grade and its cards. A
   card may also name whose marks it will act on ("marks from B2 or B3"), so a seat can keep parts
   of its network from trusting each other. That costs nothing while cable is the only medium; it
   is the habit that limits the damage of one bad Stake when radio arrives.
@@ -300,19 +300,19 @@ What follows from it:
 - **It changes how a match ends,** so it moves every recorded match, and it is built as its own
   reviewed change, early in the three towers (`s4-plan.md`, step 1).
 - **A raw Sentry does not fire on its own seat's Keybearer.** The owner deferred the question
-  (item 229, point 70) and has answered it (2026-11-28; decisions-log item 237 (1)): "As
-  recommended.  write it into the lore coherently.  keybearers hold an iff nfc transponder for
-  anything that originated from it.  call it a birthright or something like that". The build keeps
-  the choice as one rules-table value, `structures.sentry_fires_on_own_keybearer`, false, so the
-  other answer is a change of data. Asked what the birthright is, the owner said: "birthright is
-  the package of trust hardcoded by a keybearer to instantiate new deployments during
-  deployment.  effectively unhackable.  effectively unjammable.  prevents units or deployments
-  from betraying their 'master' directly as last line of defense failsafe." The reasons
-  the recommendation gave: the spec says the key-core "only cares that it is physically present",
-  so it senses the key, and even an Unkeyed Stake's machines stay quiet for the bearer of their
-  seat's key; without that, walking into one's own arc would lose the match on the spot, sometimes
-  with no warning, because the Ledger's arc warnings are rough. A seat's drones and units stay in
-  danger from its raw Sentries either way.
+  (item 229, point 70) and has answered it (2026-11-28): as recommended, written into the lore,
+  with every Keybearer carrying the kin mark, which everything that came from that Keybearer
+  knows, and the trust behind that mark called the birthright. The build keeps the choice as one
+  rules-table value, `structures.sentry_fires_on_own_keybearer`, false, so the other answer is a
+  change of data. Asked what the birthright is, the owner ruled it the package of trust a
+  Keybearer hard-codes into each new deployment as it deploys: in practice the birthright cannot be
+  forged or drowned out, and it is the last-line failsafe that keeps a Keybearer's own units and
+  deployments from turning on it directly. Decisions-log item 237 (1) keeps both rulings as given.
+  The reasons the recommendation gave: the spec says the key-core "only cares that it is
+  physically present", so it senses the key, and even an Unkeyed Stake's machines stay quiet for
+  the bearer of their seat's key; without that, walking into one's own arc would lose the match on
+  the spot, sometimes with no warning, because the Ledger's arc warnings are rough. A seat's drones
+  and units stay in danger from its raw Sentries either way.
 
 ## 10. The first round is a match setting
 
@@ -354,7 +354,7 @@ owner as its own batch:
   site. A Stake may listen without broadcasting, which cannot be overheard.
 - A Lapsed Stake, and only a Lapsed Stake, can be tampered with by an enemy Keybearer who walks in
   and stands at it. If that finishes, the Ledger casts the Stake out: it is **Outcast**, back to
-  raw cards, until its own Keybearer purges it. This is the title's rite: the compromised node is
+  raw cards, until its own Keybearer purges it. This is the title's rite: the turned Stake is
   driven out so that the network stays clean.
 - Marks carry the medium that brought them, so a card can trust cable and doubt radio.
 - Kept for that batch: what radio is for when cable reaches everywhere a seat holds (one answer
@@ -372,7 +372,7 @@ owner as its own batch:
 - **Its basic rote**, `sentry.basic`, is one card: "when something moves in the arc, fire". A
   Sentry's rest state is to hold its fire, so this one card is the simple behaviour, in plain
   sight, and no hidden default ever hands "fire" back.
-- **Its friend-or-foe rote**, `sentry.iff`, needs Vouched: "when a contact answers, hold fire;
+- **Its kin-mark rote**, `sentry.kin`, needs Vouched: "when a contact answers, hold fire;
   when something moves in the arc and has not answered, fire". A raw Sentry fires at once and hits
   anything; a challenging Sentry is safe for friends and slower. Neither is simply better.
 - **Its marking rote**, `sentry.mark`, needs Commissioned: it posts unanswered contacts as marks,
@@ -421,11 +421,11 @@ owner as its own batch:
   and B4 dropped to Unkeyed." "The cable B1 to B3 was cut at 4:12: B3 is off the network." And
   for the tower that did nothing, on the tower and in the recap: "Sentry 4 at B3 saw a Raider at
   4:20 and stayed quiet: card 2 needs Vouched; B3 is Unkeyed since B1 fell."
-- **A newcomer's first match** (Home vouched): the core's Sentry runs the friend-or-foe rote from
+- **A newcomer's first match** (Home vouched): the core's Sentry runs the kin-mark rote from
   the start. The first outpost's Sentry runs the basic rote, its arc drawn on the ground, with the
   Ledger warning if the arc covers the home Stake's working area. A memo explains the first
   friendly fire. The recap says the outpost was entered. Round 2's wizard offers to add the vouch
-  and the friend-or-foe rote to the visit the route already makes. Two or three new ideas a round.
+  and the kin-mark rote to the visit the route already makes. Two or three new ideas a round.
 
 ## 14. Questions a player can ask
 
@@ -501,7 +501,7 @@ owner as its own batch:
 ## 16. Later stages
 
 **S4's second half.** Surety (section 7); every gun onto cards (item 229, point 51); each machine
-sensing for itself; then radio with the Signal spar, and the security phase of section 11. It is
+sensing for itself; then radio with the Signal spar, and the trust phase of section 11. It is
 planned when the three towers closes (`s4-plan.md`, section 8).
 
 **S5 "Commanders".** A commander holds rank, not holdfast. Rank decides what a commander may
@@ -535,7 +535,7 @@ the AI play harness and the defeat rule (`s4-plan.md`):
   vouch press, the match setting, Challenge, the skipped-card rule and its events, the Ledger's
   refusals, warnings and Fixes, the holdfast mark.
 - **Slice 3:** buried cable (a new build target and material), the commission press and the roll,
-  the network's joins and quarantine, Mark.
+  the network's joins and setting apart, Mark.
 
 ## 18. What is true only later, said plainly
 
@@ -551,7 +551,7 @@ the AI play harness and the defeat rule (`s4-plan.md`):
   worth laying.
 - **Mark shares nothing new until each machine senses for itself.** Today a seat's units already
   share one map. In the three towers Mark's one use is firing outside a Sentry's own arc.
-- **Buried cable has almost no counterplay.** That is the owner's default secure option (item 229,
+- **Buried cable has almost no counterplay.** That is the owner's default safe option (item 229,
   point 65 accepted it). The risk side of the network arrives with radio.
 
 ## 19. Words, and known weak points
@@ -566,7 +566,7 @@ other coined word is decided and the owner's to keep or change.*
 - **Grades and states:** Unkeyed, Vouched, Commissioned, Sworn, Bound; reserved for radio: Lapsed,
   Outcast. "Probation" is the newcomers' lobby match only.
 - **Coined here:** press (the act; vouch, underwrite, commission and oath are its kinds), entered,
-  surety, underwrite, guarantor, ward, roll, quarantine, cable, and the settings Cold start, Home
+  surety, underwrite, guarantor, ward, roll, set apart, cable, and the settings Cold start, Home
   vouched and Warm start. "Cable", not "line", because the Handfast Line is a faction; not
   "conduit", because the live conduit is a planned feature; not "wire" in code.
 - **"Licence"** stays, for now, the Ledger's unlock of a structure for a seat (the Resonance

@@ -5,7 +5,7 @@
 //! runner (S2's plan, section 5 and task `g3h`; item 148's CI ruling), and
 //! recorded as evidence for G3′ in a certifying run.
 //!
-//! The 8-minute segment at the gate's load, the support search's adversarial
+//! The 8-minute segment at the gate's load, the support search's worst-case
 //! tick, and a fourth seat's decision-tick cost, each a `::notice::` per
 //! runner with **no threshold**, never compared across operating systems
 //! (decisions-log item 116 (6) (b)). The certifying runs are `g3r`'s, on the

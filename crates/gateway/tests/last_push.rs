@@ -378,7 +378,7 @@ fn a_feed_on_the_wrong_boundary_is_refused() {
 
 // ---------------------------------------------------------------------------
 // The decoder of a save's last Push, under damage: only the typed error
-// escapes (the global verification rule for a decoder of untrusted input)
+// escapes (the global verification rule for a decoder of outside input)
 // ---------------------------------------------------------------------------
 
 /// Cases the damage property plays: each one damaged member, parsed and, when

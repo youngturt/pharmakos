@@ -467,13 +467,13 @@ mod tests {
         assert_eq!(parse_beacon_name("b_04"), Some(BeaconName::Own(4)));
         assert_eq!(parse_beacon_name("b_4"), Some(BeaconName::Own(4)));
         assert_eq!(parse_beacon_name("e_07"), Some(BeaconName::Foreign(7)));
-        for hostile in [
+        for malformed in [
             "", "b_", "e_", "04", "b_+4", "b_ 4", "b_4x", "B_04", "b_-1", "E_01", "x_01",
         ] {
             assert_eq!(
-                parse_beacon_name(hostile),
+                parse_beacon_name(malformed),
                 None,
-                "`{hostile}` is not a name"
+                "`{malformed}` is not a name"
             );
         }
     }

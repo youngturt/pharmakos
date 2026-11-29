@@ -61,7 +61,7 @@ use crate::Json;
 /// The suffix every scenario file carries. Also how the step finds them.
 pub(crate) const SUFFIX: &str = ".scenario.jsonc";
 
-/// Where the nightly adversarial arms live, as path components from the
+/// Where the nightly challenge arms live, as path components from the
 /// workspace root (S2's plan, task `night`, and its E20).
 ///
 /// An arm is an ordinary scenario file read by two rules of its own, taken

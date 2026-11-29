@@ -139,7 +139,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0014",
-        message: "selector `most_threatened` had no effect until S2's threat model landed; this \
+        message: "selector `most_threatened` had no effect until S2's threat estimate landed; this \
                   code is retired and raised by nothing.",
         beginner: "\"Most threatened\" picks your own beacon with the most enemy firepower seen \
                    inside its sphere.",
@@ -644,7 +644,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0501",
-        message: "`seam_choice` SAFEST read as NEAREST until S2's threat model landed; it digs \
+        message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
                   and raised by nothing.",
         beginner: "\"Safest\" digs the nearest seam that no enemy weapon your side sees can \

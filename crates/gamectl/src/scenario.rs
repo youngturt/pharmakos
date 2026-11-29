@@ -65,7 +65,7 @@ pub const SUFFIX: &str = ".scenario.jsonc";
 /// The rules table a scenario runs against when it does not name one.
 pub const DEFAULT_RULES: &str = "rules/rules.v1.json";
 
-/// Where the nightly adversarial arms live, as path components from the
+/// Where the nightly challenge arms live, as path components from the
 /// repository root (S2's plan, E20).
 ///
 /// An arm is an ordinary scenario file with two differences, both read from

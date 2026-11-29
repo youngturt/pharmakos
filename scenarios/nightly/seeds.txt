@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Pharmakos contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The nightly adversarial scenarios' fixed seed set (S2's plan, task `night`;
+# The nightly challenge scenarios' fixed seed set (S2's plan, task `night`;
 # decisions-log item 144 (6): "a fixed seed set of about twenty seeds").
 #
 # One seed per line: `0x` and exactly sixteen lowercase hex digits, the

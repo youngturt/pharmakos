@@ -103,7 +103,7 @@ scenarios/
   <set>/<name>.scenario.jsonc      one scenario
   <set>/<name>.playbook.jsonc      a playbook written for one scenario's map
   <set>/<name>/seat-<n>/<round>.jsonc   what a `sealed` seat seals, round by round
-  nightly/<arm>.scenario.jsonc     a nightly adversarial arm (nightly/README.md)
+  nightly/<arm>.scenario.jsonc     a nightly challenge arm (nightly/README.md)
   nightly/seeds.txt                the seed set the nightly plays the arms over
   arena/<name>.scenario.jsonc      an arena match-up (below)
 tests/golden/scenarios/<name>/     the hash chains and event logs it asserts on
@@ -372,7 +372,7 @@ byte-compared across Windows, Linux and macOS:
 
 ## Not in this stage
 
-The three **adversarial** scenarios — Rusher, Turtle, Hunter — and their alarm
+The three **challenge** scenarios — Rusher, Turtle, Hunter — and their alarm
 bands start at S2 (AGENTS.md §10 item 5) and live in
 `.github/workflows/nightly-scenarios.yml`, which stays gated off until then.
 The 10 000-playbook fuzz corpus is the verifier's (T6) and runs nightly once its

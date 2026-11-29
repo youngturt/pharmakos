@@ -924,9 +924,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.HoldStep".into() }fn t
 /// PLACEHOLDER: the radio message bodies, field by field — owner, at S4, with the Radio Mast.
 /// The message bodies are named in spec section 10 ("Sent:
 /// mark target, threat at, go-code, rally") but not specified field by field.
-/// A radio message is untrusted data and is stamped by the engine with its
-/// sender and its Mast of origin; the author does not write those fields, and
-/// nothing over the air can reconfigure a beacon.
+/// A radio message is an unconfirmed report: it informs and never commands.
+/// The engine stamps it with its sender and its Mast of origin; the author
+/// does not write those fields, and nothing over the air can reconfigure a
+/// beacon.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct BroadcastStep {
     #[prost(oneof="broadcast_step::Payload", tags="1, 2, 3, 4")]
@@ -2930,7 +2931,7 @@ pub mod mine_settings {
         /// Nearest as targeting defines it: the least cost of the walk the router
         /// serves from the origin to the seam, ties to the lowest anchor y, then x.
         Nearest = 2,
-        /// Reads as NEAREST until S2's threat model, and the verifier warns that
+        /// Reads as NEAREST until S2's threat estimate, and the verifier warns that
         /// it does.
         Safest = 3,
     }
@@ -4172,17 +4173,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         pub sentry: ::core::option::Option<StructureKind>,
         /// Whether a Sentry's fire may land on its own seat's Keybearer. The owner
         /// was asked (decisions-log item 229, point 70) with "does not fire"
-        /// recommended, and answered (2026-11-28): "As recommended.  write it into
-        /// the lore coherently.  keybearers hold an iff nfc transponder for
-        /// anything that originated from it.  call it a birthright or something
-        /// like that". So it is false. Asked what the birthright is, the owner
-        /// said: "birthright is the package of trust hardcoded by a keybearer to
-        /// instantiate new deployments during deployment.  effectively
-        /// unhackable.  effectively unjammable.  prevents units or deployments
-        /// from betraying their 'master' directly as last line of defense
-        /// failsafe." Every deployment of a seat carries it from the moment its
-        /// Keybearer deploys it, so a Sentry never takes its own seat's Keybearer
-        /// for a target. A raw Sentry still fires on its seat's drones and units,
+        /// recommended, and answered on 2026-11-28: as recommended, with lore to
+        /// match: every Keybearer carries the kin mark, and the owner named the
+        /// trust behind it the birthright (decisions-log item 237 (1) keeps both
+        /// rulings as given). So it is false. The birthright is the package of
+        /// trust a Keybearer hard-codes into each new deployment as it deploys it.
+        /// In practice it cannot be forged or drowned out, and it is the last-line
+        /// failsafe that keeps a Keybearer's own units and deployments from
+        /// turning on it directly. Every deployment of a seat carries it from the
+        /// moment its Keybearer deploys it, so a Sentry never takes its own seat's
+        /// Keybearer for a target. A raw Sentry still fires on its seat's drones and units,
         /// whatever this row says; only a rote that challenges spares those.
         ///
         /// A row, not a rule in code, so that the other answer is a change of

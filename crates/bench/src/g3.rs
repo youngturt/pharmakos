@@ -21,7 +21,7 @@
 //! | [`stream`] | The crater stream at item 65's 20 a second, filed through the host's seam |
 //! | [`segment`] | The 8-minute segment, every tick timed phase by phase through the phase stepper |
 //! | [`sight`] | `World::seen_by` restated and timed at the gate's load (item 148 (4)) |
-//! | [`support`] | The support search's adversarial tick (item 138 (3)), and the footing query at its worst (item 148 (4)) |
+//! | [`support`] | The support search's worst-case tick (item 138 (3)), and the footing query at its worst (item 148 (4)) |
 //! | [`fourth`] | A fourth, unplaced seat's decision-tick cost (decision 2's separate line) |
 //! | [`sweep`] | The power sweep: item 65's arithmetic with every input measured, for `tune2`'s power rows |
 //! | [`watch`] | What the load costs a watcher (E15's view bytes and recompute), a seat's sightings (E17) and the breach search, read between ticks |
@@ -452,7 +452,7 @@ pub fn sight_notice(report: &SegmentReport, os: &str) -> String {
     )
 }
 
-/// The support search's adversarial tick.
+/// The support search's worst-case tick.
 #[must_use]
 pub fn support_notice(report: &SupportReport, os: &str) -> String {
     let phases: Vec<String> = report
@@ -461,7 +461,7 @@ pub fn support_notice(report: &SupportReport, os: &str) -> String {
         .map(|(phase, ns)| format!("{phase:?} {}", micros(*ns)))
         .collect();
     format!(
-        "::notice title=G3' support search::the adversarial tick on {os} took {} ({}): {} \
+        "::notice title=G3' support search::the worst-case tick on {os} took {} ({}): {} \
          regions fell, {} voxels moved, in {} passes; the searches visited {} of the {} a tick \
          allows, {} seeds labelled supported for the budget and {} for the {}-voxel region \
          bound; built of {} voxels over {} ticks at the site {:?}",

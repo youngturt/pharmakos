@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! S2's `dfnd`: the Defend mandate, the threat model and the bodyguard (S2's
+//! S2's `dfnd`: the Defend mandate, the threat estimate and the bodyguard (S2's
 //! plan, task `dfnd`; its Acceptance list, under the names it gives them).
 //!
 //! The arrangements are put in the world through fixture seams

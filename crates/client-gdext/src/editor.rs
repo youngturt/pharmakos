@@ -5442,7 +5442,7 @@ pub fn strip_comments(text: &str) -> String {
 /// Its depth is bounded (decisions-log item 167 (9), carried to S3's `fixp`): `json::read` is the
 /// one grammar every reader shares, which refuses a value inside more than
 /// [`json::grammar::MAX_DEPTH`] containers with its typed error before it nests further, so a
-/// hostile file cannot exhaust this reader's stack, nor the recursive walks over what it returns
+/// malformed file cannot exhaust this reader's stack, nor the recursive walks over what it returns
 /// (`targeting`'s and `vocabulary`'s), which never go deeper than the tree it built.
 pub(crate) fn lax_document(text: &str) -> Option<Json> {
     json::read(&strip_comments(text)).ok()

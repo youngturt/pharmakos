@@ -48,6 +48,10 @@ to that tag's version.
   the Build target for one clicked column, standing on the ground and judged against the
   beacon's sphere, for any blueprint that stands on one column. A seat that does not draw the
   map can now place one (decisions-log item 243).
+- **Plain words.** The game's radio and trust rules, and the project's own process, are written in
+  the plain words of a new terms guide, `docs/design/terms.md`: static, false reports and
+  overhearing for radio interference, the kin mark, touch to change, skeptical review. Words
+  only; no rule changed (decisions-log item 244).
 - **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
   you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
   was installed, and an `install_rote` row takes it as written (decisions-log item 242).

@@ -36,7 +36,7 @@ you had to guess with a `PLACEHOLDER` comment naming who fixes it and when.
 
 ## 1. The design in one paragraph
 
-Pharmakos (lockup: *PHARMAKOS: THE SEALED ORDER*; codename AirGap) is an open-source voxel strategy
+Pharmakos (lockup: *PHARMAKOS: THE SEALED ORDER*) is an open-source voxel strategy
 game about orders you cannot take back. Up to three seats (at most one human, the rest built-in)
 share a local match: during the planning **Lull** each seat seals a **playbook** — typed declarative
 data, not a script — which the **verifier** (the Ledger's seal inspection) accepts or rejects; then
@@ -45,11 +45,11 @@ to change anything is to walk the **commander** to a **beacon** and interface on
 change*. Beacons are the unit of power and carry **mandates** (Build, Defend, Attack, Mine, Survey);
 units and buildings run **programs**; money is `$` and power is `kW`; the world is destructible
 voxels under a permanent ash sky. Radio exists only once a Radio Mast is earned, carries data and
-never control, and is treated as untrusted input. From S4, trust in a beacon's machines is earned
-per beacon, by the commander's own hand (its **holdfast**; surety and the first round's match
-setting are the exceptions), and a seat's beacons pass marks by buried cable before radio
-(decisions-log item 229; `docs/design/holdfast.md`). Everything is deterministic, seeded and
-hashed, so a match replays bit-for-bit on every platform.
+never control: what it carries is an unconfirmed report, which informs and never commands. From
+S4, trust in a beacon's machines is earned per beacon, by the commander's own hand (its
+**holdfast**; surety and the first round's match setting are the exceptions), and a seat's beacons
+pass marks by buried cable before radio (decisions-log item 229; `docs/design/holdfast.md`).
+Everything is deterministic, seeded and hashed, so a match replays bit-for-bit on every platform.
 
 ## 2. The v1 rule
 
@@ -689,7 +689,7 @@ request and the owner reviews the stage demo.
 - **Reviews by risk** (decisions-log item 227, the owner's point 30: two reviews for the sim,
   determinism code, the wire format, security or a contract file, otherwise one). The classes'
   definitions below, and "with different lenses", are the main session's (**decided; the owner can
-  veto**). A pull request gets two adversarial reviews with different lenses when its diff touches
+  veto**). A pull request gets two skeptical reviews with different lenses when its diff touches
   any of:
   - the sim and its data: `crates/sim/**`, `rules/**`, a golden's content under `tests/golden/**`
     (a re-bless) or a scenario's expected chain;
@@ -697,7 +697,7 @@ request and the owner reviews the stage demo.
   - security, which is all of §7 (the secrecy of playbooks, drafts and the cache; no filesystem or
     network access through playbooks; no telemetry; keys and tokens; the gateway's tokens, scopes,
     fog filter, limits, bind and upgrade checks: among them `crates/gateway/src/{token,scopes,fog,
-    limit,net,handshake,frame,rpc,cache,audit}.rs`), and every decoder of untrusted input: the
+    limit,net,handshake,frame,rpc,cache,audit}.rs`), and every decoder of outside input: the
     playbook load and JSONC read in plan-core (`crates/plan-core/src/jsonc.rs`) and the verifier's
     decode (`crates/verifier/src/decode.rs`), `chunk_rle`, the client's decoders of gateway answers
     (among them `crates/client-gdext/src/{api,transport,view,variant}.rs`), and the save and
@@ -774,8 +774,8 @@ request and the owner reviews the stage demo.
 
 ## 7. Security rules
 
-The game's premise is that trust is engineered rather than assumed. These rules are the code's share
-of that premise.
+The game's premise is that trust is earned by a visit, never assumed. These rules are the code's
+share of that premise.
 
 - **Localhost only.** The Seat Gateway binds `127.0.0.1` and `::1` and nothing else, with `Host` and
   `Origin` checks on the WebSocket upgrade. No `0.0.0.0`, no LAN convenience binding, not even
@@ -1087,7 +1087,7 @@ merge train's local check.
     it only for the import. The headless watch check (`godot/scripts/watch_check.gd`, run against a real
     `gamectl host`) runs only in CI's `client extension` jobs, outside `cargo xtask ci`, so a change to
     `godot/scripts/` can be green locally and red there; the lane that makes one runs it by hand with the
-    job's command (decisions-log item 143 (2)). The adversarial scenarios are nightly (below) and gated off until S2.
+    job's command (decisions-log item 143 (2)). The challenge scenarios are nightly (below) and gated off until S2.
 11. **Perf budgets** *(added per gate, not in `cargo xtask ci`)* — G3′-real (spec §16's G3′ row:
     a tick p99 of at most 25 ms and a mean of at most 12.5 ms) is certified by recorded runs on the
     owner's machine under Windows and WSL2 Linux, the slower deciding (S2's plan, section 5; `g3r`
@@ -1218,7 +1218,7 @@ reading, which the owner can veto.) A release branch would change `release.yml` 
 (held). **The test tiers by tag kind**, as the owner ruled them (points 29 and 41; decisions-log
 items 227 and 228), are the rule the merge queue's pull request will implement: a stage close
 (`v0.N.0`) or a public release is "major" and gets the timed certifying runs, the fuzz and the
-adversarial arms; a milestone or patch tag gets the merge queue's full matrix only; a public
+challenge arms; a milestone or patch tag gets the merge queue's full matrix only; a public
 release is major whatever its tag's form (the main session's reading; the owner can veto). **CI is
 not changed by this rule yet**: until that pull request, the suite, the nightly and the certifying
 runs stand as this section describes them.
@@ -1231,7 +1231,7 @@ Since S1's `tune`, `cargo xtask placeholders --check` is one of the sixteen step
 run after `reuse`, and it fails on any marker off the grammar (decisions-log items 128, 129 and
 137).
 
-Nightly, additionally: the three adversarial scenarios (§10) on a fixed seed set, and the fuzzer
+Nightly, additionally: the three challenge scenarios (§10) on a fixed seed set, and the fuzzer
 (10 000 generated playbooks, no panic). Both are jobs in `.github/workflows/nightly-scenarios.yml`
 behind its `NIGHTLY_SCENARIOS_ENABLED` variable, which stays unset until S2 (decisions-log item
 116 (6)(j)); a manual run's `force` input runs them regardless.
@@ -1248,7 +1248,7 @@ view), and is done only when all of this holds:
    (same `report_hash`), and render identically.
 4. **Headless scenario runs**: `gamectl scenario run` passes the stage's scenario files, with
    assertions on events *and* hashes, not just "it didn't crash".
-5. **From S2 (destruction & combat) onward, the three nightly adversarial scenarios** — Rusher,
+5. **From S2 (destruction & combat) onward, the three nightly challenge scenarios** — Rusher,
    Turtle, Hunter — run in CI against the Balanced built-in operator on a fixed seed set. Each has a
    written alarm band: an arm winning more than about 65% of seeds opens a tuning task. A stage does
    not close with an alarm band open and unacknowledged.
@@ -1259,7 +1259,7 @@ view), and is done only when all of this holds:
 
 The ladder, for orientation: spikes (wk 3) → walking skeleton (18.5) → S1 economy (23.5) →
 S2 destruction & combat (29.5) → S3 authoring (34.5; closed, decisions-log item 226) →
-**S4 "Signals"** (sensing, friend-or-foe, radio marks, fog, then radio warfare; was radio and
+**S4 "Signals"** (sensing, the kin mark, radio marks, fog, then the radio contest; was radio and
 licences), whose first half is "the three towers", the first build of rule cards (§2), planned in
 `docs/design/s4-plan.md` with its design in `docs/design/holdfast.md` (decisions-log item 229) → S5
 "Commanders" → S6 "Library" → S7 "Watch and share" → hardening → **v1** (decisions-log item 227).
@@ -1288,14 +1288,14 @@ most of them have a reserved proto seam waiting — filling the seam early is th
 - **No MCP server**, no `rmcp`, no tool server of any kind.
 - **No SDK and no published API.** The Seat Gateway stays internal; `llms.txt`, `llms-full.txt`, the
   agent guide and published schema docs ship with v1.1.
-- **No AI or LLM inside the game**, no `gamectl connect`, no socket attach, no agent sandbox, no
-  heartbeat loop, no watchdog hooks. The lobby's opponents are the built-in operator. A local
+- **No AI or LLM inside the game**, no `gamectl connect`, no socket attach, no agent-isolation layer,
+  no heartbeat loop, no watchdog hooks. The lobby's opponents are the built-in operator. A local
   program plays a seat only through the experimental external seat (§2), a headless match the
   program starts itself, which the lobby does not offer (decisions-log items 229, point 44, and
   231). The AI play harness (the agents and the workflow under `.claude/`, decisions-log item
   234) is the owner's Claude Code session's tool, outside the game: nothing the game ships reads
-  it, and it is no agent sandbox of the game's (the main session's wording of a recommendation the
-  owner accepted on 2026-11-28, decisions-log item 235 (7)).
+  it, and it is not an agent-isolation layer of the game's (the main session's wording of a
+  recommendation the owner accepted on 2026-11-28, decisions-log item 235 (7)).
 - **No manual control** of the commander or anything else. The playbook is the only input during a
   Push. (A manual-control round exists only as a gate fallback.)
 - **No `set_flag`, `clear_flag`, `branch`, `repeat` or flag predicates in playbooks.** The v1
@@ -1328,10 +1328,10 @@ most of them have a reserved proto seam waiting — filling the seam early is th
   beyond Balanced, the director camera, the expert editor view (raw JSON, command palette) —
   selectors *do* ship in v1 — translation (English, one string table), the art pass, accelerated
   player-facing AI-only matches to watch (the headless `match` and `arena` commands play fast and are not a
-  spectator mode), and over-the-air attacks (interception, spoofing, jamming) with
-  their counters (moved into S4 "Signals" by the owner's approval of the plan's shape, decisions-log
+  spectator mode), and radio interference (overhearing, false reports, static) with
+  its counters (moved into S4 "Signals" by the owner's approval of the plan's shape, decisions-log
   item 227, point 37; what of it S4 builds is S4's plan's, and nothing of it is built before that
-  plan). The two clauses on beacon capture and over-the-air attacks are the main session's wording
+  plan). The two clauses on beacon capture and radio interference are the main session's wording
   of the owner's point 37 (the owner can veto).
 
 ## 12. Working conventions
@@ -1350,5 +1350,8 @@ most of them have a reserved proto seam waiting — filling the seam early is th
 - Prose and identifiers use British spelling where the design docs do (`licence` the noun,
   `behaviour`, `armour`). Diagnostic codes and user-facing strings are English and live in one
   string table.
+- **Plain words.** Write the game's radio and trust rules, and our own process, in the words of
+  `docs/design/terms.md` (decisions-log item 244), where that guide says it applies; records and
+  names in code and on the wire keep theirs.
 - When you must guess, write `// PLACEHOLDER: <what> — <who>, <when>` (an em dash with a space on each side, the
   grammar `cargo xtask placeholders --check` parses) and list it in your PR.

@@ -6,7 +6,7 @@
 //!
 //! The gateway binds loopback only ([`crate::net`]), and that alone is not
 //! enough: a page in a browser on the same machine can reach a loopback port,
-//! and a name that resolves to `127.0.0.1` can carry an attacker's `Host`. So
+//! and a name that resolves to `127.0.0.1` can carry that page's own `Host`. So
 //! the upgrade is refused unless
 //!
 //! * the request is a `GET` at HTTP/1.1 or better with the four headers RFC 6455

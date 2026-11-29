@@ -103,7 +103,7 @@ who says then whether it runs on into S5:
   merge the script makes locally without a commit, and undoes), with the merge pinned to that head
   and `main`'s push run watched after it (decisions-log items 116 (2) and 145 (3)). A branch takes
   `main` only by a signed merge and merges by a merge commit, never by a rebase or a force-push
-  (AGENTS.md §6) — and the adversarial reviews AGENTS.md §6 requires (two or one, by risk;
+  (AGENTS.md §6) — and the skeptical reviews AGENTS.md §6 requires (two or one, by risk;
   decisions-log item 227) have been applied; the owner reviews the stage demo (AGENTS.md §10 item 8)
   rather than each PR.
   Every merge is still a PR whose body names the contract paths it touches, except Dependabot's,
@@ -116,7 +116,7 @@ who says then whether it runs on into S5:
   branches we push, so the request asks for no rebase by us. Sub-agents still open a PR and stop.
 - The owner accepts **bypass-permissions mode** in that same session and in the sub-agents and
   workflow agents it launches, which inherit the mode (decisions-log item 116 (9)). Sub-agents still
-  open a PR and stop; for them the contract-file rule is held by the lane's brief, the adversarial
+  open a PR and stop; for them the contract-file rule is held by the lane's brief, the skeptical
   reviews AGENTS.md §6 requires and the main session's reading of every PR before it merges, rather
   than by prompts. The ban above stays in force for any session or agent that touches a real seat.
 

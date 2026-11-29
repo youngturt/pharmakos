@@ -15,7 +15,7 @@
 //! seed's position in the file decides which seat the arm plays
 //! ([`super::nightly`]), so the file is read in order and never sorted.
 //!
-//! # Untrusted input, so every length and count is capped
+//! # Outside input, so every length and count is capped
 //!
 //! A seed file is a file somebody names on a command line, and a workflow's
 //! dispatch input can name any path in the checkout. The global rule for an

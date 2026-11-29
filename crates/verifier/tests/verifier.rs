@@ -1890,7 +1890,7 @@ fn which_missing_blocks_the_sim_refuses_first_is_measured() {
 }
 
 // ---------------------------------------------------------------------------
-// S2's threat model (task `vfy3`)
+// S2's threat estimate (task `vfy3`)
 // ---------------------------------------------------------------------------
 
 /// `I0005` reads whether the view holds an enemy beacon in live vision, and
@@ -2824,14 +2824,15 @@ fn input_new_refuses_bytes_past_the_canonical_backstop() {
 /// How a code's text can carry player text.
 enum Carries {
     /// It can: the case that raises it, and the string in that case the
-    /// player wrote and the message quotes. The test writes hostile text in
-    /// that string's place.
+    /// player wrote and the message quotes. The test writes text full of control
+    /// characters in that string's place.
     Player(&'static str, &'static str),
-    /// A text the test writes whole, its `{H}` the hostile text.
+    /// A text the test writes whole, its `{H}` the control text.
     Written(&'static str),
     /// It cannot: its arguments are numbers, words of the string table, or
     /// names that must resolve in the seat's view (a beacon, a feature, a
-    /// blueprint the rules price), which hostile text cannot be.
+    /// blueprint the rules price), which text full of control characters cannot
+    /// be.
     Engine,
 }
 
@@ -3010,7 +3011,7 @@ const CARRIES: &[(&str, Carries)] = &[
 ];
 
 /// ESC, BEL, U+202E RIGHT-TO-LEFT OVERRIDE and 200,000 more characters.
-fn hostile() -> String {
+fn control_text() -> String {
     format!("\u{1b}]0;x\u{7}\u{202e}{}", "y".repeat(200_000))
 }
 
@@ -3029,8 +3030,8 @@ fn every_code_quotes_the_player_text_it_carries() {
         classed, catalogued,
         "every code of the catalogue is classed here, in its order"
     );
-    let hostile = hostile();
-    let quoted_hostile = json::write(&json::Json::String(hostile.clone()))
+    let control = control_text();
+    let quoted_control = json::write(&json::Json::String(control.clone()))
         .trim_end()
         .to_owned();
     let rules = rules();
@@ -3038,14 +3039,14 @@ fn every_code_quotes_the_player_text_it_carries() {
     for (code, carries) in CARRIES {
         let (case, text) = match carries {
             Carries::Engine => continue,
-            Carries::Written(template) => ("", template.replace("{H}", &quoted_hostile)),
+            Carries::Written(template) => ("", template.replace("{H}", &quoted_control)),
             Carries::Player(case, written) => {
                 let text = String::from_utf8(case_bytes(case)).expect("a UTF-8 case");
                 let from = json::write(&json::Json::String((*written).to_owned()))
                     .trim_end()
                     .to_owned();
                 assert!(text.contains(&from), "{code}: {case} writes {from}");
-                (*case, text.replace(&from, &quoted_hostile))
+                (*case, text.replace(&from, &quoted_control))
             }
         };
         let scope = scope_for(case);
@@ -3060,7 +3061,7 @@ fn every_code_quotes_the_player_text_it_carries() {
             .collect();
         if raised.is_empty() {
             failures.push(format!(
-                "{code}: not raised with hostile text; raised {:?}",
+                "{code}: not raised with text full of control characters; raised {:?}",
                 report
                     .diagnostics
                     .iter()
@@ -3095,7 +3096,7 @@ fn every_code_quotes_the_player_text_it_carries() {
         });
         if !carried {
             failures.push(format!(
-                "{code}: its text does not show the hostile text quoted: {:?}",
+                "{code}: its text does not show the control text quoted: {:?}",
                 raised
                     .iter()
                     .map(|diagnostic| &diagnostic.message)
