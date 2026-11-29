@@ -427,8 +427,18 @@ impl KindRows {
             })
         };
         let sentry = structure("structures.sentry", structures.sentry)?;
-        if sentry.weapon.is_none() {
-            return Err(RulesError::MissingBlock("structures.sentry.weapon"));
+        // A Sentry is a gun, and one that fires direct: a card's `fire` lands
+        // in the tick it is dealt, so a shell's flight and splash would be
+        // read by nothing.
+        match sentry.weapon.as_ref() {
+            None => return Err(RulesError::MissingBlock("structures.sentry.weapon")),
+            Some(weapon) if weapon.projectile.is_some() => {
+                return Err(RulesError::OutOfRange {
+                    field: String::from("structures.sentry.weapon.projectile"),
+                    value: String::from("a shell, and a Sentry fires direct"),
+                });
+            }
+            Some(_) => {}
         }
         Ok(KindRows {
             commander: UnitRow {

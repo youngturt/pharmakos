@@ -4321,6 +4321,7 @@ impl World {
             });
             if built.is_some() {
                 self.set_built_at(beacon, anchor, built, meter);
+                self.face_as_its_target(seat, beacon, anchor, meter);
             } else if entry.wall.is_none()
                 && let Some(adopted) =
                     self.adopt_paused_metered(beacon, anchor, entry.blueprint, meter)
@@ -5236,11 +5237,29 @@ impl World {
         );
     }
 
-    /// Whether the unit in `row` has moved on this beat: it stood in this
-    /// row when the tick opened, somewhere other than where it stands now. A
-    /// unit placed since then has not moved: it has no place before.
+    /// Whether the unit in `row` is moving on this beat. Either of two things
+    /// makes it so:
+    ///
+    /// * it is walking a route with a step still ahead of it. A walker's
+    ///   place changes a node at a time, on the tick its accumulator pays
+    ///   for the step (item 90), so between two steps its place holds still
+    ///   while it is, all the same, a unit on the move; or
+    /// * it stands in another column than the one it stood in when the tick
+    ///   opened, in this same row: a move no route made.
+    ///
+    /// Height alone is not motion: ground that closes over a standing unit
+    /// lifts it to the new surface, and it has not moved. A unit placed since
+    /// the tick opened has no place before and has not moved either.
     pub(crate) fn moved_this_beat(&self, row: Row) -> bool {
         let index = row.index();
+        if let Ok(unit) = u32::try_from(index)
+            && self.router.state(unit) == crate::pathing::router::WalkState::Walking
+        {
+            let ahead = crate::math::index::row(self.router.route_cursor(unit)).saturating_add(1);
+            if ahead < self.router.route(unit).len() {
+                return true;
+            }
+        }
         let (Some((id, stood)), Some(now), Some(current)) = (
             self.stood_at.get(index),
             self.units.positions().get(index),
@@ -5248,7 +5267,9 @@ impl World {
         ) else {
             return false;
         };
-        id == current && stood != now
+        let [stood_x, stood_y, _] = *stood;
+        let [now_x, now_y, _] = *now;
+        id == current && (stood_x, stood_y) != (now_x, now_y)
     }
 
     /// Every installed rote.
@@ -5292,7 +5313,9 @@ impl World {
     }
 
     /// The Build target of `beacon` anchored at `at` that names a machine of
-    /// `kind` with its structure standing, as `(target row, structure row)`:
+    /// `kind` with its structure raised or going up, as `(target row,
+    /// structure row)`: a frame still being built is turned like a finished
+    /// one, since the facing is the order's and not the gun's;
     /// what an install row's `turn` names. One unit to `meter` a target row
     /// read.
     fn machine_at(
@@ -5374,26 +5397,68 @@ impl World {
             self.emit(self.tick, emission);
         }
         if let Some(((target, structure), facing)) = turned {
-            if let Some(slot) = self.targets.rotations_mut().get_mut(target) {
-                *slot = facing.raw();
-            }
-            if let Some(slot) = self.structures.rotations_mut().get_mut(structure) {
-                *slot = facing.raw();
-            }
-            let mut emission = Emission::of(EventKind::SentryTurned)
-                .seat(seat)
-                .value(i64::from(facing.raw()));
-            if let Some(id) = self.structures.ids().get(structure).copied()
-                && let Ok(asset) = AssetId::of_structure(StructureId::new(id))
-            {
-                emission = emission.subject(asset);
-            }
-            if let Some(at) = self.structures.positions().get(structure).copied() {
-                emission = emission.at(Position::from_array(at));
-            }
-            self.emit(self.tick, emission);
+            self.turn_machine(seat, target, structure, facing);
         }
         Ok(())
+    }
+
+    /// Turn the machine in the structure row `structure`, raised by the Build
+    /// target in row `target`, to `facing`: both rows hold the facing, so the
+    /// machine and the order that raises it again never disagree.
+    fn turn_machine(
+        &mut self,
+        seat: SeatId,
+        target: usize,
+        structure: usize,
+        facing: QuarterTurns,
+    ) {
+        if let Some(slot) = self.targets.rotations_mut().get_mut(target) {
+            *slot = facing.raw();
+        }
+        if let Some(slot) = self.structures.rotations_mut().get_mut(structure) {
+            *slot = facing.raw();
+        }
+        let mut emission = Emission::of(EventKind::SentryTurned)
+            .seat(seat)
+            .value(i64::from(facing.raw()));
+        if let Some(id) = self.structures.ids().get(structure).copied()
+            && let Ok(asset) = AssetId::of_structure(StructureId::new(id))
+        {
+            emission = emission.subject(asset);
+        }
+        if let Some(at) = self.structures.positions().get(structure).copied() {
+            emission = emission.at(Position::from_array(at));
+        }
+        self.emit(self.tick, emission);
+    }
+
+    /// After a settings edit kept the machine standing for the Build target
+    /// of `beacon` at `anchor`: when the new list names another facing than
+    /// the machine has, the machine is turned to it. The newest sealed order
+    /// is the facing, whether an install row's turn wrote it or a Build row.
+    fn face_as_its_target(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        anchor: [Fx; 3],
+        meter: &dyn crate::seams::Meter,
+    ) {
+        let Some((target, structure)) =
+            self.machine_at(beacon, StructureKind::Sentry, anchor, meter)
+        else {
+            return;
+        };
+        let (Some(wanted), Some(held)) = (
+            self.targets.rotations().get(target).copied(),
+            self.structures.rotations().get(structure).copied(),
+        ) else {
+            return;
+        };
+        if wanted != held
+            && let Some(facing) = QuarterTurns::new(u32::from(wanted))
+        {
+            self.turn_machine(seat, target, structure, facing);
+        }
     }
 
     /// Units' and buildings' built-in programs: move, build, mine, scout and

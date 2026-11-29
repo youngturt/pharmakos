@@ -1725,7 +1725,8 @@ mod tests {
             power
                 .mortar_draw
                 .max(power.survey_post_draw)
-                .max(power.spire_draw),
+                .max(power.spire_draw)
+                .max(power.sentry_draw),
         );
         let fielded = i64::from(crate::world::UNIT_TABLE_ROOM)
             + 1

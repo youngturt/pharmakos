@@ -231,6 +231,18 @@ fn sentries(world: &World) -> Vec<(StructureId, u8)> {
         .collect()
 }
 
+/// The facing each of the world's Sentry Build targets holds.
+fn sentry_targets(world: &World) -> Vec<u8> {
+    let targets = world.targets();
+    targets
+        .blueprints()
+        .iter()
+        .zip(targets.rotations())
+        .filter(|(blueprint, _)| **blueprint == StructureKind::Sentry.id())
+        .map(|(_, rotation)| *rotation)
+        .collect()
+}
+
 /// A world whose first round raised a Sentry at the anchor through a Build
 /// row, standing in the second round's Lull... with `route` sealed and the
 /// second Push begun.
@@ -274,10 +286,61 @@ fn a_playbook_installs_a_rote_and_turns_the_sentry_a_build_row_raised() {
     let world = runner.world();
     assert_eq!(world.rotes().rows().len(), 1, "the rote is the beacon's");
     assert_eq!(sentries(world)[0].1, 1, "the Sentry faces east");
-    assert!(
-        world.targets().rotations().contains(&1),
+    assert_eq!(
+        sentry_targets(world),
+        vec![1],
         "and so does the Build target that raised it"
     );
+}
+
+#[test]
+fn a_turn_alone_is_a_row_and_the_last_turn_is_the_facing() {
+    // One visit, two rows: the rote with a turn to the east, then a turn
+    // alone to the south.
+    let (mut runner, _) = with_a_built_sentry(2, |anchor| {
+        visit(&format!(
+            r#"{{"install_rote":{{{BASIC},"turn":{{"tower":{tower},"rotation_quarter_turns":1}}}}}},{{"install_rote":{{"turn":{{"tower":{tower},"rotation_quarter_turns":2}}}}}}"#,
+            tower = voxel(anchor)
+        ))
+    });
+    let seen = run(&mut runner, 600);
+    assert!(failures(&seen).is_empty(), "both rows commit: {seen:?}");
+    assert_eq!(of_kind(&seen, EventKind::RoteInstalled).len(), 1);
+    let turned: Vec<i64> = of_kind(&seen, EventKind::SentryTurned)
+        .iter()
+        .map(|event| event.value)
+        .collect();
+    assert_eq!(turned, vec![1, 2]);
+    let world = runner.world();
+    assert_eq!(sentries(world)[0].1, 2);
+    assert_eq!(sentry_targets(world), vec![2]);
+    assert_eq!(world.rotes().rows().len(), 1);
+}
+
+#[test]
+fn a_build_row_that_names_another_facing_turns_the_standing_sentry() {
+    // The Build settings row lists the same Sentry again, facing south: the
+    // Sentry stays (it is not recycled or rebuilt) and is turned, so the
+    // machine and the order that raises it never disagree.
+    let (mut runner, _) = with_a_built_sentry(2, |anchor| {
+        visit(&format!(
+            r#"{{"set_mandate_settings":{{"build":{{"targets":[{{"blueprint_id":"sentry","anchor":{{"voxel":{}}},"rotation_quarter_turns":2}}],"rebuild_destroyed":true,"terraform":"NONE"}}}}}}"#,
+            voxel(anchor)
+        ))
+    });
+    let (before, _) = sentries(runner.world())[0];
+    let seen = run(&mut runner, 600);
+    assert!(failures(&seen).is_empty(), "the row commits: {seen:?}");
+    let turned = of_kind(&seen, EventKind::SentryTurned);
+    assert_eq!(turned.len(), 1);
+    assert_eq!(turned[0].value, 2);
+    let world = runner.world();
+    assert_eq!(
+        sentries(world),
+        vec![(before, 2)],
+        "the same Sentry, turned"
+    );
+    assert_eq!(sentry_targets(world), vec![2]);
 }
 
 #[test]

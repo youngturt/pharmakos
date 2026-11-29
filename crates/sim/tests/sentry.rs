@@ -194,13 +194,14 @@ fn a_sentry_shoots_what_moves_in_its_arc_and_never_what_stands_still() {
         .iter()
         .filter(|event| event.kind == EventKind::FiredOnCard)
         .collect();
-    // It opens once on each target it fires on: the raider first, and then
-    // whatever else of seat 1's walks through (its beacon's own drones do).
+    // It opens each time it turns to a target: the raider first, then
+    // whatever else of seat 1's walks through nearer (its beacon's own drones
+    // do), and the raider again when it is the nearest mover once more.
     let raiders: Vec<&&Event> = opened
         .iter()
         .filter(|event| (event.value >> 8) & 0xFF == i64::from(UnitKind::Raider.id()))
         .collect();
-    assert_eq!(raiders.len(), 1, "it opened on the walking raider, once");
+    assert!(!raiders.is_empty(), "it opened on the walking raider");
     let value = raiders[0].value;
     assert_eq!(value & 0xFF, 1, "card 1");
     assert_eq!((value >> 16) & 0xFF, 1, "the target's seat");
@@ -370,6 +371,11 @@ fn a_world_saved_mid_fight_and_restored_fires_as_the_one_that_never_stopped() {
     let mut runner = pushing(world);
     let mut feed = Vec::new();
     play(&mut runner, 17, &mut feed);
+    let at_save = unit_hp(runner.world(), walker);
+    assert!(
+        at_save < full(runner.world(), UnitKind::Raider) && at_save > 0,
+        "the fight is on when the world is saved: {at_save}"
+    );
     let bytes = Snapshot::capture(runner.world())
         .expect("between ticks")
         .to_bytes()
@@ -387,4 +393,117 @@ fn a_world_saved_mid_fight_and_restored_fires_as_the_one_that_never_stopped() {
             "tick {tick} after the restore"
         );
     }
+    assert!(
+        unit_hp(resumed.world(), walker) < at_save,
+        "the restored Sentry went on firing at the walker"
+    );
+}
+
+#[test]
+fn a_walker_is_a_contact_on_every_beat_of_its_walk() {
+    // A walker's place changes a node at a time, on the beats its steps
+    // land. It is moving on the beats between, and the gun fires every time
+    // it is ready: 40 ticks at a shot every 5 is 8 shots, less the first
+    // beats before the route is walked.
+    let (mut world, here, _, _) = with_a_sentry(rules());
+    let keybearer = world.commander_of(seat(1)).expect("seat 1's Keybearer");
+    let key_at = ground(&world, here, -7, 8);
+    assert!(world.place_unit_directly(keybearer, key_at));
+    let key_to = ground(&world, here, 7, 8);
+    walk(&mut world, keybearer, key_to);
+    let shot = i32::try_from(rules().message().structures.as_ref().map_or(0, |block| {
+        block
+            .sentry
+            .as_ref()
+            .and_then(|sentry| sentry.weapon.as_ref())
+            .map_or(0, |weapon| weapon.damage_hp)
+    }))
+    .expect("a damage");
+    assert!(shot > 0);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 40, &mut feed);
+    let world = runner.world();
+    let lost = full(world, UnitKind::Commander) - unit_hp(world, keybearer);
+    assert!(
+        lost >= 6 * shot,
+        "{lost} hit points in 40 ticks is fewer than six shots of {shot}"
+    );
+}
+
+#[test]
+fn a_sentry_never_fires_on_a_structure() {
+    let (mut world, here, _, _) = with_a_sentry(rules());
+    let far = ground(&world, here, 0, 40);
+    let home = beacon(&mut world, seat(1), far);
+    let post_at = ground(&world, here, 0, 6);
+    let post = world
+        .raise_structure(seat(1), home, StructureKind::SurveyPost, post_at)
+        .expect("seat 1's post");
+    let walker_at = ground(&world, here, -5, 9);
+    let walker = unit(&mut world, seat(1), home, UnitKind::Raider, walker_at);
+    let across = ground(&world, here, 5, 12);
+    walk(&mut world, walker, across);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 60, &mut feed);
+    let world = runner.world();
+    assert!(unit_hp(world, walker) < full(world, UnitKind::Raider));
+    let row = world.structures().row_of(post).expect("the post stands");
+    assert_eq!(
+        world.structures().hit_points()[row.index()].raw(),
+        world
+            .structure_max_hp(StructureKind::SurveyPost)
+            .expect("a post's row")
+            .raw(),
+        "the nearer thing in the arc is a structure, and a Sentry's contacts are units"
+    );
+}
+
+#[test]
+fn a_sentrys_gun_fires_direct_or_the_table_is_refused() {
+    let mut message = rules().message().clone();
+    let block = message.structures.as_mut().expect("the block");
+    let shell = block
+        .mortar
+        .as_ref()
+        .and_then(|mortar| mortar.weapon.as_ref())
+        .and_then(|weapon| weapon.projectile)
+        .expect("the mortar's shell");
+    block
+        .sentry
+        .as_mut()
+        .and_then(|sentry| sentry.weapon.as_mut())
+        .expect("the Sentry's gun")
+        .projectile = Some(shell);
+    let refused = RulesTable::from_message(&message).expect_err("a Sentry with a shell");
+    assert!(
+        refused
+            .to_string()
+            .contains("structures.sentry.weapon.projectile"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_stake_that_falls_takes_its_rotes_with_it() {
+    let (mut world, _, home, _) = with_a_sentry(rules());
+    world
+        .install_rote(home, StructureKind::Sentry, &SENTRY_BASIC)
+        .expect("room");
+    world
+        .request_damage(pharmakos_sim::world::DamageOrder {
+            target: pharmakos_sim::world::DamageTarget::Beacon(home),
+            amount: pharmakos_sim::math::quantity::Damage::new(1_000_000).expect("a damage"),
+            by: SeatId::NEUTRAL,
+            source: None,
+        })
+        .expect("files");
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 3, &mut feed);
+    assert!(
+        runner.world().rotes().is_empty(),
+        "the Stake fell, and its rote is no longer state"
+    );
 }

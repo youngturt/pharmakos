@@ -11,11 +11,12 @@
 //           (`sentry.basic`, one card) and turns the Sentry to face west;
 //   seat 1  seals nothing, so it files the safe playbook.
 //
-// Turned west, the Sentry faces its own core, and fires on the seat's own
-// drones as they walk through its arc: a raw sensor reads motion, not sides.
-// The rest of what a standing Sentry does (a still unit unseen, the quarter
-// it faces, its own Keybearer spared) is crates/sim/tests/sentry.rs',
-// headless; the row's failures are crates/sim/tests/install.rs'.
+// At some point in the Push the Sentry fires on the seat's own drones as
+// they walk through its arc: a raw sensor reads motion, not sides. The file
+// does not say whether that is before the turn or after; the chain pins it.
+// What a standing Sentry does, case by case (a still unit unseen, the quarter
+// it faces, its own Keybearer spared), is crates/sim/tests/sentry.rs',
+// headless; the row's turns and failures are crates/sim/tests/install.rs'.
 {
   "format": "pharmakos.scenario.v1",
   "name": "a-sentry-at-the-core",
