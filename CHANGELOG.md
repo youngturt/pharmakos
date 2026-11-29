@@ -48,8 +48,10 @@ to that tag's version.
   where it stands, the card that fired, the card's reading and how often it opened fire on the
   seat's own units and on other seats'. In a Probation match the first time a Sentry fires on
   its own seat's unit brings a Ledger memo that says why. The view feed carries the way a
-  Sentry faces. The save's format version moves to 5; a version-4 save still loads, and its
-  recap says the count of Sentry fire was not kept (decisions-log item 240).
+  Sentry faces. A Sentry's "opened fire" is now announced each time the gun opens after
+  resting and at each Push, so every round's recap tells that round's fire. The save's format
+  version moves to 5; a version-4 save still loads, and its recap says the count of Sentry
+  fire was not kept (decisions-log item 240).
 - **Easy no longer guards after its commander's death.** A defeated seat plans no further
   round, so the built-in operator's guard post "after the commander died" could never be
   placed and is removed; it still weighs the post by the threat of the armed enemies in sight

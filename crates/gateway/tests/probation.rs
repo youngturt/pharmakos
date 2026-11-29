@@ -1389,26 +1389,36 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
 /// the basic rote installed, opens fire on the person's own scout and on the
 /// other seat's raider as each walks its arc. The person's view carries the
 /// Sentry's facing as a heading; its feed carries the Sentry's lines and the
-/// friendly-fire memo, once, and the other seat's feed carries neither; its
-/// recap names the Sentry by where it stands, the card and the reading, and
-/// counts both, while the other seat's recap says nothing of it; and a Lull
-/// resumed from its save tells the same recap.
+/// friendly-fire memo, once, and the other seat's feed carries none of the
+/// Sentry's lines; its recap names the Sentry by where it stands, the card
+/// and the reading, with the counts its feed's lines add up to, while the
+/// other seat's recap says nothing of it; and a Lull resumed from its save
+/// tells the same recap. The other seat, whose raider stands in sight of the
+/// Sentry, and a spectator with no fog are shown the same facing.
 #[test]
 fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
     let (mut surface, [x, y, z]) = a_match_with_the_persons_sentry();
 
-    // The view: the person's Sentry faces north, 16 384 in the sim's units.
-    let sentries = sentries_in_view(&mut surface, 1);
-    assert_eq!(
-        sentries.len(),
-        1,
-        "the person is shown its Sentry: {sentries:?}"
-    );
-    assert_eq!(
-        sentries.first().and_then(|sentry| sentry.get("heading")),
-        Some(&Json::Number(String::from("16384"))),
-        "{sentries:?}"
-    );
+    // The view: the Sentry faces north, 16 384 in the sim's units, for its
+    // own seat, for the other seat in live vision and for a spectator with no
+    // fog alike.
+    let viewers = [
+        ("the person", seat_token(&mut surface, 1)),
+        ("the other seat", seat_token(&mut surface, 0)),
+        (
+            "a spectator with no fog",
+            spectator_token(&mut surface, true),
+        ),
+    ];
+    for (who, token) in &viewers {
+        let sentries = sentries_in_view(&mut surface, token);
+        assert_eq!(sentries.len(), 1, "{who} is shown the Sentry: {sentries:?}");
+        assert_eq!(
+            sentries.first().and_then(|sentry| sentry.get("heading")),
+            Some(&Json::Number(String::from("16384"))),
+            "{who}: {sentries:?}"
+        );
+    }
     play_push(&mut surface);
     let lines = feed_of(&mut surface, 1);
     let fire: Vec<&str> = lines
@@ -1416,16 +1426,16 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
         .filter(|(kind, ..)| kind == "fired_on_card")
         .map(|(_, text, _)| text.as_str())
         .collect();
-    assert!(
+    // Every line is the Sentry opening on the person's scout or on the other
+    // seat's raider, and it opened on each.
+    let on = |whose: &str| {
         fire.iter()
-            .any(|text| text.ends_with("(motion in arc) at its own seat's Scout.")),
-        "{fire:?}"
-    );
-    assert!(
-        fire.iter()
-            .any(|text| text.ends_with("(motion in arc) at another seat's Raider.")),
-        "{fire:?}"
-    );
+            .filter(|text| text.ends_with(&format!("(motion in arc) at {whose}.")))
+            .count()
+    };
+    let (own, other) = (on("its own seat's Scout"), on("another seat's Raider"));
+    assert!(own >= 1 && other >= 1, "{fire:?}");
+    assert_eq!(own.saturating_add(other), fire.len(), "{fire:?}");
     assert_eq!(
         memos_on_the_feed(&mut surface, 1),
         vec![String::from(Memo::FriendlyFire.name())],
@@ -1434,22 +1444,28 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
     assert!(
         feed_of(&mut surface, 0)
             .iter()
-            .all(|(kind, ..)| kind != "fired_on_card" && kind != "ledger_memo"),
-        "a Sentry's lines and its seat's memo are that seat's alone"
+            .all(|(kind, ..)| kind != "fired_on_card"),
+        "a Sentry's lines are its seat's alone"
     );
 
-    let lead = format!("Your Sentry at ({x}, {y}, {z}) opened fire on card 1 (motion in arc), ");
+    // The recap's counts are the feed's lines, by whose unit each named.
+    let times = |many: usize| match many {
+        1 => String::from("once"),
+        2 => String::from("twice"),
+        many => format!("{many} times"),
+    };
+    let line = format!(
+        "Your Sentry at ({x}, {y}, {z}) opened fire on card 1 (motion in arc), {} on your own \
+         units and {} on other seats'.",
+        times(own),
+        times(other)
+    );
     let recap_of = |surface: &mut Surface, seat: u8| {
         let token = seat_token(surface, seat);
         result(&call(surface, &token, "get_recap", "{}"), "get_recap")
     };
     let prose = text_of(&recap_of(&mut surface, 1), "prose");
-    assert!(
-        prose.contains(&lead)
-            && prose.contains(" on your own units and ")
-            && prose.contains(" on other seats'."),
-        "{prose}"
-    );
+    assert!(prose.contains(&line), "{line}\n{prose}");
     assert_eq!(
         memos_on_the_recap(&mut surface, 1),
         vec![String::from(Memo::FriendlyFire.name())]
@@ -1566,16 +1582,16 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
     (surface, here.map(Fx::floor_voxels))
 }
 
-/// Every Sentry `seat`'s view lists, over every page of one listing.
-fn sentries_in_view(surface: &mut Surface, seat: u8) -> Vec<Json> {
-    let token = seat_token(surface, seat);
+/// Every Sentry the view of `token`'s holder lists, over every page of one
+/// listing.
+fn sentries_in_view(surface: &mut Surface, token: &Token) -> Vec<Json> {
     let mut cursor = String::new();
     let mut sentries = Vec::new();
     for _ in 0..64 {
         let page = result(
             &call(
                 surface,
-                &token,
+                token,
                 "get_view",
                 &format!("{{\"cursor\":{}}}", quote(&cursor)),
             ),

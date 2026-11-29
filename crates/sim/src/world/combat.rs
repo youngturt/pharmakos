@@ -617,12 +617,16 @@ impl World {
 
     /// A machine reads its rote from the top and the first card whose reading
     /// is true acts (S4's slice 1; [`crate::rote`]). With no true card it
-    /// rests: a Sentry holds its fire.
+    /// rests: a Sentry holds its fire, and forgets what it was firing on
+    /// ([`World::disengage`]), so the next shot it deals opens fire again and
+    /// is announced. It is reached only on a beat its gun stands ready
+    /// ([`World::gun_of`]), so a gun between two shots at one target has not
+    /// rested.
     fn run_rote(&mut self, firer: Firer, gun: &Gun, machine: Machine, rows: &mut Vec<Row>) {
         // Each card with its place in the list, from 1, as the recap says it.
         for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_i64..) {
             let Some(card) = self.rotes.card(machine.home, machine.kind, index) else {
-                return;
+                break;
             };
             let found = match card.when {
                 crate::rote::Reading::MotionInArc => self.nearest_mover(gun, machine, rows),
@@ -635,6 +639,7 @@ impl World {
             }
             return;
         }
+        self.disengage(firer);
     }
 
     /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):
@@ -698,7 +703,9 @@ impl World {
 
     /// A card's `fire`: one direct shot at `mark`, the weapon's cooldown, and
     /// `fired_on_card` when the machine was not already firing on that
-    /// target. The damage is the machine's seat's, so a hit on its own seat's
+    /// target: its first shot at it since the machine last rested, since it
+    /// fired on another, or since the Push opened ([`World::open_push`]). So
+    /// the event is the gun opening fire, once a burst, never once a shot. The damage is the machine's seat's, so a hit on its own seat's
     /// unit is credited to nobody, as every own-seat hit is.
     fn fire_on_card(&mut self, firer: Firer, gun: &Gun, mark: Mark, card: i64, kind: u8, seat: u8) {
         let order = DamageOrder {
@@ -854,6 +861,20 @@ impl World {
         let opens = arms.engaged != target.raw();
         arms.engaged = target.raw();
         opens
+    }
+
+    /// Forget the target a firer was engaged with ([`Arms::engaged`]): what it
+    /// fires on next opens a new engagement.
+    fn disengage(&mut self, firer: Firer) {
+        let index = firer.row.index();
+        let slot = match firer.tag {
+            AssetId::TAG_UNIT => self.units.arms_mut().get_mut(index),
+            AssetId::TAG_STRUCTURE => self.structures.arms_mut().get_mut(index),
+            _ => self.beacons.arms_mut().get_mut(index),
+        };
+        if let Some(arms) = slot {
+            arms.engaged = crate::tables::NO_ATTACKER;
+        }
     }
 
     /// Write a firer's next ready tick.

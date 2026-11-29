@@ -507,3 +507,121 @@ fn a_stake_that_falls_takes_its_rotes_with_it() {
         "the Stake fell, and its rote is no longer state"
     );
 }
+
+/// How many times a feed says a Sentry opened fire.
+fn openings(feed: &[Event]) -> usize {
+    feed.iter()
+        .filter(|event| event.kind == EventKind::FiredOnCard)
+        .count()
+}
+
+#[test]
+fn a_sentry_that_rested_opens_again_on_the_same_unit() {
+    // Seat 1's Keybearer walks one column inside the arc and stops (a unit
+    // crosses a column in some twenty ticks). While
+    // it walks the gun opens once and keeps firing; when it stands still it
+    // is not seen, the gun rests on its ready beats, and nothing more is
+    // announced. Sent back the way it came, the same unit is opened on again:
+    // `fired_on_card` is the gun opening fire, not the gun meeting a target
+    // it has never fired on.
+    let (mut world, here, _, _) = with_a_sentry(rules());
+    let keybearer = world.commander_of(seat(1)).expect("seat 1's Keybearer");
+    let from = ground(&world, here, -1, 9);
+    assert!(world.place_unit_directly(keybearer, from));
+    let to = ground(&world, here, 0, 9);
+    walk(&mut world, keybearer, to);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 50, &mut feed);
+    assert_eq!(openings(&feed), 1, "one walk, one opening");
+    let stood = unit_hp(runner.world(), keybearer);
+    assert!(stood < full(runner.world(), UnitKind::Commander) && stood > 0);
+    play(&mut runner, 20, &mut feed);
+    assert_eq!(
+        unit_hp(runner.world(), keybearer),
+        stood,
+        "it stands still in the arc and is not seen"
+    );
+    assert_eq!(openings(&feed), 1, "and a resting gun announces nothing");
+
+    // The world as it stands, with the Keybearer sent back.
+    let saved = Snapshot::capture(runner.world()).expect("between ticks");
+    let mut sent = world_of(rules());
+    saved.restore_into(&mut sent).expect("the world restores");
+    walk(&mut sent, keybearer, from);
+    let again = Snapshot::capture(&sent).expect("between ticks");
+    let mut resumed = Runner::new(world_of(rules())).unwrap_or_else(|error| panic!("{error}"));
+    resumed.restore(&again).expect("the save restores");
+    let mut after = Vec::new();
+    play(&mut resumed, 50, &mut after);
+    assert!(
+        unit_hp(resumed.world(), keybearer) < stood,
+        "it walks again and is fired on again"
+    );
+    assert_eq!(
+        openings(&after),
+        1,
+        "the gun rested, so its next shot at the same unit opens fire again"
+    );
+}
+
+#[test]
+fn a_sentry_opens_again_in_the_next_push_on_the_unit_it_was_firing_on() {
+    // A raider is still walking the arc when round 1's Push closes, and walks
+    // on in round 2's. The gun never rested between its last shot of one Push
+    // and its first of the next, and round 2 still opens with a
+    // `fired_on_card` of its own: a recap tells the fire of its own round.
+    let mut world = World::new(&WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![1_000],
+            round_limit: 3,
+        },
+    })
+    .unwrap_or_else(|error| panic!("generating the world: {error}"));
+    let here = field(&world);
+    let spot = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), spot);
+    world
+        .raise_structure(seat(0), home, StructureKind::Sentry, here)
+        .expect("a Sentry");
+    let far = ground(&world, here, 0, 40);
+    let theirs = beacon(&mut world, seat(1), far);
+    let from = ground(&world, here, -8, 9);
+    let walker = unit(&mut world, seat(1), theirs, UnitKind::Raider, from);
+    let to = ground(&world, here, 8, 12);
+    walk(&mut world, walker, to);
+
+    let mut runner = pushing(world);
+    let mut first = Vec::new();
+    loop {
+        let report = runner
+            .step()
+            .unwrap_or_else(|error| panic!("the tick runs: {error}"))
+            .expect("still in the Push");
+        first.extend_from_slice(runner.events());
+        runner.clear_events();
+        if report.segment_ended {
+            break;
+        }
+    }
+    assert_eq!(openings(&first), 1, "round 1: it opens on the walker, once");
+    let before = unit_hp(runner.world(), walker);
+    assert!(before > 0, "the walker lives into round 2");
+    assert_eq!(runner.end_recap(), Ok(true), "the recap closes");
+    assert_eq!(runner.begin_push(), Ok(true), "round 2's Push begins");
+    runner.clear_events();
+    let mut second = Vec::new();
+    play(&mut runner, 15, &mut second);
+    assert!(
+        unit_hp(runner.world(), walker) < before,
+        "the gun goes on firing at the same walker in round 2"
+    );
+    assert_eq!(
+        openings(&second),
+        1,
+        "and round 2 says so, once: it opens on its first target of the Push"
+    );
+}

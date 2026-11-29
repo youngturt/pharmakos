@@ -2370,27 +2370,53 @@ fn failure_lines(
             None => failures.push((*value, NonZeroUsize::MIN)),
         }
     }
-    for (value, times) in failures {
+    let mut failures = failures.into_iter();
+    for (value, times) in failures.by_ref().take(RECAP_LINES_OF_A_KIND) {
         prose.push(' ');
         prose.push_str(&strings::recap_step_failed(value, times));
+    }
+    if let Some(more) = NonZeroUsize::new(failures.count()) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_step_failures_unlisted(
+            RECAP_LINES_OF_A_KIND,
+            more,
+        ));
     }
     Ok(())
 }
 
+/// The most lines of one kind a recap's prose lists: the failed steps'
+/// sentences, and the Sentries'. A played round tells a handful of each; the
+/// bound is for a record read from a save, whose lists are held only to the
+/// segment's line count ([`crate::surface::last_push`]), so that one answer
+/// stays a page and not the whole record. What is left out is counted and
+/// said ([`strings::recap_step_failures_unlisted`],
+/// [`strings::recap_sentry_fire_unlisted`]).
+const RECAP_LINES_OF_A_KIND: usize = 32;
+
 /// What the calling seat's own Sentries fired on in the segment, for
 /// [`Surface::get_recap`]: one sentence a Sentry and card, in the record's
 /// order, pushed onto `prose`; or, for a record that holds no count (one read
-/// from a save of format version 4), the sentence that says so.
+/// from a save of format version 4), the sentence that says so. At most
+/// [`RECAP_LINES_OF_A_KIND`] sentences, and then how many more there are.
 fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
     let Some(rows) = &facts.sentry_fire else {
         prose.push(' ');
         prose.push_str(strings::RECAP_SENTRY_FIRE_UNCOUNTED);
         return;
     };
-    for fire in rows.iter().filter(|fire| fire.seat == seat) {
+    let mut own = rows.iter().filter(|fire| fire.seat == seat);
+    for fire in own.by_ref().take(RECAP_LINES_OF_A_KIND) {
         prose.push(' ');
         prose.push_str(&strings::recap_sentry_fire(
             fire.at, fire.card, fire.own, fire.other,
+        ));
+    }
+    if let Some(more) = NonZeroUsize::new(own.count()) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_sentry_fire_unlisted(
+            RECAP_LINES_OF_A_KIND,
+            more,
         ));
     }
 }

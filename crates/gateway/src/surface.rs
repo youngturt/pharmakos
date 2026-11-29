@@ -2610,12 +2610,23 @@ impl Surface {
                 })?;
                 let at = crate::view::voxel_of_position(at);
                 let fire = crate::strings::CardFire::of(event.value);
-                let card = u8::try_from(fire.card).map_err(|_| {
-                    Error::internal(said!(
-                        "a Sentry fired on card {}, which is not a card's place in a rote",
-                        fire.card
-                    ))
-                })?;
+                // A card's place in a rote, from 1: the bound the save holds a
+                // record to (`last_push`'s `check_sentry_fire`), held here too,
+                // so the gateway never writes a save it would refuse.
+                let card = match u8::try_from(fire.card) {
+                    Ok(card)
+                        if card >= 1
+                            && usize::from(card) <= pharmakos_sim::rote::MAX_ROTE_CARDS =>
+                    {
+                        card
+                    }
+                    _ => {
+                        return Err(Error::internal(said!(
+                            "a Sentry fired on card {}, which is not a card's place in a rote",
+                            fire.card
+                        )));
+                    }
+                };
                 let (own, other) = self
                     .segment_sentry_fire
                     .entry((seat.raw(), [at.x, at.y, at.z], card))
@@ -2691,8 +2702,13 @@ impl Surface {
         if !ended && matches!(phase, MatchPhase::Recap | MatchPhase::Ended) && unrecorded {
             // The segment closed in this drain and its `segment_ended` was
             // dropped with the rest: no record of this round's end opens.
+            // What was counted for that record goes with it: left in place,
+            // the lost round's failed steps and Sentry fire would be told as
+            // the next round's.
             self.recap = None;
             self.recap_lost = Some(core::mem::take(&mut self.segment_dropped));
+            self.segment_failures.clear();
+            self.segment_sentry_fire.clear();
         }
         Ok(())
     }
@@ -7404,6 +7420,62 @@ mod tests {
                 .expect_err("a Sentry stands somewhere")
                 .code(),
             Code::Internal
+        );
+        // A card past what a rote holds is refused here, as the save would
+        // refuse a record that held it.
+        for card in [0, 9, 255] {
+            assert_eq!(
+                surface
+                    .note_for_the_recap(&fired(0, Some(at(20, 5)), card, 0))
+                    .expect_err("no such card")
+                    .code(),
+                Code::Internal,
+                "card {card}"
+            );
+        }
+    }
+
+    /// A segment end the bus dropped loses its record, and what was counted
+    /// for that record with it: the lost round's failed steps and Sentry fire
+    /// are not carried into the next round's recap.
+    #[test]
+    fn a_lost_segment_end_takes_what_was_counted_for_it() {
+        use pharmakos_sim::events::EventKind;
+        use pharmakos_sim::knowledge::Position;
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::runner::MatchPhase;
+        let of = |kind: EventKind, value: i64| pharmakos_sim::events::Event {
+            tick: Tick::new(9),
+            seq: 0,
+            kind,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: Some(Position::from_array([
+                Fx::from_voxels(4),
+                Fx::from_voxels(5),
+                Fx::from_voxels(6),
+            ])),
+            value,
+        };
+        let mut surface = surface();
+        surface
+            .note_for_the_recap(&of(EventKind::StepFailed, 1))
+            .expect("counted");
+        surface
+            .note_for_the_recap(&of(EventKind::FiredOnCard, 1 | (6 << 8)))
+            .expect("counted");
+        assert_eq!(surface.segment_failures.len(), 1);
+        assert_eq!(surface.segment_sentry_fire.len(), 1);
+        // The recap opened, three events were dropped, and no `segment_ended`
+        // arrived for round 1.
+        surface
+            .take_drops(3, MatchPhase::Recap, 1, false)
+            .expect("the drops are counted");
+        assert_eq!(surface.recap_loss().map(|lost| lost.dropped), Some(3));
+        assert!(surface.segment_failures.is_empty(), "gone with the record");
+        assert!(
+            surface.segment_sentry_fire.is_empty(),
+            "gone with the record"
         );
     }
 

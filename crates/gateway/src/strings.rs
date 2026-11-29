@@ -840,16 +840,17 @@ pub fn memo_friendly_fire(fires_on_own_keybearer: bool) -> String {
     format!(
         "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads motion in \
          the quarter it faces and not whose unit moves. Turn it away from the ground your units \
-         cross, or route them around it. {keybearer}"
+         cross, or raise it where they do not walk. {keybearer}"
     )
 }
 
 /// The recap's line for one of the seat's own Sentries and one card of its
 /// rote (S4's plan, step 2: "the recap names the Sentry, the card and the
 /// reading"): where the Sentry stands, in whole voxels, the card, its reading
-/// and how often the gun opened on a unit of the seat's own (`own`) and of
-/// another seat's (`other`). What is counted is the gun opening on a target,
-/// the sim's `fired_on_card`, not each shot.
+/// and how often the gun opened fire on a unit of the seat's own (`own`) and
+/// of another seat's (`other`). What is counted is the gun opening fire, the
+/// sim's `fired_on_card`: its first shot at a target since it rested, since
+/// it fired on another, or since the Push began, and not each shot.
 #[must_use]
 pub fn recap_sentry_fire(at: [i32; 3], card: u8, own: u32, other: u32) -> String {
     let [x, y, z] = at;
@@ -873,6 +874,24 @@ pub fn recap_sentry_fire(at: [i32; 3], card: u8, own: u32, other: u32) -> String
             times(other)
         ),
     }
+}
+
+/// The recap's sentence after its Sentry lines when the seat's Sentries
+/// have more than the recap lists: `listed` were said and `more` were not.
+/// The recap's prose is bounded, and what it leaves out is counted.
+#[must_use]
+pub fn recap_sentry_fire_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!(
+        "Those are the first {listed} of your Sentries' lines; {more} more are not listed here."
+    )
+}
+
+/// The recap's sentence after its failed-step lines when the seat's playbook
+/// met more distinct failures than the recap lists, as
+/// [`recap_sentry_fire_unlisted`] is for the Sentry lines.
+#[must_use]
+pub fn recap_step_failures_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} kinds of failed step; {more} more are not listed here.")
 }
 
 /// The recap's sentence in place of its Sentry lines when the round's
@@ -1412,12 +1431,12 @@ mod tests {
             super::memo_friendly_fire(false),
             "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads \
              motion in the quarter it faces and not whose unit moves. Turn it away from the \
-             ground your units cross, or route them around it. It holds its fire for your \
-             Keybearer alone."
+             ground your units cross, or raise it where they do not walk. It holds its fire \
+             for your Keybearer alone."
         );
         let fires = super::memo_friendly_fire(true);
         assert!(
-            fires.ends_with("around it. It fires on your Keybearer too."),
+            fires.ends_with("do not walk. It fires on your Keybearer too."),
             "{fires}"
         );
         assert!(!fires.contains("  "), "{fires}");

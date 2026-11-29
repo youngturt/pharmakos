@@ -140,26 +140,18 @@ enum SavedRecap {
 }
 
 impl LastPush {
-    /// The save's `last_push` member, as this build's format version writes
-    /// it.
+    /// The save's `last_push` member, in the shape this build's format
+    /// version writes ([`crate::save::SAVE_FORMAT_VERSION`]). There is one
+    /// shape to write: every save this build makes is stamped with its own
+    /// version, and an older version's shape is only ever read
+    /// ([`LastPush::parse_as`]).
     #[must_use]
     pub fn render(&self) -> Json {
-        self.render_as(crate::save::SAVE_FORMAT_VERSION)
-    }
-
-    /// The save's `last_push` member as `format_version` writes it: a
-    /// version-4 text holds no count of Sentry fire
-    /// ([`crate::save::SENTRY_FIRE_ABSENT`]), so one written as version 4
-    /// leaves the member out, as that version did.
-    #[must_use]
-    pub fn render_as(&self, format_version: u32) -> Json {
         let feed = nullable(self.feed.as_ref(), render_feed);
         let recap = match &self.recap {
             SavedRecap::None => object(vec![("none", Json::Bool(true))]),
             SavedRecap::Lost(dropped) => object(vec![("lost", unsigned(*dropped))]),
-            SavedRecap::Facts(facts) => {
-                object(vec![("facts", render_facts(facts, format_version))])
-            }
+            SavedRecap::Facts(facts) => object(vec![("facts", render_facts(facts))]),
         };
         object(vec![("feed", feed), ("recap", recap)])
     }
@@ -663,7 +655,7 @@ fn check_sentry_fire(
         openings = openings
             .checked_add(u64::from(row.own))
             .and_then(|sum| sum.checked_add(u64::from(row.other)))
-            .ok_or_else(|| Error::internal("more Sentry openings than a count holds"))?;
+            .ok_or_else(|| damaged("its recap holds more Sentry openings than a count holds"))?;
     }
     if openings > most {
         return Err(damaged(said!(
@@ -807,11 +799,11 @@ fn parse_feed(value: &Json) -> Result<SavedFeed, Error> {
     })
 }
 
-fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
+fn render_facts(facts: &RecapFacts) -> Json {
     let seat_value = |seat: SeatId, key: &str, value: Json| {
         object(vec![("seat", seat_json(seat)), (key, value)])
     };
-    let mut members = vec![
+    object(vec![
         ("round", unsigned(facts.round)),
         ("ticks", unsigned(facts.ticks)),
         (
@@ -888,16 +880,13 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
                     .collect(),
             ),
         ),
-    ];
-    // Format version 5's member: the count, or `null` for a record that holds
-    // none. Version 4 wrote no such member.
-    if format_version != crate::save::SENTRY_FIRE_ABSENT {
-        members.push((
+        // Format version 5's member: the count, or `null` for a record that
+        // holds none (one read from a version-4 save).
+        (
             "sentry_fire",
             nullable(facts.sentry_fire.as_deref(), render_sentry_fire),
-        ));
-    }
-    object(members)
+        ),
+    ])
 }
 
 /// The record's count of Sentry fire, a row a seat, place and card.
@@ -1382,9 +1371,9 @@ mod tests {
     }
 
     /// S4's slice 1: the recap's Sentry fire goes through the save's codec as
-    /// it is. A version-4 record holds no count: it is written without the
-    /// member, read back as not counted, and written on by this build as
-    /// `null`; and neither version reads the other's shape.
+    /// it is, in the text this test pins. A version-4 record holds no count:
+    /// it has no such member, is read back as not counted, and is written on
+    /// by this build as `null`; and neither version reads the other's shape.
     #[test]
     fn the_sentry_fire_round_trips_and_version_4_holds_none() {
         use super::{parse_facts, render_facts};
@@ -1392,20 +1381,43 @@ mod tests {
         let (_, facts) = facts_with_sentry_fire();
         let now = crate::save::SAVE_FORMAT_VERSION;
         let before = crate::save::SENTRY_FIRE_ABSENT;
-        let rendered = render_facts(&facts, now);
+        let rendered = render_facts(&facts);
         assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        // The member's text on a player's disk, row by row.
+        let listed = match rendered.get("sentry_fire") {
+            Some(Json::Array(listed)) => listed.clone(),
+            other => panic!("the count is a list: {other:?}"),
+        };
+        let compact = |value: &Json| {
+            pharmakos_proto::json::write(value)
+                .split_whitespace()
+                .collect::<String>()
+        };
+        assert_eq!(
+            listed.iter().map(compact).collect::<Vec<String>>(),
+            vec![
+                r#"{"seat":0,"at":[-3,9,7],"card":1,"own":2,"other":0}"#,
+                r#"{"seat":0,"at":[20,5,7],"card":1,"own":1,"other":4}"#,
+                r#"{"seat":0,"at":[20,5,7],"card":2,"own":0,"other":1}"#,
+                r#"{"seat":1,"at":[3,9,7],"card":8,"own":1,"other":0}"#,
+            ]
+        );
 
         let uncounted = super::RecapFacts {
             sentry_fire: None,
             ..facts.clone()
         };
-        let old = render_facts(&facts, before);
-        assert!(old.get("sentry_fire").is_none(), "version 4 wrote no count");
+        // Version 4's shape: the same record with no such member.
+        let mut old = rendered.clone();
+        let Json::Object(members) = &mut old else {
+            panic!("the facts are an object");
+        };
+        members.retain(|(key, _)| key != "sentry_fire");
         assert_eq!(
             parse_facts(&old, before).expect("version 4 reads"),
             uncounted
         );
-        let carried = render_facts(&uncounted, now);
+        let carried = render_facts(&uncounted);
         assert_eq!(carried.get("sentry_fire"), Some(&Json::Null));
         assert_eq!(
             parse_facts(&carried, now).expect("it reads back"),
@@ -1477,7 +1489,7 @@ mod tests {
         type RowEdit<'a> = &'a dyn Fn(&mut Vec<(String, Json)>);
         let (_, facts) = facts_with_sentry_fire();
         let now = crate::save::SAVE_FORMAT_VERSION;
-        let rendered = render_facts(&facts, now);
+        let rendered = render_facts(&facts);
         let edited = |edit: RowEdit<'_>| {
             let mut value = rendered.clone();
             let Json::Object(members) = &mut value else {

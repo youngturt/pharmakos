@@ -1,0 +1,88 @@
+{
+  "format": "pharmakos.save",
+  "stamp": {
+    "format_version": 4,
+    "rules_hash": "55558e88110ebf40",
+    "verifier_version": "0.1.0-s4.0",
+    "snapshot_version": 18
+  },
+  "config": {
+    "match_id": "m-fpstream2-save",
+    "seed": "0x00000000ca5caded",
+    "seats": 2,
+    "human_seat": null,
+    "segment_lengths_ms": [
+      3000
+    ],
+    "round_limit": 3,
+    "preset": "custom"
+  },
+  "boundary": "lull",
+  "round": 1,
+  "lull_offset": 2,
+  "snapshot": "Eu3b8tIMAAIAAQKQA5ADAhQUAggIAv////8P/////w8C/////w//////DwIBAQIAAAIAAAIAAAIAAAIAAAL/////D/////8PAv////8P/////w8IAAECAwQFBgcIAAAAAAEBAQEIAQICAwECAgMYgICwFoCAsAGAgKACgIDAFoCAwAGAgKACgICwFoCA0AGAgKACgICgFoCAwAGAgKACgICoFoCAqBaAgOgBgIC4FoCAuBaAgOgBgICoFoCAyBaAgOgBgICYFoCAuBaAgOgBGICAsBaAgLABgICgAoCAwBaAgMABgICgAoCAsBaAgNABgICgAoCAoBaAgMABgICgAoCAqBaAgKgWgIDoAYCAuBaAgLgWgIDoAYCAqBaAgMgWgIDoAYCAmBaAgLgWgIDoAQgAAAAAAAAAAAjYBMgByAHIAdgEyAHIAcgBCAAAAAABAQEBCAAAAAAAAAAACP////8P/////w//////D/////8P/////w//////D/////8P/////w8IAAAAAAAAAAAIAAAAAAAAAAAI/////w//////D/////8P/////w//////D/////8P/////w//////Dwj/////D/////8P/////w//////D/////8P/////w//////D/////8PCP////8P/////w//////D/////8P/////w//////D/////8P/////w8I/////w//////D/////8P/////w//////D/////8P/////w//////DwIAAQIAAQaAgLAWgIDAAYCAoAKAgKgWgIC4FoCA6AECAQECAAAC8C7wLgIAAAICAgIAAAIAAAIAAAIAAAICAgIAAAL/////D/////8PAgAAAgAAAgAAAv////8P/////w8C/////w//////DwL/////D/////8PAgAAAgAAAgAAAgAAAgEBAgAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgArC3h+n80cCNoQG49eq+0/v5w4oBvqj7zJeysf5evYSs7LuY3fQgm6K7y+bGiN0e3o/uytS/hMgbvaf81O3u5NIEiYaSv4KXif3vAfzRisHfke3YgQHT6t2ow5CztS7O4o7L9pHhrgTdmJLJgu36uvEBqeuD8/X8q4sCm7/3g9bc6+926MzH3qHFqoXKAfHgxfbEpbu5IPj+j83Gu9K0Pvzk6YOd5Jq9PK7bhPDXmL6HT9Ga6+KZ6Krecv+yzaO++arT7QGljebG2fbniV6BoaSUrLHfq3uLqpKIqYXVhguptZ76sqvM0bcBn6+K8NfjubYw2Nmyl5iTp+CiAcyRiurWoo72PMiImPXGzd+9kgHon8TUn9qOy0KRqILh9922uVyJ5I7Qi5ax3N4Br+fH3+Hkj+ClAYSwpdj7ye6jVZCCuuTzjpuiI6OI8fjQ48edQtqCqOGxqvPQIpDa46X4p5ucE4uY65/t76CfJOXQnZ6Cgo33AqWU0cOn/tDrKKzwv7O8/MLRtwHtzrCDxuDjxfUBrPqS9ZHu3vuTAYrK0Y2u6smtlQHa4P6gg77Q05oB4IDlkpWvoOKSAYHQrbXQ7f3pnQH3vbmbldTcn8wBnKLDpuvJqK7iAfP3u6KGx6PFogGNzqyUs5D60GbioIfyrbzpt/YBuoie1LuuxLFxlNXym9mgtKk65oOpyPaugrWkAYS4iqTv6JWYswHzmOrL0bal81bEuJuIlpjBhHS+lr+X+P6bh8kBkfiDrPe/mapLoa3Chbyx57te7f+eu9bR44k/xsXW0PeOoex4wOz+w7CjyZWxAc224K6ThprTpwGvjYTq2aOplQmEv8eBlOP90UOhs+Sl2tKm7SbI6Ze40vz7q0TsgOnRlKOS7EDwiqnm663tqArV3NWkoPHOlXP9ucfHyqqIzHXdx8bwnN6N/HLggIDInPfouV/3ruX11a+GgCyIzqqr4taK7/kBrf3G26aTveMzmPrF7f3jt7R92ejX3MPi8dVi46uM+YbAi/bgAaTF4eOLsITLhwGwqfPLxMTanXbIuO6ik5i419EB0bDBh4/ttYVd3q36+Jquroa8Ad2Y7+7j392hiwHR1rmu6pTGs7QB7pmxxMPl8pNklr2p0aag9fulAYGruvj0ypLpGrv9r8uJxMqXGeDV66+O55iL2AHgupD36In46kaC7tfBgMTrl5AB/9+AjeGv+YYK1e6twsGr1LXGAaDhupLj59iEyQGE9IDpx6ndhpABlJTpwars2aamAfainZnenc6BzQG4/6HWk/HLj1nxnsCgwv3F6tUB27aW8eSekMD4Aajbrr2+rMPPtAH24b7FjranjGuF7tnd6eLziaMB5/aL0b/79eUclqv5sNOKi/H9AZjlo+WsmrPvNYuqvbbXxLWQR56H76+m+uPPwgGxw/vni4rJhKYB4O/G8eHkw/p/+MWl7o/s36XaAaXrvu6GiKvZ1wH0k4Tel9Lm/lWmzKzu/6jCrNoBvuaLhNO5ruPeAbeKi7n/tKuJwgGmiqruypqK090BrJzVpdXO8Mp23P3Rno7iusNr+8WijvrRhYLjAZKZtI7aiua0dranscC75KHnkwHKgKvg9PWN912EmZn2sb/br5MB3embz7yqxOHeAaGb0d2oltXQ+gHu3Yeqwa/+sYoB77XCqLLXrrnUAafA98+y/PyfjgGlgKCD6Z/96soBuKyXq/PNxdw1i5ScqsmqpPRi5ZT1l6v7v+o66fab/oriiou7AZyX2ZfGz7Cj1QGyyuzMromDsQvf0I3qi4DIhD/Ag/75xeKekOIBp8eLgPPmoPlnnY6BxKHSpLPPAc/+w/6GqLKPCc/+w/6GqLKPCc/+w/6GqLKPCb6YtKaa+KL7eM/+w/6GqLKPCc/+w/6GqLKPCfn8vPbtxsuTbLbl85GbhMX7IeX26abvgKebywHxkpGV7v+T1vMBsfz88qrDs+p7z/7D/oaoso8Jz/7D/oaoso8Jz/7D/oaoso8JvZbC97jZ/L3uAZ+botrE/riFmwHP/sP+hqiyjwnP/sP+hqiyjwn62v21kK2y9LYBpv+E0J6cjtu4AcvbrOrm2ruDdODU1ovdlpH26gHMl8bh8Zntqm7P/sP+hqiyjwnP/sP+hqiyjwmAoZ26nZLT9IUB856CiYLdssKwAb662Pmtx6jxP8/+w/6GqLKPCc/+w/6GqLKPCbv9kOqo3ZPz7AGCntr47drR9n/l7smD8LzP32KFiejd3/P6nwmdtoDJj9idzku2hpz1wc+NyPoBz/7D/oaoso8J4rKv3f7Pu+tV1bTAzpn7+KVNpbvAxv3526Vwz/7D/oaoso8Jz/7D/oaoso8Jz/7D/oaoso8JxfLy9q6wheq+Ab2+ttmruYS2IcHvpf204J/HIpaDws3pi8b8vwHykeq01JGPzN8Bz/7D/oaoso8Jz/7D/oaoso8J9Ov+8//rvvzuAffLlJ3hwaPAtAHP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwmgoPmJjfn2yeUBpef9t5W32Moiy7Gy4p6MqrrsAebGo8rlj9PLhgHP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwmQ8Oub7ML47BO6jd7K6YzDkT+Zj+n32IP9jG/B3Zjky4ayscQB2NOX+M/1lJ5ZprXD9/yXk/M4z/7D/oaoso8Jz/7D/oaoso8Jz/7D/oaoso8Jz/7D/oaoso8JxdXlnIybip1+z/7D/oaoso8Jyvj+ipWg/6m7AeOWsdPV64KGxQGau9S+xry37Vjwz4TU7Iydr/AB0O2Wr5aOv/Ygq577/Mbxq/S8Ac/+w/6GqLKPCc/+w/6GqLKPCc/+w/6GqLKPCe/cgsOngo/IrgG1oZe/1sDw/H7Sm4/1y+fKwgS5t9ikyZX9+tMBz/7D/oaoso8Jz/7D/oaoso8Jk6KggdTojrgj86P8kuqastzbAfiMn86E5qfo8wHP/sP+hqiyjwno3o+0ibWKx4kB/YT+x6iUiL71AaDP8bnPuc/QWPrYqJOLnpmdFKz5uo+Z7Y25DviHk7Kb89jVmgHP9pGvqIb29cABz/7D/oaoso8JxMPr2ZHawIc2y/39oN2KmI2LAbCiz+yVisKRwAHP/sP+hqiyjwmMq+Cch/Pw/JUBkM3X+9v7pOlfvdzP0+CLhox19aCamby8o/KoAdDhlMmIztaLIfeTodzSl+XDdLDhw/a0kueTVqqJ1amUz4bT+QHP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwmtuJno08bC844BpvLLkYiHktVy9JyspJ/LsL3BAZbTuJC3wLGhLIyshYXigp/ec8ysnuua5cWBH6nnxbfQirOhrQGpuemos9qbiHXP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwnP/sP+hqiyjwngtNK3/OSn7kuc9Pm6humTqB/4xqaE6s25294Bj9btvfrA7sGHAc/+w/6GqLKPCc/+w/6GqLKPCc/+w/6GqLKPCZ2OgcSh0qSzzwHy1rHyrI+F3M0BzajD6Zfg4PQYz/7D/oaoso8JCAEBAQEBAQEBCAAAAAAAAAAACAAAAAAAAAAACAAAAAAAAAAACAAAAAAAAAAACAAAAAAAAAAAAAABAQMB8C4AAPAuAP8AAv////8P/////w8C/////w//////DwIAAAL/////D/////8PAv////8P/////w8C/////w//////DwIAAAIAAAL/////D/////8PBgAAAAAAAAL/////D/////8PAgAAAv////8P/////w8CAAACAAAC/////w//////DwIAAAIAAAIAAAAAAv////8P/////w8CAAAAAAIAAAL/////D/////8PAv////8P/////w8C/////w//////DwIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "seats": [
+    {
+      "seat": 0,
+      "notebook": "",
+      "drafts": [],
+      "seal": {
+        "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 362, \"y\": 22, \"z\": 36}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
+        "round": 1,
+        "filed_by_the_gateway": false,
+        "report_hash": "6ff3435f6898fd3a",
+        "plan_fingerprint": "d1351838b896f30e"
+      },
+      "handles": [],
+      "memos": []
+    },
+    {
+      "seat": 1,
+      "notebook": "",
+      "drafts": [],
+      "seal": {
+        "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"wait0\", \"hold\": {\"ms\": 250}}, {\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 360, \"y\": 357, \"z\": 29}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
+        "round": 1,
+        "filed_by_the_gateway": false,
+        "report_hash": "248ee8b4a310c04e",
+        "plan_fingerprint": "9ee8fe8250f5fc51"
+      },
+      "handles": [],
+      "memos": []
+    }
+  ],
+  "last_push": {
+    "feed": {
+      "round": 1,
+      "segment": 0,
+      "anchor_tick": 0,
+      "dropped_since": 0,
+      "lines": [
+        {
+          "at_ms": 0,
+          "kind": "match_started",
+          "text": "The match opened.",
+          "audience": {
+            "to": "public"
+          },
+          "witnesses": [],
+          "memo": null
+        },
+        {
+          "at_ms": 0,
+          "kind": "lull_opened",
+          "text": "The Lull opened: seals may be written.",
+          "audience": {
+            "to": "public"
+          },
+          "witnesses": [],
+          "memo": null
+        }
+      ]
+    },
+    "recap": {
+      "none": true
+    }
+  }
+}
+

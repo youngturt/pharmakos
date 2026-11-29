@@ -446,7 +446,7 @@ impl Save {
         // A version-3 save, read back, is written back as it was read: no
         // member. Every save this build makes holds one.
         if let Some(last_push) = &self.state.last_push {
-            entries.push(("last_push", last_push.render_as(self.stamp.format_version)));
+            entries.push(("last_push", last_push.render()));
         }
         json::write(&object(entries))
     }
@@ -535,7 +535,7 @@ impl Save {
             .ok_or_else(|| damaged("its snapshot is not base64"))?;
         let mut seats: Vec<SavedSeat> = Vec::new();
         for seat in array_at(&root, "seats")? {
-            seats.push(parse_seat(seat)?);
+            seats.push(parse_seat(seat, format_version)?);
         }
         // Required from version 4, and absent before it: a save of version 4
         // or later without it, or an older one with it, is not one this build
@@ -757,7 +757,7 @@ fn seat_json(seat: &SavedSeat) -> Json {
     ])
 }
 
-fn parse_seat(value: &Json) -> Result<SavedSeat, Error> {
+fn parse_seat(value: &Json, format_version: u32) -> Result<SavedSeat, Error> {
     let seat = u8::try_from(integer(member(value, "seat")?, "seat")?)
         .map_err(|_| damaged("a seat number does not fit"))?;
     let listed = array_at(value, "drafts")?;
@@ -824,6 +824,17 @@ fn parse_seat(value: &Json) -> Result<SavedSeat, Error> {
             return Err(damaged("a memo is not a string"));
         };
         let memo = Memo::parse(name).map_err(|error| damaged(error.said()))?;
+        // The friendly-fire memo is format version 5's (S4's slice 1): an
+        // older save that holds it is not one its version wrote.
+        if memo == Memo::FriendlyFire && format_version <= SENTRY_FIRE_ABSENT {
+            return Err(damaged(said!(
+                "it is format version {} and seat {} holds the memo `{}`, which that version \
+                 never issued",
+                format_version,
+                seat,
+                memo.name()
+            )));
+        }
         if memos.contains(&memo) {
             return Err(damaged(said!(
                 "seat {}'s memo `{}` is issued twice, and a memo is issued once a match",
@@ -1054,7 +1065,8 @@ impl Save {
     ///   segment and `DRAINS_BEYOND_TICKS` more, for the longest segment of
     ///   this match's **own** ladder over the rounds it plays
     ///   ([`longest_segment_ticks`]), each line at most `MAX_LINE_CHARS`, and
-    ///   the recap's record beside it;
+    ///   the recap's record beside it, whose failed steps and rows of Sentry
+    ///   fire are each no more than those lines;
     /// * the planning snapshot, at [`SNAPSHOT_BYTES_PER_VOXEL`] a voxel of
     ///   the rules' map.
     ///
@@ -1111,8 +1123,11 @@ impl Save {
             mul(count(crate::feed::MAX_LINE_CHARS)?, BYTES_PER_CHAR)?,
             512,
         )?;
-        // The feed's lines, and as many failed steps in the record beside it.
-        let feed = mul(lines, add(line, 64)?)?;
+        // The feed's lines, and in the record beside it as many failed steps
+        // (64 bytes each) and as many rows of Sentry fire (each row counts an
+        // opening, which was a line; 512 bytes each, its five numbers at
+        // their widest with the text's indentation).
+        let feed = mul(lines, add(line, 64 + 512)?)?;
 
         let [x, y, z] = rules.map_size_voxels();
         let mut voxels: u64 = 1;
@@ -1501,6 +1516,25 @@ mod tests {
         mixed.stamp.format_version = super::LAST_PUSH_ABSENT;
         let error = Save::parse(&mixed.render()).expect_err("version 3 never carried it");
         assert_eq!(error.code(), Code::InvalidArgument);
+    }
+
+    /// The friendly-fire memo is format version 5's (S4's slice 1): a save of
+    /// an older version that holds it is not one its version wrote.
+    #[test]
+    fn an_older_save_holding_the_friendly_fire_memo_is_refused() {
+        let mut written = save();
+        if let Some(seat) = written.state.seats.first_mut() {
+            seat.memos.push(Memo::FriendlyFire);
+        }
+        Save::parse(&written.render()).expect("version 5 issues it");
+        written.stamp.format_version = super::SENTRY_FIRE_ABSENT;
+        let error = Save::parse(&written.render()).expect_err("version 4 never issued it");
+        assert_eq!(error.code(), Code::InvalidArgument);
+        assert!(
+            error.message().contains("friendly_fire"),
+            "{}",
+            error.message()
+        );
     }
 
     /// A saved draft is held to `save_draft`'s bounds at load: its id, its
