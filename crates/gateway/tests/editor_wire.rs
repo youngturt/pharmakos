@@ -246,6 +246,12 @@ fn the_new_planning_methods_are_closed_in_a_push() {
             "new_rule",
             format!("{{\"playbook_jsonc\":{}}}", quote(ONE_RULE)),
         ),
+        (
+            "compose_build_target",
+            String::from(
+                r#"{"beacon_id":"b_00","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
+            ),
+        ),
     ] {
         let response = call(&mut surface, &token, method, &params);
         assert_eq!(code(&response), "PHASE_CLOSED", "{method}: {response:?}");
@@ -814,4 +820,231 @@ fn the_beacon_detail_shows_a_written_zero() {
             "{pointer}: {mine:?}"
         );
     }
+}
+
+/// `compose_build_target`'s parameters: the beacon, the blueprint, the clicked
+/// voxel and the facing.
+fn point_target(beacon: &str, blueprint: &str, at: [i32; 3], turns: u32) -> String {
+    let [x, y, z] = at;
+    format!(
+        r#"{{"beacon_id":"{beacon}","blueprint_id":"{blueprint}","at":{{"x":{x},"y":{y},"z":{z}}},"rotation_quarter_turns":{turns}}}"#
+    )
+}
+
+/// S4's slice 1 (decisions-log item 243): one click near seat 0's core
+/// composes a Sentry's Build target on the ground. Its anchor is the voxel a
+/// structure stands in on the clicked column, whatever height the click
+/// named; its facing is the one asked, left out when it is north. A golden.
+/// Written into a row as it came, the target draws none of the verifier's
+/// refusals of a place or a rotation, and, facing the core it stands beside,
+/// it draws the Ledger's arc warning.
+#[test]
+fn compose_build_target_answers_a_target_standing_on_the_ground() {
+    let mut surface = hosted(2, SEGMENT_MS, 3);
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let (_, [cx, cy, cz]) = support::core_beacon(&surface, 0);
+    let (x, y) = (cx + 6, cy);
+    let ground = surface
+        .host()
+        .expect("hosted")
+        .world()
+        .standing_point([x, y, 0])
+        .map(pharmakos_sim::math::fixed::Fx::floor_voxels);
+    // The click's height is not read: far above the ground, and below it.
+    for click_z in [cz + 20, 0] {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_build_target",
+            &point_target("b_00", "sentry", [x, y, click_z], 3),
+        );
+        let target = result(&response, "compose_build_target")
+            .get("target")
+            .cloned()
+            .expect("a target");
+        assert_eq!(text_of(&target, "blueprint_id"), "sentry");
+        let [gx, gy, gz] = ground;
+        assert_eq!(
+            [
+                number(&target, &["anchor", "voxel", "x"]),
+                number(&target, &["anchor", "voxel", "y"]),
+                number(&target, &["anchor", "voxel", "z"]),
+            ],
+            [i64::from(gx), i64::from(gy), i64::from(gz)],
+            "the anchor stands on the ground of the clicked column"
+        );
+        assert_eq!(number(&target, &["rotation_quarter_turns"]), 3);
+    }
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_build_target",
+        &point_target("b_00", "sentry", [x, y, cz], 3),
+    );
+    support::write_golden(
+        "compose_build_target",
+        &pharmakos_gateway::rpc::render(&response),
+    );
+    let target = result(&response, "compose_build_target")
+        .get("target")
+        .cloned()
+        .expect("a target");
+
+    // Facing north is proto3's zero, left out as the canonical form leaves it.
+    let north = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_build_target",
+        &point_target("b_00", "autocannon", [x, y, cz], 0),
+    );
+    let north = result(&north, "compose_build_target")
+        .get("target")
+        .cloned()
+        .expect("a target");
+    assert_eq!(text_of(&north, "blueprint_id"), "autocannon");
+    assert_eq!(north.get("rotation_quarter_turns"), None);
+
+    // The target, written into a row as it came: no refusal of its place or
+    // its rotation; and a Sentry six columns east of the core facing west has
+    // the core in its arc, which the Ledger says.
+    let row = pharmakos_proto::json::write(&target);
+    let playbook = ONE_RULE.replace(
+        r#"[{"label": "wait", "hold": {"ms": 90000}}]"#,
+        &format!(
+            r#"[{{"label": "raise", "interface": {{"beacon": {{"beacon_id": "b_00"}}, "rows": [{{"add_build_target": {{"target": {row}}}}}]}}}}]"#
+        ),
+    );
+    assert_ne!(playbook, ONE_RULE);
+    let report = result(
+        &call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "verify_plan",
+            &format!(
+                "{{\"playbook_jsonc\":{},\"depth\":\"full\"}}",
+                quote(&playbook)
+            ),
+        ),
+        "verify_plan",
+    );
+    let codes: Vec<String> = array_of(report.get("report").expect("a report"), "diagnostics")
+        .iter()
+        .map(|diagnostic| text_of(diagnostic, "code"))
+        .collect();
+    for refusal in ["E0402", "E0403", "E0416", "E0505", "E0011"] {
+        assert!(
+            !codes.iter().any(|code| code == refusal),
+            "{refusal} in {codes:?}"
+        );
+    }
+    assert!(
+        codes.iter().any(|code| code == "W0710"),
+        "the Sentry faces its own core: {codes:?}"
+    );
+}
+
+/// `compose_build_target`'s refusals, in words: a column outside the sphere
+/// (past its edge, far beyond it), a column off the map or at the ends of
+/// `i32`, a blueprint no Build target stands on one column (a wall, a queued
+/// Spire, a name that names none), a rotation past three, and a voxel that
+/// is no voxel.
+#[test]
+fn compose_build_target_refuses_in_its_words() {
+    let mut surface = hosted(2, SEGMENT_MS, 3);
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let (_, [cx, cy, cz]) = support::core_beacon(&surface, 0);
+    let radius = support::sphere_radius(&surface);
+    let mut refused = |params: &str| {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_build_target",
+            params,
+        );
+        (code(&response), message(&response))
+    };
+    for far in [[cx - radius - 1, cy, cz], [cx - radius - 40, cy, cz]] {
+        let (code, words) = refused(&point_target("b_00", "sentry", far, 0));
+        assert_eq!(code, "INVALID_ARGUMENT", "{far:?}");
+        assert!(words.starts_with("outside the sphere"), "{far:?}: {words}");
+    }
+    for off in [[-1, cy, cz], [i32::MAX, i32::MIN, 0], [cx, 1_000_000, 0]] {
+        let (code, words) = refused(&point_target("b_00", "sentry", off, 0));
+        assert_eq!(code, "INVALID_ARGUMENT", "{off:?}");
+        assert!(words.starts_with("no ground here"), "{off:?}: {words}");
+    }
+    for blueprint in ["wall", "resonance_spire", "sentries", ""] {
+        let (code, words) = refused(&point_target("b_00", blueprint, [cx + 6, cy, cz], 0));
+        assert_eq!(code, "INVALID_ARGUMENT", "{blueprint}");
+        assert!(
+            words.contains("no blueprint a Build target stands on one column")
+                || words.contains("names the blueprint"),
+            "{blueprint}: {words}"
+        );
+    }
+    for turns in [4, 7, 4_000_000_000_u32] {
+        let (code, words) = refused(&point_target("b_00", "sentry", [cx + 6, cy, cz], turns));
+        assert_eq!(code, "INVALID_ARGUMENT", "{turns}");
+        assert!(words.contains("0 to 3"), "{turns}: {words}");
+    }
+    let good = point_target("b_00", "sentry", [cx + 6, cy, cz], 0);
+    let voxel = format!("{{\"x\":{},\"y\":{cy},\"z\":{cz}}}", cx + 6);
+    for odd in [
+        format!("{{\"x\":{},\"y\":{cy},\"z\":{cz},\"w\":0}}", cx + 6),
+        format!("{{\"x\":{},\"y\":{cy}}}", cx + 6),
+        String::from("7"),
+    ] {
+        let params = good.replacen(&voxel, &odd, 1);
+        assert_ne!(params, good);
+        let (code, words) = refused(&params);
+        assert_eq!(code, "INVALID_ARGUMENT", "{odd}");
+        assert!(words.contains("is a voxel"), "{odd}: {words}");
+    }
+}
+
+/// A beacon that is not the caller's own, a foreign handle and a name that
+/// names nothing are one `NOT_FOUND`, worded alike; and the other seat's
+/// ground is not composed on from this seat's core, whose sphere is not
+/// there.
+#[test]
+fn compose_build_target_answers_only_about_the_callers_own_beacons() {
+    let mut surface = hosted(2, SEGMENT_MS, 3);
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let (_, [cx, cy, cz]) = support::core_beacon(&surface, 0);
+    let (_, [ox, oy, oz]) = support::core_beacon(&surface, 1);
+    let near_theirs = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_build_target",
+        &point_target("b_00", "sentry", [ox + 2, oy, oz], 0),
+    );
+    assert_eq!(code(&near_theirs), "INVALID_ARGUMENT");
+    assert!(
+        message(&near_theirs).starts_with("outside the sphere"),
+        "seat 0's own sphere is not there: {}",
+        message(&near_theirs)
+    );
+    let mut words = Vec::new();
+    for name in ["e_01", "e_00", "b_09", "b_", "x"] {
+        let refused = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_build_target",
+            &point_target(name, "sentry", [cx + 6, cy, cz], 0),
+        );
+        assert_eq!(code(&refused), "NOT_FOUND", "{name}");
+        words.push(message(&refused).replace(name, "NAME"));
+    }
+    words.dedup();
+    assert_eq!(words.len(), 1, "one refusal, worded alike: {words:?}");
 }

@@ -3843,6 +3843,7 @@ impl Surface {
             Method::SetValueText => self.set_value_text(subject, request),
             Method::NewRule => self.new_rule(request),
             Method::ComposeWallBox => self.compose_wall_box(subject, request, vision),
+            Method::ComposeBuildTarget => self.compose_build_target(subject, request, vision),
             Method::SubmitPlan => self.submit_plan(subject, request),
 
             // The view.
@@ -7074,6 +7075,14 @@ mod tests {
                 surface.compose_wall_box(
                     seat,
                     &request("compose_wall_box", "{}"),
+                    &crate::fog::Blind,
+                ),
+            ),
+            (
+                "compose_build_target",
+                surface.compose_build_target(
+                    seat,
+                    &request("compose_build_target", "{}"),
                     &crate::fog::Blind,
                 ),
             ),

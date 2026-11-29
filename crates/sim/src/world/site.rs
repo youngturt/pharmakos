@@ -566,6 +566,21 @@ pub fn ground_under_walls(world: &World, x: i32, y: i32) -> Option<i32> {
     ground_under_walls_metered(world, x, y, &())
 }
 
+/// Whether a structure anchored at the voxel `at` lies inside `beacon`'s
+/// sphere, as the Build mandate judges every target before it is paid for
+/// ([`crate::mandate::inside_sphere`]); `None` for a voxel no coordinate
+/// holds.
+///
+/// Public for one reader outside the sim: the gateway's
+/// `compose_build_target` (S4's slice 1), a planning read over the frozen
+/// world in a Lull that answers a target the Build mandate will take, so the
+/// two cannot disagree. It reads the beacon and structure tables and steps
+/// nothing.
+#[must_use]
+pub fn anchor_inside_sphere(world: &World, beacon: BeaconId, at: [i32; 3]) -> Option<bool> {
+    voxel_point(at).map(|point| crate::mandate::inside_sphere(world, beacon, point))
+}
+
 /// [`ground_under_walls`], one unit to `meter` a voxel of the column's fall
 /// it reads ([`crate::seams::Meter`]; dunit part 2): what [`check_wall`]
 /// charges a decision committing a wall row.
