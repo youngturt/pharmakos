@@ -630,7 +630,11 @@ fn copy_folder_files(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `library/`'s templates and its `LICENSE`, and nothing else.
+/// `library/`'s JSONC files and its `LICENSE`, and nothing else, each at the
+/// place it has under `library/`: the templates at the top, which is all the
+/// gateway's listing reads, and the rotes in `rotes/` (decisions-log item
+/// 242). A file copied flat out of a subfolder would be listed as a template
+/// and refused as not a playbook.
 fn copy_library(from: &Path, to: &Path) -> Result<(), String> {
     let mut files: Vec<PathBuf> = Vec::new();
     walk(from, &mut files).map_err(|error| format!("reading {}: {error}", from.display()))?;
@@ -642,7 +646,10 @@ fn copy_library(from: &Path, to: &Path) -> Result<(), String> {
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("jsonc"));
         if template || name == "LICENSE" {
-            copy_file(&file, &to.join(&name))?;
+            let relative = file
+                .strip_prefix(from)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            copy_file(&file, &to.join(relative))?;
             copied += 1;
         }
     }
