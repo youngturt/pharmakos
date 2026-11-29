@@ -835,26 +835,30 @@ impl Surface {
     /// `compose_build_target`: a Build target that stands on one column, from
     /// one map click (S4's slice 1; decisions-log item 243). Its anchor is the
     /// voxel a structure stands in on the clicked column, the sim's own
-    /// [`pharmakos_sim::world::World::standing_point`] over a column the sim's
-    /// [`pharmakos_sim::site::ground_under_walls`] says holds ground, judged
-    /// by the sim's own [`pharmakos_sim::site::anchor_inside_sphere`] against the
-    /// beacon's sphere, so the answer is a target the Build mandate takes, or
-    /// a refusal in words. The sim takes a target's voxel as it is written
-    /// and does not move it to the ground, so a seat that does not draw the
-    /// map (the built-in operator, an agent's) has no other way to name one.
+    /// [`pharmakos_sim::site::point_anchor`]: the voxel over the column's
+    /// ground under any wall, the ground [`Surface::compose_wall_box`] reads,
+    /// inside the beacon's sphere by the Build mandate's own test, and air.
+    /// So the answer is a target the Build mandate builds as the world
+    /// stands, or a refusal in words. The sim takes a target's voxel as it is
+    /// written and does not move it to the ground, so a seat that does not
+    /// draw the map (the built-in operator, an agent's) has no other way to
+    /// name one.
     ///
     /// **Only in a Lull** and **own beacons only**, as
     /// [`Surface::compose_wall_box`] is and for its reasons. It does not say
-    /// whether something already stands on the column: that is the Push's to
-    /// find, and saying it would tell a seat of a structure it may not see.
-    /// Nothing is stepped.
+    /// whether a structure or a beacon already stands on the column: that is
+    /// the Push's to find, and saying it would tell a seat of a structure it
+    /// may not see. A wall on the column's ground is said, and only of a
+    /// voxel inside the beacon's sphere, which the seat sees. Nothing is
+    /// stepped.
     ///
     /// # Errors
     ///
     /// `PHASE_CLOSED` outside a Lull; `NOT_FOUND` for a beacon that is not the
     /// seat's own; `INVALID_ARGUMENT` for a blueprint no Build target stands
     /// on one column, a rotation past three, a voxel that is no voxel, no
-    /// ground under the column, or a column outside the beacon's sphere.
+    /// ground under the column, a column outside the beacon's sphere, or a
+    /// wall standing on the column's ground.
     pub(super) fn compose_build_target<V: crate::fog::Vision>(
         &self,
         subject: crate::token::Subject,
@@ -1601,41 +1605,29 @@ pub(crate) fn is_draft_id(text: &str) -> bool {
 }
 
 /// The voxel a structure stands in on the column of `at`, inside `beacon`'s
-/// sphere (`compose_build_target`): the sim's standing point over a column
-/// the sim says holds ground, judged by the sim's own sphere check.
+/// sphere (`compose_build_target`): the sim's own answer, its refusals put in
+/// the gateway's words.
 ///
 /// # Errors
 ///
-/// `INVALID_ARGUMENT` in the gateway's words: no ground here, or outside the
-/// sphere.
+/// `INVALID_ARGUMENT` in the gateway's words: no ground here, outside the
+/// sphere, or a wall stands here.
 fn standing_anchor(
     world: &pharmakos_sim::world::World,
     beacon: pharmakos_sim::tables::BeaconId,
     at: [i32; 3],
 ) -> Result<[i32; 3], Error> {
+    use pharmakos_sim::site::NoPointAnchor;
     let [x, y, _] = at;
-    // A column off the map, or one that holds no ground, has no standing
-    // voxel: asked first, because the standing point of a column off the map
-    // is the origin's.
-    if pharmakos_sim::site::ground_under_walls(world, x, y).is_none() {
-        return Err(Error::invalid(said!(
+    pharmakos_sim::site::point_anchor(world, beacon, x, y).map_err(|why| match why {
+        NoPointAnchor::NoGround => Error::invalid(said!(
             "no ground here: column {}, {} is off the map or holds no ground",
             x,
             y
-        )));
-    }
-    let stand = world
-        .standing_point([x, y, 0])
-        .map(pharmakos_sim::math::fixed::Fx::floor_voxels);
-    match pharmakos_sim::site::anchor_inside_sphere(world, beacon, stand) {
-        Some(true) => Ok(stand),
-        Some(false) => Err(Error::invalid(crate::strings::TARGET_OUTSIDE_SPHERE)),
-        None => Err(Error::internal(said!(
-            "the ground's own standing voxel on column {}, {} is no coordinate",
-            x,
-            y
-        ))),
-    }
+        )),
+        NoPointAnchor::OutsideSphere => Error::invalid(crate::strings::TARGET_OUTSIDE_SPHERE),
+        NoPointAnchor::Walled => Error::invalid(crate::strings::TARGET_ON_A_WALL),
+    })
 }
 
 /// The `ComposeBuildTargetResponse` for `blueprint` anchored at `anchor` and

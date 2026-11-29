@@ -3299,8 +3299,8 @@ fn the_string_scan_reads_literals_as_the_compiler_does() {
 
 /// S4's slice 1: `compose_build_target` reads the frozen world in a Lull and
 /// steps nothing, as `compose_wall_box` does. Its body, comments aside, names
-/// no stepping, sealing or mutating call; only the sim's read-only ground
-/// reader, standing point and sphere check.
+/// no stepping, sealing or mutating call; only the sim's one read-only
+/// reader of a column's standing voxel.
 #[test]
 fn compose_build_target_reads_the_frozen_world_and_steps_nothing() {
     let text = std::fs::read_to_string("src/surface/planning.rs").expect("planning.rs");
@@ -3352,16 +3352,10 @@ fn point_target_json(",
             "compose_build_target or its helpers name `{banned}`"
         );
     }
-    for read in [
-        "site::ground_under_walls",
-        "standing_point(",
-        "site::anchor_inside_sphere",
-    ] {
-        assert!(
-            body.iter().any(|line| line.contains(read)),
-            "compose_build_target reads through `{read}`"
-        );
-    }
+    assert!(
+        body.iter().any(|line| line.contains("site::point_anchor(")),
+        "compose_build_target reads through the sim's `site::point_anchor`"
+    );
 }
 
 /// S3's `fixq`: `compose_wall_box` reads the frozen world in a Lull and steps

@@ -2695,13 +2695,15 @@ const NAME: &'static str = "ComposeBuildTargetRequest";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeBuildTargetRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeBuildTargetRequest".into() }}
 /// The Build target an `add_build_target` row writes as it is: its `anchor` is
-/// the voxel a structure stands in on the column, the one above the column's
-/// top solid voxel on the frozen ground at the time of the call, and its
-/// `rotation_quarter_turns` is the request's. Refusals, INVALID_ARGUMENT in the
-/// gateway's words: "no ground here" (a column off the map or with no ground)
-/// and "outside the sphere". Whether something already stands on the column is
-/// not said: that is the Push's to find, and saying it would tell a seat of a
-/// structure it may not see.
+/// the voxel a structure stands in on the column, the one over the column's
+/// ground under any wall (the ground compose_wall_box reads) at the time of
+/// the call, and its `rotation_quarter_turns` is the request's. Refusals,
+/// INVALID_ARGUMENT in the gateway's words: "no ground here" (a column off the
+/// map or with no ground), "outside the sphere", judged at that voxel, and "a
+/// wall stands here", said only of a voxel inside the sphere. Whether a
+/// structure or a beacon already stands on the column is not said: that is the
+/// Push's to find, and saying it would tell a seat of a structure it may not
+/// see.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComposeBuildTargetResponse {
     #[prost(message, optional, tag="1")]
@@ -3615,9 +3617,9 @@ pub enum Method {
     /// nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons only.
     ComposeWallBox = 63,
     /// "compose_build_target" — a Build target for a blueprint that stands on
-    /// one column, from one map click: its anchor is the voxel a structure
-    /// stands in on that column of the frozen ground, judged by the sim's own
-    /// check against the beacon's sphere (S4's slice 1). A seat that does not
+    /// one column, from one map click: its anchor is the voxel over that
+    /// column's ground under any wall, judged by the sim's own check against the
+    /// beacon's sphere (S4's slice 1). A seat that does not
     /// draw the map, the built-in operator or an agent's, names a target on the
     /// ground through it. PHASE_CLOSED outside a Lull, as compose_wall_box is and
     /// for its reasons: it reads the frozen planning world, the true ground, and
