@@ -77,8 +77,9 @@ const OTHER_MEANINGS: &[(&str, &str, usize, &str)] = &[
     (
         "editor.rs",
         "interface",
-        3,
-        "the same composer's Visit and Recycle steps (`step_value`), and `route_waypoints`",
+        4,
+        "the same composer's Visit and Recycle steps (`step_value`), `route_waypoints`, and \
+         `composable_anchor`, which finds the visit a rule-list chip's Build target sits in",
     ),
     (
         "editor.rs",

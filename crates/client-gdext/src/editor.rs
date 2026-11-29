@@ -1208,14 +1208,16 @@ enum Job {
         corners: [[i32; 3]; 2],
     },
     /// A point target from a click on ground: `compose_build_target` for the clicked column,
-    /// anchored on the ground the gateway reads (decisions-log item 246), facing `rotation`,
-    /// and written where `into` says: one Visit & change `add_build_target` row at `beacon`, or
-    /// the anchor of a Build target a rule-list chip draws.
+    /// anchored on the ground the gateway reads (decisions-log item 246), and written where
+    /// `into` says: one Visit & change `add_build_target` row at `beacon`, or the anchor of a
+    /// Build target a rule-list chip draws. `rotation` is the chip's target's facing as the
+    /// player's file writes it, sent as written for the gateway to judge; a new row has none,
+    /// and faces north until the player sets it on the row.
     ComposeTarget {
         beacon: String,
         blueprint: String,
         at: [i32; 3],
-        rotation: u32,
+        rotation: Option<Json>,
         into: Composed,
     },
 }
@@ -3054,7 +3056,7 @@ impl Editor {
                             beacon: beacon.to_owned(),
                             blueprint: name,
                             at: *at,
-                            rotation: 0,
+                            rotation: None,
                             into: Composed::Row,
                         });
                         self.say("target_composing", "");
@@ -4358,22 +4360,22 @@ impl Editor {
     }
 
     /// A point target ([`Job::ComposeTarget`]): `compose_build_target` with the clicked voxel
-    /// and the target's facing, left out when it is north (a new row's, which a player then
-    /// sets on the row).
+    /// and the target's facing as the file writes it, left out when it writes none (a new
+    /// row's, which a player then sets on the row).
     fn render_compose_target(
         &mut self,
         beacon: String,
         blueprint: String,
         at: [i32; 3],
-        (rotation, into): (u32, Composed),
+        (rotation, into): (Option<Json>, Composed),
     ) -> Call {
         let mut fields = vec![
             ("beacon_id", Json::String(beacon.clone())),
             ("blueprint_id", Json::String(blueprint.clone())),
             ("at", voxel_params(at)),
         ];
-        if rotation != 0 {
-            fields.push(("rotation_quarter_turns", Json::Number(rotation.to_string())));
+        if let Some(turns) = &rotation {
+            fields.push(("rotation_quarter_turns", turns.clone()));
         }
         let params = object(fields);
         let retry = Job::ComposeTarget {
@@ -5655,52 +5657,36 @@ pub(crate) fn lax_document(text: &str) -> Option<Json> {
 
 /// The beacon, blueprint and facing of the Build target whose anchor the chip at `pointer`
 /// draws, when a click on ground can be composed for it: the pointer ends at a target's
-/// `anchor` inside an `interface` step that visits one beacon by its `beacon_id`, and the target
-/// names its blueprint. A lax read of the player's file, like the editor's other readers, to
-/// ask the gateway with; the gateway judges the answer (AGENTS.md section 3 rule 4). `None`
-/// for anything else: a `place_beacon`'s list, a selector's visit, an unreadable file.
-fn composable_anchor(text: &str, pointer: &str) -> Option<(String, String, u32)> {
-    let segments: Vec<String> = pointer
-        .strip_prefix('/')?
-        .split('/')
-        .map(|segment| segment.replace("~1", "/").replace("~0", "~"))
-        .collect();
-    let (last, parent) = segments.split_last()?;
-    if last != "anchor" {
+/// `anchor` in one of the rows of a visit step to one beacon by its `beacon_id`, and the target
+/// names its blueprint. The facing is the target's `rotation_quarter_turns` as written, or
+/// `None`. A lax read of the player's file, like the editor's other readers, to ask the gateway
+/// with: nothing here is parsed or judged, and the gateway judges the answer (AGENTS.md section
+/// 3 rule 4). `None` for anything else: a `place_beacon`'s list, a selector's visit, an
+/// unreadable file.
+fn composable_anchor(text: &str, pointer: &str) -> Option<(String, String, Option<Json>)> {
+    let target_pointer = pointer.strip_suffix("/anchor")?;
+    let (visit_pointer, _) = target_pointer.rsplit_once("/rows/")?;
+    if visit_pointer.rsplit('/').next() != Some("interface") {
         return None;
     }
     let document = lax_document(text)?;
-    let descend = |path: &[String]| {
-        path.iter().try_fold(&document, |node, segment| match node {
-            Json::Object(_) => node.get(segment),
-            Json::Array(items) => segment.parse::<usize>().ok().and_then(|at| items.get(at)),
-            _ => None,
-        })
-    };
-    let interface = segments
-        .iter()
-        .rposition(|segment| segment == "interface")?;
-    if segments.get(interface.checked_add(1)?).map(String::as_str) != Some("rows") {
-        return None;
-    }
-    let beacon = match descend(segments.get(..=interface)?)?
+    let beacon = match targeting::at_pointer(&document, visit_pointer)?
         .get("beacon")
         .and_then(|beacon| beacon.get("beacon_id"))
     {
         Some(Json::String(id)) => id.clone(),
         _ => return None,
     };
-    let target = descend(parent)?;
+    let target = targeting::at_pointer(&document, target_pointer)?;
     let blueprint = match target.get("blueprint_id") {
         Some(Json::String(name)) => name.clone(),
         _ => return None,
     };
-    let rotation = match target.get("rotation_quarter_turns") {
-        None => 0,
-        Some(Json::Number(lexeme)) => lexeme.parse::<u32>().ok()?,
-        Some(_) => return None,
-    };
-    Some((beacon, blueprint, rotation))
+    Some((
+        beacon,
+        blueprint,
+        target.get("rotation_quarter_turns").cloned(),
+    ))
 }
 
 /// The route's steps, read laxly out of a JSONC text.
@@ -9755,7 +9741,11 @@ mod tests {
         // Only a target in a visit to one beacon by its id is composed for.
         assert_eq!(
             composable_anchor(TEXT, POINTER),
-            Some(("b_00".to_owned(), "autocannon".to_owned(), 2))
+            Some((
+                "b_00".to_owned(),
+                "autocannon".to_owned(),
+                Some(Json::Number("2".to_owned()))
+            ))
         );
         assert_eq!(
             composable_anchor(TEXT, "/declarative/route/0/interface/beacon/beacon_id"),

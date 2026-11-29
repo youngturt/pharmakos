@@ -646,7 +646,7 @@ fn form_of(reference: &Json) -> ChipForm {
 }
 
 /// The value at an RFC 6901 JSON Pointer.
-fn at_pointer<'a>(document: &'a Json, pointer: &str) -> Option<&'a Json> {
+pub(crate) fn at_pointer<'a>(document: &'a Json, pointer: &str) -> Option<&'a Json> {
     if pointer.is_empty() {
         return Some(document);
     }
