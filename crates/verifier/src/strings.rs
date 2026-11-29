@@ -966,7 +966,7 @@ pub fn arc_beacons(first: &str, more: usize) -> Said {
     }
 }
 
-/// `W0711`'s `what`: the first haul that crosses the arc, by its Mine beacon
+/// `W0711`'s `what`: the first haul that crosses the arc, by its mining beacon
 /// and its seam's anchor, and how many more there are.
 #[must_use]
 pub fn arc_hauls(beacon: &str, seam: (i32, i32), more: usize) -> Said {

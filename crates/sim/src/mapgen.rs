@@ -153,8 +153,11 @@ pub(crate) const SEAM_VOXELS_PER_COLUMN: i32 = 4;
 /// S1's plan), and it moves every committed seed when it moves. The Mine
 /// program's fixed arrays are sized for it
 /// ([`crate::features::MAX_FOOTPRINT_COLUMNS`], [`crate::mining::BOX_CELLS`]),
-/// and the feature table refuses a seam that outgrows them.
-const SEAM_DISC_RADIUS: i32 = 5;
+/// and the feature table refuses a seam that outgrows them. Public for one
+/// reader: the built-in operator restates it (`SEAM_DISC_COLUMNS`), since no
+/// answer a seat is given carries it, and `crates/gamectl/tests/operator.rs`
+/// holds the two together.
+pub const SEAM_DISC_RADIUS: i32 = 5;
 
 /// PLACEHOLDER: a contested feature's 64 placement attempts — owner, at S4, with the rest of map generation.
 /// How many placements a contested feature may try before the

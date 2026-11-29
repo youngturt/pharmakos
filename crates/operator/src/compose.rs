@@ -101,6 +101,7 @@ use crate::easy::{
     CORE_DIG_MAX_DEPTH, DEFEND_THE_CORE, EASY_ROUTE_FILL_PERCENT, SAFE_PLAYBOOK, SURVEY_SCOUT_COUNT,
 };
 use crate::playbook::{Declared, op, pointer_get, with_member, with_pointer};
+use crate::sentry::{Sentry, sentry_why};
 use crate::situation::{Kind, Situation};
 use crate::tuning::Tuning;
 use crate::wire::{number, object, string, voxel_json};
@@ -117,6 +118,10 @@ pub(crate) struct Composed {
     pub(crate) removals: Vec<Vec<Json>>,
     /// Why, in the sentences the playbook's note carries after its seed line.
     pub(crate) why: String,
+    /// The JSON Pointer of the Sentry's step in the composed route, when the
+    /// patch writes one ([`crate::sentry`]): right after the core's dig depth,
+    /// so the arc check can take it out whatever its report says.
+    pub(crate) sentry_step: Option<String>,
 }
 
 /// The Resonance Spire Easy queues at its core (S3's plan, `opr3`; decisions
@@ -312,6 +317,9 @@ struct Funded<'a> {
     post: Option<Post<'a>>,
     /// The Spire queued at the core, if it is funded.
     spire: Option<&'a Spire>,
+    /// The Sentry raised at the core, if it is funded: last, from what the
+    /// rest leave ([`crate::sentry`]).
+    sentry: Option<&'a Sentry>,
     /// The goals, in rank order.
     goals: Vec<Candidate>,
 }
@@ -339,6 +347,7 @@ pub(crate) fn fundable(
                 declared,
                 std::slice::from_ref(*candidate),
                 None,
+                None,
                 fill,
             )
             .is_some_and(|funded| funded.post.is_some() || !funded.goals.is_empty())
@@ -356,6 +365,7 @@ fn fund<'a>(
     declared: &[Declared],
     evaluated: &'a [Candidate],
     spire: Option<&'a Spire>,
+    sentry: Option<&'a Sentry>,
     fill: i64,
 ) -> Option<Funded<'a>> {
     let defend = declared_template(declared, DEFEND_THE_CORE).is_some();
@@ -370,6 +380,7 @@ fn fund<'a>(
     let mut funded = Funded {
         post: None,
         spire: None,
+        sentry: None,
         goals: Vec::new(),
     };
     // Its step is at the core the route opens at, so a seat shown no core
@@ -425,6 +436,11 @@ fn fund<'a>(
                 crate::candidates::ranked_rest(evaluated, purse.share, &walked, places).into_iter();
         }
     }
+    // Last, from what the rest leave: its time comes out of the hold, as the
+    // core's other steps' does, so it spends none of the share.
+    funded.sentry = sentry
+        .filter(|sentry| core == Some(sentry.core.as_str()))
+        .filter(|sentry| purse.spend(0, sentry.cost_dollars, sentry.draw_kw));
     Some(funded)
 }
 
@@ -524,13 +540,15 @@ const fn walk_of(post: Option<Post<'_>>) -> i64 {
 }
 
 /// What the hold gives up for what stands in front of the template's steps:
-/// the core's step, the walk to the core, the Spire's step and the post's;
+/// the core's step, the walk to the core, the Spire's step, the Sentry's and
+/// the post's;
 /// `None` when the seat is shown a core but no candidate gave the walk to it.
 fn held_back(
     tuning: &Tuning,
     core: Option<&str>,
     lead: Option<i64>,
     spire: Option<&Spire>,
+    sentry: Option<&Sentry>,
     post: Option<Post<'_>>,
 ) -> Option<i64> {
     let (Some(core), Some(lead)) = (core, lead) else {
@@ -544,9 +562,14 @@ fn held_back(
         Some(post) => post.candidate().time_ms,
         None => 0,
     };
+    let sentry_ms = match sentry {
+        Some(sentry) => sentry.time_ms,
+        None => 0,
+    };
     crate::price::step_ms(&deepen_core(core), tuning)?
         .checked_add(lead)?
         .checked_add(spire_ms)?
+        .checked_add(sentry_ms)?
         .checked_add(post_ms)
 }
 
@@ -557,11 +580,17 @@ pub(crate) fn compose(
     tuning: &Tuning,
     evaluated: &[Candidate],
     spire: Option<&Spire>,
+    sentry: Option<&Sentry>,
     declared: &[Declared],
 ) -> Option<Composed> {
     let fill = fill_ms(situation)?;
     let core = situation.core().map(|core| core.id.clone());
-    let Funded { post, spire, goals } = fund(situation, tuning, declared, evaluated, spire, fill)?;
+    let Funded {
+        post,
+        spire,
+        sentry,
+        goals,
+    } = fund(situation, tuning, declared, evaluated, spire, sentry, fill)?;
     // The walk to the core: one estimate's first leg, the same for every
     // candidate, the largest taken so no reading of it is under-held.
     let lead = goals
@@ -570,10 +599,13 @@ pub(crate) fn compose(
         .map(|candidate| candidate.lead_ms)
         .max();
     // The core's step goes in at route 0 as the patch's last operation, the
-    // Spire's just before it and the post's before that, so every pointer
-    // above them is the template's; the removals are applied to the patched
-    // text, where each step stands one further on for each of them.
-    let core_shift = usize::from(core.is_some()).checked_add(usize::from(spire.is_some()))?;
+    // Sentry's just before it, the Spire's before that and the post's before
+    // that, so every pointer above them is the template's; the removals are
+    // applied to the patched text, where each step stands one further on for
+    // each of them.
+    let core_shift = usize::from(core.is_some())
+        .checked_add(usize::from(spire.is_some()))?
+        .checked_add(usize::from(sentry.is_some()))?;
     let post_step = match post {
         Some(post) => Some(post_step(situation, tuning, declared, post)?),
         None => None,
@@ -583,7 +615,7 @@ pub(crate) fn compose(
             let template = declared_template(declared, first.goal.template())?;
             let filled = Fill {
                 share_ms: fill,
-                held_back: held_back(tuning, core.as_deref(), lead, spire, post)?,
+                held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, post)?,
                 shift: core_shift.checked_add(usize::from(post.is_some()))?,
                 lead_back: lead_back(declared, &template.template_id, walk_of(post))?,
             };
@@ -596,7 +628,7 @@ pub(crate) fn compose(
             let goals = vec![guard.clone()];
             let filled = Fill {
                 share_ms: fill,
-                held_back: held_back(tuning, core.as_deref(), lead, spire, None)?,
+                held_back: held_back(tuning, core.as_deref(), lead, spire, sentry, None)?,
                 shift: core_shift,
                 lead_back: lead_back(declared, &template.template_id, 0)?,
             };
@@ -607,18 +639,27 @@ pub(crate) fn compose(
             let survey = post_step
                 .as_ref()
                 .map(|(post, step)| (post.candidate(), step));
-            return additions_alone(situation, tuning, spire, survey, core.as_deref()?, declared);
+            return additions_alone(
+                situation,
+                tuning,
+                spire,
+                sentry,
+                survey,
+                core.as_deref()?,
+                declared,
+            );
         }
     };
     let template_id = goals.first()?.goal.template();
     let posted = front.as_ref().map(|(post, _)| *post);
-    let why = round_why(situation, tuning, &goals, posted, spire, fill)?;
+    let why = round_why(situation, tuning, &goals, posted, spire, sentry, fill)?;
     patch.push(note_op(template, &with_seed(situation, &why)));
     front_steps(
         &mut patch,
         &mut removals,
         front,
         spire,
+        sentry,
         core.as_deref(),
         core_shift,
     );
@@ -627,19 +668,23 @@ pub(crate) fn compose(
         patch,
         removals,
         why,
+        // The core's dig depth goes in last, so it is route 0 and the
+        // Sentry's step route 1 ([`front_steps`]).
+        sentry_step: sentry.map(|_| String::from("/declarative/route/1")),
     })
 }
 
 /// The steps in front of the template's, put in at route 0 one after another
 /// so each lands ahead of the last: the post's (with, for the guard, the
 /// removal that takes it out, last of all: the repair of last resort removes
-/// the goals inserted after the first before the guard), the Spire's and the
-/// core's.
+/// the goals inserted after the first before the guard), the Spire's, the
+/// Sentry's and the core's.
 fn front_steps(
     patch: &mut Vec<Json>,
     removals: &mut Vec<Vec<Json>>,
     front: Option<(Post<'_>, Json)>,
     spire: Option<&Spire>,
+    sentry: Option<&Sentry>,
     core: Option<&str>,
     core_shift: usize,
 ) {
@@ -659,6 +704,9 @@ fn front_steps(
     }
     if let Some(spire) = spire {
         front_step(spire_step(&spire.core));
+    }
+    if let Some(sentry) = sentry {
+        front_step(sentry.step.clone());
     }
     if let Some(core) = core {
         front_step(deepen_core(core));
@@ -757,11 +805,12 @@ fn additions_alone(
     situation: &Situation,
     tuning: &Tuning,
     spire: Option<&Spire>,
+    sentry: Option<&Sentry>,
     survey: Option<(&Candidate, &Json)>,
     core: &str,
     declared: &[Declared],
 ) -> Option<Composed> {
-    if spire.is_none() && survey.is_none() {
+    if spire.is_none() && sentry.is_none() && survey.is_none() {
         return None;
     }
     let template = declared
@@ -773,10 +822,16 @@ fn additions_alone(
     };
     let fill = fill_ms(situation)?;
     let mut route = vec![own.first()?.clone(), deepen_core(core)];
+    let mut sentry_step = None;
     let mut why: Vec<String> = Vec::new();
     if let Some(spire) = spire {
         route.push(spire_step(&spire.core));
         why.push(spire_why(spire, tuning, true));
+    }
+    if let Some(sentry) = sentry {
+        sentry_step = Some(format!("/declarative/route/{}", route.len()));
+        route.push(sentry.step.clone());
+        why.push(sentry_why(sentry));
     }
     if let Some((survey, step)) = survey {
         route.push(step.clone());
@@ -791,6 +846,7 @@ fn additions_alone(
         ],
         removals: Vec::new(),
         why,
+        sentry_step,
     })
 }
 
@@ -910,14 +966,15 @@ pub(crate) fn step_for(
 }
 
 /// Why the round is composed as it is: its first goal, counting the rest; the
-/// guard post beside them and its reason; the Spire; the Survey post. `None`
-/// with no goal.
+/// guard post beside them and its reason; the Spire; the Sentry; the Survey
+/// post. `None` with no goal.
 fn round_why(
     situation: &Situation,
     tuning: &Tuning,
     goals: &[Candidate],
     post: Option<Post<'_>>,
     spire: Option<&Spire>,
+    sentry: Option<&Sentry>,
     fill: i64,
 ) -> Option<String> {
     let first = goals.first()?;
@@ -934,6 +991,9 @@ fn round_why(
     }
     if let Some(spire) = spire {
         why = format!("{why} {}", spire_why(spire, tuning, false));
+    }
+    if let Some(sentry) = sentry {
+        why = format!("{why} {}", sentry_why(sentry));
     }
     if let Some(Post::Survey(survey)) = post {
         why = format!("{why} {}", survey_why(survey, tuning, fill));
