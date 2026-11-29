@@ -28,13 +28,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use pharmakos_operator::easy::SENTRY_CALLS;
 use pharmakos_operator::easy::{
-    CARRIED_DRAFT_ID, CORE_DIG_MAX_DEPTH, EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET,
+    ARC_CALLS, CARRIED_DRAFT_ID, CORE_DIG_MAX_DEPTH, EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET,
     EASY_CANDIDATES, LAST_SEAL_CALLS, PAGES_MAX, RAID_FORCE_SIZE, RAID_TARGETS_MAX,
     SAFE_MAX_RAISED, STONE_CALLS, STONE_TARGETS_MAX, SURVEY_PROBE_CALLS, TAP_PROBE_LISTED_FLOOR,
     TAP_PROBE_VERIFIES,
 };
-use pharmakos_operator::{Easy, FailedStones, PushUnread, StonesUnread, Submitted, TapsUnread};
+use pharmakos_operator::{
+    Easy, FailedStones, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, Submitted,
+    TapsUnread,
+};
 use pharmakos_proto::json::{Json, read, write};
 
 // ---------------------------------------------------------------------------
@@ -134,6 +138,17 @@ enum QuickFault {
     LeftOutNotAList,
     /// A `left_out` entry's `code` is a number, not a string.
     LeftOutCodeNotText,
+}
+
+/// The arc warning a FULL verify of a plan raising a Sentry carries.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ArcWarn {
+    /// None.
+    Clear,
+    /// A `W0710` on the Sentry's step with no Fix.
+    NoFix,
+    /// A `W0710` on the Sentry's step whose Fix turns it this way.
+    Fix(u32),
 }
 
 /// How the scripted map summary writes a feature's travel.
@@ -253,6 +268,17 @@ struct Script {
     /// The briefing's `licences_held`, as the wire spells each; left out of
     /// the answer while empty, as the gateway leaves it.
     licences: Vec<&'static str>,
+    /// The ground's top voxel under every column, for `compose_build_target`
+    /// (S4's slice 1): `None` refuses the method, as a gateway before it
+    /// would, with `FORBIDDEN_SCOPE`.
+    sentry_ground: Option<i32>,
+    /// The heading `get_view` gives an entity, by id, in the sim's units (a
+    /// Sentry's facing; S4's slice 1): none for an id not here.
+    headings: BTreeMap<String, u32>,
+    /// The arc warning each FULL verify of a qualifying plan that raises a
+    /// Sentry carries, in order, one entry a verify (decisions-log item 241);
+    /// the list spent, no warning.
+    arc_warns: std::cell::RefCell<std::collections::VecDeque<ArcWarn>>,
     transcript: Vec<String>,
 }
 
@@ -312,6 +338,9 @@ impl Script {
             refuse_feature: BTreeMap::new(),
             radii: BTreeMap::new(),
             licences: Vec::new(),
+            sentry_ground: None,
+            headings: BTreeMap::new(),
+            arc_warns: std::cell::RefCell::new(std::collections::VecDeque::new()),
             transcript: Vec::new(),
         }
     }
@@ -512,6 +541,7 @@ impl Script {
                 ]))
             }
             "verify_plan" => self.verify_plan(params),
+            "compose_build_target" => self.compose_build_target(params),
             "save_draft" => {
                 let id = params
                     .get("draft_id")
@@ -704,13 +734,17 @@ impl Script {
             self.entities
                 .iter()
                 .map(|entity| {
-                    obj(vec![
+                    let mut row = vec![
                         ("id", Json::String(entity.id.clone())),
                         ("kind", Json::String(entity.kind.to_owned())),
                         ("subtype", Json::String(entity.subtype.to_owned())),
                         ("owner", Json::String(format!("seat.{}", entity.owner))),
                         ("at", voxel_json(entity.at)),
-                    ])
+                    ];
+                    if let Some(heading) = self.headings.get(&entity.id) {
+                        row.push(("heading", num(i64::from(*heading))));
+                    }
+                    obj(row)
                 })
                 .collect()
         } else {
@@ -951,6 +985,12 @@ impl Script {
         let qualifies = diagnostics.is_empty()
             && (quick
                 || (self.verify != Verify::NeverButFixable && self.verify != Verify::NeverUnfixed));
+        if !quick
+            && qualifies
+            && let Some(warning) = self.arc_diagnostic(params)
+        {
+            diagnostics.push(warning);
+        }
         if !quick && self.verify == Verify::NeverButFixable {
             diagnostics.push(read(
                 r#"{"code":"E0301","severity":"error","path":"/declarative/route/0","suggestions":[{"title":"fix","json_patch":"[{\"op\":\"remove\",\"path\":\"/meta/note\"}]","applicability":"machine_applicable"}]}"#,
@@ -975,6 +1015,86 @@ impl Script {
                 ),
             ]),
         )]))
+    }
+
+    /// `compose_build_target`: the clicked column's ground, the anchor one
+    /// voxel above it, the rotation left out at north as the gateway leaves
+    /// it.
+    fn compose_build_target(&self, params: &Json) -> Json {
+        let Some(ground) = self.sentry_ground else {
+            return Script::refuse("FORBIDDEN_SCOPE");
+        };
+        let at = voxel_of(params.get("at").unwrap());
+        let blueprint = params.get("blueprint_id").and_then(text).unwrap_or("");
+        let turns = params
+            .get("rotation_quarter_turns")
+            .and_then(int)
+            .unwrap_or(0);
+        let mut target = vec![
+            ("blueprint_id", Json::String(blueprint.to_owned())),
+            (
+                "anchor",
+                obj(vec![(
+                    "voxel",
+                    obj(vec![
+                        ("x", num(i64::from(at[0]))),
+                        ("y", num(i64::from(at[1]))),
+                        ("z", num(i64::from(ground + 1))),
+                    ]),
+                )]),
+            ),
+        ];
+        if turns != 0 {
+            target.push(("rotation_quarter_turns", num(turns)));
+        }
+        self.ok(obj(vec![("target", obj(target))]))
+    }
+
+    /// The next arc warning on the Sentry's step of a verified text, when
+    /// the round's composing patch raised one and the list holds a warning
+    /// for this verify. The scripted `patch_plan` applies nothing, so the
+    /// step is where the composition puts it: route 1, behind the core's dig
+    /// depth.
+    fn arc_diagnostic(&self, params: &Json) -> Option<Json> {
+        let raised = self
+            .transcript
+            .iter()
+            .any(|line| line.starts_with("patch_plan") && line.contains("raise_sentry"));
+        let text_in = params.get("playbook_jsonc").and_then(text)?;
+        if !raised || text_in.is_empty() {
+            return None;
+        }
+        let index = 1;
+        let fix = match self.arc_warns.borrow_mut().pop_front()? {
+            ArcWarn::Clear => return None,
+            ArcWarn::NoFix => None,
+            ArcWarn::Fix(turns) => Some(turns),
+        };
+        let path = format!(
+            "/declarative/route/{index}/interface/rows/0/add_build_target/target/rotation_quarter_turns"
+        );
+        let suggestions = match fix {
+            Some(turns) => vec![obj(vec![
+                ("title", Json::String(String::from("turn it"))),
+                (
+                    "json_patch",
+                    Json::String(format!(
+                        r#"[{{"op":"add","path":"{path}","value":{turns}}}]"#
+                    )),
+                ),
+                (
+                    "applicability",
+                    Json::String(String::from("maybe_incorrect")),
+                ),
+            ])],
+            None => Vec::new(),
+        };
+        Some(obj(vec![
+            ("code", Json::String(String::from("W0710"))),
+            ("severity", Json::String(String::from("warning"))),
+            ("path", Json::String(path)),
+            ("suggestions", Json::Array(suggestions)),
+        ]))
     }
 
     fn instantiate(&self, params: &Json) -> Json {
@@ -1111,6 +1231,14 @@ fn obj(members: Vec<(&str, Json)>) -> Json {
 
 fn num(value: i64) -> Json {
     Json::Number(value.to_string())
+}
+
+/// A whole number, as the operator writes one.
+fn int(value: &Json) -> Option<i64> {
+    match value {
+        Json::Number(lexeme) => lexeme.parse::<i64>().ok(),
+        _ => None,
+    }
 }
 
 fn text(value: &Json) -> Option<&str> {
@@ -1708,6 +1836,7 @@ fn the_operator_reads_no_notebook_and_writes_nothing_but_its_own_seal() {
         "instantiate_template",
         "verify_plan",
         "patch_plan",
+        "compose_build_target",
     ];
     let method = |line: &String| line.split(' ').next().unwrap_or("").to_owned();
 
@@ -1859,10 +1988,13 @@ fn easy_never_exceeds_its_derived_call_budget() {
     // placement here has a site (`the_worst_stone_round_spends_every_term`
     // spends those), the Survey probe, since a fresh sighting is held, and
     // the last seal's one: the feed paged to its bound reaches no failed
-    // step to read the carried seal back for.
+    // step to read the carried seal back for; and the Sentry's, since a view
+    // paged to its bound never completes, so no Sentry is asked for
+    // (`a_qualifying_round_spends_every_sentry_call` spends those).
+    assert_eq!(played.sentry, SentryRound::NotWanted);
     assert_eq!(
         played.calls,
-        EASY_CALL_BUDGET - 1 - STONE_CALLS - SURVEY_PROBE_CALLS - LAST_SEAL_CALLS
+        EASY_CALL_BUDGET - 1 - STONE_CALLS - SURVEY_PROBE_CALLS - LAST_SEAL_CALLS - SENTRY_CALLS
     );
 
     // The other worst branch: its own plan qualifies and is refused at submit.
@@ -3496,7 +3628,13 @@ fn the_worst_stone_round_spends_every_term() {
         u32::try_from(script.transcript.len()).unwrap()
     );
     // Every term but one `submit_plan` and the last seal's one (as above).
-    assert_eq!(played.calls, EASY_CALL_BUDGET - 1 - LAST_SEAL_CALLS);
+    // A view paged to its bound never completes, so no Sentry is asked for
+    // (`a_qualifying_round_spends_every_sentry_call` spends its calls).
+    assert_eq!(played.sentry, SentryRound::NotWanted);
+    assert_eq!(
+        played.calls,
+        EASY_CALL_BUDGET - 1 - LAST_SEAL_CALLS - SENTRY_CALLS
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -4790,4 +4928,429 @@ fn failures_past_the_pages_read_are_unread_with_the_ones_seen() {
             why: StonesUnread::Push(PushUnread::PastPages),
         }
     );
+}
+
+// ---------------------------------------------------------------------------
+// The Sentry beside the core (S4's slice 1; decisions-log item 245)
+// ---------------------------------------------------------------------------
+
+/// The composing patch's `raise_sentry` steps.
+fn sentry_steps(ops: &[Json]) -> Vec<Json> {
+    ops.iter()
+        .filter_map(|op| op.get("value"))
+        .flat_map(|value| match value {
+            Json::Array(steps) => steps.clone(),
+            other => vec![other.clone()],
+        })
+        .filter(|step| step.get("label").and_then(text) == Some("raise_sentry"))
+        .collect()
+}
+
+/// The `compose_build_target` calls a round made, as their parameters.
+fn sentry_asks(transcript: &[String]) -> Vec<Json> {
+    transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("compose_build_target "))
+        .map(|params| read(params).unwrap())
+        .collect()
+}
+
+/// A busy seat whose gateway composes Sentry targets, with a Mine beacon of
+/// its own `holding` columns from its core on each axis.
+fn guarded(holding: [i32; 2]) -> Script {
+    let mut world = Script::busy(0);
+    world.sentry_ground = Some(GROUND);
+    world.treasury = 1_000;
+    let [dx, dy] = holding;
+    world.beacons.push(Beacon {
+        id: String::from("b_01"),
+        at: [32 + dx, 32 + dy, GROUND],
+        owner: 0,
+        core: false,
+        powered: true,
+        priority: "normal",
+    });
+    world
+}
+
+/// Where its own units do not walk. The busy seat's core at (32, 32) mines
+/// the seam at (36, 34), so the seam's disc fills the east quarter, and the
+/// middle of the map (31, 31) puts east first: east is not clear, and with a
+/// holding to the west the next quarter clockwise, south, is. A holding to
+/// the south takes south too, and west is next. Its column is asked of the
+/// gateway, and the target it answers is written into one `add_build_target`
+/// row of a step at the core, right after the core's dig depth, skipped
+/// rather than retried; the round is Easy's own and says so.
+#[test]
+fn easy_raises_a_sentry_beside_its_core_facing_away_from_its_holdings() {
+    for (holding, facing, column) in [
+        ([-12, 0], 2, [32, 32 - SENTRY_OFFSET_COLUMNS]),
+        ([0, -12], 3, [32 - SENTRY_OFFSET_COLUMNS, 32]),
+    ] {
+        let (script, played) = play(guarded(holding));
+        assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+        assert_eq!(played.sentry, SentryRound::Raised { facing });
+        let asks = sentry_asks(&script.transcript);
+        assert_eq!(asks.len(), 1, "{asks:?}");
+        let ask = asks.first().unwrap();
+        assert_eq!(ask.get("beacon_id").and_then(text), Some("b_00"));
+        assert_eq!(ask.get("blueprint_id").and_then(text), Some("sentry"));
+        let at = voxel_of(ask.get("at").unwrap());
+        assert_eq!([at[0], at[1]], column, "{holding:?}");
+        assert_eq!(
+            ask.get("rotation_quarter_turns").and_then(int),
+            Some(i64::from(facing))
+        );
+        let ops = composing_ops(&script.transcript);
+        let steps = sentry_steps(&ops);
+        assert_eq!(steps.len(), 1, "raised exactly once: {ops:#?}");
+        let step = compact(steps.first().unwrap());
+        assert!(
+            step.contains(r#""beacon": { "beacon_id": "b_00" }"#)
+                && step.contains(r#""blueprint_id": "sentry""#)
+                && step.contains(&format!(r#""z": {}"#, GROUND + 1))
+                && step.contains(r#""on_fail": { "action": "SKIP" }"#),
+            "{step}"
+        );
+        let adds: Vec<&str> = ops
+            .iter()
+            .filter(|op| op.get("path").and_then(text) == Some("/declarative/route/0"))
+            .filter_map(|op| op.get("value")?.get("label").and_then(text))
+            .collect();
+        assert_eq!(
+            adds.iter().rev().take(2).copied().collect::<Vec<_>>(),
+            ["deepen_core", "raise_sentry"],
+            "the Sentry's step lands right after the core's: {adds:?}"
+        );
+        assert!(played.why.contains("Sentry"), "{}", played.why);
+    }
+}
+
+/// With no holding yet, away from the middle of the map, where its stones,
+/// posts and scouts head: a core south west of the middle faces west, the
+/// longer way out, and its seam's disc lies east of it.
+#[test]
+fn with_no_holding_the_sentry_faces_away_from_the_middle_of_the_map() {
+    let mut world = Script::busy(0);
+    world.sentry_ground = Some(GROUND);
+    world.treasury = 1_000;
+    if let Some(core) = world.beacons.first_mut() {
+        core.at = [20, 26, GROUND];
+    }
+    let (script, played) = play(world);
+    // The middle is (31, 31): 11 east and 5 north of the core, so west.
+    assert_eq!(played.sentry, SentryRound::Raised { facing: 3 });
+    let ask = sentry_asks(&script.transcript).into_iter().next().unwrap();
+    let at = voxel_of(ask.get("at").unwrap());
+    assert_eq!([at[0], at[1]], [20 - SENTRY_OFFSET_COLUMNS, 26]);
+}
+
+/// A Sentry of the seat's that a complete view shows standing, with a
+/// heading, at the column Easy would raise it on.
+fn standing_at(mut world: Script, at: [i32; 2], heading: u32) -> Script {
+    world.entities.push(Entity {
+        id: String::from("s_9"),
+        kind: "structure",
+        subtype: "sentry",
+        owner: 0,
+        at: [at[0], at[1], GROUND + 1],
+    });
+    world.headings.insert(String::from("s_9"), heading);
+    world
+}
+
+/// A Sentry that stands is read again by the same rule. Facing south, where
+/// nothing of the seat's walks, it is left as it faces: no target is asked
+/// for and no step written. Facing east from there, over the edge of its
+/// core's seam's disc, it is turned at the core to the first clear quarter,
+/// south, by one install row's turn naming its voxel, with no rote and no
+/// `$`. Standing inside the disc, every quarter holds the seat's own work,
+/// and it is left as it faces.
+#[test]
+fn a_standing_sentry_is_left_clear_or_turned_off_its_own_ways() {
+    let (script, played) = play(standing_at(guarded([-12, 0]), [32, 28], 49_152));
+    assert_eq!(played.sentry, SentryRound::Stands { facing: 2 });
+    assert!(sentry_asks(&script.transcript).is_empty());
+    assert!(
+        !composing_ops(&script.transcript)
+            .iter()
+            .any(|op| compact(op).contains("turn_sentry")),
+        "nothing is written"
+    );
+
+    let (script, played) = play(standing_at(guarded([-12, 0]), [32, 28], 0));
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.sentry, SentryRound::Faced { from: 1, facing: 2 });
+    assert!(
+        sentry_asks(&script.transcript).is_empty(),
+        "no target to ask for"
+    );
+    let ops = composing_ops(&script.transcript);
+    let turns: Vec<String> = ops
+        .iter()
+        .filter_map(|op| op.get("value"))
+        .flat_map(|value| match value {
+            Json::Array(steps) => steps.clone(),
+            other => vec![other.clone()],
+        })
+        .filter(|step| step.get("label").and_then(text) == Some("turn_sentry"))
+        .map(|step| compact(&step))
+        .collect();
+    assert_eq!(turns.len(), 1, "{ops:#?}");
+    let turn = turns.first().unwrap();
+    assert!(
+        turn.contains(r#""beacon": { "beacon_id": "b_00" }"#)
+            && turn.contains(&format!(
+                r#""tower": {{ "x": 32, "y": 28, "z": {} }}"#,
+                GROUND + 1
+            ))
+            && turn.contains(r#""rotation_quarter_turns": 2"#)
+            && !turn.contains("rote_id")
+            && turn.contains(r#""on_fail": { "action": "SKIP" }"#),
+        "{turn}"
+    );
+    assert!(
+        played.why.contains("Turn your Sentry from east to south"),
+        "{}",
+        played.why
+    );
+
+    let (script, played) = play(standing_at(guarded([-12, 0]), [36, 32], 0));
+    assert_eq!(played.sentry, SentryRound::NoClearFacing);
+    assert!(sentry_asks(&script.transcript).is_empty());
+}
+
+/// Holdings on every side: every quarter's arc holds a way the seat's own
+/// units walk, so no Sentry is raised and no target is asked for.
+#[test]
+fn no_sentry_is_raised_where_every_quarter_holds_its_own_ways() {
+    let mut world = guarded([-12, 0]);
+    for (id, at) in [("b_02", [32, 44]), ("b_03", [32, 20]), ("b_04", [44, 32])] {
+        world.beacons.push(Beacon {
+            id: String::from(id),
+            at: [at[0], at[1], GROUND],
+            owner: 0,
+            core: false,
+            powered: true,
+            priority: "normal",
+        });
+    }
+    let (script, played) = play(world);
+    assert_eq!(played.sentry, SentryRound::NoClearFacing);
+    assert!(sentry_asks(&script.transcript).is_empty());
+}
+
+/// Not asked for: a ruined Sentry of the seat's in view (a ruin carries no
+/// heading), a view that did not complete, a treasury short of its price, or
+/// a grid short of its draw asks the gateway nothing.
+#[test]
+fn no_sentry_is_asked_for_when_one_stands_or_the_purse_is_short() {
+    let mut standing = guarded([-12, 0]);
+    standing.entities.push(Entity {
+        id: String::from("s_9"),
+        kind: "structure",
+        subtype: "sentry",
+        owner: 0,
+        at: [36, 32, GROUND],
+    });
+    let mut unseen = guarded([-12, 0]);
+    unseen.paging = Paging::ViewNeverComplete;
+    let mut poor = guarded([-12, 0]);
+    poor.treasury = 40;
+    let mut short = guarded([-12, 0]);
+    short.supply = 5;
+    short.draw = 4;
+    for (what, world) in [
+        ("standing", standing),
+        ("unseen", unseen),
+        ("$", poor),
+        ("kW", short),
+    ] {
+        let (script, played) = play(world);
+        assert!(sentry_asks(&script.transcript).is_empty(), "{what}");
+        assert_eq!(played.sentry, SentryRound::NotWanted, "{what}");
+    }
+}
+
+/// A Sentry the round's goals leave no money for is composed and not
+/// raised: it is funded last, from what the rest leave.
+#[test]
+fn a_sentry_the_rest_leave_no_money_for_is_not_raised() {
+    let mut world = guarded([-12, 0]);
+    // Enough for the Sentry before the ranking, and spent by the goals.
+    world.treasury = 60;
+    let (script, played) = play(world);
+    assert_eq!(sentry_asks(&script.transcript).len(), 1);
+    assert_eq!(played.sentry, SentryRound::Unfunded, "{}", played.why);
+    assert!(sentry_steps(&composing_ops(&script.transcript)).is_empty());
+}
+
+/// The gateway's refusal raises nothing and is said: a gateway that does
+/// not serve the method, as the scripted one does by default.
+#[test]
+fn a_refused_target_raises_nothing_and_is_said() {
+    let mut world = guarded([-12, 0]);
+    world.sentry_ground = None;
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own);
+    assert_eq!(
+        played.sentry,
+        SentryRound::Refused(pharmakos_operator::Refused {
+            method: String::from("compose_build_target"),
+            code: String::from("FORBIDDEN_SCOPE"),
+            message: String::from("scripted"),
+        })
+    );
+    assert!(sentry_steps(&composing_ops(&script.transcript)).is_empty());
+}
+
+/// The Ledger has the last word: an arc warning with a Fix is answered by
+/// the Fix and a second FULL verify, and a plan the Fix clears is sealed
+/// turned.
+#[test]
+fn the_ledger_s_fix_turns_the_sentry() {
+    let world = guarded([-12, 0]);
+    world
+        .arc_warns
+        .borrow_mut()
+        .extend([ArcWarn::Fix(2), ArcWarn::Clear]);
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own);
+    assert_eq!(played.sentry, SentryRound::Turned { facing: 2 });
+    let fix = script
+        .transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .filter_map(|params| read(params).ok())
+        .filter_map(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+        .find(|patch| patch.starts_with(r#"[{"op":"add","path":"/declarative/route/1/interface"#));
+    assert_eq!(
+        fix.as_deref(),
+        Some(
+            r#"[{"op":"add","path":"/declarative/route/1/interface/rows/0/add_build_target/target/rotation_quarter_turns","value":2}]"#
+        )
+    );
+}
+
+/// Still warned after its Fix, or warned with no Fix: the Sentry's step is
+/// taken out of the plan that qualified, by its index, and the round is
+/// still Easy's own.
+#[test]
+fn a_sentry_still_warned_or_with_no_fix_is_taken_out() {
+    for warns in [vec![ArcWarn::Fix(2), ArcWarn::Fix(3)], vec![ArcWarn::NoFix]] {
+        let world = guarded([-12, 0]);
+        world.arc_warns.borrow_mut().extend(warns.iter().copied());
+        let (script, played) = play(world);
+        assert_eq!(played.submitted, Submitted::Own);
+        assert_eq!(
+            played.sentry,
+            SentryRound::Dropped {
+                code: String::from("W0710")
+            },
+            "{warns:?}"
+        );
+        assert!(
+            script
+                .transcript
+                .iter()
+                .any(|line| line.starts_with("patch_plan")
+                    && line.contains(r#"[{\"op\":\"remove\",\"path\":\"/declarative/route/1\"}]"#)),
+            "{warns:?}: {:#?}",
+            script.transcript
+        );
+    }
+}
+
+/// The Sentry's calls, spent in full by a round whose own plan qualifies and
+/// whose Sentry is warned again after its Fix: its target, the Fix, the
+/// second verify and the removal.
+#[test]
+fn a_qualifying_round_spends_every_sentry_call() {
+    let world = guarded([-12, 0]);
+    world
+        .arc_warns
+        .borrow_mut()
+        .extend([ArcWarn::Fix(2), ArcWarn::Fix(3)]);
+    let (script, played) = play(world);
+    let first_full = script
+        .transcript
+        .iter()
+        .position(|line| line.starts_with("verify_plan") && line.contains(r#""full""#))
+        .expect("a FULL verify");
+    let after: Vec<&String> = script.transcript.iter().skip(first_full + 1).collect();
+    let arc = after
+        .iter()
+        .take_while(|line| !line.starts_with("submit_plan"))
+        .count();
+    assert_eq!(u32::try_from(arc).unwrap(), ARC_CALLS, "{after:#?}");
+    assert_eq!(sentry_asks(&script.transcript).len(), 1);
+    assert_eq!(SENTRY_CALLS, 1 + ARC_CALLS);
+    assert!(played.calls <= EASY_CALL_BUDGET);
+}
+
+/// The repair of last resort still takes out the right step with the
+/// Sentry in front of the template's steps: one further on.
+#[test]
+fn a_repair_removes_the_right_step_behind_the_sentry() {
+    let mut rich = Script::new(0);
+    for (anchor, site) in [([40, 30], [36, 30, GROUND]), ([24, 30], [28, 30, GROUND])] {
+        let mut seam = Feature::new("seam", "rich", anchor);
+        seam.site = Some(site);
+        rich.features.push(seam);
+    }
+    rich.treasury = 500;
+    rich.verify = Verify::NeverUnfixed;
+    rich.sentry_ground = Some(GROUND);
+    let (script, played) = play(rich);
+    assert!(
+        sentry_asks(&script.transcript).len() == 1,
+        "{:?}",
+        played.sentry
+    );
+    let removal = script
+        .transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .nth(1)
+        .and_then(|params| read(params).ok())
+        .and_then(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+        .expect("a second patch: the removal");
+    assert_eq!(
+        removal,
+        r#"[{"op":"remove","path":"/declarative/route/3"}]"#
+    );
+    // Its plan never qualified, so the safe playbook was sealed and the
+    // Sentry with it was not.
+    assert_eq!(played.submitted, Submitted::Safe);
+    assert_eq!(played.sentry, SentryRound::NotSealed);
+}
+
+/// A round whose only addition is the Sentry fills the Safe Playbook
+/// template's route as its own: its walk to safety, the core's dig depth,
+/// the Sentry.
+#[test]
+fn a_round_with_only_the_sentry_fills_the_safe_template_as_its_own() {
+    let mut world = Script::new(0);
+    world.treasury = 1_000;
+    world.sentry_ground = Some(GROUND);
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = composing_ops(&script.transcript);
+    let route = op_value(&ops, "replace", "/declarative/route").expect("the route filled");
+    let Json::Array(steps) = route else {
+        panic!("a route: {ops:#?}");
+    };
+    let labels: Vec<&str> = steps
+        .iter()
+        .filter_map(|step| step.get("label").and_then(text))
+        .collect();
+    assert_eq!(labels, ["to_safety", "deepen_core", "raise_sentry"]);
+}
+
+/// The advisor raises no Sentry: a human seat's safe playbook spends
+/// nothing (spec section 14), so it never asks for one.
+#[test]
+fn the_advisor_never_asks_for_a_sentry() {
+    let (script, _) = advise(guarded([-12, 0]));
+    assert!(sentry_asks(&script.transcript).is_empty());
 }

@@ -1,0 +1,617 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The Sentry Easy raises beside its core (S4's slice 1; S4's plan, section
+//! 5: "Easy uses the same rows as a player and only the shipped rotes, places
+//! Sentries facing away from its own holdings, and is recorded, not tuned";
+//! decisions-log item 245).
+//!
+//! # When
+//!
+//! A round raises one when a complete view shows the seat no Sentry of its
+//! own, finished or going up (a raised Sentry stands as a structure from the
+//! moment its target is paid for), the seat is shown its core, and the
+//! treasury and the grid's headroom carry the Sentry's price and draw. It is
+//! **funded last**, from what the round's ranked goals and the Spire leave
+//! ([`crate::compose`]), so it never displaces a goal that earns; its time,
+//! one `add_build_target` row in a visit to the core, comes out of the hold
+//! as the core's other steps' does. One Sentry at the core is all Easy
+//! raises: a later slice's lane decides more.
+//!
+//! # Where, and which way
+//!
+//! **Where its own units do not walk.** A basic Sentry fires on whatever
+//! moves in the quarter it faces, its own units included (the owner's
+//! ruling: friendly fire is real, decisions-log item 229, points 20 and 21).
+//! So Easy faces it only where its arc, to the gun's reach
+//! (`structures.sentry.weapon.range_voxels`), holds none of the ways the
+//! seat's own units walk that Easy can name: from the core to each of its
+//! other beacons, where drones and the commander go; from each own beacon to
+//! each live seam inside its sphere, where its miners haul (a core mines with
+//! the drone it starts with, as the sim reads it, item 127 (6)), and the
+//! seam's disc itself, [`SEAM_DISC_COLUMNS`] around its anchor, where they
+//! dig; and from the core toward the middle of the map, where its stones,
+//! posts and scouts head. A way is read at every column along it, and a
+//! column is in an arc by the
+//! sim's own quarter (a column on a diagonal is in two), widened by
+//! [`SENTRY_SIDE_MARGIN_COLUMNS`] on each side, since a unit's path is not
+//! the straight way.
+//!
+//! Easy tries first the quarter that points from the core away from the
+//! middle of the map, then the others clockwise from it, and takes the first
+//! clear one. The Sentry's column is [`SENTRY_OFFSET_COLUMNS`] columns out
+//! from the core along that quarter, and it faces the same way, so its arc
+//! opens away from the core. With no clear quarter, none is raised
+//! ([`SentryRound::NoClearFacing`]).
+//!
+//! **A Sentry that stands is read again every round**, by the same rule from
+//! where it stands, because the seat's holdings grow: when its facing is no
+//! longer clear, Easy turns it to the first clear quarter with an install
+//! row's turn at the core (`install_rote.turn`, no rote: it keeps the basic
+//! one), which costs the row's time and no `$`.
+//!
+//! **On the ground the gateway names.** The sim takes a Build target's voxel
+//! as written, so Easy asks the gateway's `compose_build_target` for the
+//! target on that column (decisions-log item 243): its anchor is the voxel
+//! over the column's ground, inside the core's sphere. A refusal (the column
+//! outside the sphere, walled, off the map) raises nothing this round and is
+//! said in [`SentryRound::Refused`].
+//!
+//! # The Ledger has the last word
+//!
+//! Easy's quarter is a rough guess. The verifier's arc warnings
+//! (`W0710` to `W0713`, decisions-log item 241) read the seat's own beacons,
+//! hauls, Build sites and route against the arc the target writes. When the
+//! qualifying plan carries one on the Sentry's row (the raise or the turn),
+//! Easy takes the warning's Fix, which turns the Sentry to the first facing
+//! clear of all four, and verifies again; if it is still warned, or no Fix was
+//! offered, it takes the step out. Nothing is tuned: what Easy's Sentries do to its own
+//! units and to the enemy is recorded by the nightly scenarios, not chased
+//! (the owner's word of 2026-11-25 on meta gameplay).
+
+use pharmakos_proto::json::Json;
+
+use crate::situation::Kind;
+use crate::situation::Situation;
+use crate::tuning::Tuning;
+use crate::wire::{Refused, Wire, malformed, number, object, string, voxel_json};
+
+/// How many columns out from the core Easy's Sentry stands.
+///
+/// PLACEHOLDER: Easy's Sentry column, 4 columns from the core — owner, S5, with Normal and Hard
+pub const SENTRY_OFFSET_COLUMNS: i32 = 4;
+
+/// The Sentry's blueprint id, as the rules text and a Build target spell it.
+pub(crate) const SENTRY_BLUEPRINT: &str = "sentry";
+
+/// How many columns Easy widens a Sentry's arc by on each side when it reads
+/// whether a way its own units walk crosses it: a unit's path bends around
+/// the ground, so the straight way is not where every step of it falls.
+///
+/// PLACEHOLDER: Easy's arc margin, 2 columns on each side — owner, S5, with Normal and Hard
+pub const SENTRY_SIDE_MARGIN_COLUMNS: i64 = 2;
+
+/// How far around its anchor a seam's disc reaches, in columns: where a
+/// seam's miners dig. The map generator stamps each seam as a disc of this
+/// radius (`crates/sim/src/mapgen.rs`' `SEAM_DISC_RADIUS`), and no answer a
+/// seat is given carries it, so Easy restates it here.
+///
+/// PLACEHOLDER: the seam disc's reach as Easy reads it, 5 columns, the map generator's own — owner, S5, with the map rows
+pub const SEAM_DISC_COLUMNS: i32 = 5;
+
+/// The raising step's label.
+pub(crate) const RAISE_SENTRY: &str = "raise_sentry";
+
+/// The turning step's label.
+pub(crate) const TURN_SENTRY: &str = "turn_sentry";
+
+/// What became of a round's Sentry.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum SentryRound {
+    /// None was asked for: no core shown, a view that did not complete (so a
+    /// standing one could not be seen), a ruined Sentry of the seat's in
+    /// view, or a treasury or headroom short of its price or draw.
+    NotWanted,
+    /// None was raised, or the one that stands was left as it faces: the arc
+    /// of every quarter holds a way the seat's own units walk.
+    NoClearFacing,
+    /// A Sentry of the seat's stands facing `facing`, and its arc holds none
+    /// of the seat's own ways: nothing is written.
+    Stands {
+        /// Quarter turns clockwise from north.
+        facing: u32,
+    },
+    /// A standing Sentry was turned from `from` to `facing`, by Easy's rule
+    /// or by the Ledger's Fix of the turn, and sealed.
+    Faced {
+        /// The facing it stood with.
+        from: u32,
+        /// Quarter turns clockwise from north.
+        facing: u32,
+    },
+    /// The gateway refused to compose its target.
+    Refused(Refused),
+    /// Its target was composed, and the round's budget, after its ranked
+    /// goals and the Spire, could not carry it.
+    Unfunded,
+    /// Composed and funded, and the plan it was in was not sealed: the round
+    /// sealed its safe playbook instead, or nothing.
+    NotSealed,
+    /// Sealed, facing `facing` quarter turns clockwise from north, as Easy
+    /// chose it.
+    Raised {
+        /// Quarter turns clockwise from north.
+        facing: u32,
+    },
+    /// Sealed, turned by the Ledger's Fix to `facing`.
+    Turned {
+        /// Quarter turns clockwise from north.
+        facing: u32,
+    },
+    /// Its step (the raise or the turn) taken out of the plan: the Ledger
+    /// warned on its arc with `code`, and no Fix cleared it.
+    Dropped {
+        /// The first arc warning on its step.
+        code: String,
+    },
+    /// Taken out of the plan: its arc check was refused or did not read, so
+    /// whether its arc covers the seat's own ground is not known.
+    Unchecked {
+        /// The refusal, or `MALFORMED` for an answer that did not read.
+        refused: Refused,
+    },
+    /// Sealed as composed though warned (`code`) or unchecked (`None`):
+    /// taking its step out was refused, or its step could not be found.
+    Kept {
+        /// The first arc warning on its step, when one was read.
+        code: Option<String>,
+        /// The refusal of the removal, or `MALFORMED`.
+        refused: Refused,
+    },
+}
+
+/// What a round's Sentry step does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Action {
+    /// Raises one beside the core.
+    Raise,
+    /// Turns the one that stands, from the facing it stands with.
+    Turn {
+        /// The facing it stands with.
+        from: u32,
+    },
+}
+
+/// A Sentry step composed for this round, before funding.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Sentry {
+    /// The core's `b_NN`, whose visit writes the row.
+    pub(crate) core: String,
+    /// Raise or turn.
+    pub(crate) action: Action,
+    /// The step that raises or turns it.
+    pub(crate) step: Json,
+    /// Quarter turns clockwise from north.
+    pub(crate) facing: u32,
+    /// Game milliseconds its step costs the route ([`crate::price`]).
+    pub(crate) time_ms: i64,
+    /// Whole $ the target takes when it is paid for; 0 for a turn.
+    pub(crate) cost_dollars: i64,
+    /// Whole kW it draws once it stands; 0 for a turn, which draws nothing
+    /// more.
+    pub(crate) draw_kw: i64,
+}
+
+/// The round's Sentry step, composed through the gateway when it raises one,
+/// or why there is none.
+pub(crate) fn sentry(
+    wire: &mut Wire<'_, '_>,
+    situation: &Situation,
+    tuning: &Tuning,
+) -> Result<Sentry, SentryRound> {
+    let core = situation.core().ok_or(SentryRound::NotWanted)?;
+    if !situation.view_complete() {
+        return Err(SentryRound::NotWanted);
+    }
+    let ways = ways(situation).ok_or(SentryRound::NotWanted)?;
+    let order = preference(situation).ok_or(SentryRound::NotWanted)?;
+    let reach = tuning.sentry_range_voxels;
+    if let Some(standing) = situation.own_sentry_standing() {
+        let [x, y, _] = standing.at;
+        if clear(standing.facing, [x, y], &ways, reach) {
+            return Err(SentryRound::Stands {
+                facing: standing.facing,
+            });
+        }
+        let facing = order
+            .into_iter()
+            .find(|facing| clear(*facing, [x, y], &ways, reach))
+            .ok_or(SentryRound::NoClearFacing)?;
+        let step = turn_step(&core.id, standing.at, facing);
+        let time_ms = crate::price::step_ms(&step, tuning).ok_or(SentryRound::NotWanted)?;
+        return Ok(Sentry {
+            core: core.id.clone(),
+            action: Action::Turn {
+                from: standing.facing,
+            },
+            step,
+            facing,
+            time_ms,
+            cost_dollars: 0,
+            draw_kw: 0,
+        });
+    }
+    if situation.own_sentry_seen()
+        || situation.economy.treasury < tuning.sentry_cost_dollars
+        || situation
+            .economy
+            .supply_kw
+            .checked_sub(situation.economy.draw_kw)
+            .is_none_or(|headroom| headroom < tuning.sentry_draw_kw)
+    {
+        return Err(SentryRound::NotWanted);
+    }
+    let [cx, cy, cz] = core.at;
+    let mut chosen = None;
+    for facing in order {
+        let [x, y] = column_of([cx, cy], facing).ok_or(SentryRound::NotWanted)?;
+        if clear(facing, [x, y], &ways, reach) {
+            chosen = Some((facing, [x, y, cz]));
+            break;
+        }
+    }
+    let (facing, column) = chosen.ok_or(SentryRound::NoClearFacing)?;
+    let answer = wire
+        .call(
+            "compose_build_target",
+            object(vec![
+                ("beacon_id", string(&core.id)),
+                ("blueprint_id", string(SENTRY_BLUEPRINT)),
+                ("at", voxel_json(column)),
+                ("rotation_quarter_turns", number(i64::from(facing))),
+            ]),
+        )
+        .map_err(SentryRound::Refused)?;
+    let target = answer.get("target").cloned().ok_or_else(|| {
+        SentryRound::Refused(malformed(
+            "compose_build_target",
+            "the answer carries no target",
+        ))
+    })?;
+    let step = raise_step(&core.id, target);
+    let time_ms = crate::price::step_ms(&step, tuning).ok_or_else(|| {
+        SentryRound::Refused(malformed(
+            "compose_build_target",
+            "the target is not a Build target a row can write",
+        ))
+    })?;
+    Ok(Sentry {
+        core: core.id.clone(),
+        action: Action::Raise,
+        step,
+        facing,
+        time_ms,
+        cost_dollars: tuning.sentry_cost_dollars,
+        draw_kw: tuning.sentry_draw_kw,
+    })
+}
+
+/// The step that raises the Sentry: one `add_build_target` row at the core,
+/// skipped rather than retried if it fails (the core gone, the column taken).
+pub(crate) fn raise_step(core: &str, target: Json) -> Json {
+    object(vec![
+        ("label", string(RAISE_SENTRY)),
+        (
+            "interface",
+            object(vec![
+                ("beacon", object(vec![("beacon_id", string(core))])),
+                (
+                    "rows",
+                    Json::Array(vec![object(vec![(
+                        "add_build_target",
+                        object(vec![("target", target)]),
+                    )])]),
+                ),
+            ]),
+        ),
+        ("on_fail", object(vec![("action", string("SKIP"))])),
+    ])
+}
+
+/// One straight way from one column to another.
+type Way = ([i32; 2], [i32; 2]);
+
+/// The ways the seat's own units walk that Easy can name (module docs,
+/// "Where, and which way"): the core to each other own beacon, each own
+/// beacon to each live seam inside its sphere and that seam's disc, and the
+/// core toward the middle of the map, each read column by column. `None`
+/// when the middle of the map or a way's span does not fit, which no map
+/// holds.
+fn ways(situation: &Situation) -> Option<Vec<Walked>> {
+    let core = situation.core()?;
+    let [cx, cy, _] = core.at;
+    let mut ways = vec![([cx, cy], middle(situation)?)];
+    let mut discs: Vec<[i32; 2]> = Vec::new();
+    for beacon in situation.own_beacons() {
+        let [bx, by, _] = beacon.at;
+        if !beacon.core {
+            ways.push(([cx, cy], [bx, by]));
+        }
+        let Some(radius) = beacon.sphere_radius_voxels else {
+            continue;
+        };
+        let within = |a: i32, b: i32| {
+            i64::from(a)
+                .checked_sub(i64::from(b))
+                .and_then(i64::checked_abs)
+                .is_some_and(|gap| gap <= radius)
+        };
+        for seam in &situation.features {
+            let [sx, sy] = seam.anchor;
+            if seam.kind == Kind::Seam && seam.live && within(sx, bx) && within(sy, by) {
+                ways.push(([bx, by], [sx, sy]));
+                if !discs.contains(&[sx, sy]) {
+                    discs.push([sx, sy]);
+                }
+            }
+        }
+    }
+    ways.into_iter()
+        .map(walked)
+        .chain(discs.into_iter().map(disc))
+        .collect()
+}
+
+/// The middle of the map, as whole columns.
+fn middle(situation: &Situation) -> Option<[i32; 2]> {
+    let [sx, sy, _] = situation.map_size;
+    let half = |size: i32| size.checked_sub(1)?.checked_div(2);
+    Some([half(sx)?, half(sy)?])
+}
+
+/// The four quarters in the order Easy tries them: the one pointing from the
+/// core away from the middle of the map, then clockwise. A core at the very
+/// middle tries north first.
+fn preference(situation: &Situation) -> Option<[u32; 4]> {
+    let [cx, cy, _] = situation.core()?.at;
+    let [mx, my] = middle(situation)?;
+    let away = [
+        i64::from(cx).checked_sub(i64::from(mx))?,
+        i64::from(cy).checked_sub(i64::from(my))?,
+    ];
+    // A core at the very middle points away from it nowhere: the rule
+    // tries north first.
+    let Some(first) = quarter_of(away) else {
+        return Some([0, 1, 2, 3]);
+    };
+    let turn = |by: u32| first.checked_add(by).map(|facing| facing % 4);
+    Some([first, turn(1)?, turn(2)?, turn(3)?])
+}
+
+/// The column `SENTRY_OFFSET_COLUMNS` out from `core` along `facing`.
+fn column_of([cx, cy]: [i32; 2], facing: u32) -> Option<[i32; 2]> {
+    let [ux, uy] = unit_of(facing);
+    Some([
+        cx.checked_add(ux.checked_mul(SENTRY_OFFSET_COLUMNS)?)?,
+        cy.checked_add(uy.checked_mul(SENTRY_OFFSET_COLUMNS)?)?,
+    ])
+}
+
+/// Columns the seat's own units walk or work on: a straight way read column
+/// by column, or a seam's disc.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Walked(Vec<[i32; 2]>);
+
+/// Every column of the square [`SEAM_DISC_COLUMNS`] around a seam's anchor
+/// (the disc and its corners, the cautious reading); `None` for an anchor
+/// whose square does not fit the arithmetic, which no map holds.
+fn disc([sx, sy]: [i32; 2]) -> Option<Walked> {
+    let mut columns = Vec::new();
+    for dx in -SEAM_DISC_COLUMNS..=SEAM_DISC_COLUMNS {
+        for dy in -SEAM_DISC_COLUMNS..=SEAM_DISC_COLUMNS {
+            columns.push([sx.checked_add(dx)?, sy.checked_add(dy)?]);
+        }
+    }
+    Some(Walked(columns))
+}
+
+/// Whether a Sentry at `from` facing `facing` holds, within `reach`, no
+/// column of any of `ways` in its arc.
+fn clear(facing: u32, from: [i32; 2], ways: &[Walked], reach: i64) -> bool {
+    ways.iter()
+        .all(|way| !way.0.iter().any(|at| in_arc(facing, from, *at, reach)))
+}
+
+/// Every column along a straight way, both ends included; `None` for a way
+/// whose span does not fit the arithmetic, which no map holds.
+fn walked((start, end): Way) -> Option<Walked> {
+    let dx = end[0].checked_sub(start[0])?;
+    let dy = end[1].checked_sub(start[1])?;
+    let steps = dx.checked_abs()?.max(dy.checked_abs()?);
+    let along = |from: i32, by: i32, step: i32| -> Option<i32> {
+        if steps == 0 {
+            return Some(from);
+        }
+        from.checked_add(by.checked_mul(step)?.checked_div(steps)?)
+    };
+    (0..=steps)
+        .map(|step| Some([along(start[0], dx, step)?, along(start[1], dy, step)?]))
+        .collect::<Option<Vec<_>>>()
+        .map(Walked)
+}
+
+/// Whether `at` is in the arc of a Sentry at `from` facing `facing`, within
+/// `reach`: the sim's quarter (the sim's `rote::in_quarter`: ahead of
+/// it, by at least its offset across, so a diagonal is in two quarters and
+/// the Sentry's own column in none), widened across by
+/// [`SENTRY_SIDE_MARGIN_COLUMNS`], and its reach as a squared distance.
+fn in_arc(facing: u32, from: [i32; 2], at: [i32; 2], reach: i64) -> bool {
+    let (Some(dx), Some(dy)) = (
+        i64::from(at[0]).checked_sub(i64::from(from[0])),
+        i64::from(at[1]).checked_sub(i64::from(from[1])),
+    ) else {
+        return false;
+    };
+    let (ahead, across) = match facing {
+        0 => (dy, dx),
+        1 => (dx, dy),
+        2 => (dy.saturating_neg(), dx),
+        _ => (dx.saturating_neg(), dy),
+    };
+    let near = dx
+        .checked_mul(dx)
+        .zip(dy.checked_mul(dy))
+        .and_then(|(a, b)| a.checked_add(b))
+        .zip(reach.checked_mul(reach))
+        .is_some_and(|(gap, reach)| gap <= reach);
+    ahead > 0 && across.saturating_abs() <= ahead.saturating_add(SENTRY_SIDE_MARGIN_COLUMNS) && near
+}
+
+/// The step that turns the Sentry standing at `tower`: one install row's
+/// turn at the core, no rote (it keeps the one it runs), skipped rather than
+/// retried if it fails.
+pub(crate) fn turn_step(core: &str, tower: [i32; 3], facing: u32) -> Json {
+    object(vec![
+        ("label", string(TURN_SENTRY)),
+        (
+            "interface",
+            object(vec![
+                ("beacon", object(vec![("beacon_id", string(core))])),
+                (
+                    "rows",
+                    Json::Array(vec![object(vec![(
+                        "install_rote",
+                        object(vec![(
+                            "turn",
+                            object(vec![
+                                ("tower", voxel_json(tower)),
+                                ("rotation_quarter_turns", number(i64::from(facing))),
+                            ]),
+                        )]),
+                    )])]),
+                ),
+            ]),
+        ),
+        ("on_fail", object(vec![("action", string("SKIP"))])),
+    ])
+}
+
+/// The quarter a way points along, `x` on a tie: 0 north (+y), 1 east (+x),
+/// 2 south, 3 west, as `BuildTarget.rotation_quarter_turns` reads; `None`
+/// for no way at all.
+pub(crate) fn quarter_of([dx, dy]: [i64; 2]) -> Option<u32> {
+    if dx == 0 && dy == 0 {
+        return None;
+    }
+    Some(if dx.checked_abs()? >= dy.checked_abs()? {
+        if dx > 0 { 1 } else { 3 }
+    } else if dy > 0 {
+        0
+    } else {
+        2
+    })
+}
+
+/// One column's step along a quarter.
+const fn unit_of(facing: u32) -> [i32; 2] {
+    match facing {
+        0 => [0, 1],
+        1 => [1, 0],
+        2 => [0, -1],
+        _ => [-1, 0],
+    }
+}
+
+/// Why the Sentry is raised.
+///
+/// PLACEHOLDER: the wording is the operator's, in English, until the one string table exists — owner, S6
+pub(crate) fn sentry_why(sentry: &Sentry) -> String {
+    match sentry.action {
+        Action::Raise => format!(
+            "Raise a Sentry beside the core {}, facing {}, where none of your own units walk, \
+             for $ {} and {} kW of draw once it stands.",
+            sentry.core,
+            facing_word(sentry.facing),
+            sentry.cost_dollars,
+            sentry.draw_kw
+        ),
+        Action::Turn { from } => format!(
+            "Turn your Sentry from {} to {} at the core {}, so its arc holds none of the ways \
+             your own units walk.",
+            facing_word(from),
+            facing_word(sentry.facing),
+            sentry.core
+        ),
+    }
+}
+
+/// A facing in words.
+const fn facing_word(facing: u32) -> &'static str {
+    match facing {
+        0 => "north",
+        1 => "east",
+        2 => "south",
+        _ => "west",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Walked, clear, in_arc, quarter_of, walked};
+
+    #[test]
+    fn a_column_is_in_the_arc_the_sims_quarter_puts_it_in_widened_within_reach() {
+        // East from (0, 0), reach 16, widened by two columns on each side.
+        assert!(in_arc(1, [0, 0], [5, 0], 16));
+        assert!(
+            in_arc(1, [0, 0], [5, 5], 16),
+            "a diagonal is in two quarters"
+        );
+        assert!(in_arc(0, [0, 0], [5, 5], 16));
+        assert!(in_arc(1, [0, 0], [5, 7], 16), "within the margin");
+        assert!(!in_arc(1, [0, 0], [5, 8], 16), "past the margin");
+        assert!(!in_arc(1, [0, 0], [0, 0], 16), "its own column is in none");
+        assert!(!in_arc(1, [0, 0], [0, 2], 16), "level with it is not ahead");
+        assert!(!in_arc(1, [0, 0], [-5, 0], 16));
+        assert!(in_arc(1, [0, 0], [16, 0], 16));
+        assert!(!in_arc(1, [0, 0], [17, 0], 16), "past its reach");
+        assert!(in_arc(3, [0, 0], [-3, 2], 16));
+        assert!(in_arc(2, [0, 0], [1, -4], 16));
+    }
+
+    #[test]
+    fn a_way_is_walked_column_by_column_and_a_crossed_arc_is_not_clear() {
+        assert_eq!(
+            walked(([0, 0], [4, 2])),
+            Some(Walked(vec![[0, 0], [1, 0], [2, 1], [3, 1], [4, 2]]))
+        );
+        assert_eq!(walked(([3, 3], [3, 3])), Some(Walked(vec![[3, 3]])));
+        assert_eq!(walked(([i32::MIN, 0], [i32::MAX, 0])), None);
+        // A way passing three columns north of a Sentry.
+        let ways = [walked(([-10, 3], [10, 3])).expect("it fits")];
+        assert!(!clear(0, [0, 0], &ways, 16), "it crosses the north arc");
+        assert!(clear(2, [0, 0], &ways, 16), "nothing south");
+        assert!(
+            !clear(1, [0, 0], &ways, 16),
+            "its east end is in the east arc"
+        );
+        assert!(clear(0, [0, 0], &ways, 2), "out of a short reach");
+    }
+
+    #[test]
+    fn a_way_is_read_as_its_quarter_x_on_a_tie() {
+        for (way, quarter) in [
+            ([0, 5], Some(0)),
+            ([5, 0], Some(1)),
+            ([0, -5], Some(2)),
+            ([-5, 0], Some(3)),
+            ([3, 3], Some(1)),
+            ([-3, 3], Some(3)),
+            ([2, -7], Some(2)),
+            ([0, 0], None),
+            ([i64::MIN, 0], None),
+        ] {
+            assert_eq!(quarter_of(way), quarter, "{way:?}");
+        }
+    }
+}

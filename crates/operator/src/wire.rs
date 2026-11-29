@@ -169,7 +169,7 @@ pub(crate) struct Misread {
 }
 
 impl Misread {
-    fn new(key: &str, wanted: &'static str) -> Misread {
+    pub(crate) fn new(key: &str, wanted: &'static str) -> Misread {
         Misread {
             key: key.to_owned(),
             wanted,

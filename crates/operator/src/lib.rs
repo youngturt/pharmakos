@@ -72,7 +72,10 @@
 //! at its core once its seat holds the licence, funded ahead of the round's
 //! ranked goals (S3's plan, `opr3`; [`easy`]'s plan), and it
 //! reaches past its first sphere with stepping stones placed `toward` a
-//! feature no site of its spheres covers (the register's S5-04).
+//! feature no site of its spheres covers (the register's S5-04). From S4's
+//! slice 1 it raises one Sentry beside its core, facing away from its
+//! holdings, funded from what the round leaves ([`sentry`]; decisions-log
+//! item 245).
 //!
 //! PLACEHOLDER: Easy's chatter and target spread — owner, S5, with Normal and Hard
 
@@ -84,6 +87,7 @@ mod compose;
 mod playbook;
 mod price;
 mod safe;
+mod sentry;
 mod situation;
 mod tuning;
 
@@ -114,6 +118,20 @@ pub mod steps {
         crate::compose::spire_step(core)
     }
 
+    /// The Sentry raised at the core, its Build target as the gateway's
+    /// `compose_build_target` answered it.
+    #[must_use]
+    pub fn sentry(core: &str, target: Json) -> Json {
+        crate::sentry::raise_step(core, target)
+    }
+
+    /// The Sentry standing at `tower` turned at the core to `facing`, quarter
+    /// turns clockwise from north.
+    #[must_use]
+    pub fn turn_sentry(core: &str, tower: [i32; 3], facing: u32) -> Json {
+        crate::sentry::turn_step(core, tower, facing)
+    }
+
     /// A stepping stone `toward` a named feature, with a timeout.
     #[must_use]
     pub fn stone(feature: &str, timeout_ms: i64) -> Json {
@@ -124,6 +142,9 @@ pub use candidates::TapsUnread;
 pub use easy::{
     Advice, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,
+};
+pub use sentry::{
+    SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryRound,
 };
 pub use situation::PushUnread;
 pub use tuning::RulesError;

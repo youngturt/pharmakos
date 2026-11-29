@@ -151,6 +151,14 @@ pub(crate) struct Tuning {
     /// `structures.resonance_spire.draw_kw`: what the Spire draws once it
     /// stands.
     pub(crate) spire_draw_kw: i64,
+    /// `structures.sentry.cost_dollars`: what Easy's Sentry takes from the
+    /// treasury when its target is paid for ([`crate::sentry`]).
+    pub(crate) sentry_cost_dollars: i64,
+    /// `structures.sentry.draw_kw`: what it draws once it stands.
+    pub(crate) sentry_draw_kw: i64,
+    /// `structures.sentry.weapon.range_voxels`: how far its gun reaches,
+    /// which bounds what Easy reads of its arc ([`crate::sentry`]).
+    pub(crate) sentry_range_voxels: i64,
     /// The travel estimate's own allowance for the wait before a walk starts,
     /// game milliseconds ([`walk_allowance_ms`]): what a composed step's
     /// timeout adds to its priced walk (S3's `opr3`, fix pass 2, item 1).
@@ -494,6 +502,13 @@ impl Tuning {
             .ok_or_else(|| missing("units.build_drone"))?;
         let scout = units.scout.ok_or_else(|| missing("units.scout"))?;
         let spire = SpireRows::read(structures.resonance_spire)?;
+        let sentry_row = structures
+            .sentry
+            .ok_or_else(|| missing("structures.sentry"))?;
+        let sentry_range = sentry_row
+            .weapon
+            .ok_or_else(|| missing("structures.sentry.weapon"))?
+            .range_voxels;
         let rates = Times::read(&times)?;
         // Zero (or, for a time, below it) where zero means nothing: refused.
         for (row, value) in [
@@ -510,6 +525,10 @@ impl Tuning {
                 i64::from(generator_row.cost_dollars),
             ),
             ("economy.seam_voxels", i64::from(economy.seam_voxels)),
+            (
+                "structures.sentry.weapon.range_voxels",
+                i64::from(sentry_range),
+            ),
         ] {
             if value <= 0 {
                 return Err(missing(row));
@@ -544,6 +563,9 @@ impl Tuning {
             seam_voxels: i64::from(economy.seam_voxels),
             spire_cost_dollars: spire.cost_dollars,
             spire_draw_kw: spire.draw_kw,
+            sentry_cost_dollars: i64::from(sentry_row.cost_dollars),
+            sentry_draw_kw: i64::from(sentry_row.draw_kw),
+            sentry_range_voxels: i64::from(sentry_range),
             walk_allowance_ms: walk_allowance_ms(locomotion.repath_cap_per_tick)?,
             step_cost_min,
             commander_cost_per_second,

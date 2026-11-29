@@ -263,6 +263,46 @@ pub fn operator_taps_refused(method: &str, code: &str, message: &str) -> String 
     )
 }
 
+/// A built-in seat's Sentry beside its core: the gateway refused to compose
+/// its Build target, so none was raised (S4's slice 1; decisions-log item
+/// 245).
+#[must_use]
+pub fn operator_sentry_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the Sentry beside the core, \
+         so none was raised."
+    )
+}
+
+/// A built-in seat's Sentry: the check of its arc was refused or did not
+/// read, so it was taken out of the plan.
+#[must_use]
+pub fn operator_sentry_unchecked(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) while the Sentry's arc was \
+         checked, so the Sentry was taken out of the plan."
+    )
+}
+
+/// A built-in seat's Sentry was sealed though warned on its arc (`code`) or
+/// unchecked, because taking it out was refused.
+#[must_use]
+pub fn operator_sentry_kept(
+    code: Option<&str>,
+    method: &str,
+    code_of: &str,
+    message: &str,
+) -> String {
+    let why = match code {
+        Some(warning) => format!("the Ledger's {warning} on its arc"),
+        None => String::from("an arc check that did not finish"),
+    };
+    format!(
+        "The gateway refused {method} with {code_of} ({message}) when the Sentry was to be taken \
+         out after {why}, so it was sealed as composed."
+    )
+}
+
 /// A built-in seat's tap probe asked all its verifies and the last report
 /// still left an `E0503` out: no tap.
 #[must_use]

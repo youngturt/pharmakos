@@ -173,6 +173,14 @@ fn easy_prices_every_step_it_composes_as_the_verifier_does() {
     steps.extend([
         pharmakos_operator::steps::tap("b_00", "vent_40_40"),
         pharmakos_operator::steps::spire("b_00"),
+        pharmakos_operator::steps::sentry(
+            "b_00",
+            pharmakos_proto::json::read(
+                r#"{"blueprint_id": "sentry", "anchor": {"voxel": {"x": 36, "y": 32, "z": 12}}, "rotation_quarter_turns": 1}"#,
+            )
+            .expect("a Build target"),
+        ),
+        pharmakos_operator::steps::turn_sentry("b_00", [36, 32, 12], 2),
         pharmakos_operator::steps::stone("vent_40_40", 60_000),
         pharmakos_operator::steps::deepen_core("b_00"),
     ]);

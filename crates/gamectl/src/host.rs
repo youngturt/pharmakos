@@ -95,7 +95,7 @@ use pharmakos_gateway::advice::{Advice, StartHere, SuggestedValue, Suggestion};
 use pharmakos_gateway::rpc::Request;
 use pharmakos_gateway::serve::{self, Advisor, BuiltInSeat, Operators, Setup};
 use pharmakos_operator::{
-    Easy, FailedStones, Played, PushUnread, RulesError, StonesUnread, TapsUnread,
+    Easy, FailedStones, Played, PushUnread, RulesError, SentryRound, StonesUnread, TapsUnread,
 };
 use pharmakos_proto::json::Json;
 
@@ -390,8 +390,9 @@ impl EasySeat {
 }
 
 /// What a built-in seat's round says on standard error (the module docs):
-/// the refusal that kept it from being read, and the route estimates refused
-/// for another reason than `NOT_FOUND`; `None` when nothing was refused.
+/// the refusal that kept it from being read, the route estimates refused
+/// for another reason than `NOT_FOUND`, and the refusal of its Sentry's
+/// target; `None` when nothing was refused.
 #[must_use]
 pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
     let read = played.refused.as_ref().map(|refused| {
@@ -406,11 +407,39 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         (!estimates.is_empty()).then(|| strings::operator_estimates_refused(&estimates));
     let stones = stones_unread(&played.failed_stones);
     let taps = played.taps_unread.as_ref().map(taps_unread);
+    let sentry = match &played.sentry {
+        SentryRound::Refused(refused) => Some(strings::operator_sentry_refused(
+            &refused.method,
+            &refused.code,
+            &refused.message,
+        )),
+        SentryRound::Unchecked { refused } => Some(strings::operator_sentry_unchecked(
+            &refused.method,
+            &refused.code,
+            &refused.message,
+        )),
+        SentryRound::Kept { code, refused } => Some(strings::operator_sentry_kept(
+            code.as_deref(),
+            &refused.method,
+            &refused.code,
+            &refused.message,
+        )),
+        SentryRound::NotWanted
+        | SentryRound::NoClearFacing
+        | SentryRound::Stands { .. }
+        | SentryRound::Faced { .. }
+        | SentryRound::Unfunded
+        | SentryRound::NotSealed
+        | SentryRound::Raised { .. }
+        | SentryRound::Turned { .. }
+        | SentryRound::Dropped { .. } => None,
+    };
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
         .chain(stones)
         .chain(taps)
+        .chain(sentry)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
 }
@@ -665,6 +694,55 @@ mod tests {
             fundable: 0,
             failed_stones: FailedStones::None,
             taps_unread: None,
+            sentry: SentryRound::NotWanted,
+        }
+    }
+
+    /// A refused Sentry target is said with its code; every other end of
+    /// the Sentry says nothing, as nothing was refused.
+    #[test]
+    fn a_refused_sentry_is_said_and_nothing_else_of_it() {
+        let mut round = played(None, Vec::new());
+        round.sentry = SentryRound::Refused(refused(
+            "compose_build_target",
+            "INVALID_ARGUMENT",
+            "a wall stands here",
+        ));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains("compose_build_target with INVALID_ARGUMENT (a wall stands here)"),
+            "{said}"
+        );
+        round.sentry = SentryRound::Unchecked {
+            refused: refused("verify_plan", "RATE_LIMITED", "too many calls"),
+        };
+        let said = refusals_said(0, &round).expect("said");
+        assert!(said.contains("verify_plan with RATE_LIMITED"), "{said}");
+        assert!(said.contains("taken out"), "{said}");
+        round.sentry = SentryRound::Kept {
+            code: Some(String::from("W0710")),
+            refused: refused("patch_plan", "INTERNAL", "no"),
+        };
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains("W0710") && said.contains("patch_plan with INTERNAL"),
+            "{said}"
+        );
+        for quiet in [
+            SentryRound::NotWanted,
+            SentryRound::NoClearFacing,
+            SentryRound::Stands { facing: 3 },
+            SentryRound::Faced { from: 0, facing: 2 },
+            SentryRound::Unfunded,
+            SentryRound::NotSealed,
+            SentryRound::Raised { facing: 1 },
+            SentryRound::Turned { facing: 2 },
+            SentryRound::Dropped {
+                code: String::from("W0710"),
+            },
+        ] {
+            round.sentry = quiet;
+            assert_eq!(refusals_said(0, &round), None);
         }
     }
 
