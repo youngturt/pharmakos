@@ -304,7 +304,10 @@ What follows from it:
   recommended.  write it into the lore coherently.  keybearers hold an iff nfc transponder for
   anything that originated from it.  call it a birthright or something like that". The build keeps
   the choice as one rules-table value, `structures.sentry_fires_on_own_keybearer`, false, so the
-  other answer is a change of data. The lore's own wording arrives with the Sentry. The reasons
+  other answer is a change of data. Asked what the birthright is, the owner said: "birthright is
+  the package of trust hardcoded by a keybearer to instantiate new deployments during
+  deployment.  effectively unhackable.  effectively unjammable.  prevents units or deployments
+  from betraying their 'master' directly as last line of defense failsafe." The reasons
   the recommendation gave: the spec says the key-core "only cares that it is physically present",
   so it senses the key, and even an Unkeyed Stake's machines stay quiet for the bearer of their
   seat's key; without that, walking into one's own arc would lose the match on the spot, sometimes
@@ -429,7 +432,7 @@ owner as its own batch:
 | Question | Answer |
 |---|---|
 | What makes a unit answer a challenge? | It belongs to the seat. Units are given the answer where they are made. |
-| Does a raw Sentry fire on its own Keybearer? | No: the owner's answer to item 229's point 70 (decisions-log item 237 (1)). The Keybearer carries its birthright, a transponder its own seat's machines know. It is one rules-table value (section 9). A raw Sentry does fire on its seat's drones and units. |
+| Does a raw Sentry fire on its own Keybearer? | No: the owner's answer to item 229's point 70 (decisions-log item 237 (1)). Every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, and cannot turn on that Keybearer. It is one rules-table value (section 9). A raw Sentry does fire on its seat's drones and units. |
 | What happens when my Keybearer dies? | If it was the seat's last, the seat is defeated (section 9). Nobody comes back. |
 | What rote does a new machine run? | The one last installed at its Stake for its kind; otherwise its kind's basic rote. |
 | A Stake under two guarantors loses one. | Nothing changes until the last is gone. |

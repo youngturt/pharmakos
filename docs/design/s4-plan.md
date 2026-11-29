@@ -257,8 +257,11 @@ The owner deferred whether a raw Sentry fires on its own seat's Keybearer (item 
 and has since answered (2026-11-28; decisions-log item 237 (1)). Asked with "does not fire"
 recommended, the owner said: "As recommended.  write it into the lore coherently.  keybearers hold
 an iff nfc transponder for anything that originated from it.  call it a birthright or something
-like that". So a Sentry's fire never lands on its own seat's Keybearer: the Keybearer carries its
-birthright, a short-range transponder every machine risen from its own key knows.
+like that". So a Sentry's fire never lands on its own seat's Keybearer. Asked what the birthright
+is, the owner said: "birthright is the package of trust hardcoded by a keybearer to instantiate new deployments
+during deployment.  effectively unhackable.  effectively unjammable.  prevents units or
+deployments from betraying their 'master' directly as last line of defense failsafe."
+Every deployment carries it from the moment its Keybearer deploys it.
 
 The build keeps the choice as **one rules-table value**,
 `structures.sentry_fires_on_own_keybearer`, false, read by the sim's Sentry fire, so the other

@@ -651,9 +651,12 @@ message Card {
 // slice 3, the marks sent to it). One oneof, extended at the end.
 message Reading {
   oneof reading {
-    // A contact is inside the machine's arc on this beat: any unit or
-    // commander, of any seat, moving or standing. A raw sensor cannot tell
-    // friend from foe, with the one exception the rules table's
+    // Something moved inside the machine's arc on this beat: any unit or
+    // commander, of any seat, that is in the arc and whose place changed
+    // since the beat before. One that stands still is unseen: the basic
+    // Sentry's one sensor is a motion sensor, and the owner ruled that it
+    // reads motion only (decisions-log item 237 (2) (d)). A raw sensor
+    // cannot tell friend from foe, with the one exception the rules table's
     // `structures.sentry_fires_on_own_keybearer` rules: while that row is
     // false, the machine's own seat's Keybearer is no contact, to this
     // reading or to `Fire`, so a Keybearer alone in the arc leaves the card
@@ -672,7 +675,8 @@ message MotionInArc {}
 // end.
 message CardAction {
   oneof action {
-    // Fire the machine's weapon at the nearest contact the reading found,
+    // Fire the machine's weapon at the nearest contact the reading found
+    // (for `motion_in_arc`, the nearest that moved),
     // ties broken as every gun's are (the sim's combat rule).
     Fire fire = 1;
   }

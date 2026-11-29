@@ -892,10 +892,14 @@ message RulesTable {
     // recommended, and answered (2026-11-28): "As recommended.  write it into
     // the lore coherently.  keybearers hold an iff nfc transponder for
     // anything that originated from it.  call it a birthright or something
-    // like that". So it is false: a Keybearer carries a short-range
-    // transponder, its birthright, that every machine risen from its own key
-    // knows without being taught, and a Sentry of its seat never takes it for
-    // a target. A raw Sentry still fires on its seat's drones and units,
+    // like that". So it is false. Asked what the birthright is, the owner
+    // said: "birthright is the package of trust hardcoded by a keybearer to
+    // instantiate new deployments during deployment.  effectively
+    // unhackable.  effectively unjammable.  prevents units or deployments
+    // from betraying their 'master' directly as last line of defense
+    // failsafe." Every deployment of a seat carries it from the moment its
+    // Keybearer deploys it, so a Sentry never takes its own seat's Keybearer
+    // for a target. A raw Sentry still fires on its seat's drones and units,
     // whatever this row says; only a rote that challenges spares those.
     //
     // A row, not a rule in code, so that the other answer is a change of

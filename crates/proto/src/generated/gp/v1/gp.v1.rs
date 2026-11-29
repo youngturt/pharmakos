@@ -712,9 +712,12 @@ pub struct Reading {
 pub mod reading {
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Reading {
-        /// A contact is inside the machine's arc on this beat: any unit or
-        /// commander, of any seat, moving or standing. A raw sensor cannot tell
-        /// friend from foe, with the one exception the rules table's
+        /// Something moved inside the machine's arc on this beat: any unit or
+        /// commander, of any seat, that is in the arc and whose place changed
+        /// since the beat before. One that stands still is unseen: the basic
+        /// Sentry's one sensor is a motion sensor, and the owner ruled that it
+        /// reads motion only (decisions-log item 237 (2) (d)). A raw sensor
+        /// cannot tell friend from foe, with the one exception the rules table's
         /// `structures.sentry_fires_on_own_keybearer` rules: while that row is
         /// false, the machine's own seat's Keybearer is no contact, to this
         /// reading or to `Fire`, so a Keybearer alone in the arc leaves the card
@@ -749,7 +752,8 @@ pub struct CardAction {
 pub mod card_action {
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Action {
-        /// Fire the machine's weapon at the nearest contact the reading found,
+        /// Fire the machine's weapon at the nearest contact the reading found
+        /// (for `motion_in_arc`, the nearest that moved),
         /// ties broken as every gun's are (the sim's combat rule).
         #[prost(message, tag="1")]
         Fire(super::Fire),
@@ -4171,10 +4175,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// recommended, and answered (2026-11-28): "As recommended.  write it into
         /// the lore coherently.  keybearers hold an iff nfc transponder for
         /// anything that originated from it.  call it a birthright or something
-        /// like that". So it is false: a Keybearer carries a short-range
-        /// transponder, its birthright, that every machine risen from its own key
-        /// knows without being taught, and a Sentry of its seat never takes it for
-        /// a target. A raw Sentry still fires on its seat's drones and units,
+        /// like that". So it is false. Asked what the birthright is, the owner
+        /// said: "birthright is the package of trust hardcoded by a keybearer to
+        /// instantiate new deployments during deployment.  effectively
+        /// unhackable.  effectively unjammable.  prevents units or deployments
+        /// from betraying their 'master' directly as last line of defense
+        /// failsafe." Every deployment of a seat carries it from the moment its
+        /// Keybearer deploys it, so a Sentry never takes its own seat's Keybearer
+        /// for a target. A raw Sentry still fires on its seat's drones and units,
         /// whatever this row says; only a rote that challenges spares those.
         ///
         /// A row, not a rule in code, so that the other answer is a change of
