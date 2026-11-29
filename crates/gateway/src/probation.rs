@@ -15,9 +15,10 @@
 //!   which a client knows to start none, and a host that reports one is refused
 //!   ([`crate::surface::Surface::set_host_clock`]), never clamped or ignored.
 //! * **The Ledger's memos** (E5): for the seat the person plays, the first
-//!   power shortfall, the first beacon lost, the first death and the first
-//!   licence each put one memo on that seat's feed, and on its recap, once a
-//!   match ([`Memo`]).
+//!   power shortfall, the first beacon lost, the first death, the first
+//!   licence and, from S4's slice 1, the first time one of its Sentries opens
+//!   fire on one of its own units each put one memo on that seat's feed, and
+//!   on its recap, once a match ([`Memo`]).
 //! * **The guided first pick** (E25): round 1's template list marks the
 //!   template the advisor says to start with, with its reason.
 //!
@@ -93,15 +94,20 @@ pub enum Memo {
     FirstDeath,
     /// The seat's first licence awarded.
     FirstLicence,
+    /// One of the seat's Sentries first opening fire on one of the seat's own
+    /// units (S4's plan, step 2: "a Ledger memo explains the first friendly
+    /// fire").
+    FriendlyFire,
 }
 
 impl Memo {
     /// Every memo this build issues, in their wire order.
-    pub const ALL: [Memo; 4] = [
+    pub const ALL: [Memo; 5] = [
         Memo::PowerShortfall,
         Memo::DarkStake,
         Memo::FirstDeath,
         Memo::FirstLicence,
+        Memo::FriendlyFire,
     ];
 
     /// The wire's spelling: `gp.api.v1.LedgerMemo.Id` in lower case, as every
@@ -114,6 +120,7 @@ impl Memo {
             Memo::DarkStake => "dark_stake",
             Memo::FirstDeath => "first_death",
             Memo::FirstLicence => "first_licence",
+            Memo::FriendlyFire => "friendly_fire",
         }
     }
 
@@ -136,7 +143,8 @@ impl Memo {
     }
 
     /// The memo's text, from the one string table; the first licence's
-    /// reads the rules table's vent count.
+    /// reads the rules table's vent count, and the friendly fire's the rules
+    /// row that says whether a Sentry fires on its own seat's Keybearer.
     ///
     /// # Errors
     ///
@@ -157,6 +165,9 @@ impl Memo {
                         })?;
                 crate::strings::memo_first_licence(rules.resonance_vents(), title)
             }
+            Memo::FriendlyFire => {
+                crate::strings::memo_friendly_fire(rules.sentry_fires_on_own_keybearer())
+            }
         })
     }
 
@@ -176,8 +187,11 @@ impl Memo {
     /// brownout order shedding it) is the shortfall; a beacon reaching zero hit
     /// points (`beacon_destroyed`) is the dark Stake, a different event, so the
     /// two never fire on one; the commander's death (`commander_died`) is the
-    /// first death; and a licence the Ledger awards (`licence_awarded`) is the
-    /// first licence. Each is the seat's own event, by the event's `seat`.
+    /// first death; a licence the Ledger awards (`licence_awarded`) is the
+    /// first licence; and a Sentry opening fire (`fired_on_card`) on a unit of
+    /// its own seat, which the event's value names
+    /// ([`crate::strings::CardFire`]), is the friendly fire. Each is the seat's
+    /// own event, by the event's `seat`.
     #[must_use]
     pub fn triggered_by(event: &Event, seat: SeatId) -> Option<Memo> {
         if event.seat != Some(seat) {
@@ -188,6 +202,12 @@ impl Memo {
             EventKind::BeaconDestroyed => Some(Memo::DarkStake),
             EventKind::CommanderDied => Some(Memo::FirstDeath),
             EventKind::LicenceAwarded => Some(Memo::FirstLicence),
+            EventKind::FiredOnCard
+                if crate::strings::CardFire::of(event.value).target_seat
+                    == i64::from(seat.raw()) =>
+            {
+                Some(Memo::FriendlyFire)
+            }
             _ => None,
         }
     }
@@ -253,6 +273,10 @@ mod tests {
             Memo::parse("first_licence").expect("gwr's"),
             Memo::FirstLicence
         );
+        assert_eq!(
+            Memo::parse("friendly_fire").expect("S4's slice 1's"),
+            Memo::FriendlyFire
+        );
         for other in ["", "FIRST_LICENCE", "first_licences", "licence"] {
             assert_eq!(
                 Memo::parse(other).expect_err("not a memo").code(),
@@ -260,5 +284,43 @@ mod tests {
                 "{other}"
             );
         }
+    }
+
+    /// S4's slice 1: a Sentry opening fire is the friendly fire only when the
+    /// unit it opened on is of the Sentry's own seat, and only for that seat.
+    #[test]
+    fn a_sentry_opening_on_its_own_seats_unit_is_the_friendly_fire() {
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::math::quantity::Tick;
+        use pharmakos_sim::tables::SeatId;
+        let fired = |seat: u8, target_seat: i64| Event {
+            tick: Tick::new(4),
+            seq: 0,
+            kind: EventKind::FiredOnCard,
+            seat: Some(SeatId::new(seat)),
+            subject: None,
+            at: None,
+            value: 1 | (6 << 8) | (target_seat << 16),
+        };
+        let person = SeatId::new(0);
+        assert_eq!(
+            Memo::triggered_by(&fired(0, 0), person),
+            Some(Memo::FriendlyFire)
+        );
+        assert_eq!(
+            Memo::triggered_by(&fired(0, 1), person),
+            None,
+            "it opened on another seat's unit"
+        );
+        assert_eq!(
+            Memo::triggered_by(&fired(1, 1), person),
+            None,
+            "another seat's Sentry on that seat's own unit is not the person's"
+        );
+        assert_eq!(
+            Memo::triggered_by(&fired(1, 0), person),
+            None,
+            "another seat's Sentry firing on the person's unit is enemy fire"
+        );
     }
 }

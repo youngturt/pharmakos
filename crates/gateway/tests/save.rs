@@ -1251,6 +1251,115 @@ fn a_version_3_save_still_resumes() {
     assert!(again.last_push.is_some(), "and is saved again as version 4");
 }
 
+/// A save whose last Push holds no count of Sentry fire (format version 4,
+/// before S4's slice 1) still loads and resumes into its Lull: the format's
+/// version-5 member is additive. Its recap says the count was not kept, which
+/// the live Lull's never says; and saved again it is a version-5 file whose
+/// count is written as not kept, never as an empty one.
+#[test]
+fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
+    const MATCH_ID: &str = "m-sen3-save";
+    let mut surface = new_match(MATCH_ID);
+    plan_round(&mut surface);
+    assert!(surface.begin_push().expect("the Push begins"));
+    let _ = play_push(&mut surface);
+    close_round(&mut surface);
+    let lull = surface.lull_save().expect("round 2's Lull saves");
+    let recap_of = |surface: &mut Surface| {
+        let token = seat_token(surface, 0);
+        text_of(
+            &result(&call(surface, &token, "get_recap", "{}"), "get_recap"),
+            "prose",
+        )
+    };
+    let live = recap_of(&mut surface);
+    assert!(!live.contains("Sentry"), "no Sentry stood: {live}");
+
+    let hash = rules().rules_hash();
+    let text = Save {
+        stamp: Stamp {
+            format_version: pharmakos_gateway::save::SENTRY_FIRE_ABSENT,
+            ..Stamp::current(hash)
+        },
+        config: config_of(MATCH_ID),
+        state: lull.clone(),
+    }
+    .render();
+    assert!(
+        text.contains("\"format_version\": 4")
+            && text.contains("\"last_push\"")
+            && text.contains("\"facts\"")
+            && !text.contains("\"sentry_fire\""),
+        "version 4's text: its stamp, the round's record, and no count"
+    );
+    let save = Save::parse(&text).expect("a version-4 save reads");
+    save.check(&config_of(MATCH_ID), hash)
+        .expect("the same rules, the same verifier, the same match");
+    let host = pristine();
+    let mut resumed = Surface::new(
+        MATCH_ID,
+        SEED,
+        host.rules().clone(),
+        FogPolicy::fogged(),
+        &SEATS,
+    )
+    .expect("a surface")
+    .resume(host, &save.state, CONTINUATION)
+    .expect("a version-4 save resumes");
+    assert_eq!(resumed.time().phase, Phase::Lull);
+    let told = recap_of(&mut resumed);
+    assert_eq!(
+        told,
+        format!(
+            "{live} This match was resumed from a save an earlier build wrote, which kept no \
+             count of Sentry fire for this round."
+        ),
+        "the live recap, and the sentence for the count that was not kept"
+    );
+
+    let again = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: resumed.lull_save().expect("its Lull saves"),
+    }
+    .render();
+    assert!(
+        again.contains("\"format_version\": 5") && again.contains("\"sentry_fire\": null"),
+        "saved again as version 5, the count still not kept"
+    );
+    let reread = Save::parse(&again).expect("its own file");
+    assert_eq!(reread.stamp.format_version, 5);
+
+    // A version-4 text that carries a count is not one version 4 wrote, and a
+    // version-5 text without one is not one this build wrote.
+    let current = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: lull,
+    }
+    .render();
+    assert!(
+        current.contains("\"sentry_fire\": []"),
+        "the live count, empty"
+    );
+    for (damaged, why) in [
+        (
+            current.replacen("\"format_version\": 5", "\"format_version\": 4", 1),
+            "version 4 with a count",
+        ),
+        (
+            text.replacen("\"format_version\": 4", "\"format_version\": 5", 1),
+            "version 5 without one",
+        ),
+    ] {
+        assert_eq!(
+            Save::parse(&damaged).expect_err(why).code(),
+            Code::InvalidArgument,
+            "{why}"
+        );
+    }
+}
+
 /// One damage of a seat's saved drafts.
 type DraftsDamage = Box<dyn Fn(&mut Vec<pharmakos_gateway::surface::Draft>)>;
 

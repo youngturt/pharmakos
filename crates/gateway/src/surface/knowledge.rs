@@ -269,6 +269,15 @@ impl Surface {
     ///   each first happened ([`strings::recap_step_failed`]): "3 matched,
     ///   none reachable" for a description that matched and reached nothing
     ///   (`docs/design/targeting.md`, "Surfaces").
+    /// * **What the seat's Sentries fired on** (S4's plan, step 2): one
+    ///   sentence per Sentry of the seat's own and card of its rote that
+    ///   opened fire in the segment, naming where the Sentry stands, the card
+    ///   and its reading, and how often it opened on the seat's own units and
+    ///   on other seats' ([`strings::recap_sentry_fire`]), in ascending place
+    ///   and card. The seat's own Sentries only, like every line here. A
+    ///   record resumed from a save of format version 4 holds no count, and
+    ///   the prose says that in place of the lines
+    ///   ([`strings::RECAP_SENTRY_FIRE_UNCOUNTED`]).
     /// * **The tally** (S2's plan, E15): the seat's own kills, shared kills,
     ///   losses and enemy value destroyed for the match so far, as the sim's
     ///   hashed per-seat counters stood when the segment ended
@@ -374,6 +383,7 @@ impl Surface {
                 ));
             }
             failure_lines(facts, seat, &mut prose)?;
+            sentry_lines(facts, seat, &mut prose);
             if let Some(all) = seat_tallies(host, facts)? {
                 entries.push((String::from("seat_tallies"), all));
             }
@@ -2367,6 +2377,24 @@ fn failure_lines(
     Ok(())
 }
 
+/// What the calling seat's own Sentries fired on in the segment, for
+/// [`Surface::get_recap`]: one sentence a Sentry and card, in the record's
+/// order, pushed onto `prose`; or, for a record that holds no count (one read
+/// from a save of format version 4), the sentence that says so.
+fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
+    let Some(rows) = &facts.sentry_fire else {
+        prose.push(' ');
+        prose.push_str(strings::RECAP_SENTRY_FIRE_UNCOUNTED);
+        return;
+    };
+    for fire in rows.iter().filter(|fire| fire.seat == seat) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_sentry_fire(
+            fire.at, fire.card, fire.own, fire.other,
+        ));
+    }
+}
+
 /// What [`Surface::map_features`] tells a seat of its travel to each
 /// feature: the walks priced over the frozen planning world in a Lull, or
 /// nothing at all in any other phase.
@@ -3876,6 +3904,7 @@ mod tests {
             failures: Vec::new(),
             dropped: 0,
             tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![

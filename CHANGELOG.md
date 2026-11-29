@@ -42,8 +42,14 @@ to that tag's version.
   `install_rote` row, on site, writes the Stake's rote and turns a standing Sentry; a Sentry
   rebuilt after it falls keeps the way it was turned. Installed rotes are saved, hashed match
   state, so the snapshot's version moves to 18 and an earlier build's save does not load. The
-  verifier retires `E0031` and adds `E0115` and `E0516`. The editor, the map's arc and the
-  recap's sentence come with the slice's later changes (decisions-log item 239).
+  verifier retires `E0031` and adds `E0115` and `E0516`. The editor and the map's arc come
+  with the slice's later changes (decisions-log item 239).
+- **The Sentry in the recap and the view.** A seat's recap says, for each of its own Sentries,
+  where it stands, the card that fired, the card's reading and how often it opened fire on the
+  seat's own units and on other seats'. In a Probation match the first time a Sentry fires on
+  its own seat's unit brings a Ledger memo that says why. The view feed carries the way a
+  Sentry faces. The save's format version moves to 5; a version-4 save still loads, and its
+  recap says the count of Sentry fire was not kept (decisions-log item 240).
 - **Easy no longer guards after its commander's death.** A defeated seat plans no further
   round, so the built-in operator's guard post "after the commander died" could never be
   placed and is removed; it still weighs the post by the threat of the armed enemies in sight

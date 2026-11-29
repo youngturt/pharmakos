@@ -17,8 +17,8 @@
 //!   60-second digests and cursors `get_segment_feed`, `wait_for` and
 //!   `list_beacons` compute from them;
 //! * **the recap's record** ([`super::RecapFacts`]): the segment's length,
-//!   the Ledger's credits, each seat's held value, dark beacons, failures and
-//!   tally as the segment ended, which `get_recap` reads in the recap, the Lull
+//!   the Ledger's credits, each seat's held value, dark beacons, failures,
+//!   tally and Sentries' fire as the segment ended, which `get_recap` reads in the recap, the Lull
 //!   and the Push that follow; or the record's loss, when the sim's bus dropped
 //!   the segment's end.
 //!
@@ -66,13 +66,19 @@
 //!   match's, a witness set never names its line's owner, and each list the
 //!   record keeps a seat is ordered, unique and no longer than the match's
 //!   seats (the dark beacons no more than the world's beacon rows);
+//! * the Sentries' fire (format version 5; a version-4 save holds none, and
+//!   its record is read with the count absent, `None`, which a later save
+//!   writes as `null`) is a row a seat, place and card, in ascending order
+//!   and each once, a card a rote can hold
+//!   ([`pharmakos_sim::rote::MAX_ROTE_CARDS`]), a row that counts something,
+//!   and no more openings in all than the segment's lines;
 //! * the feed's anchor is the tick its Push began, which the world fixes:
 //!   its round's whole length before the world's tick (`check_anchor`);
 //! * a count of dropped events is any `u64`: the live gateway counts a
 //!   segment's drops in a `u64` with a checked add, so every value the codec
 //!   reads is one it could have held, and none is refused past it.
 
-use super::{DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, Surface};
+use super::{DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, Surface};
 use crate::error::Error;
 use crate::feed::{Event, Kind, Witnesses};
 use crate::fog::Audience;
@@ -134,14 +140,26 @@ enum SavedRecap {
 }
 
 impl LastPush {
-    /// The save's `last_push` member.
+    /// The save's `last_push` member, as this build's format version writes
+    /// it.
     #[must_use]
     pub fn render(&self) -> Json {
+        self.render_as(crate::save::SAVE_FORMAT_VERSION)
+    }
+
+    /// The save's `last_push` member as `format_version` writes it: a
+    /// version-4 text holds no count of Sentry fire
+    /// ([`crate::save::SENTRY_FIRE_ABSENT`]), so one written as version 4
+    /// leaves the member out, as that version did.
+    #[must_use]
+    pub fn render_as(&self, format_version: u32) -> Json {
         let feed = nullable(self.feed.as_ref(), render_feed);
         let recap = match &self.recap {
             SavedRecap::None => object(vec![("none", Json::Bool(true))]),
             SavedRecap::Lost(dropped) => object(vec![("lost", unsigned(*dropped))]),
-            SavedRecap::Facts(facts) => object(vec![("facts", render_facts(facts))]),
+            SavedRecap::Facts(facts) => {
+                object(vec![("facts", render_facts(facts, format_version))])
+            }
         };
         object(vec![("feed", feed), ("recap", recap)])
     }
@@ -156,6 +174,18 @@ impl LastPush {
     /// write: a field missing or of the wrong shape, a line past a bound, a
     /// seat past the eight a witness set holds.
     pub fn parse(value: &Json) -> Result<LastPush, Error> {
+        LastPush::parse_as(value, crate::save::SAVE_FORMAT_VERSION)
+    }
+
+    /// [`LastPush::parse`] for a save stamped `format_version`: a version-4
+    /// save's record holds no count of Sentry fire, which is read as not
+    /// counted, and one that carries the member is not one that version
+    /// wrote; from version 5 the member is required.
+    ///
+    /// # Errors
+    ///
+    /// As [`LastPush::parse`].
+    pub fn parse_as(value: &Json, format_version: u32) -> Result<LastPush, Error> {
         let feed = match member(value, "feed")? {
             Json::Null => None,
             feed => Some(parse_feed(feed)?),
@@ -165,7 +195,9 @@ impl LastPush {
             Json::Object(entries) => match entries.as_slice() {
                 [(key, Json::Bool(true))] if key == "none" => SavedRecap::None,
                 [(key, dropped)] if key == "lost" => SavedRecap::Lost(u64_of(dropped, "lost")?),
-                [(key, facts)] if key == "facts" => SavedRecap::Facts(parse_facts(facts)?),
+                [(key, facts)] if key == "facts" => {
+                    SavedRecap::Facts(parse_facts(facts, format_version)?)
+                }
                 _ => {
                     return Err(damaged("its recap is neither `none`, `lost` nor `facts`"));
                 }
@@ -597,6 +629,50 @@ fn check_facts(
             ticks
         )));
     }
+    match &facts.sentry_fire {
+        Some(rows) => check_sentry_fire(rows, world_seats, most, ticks),
+        None => Ok(()),
+    }
+}
+
+/// The Sentries' fire in the recap's record (the module doc's bounds): the
+/// rows as the live gateway builds them, from an ordered map of counts that
+/// each start at one.
+fn check_sentry_fire(
+    rows: &[SentryFire],
+    world_seats: &[SeatId],
+    most: u64,
+    ticks: u32,
+) -> Result<(), Error> {
+    let key = |row: &SentryFire| (row.seat.raw(), row.at, row.card);
+    let ordered = rows
+        .windows(2)
+        .all(|pair| matches!(pair, [a, b] if key(a) < key(b)));
+    let cards = rows
+        .iter()
+        .all(|row| row.card >= 1 && usize::from(row.card) <= pharmakos_sim::rote::MAX_ROTE_CARDS);
+    let counted = rows.iter().all(|row| row.own > 0 || row.other > 0);
+    if !ordered || !cards || !counted || !rows.iter().all(|row| world_seats.contains(&row.seat)) {
+        return Err(damaged(
+            "its recap's Sentry fire is not a row a seat of this match, place and card, each \
+             once and in order, a card a rote holds, with a count",
+        ));
+    }
+    let mut openings: u64 = 0;
+    for row in rows {
+        openings = openings
+            .checked_add(u64::from(row.own))
+            .and_then(|sum| sum.checked_add(u64::from(row.other)))
+            .ok_or_else(|| Error::internal("more Sentry openings than a count holds"))?;
+    }
+    if openings > most {
+        return Err(damaged(said!(
+            "its recap holds {} Sentry openings, past the {} a segment of {} ticks can report",
+            openings,
+            most,
+            ticks
+        )));
+    }
     Ok(())
 }
 
@@ -731,11 +807,11 @@ fn parse_feed(value: &Json) -> Result<SavedFeed, Error> {
     })
 }
 
-fn render_facts(facts: &RecapFacts) -> Json {
+fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
     let seat_value = |seat: SeatId, key: &str, value: Json| {
         object(vec![("seat", seat_json(seat)), (key, value)])
     };
-    object(vec![
+    let mut members = vec![
         ("round", unsigned(facts.round)),
         ("ticks", unsigned(facts.ticks)),
         (
@@ -812,16 +888,72 @@ fn render_facts(facts: &RecapFacts) -> Json {
                     .collect(),
             ),
         ),
-    ])
+    ];
+    // Format version 5's member: the count, or `null` for a record that holds
+    // none. Version 4 wrote no such member.
+    if format_version != crate::save::SENTRY_FIRE_ABSENT {
+        members.push((
+            "sentry_fire",
+            nullable(facts.sentry_fire.as_deref(), render_sentry_fire),
+        ));
+    }
+    object(members)
 }
 
-fn parse_facts(value: &Json) -> Result<RecapFacts, Error> {
-    only_keys(
-        value,
-        &[
-            "round", "ticks", "settled", "dark", "held", "failures", "dropped", "tallies",
-        ],
-    )?;
+/// The record's count of Sentry fire, a row a seat, place and card.
+fn render_sentry_fire(rows: &[SentryFire]) -> Json {
+    Json::Array(
+        rows.iter()
+            .map(|fire| {
+                object(vec![
+                    ("seat", seat_json(fire.seat)),
+                    (
+                        "at",
+                        Json::Array(fire.at.iter().map(|axis| signed(*axis)).collect()),
+                    ),
+                    ("card", unsigned(fire.card)),
+                    ("own", unsigned(fire.own)),
+                    ("other", unsigned(fire.other)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// Read the record's count of Sentry fire: each row's shape. Its bounds are
+/// [`check_sentry_fire`]'s, against the match.
+fn parse_sentry_fire(listed: &[Json]) -> Result<Vec<SentryFire>, Error> {
+    let mut rows = Vec::new();
+    for row in listed {
+        only_keys(row, &["seat", "at", "card", "own", "other"])?;
+        let [x, y, z] = array_at(row, "at")? else {
+            return Err(damaged(
+                "its recap names a Sentry's place that is not three whole numbers",
+            ));
+        };
+        rows.push(SentryFire {
+            seat: seat_of(member(row, "seat")?)?,
+            at: [i32_of(x, "at")?, i32_of(y, "at")?, i32_of(z, "at")?],
+            card: fits(member(row, "card")?, "card")?,
+            own: u32_of(member(row, "own")?, "own")?,
+            other: u32_of(member(row, "other")?, "other")?,
+        });
+    }
+    Ok(rows)
+}
+
+fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
+    // Version 4 wrote no count of Sentry fire, so a version-4 record that
+    // holds the member is not one that version wrote; from version 5 the
+    // member is required (`member` below refuses its absence).
+    let counted = format_version != crate::save::SENTRY_FIRE_ABSENT;
+    let mut keys = vec![
+        "round", "ticks", "settled", "dark", "held", "failures", "dropped", "tallies",
+    ];
+    if counted {
+        keys.push("sentry_fire");
+    }
+    only_keys(value, &keys)?;
     let seated = |key: &str| -> Result<Vec<&Json>, Error> {
         let rows = array_at(value, key)?;
         if rows.len() > 8 {
@@ -892,6 +1024,11 @@ fn parse_facts(value: &Json) -> Result<RecapFacts, Error> {
             },
         ));
     }
+    let sentry_fire = if counted && !matches!(member(value, "sentry_fire")?, Json::Null) {
+        Some(parse_sentry_fire(array_at(value, "sentry_fire")?)?)
+    } else {
+        None
+    };
     Ok(RecapFacts {
         round: u32_of(member(value, "round")?, "round")?,
         ticks: u32_of(member(value, "ticks")?, "ticks")?,
@@ -901,6 +1038,7 @@ fn parse_facts(value: &Json) -> Result<RecapFacts, Error> {
         failures,
         dropped: u64_of(member(value, "dropped")?, "dropped")?,
         tallies,
+        sentry_fire,
     })
 }
 
@@ -1207,6 +1345,172 @@ mod tests {
         surface
             .ended_unsaved_tripwire()
             .expect("an end that was saved passes");
+    }
+
+    /// A row of the recap's Sentry fire.
+    fn fire(seat: u8, at: [i32; 3], card: u8, own: u32, other: u32) -> super::SentryFire {
+        super::SentryFire {
+            seat: SeatId::new(seat),
+            at,
+            card,
+            own,
+            other,
+        }
+    }
+
+    /// Four rows of Sentry fire as the live gateway builds them, nine openings
+    /// in all, and a record that holds them.
+    fn facts_with_sentry_fire() -> (Vec<super::SentryFire>, super::RecapFacts) {
+        let rows = vec![
+            fire(0, [-3, 9, 7], 1, 2, 0),
+            fire(0, [20, 5, 7], 1, 1, 4),
+            fire(0, [20, 5, 7], 2, 0, 1),
+            fire(1, [3, 9, 7], 8, 1, 0),
+        ];
+        let facts = super::RecapFacts {
+            round: 1,
+            ticks: 200,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(rows.clone()),
+        };
+        (rows, facts)
+    }
+
+    /// S4's slice 1: the recap's Sentry fire goes through the save's codec as
+    /// it is. A version-4 record holds no count: it is written without the
+    /// member, read back as not counted, and written on by this build as
+    /// `null`; and neither version reads the other's shape.
+    #[test]
+    fn the_sentry_fire_round_trips_and_version_4_holds_none() {
+        use super::{parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        let (_, facts) = facts_with_sentry_fire();
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::SENTRY_FIRE_ABSENT;
+        let rendered = render_facts(&facts, now);
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+
+        let uncounted = super::RecapFacts {
+            sentry_fire: None,
+            ..facts.clone()
+        };
+        let old = render_facts(&facts, before);
+        assert!(old.get("sentry_fire").is_none(), "version 4 wrote no count");
+        assert_eq!(
+            parse_facts(&old, before).expect("version 4 reads"),
+            uncounted
+        );
+        let carried = render_facts(&uncounted, now);
+        assert_eq!(carried.get("sentry_fire"), Some(&Json::Null));
+        assert_eq!(
+            parse_facts(&carried, now).expect("it reads back"),
+            uncounted
+        );
+        for (text, version, why) in [
+            (&old, now, "version 5 requires the member"),
+            (&rendered, before, "version 4 never wrote the member"),
+        ] {
+            assert_eq!(
+                parse_facts(text, version).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+    }
+
+    /// A list of Sentry fire the live gateway could not have built is refused
+    /// as damaged, naming the Sentry fire: out of order, a row twice, a card
+    /// no rote holds, a row that counts nothing, a seat outside the match,
+    /// and more openings than the segment has lines.
+    #[test]
+    fn a_damaged_list_of_sentry_fire_is_refused() {
+        use super::{SentryFire, check_sentry_fire};
+        let (rows, _) = facts_with_sentry_fire();
+        let seats = [SeatId::new(0), SeatId::new(1)];
+        check_sentry_fire(&rows, &seats, 9, 200).expect("nine openings in nine lines");
+        let refused = |rows: &[SentryFire], most: u64| {
+            let error = check_sentry_fire(rows, &seats, most, 200).expect_err("a damaged list");
+            assert_eq!(error.code(), Code::InvalidArgument, "{}", error.message());
+            error.message().to_owned()
+        };
+        assert!(
+            refused(&rows, 8).contains("9 Sentry openings, past the 8"),
+            "one opening more than the segment has lines"
+        );
+        let mut swapped = rows.clone();
+        swapped.swap(1, 2);
+        let mut twice = rows.clone();
+        twice.insert(1, fire(0, [-3, 9, 7], 1, 1, 1));
+        for (damaged, why) in [
+            (swapped, "out of order"),
+            (twice, "a row twice"),
+            (vec![fire(0, [1, 1, 1], 0, 1, 0)], "card 0"),
+            (vec![fire(0, [1, 1, 1], 9, 1, 0)], "a ninth card"),
+            (
+                vec![fire(0, [1, 1, 1], 1, 0, 0)],
+                "a row that counts nothing",
+            ),
+            (
+                vec![fire(2, [1, 1, 1], 1, 1, 0)],
+                "a seat outside the match",
+            ),
+        ] {
+            assert!(
+                refused(&damaged, 1_000).contains("its recap's Sentry fire is not"),
+                "{why}"
+            );
+        }
+    }
+
+    /// The codec's own refusals of a row of Sentry fire: a place of two
+    /// numbers, and a member this build does not write.
+    #[test]
+    fn a_damaged_row_of_sentry_fire_is_refused_by_the_codec() {
+        use super::{parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        /// One edit of a row's members.
+        type RowEdit<'a> = &'a dyn Fn(&mut Vec<(String, Json)>);
+        let (_, facts) = facts_with_sentry_fire();
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let rendered = render_facts(&facts, now);
+        let edited = |edit: RowEdit<'_>| {
+            let mut value = rendered.clone();
+            let Json::Object(members) = &mut value else {
+                panic!("the facts are an object");
+            };
+            let (_, Json::Array(listed)) = members
+                .iter_mut()
+                .find(|(key, _)| key == "sentry_fire")
+                .expect("the Sentry fire")
+            else {
+                panic!("the Sentry fire is a list");
+            };
+            let Some(Json::Object(first)) = listed.first_mut() else {
+                panic!("its first row is an object");
+            };
+            edit(first);
+            parse_facts(&value, now).expect_err("a damaged row")
+        };
+        let short = edited(&|row| {
+            for (key, value) in row.iter_mut() {
+                if key == "at" {
+                    *value = Json::Array(vec![Json::Number(String::from("1")); 2]);
+                }
+            }
+        });
+        assert_eq!(short.code(), Code::InvalidArgument);
+        assert!(
+            short.message().contains("not three whole numbers"),
+            "{}",
+            short.message()
+        );
+        let extra = edited(&|row| row.push((String::from("shots"), Json::Null)));
+        assert_eq!(extra.code(), Code::InvalidArgument, "{}", extra.message());
     }
 
     /// A save that holds `u64::MAX` drops since its segment's end restores

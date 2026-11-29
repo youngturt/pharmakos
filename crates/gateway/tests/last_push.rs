@@ -701,8 +701,8 @@ fn a_feed_past_its_line_bound_is_refused() {
         .render();
     // Pinned, not computed from the constants it checks: three drains of a
     // 512-event bus, a safe-playbook line for each of two seats, and one line
-    // for each of the four memos.
-    let most: usize = 3 * 512 + 2 + 4;
+    // for each of the five memos.
+    let most: usize = 3 * 512 + 2 + 5;
     if let Json::Object(entries) = &mut member
         && let Some((_, Json::Object(feed))) = entries.iter_mut().find(|(key, _)| key == "feed")
         && let Some((_, Json::Array(lines))) = feed.iter_mut().find(|(key, _)| key == "lines")

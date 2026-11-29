@@ -534,6 +534,10 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetRecapRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetRecapRequest".into() }}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetRecapResponse {
+    /// From S4's slice 1 a seat's prose says, for each of its own Sentries that
+    /// opened fire in the segment, where it stands, the card that fired, the
+    /// card's reading and how often it opened on the seat's own units and on
+    /// other seats'. The seat's OWN Sentries, like every line of a seat's recap.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -620,6 +624,9 @@ pub mod ledger_memo {
         FirstDeath = 3,
         /// The seat's first licence awarded.
         FirstLicence = 4,
+        /// One of the seat's Sentries first opening fire on one of the seat's own
+        /// units (S4's slice 1): a raw sensor reads motion, not sides.
+        FriendlyFire = 5,
     }
     impl Id {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -633,6 +640,7 @@ pub mod ledger_memo {
                 Self::DarkStake => "DARK_STAKE",
                 Self::FirstDeath => "FIRST_DEATH",
                 Self::FirstLicence => "FIRST_LICENCE",
+                Self::FriendlyFire => "FRIENDLY_FIRE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -643,6 +651,7 @@ pub mod ledger_memo {
                 "DARK_STAKE" => Some(Self::DarkStake),
                 "FIRST_DEATH" => Some(Self::FirstDeath),
                 "FIRST_LICENCE" => Some(Self::FirstLicence),
+                "FRIENDLY_FIRE" => Some(Self::FriendlyFire),
                 _ => None,
             }
         }
@@ -3086,8 +3095,13 @@ pub struct ViewEntity {
     #[prost(uint32, optional, tag="7")]
     pub max_hp: ::core::option::Option<u32>,
     /// A unit's heading, in the sim's own units: 65 536 to the full turn, 0 is
-    /// east (+x) and 16 384 north (+y), so 0 to 65 535. Unset on anything that
-    /// has no heading of its own.
+    /// east (+x) and 16 384 north (+y), so 0 to 65 535. From S4's slice 1 a
+    /// Sentry carries the way it faces in the same units, one of the four
+    /// quarters (16 384 north, 0 east, 49 152 south, 32 768 west), standing or
+    /// going up, the viewer's own or another seat's in live vision alike: a
+    /// facing is what a seat sees of a gun, as a heading is of a unit (S2's
+    /// plan's decision 5). Unset on anything that has no heading of its own, a
+    /// ruined Sentry included.
     #[prost(uint32, optional, tag="8")]
     pub heading: ::core::option::Option<u32>,
     /// True while a structure is going up: from the tick its construction begins

@@ -609,7 +609,8 @@ to full quality once and changed only with the owner's explicit approval.
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 4: a version-3 save still loads, without the last
+  `crates/gateway/src/save.rs`), at format version 5: a version-4 save still loads, without the last
+  Push's count of Sentry fire (`sentry_fire`, decisions-log item 240), a version-3 save without the last
   Push (`last_push`, decisions-log item 177 (5)), and its third boundary, `ended`, is written when a
   match ends and never resumed (item 202); the private replay's inputs — `match.json` (the seed, the settings
   and the rules hash, written by `crates/gateway/src/cache.rs`),
