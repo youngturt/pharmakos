@@ -74,7 +74,14 @@ const SCENARIOS: &[&str] = &[
     SURVEY_KEEPS_A_CORE_FRESH,
     SEALED_REPLAY,
     A_SENTRY_AT_THE_CORE,
+    BUILD_TARGET_ON_A_BEACON_COLUMN,
 ];
+
+/// One building per column (decisions-log item 246): a Build target on its own
+/// beacon's column waits, told once as `build_target_blocked`, and is never
+/// bought, levelled or paid for.
+const BUILD_TARGET_ON_A_BEACON_COLUMN: &str =
+    "scenarios/s4/build-target-on-a-beacon-column.scenario.jsonc";
 
 /// S4's slice 1: a Sentry built, its rote installed and the Sentry turned,
 /// through the playbook (decisions-log item 239).
