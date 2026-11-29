@@ -174,6 +174,7 @@ pub mod scope;
 pub mod strings;
 pub mod walking;
 
+mod arc;
 mod decode;
 mod enums;
 mod estimate;
@@ -829,6 +830,7 @@ pub fn verify_counted_at_cap(
         if depth == Depth::Full {
             estimate::run(playbook, input, &mut out);
             lint::run(playbook, input.scope, limits, &symbols, &mut out);
+            arc::run(playbook, input.scope, limits, &mut out);
         }
     }
 

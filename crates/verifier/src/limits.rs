@@ -127,6 +127,8 @@ pub struct Limits {
     map_size: [i32; 3],
     beacon_sphere_radius_voxels: i32,
     wall_min_height_voxels: i32,
+    sentry_range_voxels: i32,
+    sentry_fires_on_own_keybearer: bool,
 }
 
 impl Limits {
@@ -155,6 +157,15 @@ impl Limits {
             .materials
             .as_ref()
             .ok_or(RulesGap::MissingBlock("materials"))?;
+        let structures = message
+            .structures
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("structures"))?;
+        let sentry_gun = structures
+            .sentry
+            .as_ref()
+            .and_then(|sentry| sentry.weapon.as_ref())
+            .ok_or(RulesGap::MissingBlock("structures.sentry.weapon"))?;
 
         Ok(Limits {
             size_budget_units: verifier.size_budget_units,
@@ -176,6 +187,11 @@ impl Limits {
                 "materials.wall_min_height_voxels",
                 materials.wall_min_height_voxels,
             )?,
+            sentry_range_voxels: signed(
+                "structures.sentry.weapon.range_voxels",
+                sentry_gun.range_voxels,
+            )?,
+            sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
         })
     }
 
@@ -248,6 +264,23 @@ impl Limits {
     #[must_use]
     pub const fn map_size(&self) -> [i32; 3] {
         self.map_size
+    }
+
+    /// How far a Sentry's gun reaches, in voxels
+    /// (`structures.sentry.weapon.range_voxels`): the depth of the arc the
+    /// Ledger's arc warnings read ([`crate::strings`], `W0710` to `W0712`).
+    #[must_use]
+    pub const fn sentry_range_voxels(&self) -> i32 {
+        self.sentry_range_voxels
+    }
+
+    /// Whether a Sentry fires on its own seat's Keybearer
+    /// (`structures.sentry_fires_on_own_keybearer`; decisions-log item 229,
+    /// point 70). Only then is the commander's route a hazard in a Sentry's
+    /// arc, and `W0712` raised.
+    #[must_use]
+    pub const fn sentry_fires_on_own_keybearer(&self) -> bool {
+        self.sentry_fires_on_own_keybearer
     }
 
     /// A beacon's sphere radius in voxels (`beacon.sphere_radius_voxels`).

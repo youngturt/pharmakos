@@ -1,0 +1,90 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0001",
+      "severity": "INFO",
+      "path": "/declarative/route",
+      "message": "the route is at least 12400 ms of walking, between the places it names.",
+      "beginner": "The least time the walking can take; going round anything in the way takes longer."
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
+      "message": "this Sentry faces west, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this one. Turn the Sentry to face away from it.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face north",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns\",\"value\":0}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 88,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/1/interface/rows/0/install_rote/turn/rotation_quarter_turns",
+      "message": "this Sentry faces east, and your beacon b_02 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this one. Turn the Sentry to face away from it.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/interface/rows/0/install_rote/turn/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 92,
+          "y": 20,
+          "z": 58
+        }
+      ]
+    }
+  ],
+  "report_hash": "7xIZPvI5nHk=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "NCXIyTPSZ9I=",
+  "verifier_version": "0.1.0-s4.0",
+  "size_units": 3,
+  "size_budget": 128
+}
+

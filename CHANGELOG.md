@@ -44,6 +44,11 @@ to that tag's version.
   state, so the snapshot's version moves to 18 and an earlier build's save does not load. The
   verifier retires `E0031` and adds `E0115` and `E0516`. The editor and the map's arc come
   with the slice's later changes (decisions-log item 239).
+- **The Ledger's arc warnings.** The verifier warns when a Sentry's arc may cover one of your
+  own beacons (`W0710`) or a seam you cover (`W0711`), and offers a Fix that turns the Sentry
+  to a facing that covers neither. A third warning, for the commander's route (`W0712`), is
+  raised only under a rules table whose Sentries fire on their own Keybearer, which the shipped
+  one does not (decisions-log item 241).
 - **The Sentry in the recap and the view.** A seat's recap says, for each of its own Sentries,
   where it stands, the card that fired, the card's reading and how often it opened fire on the
   seat's own units and on other seats'. In a Probation match the first time a Sentry fires on

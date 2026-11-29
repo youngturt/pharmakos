@@ -763,6 +763,31 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "This Attack beacon's raiders wait until your side has recently seen an enemy \
                    beacon, then raid the nearest one. Scouts help them find one sooner.",
     },
+    Text {
+        code: "W0710",
+        message: "this Sentry faces {facing}, and {what} may stand in its arc; a Sentry fires on \
+                  whatever moves in the quarter in front of it, your own units included.",
+        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
+                   included. One of your beacons may be in front of this one. Turn the Sentry to \
+                   face away from it.",
+    },
+    Text {
+        code: "W0711",
+        message: "this Sentry faces {facing}, and {what} may lie in its arc; a Sentry fires on \
+                  whatever moves in the quarter in front of it, your own drones at the seam \
+                  included.",
+        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
+                   included. A seam your drones mine may be in front of this one. Turn the \
+                   Sentry to face away from it.",
+    },
+    Text {
+        code: "W0712",
+        message: "this Sentry faces {facing}, and {what} may cross its arc; under these rules a \
+                  Sentry fires on its own seat's Keybearer.",
+        beginner: "Under this match's rules a Sentry fires on its own commander. Your \
+                   commander's walk may pass in front of this one. Turn the Sentry, or change \
+                   the route.",
+    },
     // --- I...: information ---------------------------------------------------
     Text {
         code: "I0001",
@@ -843,6 +868,84 @@ pub const LEFT_OUT_NEXT_NOTE: &str = "They say the same kind of thing as the one
 // A template's `{what}`, `{why}`, `{feature}` and `{value}` are filled at the
 // call site, and the English they are filled with lives here rather than there,
 // so the one table holds every word a player reads.
+
+/// The way a Sentry faces, from its quarter turns clockwise from north, as
+/// the arc warnings say it (`W0710` to `W0712`).
+#[must_use]
+pub const fn facing_word(quarter_turns: u8) -> &'static str {
+    match quarter_turns % 4 {
+        0 => "north",
+        1 => "east",
+        2 => "south",
+        _ => "west",
+    }
+}
+
+/// The arc warnings' Fix: turn the Sentry to the facing named.
+#[must_use]
+pub const fn fix_face(quarter_turns: u8) -> &'static str {
+    match quarter_turns % 4 {
+        0 => "Turn the Sentry to face north",
+        1 => "Turn the Sentry to face east",
+        2 => "Turn the Sentry to face south",
+        _ => "Turn the Sentry to face west",
+    }
+}
+
+/// `W0710`'s `what`: the first of the seat's own beacons in the arc, by id,
+/// and how many more there are.
+#[must_use]
+pub fn arc_beacons(first: &str, more: usize) -> Said {
+    let first = pharmakos_proto::json::grammar::quoted(first);
+    match more {
+        0 => pharmakos_proto::said!("your beacon {}", first),
+        1 => pharmakos_proto::said!("your beacon {} and one more of your beacons", first),
+        more => pharmakos_proto::said!("your beacon {} and {} more of your beacons", first, more),
+    }
+}
+
+/// `W0711`'s `what`: the first covered seam in the arc, by its anchor and the
+/// beacon that covers it, and how many more there are.
+#[must_use]
+pub fn arc_seams(x: i32, y: i32, covered_by: &str, more: usize) -> Said {
+    let beacon = pharmakos_proto::json::grammar::quoted(covered_by);
+    match more {
+        0 => pharmakos_proto::said!("the {} ({}, {}), which {} covers,", SEAM_NAME, x, y, beacon),
+        1 => pharmakos_proto::said!(
+            "the {} ({}, {}), which {} covers, and one more seam you cover",
+            SEAM_NAME,
+            x,
+            y,
+            beacon
+        ),
+        more => pharmakos_proto::said!(
+            "the {} ({}, {}), which {} covers, and {} more seams you cover",
+            SEAM_NAME,
+            x,
+            y,
+            beacon,
+            more
+        ),
+    }
+}
+
+/// `W0712`'s `what`: the first leg of the route that crosses the arc, by the
+/// step it walks to (numbered from 1), and how many more there are.
+#[must_use]
+pub fn arc_legs(step: usize, more: usize) -> Said {
+    match more {
+        0 => pharmakos_proto::said!("your commander's walk to step {}", step),
+        1 => pharmakos_proto::said!(
+            "your commander's walk to step {} and one more leg of the route",
+            step
+        ),
+        more => pharmakos_proto::said!(
+            "your commander's walk to step {} and {} more legs of the route",
+            step,
+            more
+        ),
+    }
+}
 
 /// A heat vent's display name, before its anchor: "Heat vent (120, 88)"
 /// (docs/design/targeting.md, "Names").

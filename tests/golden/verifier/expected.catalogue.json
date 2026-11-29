@@ -928,6 +928,30 @@
     "beginner": "This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner."
   },
   {
+    "code": "W0710",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "this Sentry faces {facing}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+    "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this one. Turn the Sentry to face away from it."
+  },
+  {
+    "code": "W0711",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "this Sentry faces {facing}, and {what} may lie in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own drones at the seam included.",
+    "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. A seam your drones mine may be in front of this one. Turn the Sentry to face away from it."
+  },
+  {
+    "code": "W0712",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "this Sentry faces {facing}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer.",
+    "beginner": "Under this match's rules a Sentry fires on its own commander. Your commander's walk may pass in front of this one. Turn the Sentry, or change the route."
+  },
+  {
     "code": "I0001",
     "family": "information",
     "severity": "INFO",

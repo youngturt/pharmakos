@@ -303,6 +303,7 @@ const MAP_CASES: &[&str] = &[
     "w0704_a_lost_feature",
     "w0705_an_earlier_step_places_a_beacon",
     "w0706_a_fixed_site_by_a_covered_vent",
+    "w0711_a_sentrys_arc_over_a_seam",
 ];
 
 fn feature(
@@ -543,10 +544,19 @@ fn the_catalogue_is_the_committed_one() {
 /// `a_fingerprint_the_codec_could_not_write_is_e0030_and_never_e0008`.
 const HOST_FAULT_CODES: &[&str] = &["W0707", "E0029", "E0030"];
 
+/// The codes no case reaches because the committed rules table never raises
+/// them: `W0712`, a route through a Sentry's arc, which is a hazard only
+/// under a table whose Sentries fire on their own seat's Keybearer
+/// (`structures.sentry_fires_on_own_keybearer`, false as shipped;
+/// decisions-log item 229, point 70). `tests/arc.rs` raises it with the row
+/// written true.
+const OTHER_RULES_CODES: &[&str] = &["W0712"];
+
 #[test]
 fn every_emitted_code_has_a_case() {
     let mut seen: Vec<String> = HOST_FAULT_CODES
         .iter()
+        .chain(OTHER_RULES_CODES)
         .map(|code| (*code).to_owned())
         .collect();
     for case in cases() {
@@ -2986,6 +2996,9 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0707", Carries::Engine),
     ("W0708", Carries::Engine),
     ("W0709", Carries::Engine),
+    ("W0710", Carries::Engine),
+    ("W0711", Carries::Engine),
+    ("W0712", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),
