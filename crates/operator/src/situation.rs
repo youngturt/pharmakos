@@ -399,6 +399,23 @@ impl Situation {
         self.view.as_ref().is_some_and(|view| view.own_spire)
     }
 
+    /// The seat's own Sentry a complete view shows standing or going up,
+    /// with its facing; the least by position when it shows two. A raised
+    /// Sentry stands as a structure from the moment its target is paid for,
+    /// as every structure does.
+    pub(crate) fn own_sentry_standing(&self) -> Option<StandingSentry> {
+        self.view.as_ref().and_then(|view| view.standing_sentry)
+    }
+
+    /// Where each structure of the seat's own that a complete view shows
+    /// stands, finished or going up; none when the view did not complete.
+    pub(crate) fn own_structures(&self) -> &[[i32; 3]] {
+        match &self.view {
+            Some(view) => view.own_structures.as_slice(),
+            None => &[],
+        }
+    }
+
     /// Make the fixed reads.
     ///
     /// # Errors
@@ -685,6 +702,32 @@ struct Seen {
     commander: Option<[i32; 3]>,
     enemies: Vec<Enemy>,
     own_spire: bool,
+    standing_sentry: Option<StandingSentry>,
+    own_structures: Vec<[i32; 3]>,
+}
+
+/// A Sentry of the seat's own that a complete view shows standing or going
+/// up, with the way it faces (`ViewEntity.heading`, which every living
+/// Sentry carries; a ruin is nobody's, and a destroyed one is not shown).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct StandingSentry {
+    /// Its voxel, as the view places it and an install row's turn names it.
+    pub(crate) at: [i32; 3],
+    /// Quarter turns clockwise from north.
+    pub(crate) facing: u32,
+}
+
+/// The quarter a Sentry's heading names, in the sim's units (65 536 to the
+/// full turn, 0 east, 16 384 north): `None` for a heading that is not one of
+/// the four, which no Sentry carries.
+const fn quarter_of_heading(heading: i64) -> Option<u32> {
+    match heading {
+        16_384 => Some(0),
+        0 => Some(1),
+        49_152 => Some(2),
+        32_768 => Some(3),
+        _ => None,
+    }
 }
 
 /// Read the view to its complete page, taking the entities of every page on
@@ -700,6 +743,8 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         commander: None,
         enemies: Vec::new(),
         own_spire: false,
+        standing_sentry: None,
+        own_structures: Vec::new(),
     };
     let mut cursor = String::new();
     for _ in 0..PAGES_MAX {
@@ -716,8 +761,27 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
             let subtype = text_of(entity, "subtype").map_err(misread)?;
             let owner = text_of(entity, "owner").map_err(misread)?;
             if owner == own {
+                if kind.as_deref() == Some("STRUCTURE") {
+                    seen.own_structures.push(at);
+                }
                 if kind.as_deref() == Some("STRUCTURE") && subtype == "resonance_spire" {
                     seen.own_spire = true;
+                }
+                if kind.as_deref() == Some("STRUCTURE") && subtype == "sentry" {
+                    let facing = entity
+                        .get("heading")
+                        .and_then(crate::wire::int)
+                        .and_then(quarter_of_heading)
+                        .ok_or_else(|| {
+                            malformed("get_view", "a Sentry of the seat's carries no quarter")
+                        })?;
+                    // The least position when the view shows two, so the
+                    // answer does not hang on the order of the list.
+                    let standing = StandingSentry { at, facing };
+                    seen.standing_sentry = Some(match seen.standing_sentry {
+                        Some(held) if held.at <= at => held,
+                        _ => standing,
+                    });
                 }
                 if kind.as_deref() == Some("UNIT") && subtype == "commander" {
                     // The least position when the view shows two, so the

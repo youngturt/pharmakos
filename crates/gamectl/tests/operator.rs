@@ -1225,7 +1225,9 @@ fn easy_fits_the_in_process_limits() {
         // composition, 9 verifies, 6 for the safe playbook, 3 to commit and 1
         // for the last seal; the advisor's the same less the feed, the Survey probe, the
         // stones, the composition, the verifies, the commit and the last seal.
-        assert!(EASY_CALL_BUDGET == 119);
+        // S4's slice 1 adds the Sentry's 4: its target, and the arc
+        // warning's Fix, second verify and removal.
+        assert!(EASY_CALL_BUDGET == 124);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
     }
 }
@@ -2519,4 +2521,307 @@ fn every_resumed_lull_seals_what_the_live_one_does() {
         }
         assert_eq!(lulls, 3, "{name}: every Lull was compared");
     }
+}
+
+/// What three rounds of Easy on seat 0, with its Sentries, left.
+struct SentryMatch {
+    /// Each round's Sentry, as Easy's round said it.
+    rounds: Vec<pharmakos_operator::SentryRound>,
+    /// Each round's sealed text.
+    sealed: Vec<String>,
+    /// How many Sentries of seat 0's stood after each Push.
+    standing: Vec<usize>,
+    /// Seat 0's own feed lines that say one of its Sentries opened fire on
+    /// one of its own units, over every Push.
+    own_fire: Vec<String>,
+    /// Seat 0's Sentries at the end: voxel and facing.
+    sentries: Vec<([i32; 3], u8)>,
+}
+
+/// Easy plays seat 0 on its own token for three rounds on `seed`, against
+/// a second seat played by the host's own Easy, through the real gateway,
+/// verifier and sim; after each Push, seat 0's own segment feed is read
+/// whole.
+fn sentry_match(seed: u64) -> SentryMatch {
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        seed,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: 3,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let table = RulesTable::from_canonical_json(&rules).expect("a rules table");
+    let mut surface = Surface::new(
+        &match_id("hosted-sentry"),
+        seed,
+        table,
+        FogPolicy::fogged(),
+        &seat_ids(2),
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open(&mut surface, &seat_ids(2), Some(0), &mut factory)
+        .expect("in-process seats");
+    let token = in_process_token(&mut surface, 0);
+    let mut easy = Easy::new(&rules).expect("the rules text");
+    let mut played = SentryMatch {
+        rounds: Vec::new(),
+        sealed: Vec::new(),
+        standing: Vec::new(),
+        own_fire: Vec::new(),
+        sentries: Vec::new(),
+    };
+    for round in 1..=3_u32 {
+        seats.plan(&mut surface);
+        let this = {
+            let mut bridged =
+                |method: &str, params: Json| call(&mut surface, &token, method, params);
+            easy.play(0, &mut bridged)
+        };
+        assert_eq!(
+            this.submitted,
+            pharmakos_operator::Submitted::Own,
+            "seed {seed:#x} round {round}: {}",
+            this.why
+        );
+        eprintln!("seed {seed:#x} round {round}: {:?}", this.sentry);
+        played.rounds.push(this.sentry.clone());
+        played.sealed.push(this.playbook_jsonc.unwrap_or_default());
+        assert!(surface.begin_push().expect("the Push opens"));
+        while let Some(report) = surface.step().expect("a tick") {
+            if report.segment_ended {
+                break;
+            }
+        }
+        played.standing.push(seat_sentries(&surface).len());
+        played.own_fire.extend(own_fire_lines(&mut surface, &token));
+        surface.end_recap().expect("the recap closes");
+        if round < 3 {
+            surface.open_lull().expect("the next Lull");
+        }
+    }
+    played.sentries = seat_sentries(&surface);
+    played
+}
+
+/// Seat 0's feed lines for the segment just closed, read page by page, that
+/// say a Sentry of its own opened fire on its own seat's unit.
+fn own_fire_lines(surface: &mut Surface, token: &Token) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let page = result(
+            &call(
+                surface,
+                token,
+                "get_segment_feed",
+                Json::Object(vec![
+                    (String::from("cursor"), Json::String(cursor.clone())),
+                    (String::from("detail"), Json::String(String::from("full"))),
+                ]),
+            ),
+            "get_segment_feed",
+        );
+        let Some(Json::Array(events)) = page.get("events") else {
+            panic!("a page of events: {page:?}");
+        };
+        if events.is_empty() {
+            break;
+        }
+        for event in events {
+            let kind = event.get("kind");
+            let text = match event.get("text") {
+                Some(Json::String(text)) => text.clone(),
+                _ => String::new(),
+            };
+            if kind == Some(&Json::String(String::from("fired_on_card")))
+                && text.contains("its own seat's")
+            {
+                lines.push(text);
+            }
+        }
+        cursor = match page.get("next_cursor") {
+            Some(Json::String(next)) if !next.is_empty() => next.clone(),
+            _ => break,
+        };
+    }
+    lines
+}
+
+/// Easy's Sentry through the real gateway, verifier and sim (S4's slice 1;
+/// decisions-log item 245): Easy plays seat 0 on its own token for three
+/// rounds on Probation's seed. The gateway composes the Sentry's target on
+/// the ground, the verifier's arc warnings have the last word on its facing,
+/// and the sim raises it: by the end of the match exactly one Sentry of seat
+/// 0's stands, in the voxel its sealed target anchors, facing as Easy's
+/// rounds say; and no round after the one that raised it asks for another.
+#[test]
+fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
+    let played = sentry_match(PROBATION_SEED);
+    let rounds = &played.rounds;
+    let raised_in = rounds
+        .iter()
+        .position(|round| {
+            matches!(
+                round,
+                pharmakos_operator::SentryRound::Raised { .. }
+                    | pharmakos_operator::SentryRound::Turned { .. }
+            )
+        })
+        .unwrap_or_else(|| panic!("no round raised the Sentry: {rounds:?}"));
+    let mut facing = match rounds.get(raised_in) {
+        Some(
+            pharmakos_operator::SentryRound::Raised { facing }
+            | pharmakos_operator::SentryRound::Turned { facing },
+        ) => *facing,
+        other => panic!("{other:?}"),
+    };
+    let standing = &played.standing;
+    assert_eq!(
+        standing.last().copied(),
+        Some(1),
+        "exactly one Sentry of seat 0's stands at the end: {standing:?}"
+    );
+    assert!(
+        standing.iter().all(|count| *count <= 1),
+        "never two: {standing:?}"
+    );
+    // Every round after the first Push that left it standing reads it again
+    // and asks for no other: it is left as it faces, turned, or left with no
+    // clear quarter.
+    let first_standing = standing
+        .iter()
+        .position(|count| *count == 1)
+        .expect("it stands after some Push");
+    for later in rounds.iter().skip(first_standing + 1) {
+        match later {
+            pharmakos_operator::SentryRound::Stands { facing: stood } => {
+                assert_eq!(*stood, facing, "{rounds:?}");
+            }
+            pharmakos_operator::SentryRound::Faced { from, facing: to } => {
+                assert_eq!(*from, facing, "{rounds:?}");
+                facing = *to;
+            }
+            pharmakos_operator::SentryRound::NoClearFacing => {}
+            other => panic!("a later round asked for something else: {other:?} in {rounds:?}"),
+        }
+    }
+    let [(at, turns)] = played.sentries.as_slice() else {
+        panic!("one Sentry");
+    };
+    assert_eq!(u32::from(*turns), facing, "it faces as the rounds said");
+    let anchor = sealed_sentry_anchor(played.sealed.get(raised_in).expect("its seal"));
+    assert_eq!(
+        *at, anchor,
+        "it stands in the voxel its sealed target anchors"
+    );
+}
+
+/// Easy's Sentry fires on none of Easy's own units (the owner's word of
+/// 2026-11-29: ship once its shots stop hitting its own units; decisions-log
+/// item 245): over three rounds on Probation's seed and on both of the
+/// nightly fixture's seeds, a Sentry of seat 0's is raised and stands at the
+/// end, and seat 0's own feed never says one of its Sentries opened fire on
+/// one of its own units.
+#[test]
+fn easys_sentry_never_opens_fire_on_its_own_units() {
+    for seed in [PROBATION_SEED, 0x0102_0304_0506_0708, 0x0000_0000_ca5c_aded] {
+        let played = sentry_match(seed);
+        assert!(
+            played.rounds.iter().any(|round| matches!(
+                round,
+                pharmakos_operator::SentryRound::Raised { .. }
+                    | pharmakos_operator::SentryRound::Turned { .. }
+            )),
+            "seed {seed:#x}: no round raised one: {:?}",
+            played.rounds
+        );
+        assert_eq!(
+            played.sentries.len(),
+            1,
+            "seed {seed:#x}: one stands at the end"
+        );
+        assert!(
+            played.own_fire.is_empty(),
+            "seed {seed:#x}: {:?} ({:?})",
+            played.own_fire,
+            played.rounds
+        );
+    }
+}
+
+/// The operator restates the map generator's seam disc, which no answer a
+/// seat is given carries; the two are one number.
+#[test]
+fn easys_seam_disc_is_the_map_generators() {
+    assert_eq!(
+        pharmakos_operator::SEAM_DISC_COLUMNS,
+        pharmakos_sim::mapgen::SEAM_DISC_RADIUS
+    );
+}
+
+/// Seat 0's Sentries, standing or going up, after a Push: each one's voxel
+/// and facing.
+fn seat_sentries(surface: &Surface) -> Vec<([i32; 3], u8)> {
+    let world = surface.host().expect("hosted").world();
+    let table = world.structures();
+    table
+        .kinds()
+        .iter()
+        .zip(table.seats())
+        .zip(table.positions())
+        .zip(table.rotations())
+        .zip(table.frees())
+        .zip(table.hit_points())
+        .filter(|(((((kind, seat), _), _), free), hp)| {
+            !**free
+                && hp.is_alive()
+                && **seat == 0
+                && **kind == pharmakos_sim::tables::StructureKind::Sentry.id()
+        })
+        .map(|(((((_, _), at), turns), _), _)| {
+            (at.map(pharmakos_sim::math::fixed::Fx::floor_voxels), *turns)
+        })
+        .collect()
+}
+
+/// The anchor voxel of the Sentry target a sealed playbook raises.
+fn sealed_sentry_anchor(seal: &str) -> [i32; 3] {
+    let playbook = pharmakos_plan_core::Document::parse(seal)
+        .expect("a sealed playbook reads")
+        .to_json();
+    let Some(Json::Array(route)) = playbook
+        .get("declarative")
+        .and_then(|declarative| declarative.get("route"))
+    else {
+        panic!("a route: {seal}");
+    };
+    let step = route
+        .iter()
+        .find(|step| step.get("label") == Some(&Json::String(String::from("raise_sentry"))))
+        .unwrap_or_else(|| panic!("a raise_sentry step: {seal}"));
+    let voxel = step
+        .get("interface")
+        .and_then(|interface| interface.get("rows"))
+        .and_then(|rows| match rows {
+            Json::Array(rows) => rows.first(),
+            _ => None,
+        })
+        .and_then(|row| row.get("add_build_target"))
+        .and_then(|row| row.get("target"))
+        .and_then(|target| target.get("anchor"))
+        .and_then(|anchor| anchor.get("voxel"))
+        .unwrap_or_else(|| panic!("an anchor voxel: {seal}"));
+    ["x", "y", "z"].map(|axis| match voxel.get(axis) {
+        Some(Json::Number(lexeme)) => lexeme.parse().expect("a whole number"),
+        None => 0,
+        other => panic!("`{axis}` is {other:?}"),
+    })
 }

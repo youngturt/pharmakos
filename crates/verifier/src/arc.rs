@@ -96,8 +96,8 @@
 //! is `E0402`'s and is not read, and a leg is walked only where it runs
 //! beside the Sentry, at most the arc's width in columns.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
@@ -108,7 +108,7 @@ use pharmakos_proto::gp::v1::{
 use pharmakos_proto::json::grammar::Said;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
-use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, StructureKind};
+use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, StructureKind, UnitKind};
 
 use crate::limits::Limits;
 use crate::pointer;
@@ -158,7 +158,7 @@ pub(crate) fn run(
     }
 
     let ground = Ground {
-        hauls: hauls(scope, limits),
+        hauls: hauls(scope, &mining_homes(snapshot, scope), limits),
         sites: written.sites,
         legs: if limits.sentry_fires_on_own_keybearer() {
             legs(playbook, scope, limits)
@@ -543,25 +543,72 @@ struct Leg {
     to: Column,
 }
 
-/// The haul between one of the seat's Mine beacons and a live seam inside its
-/// sphere: the beacon's id, the seam's column and the walk between them.
+/// The haul between one of the seat's mining beacons and a live seam inside
+/// its sphere: the beacon's id, the seam's column and the walk between them.
 struct Haul<'a> {
     beacon: &'a str,
     seam: Column,
     leg: Leg,
 }
 
-/// Every haul the snapshot may show: each own Mine beacon against each live
-/// seam whose anchor is within its sphere's radius on both axes, the radius
+/// The columns of the seat's own beacons a living mining drone of its own is
+/// homed to, in the snapshot. The sim mines at a beacon whose writ is Mine
+/// **or** that such a drone is homed to (`pharmakos_sim`'s `mining::mines`:
+/// the starting drone homed to a Build core keeps earning, item 127 (6)), so
+/// a core's haul is a haul like any Mine beacon's. A snapshot that does not
+/// decode names none (`W0707` says so).
+fn mining_homes(snapshot: &Result<Snapshot, SnapshotError>, scope: &Scope) -> BTreeSet<Column> {
+    let mut homes = BTreeSet::new();
+    let Ok(snapshot) = snapshot else {
+        return homes;
+    };
+    let seat = scope.seat().raw();
+    let drone = UnitKind::MiningDrone.id();
+    let mut beacons: BTreeSet<u32> = BTreeSet::new();
+    for (row, kind) in snapshot.unit_kind.iter().enumerate() {
+        let alive = snapshot.unit_hp.get(row).is_some_and(|hp| *hp > 0);
+        if *kind == drone
+            && alive
+            && snapshot.unit_seat.get(row).copied() == Some(seat)
+            && snapshot.unit_free.get(row).copied() == Some(0)
+            && let Some(home) = snapshot.unit_home.get(row)
+        {
+            beacons.insert(*home);
+        }
+    }
+    for (row, id) in snapshot.beacon_id.iter().enumerate() {
+        if !beacons.contains(id) || snapshot.beacon_seat.get(row).copied() != Some(seat) {
+            continue;
+        }
+        let Some(start) = row.checked_mul(3) else {
+            continue;
+        };
+        let next = start.checked_add(1);
+        if let (Some(x), Some(y)) = (
+            snapshot.beacon_pos.get(start),
+            next.and_then(|at| snapshot.beacon_pos.get(at)),
+        ) {
+            homes.insert((
+                Fx::from_raw(*x).floor_voxels(),
+                Fx::from_raw(*y).floor_voxels(),
+            ));
+        }
+    }
+    homes
+}
+
+/// Every haul the snapshot may show: each own mining beacon (its mandate is
+/// Mine, or one of `miners`' columns) against each live seam whose anchor is within its sphere's radius on both axes, the radius
 /// the view holds for the beacon or the rules table's base. The sim tests a
 /// seam's whole patch against that square and then its columns' distance,
 /// and the fact table holds the anchor alone, so the square is the reading
 /// that leaves no seam out for its anchor's place inside it.
-fn hauls<'a>(scope: &'a Scope, limits: &Limits) -> Vec<Haul<'a>> {
+fn hauls<'a>(scope: &'a Scope, miners: &BTreeSet<Column>, limits: &Limits) -> Vec<Haul<'a>> {
     let mut hauls = Vec::new();
     for own in scope.own_beacons() {
         let home = (own.at.x, own.at.y);
-        if own.mandate != MandateKind::Mine || !on_the_map(home, limits) {
+        let mining = own.mandate == MandateKind::Mine || miners.contains(&home);
+        if !mining || !on_the_map(home, limits) {
             continue;
         }
         let radius = match scope.sphere_radius(&own.beacon_id) {

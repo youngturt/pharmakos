@@ -52,6 +52,10 @@ to that tag's version.
   the plain words of a new terms guide, `docs/design/terms.md`: static, false reports and
   overhearing for radio interference, the kin mark, touch to change, skeptical review. Words
   only; no rule changed (decisions-log item 244).
+- **Easy raises a Sentry.** The built-in operator raises one Sentry beside its core from what a
+  round leaves over, facing where none of its own units walk, turns it when that changes, and
+  recycles it when no way is left clear; the Ledger's arc warnings now read a core's own mining
+  as the sim does (decisions-log item 245).
 - **One building per column, and every wait told.** A Build target on a column a beacon or a
   structure stands on, of any seat, waits instead of being bought, and no target waits on its site
   silently: a new event, `build_target_blocked`, says once why a target waits, and a beacon's Build

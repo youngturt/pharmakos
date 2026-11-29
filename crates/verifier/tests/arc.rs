@@ -696,3 +696,63 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
     let found = arcs(&check(&idle, &theirs, &snapshot, &rules));
     assert!(found.is_empty(), "{:?}", said(&found));
 }
+
+/// A core mines when its starting mining drone is homed to it, whatever its
+/// mandate (the sim's `mining::mines`; item 127 (6)), so its haul is read as a
+/// Mine beacon's is: a Sentry whose arc a core's haul crosses is warned
+/// (`W0711`). The same playbook over a snapshot with no drone homed to the
+/// core raises nothing, as a Build beacon that does not mine (item 245).
+#[test]
+fn a_core_its_mining_drone_is_homed_to_is_read_as_mining() {
+    let config = WorldConfig {
+        match_seed: 0x00F1_2E00_C0DE_0001,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![60_000],
+            round_limit: 3,
+        },
+    };
+    let world = World::new(&config).expect("the world generates");
+    let row = (0..world.beacons().ids().len())
+        .find(|row| world.beacons().seats().get(*row) == Some(&0))
+        .expect("seat 0's core");
+    let [x, y, z] = world
+        .beacons()
+        .positions()
+        .get(row)
+        .copied()
+        .expect("its place")
+        .map(Fx::floor_voxels);
+    let snapshot = Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let seam_at = (x.saturating_add(8), y.saturating_add(8));
+    let scope = bare()
+        .with_beacon(own("b_00", MandateKind::Build, (x, y, z), true))
+        .with_feature(seam("seam_core", seam_at));
+    // Facing east from six columns west of the seam: the seam and the end of
+    // the core's haul to it are in the arc, the core is not.
+    let text = playbook(&visit(&target(
+        "sentry",
+        seam_at.0.saturating_sub(6),
+        seam_at.1,
+        1,
+    )));
+    let rules = rules();
+    let found = arcs(&check(&text, &scope, &snapshot, &rules));
+    assert!(
+        found
+            .iter()
+            .any(|arc| arc.code == "W0711" && arc.message.contains("between b_00 and")),
+        "the core's haul is read: {:?}",
+        said(&found)
+    );
+    let none = arcs(&check(&text, &scope, &empty_snapshot(), &rules));
+    assert!(
+        none.iter().all(|arc| arc.code != "W0711"),
+        "no drone is homed to the core: {:?}",
+        said(&none)
+    );
+}
