@@ -2669,6 +2669,50 @@ impl ::prost::Name for ComposeWallBoxResponse {
 const NAME: &'static str = "ComposeWallBoxResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeWallBoxResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeWallBoxResponse".into() }}
+/// A Build target that stands on one column, from one map click (S4's slice
+/// 1).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeBuildTargetRequest {
+    /// As ComposeWallBoxRequest.beacon_id: one of the calling seat's own beacons,
+    /// the one whose Build mandate will hold the target.
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// A blueprint a Build target may name whose VocabularyEntry.anchor_shape is
+    /// POINT: "sentry", "autocannon". A wall, whose box is compose_wall_box's,
+    /// and a blueprint no Build target may name are refused.
+    #[prost(string, tag="2")]
+    pub blueprint_id: ::prost::alloc::string::String,
+    /// The clicked voxel. Only its column is read.
+    #[prost(message, optional, tag="3")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// The target's BuildTarget.rotation_quarter_turns: 0 to 3, a Sentry's
+    /// facing. More is refused, never wrapped.
+    #[prost(uint32, tag="4")]
+    pub rotation_quarter_turns: u32,
+}
+impl ::prost::Name for ComposeBuildTargetRequest {
+const NAME: &'static str = "ComposeBuildTargetRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeBuildTargetRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeBuildTargetRequest".into() }}
+/// The Build target an `add_build_target` row writes as it is: its `anchor` is
+/// the voxel a structure stands in on the column, the one over the column's
+/// ground under any wall (the ground compose_wall_box reads) at the time of
+/// the call, and its `rotation_quarter_turns` is the request's. Refusals,
+/// INVALID_ARGUMENT in the gateway's words: "no ground here" (a column off the
+/// map or with no ground), "outside the sphere", judged at that voxel, and "a
+/// wall stands here", said only of a voxel inside the sphere. Whether a
+/// structure or a beacon already stands on the column is not said: that is the
+/// Push's to find, and saying it would tell a seat of a structure it may not
+/// see.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeBuildTargetResponse {
+    #[prost(message, optional, tag="1")]
+    pub target: ::core::option::Option<super::super::v1::BuildTarget>,
+}
+impl ::prost::Name for ComposeBuildTargetResponse {
+const NAME: &'static str = "ComposeBuildTargetResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeBuildTargetResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeBuildTargetResponse".into() }}
 /// What the operator would file on a timeout, so a seat can see the cost of one
 /// (spec section 14). Always qualifies.
 ///
@@ -3572,6 +3616,16 @@ pub enum Method {
     /// planning world, the true ground (fog over terrain is S4's), and steps
     /// nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons only.
     ComposeWallBox = 63,
+    /// "compose_build_target" — a Build target for a blueprint that stands on
+    /// one column, from one map click: its anchor is the voxel over that
+    /// column's ground under any wall, judged by the sim's own check against the
+    /// beacon's sphere (S4's slice 1). A seat that does not
+    /// draw the map, the built-in operator or an agent's, names a target on the
+    /// ground through it. PHASE_CLOSED outside a Lull, as compose_wall_box is and
+    /// for its reasons: it reads the frozen planning world, the true ground, and
+    /// steps nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons
+    /// only.
+    ComposeBuildTarget = 64,
     // --- Commit --------------------------------------------------------------
 
     /// "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -3654,6 +3708,7 @@ impl Method {
             Self::SetValueText => "METHOD_SET_VALUE_TEXT",
             Self::NewRule => "METHOD_NEW_RULE",
             Self::ComposeWallBox => "METHOD_COMPOSE_WALL_BOX",
+            Self::ComposeBuildTarget => "METHOD_COMPOSE_BUILD_TARGET",
             Self::SubmitPlan => "METHOD_SUBMIT_PLAN",
             Self::SetReady => "METHOD_SET_READY",
             Self::GetSegmentFeed => "METHOD_GET_SEGMENT_FEED",
@@ -3697,6 +3752,7 @@ impl Method {
             "METHOD_SET_VALUE_TEXT" => Some(Self::SetValueText),
             "METHOD_NEW_RULE" => Some(Self::NewRule),
             "METHOD_COMPOSE_WALL_BOX" => Some(Self::ComposeWallBox),
+            "METHOD_COMPOSE_BUILD_TARGET" => Some(Self::ComposeBuildTarget),
             "METHOD_SUBMIT_PLAN" => Some(Self::SubmitPlan),
             "METHOD_SET_READY" => Some(Self::SetReady),
             "METHOD_GET_SEGMENT_FEED" => Some(Self::GetSegmentFeed),

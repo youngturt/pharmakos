@@ -44,6 +44,10 @@ to that tag's version.
   state, so the snapshot's version moves to 18 and an earlier build's save does not load. The
   verifier retires `E0031` and adds `E0115` and `E0516`. The editor and the map's arc come
   with the slice's later changes (decisions-log item 239).
+- **A Build target composed on the ground.** The gateway's new `compose_build_target` answers
+  the Build target for one clicked column, standing on the ground and judged against the
+  beacon's sphere, for any blueprint that stands on one column. A seat that does not draw the
+  map can now place one (decisions-log item 243).
 - **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
   you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
   was installed, and an `install_rote` row takes it as written (decisions-log item 242).

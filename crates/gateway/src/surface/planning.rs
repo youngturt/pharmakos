@@ -832,6 +832,94 @@ impl Surface {
         Ok(wall_target_json(blueprint, &wall))
     }
 
+    /// `compose_build_target`: a Build target that stands on one column, from
+    /// one map click (S4's slice 1; decisions-log item 243). Its anchor is the
+    /// voxel a structure stands in on the clicked column, the sim's own
+    /// [`pharmakos_sim::site::point_anchor`]: the voxel over the column's
+    /// ground under any wall, the ground [`Surface::compose_wall_box`] reads,
+    /// inside the beacon's sphere by the Build mandate's own test, and air.
+    /// So the answer is a target the Build mandate builds as the world
+    /// stands, or a refusal in words. The sim takes a target's voxel as it is
+    /// written and does not move it to the ground, so a seat that does not
+    /// draw the map (the built-in operator, an agent's) has no other way to
+    /// name one.
+    ///
+    /// **Only in a Lull** and **own beacons only**, as
+    /// [`Surface::compose_wall_box`] is and for its reasons. It does not say
+    /// whether a structure or a beacon already stands on the column: that is
+    /// the Push's to find, and saying it would tell a seat of a structure it
+    /// may not see. A wall on the column's ground is said, and only of a
+    /// voxel inside the beacon's sphere, which the seat sees. Nothing is
+    /// stepped.
+    ///
+    /// # Errors
+    ///
+    /// `PHASE_CLOSED` outside a Lull; `NOT_FOUND` for a beacon that is not the
+    /// seat's own; `INVALID_ARGUMENT` for a blueprint no Build target stands
+    /// on one column, a rotation past three, a voxel that is no voxel, no
+    /// ground under the column, a column outside the beacon's sphere, or a
+    /// wall standing on the column's ground.
+    pub(super) fn compose_build_target<V: crate::fog::Vision>(
+        &self,
+        subject: crate::token::Subject,
+        request: &Request,
+        vision: &V,
+    ) -> Result<Json, Error> {
+        if !self.time.planning_open() {
+            return Err(Error::phase_closed(said!(
+                "`compose_build_target` reads the frozen planning world, which is open only in \
+                 a Lull: ask in a Lull"
+            )));
+        }
+        let seat = Surface::seat_of(subject, "a Build target to compose")?;
+        let wanted = request
+            .string_param("beacon_id")?
+            .ok_or_else(|| Error::invalid("`beacon_id` names one of your beacons, as in `b_04`"))?;
+        let blueprint = request.string_param("blueprint_id")?.ok_or_else(|| {
+            Error::invalid("`blueprint_id` names the blueprint the target raises, as in `sentry`")
+        })?;
+        let pointed = pharmakos_plan_core::vocabulary::blueprints_by_slot()
+            .into_iter()
+            .find(|kind| kind.id == blueprint)
+            .is_some_and(|kind| {
+                kind.build_target
+                    && kind.anchor == pharmakos_plan_core::vocabulary::AnchorShape::Point
+            });
+        if !pointed {
+            return Err(Error::invalid(said!(
+                "`{}` is no blueprint a Build target stands on one column: a wall fills a box, \
+                 which `compose_wall_box` composes",
+                pharmakos_proto::json::grammar::quoted(blueprint)
+            )));
+        }
+        // Absent is proto3's zero: facing north.
+        let rotation = match request.integer_param("rotation_quarter_turns")? {
+            None => 0,
+            Some(turns @ 0..=3) => turns,
+            Some(_) => return Err(Error::invalid(crate::strings::TARGET_ROTATION_PAST_THREE)),
+        };
+        let at = corner_of(request, "at")?;
+        let host = self.host()?;
+        let world = host.world();
+        // Own beacons only, and one refusal for every name that is not one of
+        // the seat's own living beacons, as `compose_wall_box` reads it.
+        let row = self
+            .own_standing_beacon(seat, vision, wanted)?
+            .ok_or_else(|| {
+                Error::not_found(said!(
+                    "no beacon `{}` of yours here",
+                    pharmakos_proto::json::grammar::quoted(wanted)
+                ))
+            })?;
+        let beacon = pharmakos_sim::tables::BeaconId::new(
+            world.beacons().ids().get(row).copied().ok_or_else(|| {
+                Error::internal(said!("the beacon table has no id in row {}", row))
+            })?,
+        );
+        let anchor = standing_anchor(world, beacon, at)?;
+        Ok(point_target_json(blueprint, anchor, rotation))
+    }
+
     /// `save_draft`: keep a playbook, privately, for this seat.
     ///
     /// A draft never leaves the gateway for anybody but its seat (spec section
@@ -1514,6 +1602,63 @@ pub(crate) fn is_draft_id(text: &str) -> bool {
                 || character == '-'
                 || character == '_'
         })
+}
+
+/// The voxel a structure stands in on the column of `at`, inside `beacon`'s
+/// sphere (`compose_build_target`): the sim's own answer, its refusals put in
+/// the gateway's words.
+///
+/// # Errors
+///
+/// `INVALID_ARGUMENT` in the gateway's words: no ground here, outside the
+/// sphere, or a wall stands here.
+fn standing_anchor(
+    world: &pharmakos_sim::world::World,
+    beacon: pharmakos_sim::tables::BeaconId,
+    at: [i32; 3],
+) -> Result<[i32; 3], Error> {
+    use pharmakos_sim::site::NoPointAnchor;
+    let [x, y, _] = at;
+    pharmakos_sim::site::point_anchor(world, beacon, x, y).map_err(|why| match why {
+        NoPointAnchor::NoGround => Error::invalid(said!(
+            "no ground here: column {}, {} is off the map or holds no ground",
+            x,
+            y
+        )),
+        NoPointAnchor::OutsideSphere => Error::invalid(crate::strings::TARGET_OUTSIDE_SPHERE),
+        NoPointAnchor::Walled => Error::invalid(crate::strings::TARGET_ON_A_WALL),
+    })
+}
+
+/// The `ComposeBuildTargetResponse` for `blueprint` anchored at `anchor` and
+/// facing `rotation`: its Build target as a row writes it, the rotation left
+/// out when it is proto3's zero, as the canonical form leaves it.
+fn point_target_json(blueprint: &str, anchor: [i32; 3], rotation: i64) -> Json {
+    let [x, y, z] = anchor;
+    let mut target = vec![
+        (
+            String::from("blueprint_id"),
+            Json::String(blueprint.to_owned()),
+        ),
+        (
+            String::from("anchor"),
+            Json::Object(vec![(
+                String::from("voxel"),
+                Json::Object(vec![
+                    (String::from("x"), Json::Number(x.to_string())),
+                    (String::from("y"), Json::Number(y.to_string())),
+                    (String::from("z"), Json::Number(z.to_string())),
+                ]),
+            )]),
+        ),
+    ];
+    if rotation != 0 {
+        target.push((
+            String::from("rotation_quarter_turns"),
+            Json::Number(rotation.to_string()),
+        ));
+    }
+    Json::Object(vec![(String::from("target"), Json::Object(target))])
 }
 
 /// A wall's box sized over the columns between `corner_a` and `corner_b`
