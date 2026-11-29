@@ -19,8 +19,8 @@ use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{
-    BeaconId, Common, PRIORITY_NORMAL, QuarterTurns, SeatId, StructureId, StructureKind, UnitId,
-    UnitKind,
+    BeaconId, Common, PRIORITY_HIGH, PRIORITY_NORMAL, QuarterTurns, SeatId, StructureId,
+    StructureKind, UnitId, UnitKind,
 };
 use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_sim::{MatchSettings, RulesTable, default_rules_path};
@@ -623,5 +623,89 @@ fn a_sentry_opens_again_in_the_next_push_on_the_unit_it_was_firing_on() {
         openings(&second),
         1,
         "and round 2 says so, once: it opens on its first target of the Push"
+    );
+}
+
+#[test]
+fn a_sentry_whose_stake_went_dark_opens_again_when_it_is_lit() {
+    // Seat 1's Keybearer walks four columns through the arc, some eighty
+    // ticks. The gun opens on it. Then seat 0's grid runs a deficit and the
+    // brownout sheds the Sentry's Stake: the gun, ready and unable to fire,
+    // deals nothing. The load falls away, the Stake is lit, and the gun fires
+    // on the same unit, still walking, and says so: it opened fire again.
+    let (mut world, here, home, _) = with_a_sentry(rules());
+    let keybearer = world.commander_of(seat(1)).expect("seat 1's Keybearer");
+    let from = ground(&world, here, -2, 9);
+    assert!(world.place_unit_directly(keybearer, from));
+    let to = ground(&world, here, 2, 9);
+    walk(&mut world, keybearer, to);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 15, &mut feed);
+    assert_eq!(openings(&feed), 1, "it opens on the walker");
+
+    // Four beacons of high priority by the core, a Mortar on each: the
+    // brownout sheds the lowest priority first, and the Sentry's Stake is of
+    // normal priority.
+    let core_row = runner
+        .world()
+        .beacons()
+        .row_of(core(runner.world(), seat(0)))
+        .expect("seat 0's core");
+    let core_at = runner.world().beacons().positions()[core_row.index()];
+    let mut mortars = Vec::new();
+    for step in 0..4 {
+        let at = ground(runner.world(), core_at, 6 + 5 * step, 14);
+        let beacon = runner
+            .world_mut()
+            .place_beacon_directly(seat(0), at, MandateKind::None, PRIORITY_HIGH)
+            .expect("room for a beacon");
+        let spot = ground(runner.world(), core_at, 6 + 5 * step, 17);
+        mortars.push(
+            runner
+                .world_mut()
+                .raise_structure(seat(0), beacon, StructureKind::Mortar, spot)
+                .expect("room for a Mortar"),
+        );
+    }
+    let mut quiet = Vec::new();
+    play(&mut runner, 2, &mut quiet);
+    let home_row = runner.world().beacons().row_of(home).expect("the Stake");
+    assert!(
+        runner.world().beacons().dormant()[home_row.index()],
+        "the fixture sheds the Sentry's Stake"
+    );
+    let dark = unit_hp(runner.world(), keybearer);
+    quiet.clear();
+    play(&mut runner, 20, &mut quiet);
+    assert_eq!(
+        unit_hp(runner.world(), keybearer),
+        dark,
+        "a dark Stake's Sentry deals nothing"
+    );
+    assert_eq!(openings(&quiet), 0);
+
+    // The Mortars fall, the deficit with them, and the Stake is lit again.
+    for mortar in mortars {
+        runner
+            .world_mut()
+            .request_damage(pharmakos_sim::world::DamageOrder {
+                target: pharmakos_sim::world::DamageTarget::Structure(mortar),
+                amount: pharmakos_sim::math::quantity::Damage::new(1_000_000).expect("a damage"),
+                by: SeatId::NEUTRAL,
+                source: None,
+            })
+            .expect("files");
+    }
+    let mut after = Vec::new();
+    play(&mut runner, 20, &mut after);
+    assert!(
+        unit_hp(runner.world(), keybearer) < dark,
+        "lit again, it fires on the walker again"
+    );
+    assert_eq!(
+        openings(&after),
+        1,
+        "and the first of those shots is announced: the gun opened fire again"
     );
 }

@@ -141,17 +141,29 @@ enum SavedRecap {
 
 impl LastPush {
     /// The save's `last_push` member, in the shape this build's format
-    /// version writes ([`crate::save::SAVE_FORMAT_VERSION`]). There is one
-    /// shape to write: every save this build makes is stamped with its own
-    /// version, and an older version's shape is only ever read
-    /// ([`LastPush::parse_as`]).
+    /// version writes ([`crate::save::SAVE_FORMAT_VERSION`]).
     #[must_use]
     pub fn render(&self) -> Json {
+        self.render_as(crate::save::SAVE_FORMAT_VERSION)
+    }
+
+    /// The save's `last_push` member under a stamp of `format_version`, so
+    /// that a save read back is written back as it was read. Every save this
+    /// build makes is stamped with its own version; an older stamp is one a
+    /// parsed save carries. A version-4 record holds no count of Sentry fire
+    /// and is written without the member, as it was read. Nothing is ever
+    /// left out that the record holds: a count under a version-4 stamp, which
+    /// no parsed save has, is written, and that text is then refused as one
+    /// version 4 never wrote, rather than read back without it.
+    #[must_use]
+    pub fn render_as(&self, format_version: u32) -> Json {
         let feed = nullable(self.feed.as_ref(), render_feed);
         let recap = match &self.recap {
             SavedRecap::None => object(vec![("none", Json::Bool(true))]),
             SavedRecap::Lost(dropped) => object(vec![("lost", unsigned(*dropped))]),
-            SavedRecap::Facts(facts) => object(vec![("facts", render_facts(facts))]),
+            SavedRecap::Facts(facts) => {
+                object(vec![("facts", render_facts(facts, format_version))])
+            }
         };
         object(vec![("feed", feed), ("recap", recap)])
     }
@@ -799,11 +811,11 @@ fn parse_feed(value: &Json) -> Result<SavedFeed, Error> {
     })
 }
 
-fn render_facts(facts: &RecapFacts) -> Json {
+fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
     let seat_value = |seat: SeatId, key: &str, value: Json| {
         object(vec![("seat", seat_json(seat)), (key, value)])
     };
-    object(vec![
+    let mut members = vec![
         ("round", unsigned(facts.round)),
         ("ticks", unsigned(facts.ticks)),
         (
@@ -880,13 +892,19 @@ fn render_facts(facts: &RecapFacts) -> Json {
                     .collect(),
             ),
         ),
-        // Format version 5's member: the count, or `null` for a record that
-        // holds none (one read from a version-4 save).
-        (
+    ];
+    // Format version 5's member: the count, or `null` for a record that holds
+    // none (one read from a version-4 save). Under a version-4 stamp a record
+    // with no count is written as that version wrote it, with no member.
+    let as_version_4 =
+        format_version == crate::save::SENTRY_FIRE_ABSENT && facts.sentry_fire.is_none();
+    if !as_version_4 {
+        members.push((
             "sentry_fire",
             nullable(facts.sentry_fire.as_deref(), render_sentry_fire),
-        ),
-    ])
+        ));
+    }
+    object(members)
 }
 
 /// The record's count of Sentry fire, a row a seat, place and card.
@@ -1381,7 +1399,7 @@ mod tests {
         let (_, facts) = facts_with_sentry_fire();
         let now = crate::save::SAVE_FORMAT_VERSION;
         let before = crate::save::SENTRY_FIRE_ABSENT;
-        let rendered = render_facts(&facts);
+        let rendered = render_facts(&facts, now);
         assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
         // The member's text on a player's disk, row by row.
         let listed = match rendered.get("sentry_fire") {
@@ -1407,17 +1425,22 @@ mod tests {
             sentry_fire: None,
             ..facts.clone()
         };
-        // Version 4's shape: the same record with no such member.
+        // Version 4's shape: the same record with no such member, which is
+        // what a record with no count is written as under a version-4 stamp.
         let mut old = rendered.clone();
         let Json::Object(members) = &mut old else {
             panic!("the facts are an object");
         };
         members.retain(|(key, _)| key != "sentry_fire");
+        assert_eq!(render_facts(&uncounted, before), old);
+        // A count is never left out: under a version-4 stamp it is written,
+        // and the text is refused below as one version 4 never wrote.
+        assert_eq!(render_facts(&facts, before), rendered);
         assert_eq!(
             parse_facts(&old, before).expect("version 4 reads"),
             uncounted
         );
-        let carried = render_facts(&uncounted);
+        let carried = render_facts(&uncounted, now);
         assert_eq!(carried.get("sentry_fire"), Some(&Json::Null));
         assert_eq!(
             parse_facts(&carried, now).expect("it reads back"),
@@ -1489,7 +1512,7 @@ mod tests {
         type RowEdit<'a> = &'a dyn Fn(&mut Vec<(String, Json)>);
         let (_, facts) = facts_with_sentry_fire();
         let now = crate::save::SAVE_FORMAT_VERSION;
-        let rendered = render_facts(&facts);
+        let rendered = render_facts(&facts, now);
         let edited = |edit: RowEdit<'_>| {
             let mut value = rendered.clone();
             let Json::Object(members) = &mut value else {

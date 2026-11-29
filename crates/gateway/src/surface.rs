@@ -1316,6 +1316,13 @@ impl Surface {
     pub fn begin_segment(&mut self, round: u32, segment: u32) {
         self.feed = SegmentFeed::new(self.match_seed, round, segment);
         self.recycled.clear();
+        // What the last segment's events counted for its recap was taken when
+        // that segment ended. Anything still here is a segment's whose end
+        // the bus dropped (`take_drops`), every event of its closing drain
+        // that survived included: it is that lost record's, and is never told
+        // as the new segment's.
+        self.segment_failures.clear();
+        self.segment_sentry_fire.clear();
         // The anchor is the SIM's tick, never [`MatchTime::tick`]: an event's
         // `at_ms` is game milliseconds since the segment began, and the sim
         // stamps its events with sim ticks. `MatchTime::tick` also counts the
@@ -2702,13 +2709,11 @@ impl Surface {
         if !ended && matches!(phase, MatchPhase::Recap | MatchPhase::Ended) && unrecorded {
             // The segment closed in this drain and its `segment_ended` was
             // dropped with the rest: no record of this round's end opens.
-            // What was counted for that record goes with it: left in place,
-            // the lost round's failed steps and Sentry fire would be told as
-            // the next round's.
+            // What was counted for that record, and what this drain's
+            // surviving events add to it, is dropped when the next segment
+            // opens (`begin_segment`).
             self.recap = None;
             self.recap_lost = Some(core::mem::take(&mut self.segment_dropped));
-            self.segment_failures.clear();
-            self.segment_sentry_fire.clear();
         }
         Ok(())
     }
@@ -7436,8 +7441,9 @@ mod tests {
     }
 
     /// A segment end the bus dropped loses its record, and what was counted
-    /// for that record with it: the lost round's failed steps and Sentry fire
-    /// are not carried into the next round's recap.
+    /// for that record with it, the events that survived its closing drain
+    /// included: the lost round's failed steps and Sentry fire are gone when
+    /// the next segment opens, and are not carried into its recap.
     #[test]
     fn a_lost_segment_end_takes_what_was_counted_for_it() {
         use pharmakos_sim::events::EventKind;
@@ -7472,6 +7478,16 @@ mod tests {
             .take_drops(3, MatchPhase::Recap, 1, false)
             .expect("the drops are counted");
         assert_eq!(surface.recap_loss().map(|lost| lost.dropped), Some(3));
+        // The drain's surviving events are read after its drops are counted.
+        surface
+            .note_for_the_recap(&of(EventKind::StepFailed, 1))
+            .expect("counted");
+        surface
+            .note_for_the_recap(&of(EventKind::FiredOnCard, 2 | (6 << 8)))
+            .expect("counted");
+        assert_eq!(surface.segment_failures.len(), 2);
+        assert_eq!(surface.segment_sentry_fire.len(), 2);
+        surface.begin_segment(2, 0);
         assert!(surface.segment_failures.is_empty(), "gone with the record");
         assert!(
             surface.segment_sentry_fire.is_empty(),

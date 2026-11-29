@@ -1367,6 +1367,11 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
         "version 4's text: its stamp, the round's record, and no count"
     );
     let save = Save::parse(&text).expect("a version-4 save reads");
+    assert_eq!(
+        Save::parse(&save.render()).expect("written back, it reads"),
+        save,
+        "a version-4 save is written back as it was read"
+    );
     save.check(&config_of(MATCH_ID), hash)
         .expect("the same rules, the same verifier, the same match");
     let host = pristine();

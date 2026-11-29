@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// S4's slice 1 (decisions-log item 239): the Sentry through the playbook
-// door, on the golden seed, in two minutes.
+// S4's slice 1 (decisions-log items 239 and 240): the Sentry through the
+// playbook door, on the golden seed, over two rounds of two minutes.
 //
 //   seat 0  seals scenarios/s4/a-sentry-at-the-core.playbook.jsonc: a visit
 //           to its core that writes a Sentry at (362, 30, 36), facing north
@@ -10,6 +10,10 @@
 //           second visit whose one install row writes the Stake's rote
 //           (`sentry.basic`, one card) and turns the Sentry to face west;
 //   seat 1  seals nothing, so it files the safe playbook.
+//
+// Round 2 seals the same file: the Sentry stands from the Push's first tick,
+// so the chain holds a Push that opens with a Sentry already raised and its
+// rote installed again over itself.
 //
 // At some point in the Push the Sentry fires on the seat's own drones as
 // they walk through its arc: a raw sensor reads motion, not sides. The file
@@ -28,7 +32,7 @@
   },
 
   "rules": "rules/rules.v1.json",
-  "round_limit": 1,
+  "round_limit": 2,
 
   "seats": [
     { "seat": 0, "kind": "playbook", "playbook": "scenarios/s4/a-sentry-at-the-core.playbook.jsonc" },
@@ -36,7 +40,8 @@
   ],
 
   "segments": [
-    { "index": 0, "length_ms": 120000, "note": "The Build row, the Sentry, the install row." }
+    { "index": 0, "length_ms": 120000, "note": "The Build row, the Sentry, the install row." },
+    { "index": 1, "length_ms": 120000, "note": "Round 2: the Sentry stands as the Push opens." }
   ],
 
   "assertions": [

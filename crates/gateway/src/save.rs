@@ -446,7 +446,7 @@ impl Save {
         // A version-3 save, read back, is written back as it was read: no
         // member. Every save this build makes holds one.
         if let Some(last_push) = &self.state.last_push {
-            entries.push(("last_push", last_push.render()));
+            entries.push(("last_push", last_push.render_as(self.stamp.format_version)));
         }
         json::write(&object(entries))
     }

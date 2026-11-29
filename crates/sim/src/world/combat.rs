@@ -619,7 +619,8 @@ impl World {
     /// is true acts (S4's slice 1; [`crate::rote`]). With no true card it
     /// rests: a Sentry holds its fire, and forgets what it was firing on
     /// ([`World::disengage`]), so the next shot it deals opens fire again and
-    /// is announced. It is reached only on a beat its gun stands ready
+    /// is announced. A machine whose Stake is dark or dormant on a ready beat
+    /// forgets it the same way ([`World::fire_one`]). It is reached only on a beat its gun stands ready
     /// ([`World::gun_of`]), so a gun between two shots at one target has not
     /// rested.
     fn run_rote(&mut self, firer: Firer, gun: &Gun, machine: Machine, rows: &mut Vec<Row>) {
@@ -744,6 +745,12 @@ impl World {
         splash: &mut Vec<Row>,
     ) {
         let Some(gun) = self.gun_of(firer) else {
+            // A machine whose gun stands ready and cannot fire (its Stake is
+            // dark or dormant) has stopped firing as surely as one that
+            // rests: what it fires on when it can again, it opens on.
+            if self.is_a_ready_machine(firer) {
+                self.disengage(firer);
+            }
             return;
         };
         if let Some(machine) = gun.machine {
@@ -861,6 +868,28 @@ impl World {
         let opens = arms.engaged != target.raw();
         arms.engaged = target.raw();
         opens
+    }
+
+    /// Whether `firer` is a machine that runs a rote and whose gun stands
+    /// ready on this tick: one that [`World::gun_of`] turned away for some
+    /// other cause than its cooldown.
+    fn is_a_ready_machine(&self, firer: Firer) -> bool {
+        if firer.tag != AssetId::TAG_STRUCTURE {
+            return false;
+        }
+        let index = firer.row.index();
+        let runs_a_rote = self
+            .structures
+            .kinds()
+            .get(index)
+            .and_then(|kind| StructureKind::from_id(*kind))
+            .is_some_and(crate::rote::runs_a_rote);
+        runs_a_rote
+            && self
+                .structures
+                .arms()
+                .get(index)
+                .is_some_and(|arms| self.tick.raw() >= arms.ready_at)
     }
 
     /// Forget the target a firer was engaged with ([`Arms::engaged`]): what it
