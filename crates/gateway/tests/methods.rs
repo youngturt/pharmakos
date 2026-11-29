@@ -1362,7 +1362,7 @@ fn estimate_route_refuses_more_waypoints_than_it_will_search() {
 }
 
 /// `instantiate_template` against a real library folder, and against the ids a
-/// hostile client sends.
+/// misbehaving client sends.
 ///
 /// The second half is the one that matters: no refusal may name the folder the
 /// gateway reads, because where the library lives is the host's business and a
@@ -1421,7 +1421,7 @@ fn instantiate_template_reads_the_library_and_names_no_path_when_it_refuses() {
     );
 
     let library = folder.display().to_string();
-    for hostile in [
+    for malformed in [
         "..%2Fsecret",
         "ok\u{0}",
         "../secret",
@@ -1436,7 +1436,7 @@ fn instantiate_template_reads_the_library_and_names_no_path_when_it_refuses() {
             Some(&token),
             &request(
                 "instantiate_template",
-                &format!(r#"{{"template_id":{}}}"#, quote(hostile)),
+                &format!(r#"{{"template_id":{}}}"#, quote(malformed)),
             ),
             &Blind,
         );
@@ -1446,11 +1446,11 @@ fn instantiate_template_reads_the_library_and_names_no_path_when_it_refuses() {
             .map_or_else(String::new, |value| format!("{value:?}"));
         assert!(
             refused.get("result").is_none(),
-            "`{hostile}` was instantiated"
+            "`{malformed}` was instantiated"
         );
         assert!(
             !message.contains(&library) && !message.contains("os error"),
-            "the refusal of `{hostile}` names the host's filesystem: {message}"
+            "the refusal of `{malformed}` names the host's filesystem: {message}"
         );
     }
 }
@@ -2621,7 +2621,7 @@ fn verifier_door_cases() -> Vec<Case> {
             "selector filter `tags`",
             "S3",
         ),
-        // S2's `dfnd` gave `most_threatened` its threat model, so the
+        // S2's `dfnd` gave `most_threatened` its threat estimate, so the
         // selector is refused at neither door and has no row here.
         closed(
             "a selector filter naming an enemy the knowledge store has not got",

@@ -7,9 +7,10 @@
 //! `render_plan`, `patch_plan`, `instantiate_template` and `verify_plan` read
 //! the player's text through plan-core, and a refusal they answer goes to the
 //! editor's status line and to `gamectl`'s terminal. Each refusal here carries
-//! hostile text (ESC, BEL, U+202E RIGHT-TO-LEFT OVERRIDE and 200,000 more
-//! characters) where the player wrote it, and must show it escaped and
-//! capped: no raw control or reordering character, and a sentence's length.
+//! text full of control characters (ESC, BEL, U+202E RIGHT-TO-LEFT OVERRIDE
+//! and 200,000 more characters) where the player wrote it, and must show it
+//! escaped and capped: no raw control or reordering character, and a
+//! sentence's length.
 
 #![allow(
     clippy::expect_used,
@@ -31,11 +32,11 @@ const MINIMAL: &str = concat!(
     "\"kind\":\"PLAYBOOK\"}"
 );
 
-fn hostile() -> String {
+fn control_text() -> String {
     format!("\u{1b}]0;x\u{7}\u{202e}{}", "y".repeat(200_000))
 }
 
-/// The hostile text as a JSON string, quotes included.
+/// The control text as a JSON string, quotes included.
 fn as_json(text: &str) -> String {
     write(&Json::String(text.to_owned())).trim_end().to_owned()
 }
@@ -55,21 +56,21 @@ fn holds(what: &str, message: &str) {
     );
     assert!(
         message.contains("\\u001b") && message.contains("\\u202e"),
-        "{what}: does not show the hostile text quoted: {message}"
+        "{what}: does not show the control text quoted: {message}"
     );
 }
 
 #[test]
 fn every_planning_refusal_quotes_the_player_text_it_carries() {
-    let hostile_json = as_json(&hostile());
+    let control_json = as_json(&control_text());
     for (what, patch) in [
         (
             "an operation's name",
-            format!(r#"[{{"op":{hostile_json},"path":"/a"}}]"#),
+            format!(r#"[{{"op":{control_json},"path":"/a"}}]"#),
         ),
         (
             "a member of an operation",
-            format!(r#"[{{"op":"remove","path":"/kind",{hostile_json}:1}}]"#),
+            format!(r#"[{{"op":"remove","path":"/kind",{control_json}:1}}]"#),
         ),
     ] {
         let refused = patch_text(MINIMAL, &patch).expect_err(what);
@@ -77,24 +78,24 @@ fn every_planning_refusal_quotes_the_player_text_it_carries() {
     }
     let duplicated = MINIMAL.replace(
         "\"kind\":\"PLAYBOOK\"}",
-        &format!("\"kind\":\"PLAYBOOK\",{hostile_json}:1,{hostile_json}:2}}"),
+        &format!("\"kind\":\"PLAYBOOK\",{control_json}:1,{control_json}:2}}"),
     );
     let refused = Document::parse(&duplicated).expect_err("a key written twice");
     holds("a key written twice", refused.message());
     let unknown = MINIMAL.replace(
         "\"kind\":\"PLAYBOOK\"}",
-        &format!("\"kind\":\"PLAYBOOK\",{hostile_json}:1}}"),
+        &format!("\"kind\":\"PLAYBOOK\",{control_json}:1}}"),
     );
     let refused = canonicalise_text(&unknown).expect_err("an unknown field");
     holds("an unknown field", refused.message());
-    let enum_value = MINIMAL.replace("\"HUMAN\"", &hostile_json);
+    let enum_value = MINIMAL.replace("\"HUMAN\"", &control_json);
     let refused = canonicalise_text(&enum_value).expect_err("an enum value");
     holds("an enum value", refused.message());
     let refused = instantiate(
         MINIMAL,
         &[Parameter {
             name: "/meta/title".to_owned(),
-            value: format!("{}x", hostile()),
+            value: format!("{}x", control_text()),
         }],
         &[],
     )
@@ -192,7 +193,7 @@ fn quoting_never_rewrites_the_files_bytes() {
 /// A plan-core refusal's `Display` shows its pointer token by token (S3's
 /// `vfyq2`, fix pass 5, item L9): a token can be the player's key.
 #[test]
-fn a_refusal_s_display_shows_a_hostile_pointer_escaped() {
+fn a_refusal_s_display_shows_a_control_text_pointer_escaped() {
     let error = pharmakos_plan_core::Error::at("/meta/ti\u{202E}tle", "there is nothing there");
     let shown = error.to_string();
     assert!(!shown.contains('\u{202E}'), "shown raw: {shown:?}");

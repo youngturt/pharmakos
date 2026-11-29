@@ -27,7 +27,7 @@ At that commit `SNAPSHOT_VERSION` (`crates/sim/src/snapshot.rs`) is 16 and the s
 
 **The goal.** In one real match, a tower runs a rote the player can open and edit; the basic
 tower shoots whatever crosses its motion sensor, the player's own drones included; a vouch by the
-Keybearer's own hand unlocks a friend-or-foe card; a commission and buried cable unlock marking
+Keybearer's own hand unlocks a kin-mark card; a commission and buried cable unlock marking
 contacts for other towers; the Ledger checks the cards; and the recap shows which card fired and
 on what reading. This is item 227's point 36, "the three towers", with the licence for cards
 replaced by holdfast and radio replaced by buried cable (item 229, points 56, 57, 61 to 65 and 69).
@@ -103,7 +103,7 @@ needs the harness to report the counts of section 7 for each slice.
 **Crates.** `gamectl` (the headless match commands and the pipe-based bridge), `gateway` (the
 third seat kind, its token and scopes), and `proto` if the seat kind is on the `gp.api.v1` wire;
 its own plan designs each. A new seat kind with its own token is security-class (AGENTS.md
-section 7), so it takes the adversarial review of a security change.
+section 7), so it takes the skeptical review of a security change.
 
 ### Step 1: the defeat rule
 
@@ -192,7 +192,7 @@ g3-budget`) with Sentries standing (AGENTS.md section 9, item 11).
 ### Step 3: slice 2, the vouch and Challenge
 
 **What the player can do when it merges.** Have the Keybearer vouch for an entered Stake by hand;
-install `sentry.iff` ("when a contact answers, hold fire; when something moves in the arc and has
+install `sentry.kin` ("when a contact answers, hold fire; when something moves in the arc and has
 not answered, fire"); read each Stake's holdfast mark on the map and each rote's behaviour at each
 grade in the editor; see a skipped card and its reason during the Push and in the recap; choose
 the first round's match setting in the lobby (the newcomers' Probation match plays Home vouched,
@@ -206,7 +206,7 @@ the grade in the view feed), `rules/`, `sim` (the pressed record, the Ledger's e
 settlement after the licence check, the vouch, Challenge, the skipped-card rule), `verifier` and
 `plan-core` (the refusals, warnings and Fixes, by the same shared function the sim uses for
 grades), `gateway` (the setting in `match.json`, the config line and the save; the fog rule that
-an enemy sees only a Stake's grade in force), `operator` and `library/` (`sentry.iff`; whether
+an enemy sees only a Stake's grade in force), `operator` and `library/` (`sentry.kin`; whether
 Easy vouches), `gamectl` (the scenario files and `gamectl docs`), and the client (the holdfast
 mark, the setting in the lobby, the editor's per-grade view).
 
@@ -227,14 +227,14 @@ between two of the seat's Stakes inside its holding, which carries marks only be
 the roll; commission a Stake vouched by hand, putting it
 on the seat's roll; install `sentry.mark`, which posts unanswered contacts as marks and may fire
 on a marked contact inside its gun's range and outside its own arc; see a cut reported once with
-where it happened, a quarantined Stake work as Vouched, and drones re-lay a cut length when the
+where it happened, a Stake set apart work as Vouched, and drones re-lay a cut length when the
 writ is set to rebuild (`holdfast.md`, section 8). Two or more cards may act on one beat, so "the
 first true card wins each of fire and signal" arrives here.
 
 **Crates.** `proto` (the cable build target, which needs a second end beside a Build target's one
 anchor; the press row's commission kind; the cable's price and depth rows; the material table
 and the cable events in `gp.api.v1`), `rules/`, `sim` (the cable target and material, the digs
-that skip a seat's own cable, the roll, the joins and quarantine once a tick, Mark, the once-only
+that skip a seat's own cable, the roll, the joins and setting apart once a tick, Mark, the once-only
 cut report), the verifier and plan-core (the cable refusals and warnings), `gateway` (the
 material table, the events), `gamectl` (the scenario files and `gamectl docs`), and the client
 (the material's palette row, the seat's own cables on its map, Mark).
@@ -254,14 +254,15 @@ owner's verdict (section 1).
 ## 3. Point 70's value
 
 The owner deferred whether a raw Sentry fires on its own seat's Keybearer (item 229, point 70),
-and has since answered (2026-11-28; decisions-log item 237 (1)). Asked with "does not fire"
-recommended, the owner said: "As recommended.  write it into the lore coherently.  keybearers hold
-an iff nfc transponder for anything that originated from it.  call it a birthright or something
-like that". So a Sentry's fire never lands on its own seat's Keybearer. Asked what the birthright
-is, the owner said: "birthright is the package of trust hardcoded by a keybearer to instantiate new deployments
-during deployment.  effectively unhackable.  effectively unjammable.  prevents units or
-deployments from betraying their 'master' directly as last line of defense failsafe."
-Every deployment carries it from the moment its Keybearer deploys it.
+and has since answered (2026-11-28). Asked with "does not fire" recommended, the owner ruled it as
+recommended, to be written into the lore: every Keybearer carries the kin mark, which everything
+that came from that Keybearer knows, and the trust behind that mark is called the birthright. So
+a Sentry's fire never lands on its own seat's Keybearer. Asked what the birthright is, the owner
+ruled it the package of trust a Keybearer hard-codes into each new deployment as it deploys: in
+practice the birthright cannot be forged or drowned out, and it is the last-line failsafe that
+keeps a Keybearer's own units and deployments from turning on it directly. Decisions-log item
+237 (1) keeps both rulings as given. Every deployment carries it from the moment its Keybearer
+deploys it.
 
 The build keeps the choice as **one rules-table value**,
 `structures.sentry_fires_on_own_keybearer`, false, read by the sim's Sentry fire, so the other
@@ -334,9 +335,9 @@ Planned when the three towers closes (item 227, point 37). It is named to hold:
   point 51);
 - **each machine sensing for itself**, a seat's machines no longer sharing one perfect map
   (points 51 and 62), with a real line-of-sight model for the sim's sight seam;
-- **radio with the Signal spar and the security phase**: Lapsed, tamper and Outcast, when
-  emissions matter (points 61 to 63; `holdfast.md`, section 11), with the over-the-air attacks
-  that move into S4 (item 227, point 37).
+- **radio with the Signal spar and the trust phase**: Lapsed, tamper and Outcast, when
+  emissions matter (points 61 to 63; `holdfast.md`, section 11), with the radio interference
+  that moves into S4 (item 227, point 37).
 
 **Carried from S3's close and still held** (items 226, 227 and 228, as they record them):
 
@@ -346,8 +347,8 @@ Planned when the three towers closes (item 227, point 37). It is named to hold:
 - Rule A for a beacon's "nearest", adopted and to be built with fog (item 226 (5)); and
   `targeting.md`'s octile sentence, which that lane rewrites (item 228 (6)).
 - The scouts' routing, folded into the new sensing (item 227, point 32); the radar lab, folded into
-  radio warfare (item 226 (6), point 18).
-- Exploits and beacon capture, placed when S4 closes (item 227, point 37).
+  the radio contest (item 226 (6), point 18).
+- Tampering and beacon capture, placed when S4 closes (item 227, point 37).
 - The merge queue and the test tiers' CI, their own pull request after the repository moves
   (item 227 (7) (a)); the dependency-update lane, which goes first of the post-S3 lanes (item 227,
   point 32).

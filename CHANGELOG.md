@@ -48,6 +48,10 @@ to that tag's version.
   the Build target for one clicked column, standing on the ground and judged against the
   beacon's sphere, for any blueprint that stands on one column. A seat that does not draw the
   map can now place one (decisions-log item 243).
+- **Plain words.** The game's radio and trust rules, and the project's own process, are written in
+  the plain words of a new terms guide, `docs/design/terms.md`: static, false reports and
+  overhearing for radio interference, the kin mark, touch to change, skeptical review. Words
+  only; no rule changed (decisions-log item 244).
 - **Easy raises a Sentry.** The built-in operator raises one Sentry beside its core from what a
   round leaves over, facing where none of its own units walk, turns it when that changes, and
   recycles it when no way is left clear; the Ledger's arc warnings now read a core's own mining

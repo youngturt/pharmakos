@@ -93,7 +93,7 @@
 //! a hosted match at the size budget; S1's plan, task `p1`), and G3′-real's
 //! figures from the same crate, `crates/bench/tests/g3_real.rs` (the
 //! 8-minute segment at the gate's load phase by phase, the support search's
-//! adversarial tick and a fourth seat's decision-tick cost; S2's plan, task
+//! worst-case tick and a fourth seat's decision-tick cost; S2's plan, task
 //! `g3h`), each with
 //! `--release`, `--ignored` and `--nocapture`, and each printing its own
 //! `::notice::` lines; from S3's `bench3` also P1 FULL (FULL over the
@@ -4343,7 +4343,7 @@ struct Alarm {
 ///   backlog against the cap, the broadphase's share, kill-credit settlement,
 ///   the peak events per tick, the queues' bytes, live heap and the tick p99
 ///   per minute, allocations per tick, and `seen_by` at the gate's load; the
-///   support search's adversarial tick with Mine's footing check at its
+///   support search's worst-case tick with Mine's footing check at its
 ///   worst; and a fourth, unplaced seat's decision-tick cost. Published and
 ///   gated nowhere here (item 148's CI ruling); `g3r` certifies them on the
 ///   owner's machine, and the CI budget job is `g3r`'s.

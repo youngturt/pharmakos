@@ -703,7 +703,7 @@ fn the_json_report_carries_the_text_report_s_hash() {
 #[test]
 fn the_json_report_escapes_what_the_text_report_escapes() {
     let text = "{\"kind\":\"PLAYBOOK\",\"a\u{202E}b\u{200B}c\":1}";
-    let path = scratch_file("nite3_hostile_key.json", text.as_bytes());
+    let path = scratch_file("nite3_hidden_character_key.json", text.as_bytes());
     let shown = path.to_str().expect("a UTF-8 scratch path");
     let outcome = gamectl(&["verify", "--format", "json", shown]);
     assert_eq!(outcome.code, Exit::Failed, "{}", said(&outcome));

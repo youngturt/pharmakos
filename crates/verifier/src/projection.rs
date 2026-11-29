@@ -169,7 +169,7 @@ impl Cost {
 /// route has 2^63 of them, which no playbook the decoder accepts comes near, so
 /// a figure here is the exact sum of what the playbook wrote, whatever it
 /// wrote. That is the difference from [`Cost`], whose `i64` and `i32` a single
-/// hostile `scout_count` can leave, and why the estimate stage tests the route
+/// malformed `scout_count` can leave, and why the estimate stage tests the route
 /// in this type: an order too large for [`Cost`] is past every supply, and has
 /// to say so rather than fall silent.
 ///
@@ -936,7 +936,7 @@ mod tests {
             }),
             Err(ProjectionError::Overflow)
         );
-        // One hostile count is past the sim's types, and the upper bound
+        // One malformed count is past the sim's types, and the upper bound
         // refuses it; the tally the estimate stage reads holds it exactly.
         let survey = mandate_settings::Mandate::Survey(SurveySettings {
             probe_areas: Vec::new(),

@@ -33,8 +33,8 @@
 //! that made it, and "somebody went too fast" would be the least useful line in
 //! the audit log. The consequence is that a flood of bad tokens on the loopback
 //! socket is refused one by one, unmetered, each refusal costing one bounded
-//! audit entry. On a localhost-only binding that is a process on this machine
-//! attacking its own user, and the answer to it is a per-connection budget the
+//! audit entry. On a localhost-only binding that is a misbehaving client on
+//! this machine working against its own user, and the answer to it is a per-connection budget the
 //! session holds -- which needs a place to put per-connection state that T9 does
 //! not have. Written down rather than left to be rediscovered: OWNER, at
 //! hardening, with the numbers.

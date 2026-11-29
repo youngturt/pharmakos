@@ -216,13 +216,13 @@ fn the_gate_match_is_reproducible_from_its_seed_and_rules_hash() {
     );
 }
 
-/// The support search's adversarial tick is what the module documents: on
+/// The support search's worst-case tick is what the module documents: on
 /// the gate's match, the construct stands once built, and on the tick its
 /// stems are cut A (a region of exactly `collapse.max_region_voxels`), X and
 /// Y all fall, X more than once (the interlock), with the charges' seeds
 /// searched beside them. A debug build, so nothing is timed worth reading.
 #[test]
-fn the_adversarial_support_tick_drops_the_construct_as_built() {
+fn the_worst_case_support_tick_drops_the_construct_as_built() {
     let root = workspace_root();
     let report = pharmakos_bench::g3::support::measure(&root, BENCH_SEED).expect("a measurement");
     assert!(report.regions >= 3, "{report:?}");

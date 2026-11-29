@@ -1377,7 +1377,7 @@ jobs:
     # `test` step, so it is not run again here; and G3′-real's figures (crates/bench/tests/
     # g3_real.rs: the 8-minute segment at the gate's load phase by phase, the
     # tick-minus-pathing mean of item 116 (6)(b) among them, the support search's
-    # adversarial tick and a fourth seat's cost; S2's plan, tasks `g3h` and `g3r`); and from
+    # worst-case tick and a fourth seat's cost; S2's plan, tasks `g3h` and `g3r`); and from
     # `cert3`, on the gate's load with raids, the entity list's bytes per `get_view` poll,
     # the recompute's listings after a sensor move against those after none (a difference
     # of means, not a cost per move), the peak sightings per seat and the breach

@@ -17,7 +17,7 @@
 //! it, with room for eight more of its largest codes
 //! (`the_worst_report_fits_the_answer_with_room_to_grow`). This file holds the reports for
 //! the longest real files the text cap admits to the 128 KiB allowance, an
-//! eighth of the buffer or less, and a hostile member name to the bounds.
+//! eighth of the buffer or less, and a malformed member name to the bounds.
 
 #![allow(
     clippy::expect_used,

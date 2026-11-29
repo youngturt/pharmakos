@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // One wave of a stage's plan as a Claude Code workflow: every lane is built by one
-// agent in its own worktree, reviewed by two adversarial agents with different lenses, and
+// agent in its own worktree, reviewed by two skeptical agents with different lenses, and
 // fixed by a fourth, as a pipeline (lane B's review does not wait for lane A's build).
 //
 // Run it from the owner's session with
@@ -55,7 +55,7 @@
 
 export const meta = {
   name: 'wave-lanes',
-  description: 'One wave of a stage plan: each lane built in its own worktree, reviewed by two adversarial lenses, fixed, and left as an open pull request for the main session to merge in order',
+  description: 'One wave of a stage plan: each lane built in its own worktree, reviewed by two skeptical lenses, fixed, and left as an open pull request for the main session to merge in order',
   phases: [{ title: 'Build' }, { title: 'Review' }, { title: 'Fix' }],
 }
 
@@ -142,11 +142,11 @@ WHEN GREEN - the PR, then stop:
 }
 
 function lensA(lane) {
-  return `LENS A: determinism, the contract paths and the harness rules. Adversarially check, with a file and line for every claim: every contract path the PR body names is really the whole set the diff touches (git diff main...HEAD --stat, then AGENTS.md section 5's list); any file outside the lane's own crates is either a named place or covered by a comment-only sweep its plan section grants, is listed in the PR body, and (for a sweep) changes only whole-line comments, PLACEHOLDER markers keeping their what, who and when; every new piece of sim state is in the state hash's declared order, in the snapshot and restored, and in the goldens (a voxel write also marks its chunk); the snapshot stays fixed-width; RNG streams are drawn only where declared and no stream is reused; no float, as-cast, HashMap/HashSet, wall clock or unordered iteration outside the allowances (a walled crate may use floats and clocks; nothing else may); no #[allow] on a determinism lint anywhere in the diff; a research-guarded crate declares no [features] and takes the sim with default-features = false and never names the stepping API; tests/golden/determinism is untouched unless the plan section says this lane moves the determinism chain; goldens are LF-terminated, land under $CARGO_TARGET_DIR/golden/<area>/ at the committed relative paths, and every golden that moved is explained in the PR body by a behaviour change you can confirm in the code. Try to make the code panic or overflow with an adversarial input and report the input with the panic.${lane.lens_a ? '\nALSO FOR THIS LANE: ' + lane.lens_a : ''}`
+  return `LENS A: determinism, the contract paths and the harness rules. Skeptically check, with a file and line for every claim: every contract path the PR body names is really the whole set the diff touches (git diff main...HEAD --stat, then AGENTS.md section 5's list); any file outside the lane's own crates is either a named place or covered by a comment-only sweep its plan section grants, is listed in the PR body, and (for a sweep) changes only whole-line comments, PLACEHOLDER markers keeping their what, who and when; every new piece of sim state is in the state hash's declared order, in the snapshot and restored, and in the goldens (a voxel write also marks its chunk); the snapshot stays fixed-width; RNG streams are drawn only where declared and no stream is reused; no float, as-cast, HashMap/HashSet, wall clock or unordered iteration outside the allowances (a walled crate may use floats and clocks; nothing else may); no #[allow] on a determinism lint anywhere in the diff; a research-guarded crate declares no [features] and takes the sim with default-features = false and never names the stepping API; tests/golden/determinism is untouched unless the plan section says this lane moves the determinism chain; goldens are LF-terminated, land under $CARGO_TARGET_DIR/golden/<area>/ at the committed relative paths, and every golden that moved is explained in the PR body by a behaviour change you can confirm in the code. Try to make the code panic or overflow with a malformed input and report the input with the panic.${lane.lens_a ? '\nALSO FOR THIS LANE: ' + lane.lens_a : ''}`
 }
 
 function lensB(lane) {
-  return `LENS B: the plan's acceptance lines and the decisions. Adversarially compare the branch, line by line, with ${PLAN} section 3's task section whose heading carries \`${lane.task}\` in backticks (Builds, Acceptance, PLACEHOLDERs, Owns and named places) and decisions-log items ${lane.items}: every deliverable present, every acceptance test present and testing what its name claims (read the test bodies, not the names), every number read from the rules table rather than a constant (grep numeric literals in the crate's src and challenge each), every guessed value carrying a PLACEHOLDER that is also in the PR body, every README under tests/golden this lane touched accurate, module docs describing what now exists, no other crate edited (git diff main...HEAD --stat), DCO and co-author trailers on every commit, SPDX headers on new files, doc comments on public items, and the PR body's claims true. Report each gap with file and line.${lane.lens_b ? '\nALSO FOR THIS LANE: ' + lane.lens_b : ''}`
+  return `LENS B: the plan's acceptance lines and the decisions. Skeptically compare the branch, line by line, with ${PLAN} section 3's task section whose heading carries \`${lane.task}\` in backticks (Builds, Acceptance, PLACEHOLDERs, Owns and named places) and decisions-log items ${lane.items}: every deliverable present, every acceptance test present and testing what its name claims (read the test bodies, not the names), every number read from the rules table rather than a constant (grep numeric literals in the crate's src and challenge each), every guessed value carrying a PLACEHOLDER that is also in the PR body, every README under tests/golden this lane touched accurate, module docs describing what now exists, no other crate edited (git diff main...HEAD --stat), DCO and co-author trailers on every commit, SPDX headers on new files, doc comments on public items, and the PR body's claims true. Report each gap with file and line.${lane.lens_b ? '\nALSO FOR THIS LANE: ' + lane.lens_b : ''}`
 }
 
 const BUILD_SCHEMA = {
@@ -202,7 +202,7 @@ Report nothing you cannot evidence with a file and line or a command's output. R
 function fixPrompt(lane, build, findings) {
   return env(lane, 'fix') + brief(lane) + `
 
-YOU ARE THE FIX PASS for lane ${lane.id}: pull request #${build.pr} is open on branch ${lane.branch} in the worktree ${wt(lane)} (builder's report: ${JSON.stringify(build)}). Two adversarial reviews returned these findings:
+YOU ARE THE FIX PASS for lane ${lane.id}: pull request #${build.pr} is open on branch ${lane.branch} in the worktree ${wt(lane)} (builder's report: ${JSON.stringify(build)}). Two skeptical reviews returned these findings:
 ${JSON.stringify(findings, null, 2)}
 
 Verify each finding against the actual files before acting: apply the ones that are real (every real blocker and major; minors and nits where cheap), skip the ones that are wrong and say why. Make NEW commits (never amend, never rewrite, never force-push). Run "cargo xtask ci --quick" as you go and the full suite once at the end (to the log file, summary only, exit code checked); re-bless a golden only with the behaviour change explained. Update the PR body file at ${bodyPath(lane)} so it is accurate, adding a "Review" section that lists each finding and whether it was applied or rejected and why, then push the commits (plain "git push") and update the PR with:

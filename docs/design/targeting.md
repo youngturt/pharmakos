@@ -31,7 +31,7 @@ external scripts, v1.2's live agents and the advisor, without becoming a languag
 - three research passes: the scripting and AI future, prior art in programmable strategy games and
   LLM game agents, and the codebase's own binding times;
 - a panel of three independent designers (elegance, future authors, rigour);
-- two adversarial critics (the player and scope; contracts, determinism and fog);
+- two skeptical critics (the player and scope; contracts, determinism and fog);
 - a final pass that walked ten scenarios through it, and a separate investigation of "nearest";
 - two reviews of this page.
 

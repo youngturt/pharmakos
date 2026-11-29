@@ -15,7 +15,7 @@
 //! chunk after a clone goes through [`Arc::make_mut`], which copies that one
 //! chunk and leaves its neighbours shared. That is what makes [`crate::world::World`]
 //! cheap to clone for a save or a `research` fork, and it is what the snapshot
-//! exploits: the *pristine* chunks are exactly the generator's output, so a
+//! uses: the *pristine* chunks are exactly the generator's output, so a
 //! restore regenerates them from the seed and carries only the modified ones in
 //! the file.
 //!

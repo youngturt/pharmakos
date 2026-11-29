@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `gamectl scenario run <file> --seeds <file>` — the nightly adversarial
+//! `gamectl scenario run <file> --seeds <file>` — the nightly challenge
 //! harness (S2's plan, task `night`; register S2-01 and M-01; decisions-log
 //! item 144 (6)).
 //!

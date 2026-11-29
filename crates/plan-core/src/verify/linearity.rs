@@ -5,7 +5,7 @@
 //! fix pass 1, item 1).
 //!
 //! A playbook arrives over a socket, so every scanner that reads one is a
-//! parser of untrusted input, and its work must be bounded by a constant per
+//! parser of outside input, and its work must be bounded by a constant per
 //! byte: a scan that starts again from some early byte for every token is
 //! quadratic, and a 256 KiB frame then costs billions of byte reads (the
 //! security review found the blanker doing it on unclosed block comments).

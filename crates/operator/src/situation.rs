@@ -8,7 +8,7 @@
 //! (decisions-log item 111, section A3): `get_status`, `get_briefing`,
 //! `list_beacons`, `get_economy_forecast`, `get_map_summary`, `get_view`
 //! and `list_templates`, and for a built-in seat `get_segment_feed`. Known enemies are what `get_view`
-//! shows of another seat's assets, each by what it is, so the threat model
+//! shows of another seat's assets, each by what it is, so the threat estimate
 //! can weigh it by its weapon's row (S2's plan, decision 12); the segment
 //! feed the Lull still holds says which of the seat's own route steps failed
 //! in the last Push; and capabilities are the briefing's
@@ -206,14 +206,14 @@ pub(crate) enum Asset {
     Structure(StructureKind),
     /// A beacon. Whether it is that seat's core, the one armed beacon, is
     /// that seat's business and on no wire (`gateway.proto`'s
-    /// `BeaconSummary.core`), so the threat model reads none in it
+    /// `BeaconSummary.core`), so the threat estimate reads none in it
     /// ([`crate::tuning::Tuning::threat`]).
     Beacon,
 }
 
 impl Asset {
     /// The view entity's kind and subtype, read; `None` for a kind that is no
-    /// asset (a shell, a wreck, a ruin), which the threat model does not
+    /// asset (a shell, a wreck, a ruin), which the threat estimate does not
     /// count.
     ///
     /// # Errors
