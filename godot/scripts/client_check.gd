@@ -1454,10 +1454,31 @@ func _check_the_planning_wire(stage: SubViewport, editor: CanvasLayer, bridge: N
 		failures.append("the two corners did not ask `compose_wall_box` once: %s" % [_walls])
 	if _patches.is_empty() or not ("\"wall_box\"" in _patches[0] and "\"add_build_target\"" in _patches[0]):
 		failures.append("the wall's row is not the gateway's target: %s" % [_patches])
+	# A point target: one ground click asks the gateway for the target on that column, and the
+	# row is its answer, anchored on the ground it read, not the clicked voxel (decisions-log
+	# item 246).
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true))
+	var point := -1
+	for index in blueprints.size():
+		if String(blueprints[index].get("anchor_shape", "")) == "point" and String(blueprints[index].get("locked", "")) == "":
+			point = index
+			break
+	if point < 0 or not bridge.editor_visit_row("b_01", "add_target", point):
+		failures.append("Add a build target took no point target: %s" % bridge.editor_state().get("status_key", ""))
+		return
+	_points.clear()
+	_patches.clear()
+	bridge.editor_pick({"voxel": Vector3i(10, 12, 9)})
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	if _points.size() != 1:
+		failures.append("one ground click did not ask `compose_build_target` once: %s" % [_points])
+	var row := "" if _patches.is_empty() else _patches[0].replace(" ", "")
+	if not ("\"add_build_target\"" in row and "\"z\":4" in row and not "\"z\":9" in row):
+		failures.append("the point target's row is not the gateway's target: %s" % [_patches])
 	# The panel back at its top, as the checks after this one find it.
 	editor.panel_scroll().scroll_vertical = 0
 	await _settle()
-	print("[client-check] the planning wire: a duration typed in seconds, titles, the Queue's list, target lines, Add and Remove rule, a group, a wall's box")
+	print("[client-check] the planning wire: a duration typed in seconds, titles, the Queue's list, target lines, Add and Remove rule, a group, a wall's box, a point target")
 
 
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the
@@ -1611,6 +1632,8 @@ var _sealed := false
 ## many `new_rule` calls the stand-in answered.
 var _typed: Array[String] = []
 var _walls: Array[String] = []
+## Every `compose_build_target` request's text.
+var _points: Array[String] = []
 var _new_rules := 0
 
 
@@ -1716,6 +1739,10 @@ func _answer(text: String, error: String) -> String:
 		"new_rule":
 			_new_rules += 1
 			body = "\"playbook_jsonc\":%s,\"inverse_json_patch\":\"[]\",\"rule_pointer\":\"/declarative/handlers/1\",\"rule_id\":\"rule_2\"," % JSON.stringify(String(params.get("playbook_jsonc", "")) + " ")
+		"compose_build_target":
+			# The target on the clicked column, anchored on the ground the gateway reads.
+			_points.append(text)
+			body = "\"target\":{\"blueprint_id\":%s,\"anchor\":{\"voxel\":{\"x\":10,\"y\":12,\"z\":4}}}," % JSON.stringify(String(params.get("blueprint_id", "")))
 		"compose_wall_box":
 			_walls.append(text)
 			body = "\"target\":{\"blueprint_id\":\"wall\",\"anchor\":{\"voxel\":{\"x\":10,\"y\":10,\"z\":4}},\"wall_box\":{\"min\":{\"x\":10,\"y\":10,\"z\":4},\"max\":{\"x\":12,\"y\":11,\"z\":6}}},"

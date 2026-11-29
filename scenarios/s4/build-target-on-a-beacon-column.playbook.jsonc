@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Decisions-log item 246: a visit to the core writes its Build list as one
+// Autocannon on the core's own column, two voxels above the ground, under
+// FILL. One building stands on a column, so the target waits and is told.
+// See build-target-on-a-beacon-column.scenario.jsonc for what is asserted.
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "A Build target on a beacon's column", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "on the core",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"set_mandate_settings": {"build": {
+            "targets": [
+              {"blueprint_id": "autocannon", "anchor": {"voxel": {"x": 358, "y": 24, "z": 38}}}
+            ],
+            "terraform": "FILL"
+          }}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}}
+    ],
+    "handlers": []
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

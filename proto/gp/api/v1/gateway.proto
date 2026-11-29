@@ -2285,10 +2285,12 @@ message ComposeBuildTargetRequest {
 // the call, and its `rotation_quarter_turns` is the request's. Refusals,
 // INVALID_ARGUMENT in the gateway's words: "no ground here" (a column off the
 // map or with no ground), "outside the sphere", judged at that voxel, and "a
-// wall stands here", said only of a voxel inside the sphere. Whether a
-// structure or a beacon already stands on the column is not said: that is the
-// Push's to find, and saying it would tell a seat of a structure it may not
-// see.
+// wall stands here", said only of a voxel inside the sphere; and "a building
+// of your own stands on this column" for a column one of the seat's own
+// beacons or structures stands on, where the target would wait (one building
+// per column, decisions-log item 246). Whether another seat's structure or
+// beacon stands on the column is not said: that is the Push's to find, and
+// saying it would tell a seat of a building it may not see.
 message ComposeBuildTargetResponse {
   gp.v1.BuildTarget target = 1;
 }

@@ -259,7 +259,13 @@ use serde::{Deserialize, Serialize};
 /// version-17 file is refused rather than read: its bytes end before the
 /// four columns, and a file is read by exactly the layout its version names.
 /// The gateway's save refuses a version-17 snapshot by its stamp first.
-pub const SNAPSHOT_VERSION: u32 = 18;
+///
+/// **Version 19 is the Build targets' waits** (decisions-log item 246). It
+/// adds one column, one row a target: why each unbought Build target waits,
+/// a [`crate::mandate::TargetBlocked::id`] or zero (`target_blocked`), after
+/// `target_wall_done`. A version-18 file is refused rather than read, by the
+/// same rule.
+pub const SNAPSHOT_VERSION: u32 = 19;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -493,6 +499,10 @@ pub struct Snapshot {
     pub target_wall_top: Vec<i16>,
     /// Whether each wall target's box has been filled whole once, 0 or 1.
     pub target_wall_done: Vec<u8>,
+    /// Why each unbought Build target waits, a
+    /// [`crate::mandate::TargetBlocked::id`], or zero (snapshot version 19;
+    /// decisions-log item 246).
+    pub target_blocked: Vec<u8>,
 
     /// Whose memory each sighting is.
     pub sighting_seat: Vec<u8>,
@@ -810,6 +820,7 @@ impl Default for Snapshot {
             target_rotation: Vec::new(),
             target_wall_top: Vec::new(),
             target_wall_done: Vec::new(),
+            target_blocked: Vec::new(),
             sighting_seat: Vec::new(),
             sighting_asset: Vec::new(),
             sighting_owner: Vec::new(),
@@ -1477,6 +1488,7 @@ impl Snapshot {
             target_rotation: targets.rotations().to_vec(),
             target_wall_top: targets.wall_tops().to_vec(),
             target_wall_done: targets.walls_done().iter().map(|d| u8::from(*d)).collect(),
+            target_blocked: targets.blocked().to_vec(),
 
             sighting_seat: sightings.seats().to_vec(),
             sighting_asset: sightings.assets().to_vec(),
@@ -2078,6 +2090,7 @@ impl Snapshot {
                 rotation: rotations(&self.target_rotation, "target_rotation")?,
                 wall_top: self.target_wall_top.clone(),
                 wall_done: flags(&self.target_wall_done, "target_wall_done")?,
+                blocked: self.target_blocked.clone(),
             },
         ) {
             return Err(SnapshotError::Ragged("target"));

@@ -1,0 +1,41 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0422",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/place_beacon/at/voxel",
+      "message": "your beacon `b_02` stands on column 100, 20, and one building stands on a column: no beacon is placed here, and the step fails `illegal_site`.",
+      "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it.",
+      "map_refs": [
+        {
+          "x": 100,
+          "y": 20,
+          "z": 58
+        }
+      ]
+    }
+  ],
+  "report_hash": "57VHTqbSJv8=",
+  "rules_hash": "VVWOiBEOv0A=",
+  "plan_fingerprint": "g9SvRoJnTL4=",
+  "verifier_version": "0.1.0-s4.1",
+  "size_units": 1,
+  "size_budget": 128
+}
+

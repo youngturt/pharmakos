@@ -224,11 +224,22 @@ range narrows to 12–49.
     One residual is S3's fog work (the register's S3-20): an unplaced beacon's target sphere may
     reach past every sphere the seat holds, and inside it the structure tests read the whole
     footprint.
-- **One structure per voxel, across seats.** A queued Build target is a per-seat claim, so another
-  seat's unbuilt target stays hidden. Construction is refused where any live structure already
-  stands, which is `illegal_site`. The first seat to build wins, the other's target fails, and the
-  vent's heat stays one Generator's (spec section 5). This is taken on the recommendation, open to
-  the owner's overrule.
+- **One building per column, across seats** (decisions-log item 246, which widens "one structure
+  per voxel"). A building is a live structure, a ruin included, or a live beacon of any seat. A
+  queued Build target is a per-seat claim, so another seat's unbuilt target stays hidden.
+  Construction is refused on a column a building stands on: the first seat to build wins, and the
+  other's target **waits, reported**. It is not bought, costs nothing and is never levelled, and it
+  is bought once the column clears. The wait, and each other reason a target waits for, is told
+  by `build_target_blocked` once when it begins, and again only if it changes to another reason;
+  another seat's building is "something", never whose or what, and is told only of a column inside
+  the beacon's sphere, which is judged first, so a wait is no probe of the map. A second target written on an anchor the seat already claims is not written:
+  quietly when it is the same target again, told (`column_claimed`) when it is another. The vent's
+  heat stays one Generator's (spec section 5), and an `on` column is never a beacon's. At plan time
+  only the seat's own facts are judged: `compose_build_target` refuses a column one of its own
+  buildings stands on, and answers a target on another seat's building's column as on any other;
+  the editor asks it for every ground click on a point target's anchor, a new row's or a rule-list
+  chip's; and the Ledger warns of a target or a `place_beacon` site on one of its own
+  beacons' columns (`E0422`) and of two targets one step writes on one column (`W0714`).
 - **`covered {}`**, legal only under `on` in a Build target inside the `initial` of a `place_beacon`
   whose `at` is a `covering` arm: "the feature this beacon was placed to cover". It binds as a name
   at deploy and idles like one when its feature is lost.

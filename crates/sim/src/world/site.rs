@@ -575,6 +575,12 @@ pub enum NoPointAnchor {
     /// The voxel on the column's ground lies outside the sphere of the beacon
     /// whose mandate would hold the target, building's only range.
     OutsideSphere,
+    /// A building of the beacon's own seat -- a live beacon, or a live
+    /// structure -- stands on the column, so a target there would wait
+    /// (one building per column, decisions-log item 246). Another seat's
+    /// building is not told: what stands there is the Push's to find (item
+    /// 243 (5)).
+    OwnBuilding,
     /// The voxel on the column's ground is not air: a wall stands there.
     Walled,
 }
@@ -600,7 +606,7 @@ pub enum NoPointAnchor {
 /// The first [`NoPointAnchor`] that holds, in the order of its variants.
 pub fn point_anchor(
     world: &World,
-    beacon: BeaconId,
+    (beacon, seat): (BeaconId, SeatId),
     x: i32,
     y: i32,
 ) -> Result<[i32; 3], NoPointAnchor> {
@@ -610,11 +616,32 @@ pub fn point_anchor(
     if !crate::mandate::inside_sphere(world, beacon, point) {
         return Err(NoPointAnchor::OutsideSphere);
     }
+    if own_building_on(world, seat, x, y) {
+        return Err(NoPointAnchor::OwnBuilding);
+    }
     match world.voxels().get(at) {
         Some(material) if material.is_air() => Ok(at),
         Some(_) => Err(NoPointAnchor::Walled),
         None => Err(NoPointAnchor::NoGround),
     }
+}
+
+/// Whether a building of `seat`'s own stands on the column `(x, y)`: one of
+/// its live beacons, or one of its live structures.
+pub(crate) fn own_building_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
+    let ground = world.ground();
+    let structures = world.structures();
+    ground.stacks_on_own(seat, x, y)
+        || structures
+            .seats()
+            .iter()
+            .zip(structures.hit_points())
+            .zip(structures.positions())
+            .any(|((owner, hp), at)| {
+                SeatId::new(*owner) == seat
+                    && hp.is_alive()
+                    && crate::targeting::column_of(*at) == [x, y]
+            })
 }
 
 /// [`ground_under_walls`], one unit to `meter` a voxel of the column's fall
@@ -744,16 +771,6 @@ fn occupied(world: &World, at: [i32; 3]) -> bool {
         .any(|(point, hp)| hp.is_alive() && point.map(Fx::floor_voxels) == at)
 }
 
-/// Whether a live beacon of any seat stands on the column `(x, y)`.
-fn beacon_on(world: &World, x: i32, y: i32) -> bool {
-    let beacons = world.beacons();
-    beacons
-        .positions()
-        .iter()
-        .zip(beacons.hit_points())
-        .any(|(at, hp)| hp.is_alive() && crate::targeting::column_of(*at) == [x, y])
-}
-
 /// Whether a fill may go into the voxel `at`: it is air, no structure or
 /// beacon stands on its column, and no footing holds it (a footing ignores
 /// every edit, so a fill there would be paid for and refused). A walker of the
@@ -762,9 +779,22 @@ fn beacon_on(world: &World, x: i32, y: i32) -> bool {
 fn fillable(world: &World, at: [i32; 3]) -> bool {
     let [x, y, _] = at;
     world.voxels().get(at).is_some_and(Material::is_air)
-        && !world.ground().structure_on(x, y)
-        && !beacon_on(world, x, y)
+        && !world.ground().building_on(x, y)
         && !world.footings().column(x, y)
+}
+
+/// Whether a footprint's levelling may fill the voxel `at`: it is air, no
+/// building stands on its column, and no footing holds the voxel itself
+/// ([`crate::footing::Footings::contains`], the test the voxel phase refuses
+/// an edit by). A wall's fill asks more of a footing ([`fillable`]: none on
+/// the column at any height); a footprint's need not, since the core's bore
+/// holds its column only up to the generated surface, and a fill over a
+/// fallen core's bore goes in.
+fn level_fillable(world: &World, at: [i32; 3]) -> bool {
+    let [x, y, _] = at;
+    world.voxels().get(at).is_some_and(Material::is_air)
+        && !world.ground().building_on(x, y)
+        && !world.footings().contains(at)
 }
 
 /// Whether the voxel `at` may be dug by a footprint's levelling: terrain, not
@@ -806,13 +836,19 @@ fn levelling(world: &World, terraform: Terraform, anchor: [Fx; 3]) -> Option<Vox
     let [x, y] = crate::targeting::column_of(anchor);
     let height = anchor.get(2)?.floor_voxels();
     let top = ground_top(world, x, y)?;
+    // A fill is offered only where it may go in ([`level_fillable`]), as a
+    // dig is only where it may come out ([`diggable`]): a footing ignores
+    // every edit, so an offered fill it refused would be paid for again every
+    // tick (decisions-log item 246; no paid edit is refused).
     if terraform.fills() && top < height.saturating_sub(1) {
         let at = [x, y, top.saturating_add(1)];
-        return Some(VoxelJob {
-            at,
-            material: Material::DIRT,
-            work: VoxelWork::LevelFill,
-        });
+        if level_fillable(world, at) {
+            return Some(VoxelJob {
+                at,
+                material: Material::DIRT,
+                work: VoxelWork::LevelFill,
+            });
+        }
     }
     if terraform.digs() && top >= height {
         let at = [x, y, top];
@@ -2383,8 +2419,7 @@ impl World {
                     let filled = ground_under_walls(self, x, y).is_some_and(|ground| {
                         lowest_air(self, x, y, ground, i32::from(top)).is_none()
                     });
-                    let unfillable = self.ground().structure_on(x, y)
-                        || beacon_on(self, x, y)
+                    let unfillable = self.ground().building_on(x, y)
                         || voxel_point([x, y, 0])
                             .is_some_and(|point| crate::mandate::protected(self, beacon, point));
                     if !filled && !unfillable {
@@ -2521,6 +2556,43 @@ mod tests {
             match_settings: MatchSettings::default(),
         })
         .unwrap_or_else(|error| panic!("the committed table describes a world: {error}"))
+    }
+
+    /// A fallen core's bore holds its column only up to the generated
+    /// surface, so a footprint's levelling offers the fill over it, the edit
+    /// the voxel phase takes (decisions-log item 246); a wall's fill, which
+    /// asks for no footing on the column at any height, does not.
+    #[test]
+    fn levelling_fills_over_a_fallen_cores_bore() {
+        let mut world = world();
+        let seat = SeatId::new(0);
+        let core =
+            crate::power::core_of(&world, seat).unwrap_or_else(|| panic!("seat 0 has a core"));
+        let row = world
+            .beacons()
+            .row_of(core)
+            .unwrap_or_else(|_| panic!("the core has a row"));
+        let [x, y, _] = world
+            .beacons()
+            .positions()
+            .get(row.index())
+            .copied()
+            .unwrap_or_else(|| panic!("the core stands somewhere"))
+            .map(Fx::floor_voxels);
+        let ground = world
+            .voxels()
+            .top_solid_z(x, y)
+            .unwrap_or_else(|| panic!("ground"));
+        assert!(world.recycle_beacon(seat, core));
+        assert!(!world.ground().building_on(x, y), "the core is down");
+        let over = [x, y, ground.saturating_add(1)];
+        let anchor = [x, y, ground.saturating_add(3)]
+            .map(|axis| Fx::from_voxels(i16::try_from(axis).unwrap_or_else(|_| panic!("axis"))));
+        let job = super::levelling(&world, Terraform::Fill, anchor)
+            .unwrap_or_else(|| panic!("a fill is offered over the bore"));
+        assert_eq!(job.at, over);
+        assert!(!world.footings().contains(over), "the voxel phase takes it");
+        assert!(!super::fillable(&world, over), "a wall's fill does not");
     }
 
     /// Every levelling edit carries the seat of the beacon whose drone made

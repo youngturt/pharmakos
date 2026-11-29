@@ -84,7 +84,7 @@
     "family": "decode and version",
     "severity": "ERROR",
     "emitter": "structure",
-    "message": "a Build target is anchored on `{arm}`; until S3 a target stands on a voxel or `on` a vent.",
+    "message": "a Build target is anchored on `{arm}`; a target stands on a voxel or `on` a vent.",
     "beginner": "A building is placed on a spot on the map, not on whichever beacon a selector picks. Pick the spot."
   },
   {
@@ -656,6 +656,14 @@
     "beginner": "Only an Attack beacon's target can be an enemy beacon. Everywhere else, name one of your own beacons."
   },
   {
+    "code": "E0422",
+    "family": "references and placement",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "{what} on column {x}, {y}, and one building stands on a column: {then}.",
+    "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it."
+  },
+  {
     "code": "E0501",
     "family": "settings and recycle",
     "severity": "ERROR",
@@ -958,6 +966,14 @@
     "emitter": "lint",
     "message": "{sentry}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
     "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry."
+  },
+  {
+    "code": "W0714",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "this Build target names column {x}, {y}, as an earlier Build target of this step does; one building stands on a column, so this one is not built while the other stands.",
+    "beginner": "Two buildings cannot share a column. Move one of them to a column of its own."
   },
   {
     "code": "I0001",

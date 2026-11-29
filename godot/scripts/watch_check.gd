@@ -139,7 +139,9 @@
 #     milliseconds by `set_value_text`; a choice chip's menu draws the gateway's titles; Add a
 #     rule, clicked, lands a rule whose empty condition slot the picker fills with a group, which
 #     lands too; Remove, clicked, takes the rule out; a wall's Build target on the seat's core takes
-#     two ground clicks beside the commander and lands the gateway's box (`compose_wall_box`);
+#     two ground clicks beside the commander and lands the gateway's box (`compose_wall_box`),
+#     and a point target's one click high over the ground lands anchored on the ground
+#     (`compose_build_target`, decisions-log item 246);
 #     Queue a structure lists the Queue's own entries; and Undo takes every one back to the
 #     committed bytes; a 300 KB paste into a field is refused before it goes, with the seat
 #     connection kept up (fix pass 1), and the committed playbook is then sealed, which the
@@ -2056,6 +2058,26 @@ func _planning_wire() -> bool:
 		return false
 	if not ("\"wall_box\"" in vista.bridge.editor_bytes().get_string_from_utf8()):
 		_failures.append("the planning wire: the wall's row holds no box: %s %s" % [_editor().get("status_key", ""), _editor().get("status_detail", "")])
+	# A point target: one click high over the ground beside the commander asks the gateway for the
+	# target on that column (`compose_build_target`), and the row is anchored on the ground it
+	# read, never at the clicked height (decisions-log item 246).
+	var point := -1
+	for index in blueprints.size():
+		if String(blueprints[index].get("anchor_shape", "")) == "point" and String(blueprints[index].get("locked", "")) == "":
+			point = index
+			break
+	before = _count(_editor(), "revision")
+	if point < 0 or not vista.bridge.editor_visit_row(core, "add_target", point):
+		_failures.append("the planning wire: Add a build target took no point target: %s" % _editor().get("status_key", ""))
+		return false
+	var column := Vector2i(at.x - 3, at.y + 2)
+	vista.bridge.editor_pick({"voxel": Vector3i(column.x, column.y, 211)})
+	if not await _editor_until(func(s: Dictionary) -> bool: return (_count(s, "revision") > before or String(s.get("status_key", "")) == "gateway_refused") and not s.get("busy", true) and not s.get("pending", true), "the planning wire: the point target never came"):
+		return false
+	var text: String = vista.bridge.editor_bytes().get_string_from_utf8()
+	var on_column: RegExMatch = RegEx.create_from_string("\"x\"\\s*:\\s*%d\\s*,\\s*\"y\"\\s*:\\s*%d\\s*,\\s*\"z\"\\s*:\\s*(-?[0-9]+)" % [column.x, column.y]).search(text)
+	if _count(_editor(), "revision") <= before or on_column == null or on_column.get_string(1) == "211":
+		_failures.append("the planning wire: the point target's row is not the gateway's, on the ground: %s %s" % [_editor().get("status_key", ""), _editor().get("status_detail", "")])
 	# The Queue's own list.
 	var queued: Array = _editor().get("vocabulary", {}).get("queue_blueprints", [])
 	editor._visit_beacon = core
@@ -2084,7 +2106,7 @@ func _planning_wire() -> bool:
 	if not await _editor_until(func(s: Dictionary) -> bool: return s.get("accepted", false) and not s.get("pending", true) and vista.bridge.editor_sealed_bytes() == original, "the planning wire: the same text submitted again was not the same seal"):
 		return false
 	print("[watch-check] the planning wire: the same text submitted twice, accepted twice, the same seal")
-	print("[watch-check] the planning wire: a duration typed in seconds landed, titles drawn, the core's empty list said and not cleared, a rule added, filled with a group and removed, a wall's box composed, the Queue's own list, all undone")
+	print("[watch-check] the planning wire: a duration typed in seconds landed, titles drawn, the core's empty list said and not cleared, a rule added, filled with a group and removed, a wall's box composed, a point target composed on the ground, the Queue's own list, all undone")
 	return true
 
 

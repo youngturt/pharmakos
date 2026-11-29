@@ -3647,6 +3647,7 @@ fn four_targets(
             snapshot.target_rotation.push(0);
             snapshot.target_wall_top.push(top);
             snapshot.target_wall_done.push(0);
+            snapshot.target_blocked.push(0);
         };
     let none = pharmakos_sim::targeting::NO_FEATURE;
     let no_wall = pharmakos_sim::tables::NO_WALL;
@@ -3774,6 +3775,51 @@ fn get_beacon_tells_each_kind_of_build_target_as_it_was_written() {
     let voxel = targets.get(3).expect("the voxel target, order 3");
     assert!(voxel.contains(r#""blueprint_id": "mortar""#), "{voxel}");
     assert!(voxel.contains(r#""voxel""#), "{voxel}");
+}
+
+/// Item 246: a Build target that waits says why in its line, a second
+/// sentence in the gateway's words after plan-core's, and a target that does
+/// not wait says nothing more. The wait is the one the snapshot holds, as the
+/// last decision tick read it.
+#[test]
+fn get_beacon_says_why_a_build_target_waits() {
+    let mut surface = resumed_with(|snapshot, world| {
+        let _ = four_targets(snapshot, world);
+        // The Mortar, pushed first, waits outside its beacon's sphere.
+        if let Some(wait) = snapshot.target_blocked.first_mut() {
+            *wait = pharmakos_sim::mandate::TargetBlocked::OutsideSphere.id();
+        }
+    });
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let core = result(
+        &call(
+            &mut surface,
+            &token,
+            &mut left,
+            "get_beacon",
+            r#"{"beacon_id":"b_00"}"#,
+        ),
+        "get_beacon b_00",
+    );
+    let lines: Vec<String> = array_of(&core, "build_target_lines")
+        .iter()
+        .map(|line| match line {
+            pharmakos_proto::json::Json::String(text) => text.clone(),
+            other => panic!("a line is a string: {other:?}"),
+        })
+        .collect();
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    let (mortar, others) = lines.split_last().expect("four lines");
+    assert!(
+        mortar
+            .ends_with(" It waits: it lies outside its beacon's sphere as the sphere stands now."),
+        "{mortar}"
+    );
+    assert!(
+        others.iter().all(|line| !line.contains("It waits")),
+        "{others:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -91,7 +91,8 @@ use pharmakos_proto::gp::v1::cmdr_hp_pct::Cmp;
 use pharmakos_proto::gp::v1::feature_ref::{self, Coverage, Rank};
 use pharmakos_proto::gp::v1::int_compare::Op;
 use pharmakos_proto::gp::v1::{
-    Condition, Handler, IntCompare, Location, Playbook, Step, Voxel, condition, location, step,
+    BuildTarget, Condition, Handler, IntCompare, Location, MandateSettings, Playbook, Step, Voxel,
+    condition, location, mandate_settings, step,
 };
 use pharmakos_proto::json::Json;
 
@@ -102,7 +103,7 @@ use crate::resolve::Symbols;
 use crate::scope::{FeatureKind, KnownFeature, Scope};
 use crate::strings;
 use crate::structure::arm_name;
-use crate::walk::{self, List, Slot, Visit};
+use crate::walk::{self, Carrier, Holder, List, Slot, Visit};
 
 /// Run the stage.
 pub(crate) fn run(
@@ -118,6 +119,7 @@ pub(crate) fn run(
         limits,
         placements: &placements,
         current: None,
+        columns: Vec::new(),
         out,
     };
     walk::walk(playbook, &mut lints);
@@ -538,15 +540,103 @@ struct Lints<'a> {
     limits: &'a Limits,
     placements: &'a Placements,
     current: Option<(List, usize)>,
+    /// The voxel-anchored Build targets the step being walked writes, for
+    /// `W0714`: each one's column, height, blueprint and pointer.
+    columns: Vec<Written>,
     out: &'a mut Builder,
+}
+
+/// One voxel-anchored Build target a step writes, for `W0714`.
+struct Written {
+    step: Option<(List, usize)>,
+    column: [i32; 2],
+    z: i32,
+    blueprint: String,
+    at: String,
 }
 
 impl Visit for Lints<'_> {
     fn entry(&mut self, _at: &str, _entry: &Step, list: List, index: usize) {
         self.current = Some((list, index));
+        self.columns.clear();
+    }
+
+    /// `W0714` (decisions-log item 246): one building stands on a column, so
+    /// of two Build targets one step writes on one column -- a row's, a
+    /// settings list's, or a `place_beacon`'s first list -- the second is not
+    /// built while the first stands: on the same anchor it is not written
+    /// (`column_claimed`), and on another height it waits. The same target
+    /// written twice is one target, and says nothing. Within one step, the
+    /// one place the file makes certain that both stand in the lists at
+    /// once: a later step's list may replace an earlier one's.
+    fn held_target(&mut self, at: &str, target: &BuildTarget, _holder: Holder<'_>) {
+        let Some(Location {
+            place: Some(location::Place::Voxel(voxel)),
+        }) = target.anchor.as_ref()
+        else {
+            return;
+        };
+        let column = [voxel.x, voxel.y];
+        let earlier = self
+            .columns
+            .iter()
+            .filter(|written| written.step == self.current && written.column == column)
+            .find(|written| written.z != voxel.z || written.blueprint != target.blueprint_id)
+            .map(|written| written.at.clone());
+        let same = self.columns.iter().any(|written| {
+            written.step == self.current
+                && written.column == column
+                && written.z == voxel.z
+                && written.blueprint == target.blueprint_id
+        });
+        if let Some(earlier) = earlier {
+            self.out.emit(
+                Diag::new(
+                    "W0714",
+                    pointer::child(&pointer::child(at, "anchor"), "voxel"),
+                )
+                .arg("x", voxel.x)
+                .arg("y", voxel.y)
+                .related(earlier)
+                .map_ref(*voxel),
+            );
+        }
+        if !same {
+            self.columns.push(Written {
+                step: self.current,
+                column,
+                z: voxel.z,
+                blueprint: target.blueprint_id.clone(),
+                at: pointer::child(&pointer::child(at, "anchor"), "voxel"),
+            });
+        }
+    }
+
+    /// A Build block's list replaces the beacon's whole list when its row
+    /// commits, so the targets the step wrote before it no longer stand
+    /// beside the list's for `W0714`.
+    fn mandate(&mut self, _at: &str, settings: &MandateSettings, _carrier: Carrier) {
+        if matches!(settings.mandate, Some(mandate_settings::Mandate::Build(_))) {
+            let step = self.current;
+            self.columns.retain(|written| written.step != step);
+        }
     }
 
     fn location(&mut self, at: &str, place: &Location, slot: Slot<'_>) {
+        // A `remove_build_target` row takes out the target at its anchor, so
+        // a target the step wrote there before it no longer stands for
+        // `W0714`.
+        if let (Some(location::Place::Voxel(voxel)), Slot::RemoveAnchor) =
+            (place.place.as_ref(), slot)
+        {
+            let step = self.current;
+            self.columns.retain(|written| {
+                !(written.step == step
+                    && written.column == [voxel.x, voxel.y]
+                    && written.z == voxel.z)
+            });
+            return;
+        }
         // Only an arm standing where it is legal: anywhere else the structure
         // stage has already refused it, and advice about it would be noise.
         let (arm, feature, covering) = match (place.place.as_ref(), slot) {

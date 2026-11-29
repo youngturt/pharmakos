@@ -1457,14 +1457,17 @@ fn commit_row_resolved(
             // One anchor, one building: a target on ground another target of
             // the seat's has already claimed would be charged for in its own
             // right and would stand a second structure in the same voxel
-            // ([`World::anchor_is_claimed`]).
+            // ([`World::anchor_is_claimed`]). The same target written again
+            // writes nothing, quietly; another target there writes nothing
+            // and is told (`column_claimed`, decisions-log item 246;
+            // [`World::claim_admits`]).
             // A full table fails the step rather than dropping the target
             // (decisions-log item 136 (5)). A target outside the beacon's
             // sphere as it stands now is written all the same, and waits: no
             // physical work reaches it until the sphere holds it (S3's plan,
             // decision 6; `crate::mandate::buildable`), rather than the row
             // committing and writing nothing.
-            if !world.anchor_is_claimed_metered(seat, at, units) {
+            if world.claim_admits(beacon, (at, target.blueprint), units) {
                 // A wall's box is checked against the ground before it is
                 // written: the verifier sees no terrain (decisions-log item 146
                 // (4)), so these halves of its checks are the sim's.

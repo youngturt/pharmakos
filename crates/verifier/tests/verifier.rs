@@ -1563,6 +1563,115 @@ fn one_visit(beacon: &str, row: &str) -> String {
     )
 }
 
+/// One building per column (decisions-log item 246): what the file makes
+/// lawful draws neither `E0422` nor `W0714`. A column beside a beacon's; the
+/// same target twice in one step, which is one target; a target removed
+/// before another takes its column; a settings list that replaces the rows
+/// before it; two targets on one column in two steps, where the later list
+/// may replace the earlier; and an `on` anchor, which never takes a beacon's
+/// column.
+#[test]
+fn one_building_per_column_is_quiet_where_the_file_is_lawful() {
+    let scope = fixture_scope();
+    let snapshot = fixture_snapshot();
+    let target = |blueprint: &str, [x, y, z]: [i32; 3]| {
+        format!(
+            "{{\"add_build_target\":{{\"target\":{{\"blueprint_id\":\"{blueprint}\",\
+             \"anchor\":{{\"voxel\":{{\"x\":{x},\"y\":{y},\"z\":{z}}}}}}}}}}}"
+        )
+    };
+    let remove = |[x, y, z]: [i32; 3]| {
+        format!(
+            "{{\"remove_build_target\":{{\"anchor\":{{\"voxel\":{{\"x\":{x},\"y\":{y},\
+             \"z\":{z}}}}}}}}}"
+        )
+    };
+    let two_steps = |first: &str, second: &str| {
+        let steps = |row: &str, label: &str| {
+            format!(
+                "{{\"label\":\"{label}\",\"interface\":{{\"beacon\":{{\"beacon_id\":\
+                 \"b_01\"}},\"rows\":[{row}]}}}}"
+            )
+        };
+        format!(
+            "{{\"schema_version\":{{\"major\":1}},\"meta\":{{\"title\":\"case\",\
+             \"author_kind\":\"HUMAN\"}},\"kind\":\"PLAYBOOK\",\"declarative\":{{\
+             \"route\":[{},{}]}}}}",
+            steps(first, "s1"),
+            steps(second, "s2")
+        )
+    };
+    let free = [84, 15, 55];
+    let cases = [
+        (
+            one_visit("b_01", &target("autocannon", [81, 11, 56])),
+            "a column beside b_01's",
+        ),
+        (
+            one_visit(
+                "b_01",
+                &format!(
+                    "{},{}",
+                    target("autocannon", free),
+                    target("autocannon", free)
+                ),
+            ),
+            "the same target twice",
+        ),
+        (
+            one_visit(
+                "b_01",
+                &format!(
+                    "{},{},{}",
+                    target("autocannon", free),
+                    remove(free),
+                    target("mortar", free)
+                ),
+            ),
+            "removed before another takes the column",
+        ),
+        (
+            one_visit(
+                "b_01",
+                &format!(
+                    "{},{{\"set_mandate_settings\":{{\"build\":{{\"targets\":[{{\
+                     \"blueprint_id\":\"mortar\",\"anchor\":{{\"voxel\":{{\"x\":84,\
+                     \"y\":15,\"z\":55}}}}}}]}}}}}}",
+                    target("autocannon", free)
+                ),
+            ),
+            "a settings list replaces the rows before it",
+        ),
+        (
+            two_steps(&target("autocannon", free), &target("mortar", free)),
+            "two steps",
+        ),
+        (
+            one_visit(
+                "b_01",
+                "{\"add_build_target\":{\"target\":{\"blueprint_id\":\"generator\",\
+                 \"anchor\":{\"on\":{\"feature_id\":\"vent_80_11\"}}}}}",
+            ),
+            "an on anchor",
+        ),
+    ];
+    for (text, why) in &cases {
+        let codes = codes_of(text, &scope, &snapshot);
+        assert!(
+            !codes.iter().any(|code| code == "E0422" || code == "W0714"),
+            "{why}: {codes:?}"
+        );
+    }
+    // And the two codes still fire where the file is not lawful.
+    let on_core = one_visit("b_01", &target("autocannon", [80, 11, 57]));
+    assert!(codes_of(&on_core, &scope, &snapshot).contains(&"E0422".to_owned()));
+    let two = one_visit(
+        "b_01",
+        &format!("{},{}", target("autocannon", free), target("mortar", free)),
+    );
+    assert!(codes_of(&two, &scope, &snapshot).contains(&"W0714".to_owned()));
+}
+
 /// The plain fixture's beacons, a Survey beacon `b_03` beside them, and one
 /// `kW` of headroom.
 fn survey_scope() -> Scope {
@@ -2946,6 +3055,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0419", Carries::Engine),
     ("E0420", Carries::Engine),
     ("E0421", Carries::Engine),
+    ("E0422", Carries::Engine),
     ("E0501", Carries::Engine),
     ("E0502", Carries::Engine),
     ("E0503", Carries::Engine),
@@ -3001,6 +3111,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0711", Carries::Engine),
     ("W0712", Carries::Engine),
     ("W0713", Carries::Engine),
+    ("W0714", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),

@@ -74,7 +74,14 @@ const SCENARIOS: &[&str] = &[
     SURVEY_KEEPS_A_CORE_FRESH,
     SEALED_REPLAY,
     A_SENTRY_AT_THE_CORE,
+    BUILD_TARGET_ON_A_BEACON_COLUMN,
 ];
+
+/// One building per column (decisions-log item 246): a Build target on its own
+/// beacon's column waits, told once as `build_target_blocked`, and is never
+/// bought, levelled or paid for.
+const BUILD_TARGET_ON_A_BEACON_COLUMN: &str =
+    "scenarios/s4/build-target-on-a-beacon-column.scenario.jsonc";
 
 /// S4's slice 1: a Sentry built, its rote installed and the Sentry turned,
 /// through the playbook (decisions-log item 239).
@@ -387,7 +394,14 @@ fn the_committed_list_is_the_whole_set() {
                 "survey-keeps-a-core-fresh",
             ][..],
         ),
-        ("s4", &["a-sentry-at-the-core", "sealed-replay"][..]),
+        (
+            "s4",
+            &[
+                "a-sentry-at-the-core",
+                "build-target-on-a-beacon-column",
+                "sealed-replay",
+            ][..],
+        ),
     ] {
         let dir = root().join("scenarios").join(stage);
         for name in names {
@@ -888,11 +902,13 @@ const S3_BEATS: &[Beats] = &[
             (19_201, "structure_queued", Some(0)),
             (19_842, "structure_completed", Some(0)),
         ],
+        // From round 3 the stepping stone sealed again at (196, 66) would stand on the column
+        // of the seat's own beacon placed there in round 2 (E0422, decisions-log item 246).
         codes: &[
             &["E0416", "E0507", "E0403"],
             &["E0416", "E0507"],
-            &["E0416"],
-            &["E0513"],
+            &["E0416", "E0422"],
+            &["E0513", "E0422"],
         ],
     },
     Beats {
@@ -907,11 +923,13 @@ const S3_BEATS: &[Beats] = &[
             (22_324, "structure_destroyed", Some(0)),
             (22_501, "beacon_destroyed", Some(0)),
         ],
-        // Round 3 sealed through `submit_plan`, so it has no note.
+        // Round 3 sealed through `submit_plan`, so it has no note. In round 4 the stepping stone
+        // sealed again at (196, 66) would stand on the column of the seat's own beacon placed
+        // there in round 2 (E0422, decisions-log item 246).
         codes: &[
             &["E0401", "E0507", "E0403"],
             &["E0401", "E0507"],
-            &["E0513"],
+            &["E0513", "E0422"],
         ],
     },
 ];

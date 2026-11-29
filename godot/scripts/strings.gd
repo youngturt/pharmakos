@@ -439,6 +439,7 @@ const TEXT := {
 	"status_wall_first": "Click the ground at one corner of the wall; Escape stops.",
 	"status_wall_second": "Now click the ground at the opposite corner; Escape stops.",
 	"status_wall_composing": "Asking the gateway for the wall's box...",
+	"status_target_composing": "Asking the gateway for the ground under that click...",
 	"status_visit_changing": "Adding the visit...",
 	"status_rule_editing": "Editing...",
 	"status_wizard_used": "The template's playbook is in the editor. Undo takes it back.",

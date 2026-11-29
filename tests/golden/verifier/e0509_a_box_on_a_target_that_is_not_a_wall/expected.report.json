@@ -63,12 +63,26 @@
           "applicability": "MAYBE_INCORRECT"
         }
       ]
+    },
+    {
+      "code": "E0422",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/anchor/voxel",
+      "message": "a beacon this playbook places would stand on column 96, 11, and one building stands on a column: this target waits, unbuilt, while the beacon stands.",
+      "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it.",
+      "map_refs": [
+        {
+          "x": 96,
+          "y": 11,
+          "z": 60
+        }
+      ]
     }
   ],
-  "report_hash": "HTyxYA0uy58=",
+  "report_hash": "c1l6PUe0uIg=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "SwIiWL/6WeI=",
-  "verifier_version": "0.1.0-s4.0",
+  "verifier_version": "0.1.0-s4.1",
   "size_units": 2,
   "size_budget": 128
 }

@@ -377,11 +377,13 @@ fn drones_homed(world: &World, beacon: BeaconId, kind: UnitKind) -> u32 {
 /// and fails nothing (spec section 7; only the deploy fails a step for want of
 /// money, decision 7) -- and the fabricator waits behind it, as before S1.
 ///
-/// Passed over as unbuildable ([`buildable`]):
+/// Passed over as unbuildable ([`buildable`], every reason of
+/// [`TargetBlocked`]), among them:
 ///
-/// * a target whose column a live structure of **any** seat already stands
-///   on -- one structure per voxel, so the first seat to build wins and the
-///   other's target fails, which here means it is never paid for;
+/// * a target whose column a building of **any** seat already stands on -- a
+///   live structure or a live beacon, one building per column, so the first
+///   seat to build wins and the other's target waits, reported, which here
+///   means it is never paid for while the building stands;
 /// * a target bound to a feature that is **lost** -- a name idles when its
 ///   target is lost, and a held description that found nothing to read again
 ///   idles with it ([`World`]'s re-read runs first, on the same tick);
@@ -437,29 +439,175 @@ fn target_cost(world: &World, row: usize) -> Option<Money> {
     Some(world.structure_cost(kind))
 }
 
-/// Whether the Build target at `row` of `beacon` can still be built: nothing
-/// stands on its column, the feature it is bound to, if any, is not lost, it
-/// lies in none of the beacon's protected areas, and it lies inside the
-/// beacon's sphere as it stands now (S3's plan, decision 6: a target a fallen
-/// Spire's sphere left outside waits, unbought and unworked, until a Spire is
-/// rebuilt).
+/// Why a Build target is not bought: it **waits**, unpaid and unworked, until
+/// the reason clears (decisions-log item 246: nothing waits on its site
+/// silently). Each reason a target takes is reported once, by
+/// `build_target_blocked` ([`crate::events::EventKind::BuildTargetBlocked`]),
+/// when it begins, and again when it changes to another reason. A seat's
+/// money and a beacon's power are not the target's site, and are told by
+/// their own: the seat's treasury, and `beacon_browned_out`.
+///
+/// The ids are the event vocabulary's (AGENTS.md section 5): a new reason
+/// takes a new id at the end, and a shipped one never changes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TargetBlocked {
+    /// A building of the target's own seat -- a live beacon or a live
+    /// structure -- stands on its column (one building per column).
+    OwnBuildingOnColumn,
+    /// Another seat's building, or a ruin, stands on its column. Whose or
+    /// what is never said, and it is told only of a column inside the
+    /// beacon's sphere ([`blocked_by`] judges the sphere first).
+    OtherBuildingOnColumn,
+    /// It lies outside its beacon's sphere as the sphere stands now (S3's
+    /// plan, decision 6).
+    OutsideSphere,
+    /// It lies inside one of its beacon's protected areas.
+    Protected,
+    /// The feature it is bound to is lost.
+    FeatureLost,
+    /// The seat's share of the structure table is full.
+    NoStructureRoom,
+    /// Written at commit on a column the seat's own beacon's list already
+    /// claims with a different target, so it was not written: the first
+    /// target holds the column.
+    ColumnClaimed,
+}
+
+impl TargetBlocked {
+    /// Every reason, in ascending [`TargetBlocked::id`] order.
+    pub const ALL: [TargetBlocked; 7] = [
+        TargetBlocked::OwnBuildingOnColumn,
+        TargetBlocked::OtherBuildingOnColumn,
+        TargetBlocked::OutsideSphere,
+        TargetBlocked::Protected,
+        TargetBlocked::FeatureLost,
+        TargetBlocked::NoStructureRoom,
+        TargetBlocked::ColumnClaimed,
+    ];
+
+    /// The reason's id, from 1: what an event's value and the target
+    /// table's wait column hold. Zero is no wait.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            TargetBlocked::OwnBuildingOnColumn => 1,
+            TargetBlocked::OtherBuildingOnColumn => 2,
+            TargetBlocked::OutsideSphere => 3,
+            TargetBlocked::Protected => 4,
+            TargetBlocked::FeatureLost => 5,
+            TargetBlocked::NoStructureRoom => 6,
+            TargetBlocked::ColumnClaimed => 7,
+        }
+    }
+
+    /// The reason an id names, or `None` for zero (no wait) and for an id
+    /// no reason holds.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<TargetBlocked> {
+        match id {
+            1 => Some(TargetBlocked::OwnBuildingOnColumn),
+            2 => Some(TargetBlocked::OtherBuildingOnColumn),
+            3 => Some(TargetBlocked::OutsideSphere),
+            4 => Some(TargetBlocked::Protected),
+            5 => Some(TargetBlocked::FeatureLost),
+            6 => Some(TargetBlocked::NoStructureRoom),
+            7 => Some(TargetBlocked::ColumnClaimed),
+            _ => None,
+        }
+    }
+
+    /// Whether a decision tick stores the reason in the target table's wait
+    /// column: every reason but [`TargetBlocked::ColumnClaimed`], which is
+    /// told at commit of a target that is not written.
+    #[must_use]
+    pub const fn is_stored(self) -> bool {
+        !matches!(self, TargetBlocked::ColumnClaimed)
+    }
+
+    /// The reason's name, as scenario files and transcripts spell it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            TargetBlocked::OwnBuildingOnColumn => "own_building_on_column",
+            TargetBlocked::OtherBuildingOnColumn => "other_building_on_column",
+            TargetBlocked::OutsideSphere => "outside_sphere",
+            TargetBlocked::Protected => "protected",
+            TargetBlocked::FeatureLost => "feature_lost",
+            TargetBlocked::NoStructureRoom => "no_structure_room",
+            TargetBlocked::ColumnClaimed => "column_claimed",
+        }
+    }
+}
+
+/// Whether the Build target at `row` of `beacon` can still be built: no
+/// reason holds it waiting ([`blocked_by`]). A row or beacon the tables no
+/// longer hold is counted ([`crate::ids::StaleRef::TargetBeacon`]) and is
+/// never bought.
 pub(crate) fn buildable(world: &World, beacon: BeaconId, row: usize) -> bool {
+    match blocked_by(world, beacon, row) {
+        Ok(reason) => reason.is_none(),
+        Err(stale) => {
+            world.stale_refs().stale(stale);
+            false
+        }
+    }
+}
+
+/// Why the Build target at `row` of `beacon` waits, the first reason in this
+/// order, or `None` when it can be bought: it lies in one of the beacon's
+/// protected areas; the feature it is bound to, if any, is lost; it lies
+/// outside the beacon's sphere as it stands now (S3's plan, decision 6: a
+/// target a fallen Spire's sphere left outside waits, unbought and unworked,
+/// until a Spire is rebuilt); a building stands on its column, the seat's own
+/// or another's (one building per column, across seats: a live structure, a
+/// ruin included, or a live beacon; decisions-log item 246); or the seat's
+/// share of the structure table is full, so no purchase could place it.
+///
+/// The sphere is judged before the column, so a seat is told of another
+/// seat's building only on a column inside its own sphere, the ground its
+/// Build mandate works: a target written far off reads `outside_sphere`
+/// whatever stands there, and a wait is no probe of the map.
+///
+/// # Errors
+///
+/// [`crate::ids::StaleRef::TargetBeacon`] when the target table holds no
+/// such row, or `beacon` names no beacon of a seat: the target is judged by
+/// nothing, and the caller counts it.
+pub(crate) fn blocked_by(
+    world: &World,
+    beacon: BeaconId,
+    row: usize,
+) -> Result<Option<TargetBlocked>, crate::ids::StaleRef> {
     let targets = world.targets();
-    let (Some(anchor), Some(feature)) = (
+    let (Some(anchor), Some(feature), Some(seat)) = (
         targets.anchors().get(row).copied(),
         targets.features().get(row).copied(),
+        seat_of(world, beacon),
     ) else {
-        return false;
+        return Err(crate::ids::StaleRef::TargetBeacon);
     };
-    let [x, y] = crate::targeting::column_of(anchor);
-    if world.ground().structure_on(x, y)
-        || protected(world, beacon, anchor)
-        || !inside_sphere(world, beacon, anchor)
-    {
-        return false;
+    if protected(world, beacon, anchor) {
+        return Ok(Some(TargetBlocked::Protected));
     }
-    feature == crate::targeting::NO_FEATURE
-        || usize::try_from(feature).is_ok_and(|index| world.feature_is_live(index))
+    let live = feature == crate::targeting::NO_FEATURE
+        || usize::try_from(feature).is_ok_and(|index| world.feature_is_live(index));
+    if !live {
+        return Ok(Some(TargetBlocked::FeatureLost));
+    }
+    if !inside_sphere(world, beacon, anchor) {
+        return Ok(Some(TargetBlocked::OutsideSphere));
+    }
+    let [x, y] = crate::targeting::column_of(anchor);
+    if crate::site::own_building_on(world, seat, x, y) {
+        return Ok(Some(TargetBlocked::OwnBuildingOnColumn));
+    }
+    if world.ground().building_on(x, y) {
+        return Ok(Some(TargetBlocked::OtherBuildingOnColumn));
+    }
+    if world.structure_room_full(seat) {
+        return Ok(Some(TargetBlocked::NoStructureRoom));
+    }
+    Ok(None)
 }
 
 /// Whether `at` lies inside one of `beacon`'s own **protected areas**: ground
@@ -682,7 +830,7 @@ fn work_request(
 
 /// Whether the Build target at `row` is a wall, whose voxels are paid for one
 /// at a time rather than bought whole (S2's `site`).
-fn is_wall(world: &World, row: usize) -> bool {
+pub(crate) fn is_wall(world: &World, row: usize) -> bool {
     let targets = world.targets();
     targets
         .wall_tops()

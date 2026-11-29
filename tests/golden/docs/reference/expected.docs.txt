@@ -951,7 +951,7 @@ gp.v1.Playbook.Kind
 
 ## Diagnostics
 
-127 codes. A code is language-neutral, append-only and never
+129 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -997,7 +997,7 @@ E0010  ERROR  decode and version  raised at: structure
   This building cannot be made by a Build beacon in this build.
 
 E0011  ERROR  decode and version  raised at: structure
-  a Build target is anchored on `{arm}`; until S3 a target stands on a voxel or `on` a vent.
+  a Build target is anchored on `{arm}`; a target stands on a voxel or `on` a vent.
   A building is placed on a spot on the map, not on whichever beacon a selector picks. Pick the spot.
 
 E0012  ERROR  decode and version  raised at: none at the skeleton (retired by S2's `dfnd`, which built Defend's settings)
@@ -1284,6 +1284,10 @@ E0421  ERROR  references and placement  raised at: semantics
   `{id}` is an enemy beacon the seat has seen, and {role} names one of this seat's own beacons; an enemy beacon there resolves to nothing, and the step fails `no_target`.
   Only an Attack beacon's target can be an enemy beacon. Everywhere else, name one of your own beacons.
 
+E0422  WARNING  references and placement  raised at: semantics
+  {what} on column {x}, {y}, and one building stands on a column: {then}.
+  A beacon's column holds the beacon and nothing else. Choose a column beside it.
+
 E0501  ERROR  settings and recycle  raised at: semantics
   `{field}` is {found}; it must be between 0 and 100.
   A percentage runs from none of it to all of it.
@@ -1435,6 +1439,10 @@ W0712  WARNING  schedule, conflicts and staleness  raised at: lint
 W0713  WARNING  schedule, conflicts and staleness  raised at: lint
   {sentry}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.
   A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
+
+W0714  WARNING  schedule, conflicts and staleness  raised at: lint
+  this Build target names column {x}, {y}, as an earlier Build target of this step does; one building stands on a column, so this one is not built while the other stands.
+  Two buildings cannot share a column. Move one of them to a column of its own.
 
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.

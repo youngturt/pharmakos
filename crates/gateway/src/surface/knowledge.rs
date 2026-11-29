@@ -2578,14 +2578,22 @@ fn beacon_detail(
             // for a Build target (S3's `fixq`, item 6), read off the target
             // as the wire carries it, so the sentence and the JSON beside it
             // cannot say two things.
+            // A target that waits says why, in a second sentence from the
+            // gateway's words (decisions-log item 246).
             let lines = targets
                 .iter()
-                .map(|target| {
+                .map(|(target, wait)| {
                     let canonical = canonical_enums("gp.v1.BuildTarget", target)?;
                     pharmakos_proto::json::decode_json::<pharmakos_proto::gp::v1::BuildTarget>(
                         &canonical,
                     )
-                    .map(|target| Json::String(pharmakos_plan_core::render::target_line(&target)))
+                    .map(|target| {
+                        let line = pharmakos_plan_core::render::target_line(&target);
+                        Json::String(match wait {
+                            Some(reason) => crate::strings::target_waits_line(&line, *reason),
+                            None => line,
+                        })
+                    })
                     .map_err(|error| {
                         Error::internal(said!(
                             "a Build target this gateway wrote does not decode: {}",
@@ -2594,6 +2602,7 @@ fn beacon_detail(
                     })
                 })
                 .collect::<Result<Vec<Json>, Error>>()?;
+            let targets = targets.into_iter().map(|(target, _)| target).collect();
             out.push((String::from("build_targets"), Json::Array(targets)));
             out.push((String::from("build_target_lines"), Json::Array(lines)));
         }
@@ -3104,7 +3113,13 @@ impl Settings {
 fn build_targets(
     world: &pharmakos_sim::world::World,
     beacon: pharmakos_sim::tables::BeaconId,
-) -> Result<Vec<Json>, Error> {
+) -> Result<Vec<(Json, Option<pharmakos_sim::mandate::TargetBlocked>)>, Error> {
+    type Found = (
+        u32,
+        usize,
+        Json,
+        Option<pharmakos_sim::mandate::TargetBlocked>,
+    );
     let table = world.targets();
     let missing = |name: &str, row: usize| {
         Error::internal(said!(
@@ -3114,7 +3129,7 @@ fn build_targets(
         ))
     };
     let features = crate::targeting::feature_reads(world, None);
-    let mut found: Vec<(u32, usize, Json)> = Vec::new();
+    let mut found: Vec<Found> = Vec::new();
     for row in 0..table.row_count() {
         let owner = table
             .beacons()
@@ -3159,6 +3174,7 @@ fn build_targets(
             .copied()
             .ok_or_else(|| missing("description", row))?;
         let anchor = target_anchor(table, row, description, &features)?;
+        let wait = target_wait_of(table, row)?;
         let mut entries = vec![
             (
                 String::from("blueprint_id"),
@@ -3178,10 +3194,45 @@ fn build_targets(
         if blueprint == pharmakos_sim::tables::StructureKind::Wall {
             entries.push((String::from("wall_box"), wall_box(table, row)?));
         }
-        found.push((order, row, Json::Object(entries)));
+        found.push((order, row, Json::Object(entries), wait));
     }
-    found.sort_by_key(|(order, row, _)| (*order, *row));
-    Ok(found.into_iter().map(|(_, _, target)| target).collect())
+    found.sort_by_key(|(order, row, _, _)| (*order, *row));
+    Ok(found
+        .into_iter()
+        .map(|(_, _, target, wait)| (target, wait))
+        .collect())
+}
+
+/// Why the Build target at `row` waits, from the target table's wait column
+/// (decisions-log item 246), or `None` when it does not.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the column lacks the row, or holds an
+/// id no reason the sim defines has.
+fn target_wait_of(
+    table: &pharmakos_sim::tables::TargetTable,
+    row: usize,
+) -> Result<Option<pharmakos_sim::mandate::TargetBlocked>, Error> {
+    let waited = table.blocked().get(row).copied().ok_or_else(|| {
+        Error::internal(said!(
+            "the target table has no {} in row {}",
+            pharmakos_proto::json::grammar::quoted("wait"),
+            row
+        ))
+    })?;
+    match waited {
+        0 => Ok(None),
+        id => pharmakos_sim::mandate::TargetBlocked::from_id(id)
+            .map(Some)
+            .ok_or_else(|| {
+                Error::internal(said!(
+                    "the target table holds wait {} in row {}, which the sim does not define",
+                    id,
+                    row
+                ))
+            }),
+    }
 }
 
 /// The lowest voxel of the map: every column's ground stands at or above it.

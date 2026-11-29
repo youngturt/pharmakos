@@ -1489,6 +1489,7 @@ pub struct TargetTable {
     rotation: Reserved<u8>,
     wall_top: Reserved<i16>,
     wall_done: Reserved<bool>,
+    blocked: Reserved<u8>,
     capacity: u32,
 }
 
@@ -1511,6 +1512,7 @@ impl TargetTable {
         self.rotation.reserve_total(n);
         self.wall_top.reserve_total(n);
         self.wall_done.reserve_total(n);
+        self.blocked.reserve_total(n);
     }
 
     /// How many rows the table holds, as a column index: the length of its
@@ -1539,6 +1541,7 @@ impl TargetTable {
             rotation: Reserved::with_capacity(n),
             wall_top: Reserved::with_capacity(n),
             wall_done: Reserved::with_capacity(n),
+            blocked: Reserved::with_capacity(n),
             capacity,
         }
     }
@@ -1714,6 +1717,22 @@ impl TargetTable {
         }
     }
 
+    /// Why each unbought Build target waits, as the last decision tick read
+    /// it: a [`crate::mandate::TargetBlocked::id`], or zero for a row that
+    /// does not wait (decisions-log item 246). Hashed, as a block that writes
+    /// nothing while every row is zero.
+    #[must_use]
+    pub fn blocked(&self) -> &[u8] {
+        &self.blocked
+    }
+
+    /// Set row `slot`'s wait: a reason's id, or zero.
+    pub fn set_blocked(&mut self, slot: usize, reason: u8) {
+        if let Some(held) = self.blocked.get_mut(slot) {
+            *held = reason;
+        }
+    }
+
     /// Append one Build target written as a fixed voxel, keeping the table in
     /// `(beacon, kind)` order, at order 0 with no turn ([`BuildOrder::NONE`]).
     ///
@@ -1854,6 +1873,7 @@ impl TargetTable {
         self.rotation.insert(slot, build.rotation.raw());
         self.wall_top.insert(slot, NO_WALL);
         self.wall_done.insert(slot, false);
+        self.blocked.insert(slot, 0);
         self.count = self.count.saturating_add(1);
         Ok(())
     }
@@ -1875,6 +1895,7 @@ impl TargetTable {
         self.rotation.remove(slot);
         self.wall_top.remove(slot);
         self.wall_done.remove(slot);
+        self.blocked.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -1922,6 +1943,7 @@ impl TargetTable {
             || columns.rotation.len() != n
             || columns.wall_top.len() != n
             || columns.wall_done.len() != n
+            || columns.blocked.len() != n
         {
             return false;
         }
@@ -1968,6 +1990,24 @@ impl TargetTable {
         if !done_on_walls {
             return false;
         }
+        // A wait is stored only on a point Build target, and only for a
+        // reason a decision tick reads (`column_claimed` is told at commit,
+        // of a target never written): a file holding any other describes no
+        // table this sim builds.
+        let waits_agree = columns
+            .blocked
+            .iter()
+            .zip(columns.kind.iter().zip(&columns.wall_top))
+            .all(|(reason, (kind, top))| {
+                *reason == 0
+                    || (*kind == TargetKind::Build.id()
+                        && *top == NO_WALL
+                        && crate::mandate::TargetBlocked::from_id(*reason)
+                            .is_some_and(crate::mandate::TargetBlocked::is_stored))
+            });
+        if !waits_agree {
+            return false;
+        }
         if !walls_agree {
             return false;
         }
@@ -1991,6 +2031,7 @@ impl TargetTable {
         self.rotation = columns.rotation.into();
         self.wall_top = columns.wall_top.into();
         self.wall_done = columns.wall_done.into();
+        self.blocked = columns.blocked.into();
         true
     }
 }
@@ -2023,6 +2064,8 @@ pub struct TargetColumns {
     pub wall_top: Vec<i16>,
     /// Whether each wall target's box has been filled whole once.
     pub wall_done: Vec<bool>,
+    /// Why each unbought Build target waits, or zero.
+    pub blocked: Vec<u8>,
 }
 
 /// What [`SightingTable::see`] did with one sighting.

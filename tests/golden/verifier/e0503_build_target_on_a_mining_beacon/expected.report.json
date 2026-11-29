@@ -24,12 +24,26 @@
       ],
       "message": "`b_02` is on the MINE writ; a build target is only added to a beacon on BUILD.",
       "beginner": "Only a beacon told to build takes a build target."
+    },
+    {
+      "code": "E0422",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/anchor/voxel",
+      "message": "your beacon `b_02` stands on column 100, 20, and one building stands on a column: this target waits, unbuilt, while the beacon stands.",
+      "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it.",
+      "map_refs": [
+        {
+          "x": 100,
+          "y": 20,
+          "z": 58
+        }
+      ]
     }
   ],
-  "report_hash": "XLhvcB2uX98=",
+  "report_hash": "omdi7aRn4Tk=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "jnOw+Q7ikCA=",
-  "verifier_version": "0.1.0-s4.0",
+  "verifier_version": "0.1.0-s4.1",
   "size_units": 2,
   "size_budget": 128
 }

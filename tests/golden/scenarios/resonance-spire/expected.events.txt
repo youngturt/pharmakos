@@ -13,6 +13,7 @@
 81	row_committed	0
 81	visit_ended	0
 81	step_completed	0
+86	build_target_blocked	0
 86	step_started	0
 86	visit_started	0
 216	step_failed	0

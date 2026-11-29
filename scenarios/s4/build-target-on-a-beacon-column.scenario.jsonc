@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Decisions-log item 246 (one building per column, and nothing waits
+// silently): on the golden seed, over one round of a minute.
+//
+//   seat 0  seals scenarios/s4/build-target-on-a-beacon-column.playbook.jsonc:
+//           a visit to its core, b_00 at (358, 24, 36), that writes its Build
+//           list as one Autocannon at (358, 24, 38), on the core's own
+//           column, two voxels above the ground, with terraform FILL;
+//   seat 1  seals nothing, so it files the safe playbook.
+//
+// Before item 246 the levelling fill under the target was offered, paid for
+// and refused by the core's footing on every tick, so the site fund drained
+// for ever, and nothing said why. Now the target waits on the seat's own
+// building and the wait is told once, by `build_target_blocked`; no fill is
+// paid for and the Autocannon is never bought, which the chain pins (the
+// scenario file says only what fires, so `crates/sim/tests/build_site.rs`
+// asserts what does not).
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "build-target-on-a-beacon-column",
+  "summary": "Seat 0 writes a Build target on its core's column under FILL; it waits, and the wait is told.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+  "round_limit": 1,
+
+  "seats": [
+    { "seat": 0, "kind": "playbook", "playbook": "scenarios/s4/build-target-on-a-beacon-column.playbook.jsonc" },
+    { "seat": 1, "kind": "safe" }
+  ],
+
+  "segments": [
+    { "index": 0, "length_ms": 60000, "note": "The Build list on the core's column, and its wait." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "build_target_blocked", "seat": 0, "by_tick": 900,
+      "note": "The target waits on the seat's own building, and the wait is told." },
+    { "assert": "hash_chain_equals",
+      "golden": "tests/golden/scenarios/build-target-on-a-beacon-column/expected.hashes.txt",
+      "note": "Byte-identical on Windows, Linux and macOS; the wait is hashed state. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
+  ]
+}

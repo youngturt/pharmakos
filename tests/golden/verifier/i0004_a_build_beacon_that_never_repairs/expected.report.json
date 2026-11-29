@@ -24,10 +24,10 @@
       "beginner": "A repair threshold of 0 means never. Write a percentage to have damaged structures repaired."
     }
   ],
-  "report_hash": "zudQx1tnd4U=",
+  "report_hash": "8jjI4qZHVC0=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "8IRVo4pEeUA=",
-  "verifier_version": "0.1.0-s4.0",
+  "verifier_version": "0.1.0-s4.1",
   "size_units": 1,
   "size_budget": 128
 }

@@ -844,6 +844,18 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // Item 246: one building stands on a column, so a Build target or a
+    // place_beacon site on the column of one of the seat's own beacons, or
+    // of a site this playbook places one at, cannot stand there. A warning:
+    // the beacon may be recycled or lost before the row runs, and the target
+    // then is bought, so the Ledger stays in step with a sim that makes it
+    // wait.
+    Entry {
+        code: "E0422",
+        family: Family::ReferencesAndPlacement,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // --- E05xx: settings and recycle -----------------------------------------
     Entry {
         code: "E0501",
@@ -1149,6 +1161,14 @@ pub const CATALOGUE: &[Entry] = &[
     },
     Entry {
         code: "W0713",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    // Item 246: two Build targets one step writes on one column, so the
+    // second is not built while the first stands.
+    Entry {
+        code: "W0714",
         family: Family::ScheduleConflictsAndStaleness,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),

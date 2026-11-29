@@ -366,11 +366,24 @@ pub enum EventKind {
     /// and the target's seat in bits 16-23, which may be the machine's own: a
     /// raw sensor cannot tell friend from foe.
     FiredOnCard,
+    /// A Build target began to wait, or was not written, for a reason
+    /// ([`crate::mandate::TargetBlocked`]; decisions-log item 246: nothing
+    /// waits silently). `seat` is its beacon's seat, `subject` the beacon,
+    /// `at` the target's anchor, and `value` the reason's id
+    /// ([`crate::mandate::TargetBlocked::id`]) in bits 0-7 and the target's
+    /// blueprint ([`crate::tables::StructureKind::id`]) in bits 8-15.
+    /// Emitted on a decision tick when an unbought target's reason changes
+    /// to one, and so once a wait, not each tick it lasts (a wait that
+    /// clears and begins again is told again); and when a row or a settings
+    /// edit commits a target on a column its beacon's list already claims
+    /// with a different one (`column_claimed`), which is not written. A
+    /// target's purchase is `structure_queued`.
+    BuildTargetBlocked,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 62] = [
+    pub const ALL: [EventKind; 63] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -433,6 +446,7 @@ impl EventKind {
         EventKind::RoteInstalled,
         EventKind::SentryTurned,
         EventKind::FiredOnCard,
+        EventKind::BuildTargetBlocked,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -503,6 +517,7 @@ impl EventKind {
             EventKind::RoteInstalled => 61,
             EventKind::SentryTurned => 62,
             EventKind::FiredOnCard => 63,
+            EventKind::BuildTargetBlocked => 64,
         }
     }
 
@@ -572,6 +587,7 @@ impl EventKind {
             61 => Some(EventKind::RoteInstalled),
             62 => Some(EventKind::SentryTurned),
             63 => Some(EventKind::FiredOnCard),
+            64 => Some(EventKind::BuildTargetBlocked),
             _ => None,
         }
     }
@@ -644,6 +660,7 @@ impl EventKind {
             EventKind::RoteInstalled => "rote_installed",
             EventKind::SentryTurned => "sentry_turned",
             EventKind::FiredOnCard => "fired_on_card",
+            EventKind::BuildTargetBlocked => "build_target_blocked",
         }
     }
 

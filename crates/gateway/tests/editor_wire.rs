@@ -960,11 +960,111 @@ fn compose_build_target_answers_a_target_standing_on_the_ground() {
     );
 }
 
+/// The opening Lull of the golden match, its world edited by `edit` and
+/// resumed from that snapshot, under fog.
+fn resumed_edited(
+    edit: impl FnOnce(&mut pharmakos_sim::world::World),
+) -> pharmakos_gateway::surface::Surface {
+    use pharmakos_sim::runner::MatchSettings;
+    use pharmakos_sim::tables::SeatId;
+    let opening = hosted(2, SEGMENT_MS, 3);
+    let mut world = opening.host().expect("hosted").world().clone();
+    edit(&mut world);
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut surface = pharmakos_gateway::surface::Surface::new(
+        support::MATCH,
+        support::SEED,
+        support::rules(),
+        pharmakos_gateway::fog::FogPolicy::fogged(),
+        &[SeatId::new(0), SeatId::new(1)],
+    )
+    .expect("a match id");
+    let config = pharmakos_sim::world::WorldConfig {
+        match_seed: support::SEED,
+        seats: 2,
+        rules: support::rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![SEGMENT_MS],
+            round_limit: 3,
+        },
+    };
+    let mut host = pharmakos_gateway::host::Host::open(&config, None).expect("a match");
+    host.resume(&bytes).expect("the edited snapshot resumes");
+    surface.attach(host).expect("attached");
+    surface
+        .set_phase_remaining_ms(pharmakos_sim::math::quantity::Ms::new(FIRST_LULL_MS))
+        .expect("a custom match takes a countdown");
+    surface.open_lull().expect("the Lull");
+    surface
+}
+
+/// `compose_build_target` judges only the seat's own facts (decisions-log
+/// item 246 (6)): a column one of its own structures stands on is refused,
+/// as its own beacon's is; a column another seat's beacon stands on answers
+/// a target as any free column does, so a plan-time answer tells a seat
+/// nothing of another's buildings. The target waits in the Push instead.
+#[test]
+fn compose_build_target_judges_only_the_seats_own_buildings() {
+    use pharmakos_sim::math::fixed::Fx;
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{SeatId, StructureKind};
+    let opening = hosted(2, SEGMENT_MS, 3);
+    let (core, [cx, cy, _]) = support::core_beacon(&opening, 0);
+    let (mine, theirs) = ([cx - 6, cy + 3], [cx + 6, cy]);
+    let standing = |[x, y]: [i32; 2]| -> [Fx; 3] {
+        [x, y, top_solid(&opening, x, y) + 1]
+            .map(|axis| Fx::from_voxels(i16::try_from(axis).expect("a coordinate")))
+    };
+    let (at_mine, at_theirs) = (standing(mine), standing(theirs));
+    let mut surface = resumed_edited(|world| {
+        world
+            .raise_structure(SeatId::new(0), core, StructureKind::Sentry, at_mine)
+            .expect("room for a structure");
+        world
+            .place_beacon_directly(SeatId::new(1), at_theirs, MandateKind::Build, 1)
+            .expect("room for a beacon");
+    });
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let [x, y] = mine;
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_build_target",
+        &point_target("b_00", "autocannon", [x, y, 0], 0),
+    );
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
+    assert!(
+        message(&response).starts_with("a building of your own stands on this column"),
+        "{}",
+        message(&response)
+    );
+    let [x, y] = theirs;
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_build_target",
+        &point_target("b_00", "autocannon", [x, y, 0], 0),
+    );
+    let target = result(&response, "compose_build_target")
+        .get("target")
+        .expect("a target")
+        .clone();
+    let [ax, ay, _] = anchor_of(&target);
+    assert_eq!([ax, ay], [i64::from(x), i64::from(y)]);
+}
+
 /// `compose_build_target`'s refusals, in words: a column outside the sphere
 /// (past its edge, far beyond it), a column off the map or at the ends of
-/// `i32`, a blueprint no Build target stands on one column (a wall, a queued
-/// Spire, a name that names none), a rotation past three, and a voxel that
-/// is no voxel.
+/// `i32`, the column of a beacon of the seat's own (one building per column,
+/// decisions-log item 246), a blueprint no Build target stands on one column
+/// (a wall, a queued Spire, a name that names none), a rotation past three,
+/// and a voxel that is no voxel.
 #[test]
 fn compose_build_target_refuses_in_its_words() {
     let mut surface = hosted(2, SEGMENT_MS, 3);
@@ -991,6 +1091,14 @@ fn compose_build_target_refuses_in_its_words() {
         let (code, words) = refused(&point_target("b_00", "sentry", off, 0));
         assert_eq!(code, "INVALID_ARGUMENT", "{off:?}");
         assert!(words.starts_with("no ground here"), "{off:?}: {words}");
+    }
+    for above in [cz, cz + 9] {
+        let (code, words) = refused(&point_target("b_00", "sentry", [cx, cy, above], 0));
+        assert_eq!(code, "INVALID_ARGUMENT", "{above}");
+        assert!(
+            words.starts_with("a building of your own stands on this column"),
+            "{above}: {words}"
+        );
     }
     for blueprint in ["wall", "resonance_spire", "sentries", ""] {
         let (code, words) = refused(&point_target("b_00", blueprint, [cx + 6, cy, cz], 0));

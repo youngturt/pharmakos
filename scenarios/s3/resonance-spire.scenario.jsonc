@@ -28,7 +28,9 @@
 // licence), gone in round 3 once the gateway's scope holds the licence; `E0416`
 // for the target past the base sphere in rounds 1 to 3, gone in round 4 once
 // the scope holds the grown sphere; `E0513` in round 4, the Spire the scope
-// says stands at the core. `event_fired` has no value predicate (register
+// says stands at the core; `E0422` in rounds 3 and 4, the stepping stone
+// sealed again at (196, 66), where the seat's own beacon placed in round 2
+// stands (decisions-log item 246). `event_fired` has no value predicate (register
 // M-05): which structure an event names is pinned by the chain, and the Spire's
 // kind, licence and radius by crates/sim/tests/spire.rs and licence.rs.
 {

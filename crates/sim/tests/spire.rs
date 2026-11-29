@@ -555,7 +555,10 @@ const GROWS: &[&str] = &[
     // Build's area and the drones' work reach, every physical-work path.
     "sim:mandate.rs::inside_sphere",
     "sim:mandate.rs::counted",
-    "sim:mandate.rs::buildable",
+    // Item 246: why a Build target waits, the mandate's test the wait report
+    // and `buildable` both read (before it, `buildable` read the sphere
+    // itself).
+    "sim:mandate.rs::blocked_by",
     "sim:mandate.rs::next_unfinished_target",
     "sim:mandate.rs::building_work",
     "sim:world.rs::queue_target",

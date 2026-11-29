@@ -120,8 +120,8 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0011",
-        message: "a Build target is anchored on `{arm}`; until S3 a target stands on a voxel or \
-                  `on` a vent.",
+        message: "a Build target is anchored on `{arm}`; a target stands on a voxel or `on` a \
+                  vent.",
         beginner: "A building is placed on a spot on the map, not on whichever beacon a selector \
                    picks. Pick the spot.",
     },
@@ -546,6 +546,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Only an Attack beacon's target can be an enemy beacon. Everywhere else, name \
                    one of your own beacons.",
     },
+    Text {
+        code: "E0422",
+        message: "{what} on column {x}, {y}, and one building stands on a column: {then}.",
+        beginner: "A beacon's column holds the beacon and nothing else. Choose a column beside \
+                   it.",
+    },
     // --- E05xx: settings and recycle -----------------------------------------
     Text {
         code: "E0501",
@@ -794,6 +800,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
                    included. Your build drones walk to each Build site and work there, and one \
                    of them may be in front of this Sentry.",
+    },
+    Text {
+        code: "W0714",
+        message: "this Build target names column {x}, {y}, as an earlier Build target of this \
+                  step does; one building stands on a column, so this one is not built while \
+                  the other stands.",
+        beginner: "Two buildings cannot share a column. Move one of them to a column of its own.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -1055,6 +1068,14 @@ pub const WHY_NONE_LIVE: &str = "none of that kind is live";
 pub const WHY_ALL_COVERED: &str = "every live one is inside one of your spheres";
 /// W0704's reason for a name whose feature is lost.
 pub const WHY_LOST: &str = "it is lost";
+/// E0422's `{what}` for a column a `place_beacon` of this playbook puts a
+/// beacon on, if its step runs: said as what would be, since the step may
+/// fail or its handler never fire.
+pub const BEACON_THIS_PLAYBOOK_PLACES: &str = "a beacon this playbook places would stand";
+/// E0422's `{then}` for a Build target.
+pub const TARGET_WAITS: &str = "this target waits, unbuilt, while the beacon stands";
+/// E0422's `{then}` for a `place_beacon` site.
+pub const SITE_FAILS: &str = "no beacon is placed here, and the step fails `illegal_site`";
 /// E0413's `{what}` for a seam pick.
 pub const SEAM_PICK: &str = "the `seam` pick";
 /// E0413's `{what}` for `covered` under a deploy that covers a seam.

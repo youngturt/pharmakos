@@ -1289,37 +1289,38 @@ fn as_version_4(text: &str) -> String {
 
 /// A save item 239's build wrote (format version 4, snapshot version 18),
 /// committed as a fixture: main's own round-one Lull save, as it stood when
-/// this lane began. It reads, passes the stamp's check and resumes into its
-/// Lull, and the Lull saved again is a version-5 file. When the snapshot's
-/// version next moves this file is refused by it, as the version-3 fixture
-/// is, and this test says so then.
+/// that lane began. The Build target's wait column (decisions-log item 246)
+/// changed what a snapshot holds, so the snapshot's version moved from 18 to
+/// 19, and this file still reads as a file and is refused by `check` on its
+/// snapshot's version, in words that name both, with no converter, as the
+/// version-3 fixture is. Its verifier stamp and rules hash are written as this
+/// build's ([`earlier_build_fixture`]), so the snapshot's version is what
+/// refuses it. Format version 4's additive rule is held on a save this build
+/// writes, by the test below.
 #[test]
-fn a_version_4_save_an_earlier_build_wrote_still_resumes() {
+fn a_version_4_save_written_before_the_wait_column_is_refused_by_its_snapshot_version() {
     const MATCH_ID: &str = "m-fpstream2-save";
     let text = earlier_build_fixture("save-v4-round-one-lull.json");
-    let save = Save::parse(text.trim_end_matches('\n')).expect("the file reads");
+    let save = Save::parse(text.trim_end_matches('\n')).expect("the file itself still reads");
     assert_eq!(
         save.stamp.format_version,
         pharmakos_gateway::save::SENTRY_FIRE_ABSENT
     );
-    save.check(&config_of(MATCH_ID), rules().rules_hash())
-        .expect("the same rules, the same verifier, the same snapshot version");
-    let host = pristine();
-    let resumed = Surface::new(
-        MATCH_ID,
-        SEED,
-        host.rules().clone(),
-        FogPolicy::fogged(),
-        &SEATS,
-    )
-    .expect("a surface")
-    .resume(host, &save.state, CONTINUATION)
-    .expect("a version-4 save resumes");
-    assert_eq!(resumed.time().phase, Phase::Lull);
-    let again = save_text(MATCH_ID, &resumed.lull_save().expect("its Lull saves"));
-    assert!(
-        again.contains("\"format_version\": 5"),
-        "saved again as version 5"
+    assert_eq!(
+        save.stamp.snapshot_version, 18,
+        "written before the wait column"
+    );
+    const { assert!(pharmakos_sim::snapshot::SNAPSHOT_VERSION > 18) };
+    let refused = save
+        .check(&config_of(MATCH_ID), rules().rules_hash())
+        .expect_err("a snapshot of another version");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(
+        refused.message(),
+        format!(
+            "this save's snapshot is version 18 and this build reads version {}",
+            pharmakos_sim::snapshot::SNAPSHOT_VERSION
+        )
     );
 }
 

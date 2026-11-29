@@ -197,6 +197,9 @@ fn type_fast_and_place_a_wall(rig: &mut Rig) {
     assert!(rig.editor_mut().begin_build_target("b_00", 0).is_ok());
     assert!(rig.editor_mut().pick(&Target::Voxel([1, 1, 1])).is_ok());
     assert!(rig.editor_mut().pick(&Target::Voxel([2, 2, 1])).is_ok());
+    // And a point target from one click on ground: `compose_build_target`, then its row.
+    assert!(rig.editor_mut().begin_build_target("b_00", 1).is_ok());
+    assert!(rig.editor_mut().pick(&Target::Voxel([3, 3, 9])).is_ok());
 }
 
 #[test]
@@ -231,10 +234,10 @@ fn an_editing_burst_is_not_rate_limited_under_the_default_limits() {
                 gateway.methods
             );
             // Every map action, the five typed values' first halves (the step, then
-            // `set_value_text` writes the value) and the wall's row.
+            // `set_value_text` writes the value), the wall's row and the point target's.
             assert_eq!(
                 gateway.methods.get("patch_plan").copied(),
-                Some(u32::try_from(edits).expect("small") + 5 + 1),
+                Some(u32::try_from(edits).expect("small") + 5 + 1 + 1),
                 "{context}: every edit went out"
             );
             assert_eq!(
@@ -286,6 +289,12 @@ fn an_editing_burst_is_not_rate_limited_under_the_default_limits() {
             );
             assert_eq!(
                 count("compose_wall_box"),
+                1,
+                "{context}: {:?}",
+                gateway.methods
+            );
+            assert_eq!(
+                count("compose_build_target"),
                 1,
                 "{context}: {:?}",
                 gateway.methods
