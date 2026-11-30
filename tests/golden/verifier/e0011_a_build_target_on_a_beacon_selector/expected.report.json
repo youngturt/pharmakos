@@ -58,10 +58,10 @@
       "beginner": "A building is placed on a spot on the map, not on whichever beacon a selector picks. Pick the spot."
     }
   ],
-  "report_hash": "U/05Sug8qEU=",
-  "rules_hash": "VVWOiBEOv0A=",
+  "report_hash": "tXCQZJXXmWY=",
+  "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "9oxswO2g3mc=",
-  "verifier_version": "0.1.0-s4.2",
+  "verifier_version": "0.1.0-s4.3",
   "size_units": 2,
   "size_budget": 128
 }

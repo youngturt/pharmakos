@@ -808,6 +808,14 @@
     "beginner": "This asset is already on the list. Naming it again changes nothing."
   },
   {
+    "code": "W0503",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "this seat's snapshot shows no structure of this beacon's on column {x}, {y}, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
+    "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map."
+  },
+  {
     "code": "E0601",
     "family": "economy, power and messaging",
     "severity": "ERROR",

@@ -2851,6 +2851,9 @@
         },
         "install_rote": {
           "$ref": "#/$defs/InstallRoteRow"
+        },
+        "recycle_structure": {
+          "$ref": "#/$defs/RecycleStructureRow"
         }
       },
       "allOf": [
@@ -2913,6 +2916,14 @@
         {
           "not": {
             "required": [
+              "set_mandate",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_mandate_settings",
               "set_priority"
             ]
@@ -2961,6 +2972,14 @@
         {
           "not": {
             "required": [
+              "set_mandate_settings",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_priority",
               "recycle"
             ]
@@ -3001,6 +3020,14 @@
         {
           "not": {
             "required": [
+              "set_priority",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle",
               "add_build_target"
             ]
@@ -3033,6 +3060,14 @@
         {
           "not": {
             "required": [
+              "recycle",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "add_build_target",
               "remove_build_target"
             ]
@@ -3057,6 +3092,14 @@
         {
           "not": {
             "required": [
+              "add_build_target",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "remove_build_target",
               "queue_structure"
             ]
@@ -3073,8 +3116,32 @@
         {
           "not": {
             "required": [
+              "remove_build_target",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "queue_structure",
               "install_rote"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "queue_structure",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "install_rote",
+              "recycle_structure"
             ]
           }
         }
@@ -3726,6 +3793,16 @@
       "description": "gp.v1.RecycleRow",
       "additionalProperties": false,
       "properties": {}
+    },
+    "RecycleStructureRow": {
+      "type": "object",
+      "description": "gp.v1.RecycleStructureRow",
+      "additionalProperties": false,
+      "properties": {
+        "structure": {
+          "$ref": "#/$defs/Voxel"
+        }
+      }
     },
     "RemoveBuildTargetRow": {
       "type": "object",
