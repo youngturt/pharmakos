@@ -2043,7 +2043,7 @@ fn one_anchor_is_one_building() {
         .unwrap_or_else(|| panic!("the value is there"));
     let anchor = offset(at, 2);
     assert!(
-        !world.anchor_is_claimed(seat, anchor),
+        !world.anchor_is_claimed(seat, StructureKind::Generator.id(), anchor),
         "bare ground is nobody's yet"
     );
     assert!(
@@ -2052,23 +2052,34 @@ fn one_anchor_is_one_building() {
             .is_ok()
     );
     assert!(
-        world.anchor_is_claimed(seat, anchor),
+        world.anchor_is_claimed(seat, StructureKind::Generator.id(), anchor),
         "a Build target claims the ground it names"
     );
     assert!(
-        !world.anchor_is_claimed(seat, offset(at, 3)),
+        !world.anchor_is_claimed(seat, StructureKind::Generator.id(), offset(at, 3)),
         "and only the ground it names"
+    );
+    let [x, y, z] = anchor;
+    let higher = [x, y, z.checked_add(Fx::from_voxels(4)).expect("on the map")];
+    assert!(
+        world.anchor_is_claimed(seat, StructureKind::Autocannon.id(), higher),
+        "a point target claims its column, at any height and for any blueprint but a \
+         wall's (decisions-log item 247)"
+    );
+    assert!(
+        !world.anchor_is_claimed(seat, StructureKind::Wall.id(), anchor),
+        "and a wall claims only another wall's anchor"
     );
     let neighbour = world
         .place_beacon_directly(seat, offset(at, 6), MandateKind::Build, PRIORITY_NORMAL)
         .unwrap_or_else(|| panic!("room for a beacon"));
     assert!(
-        world.anchor_is_claimed(seat, anchor),
+        world.anchor_is_claimed(seat, StructureKind::Generator.id(), anchor),
         "the claim is the seat's, so another beacon of the same seat sees it \
          too: {neighbour:?}"
     );
     assert!(
-        !world.anchor_is_claimed(SeatId::new(1), anchor),
+        !world.anchor_is_claimed(SeatId::new(1), StructureKind::Generator.id(), anchor),
         "and only the seat's: a queued Build target is a per-seat claim, so \
          another seat's unbuilt target stays hidden (targeting.md, Sites)"
     );

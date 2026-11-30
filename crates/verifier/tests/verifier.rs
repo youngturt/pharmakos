@@ -1672,6 +1672,60 @@ fn one_building_per_column_is_quiet_where_the_file_is_lawful() {
     assert!(codes_of(&two, &scope, &snapshot).contains(&"W0714".to_owned()));
 }
 
+/// `W0714` by the column (decisions-log item 247), as the sim finds a
+/// target: a removal at another height on the column takes the point target
+/// out, so a second one after it is quiet; a wall beside a point target on
+/// one column is quiet, since it passes over it; and a removal at a wall's
+/// exact anchor takes the wall and leaves the point target, so a second
+/// point target after it still draws `W0714`.
+#[test]
+fn w0714_finds_a_point_target_by_its_column_and_a_wall_by_its_anchor() {
+    let scope = fixture_scope();
+    let snapshot = fixture_snapshot();
+    let target = |blueprint: &str| {
+        format!(
+            "{{\"add_build_target\":{{\"target\":{{\"blueprint_id\":\"{blueprint}\",\
+             \"anchor\":{{\"voxel\":{{\"x\":84,\"y\":15,\"z\":55}}}}}}}}}}"
+        )
+    };
+    let wall = "{\"add_build_target\":{\"target\":{\"blueprint_id\":\"wall\",\
+                \"anchor\":{\"voxel\":{\"x\":84,\"y\":15,\"z\":57}},\
+                \"wall_box\":{\"min\":{\"x\":83,\"y\":15,\"z\":54},\
+                \"max\":{\"x\":86,\"y\":15,\"z\":57}}}}}";
+    let higher = "{\"remove_build_target\":{\"anchor\":{\"voxel\":{\"x\":84,\"y\":15,\
+                  \"z\":59}}}}";
+    for (rows, why) in [
+        (
+            format!("{},{higher},{}", target("autocannon"), target("mortar")),
+            "removed by its column, at another height",
+        ),
+        (
+            format!("{},{wall}", target("autocannon")),
+            "a wall beside a point target on one column, which it passes over",
+        ),
+    ] {
+        let codes = codes_of(&one_visit("b_01", &rows), &scope, &snapshot);
+        assert!(
+            !codes.iter().any(|code| code == "W0714"),
+            "{why}: {codes:?}"
+        );
+    }
+    let rows = format!(
+        "{},{{\"add_build_target\":{{\"target\":{{\"blueprint_id\":\"wall\",\
+         \"anchor\":{{\"voxel\":{{\"x\":84,\"y\":15,\"z\":57}}}},\
+         \"wall_box\":{{\"min\":{{\"x\":83,\"y\":15,\"z\":54}},\
+         \"max\":{{\"x\":86,\"y\":15,\"z\":57}}}}}}}}}},\
+         {{\"remove_build_target\":{{\"anchor\":{{\"voxel\":{{\"x\":84,\"y\":15,\
+         \"z\":57}}}}}}}},{}",
+        target("autocannon"),
+        target("mortar")
+    );
+    assert!(
+        codes_of(&one_visit("b_01", &rows), &scope, &snapshot).contains(&"W0714".to_owned()),
+        "a removal at a wall's anchor leaves the point target"
+    );
+}
+
 /// The plain fixture's beacons, a Survey beacon `b_03` beside them, and one
 /// `kW` of headroom.
 fn survey_scope() -> Scope {

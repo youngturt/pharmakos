@@ -559,8 +559,7 @@ const GROWS: &[&str] = &[
     // and `buildable` both read (before it, `buildable` read the sphere
     // itself).
     "sim:mandate.rs::blocked_by",
-    "sim:mandate.rs::next_unfinished_target",
-    "sim:mandate.rs::building_work",
+    "sim:mandate.rs::stands_inside_sphere",
     "sim:world.rs::queue_target",
     "sim:world/site.rs::check_wall",
     "gateway:surface/planning.rs::sized_wall",

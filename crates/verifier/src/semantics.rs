@@ -17,8 +17,8 @@
 //!
 //! # Placement, and what this stage cannot know
 //!
-//! A `place_beacon` site "must lie inside one of your own spheres, and not on
-//! the column of one of your own live beacons" (`gp.v1.PlaceBeaconStep`). The
+//! A `place_beacon` site "must lie inside one of your own spheres, and not on a
+//! column any building stands on" (`gp.v1.PlaceBeaconStep`). The
 //! commander walks there first, and there is no placement range to stand
 //! within any more (walk-in; decisions-log item 127 (12), amending item 11).
 //! The sphere is a fact about the sealed playbook and the seat's view, so

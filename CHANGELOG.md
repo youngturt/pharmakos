@@ -63,6 +63,13 @@ to that tag's version.
   the editor's click on the ground asks the gateway for the target on that column, and the Ledger
   warns of a target on one of your own beacons' columns (`E0422`) and of two targets one step
   writes on one column (`W0714`) (decisions-log item 246).
+- **A Build target stands on the ground.** A structure is built on the ground of its target's
+  column as the ground lies when it is bought, whatever height the target names, so none floats,
+  is buried or stands out of a drone's reach; the height written is the level terraform works the
+  ground to first. A seat holds one target other than a wall per column, and a removal or a
+  Sentry's turn finds it by its column. A beacon is not placed on a column any building stands on,
+  a target waits while a wall tops its column, and your own wall passes over the column of your
+  own target inside it (decisions-log item 247).
 - **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
   you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
   was installed, and an `install_rote` row takes it as written (decisions-log item 242).

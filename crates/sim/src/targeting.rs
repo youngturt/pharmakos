@@ -358,6 +358,26 @@ impl Ground<'_> {
         metered::stacks_on_own(self, seat, [x, y], &())
     }
 
+    /// Whether a building of `seat`'s own stands on the column `(x, y)`: one
+    /// of its live beacons ([`Ground::stacks_on_own`]) or one of its live
+    /// structures. A ruin is no seat's. The one reader of the seat's own half
+    /// of "one building per column" (decisions-log item 247), for the sim's
+    /// Build target and for a planning answer that may not read another
+    /// seat's buildings (decisions-log item 243 (5)).
+    #[must_use]
+    pub fn own_building_on(&self, seat: SeatId, x: i32, y: i32) -> bool {
+        self.stacks_on_own(seat, x, y)
+            || self
+                .structures
+                .seats()
+                .iter()
+                .zip(self.structures.hit_points())
+                .zip(self.structures.positions())
+                .any(|((owner, hp), at)| {
+                    *owner == seat.raw() && hp.is_alive() && same_column(*at, x, y)
+                })
+    }
+
     /// **One structure per voxel**: whether a structure with hit points left
     /// occupies the column `(x, y)`, whoever owns it -- a ruin included, since
     /// a ruin keeps its hit points in S1. The owner column is not read; a
@@ -1108,7 +1128,7 @@ pub fn covering_site(
                 || !ground.in_sphere(site, on_point)
                 || !ground.in_sphere(site, anchor_point)
                 || !metered::inside_own_sphere(ground, seat, site, ground.work)
-                || metered::stacks_on_own(ground, seat, [x, y], ground.work)
+                || metered::building_on(ground, [x, y], ground.work)
                 || !ground.clusters.connected(ground.surface, start, node)
             {
                 continue;
@@ -1438,7 +1458,7 @@ fn legal_sites(
                         .at_column_metered(x, y, ground.work)
                         .is_some()
                     || !metered::inside_own_sphere(ground, seat, site, ground.work)
-                    || metered::stacks_on_own(ground, seat, [x, y], ground.work)
+                    || metered::building_on(ground, [x, y], ground.work)
                     || !ground.clusters.connected(ground.surface, start, node)
                     || !scratch.reach.mark_site(node)
                 {

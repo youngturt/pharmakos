@@ -118,6 +118,14 @@ pub const ROW_RECYCLE: &str = "recycle it";
 pub const ROW_ADD_TARGET: &str = "add a build target:";
 /// A `wall` target's box, before its first corner (`BuildTarget.wall_box`).
 pub const WALL_BOX_FROM: &str = "filling the box from";
+/// A point Build target written at a voxel, after its anchor, in a row and in
+/// `get_beacon`'s line alike: its structure stands on the ground of that
+/// column as the ground lies when it is bought (decisions-log item 247).
+pub const TARGET_STANDS_ON_THE_GROUND: &str = "standing on that column's ground";
+/// After [`TARGET_STANDS_ON_THE_GROUND`], for a blueprint terraform levels
+/// for (any but a wall and a Generator): the height written is the level
+/// terraform works the ground toward first (decisions-log item 247).
+pub const TARGET_HEIGHT_IS_THE_LEVEL: &str = "its height the level terraform works toward";
 /// A `wall` target's box, before its second corner.
 pub const WALL_BOX_TO: &str = "to";
 /// `remove_build_target`.

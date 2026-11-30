@@ -1221,7 +1221,19 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                 Some(target) => box_words(target),
                 None => String::new(),
             };
-            cat!(s::ROW_ADD_TARGET, " ", blueprint, " at ", anchor, wall_box)
+            let stands = match target {
+                Some(target) => point_clause(target),
+                None => String::new(),
+            };
+            cat!(
+                s::ROW_ADD_TARGET,
+                " ",
+                blueprint,
+                " at ",
+                anchor,
+                wall_box,
+                stands
+            )
         }
         Some(interface_row::Row::RemoveBuildTarget(remove)) => cat!(
             s::ROW_REMOVE_TARGET,
@@ -1318,7 +1330,10 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow) -> Text {
 /// player's words, where it stands, and a wall's box, from the same pieces the
 /// prose's `add a build target` row is written with ("Generator at a spot on
 /// Heat vent (120, 88)", "Wall at voxel 30, 40, 5, filling the box from voxel
-/// 30, 40, 0 to voxel 38, 40, 7"). A blueprint id this build does not know is
+/// 30, 40, 0 to voxel 38, 40, 7"); a point target written at a voxel adds
+/// [`point_clause`], as the row does ("Mortar at voxel 354, 30, 38, standing
+/// on that column's ground, its height the level terraform works toward";
+/// decisions-log item 247). A blueprint id this build does not know is
 /// quoted as written, and an absent one is said to name no kind (S3's `fixq`,
 /// item 6: `get_beacon`'s `build_target_lines`, which the Remove list draws in
 /// place of an anchor's JSON).
@@ -1338,10 +1353,39 @@ pub fn target_line(target: &pharmakos_proto::gp::v1::BuildTarget) -> String {
         }
     };
     format!(
-        "{name} at {}{}",
+        "{name} at {}{}{}",
         location(target.anchor.as_ref()),
-        box_words(target)
+        box_words(target),
+        point_clause(target)
     )
+}
+
+/// What a point Build target -- any blueprint but a wall -- written at a
+/// voxel adds after its anchor, in a row and in [`target_line`] alike: its
+/// structure stands on that column's ground, and for a blueprint terraform
+/// levels for (not a Generator, which is never levelled) the height written
+/// is the level terraform works toward (decisions-log item 247). Empty for a
+/// wall, a target `on` a feature, or one with no anchor.
+fn point_clause(target: &pharmakos_proto::gp::v1::BuildTarget) -> String {
+    let voxel = matches!(
+        target
+            .anchor
+            .as_ref()
+            .and_then(|anchor| anchor.place.as_ref()),
+        Some(location::Place::Voxel(_))
+    );
+    if !voxel || target.blueprint_id == "wall" || target.wall_box.is_some() {
+        return String::new();
+    }
+    if target.blueprint_id == "generator" {
+        format!(", {}", s::TARGET_STANDS_ON_THE_GROUND)
+    } else {
+        format!(
+            ", {}, {}",
+            s::TARGET_STANDS_ON_THE_GROUND,
+            s::TARGET_HEIGHT_IS_THE_LEVEL
+        )
+    }
 }
 
 /// One of the lists a beacon's mandate holds, which a `set_mandate_settings`

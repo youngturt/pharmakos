@@ -293,6 +293,20 @@ fn a_playbook_installs_a_rote_and_turns_the_sentry_a_build_row_raised() {
     );
 }
 
+/// An install turn names its Sentry by the column it stands on: a turn whose
+/// tower is written at another height on that column turns it all the same,
+/// since a seat holds one point target per column (decisions-log item 247).
+#[test]
+fn a_turn_finds_its_sentry_by_the_column_whatever_height_it_names() {
+    let (mut runner, _) = with_a_built_sentry(2, |[x, y, z]| install_row([x, y, z + 5], 1));
+    let seen = run(&mut runner, 600);
+    assert!(failures(&seen).is_empty(), "the row commits: {seen:?}");
+    let turned = of_kind(&seen, EventKind::SentryTurned);
+    assert_eq!(turned.len(), 1, "{seen:?}");
+    assert_eq!(sentries(runner.world())[0].1, 1, "the Sentry faces east");
+    assert_eq!(sentry_targets(runner.world()), vec![1]);
+}
+
 #[test]
 fn a_turn_alone_is_a_row_and_the_last_turn_is_the_facing() {
     // One visit, two rows: the rote with a turn to the east, then a turn

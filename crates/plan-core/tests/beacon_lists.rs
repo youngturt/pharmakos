@@ -126,3 +126,48 @@ fn an_area_is_said_lowest_column_first_in_these_words() {
         "the ground from column -4, -2 to column -2, 1"
     );
 }
+
+fn voxel_target(blueprint: &str, [x, y, z]: [i32; 3]) -> pharmakos_proto::gp::v1::BuildTarget {
+    use pharmakos_proto::gp::v1::{BuildTarget, Location, Voxel, location};
+    BuildTarget {
+        blueprint_id: blueprint.to_owned(),
+        anchor: Some(Location {
+            place: Some(location::Place::Voxel(Voxel { x, y, z })),
+        }),
+        ..BuildTarget::default()
+    }
+}
+
+/// A point Build target's line says its structure stands on the column's
+/// ground, and for a blueprint terraform levels for that the height written
+/// is the level it works toward; a Generator is never levelled, and a wall
+/// stands in its box (decisions-log item 247).
+#[test]
+fn a_build_targets_line_says_where_it_stands() {
+    use pharmakos_plan_core::render::target_line;
+    use pharmakos_proto::gp::v1::{Area, Voxel};
+    assert_eq!(
+        target_line(&voxel_target("mortar", [354, 30, 38])),
+        format!(
+            "Mortar at voxel 354, 30, 38, {}, {}",
+            s::TARGET_STANDS_ON_THE_GROUND,
+            s::TARGET_HEIGHT_IS_THE_LEVEL
+        )
+    );
+    assert_eq!(
+        target_line(&voxel_target("generator", [120, 88, 9])),
+        format!(
+            "Generator at voxel 120, 88, 9, {}",
+            s::TARGET_STANDS_ON_THE_GROUND
+        )
+    );
+    let mut wall = voxel_target("wall", [30, 40, 5]);
+    wall.wall_box = Some(Area {
+        min: Some(Voxel { x: 30, y: 40, z: 0 }),
+        max: Some(Voxel { x: 38, y: 40, z: 7 }),
+    });
+    assert_eq!(
+        target_line(&wall),
+        "Wall at voxel 30, 40, 5, filling the box from voxel 30, 40, 0 to voxel 38, 40, 7"
+    );
+}
