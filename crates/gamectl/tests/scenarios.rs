@@ -326,34 +326,228 @@ fn gamectl(args: &[&str]) -> pharmakos_gamectl::Outcome {
 
 #[test]
 fn every_committed_scenario_passes_on_its_events_and_its_hashes() {
+    let mut kept = Vec::new();
     for source in SCENARIOS {
-        let outcome = gamectl(&["scenario", "run", source]);
-        assert_eq!(
-            outcome.code,
-            Exit::Ok,
-            "{source} did not pass:\n{}{}",
-            outcome.out,
-            outcome.err
-        );
-        assert!(
-            outcome.out.contains("all held"),
-            "{source}:\n{}",
-            outcome.out
-        );
+        // `scenario run`'s own three steps (`scenario::run::run`), in
+        // process, so the played events are at hand for the named-tick check
+        // below at no extra match. The binary's exit codes are
+        // `a_doctored_assertion_fails_readably_and_exits_non_zero`'s.
+        let loaded = scenario::load(&root(), Path::new(source))
+            .unwrap_or_else(|failure| panic!("{source}: {failure:?}"));
+        let played = scenario::run::play(&root(), &loaded)
+            .unwrap_or_else(|failure| panic!("{source}: {failure:?}"));
+        let (report, failed) = scenario::run::check(&root(), &loaded, &played)
+            .unwrap_or_else(|failure| panic!("{source}: {failure:?}"));
+        assert_eq!(failed, 0, "{source} did not pass:\n{report}");
+        assert!(report.contains("all held"), "{source}:\n{report}");
         // And it went through the door it is allowed to go through. Checked
         // here rather than in a test of its own so that it costs no extra
         // match: every scenario is already played on this line.
-        let used_the_door = outcome.out.contains("HARNESS door");
+        let used_the_door = report.contains("HARNESS door");
         assert_eq!(
             used_the_door,
             HARNESS_DOOR.contains(source),
             "{source} {} the harness door. That list is the exact set allowed to use it; a \
              scenario that starts using it has stopped being a claim about what a client could \
-             cause, and one that stops no longer needs the door.\n{}",
+             cause, and one that stops no longer needs the door.\n{report}",
             if used_the_door { "used" } else { "did not use" },
-            outcome.out
+        );
+        kept.extend(named_ticks_fire(source, &loaded, &played));
+    }
+    for (file, tick, why) in NAMED_TICKS_KEPT {
+        assert!(
+            kept.contains(&(*file, *tick)),
+            "NAMED_TICKS_KEPT keeps tick {tick} in {file} ({why}), which no committed scenario's \
+             text names any more: an entry that matches nothing is stale"
         );
     }
+}
+
+/// The ticks a scenario's text names that no event of its match fires on,
+/// each kept because its sentence says it is history: a past run's tick,
+/// quoted to explain what changed. `(file name, tick, why)`.
+const NAMED_TICKS_KEPT: &[(&str, u32, &str)] = &[
+    (
+        "against-easy.scenario.jsonc",
+        1286,
+        "the Generator's tick before S1's operator lane, which sized the segment",
+    ),
+    (
+        "breach-at-a-corner.scenario.jsonc",
+        3120,
+        "the attack's end before lane `settle`'s second fix pass",
+    ),
+    (
+        "breach-at-a-slant.scenario.jsonc",
+        6114,
+        "the charge's plant before lane `settle`'s second fix pass",
+    ),
+    (
+        "survey-keeps-a-core-fresh.scenario.jsonc",
+        10631,
+        "the first sighting before S3's `tune3` drew the probe area in",
+    ),
+];
+
+/// Every tick a scenario's text names -- its comments, its notes and the
+/// comments of the playbooks it seals -- is a tick one of its match's events
+/// fires on, unless the sentence is a deadline (`by tick`, `before tick`) or
+/// the tick is one [`NAMED_TICKS_KEPT`] keeps. A chain re-blessed after a
+/// behaviour change moves its events, and `by_tick` is only a deadline, so a
+/// note quoting an old tick would otherwise go on passing:
+/// `brownout-by-recycle` said 4911 long after its recycle had moved to 4296.
+/// Returns the kept ticks it met, `(file name, tick)`.
+fn named_ticks_fire(
+    source: &str,
+    loaded: &scenario::Scenario,
+    played: &scenario::run::Played,
+) -> Vec<(&'static str, u32)> {
+    let fired: std::collections::BTreeSet<u32> =
+        played.events.iter().map(|event| event.tick).collect();
+    let mut files = vec![source.to_owned()];
+    for seat in &loaded.seats {
+        if let scenario::SeatKind::Playbook(path) = &seat.kind {
+            files.push(path.clone());
+        }
+    }
+    let mut met = Vec::new();
+    let mut stale = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(root().join(file))
+            .unwrap_or_else(|error| panic!("{file}: {error}"));
+        let name = Path::new(file)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(file);
+        for (line, tick) in named_ticks(&text) {
+            if let Some((kept, _, _)) = NAMED_TICKS_KEPT
+                .iter()
+                .find(|(kept, at, _)| *kept == name && *at == tick)
+            {
+                met.push((*kept, tick));
+            } else if !fired.contains(&tick) {
+                stale.push(format!("{file}:{line}: tick {tick}"));
+            }
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "{source}: its text names a tick no event of its match fires on. A re-bless moved it: \
+         name the tick the event fires on now, or, for a sentence that quotes a past run as \
+         history, keep it in NAMED_TICKS_KEPT with the reason:\n{}",
+        stale.join("\n")
+    );
+    met
+}
+
+/// A word, a number or a mark of a scenario's text, with its line.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Token {
+    Word(String),
+    Number(u32),
+    Mark(char),
+}
+
+/// The text's tokens, each with its line (from 1). A number's digits may be
+/// grouped in threes by single spaces, as the docs write them (`9 600`); a
+/// comment's `//` is a mark, so a sentence reads on across a line break.
+fn tokens(text: &str) -> Vec<(usize, Token)> {
+    let chars: Vec<char> = text.chars().collect();
+    let digit_at = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
+    let mut out = Vec::new();
+    let (mut at, mut line) = (0_usize, 1_usize);
+    while let Some(&c) = chars.get(at) {
+        if c.is_ascii_digit() {
+            let mut digits = String::new();
+            while digit_at(at) {
+                digits.extend(chars.get(at));
+                at += 1;
+                // A group of three after one space, and no fourth digit.
+                if !digit_at(at)
+                    && chars.get(at) == Some(&' ')
+                    && digit_at(at + 1)
+                    && digit_at(at + 2)
+                    && digit_at(at + 3)
+                    && !digit_at(at + 4)
+                {
+                    at += 1;
+                }
+            }
+            if let Ok(number) = digits.parse() {
+                out.push((line, Token::Number(number)));
+            }
+        } else if c.is_alphanumeric() || c == '_' {
+            let mut word = String::new();
+            while let Some(&c) = chars.get(at).filter(|c| c.is_alphanumeric() || **c == '_') {
+                word.push(c);
+                at += 1;
+            }
+            out.push((line, Token::Word(word)));
+        } else {
+            if c == '\n' {
+                line += 1;
+            } else if !c.is_whitespace() && c != '/' {
+                out.push((line, Token::Mark(c)));
+            }
+            at += 1;
+        }
+    }
+    out
+}
+
+/// The ticks the text names as a tick something happens on, each with its
+/// line: `tick N`, and a list after `ticks` (`ticks 686 and 716`, `ticks
+/// 241, 526 and 811`). A deadline (`by tick N`, `before tick N`) names no
+/// event's tick, and is left out.
+fn named_ticks(text: &str) -> Vec<(usize, u32)> {
+    let tokens = tokens(text);
+    let mut found = Vec::new();
+    for (index, (_, token)) in tokens.iter().enumerate() {
+        if !matches!(token, Token::Word(word) if word == "tick" || word == "ticks") {
+            continue;
+        }
+        let deadline = index.checked_sub(1).and_then(|before| tokens.get(before)).is_some_and(
+            |(_, before)| matches!(before, Token::Word(word) if word == "by" || word == "before"),
+        );
+        if deadline {
+            continue;
+        }
+        let mut next = index + 1;
+        while let Some((line, Token::Number(tick))) = tokens.get(next) {
+            found.push((*line, *tick));
+            let joined = match tokens.get(next + 1) {
+                Some((_, Token::Mark(','))) => true,
+                Some((_, Token::Word(word))) => word == "and" || word == "to" || word == "or",
+                _ => false,
+            };
+            if !joined {
+                break;
+            }
+            next += 2;
+        }
+    }
+    found
+}
+
+/// The scanner reads what the scenarios write.
+#[test]
+fn the_named_tick_scanner_reads_the_ways_a_scenario_names_a_tick() {
+    let ticks =
+        |text: &str| -> Vec<u32> { named_ticks(text).into_iter().map(|(_, t)| t).collect() };
+    assert_eq!(ticks("lands at tick 721 and its"), [721]);
+    assert_eq!(ticks("land at ticks 241, 526 and 811."), [241, 526, 811]);
+    assert_eq!(ticks("commit at ticks 686 and 716."), [686, 716]);
+    assert_eq!(ticks("lands at tick\n// 721) and"), [721]);
+    assert_eq!(ticks("to tick 9 600."), [9600]);
+    assert_eq!(ticks("(tick 2401), its"), [2401]);
+    assert_eq!(ticks("at tick 856, fails at once"), [856]);
+    assert_eq!(ticks("a beacon placed by tick 2400 for"), Vec::<u32>::new());
+    assert_eq!(ticks("twice, before tick 2410."), Vec::<u32>::new());
+    assert_eq!(
+        ticks("on the tick its Push ends; 3 600 ticks."),
+        Vec::<u32>::new()
+    );
+    assert_eq!(named_ticks("a\nb tick 5"), [(2, 5)]);
 }
 
 #[test]
