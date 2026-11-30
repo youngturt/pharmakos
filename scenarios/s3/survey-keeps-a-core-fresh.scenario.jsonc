@@ -30,8 +30,8 @@
 // (`survey::seen_under_a_gun`). The walk itself is the router's and prices
 // no threat for a scout, so a scout sent to a cell on the far side of a gun
 // walks through it. Pinned: six of seat 0's units are destroyed, each
-// credited to seat 1 on its tick (10489, 11032, 14334, 17635, 20933 and
-// 24247), and the area is never reported surveyed in the match. Read, not
+// credited to seat 1 on its tick (ticks 10489, 11032, 14334, 17635, 20933
+// and 24247), and the area is never reported surveyed in the match. Read, not
 // pinned: they are the Survey post's scouts (the log shows seat 0 field a
 // unit within a few ticks of each loss, as the post replaces a scout), shot
 // by seat 1's core, the one weapon seat 1 holds; a
