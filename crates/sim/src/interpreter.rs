@@ -362,6 +362,7 @@ pub struct InterfaceTimes {
     place_beacon_deploy: i32,
     queue_structure: i32,
     install_rote: i32,
+    recycle_structure: i32,
 }
 
 impl InterfaceTimes {
@@ -417,6 +418,10 @@ impl InterfaceTimes {
                 times.queue_structure_ms,
             )?,
             install_rote: rate("interface_times.install_rote_ms", times.install_rote_ms)?,
+            recycle_structure: rate(
+                "interface_times.recycle_structure_ms",
+                times.recycle_structure_ms,
+            )?,
         })
     }
 
@@ -638,9 +643,19 @@ pub enum Row {
         /// The rote's cards, in the order they are read: empty on a row that
         /// only turns.
         cards: Vec<crate::rote::Card>,
-        /// The Sentry to turn, by its Build target's anchor voxel, and the
-        /// way it is to face: `None` on a row that only installs.
+        /// The Sentry to turn, by a voxel of its column (decisions-log item
+        /// 247), and the way it is to face: `None` on a row that only
+        /// installs.
         turn: Option<([i16; 3], QuarterTurns)>,
+    },
+    /// Recycle one of the visited beacon's structures --
+    /// `interface_times.recycle_structure_ms` (decisions-log item 249;
+    /// `gp.v1.RecycleStructureRow`). It commits whole or not at all
+    /// ([`crate::world::World::recycle_structure_at`]).
+    RecycleStructure {
+        /// The structure's column: one building stands on a column, so the
+        /// column names it.
+        column: [i32; 2],
     },
 }
 
@@ -673,6 +688,7 @@ impl Row {
             Row::AddTarget { .. } | Row::RemoveTarget { .. } => i64::from(times.build_target),
             Row::QueueStructure { .. } => i64::from(times.queue_structure),
             Row::InstallRote { .. } => i64::from(times.install_rote),
+            Row::RecycleStructure { .. } => i64::from(times.recycle_structure),
             Row::Settings {
                 fields, targets, ..
             } => {
@@ -699,7 +715,8 @@ impl Row {
             | Row::AddTarget { .. }
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
-            | Row::InstallRote { .. } => true,
+            | Row::InstallRote { .. }
+            | Row::RecycleStructure { .. } => true,
         }
     }
 
@@ -720,7 +737,8 @@ impl Row {
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
-            | Row::InstallRote { .. } => 0,
+            | Row::InstallRote { .. }
+            | Row::RecycleStructure { .. } => 0,
         }
     }
 }
@@ -1493,6 +1511,16 @@ fn compile_row(
             Ok(Row::QueueStructure { kind })
         }
         gp::v1::interface_row::Row::InstallRote(install) => compile_install(install, names),
+        gp::v1::interface_row::Row::RecycleStructure(recycle) => {
+            let structure = recycle
+                .structure
+                .as_ref()
+                .ok_or(PlanError::MissingBlock("recycle_structure.structure"))?;
+            let [x, y, _] = names.voxel(structure)?;
+            Ok(Row::RecycleStructure {
+                column: [i32::from(x), i32::from(y)],
+            })
+        }
     }
 }
 

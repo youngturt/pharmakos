@@ -180,6 +180,7 @@ mod enums;
 mod estimate;
 mod lint;
 mod pointer;
+mod recycle;
 mod refusals;
 mod report;
 mod resolve;
@@ -432,8 +433,14 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// `remove_build_target` row clears every target the step wrote on its
 /// column, and a wall beside a point target on one column says nothing,
 /// since the wall passes over it; its reports are not comparable with
-/// `0.1.0-s4.1`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.2";
+/// `0.1.0-s4.1`'s. `0.1.0-s4.3` from the structure recycle (decisions-log
+/// item 249): it reads the `recycle_structure` row, prices it at
+/// `interface_times.recycle_structure_ms`, refuses one with no voxel
+/// (`E0101`) or a voxel off the map (`E0402`), and warns of one whose column
+/// holds no structure it can recycle (`W0503`); and the rules table its
+/// reports hash holds the new row, so they are not comparable with
+/// `0.1.0-s4.2`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.3";
 
 /// Everything one verification is a function of, apart from the depth.
 ///
@@ -840,12 +847,14 @@ pub fn verify_counted_at_cap(
         let symbols = resolve::run(playbook, input.scope, &mut out);
         semantics::run(playbook, input.scope, limits, &symbols, &mut out);
         if depth == Depth::Full {
-            // Decoded once, for the two stages that read it: the coming
-            // segment's length, and the Sentries that stand.
+            // Decoded once, for the three stages that read it: the coming
+            // segment's length, the Sentries that stand, and the structures
+            // and Build targets a recycle row may find.
             let snapshot = input.decode_snapshot();
             estimate::run(playbook, input, &snapshot, &mut out);
             lint::run(playbook, input.scope, limits, &symbols, &mut out);
             arc::run(playbook, input.scope, &snapshot, limits, units, &mut out);
+            recycle::run(playbook, input.scope, &snapshot, limits, &mut out);
         }
     }
 

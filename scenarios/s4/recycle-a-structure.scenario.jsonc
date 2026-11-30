@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Decisions-log item 249 (recycle a structure on site): on the golden seed,
+// over one round of two minutes.
+//
+//   seat 0  seals scenarios/s4/recycle-a-structure.playbook.jsonc: a visit
+//           to its core, b_00 at (358, 24, 36), that writes an Autocannon at
+//           (362, 28, 40) with rebuild_destroyed set; a wait while it is
+//           bought and raised; then a second visit that recycles it by its
+//           column, naming it at another height;
+//   seat 1  seals nothing, so it files the safe playbook.
+//
+// Before item 249 only removing its Build target recycled a structure, and
+// a structure no target held could not be recycled at all. Now the row
+// recycles the Autocannon for half its remaining value
+// (`structure_recycled`), its Build target goes with it, and with
+// rebuild_destroyed set nothing is bought again, which the chain and the
+// events log pin.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "recycle-a-structure",
+  "summary": "Seat 0 raises an Autocannon, then recycles it on site by its column; it is refunded and not rebuilt.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+  "round_limit": 1,
+
+  "seats": [
+    { "seat": 0, "kind": "playbook", "playbook": "scenarios/s4/recycle-a-structure.playbook.jsonc" },
+    { "seat": 1, "kind": "safe" }
+  ],
+
+  "segments": [
+    { "index": 0, "length_ms": 120000, "note": "An Autocannon raised, then recycled on site." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "structure_recycled", "seat": 0, "by_tick": 2400,
+      "note": "The recycle row recycles the beacon's structure on the column it names." },
+    { "assert": "hash_chain_equals",
+      "golden": "tests/golden/scenarios/recycle-a-structure/expected.hashes.txt",
+      "note": "Byte-identical on Windows, Linux and macOS. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
+  ]
+}

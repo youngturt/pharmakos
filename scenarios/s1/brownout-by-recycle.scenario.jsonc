@@ -17,9 +17,10 @@
 //           priority and fields its seven scouts inside the Generator's
 //           headroom (draw 12 kW against the core's 10), the wait passes, and
 //           the commander walks beside the covering beacon and recycles it,
-//           the nearest Build beacon, at tick 4911. The
-//           Generator is ruined with it, its build drone re-homes to the
-//           core, and at the next settle (tick 4912) the brownout order sheds
+//           the nearest Build beacon, at tick 4296. The
+//           Generator is recycled with it, refunded rather than left as a
+//           ruin (decisions-log item 249), its build drone re-homes to the
+//           core, and at the next settle (tick 4297) the brownout order sheds
 //           the Survey beacon, lowest priority, which relieves its seven
 //           scouts' 7 kW. The core stays lit, and the Survey beacon stays dark
 //           for the rest of the round: reviving it would cost more than the
@@ -54,10 +55,10 @@
   "assertions": [
     { "assert": "event_fired", "event": "beacon_placed", "seat": 0, "by_tick": 800,
       "note": "The covering beacon lands at tick 721." },
-    { "assert": "event_fired", "event": "beacon_recycled", "seat": 0, "by_tick": 4911,
-      "note": "Round 2: the Generator's beacon is recycled on site at tick 4911." },
-    { "assert": "event_fired", "event": "beacon_browned_out", "seat": 0, "by_tick": 4912,
-      "note": "The next settle, tick 4912, sheds the low-priority Survey beacon. Seat 0 sheds nothing before the recycle." },
+    { "assert": "event_fired", "event": "beacon_recycled", "seat": 0, "by_tick": 4296,
+      "note": "Round 2: the Generator's beacon is recycled on site at tick 4296." },
+    { "assert": "event_fired", "event": "beacon_browned_out", "seat": 0, "by_tick": 4297,
+      "note": "The next settle, tick 4297, sheds the low-priority Survey beacon. Seat 0 sheds nothing before the recycle." },
     { "assert": "event_fired", "event": "segment_ended", "by_tick": 7200,
       "note": "Two rounds of 3 600 ticks." },
     { "assert": "hash_chain_equals",

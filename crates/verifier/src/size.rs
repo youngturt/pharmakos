@@ -97,7 +97,8 @@ fn row_units(row: &InterfaceRow) -> u32 {
             interface_row::Row::SetPriority(_)
             | interface_row::Row::Recycle(_)
             | interface_row::Row::RemoveBuildTarget(_)
-            | interface_row::Row::QueueStructure(_),
+            | interface_row::Row::QueueStructure(_)
+            | interface_row::Row::RecycleStructure(_),
         )
         | None => 0,
     }

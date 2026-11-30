@@ -546,7 +546,11 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
                         | interface_row::Row::Recycle(_)
                         | interface_row::Row::RemoveBuildTarget(_)
                         // Installing a rote buys nothing: the cards are data.
-                        | interface_row::Row::InstallRote(_),
+                        | interface_row::Row::InstallRote(_)
+                        // A structure's recycle buys nothing, and its refund
+                        // is not projected, as a beacon's is not
+                        // (decisions-log item 249).
+                        | interface_row::Row::RecycleStructure(_),
                     )
                     | None => {}
                 }

@@ -1080,9 +1080,14 @@ fn row_anchors<'a>(row: &'a InterfaceRow, at: &str) -> Vec<(String, &'a FeatureR
             )],
             None => Vec::new(),
         },
-        // An install row names a tower by a voxel, never by a feature.
+        // An install row names a tower by a voxel, and a structure's recycle
+        // its structure, never by a feature.
         Some(
-            Row::SetPriority(_) | Row::Recycle(_) | Row::QueueStructure(_) | Row::InstallRote(_),
+            Row::SetPriority(_)
+            | Row::Recycle(_)
+            | Row::QueueStructure(_)
+            | Row::InstallRote(_)
+            | Row::RecycleStructure(_),
         )
         | None => Vec::new(),
     }

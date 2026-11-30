@@ -79,6 +79,9 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
         // Easy composes no install row until S4's slice 1 gives it Sentries;
         // the price is the verifier's, one rate for the row.
         Some(interface_row::Row::InstallRote(_)) => Some(tuning.times.install_rote),
+        // Easy composes no structure recycle (decisions-log item 249); the
+        // price is the verifier's, one rate for the row.
+        Some(interface_row::Row::RecycleStructure(_)) => Some(tuning.times.recycle_structure),
         None => Some(0),
     }
 }

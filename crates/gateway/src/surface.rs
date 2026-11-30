@@ -2858,10 +2858,11 @@ impl Surface {
             | EventKind::OreDelivered
             | EventKind::SalvageDelivered
             | EventKind::BeaconRecycled
-            // S2's `site`: a structure recycled for a dropped Build target
-            // carries its refund in `value`, a treasury figure, as
-            // `beacon_recycled` does; its leaving the world is visible on its
-            // own terms.
+            // S2's `site`: a structure recycled -- for a dropped Build target,
+            // by a `recycle_structure` row, or with its beacon (decisions-log
+            // item 249) -- carries its refund in `value`, a treasury figure,
+            // as `beacon_recycled` does; its leaving the world is visible on
+            // its own terms.
             | EventKind::StructureRecycled
             // S2's `surv`: what a seat's Survey found, finished and refreshed
             // is its knowledge, and a seat's knowledge is its own (spec

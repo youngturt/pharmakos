@@ -880,9 +880,13 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // match that fields a scout within 28 voxels of something it did not see
     // at 24 moved with it (the pull request lists them); this file's golden
     // match fields none, so the chain in tests/golden/determinism did not.
+    // It moved from 55558e88110ebf40 with revision 10 (decisions-log item
+    // 249): the new `interface_times.recycle_structure_ms` row, the
+    // structure recycle's 2.5 s, and the note. This file's golden match
+    // writes no such row and recycles no beacon, so its chain did not move.
     assert_eq!(
         hex(rules().rules_hash()),
-        "55558e88110ebf40",
+        "d0a358c8fa92f3e2",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

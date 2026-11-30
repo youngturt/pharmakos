@@ -113,7 +113,12 @@ pub const ROW_SET_SETTINGS: &str = "change its mandate settings";
 /// `set_priority`.
 pub const ROW_SET_PRIORITY: &str = "set its Quartermaster priority to";
 /// `recycle`.
-pub const ROW_RECYCLE: &str = "recycle it";
+pub const ROW_RECYCLE: &str = "recycle it and its structures";
+/// `recycle_structure`, before the structure's column (decisions-log item
+/// 249).
+pub const ROW_RECYCLE_STRUCTURE: &str = "recycle its structure on column";
+/// A `recycle_structure` row with no voxel, which the verifier refuses.
+pub const ROW_RECYCLE_NO_STRUCTURE: &str = "recycle a structure the row does not name";
 /// `add_build_target`.
 pub const ROW_ADD_TARGET: &str = "add a build target:";
 /// A `wall` target's box, before its first corner (`BuildTarget.wall_box`).

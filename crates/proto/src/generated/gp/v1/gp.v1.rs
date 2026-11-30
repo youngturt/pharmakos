@@ -377,8 +377,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 /// A visit: the commander walks to a beacon and changes it on site (touch to
 /// change). The row catalogue is InterfaceRow's oneof below, which is spec
 /// section 5's on-site change list, complete (the register's M-11, enumerated
-/// here as decisions-log item 128's decision 11 asked), and from S4's slice 1
-/// the install row, which docs/design/holdfast.md adds. Each row's duration is
+/// here as decisions-log item 128's decision 11 asked), and two rows past it:
+/// from S4's slice 1 the install row, which docs/design/holdfast.md adds, and
+/// the structure recycle of decisions-log item 249. Each row's duration is
 /// a rules-table row (gp.v1.RulesTable.InterfaceTimes), never a constant here;
 /// the durations below are rules/rules.v1.json's values today, quoted for
 /// the reader, and the table is their source:
@@ -399,6 +400,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 ///                          capability structure      plus construction time
 ///    install_rote          install a rote, or turn   install_rote_ms, 4 s
 ///                          a standing Sentry
+///    recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
+///                          beacon's structures
 ///
 /// The visit handshake (visit_handshake_ms, 1.5 s, once per visit) is charged
 /// by the engine and is not an authored row; a deploy pays no separate
@@ -421,8 +424,9 @@ impl ::prost::Name for InterfaceStep {
 const NAME: &'static str = "InterfaceStep";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.InterfaceStep".into() }}
-/// The on-site change list of spec section 5, complete. Every row the table
-/// names that an author can write is here; the visit handshake (1.5 s, once
+/// The on-site change list of spec section 5, complete, and the two rows past
+/// it, numbers 8 and 10. Every row the table names that an author can write is
+/// here; the visit handshake (1.5 s, once
 /// per visit) is charged by the engine and is not an authored row, and the
 /// per-row durations are rules-table data (gp.v1.RulesTable), not schema.
 ///
@@ -430,12 +434,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() 
 /// the spec's list. Number 9 is held for the press row, whose kind field names
 /// the press (vouch, commission, underwrite, oath, strike), so every press
 /// shares one row (docs/design/holdfast.md, section 15); it arrives with S4's
-/// slice 2. It is held in this comment and not by a `reserved` line: the next
-/// row takes the next number whatever it is, and a reservation would only buy
-/// an `ignore_only` block to lift it one pull request later.
+/// slice 2. It is held in this comment and not by a `reserved` line, since a
+/// reservation would only buy an `ignore_only` block to lift it one pull
+/// request later. Number 10 is the structure recycle (decisions-log item 249),
+/// which came before the press row and so takes the number after the one held.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceRow {
-    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8")]
+    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 10")]
     pub row: ::core::option::Option<interface_row::Row>,
 }
 /// Nested message and enum types in `InterfaceRow`.
@@ -516,12 +521,20 @@ pub mod interface_row {
         /// Stake, on the commander's legs.
         #[prost(message, tag="8")]
         InstallRote(super::InstallRoteRow),
+        /// Recycle one of the beacon's own structures — 2.5 s (decisions-log item
+        /// 249).
+        #[prost(message, tag="10")]
+        RecycleStructure(super::RecycleStructureRow),
     }
 }
 impl ::prost::Name for InterfaceRow {
 const NAME: &'static str = "InterfaceRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.InterfaceRow".into() }}
+/// Recycles the beacon: 10 s. Its own structures are recycled with it, each
+/// refunded as `recycle_structure` refunds one, rather than left as ruins any
+/// seat's drones may salvage (decisions-log item 249). A core is never
+/// recycled (`E0504`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RecycleRow {
 }
@@ -529,6 +542,35 @@ impl ::prost::Name for RecycleRow {
 const NAME: &'static str = "RecycleRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RecycleRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RecycleRow".into() }}
+/// Recycles one structure of the visited beacon's: refunds
+/// `economy.recycle_refund_percent` of its remaining value (its build cost
+/// scaled by its hit points), books whatever damage anybody had done to it
+/// through the damage split as a destruction would, leaves no wreck, and
+/// takes its Build target with it: the beacon's target that raised it, which
+/// `rebuild_destroyed` would buy again, and the beacon's point target on its
+/// column, which would buy it again too; a replacement is written after the
+/// row. Any of the beacon's live structures may be named: a
+/// Build target's, one a mandate switch left standing, a queued capability
+/// structure such as the Resonance Spire, whose sphere growth ends with it.
+/// A wall is ground, not a structure, and is not recycled by this row.
+///
+/// The row commits whole or not at all, as every row does: when no live
+/// structure of the seat's homed to this beacon stands on the column at
+/// commit, nothing is recycled and the step fails `no_structure_there`
+/// (decisions-log item 249).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RecycleStructureRow {
+    /// The structure, named by a voxel of its column: one building stands on a
+    /// column (decisions-log items 246 and 247), so the column names it and the
+    /// height is not read, though it must lie on the map, as every voxel a row
+    /// names must.
+    #[prost(message, optional, tag="1")]
+    pub structure: ::core::option::Option<Voxel>,
+}
+impl ::prost::Name for RecycleStructureRow {
+const NAME: &'static str = "RecycleStructureRow";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RecycleStructureRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RecycleStructureRow".into() }}
 /// Adds one target to the beacon's Build mandate. Adding a target to a beacon
 /// that is not on Build is a verifier error, not a silent no-op.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3394,6 +3436,12 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 4000
         #[prost(int32, tag="11")]
         pub install_rote_ms: i32,
+        /// The `recycle_structure` row's time (decisions-log item 249): the
+        /// owner's 2.5 s of 2026-11-29.
+        ///
+        /// 2500
+        #[prost(int32, tag="12")]
+        pub recycle_structure_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";

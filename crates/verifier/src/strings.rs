@@ -662,6 +662,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   and the repeat only adds a field to the edit.",
         beginner: "This asset is already on the list. Naming it again changes nothing.",
     },
+    Text {
+        code: "W0503",
+        message: "this seat's snapshot shows no structure of this beacon's on column {x}, {y}, \
+                  nor a Build target waiting there, and no earlier row of this playbook builds \
+                  one there; unless one stands there when this row runs, it recycles nothing \
+                  and the step fails `no_structure_there`.",
+        beginner: "A recycle names a structure the visited beacon already has. Check the \
+                   structure's column on the map.",
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
         code: "E0601",
@@ -900,6 +909,13 @@ pub const fn facing_word(quarter_turns: u8) -> &'static str {
         _ => "west",
     }
 }
+
+/// The arc warnings' Fix on a Sentry that stands: recycle it, in a visit to
+/// its beacon first in the route (decisions-log item 249).
+pub const FIX_RECYCLE_SENTRY: &str = "Recycle the Sentry: visit its beacon first and take it down";
+
+/// The label of the route step [`FIX_RECYCLE_SENTRY`] adds.
+pub const RECYCLE_SENTRY_LABEL: &str = "recycle the Sentry";
 
 /// The arc warnings' Fix: turn the Sentry to the facing named.
 #[must_use]

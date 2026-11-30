@@ -2714,6 +2714,106 @@ fn a_second_spire_is_one_only_where_the_first_queued_for_certain() {
     }
 }
 
+/// A `recycle_structure` row at the beacon that may run before a Spire's
+/// queue lifts `E0513` (decisions-log item 249): the Spire it may recycle no
+/// longer stands when the queue commits, and the sim counts only a live one.
+/// One that runs after the queue, or at another beacon, lifts nothing. Each
+/// row is `(the route, the handlers, whether a Spire stands at b_02,
+/// refused)`.
+#[test]
+fn a_recycle_that_may_run_first_lifts_the_one_spire_refusal() {
+    const RECYCLE_ROW: &str = r#"{"recycle_structure":{"structure":{"x":101,"y":21,"z":58}}}"#;
+    let visit = |label: &str, beacon: &str, guards: &str, rows: &str| {
+        format!(
+            "{{\"label\":\"{label}\",{guards}\"interface\":{{\"beacon\":{{\"beacon_id\":\
+             \"{beacon}\"}},\"rows\":[{rows}]}}}}"
+        )
+    };
+    let response = format!(
+        "{{\"id\":\"r\",\"when\":{{\"cmdr_hp_pct\":{{\"cmp\":\"LE\",\"pct\":10}}}},\
+         \"body\":[{}],\"resume\":\"CONTINUE\",\"cooldown_ms\":5000,\"max_fires\":1}}",
+        visit("r_1", "b_02", "", RECYCLE_ROW)
+    );
+    let rows: Vec<(String, String, bool, bool)> = vec![
+        // Where one stands: the queue alone is refused.
+        (spire_visit("a", "b_02", ""), String::new(), true, true),
+        // A recycle before it in the same visit lifts it.
+        (
+            visit("a", "b_02", "", &format!("{RECYCLE_ROW},{SPIRE_ROW}")),
+            String::new(),
+            true,
+            false,
+        ),
+        // One after it lifts nothing.
+        (
+            visit("a", "b_02", "", &format!("{SPIRE_ROW},{RECYCLE_ROW}")),
+            String::new(),
+            true,
+            true,
+        ),
+        // An earlier step's lifts it.
+        (
+            format!(
+                "{},{}",
+                visit("a", "b_02", "", RECYCLE_ROW),
+                spire_visit("b", "b_02", "")
+            ),
+            String::new(),
+            true,
+            false,
+        ),
+        // Another beacon's lifts nothing.
+        (
+            format!(
+                "{},{}",
+                visit("a", "b_01", "", RECYCLE_ROW),
+                spire_visit("b", "b_02", "")
+            ),
+            String::new(),
+            true,
+            true,
+        ),
+        // A rule's response may run at any time.
+        (spire_visit("b", "b_02", ""), response, true, false),
+        // A second queue with a recycle between the two is not a second.
+        (
+            format!(
+                "{},{},{}",
+                spire_visit("a", "b_01", ABORTS),
+                visit("b", "b_01", "", RECYCLE_ROW),
+                spire_visit("c", "b_01", "")
+            ),
+            String::new(),
+            false,
+            false,
+        ),
+        // Without it, it is.
+        (
+            format!(
+                "{},{}",
+                spire_visit("a", "b_01", ABORTS),
+                spire_visit("c", "b_01", "")
+            ),
+            String::new(),
+            false,
+            true,
+        ),
+    ];
+    for (route, handlers, standing, refused) in rows {
+        let scope = if standing {
+            spire_scope()
+        } else {
+            licensed_scope()
+        };
+        let found = found_in(&route_of(&route, &handlers), &scope);
+        assert_eq!(
+            !with_code(&found, "E0513").is_empty(),
+            refused,
+            "{route} / {handlers}: {found:?}"
+        );
+    }
+}
+
 /// A route's queue where the view holds a Spire is refused unless its step is
 /// guarded by `skip_if`, which may be the author's own test for the Spire.
 #[test]
@@ -3142,6 +3242,7 @@ const CARRIES: &[(&str, Carries)] = &[
             r#"{"schema_version":{"major":1},"meta":{"title":"case","author_kind":"HUMAN"},"kind":"PLAYBOOK","declarative":{"route":[{"label":"s1","place_beacon":{"at":{"voxel":{"x":96,"y":11,"z":62}},"initial":{"mandate":{"roe":"RETURN_FIRE","defend":{"engagement_radius_pct":50,"pursue":"SPHERE_EDGE","protect":[{"beacon":{"beacon_id":{H}}},{"beacon":{"beacon_id":{H}}}]}}}}}]},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#,
         ),
     ),
+    ("W0503", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),

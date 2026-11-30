@@ -484,6 +484,8 @@ owner as its own batch:
   nothing twice. There are two new interface rows, numbers 8 and 9: **install** (which also
   carries a facing, so turning a standing Sentry is an install) and **press**, whose kind field
   names the press (vouch, commission, underwrite, oath, strike), so every kind shares one row.
+  Number 9 stays held for the press row: the structure recycle of decisions-log item 249, which
+  came first, took number 10.
 - **The settlement's new act (enter) runs after the licence check.**
 - **Grade and cable events are private to their owner.** Shipped event names keep their names; new
   kinds and reasons are added at the end (AGENTS.md section 5, the event vocabulary).

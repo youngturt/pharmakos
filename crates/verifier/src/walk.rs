@@ -381,9 +381,11 @@ fn walk_row(
             }
         }
         // An install row holds no location and no reference: its tower is a
-        // plain voxel, and its cards name nothing in the seat's view.
+        // plain voxel, and its cards name nothing in the seat's view. A
+        // structure's recycle names a plain voxel too.
         Some(
             interface_row::Row::InstallRote(_)
+            | interface_row::Row::RecycleStructure(_)
             | interface_row::Row::SetPriority(_)
             | interface_row::Row::Recycle(_)
             | interface_row::Row::QueueStructure(_),

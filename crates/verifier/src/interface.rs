@@ -37,6 +37,7 @@
 //! | Add or remove a build target | `interface_times.build_target_ms`, each |
 //! | Queue a capability structure | `interface_times.queue_structure_ms` (plus the fabricator's own construction time, which is the mandate's and not counted here) |
 //! | Install a rote, or turn a Sentry | `interface_times.install_rote_ms` |
+//! | Recycle a structure | `interface_times.recycle_structure_ms` |
 //! | Switch mandate type | `interface_times.switch_mandate_ms` |
 //! | Recycle beacon | `interface_times.recycle_ms` |
 //! | `place_beacon` deploy | `interface_times.place_beacon_deploy_ms` |
@@ -161,6 +162,7 @@ pub struct Rates {
     build_target: Ms,
     queue_structure: Ms,
     install_rote: Ms,
+    recycle_structure: Ms,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -206,6 +208,10 @@ impl Rates {
                 times.queue_structure_ms,
             )?,
             install_rote: rate("interface_times.install_rote_ms", times.install_rote_ms)?,
+            recycle_structure: rate(
+                "interface_times.recycle_structure_ms",
+                times.recycle_structure_ms,
+            )?,
             switch_mandate: rate("interface_times.switch_mandate_ms", times.switch_mandate_ms)?,
             recycle: rate("interface_times.recycle_ms", times.recycle_ms)?,
             place_beacon_deploy: rate(
@@ -312,6 +318,7 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         Some(interface_row::Row::QueueStructure(_)) => WideMs::of(rates.queue_structure),
         // One rate, whether the row installs, turns or both.
         Some(interface_row::Row::InstallRote(_)) => WideMs::of(rates.install_rote),
+        Some(interface_row::Row::RecycleStructure(_)) => WideMs::of(rates.recycle_structure),
         None => WideMs::ZERO,
     }
 }

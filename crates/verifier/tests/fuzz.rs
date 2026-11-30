@@ -820,9 +820,11 @@ impl Shape {
     /// settings edit and a switch, each with a mandate's settings, a Build
     /// target and a queued structure. A damaged run also writes S4's slice 1's
     /// install row ([`Shape::install_row`]), with its rote and its turn
-    /// damaged in the ways the verifier refuses.
+    /// damaged in the ways the verifier refuses, and either run the structure
+    /// recycle ([`Shape::recycle_structure_row`]).
     fn row(&mut self) -> Json {
-        match self.below(6) {
+        match self.below(7) {
+            6 => self.recycle_structure_row(),
             5 if !self.clean => self.install_row(),
             0 if self.clean => Json::Object(vec![(
                 "set_priority".to_owned(),
@@ -869,6 +871,24 @@ impl Shape {
                 )])
             }
         }
+    }
+
+    /// A `recycle_structure` row (decisions-log item 249). A clean run names a
+    /// voxel inside the core's sphere, which the snapshot may or may not show
+    /// a structure on (a warning, never a refusal); a damaged one leaves the
+    /// voxel out, or names one off the map on any axis, the height alone
+    /// included, or on it.
+    fn recycle_structure_row(&mut self) -> Json {
+        let mut fields = Vec::new();
+        if self.clean || !self.rarely(4) {
+            let voxel = if !self.clean && self.rarely(2) {
+                self.wild_voxel()
+            } else {
+                self.voxel()
+            };
+            fields.push(("structure".to_owned(), voxel));
+        }
+        Json::Object(vec![("recycle_structure".to_owned(), Json::Object(fields))])
     }
 
     /// An `install_rote` row as a hand editor leaves one: a rote of nought to

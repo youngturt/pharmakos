@@ -1914,27 +1914,33 @@ impl World {
     /// and the ordinary settlement runs, so whatever damage anybody had done
     /// to it is credited through the damage split ([`crate::credit`]) exactly
     /// as a beacon's recycle is; it leaves no wreck, because it was not
-    /// destroyed. `false` for a structure that is not `seat`'s or not alive.
+    /// destroyed. `false` for a structure that is not `seat`'s or not alive,
+    /// and for a live one of no value, a kind with no hit-point maximum,
+    /// which a legal world never holds: that one is counted
+    /// ([`SiteDrops::recycle_unvalued`]).
     pub(crate) fn recycle_structure(&mut self, seat: SeatId, structure: StructureId) -> bool {
         let Ok(row) = self.structures.row_of(structure) else {
             return false;
         };
         let index = row.index();
-        let (Some(owner), Some(hp), Some(kind)) = (
+        let (Some(owner), Some(hp)) = (
             self.structures.seats().get(index).copied(),
             self.structures.hit_points().get(index).copied(),
-            self.structures
-                .kinds()
-                .get(index)
-                .copied()
-                .and_then(StructureKind::from_id),
         ) else {
             return false;
         };
         if owner != seat.raw() || !hp.is_alive() {
             return false;
         }
-        let Some(max) = self.structure_max_hp(kind) else {
+        let valued = self
+            .structures
+            .kinds()
+            .get(index)
+            .copied()
+            .and_then(StructureKind::from_id)
+            .and_then(|kind| Some((kind, self.structure_max_hp(kind)?)));
+        let Some((kind, max)) = valued else {
+            self.site_drops.recycle_unvalued = self.site_drops.recycle_unvalued.saturating_add(1);
             return false;
         };
         let remaining = crate::economy::value_of(self.structure_cost(kind), hp.raw(), max.raw());
@@ -1954,6 +1960,105 @@ impl World {
         let tick = self.tick;
         self.emit(tick, emission);
         true
+    }
+
+    /// Commit a `recycle_structure` row at `beacon` (decisions-log item 249):
+    /// recycle the live structure of `seat`'s homed to `beacon` that stands on
+    /// `column` ([`World::recycle_structure`]: its remaining value's recycle
+    /// percent back, the damage split booked, no wreck), and take its Build
+    /// target with it: the beacon's target linked to it, and the beacon's
+    /// point target on the column, which a seat holds one of
+    /// ([`World::build_row_at`]; decisions-log item 247) and which would
+    /// otherwise buy it again at full price, as `rebuild_destroyed` would buy
+    /// back the linked one. A replacement is written after the row. One
+    /// building stands on a column, so at most one structure is found.
+    ///
+    /// One unit to `meter` a structure row read, up to the one found, and one
+    /// a target row the removal reads.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailure::NoStructureThere`] when no such structure stands there;
+    /// nothing is recycled or removed.
+    pub(crate) fn recycle_structure_at(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        column: [i32; 2],
+        meter: &dyn crate::seams::Meter,
+    ) -> Result<(), crate::interpreter::StepFailure> {
+        let structures = &self.structures;
+        let mut read: usize = 0;
+        let found = structures
+            .ids()
+            .iter()
+            .zip(structures.seats().iter().zip(structures.homes()))
+            .zip(structures.hit_points().iter().zip(structures.positions()))
+            .inspect(|_| read += 1)
+            .find(|((_, (owner, home)), (hp, at))| {
+                **owner == seat.raw()
+                    && **home == beacon
+                    && hp.is_alive()
+                    && crate::targeting::column_of(**at) == column
+            })
+            .map(|((id, _), _)| StructureId::new(*id));
+        meter.rows(read);
+        let structure = found.ok_or(crate::interpreter::StepFailure::NoStructureThere)?;
+        if !self.recycle_structure(seat, structure) {
+            return Err(crate::interpreter::StepFailure::NoStructureThere);
+        }
+        // One unit a target row read: every row the table held.
+        meter.rows(crate::math::index::row(self.targets.len()));
+        let mut row: usize = 0;
+        while row < crate::math::index::row(self.targets.len()) {
+            let point_on_column = self.targets.blueprints().get(row).copied()
+                != Some(StructureKind::Wall.id())
+                && self
+                    .targets
+                    .anchors()
+                    .get(row)
+                    .is_some_and(|anchor| crate::targeting::column_of(*anchor) == column);
+            if self.targets.beacons().get(row).copied() == Some(beacon)
+                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
+                && (self.targets.built().get(row).copied() == Some(structure) || point_on_column)
+            {
+                self.targets.remove(row);
+            } else {
+                row = row.saturating_add(1);
+            }
+        }
+        Ok(())
+    }
+
+    /// Recycle every live structure of `seat`'s homed to `beacon`, each as
+    /// [`World::recycle_structure`] recycles one: the beacon is being recycled,
+    /// and its structures go with it, refunded, rather than left as ruins any
+    /// seat's drones may salvage (decisions-log item 249, the owner's answer
+    /// of 2026-11-29). Walked by row, so nothing allocates inside a tick: a
+    /// recycle writes hit points and frees no row. A structure of no value is
+    /// left and counted ([`SiteDrops::recycle_unvalued`]). One unit to
+    /// `meter` a structure row read.
+    pub(crate) fn recycle_structures_of(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        meter: &dyn crate::seams::Meter,
+    ) {
+        let count = crate::math::index::row(self.structures.len());
+        meter.rows(count);
+        for index in 0..count {
+            let (Some(id), Some(owner), Some(home), Some(hp)) = (
+                self.structures.ids().get(index).copied(),
+                self.structures.seats().get(index).copied(),
+                self.structures.homes().get(index).copied(),
+                self.structures.hit_points().get(index).copied(),
+            ) else {
+                continue;
+            };
+            if owner == seat.raw() && home == beacon && hp.is_alive() {
+                let _ = self.recycle_structure(seat, StructureId::new(id));
+            }
+        }
     }
 
     /// Lift the ruin in `row`: its salvage, `economy.salvage_percent` of its
@@ -2409,9 +2514,9 @@ impl Drone {
     }
 }
 
-/// Why a drone's finished voxel was not filed, each counted (the no-silent-
-/// drop rule). Diagnostic; never hashed, as [`crate::world::DamageDrops`] is
-/// not.
+/// Why a drone's finished voxel was not filed, or a structure was not
+/// recycled, each counted (the no-silent-drop rule). Diagnostic; never
+/// hashed, as [`crate::world::DamageDrops`] is not.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct SiteDrops {
     /// The voxel queue refused the edit (full, which its sizing makes
@@ -2424,6 +2529,10 @@ pub struct SiteDrops {
     /// Another drone's edit for the same voxel was already queued this tick
     /// (two beacons of one seat whose spheres overlap): nothing was charged.
     pub already_queued: u64,
+    /// A live structure a recycle reached had no kind or no hit-point maximum
+    /// to value it by, which a legal world never holds: it was left standing
+    /// and nothing was refunded (decisions-log item 249).
+    pub recycle_unvalued: u64,
 }
 
 impl World {

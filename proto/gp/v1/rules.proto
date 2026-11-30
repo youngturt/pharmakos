@@ -273,6 +273,10 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at the three towers' close.
     int32 install_rote_ms = 11;            // 4000
+
+    // The `recycle_structure` row's time (decisions-log item 249): the
+    // owner's 2.5 s of 2026-11-29.
+    int32 recycle_structure_ms = 12;       // 2500
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read

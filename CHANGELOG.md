@@ -19,6 +19,13 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Recycle a structure on site.** A visit's new row, `recycle_structure`, recycles one of the
+  visited beacon's structures, named by its column, in 2.5 s, for half its remaining value, and
+  takes its Build target with it, so nothing buys it again; a Resonance Spire can be recycled and
+  queued again. Recycling a beacon now recycles its structures with it, refunded, instead of
+  leaving them as ruins. The Ledger warns when a recycle's column holds nothing to recycle
+  (`W0503`), lets a playbook recycle its Spire and queue a new one, and offers to recycle a
+  standing Sentry whose arc covers the seat's own ground (decisions-log item 249).
 - **A seat whose Keybearer dies is defeated.** Nobody comes back: the respawn, its delay and
   the death counter are gone, its Stakes go dark with it, and the match ends at once when one
   seat is left. A playbook no
