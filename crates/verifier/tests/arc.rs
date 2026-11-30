@@ -643,9 +643,6 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
         arc.message
     );
     assert!(arc.fix.is_some(), "a row is there to fix");
-    // A turn at another height names no Sentry: the root warning stays.
-    let wrong_height = with_rows(&turn_to(sentry.z.saturating_add(1), 2));
-    assert_eq!(only(&wrong_height).path, "", "{:?}", said(&wrong_height));
 
     // A Build settings row whose target is on its anchor turns it.
     let settings = |turns: u32| {
@@ -656,6 +653,7 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
     };
     let reset_clear = with_rows(&settings(2));
     assert!(reset_clear.is_empty(), "{:?}", said(&reset_clear));
+
     let reset_north = with_rows(&settings(0));
     let arc = only(&reset_north);
     assert!(
@@ -671,8 +669,8 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
         arc.message
     );
 
-    // An added target on its anchor is skipped by the sim: nothing is said of
-    // the row, and the Sentry is still warned as it stands.
+    // An added target on its column is not written by the sim: nothing is
+    // said of the row, and the Sentry is still warned as it stands.
     let added = format!(
         r#"{{"add_build_target":{{"target":{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{},"y":{},"z":{}}}}},"rotation_quarter_turns":2}}}}}}"#,
         sentry.x, sentry.y, sentry.z
@@ -695,6 +693,47 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
     });
     let found = arcs(&check(&idle, &theirs, &snapshot, &rules));
     assert!(found.is_empty(), "{:?}", said(&found));
+}
+
+/// A standing Sentry is found by its column, at any height a row writes, as
+/// the sim finds its target (decisions-log item 247): a turn at another
+/// height turns it, and a settings row's target at another height carries
+/// it and turns it.
+#[test]
+fn a_standing_sentry_is_found_by_its_column() {
+    let (snapshot, core, sentry) = a_world_with_a_standing_sentry();
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    let rules = rules();
+    let with_rows = |rows: &str| arcs(&check(&playbook(&visit(rows)), &scope, &snapshot, &rules));
+    let turned = with_rows(&format!(
+        r#"{{"install_rote":{{"turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":2}}}}}}"#,
+        sentry.x,
+        sentry.y,
+        sentry.z.saturating_add(4)
+    ));
+    assert!(
+        turned.is_empty(),
+        "turned south, away from the core: {:?}",
+        said(&turned)
+    );
+    let carried = with_rows(&format!(
+        r#"{{"set_mandate_settings":{{"build":{{"targets":[{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{},"y":{},"z":{}}}}},"rotation_quarter_turns":0}}],"rebuild_destroyed":true,"terraform":"NONE"}}}}}}"#,
+        sentry.x,
+        sentry.y,
+        sentry.z.saturating_add(6)
+    ));
+    let arc = only(&carried);
+    assert!(
+        arc.message
+            .starts_with("the Sentry this target turns will face north"),
+        "{}",
+        arc.message
+    );
 }
 
 /// A core mines when its starting mining drone is homed to it, whatever its

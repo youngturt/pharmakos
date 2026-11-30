@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Decisions-log item 247: a visit to the core writes two Build targets under
+// terraform NONE, a Sentry anchored high in the air and an Autocannon
+// anchored deep in the rock. Each structure stands on the ground of its
+// column as the ground lies when it is bought, whatever height was written.
+// See build-target-off-the-ground.scenario.jsonc for what is asserted.
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "Build targets written off the ground", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "off the ground",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"set_mandate_settings": {"build": {
+            "targets": [
+              {"blueprint_id": "sentry", "anchor": {"voxel": {"x": 362, "y": 28, "z": 50}}},
+              {"blueprint_id": "autocannon", "anchor": {"voxel": {"x": 354, "y": 28, "z": 20}}}
+            ],
+            "terraform": "NONE"
+          }}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}}
+    ],
+    "handlers": []
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

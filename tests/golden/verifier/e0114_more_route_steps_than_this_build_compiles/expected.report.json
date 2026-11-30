@@ -22,10 +22,10 @@
       "beginner": "Not shown: 257 more `I0003`. They say the same kind of thing as the ones shown."
     }
   ],
-  "report_hash": "YlUONLw0wtI=",
+  "report_hash": "0erkzTk/Eac=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "sixTcDJUTz4=",
-  "verifier_version": "0.1.0-s4.1",
+  "verifier_version": "0.1.0-s4.2",
   "size_units": 257,
   "size_budget": 128,
   "left_out": [

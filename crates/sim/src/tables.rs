@@ -1736,11 +1736,18 @@ impl TargetTable {
     /// Append one Build target written as a fixed voxel, keeping the table in
     /// `(beacon, kind)` order, at order 0 with no turn ([`BuildOrder::NONE`]).
     ///
+    /// Answers the row written.
+    ///
     /// # Errors
     ///
     /// [`TargetsFull`] when the table is full: the table never grows a column
     /// inside a tick.
-    pub fn add(&mut self, beacon: BeaconId, blueprint: u8, at: [Fx; 3]) -> Result<(), TargetsFull> {
+    pub fn add(
+        &mut self,
+        beacon: BeaconId,
+        blueprint: u8,
+        at: [Fx; 3],
+    ) -> Result<usize, TargetsFull> {
         self.add_bound(
             beacon,
             TargetKind::Build,
@@ -1791,6 +1798,7 @@ impl TargetTable {
             BuildOrder::NONE,
             meter,
         )
+        .map(|_| ())
     }
 
     /// The one writer of a row: [`TargetTable::add`] and
@@ -1802,6 +1810,9 @@ impl TargetTable {
     ///
     /// A row goes after every row of its `(beacon, kind)`, so a beacon's
     /// targets keep their list position, which breaks a tie of `order`.
+    /// Answers the row written, so a caller writes what the new row carries
+    /// (its wall, its link, its wait) by that row and never by its anchor,
+    /// which a wall and a point target may share (decisions-log item 247).
     ///
     /// # Errors
     ///
@@ -1819,7 +1830,7 @@ impl TargetTable {
         area: ColumnBox,
         bound: (u32, u8),
         build: BuildOrder,
-    ) -> Result<(), TargetsFull> {
+    ) -> Result<usize, TargetsFull> {
         self.add_bound_metered(beacon, kind, blueprint, at, area, bound, build, &())
     }
 
@@ -1845,7 +1856,7 @@ impl TargetTable {
         bound: (u32, u8),
         build: BuildOrder,
         meter: &M,
-    ) -> Result<(), TargetsFull> {
+    ) -> Result<usize, TargetsFull> {
         if self.count >= self.capacity {
             return Err(TargetsFull {
                 capacity: self.capacity,
@@ -1875,7 +1886,7 @@ impl TargetTable {
         self.wall_done.insert(slot, false);
         self.blocked.insert(slot, 0);
         self.count = self.count.saturating_add(1);
-        Ok(())
+        Ok(slot)
     }
 
     /// Remove row `slot`.

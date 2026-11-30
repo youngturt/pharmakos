@@ -120,6 +120,7 @@ pub(crate) fn run(
         placements: &placements,
         current: None,
         columns: Vec::new(),
+        walls: Vec::new(),
         out,
     };
     walk::walk(playbook, &mut lints);
@@ -540,13 +541,18 @@ struct Lints<'a> {
     limits: &'a Limits,
     placements: &'a Placements,
     current: Option<(List, usize)>,
-    /// The voxel-anchored Build targets the step being walked writes, for
-    /// `W0714`: each one's column, height, blueprint and pointer.
+    /// The voxel-anchored point Build targets the step being walked writes,
+    /// for `W0714`: each one's column, height, blueprint and pointer.
     columns: Vec<Written>,
+    /// The anchors of the walls the step being walked writes, for `W0714`'s
+    /// removal: a removal at a wall's exact anchor takes out the wall, and
+    /// not the point target on its column.
+    walls: Vec<Voxel>,
     out: &'a mut Builder,
 }
 
-/// One voxel-anchored Build target a step writes, for `W0714`.
+/// One voxel-anchored point Build target -- any blueprint but a wall -- a
+/// step writes, for `W0714`.
 struct Written {
     step: Option<(List, usize)>,
     column: [i32; 2],
@@ -559,16 +565,18 @@ impl Visit for Lints<'_> {
     fn entry(&mut self, _at: &str, _entry: &Step, list: List, index: usize) {
         self.current = Some((list, index));
         self.columns.clear();
+        self.walls.clear();
     }
 
-    /// `W0714` (decisions-log item 246): one building stands on a column, so
-    /// of two Build targets one step writes on one column -- a row's, a
-    /// settings list's, or a `place_beacon`'s first list -- the second is not
-    /// built while the first stands: on the same anchor it is not written
-    /// (`column_claimed`), and on another height it waits. The same target
-    /// written twice is one target, and says nothing. Within one step, the
-    /// one place the file makes certain that both stand in the lists at
-    /// once: a later step's list may replace an earlier one's.
+    /// `W0714` (decisions-log items 246 and 247): a seat holds one point
+    /// target per column, so of two point Build targets one step writes on
+    /// one column -- a row's, a settings list's, or a `place_beacon`'s first
+    /// list -- at any height, the second is not written (`column_claimed`).
+    /// The same target written twice is one target, and says nothing. A
+    /// wall is left out: it claims only its own anchor, and passes over a
+    /// point target's column. Within one step, the one place the file makes
+    /// certain that both stand in the lists at once: a later step's list may
+    /// replace an earlier one's.
     fn held_target(&mut self, at: &str, target: &BuildTarget, _holder: Holder<'_>) {
         let Some(Location {
             place: Some(location::Place::Voxel(voxel)),
@@ -576,6 +584,10 @@ impl Visit for Lints<'_> {
         else {
             return;
         };
+        if target.blueprint_id == "wall" || target.wall_box.is_some() {
+            self.walls.push(*voxel);
+            return;
+        }
         let column = [voxel.x, voxel.y];
         let earlier = self
             .columns
@@ -619,22 +631,31 @@ impl Visit for Lints<'_> {
         if matches!(settings.mandate, Some(mandate_settings::Mandate::Build(_))) {
             let step = self.current;
             self.columns.retain(|written| written.step != step);
+            self.walls.clear();
         }
     }
 
     fn location(&mut self, at: &str, place: &Location, slot: Slot<'_>) {
-        // A `remove_build_target` row takes out the target at its anchor, so
-        // a target the step wrote there before it no longer stands for
-        // `W0714`.
+        // A `remove_build_target` row takes out the target anchored at its
+        // voxel, or else the point target on its column at any height
+        // (decisions-log item 247), so a point target the step wrote there
+        // before it no longer stands for `W0714` -- unless the voxel is the
+        // exact anchor of a wall the step wrote and of no point target, when
+        // the wall is what goes.
         if let (Some(location::Place::Voxel(voxel)), Slot::RemoveAnchor) =
             (place.place.as_ref(), slot)
         {
             let step = self.current;
-            self.columns.retain(|written| {
-                !(written.step == step
-                    && written.column == [voxel.x, voxel.y]
-                    && written.z == voxel.z)
+            let column = [voxel.x, voxel.y];
+            let exact_point = self.columns.iter().any(|written| {
+                written.step == step && written.column == column && written.z == voxel.z
             });
+            if !exact_point && let Some(wall) = self.walls.iter().position(|at| at == voxel) {
+                self.walls.remove(wall);
+                return;
+            }
+            self.columns
+                .retain(|written| !(written.step == step && written.column == column));
             return;
         }
         // Only an arm standing where it is legal: anywhere else the structure

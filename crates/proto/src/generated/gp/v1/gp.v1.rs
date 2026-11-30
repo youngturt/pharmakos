@@ -540,9 +540,12 @@ impl ::prost::Name for AddBuildTargetRow {
 const NAME: &'static str = "AddBuildTargetRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.AddBuildTargetRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.AddBuildTargetRow".into() }}
-/// Removes the Build target anchored here. Named by its anchor rather than by
-/// an index because a playbook is sealed before the round runs, and an index
-/// into a list the mandate may have changed is not a stable reference.
+/// Removes the Build target here: the one anchored at this voxel, or else
+/// the point target -- any blueprint but a wall -- on its column, at any
+/// height, since a seat holds one point target per column (decisions-log item
+/// 247); a wall is found by its anchor alone. Named by its place rather than
+/// by an index because a playbook is sealed before the round runs, and an
+/// index into a list the mandate may have changed is not a stable reference.
 ///
 /// A target that was made through `on` is keyed by the feature it stands on,
 /// not by a voxel: remove it with `{"on":{"feature_id":"vent_120_88"}}`. That
@@ -598,7 +601,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.QueueStructureRow".int
 /// both; the verifier refuses a row with neither.
 ///
 /// The row commits whole or not at all, as every row does: when `turn` names
-/// a voxel where no Sentry of the beacon's stands, nothing is installed
+/// a column where no Sentry of the beacon's stands, nothing is installed
 /// either.
 ///
 /// The row is safe to repeat: a visit interrupted and resumed pays again and
@@ -620,8 +623,11 @@ pub mod install_rote_row {
     /// One standing Sentry and the way it is to face.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Turn {
-        /// The Sentry, named by its Build target's anchor voxel. A voxel and not
-        /// a `Location`, because a description names no one tower to turn.
+        /// The Sentry, named by a voxel of its column: the Build target anchored
+        /// at this voxel, or else the beacon's point target on its column at any
+        /// height, since a Sentry stands on its column's ground and not at the
+        /// height its target wrote (decisions-log item 247). A voxel and not a
+        /// `Location`, because a description names no one tower to turn.
         #[prost(message, optional, tag="1")]
         pub tower: ::core::option::Option<super::Voxel>,
         /// The way it is to face: quarter turns clockwise from north, seen from
@@ -791,6 +797,16 @@ pub struct BuildTarget {
     /// Where it goes. Must lie inside one of your own spheres: inside the
     /// sphere of the beacon whose mandate holds the target.
     ///
+    /// A point target -- any blueprint but a wall -- names a column and a level
+    /// (decisions-log item 247). Its structure stands on the ground of that
+    /// column as the ground lies at the tick it is bought, whatever height is
+    /// written, and from that tick its footing holds the column, so no
+    /// structure floats, is buried, or stands out of a drone's reach. The
+    /// written height is the level the beacon's terraform works the ground to
+    /// first (BuildSettings.terraform); under NONE it is not read. The sphere is
+    /// judged where the structure would stand, and at that level. A seat holds
+    /// one point target per column, at any height.
+    ///
     /// A fixed voxel, or `on` a feature — the one place `on` is legal as a
     /// description; RemoveBuildTargetRow.anchor also takes it, as a name
     /// (`feature_id`) only (docs/design/targeting.md, "Sites"). `on` ranks only vents whose `on`
@@ -809,10 +825,14 @@ pub struct BuildTarget {
     /// lost, no structure room), is told by the `build_target_blocked` event
     /// once when it begins, and again only if it changes to another reason.
     /// The sphere is judged before the column, so another seat's building is
-    /// told only of a column inside the beacon's sphere. A second target on an
-    /// anchor one of the seat's
-    /// targets already claims is not written: quietly when it is the same
-    /// target again, told (`column_claimed`) when it is another.
+    /// told only of a column inside the beacon's sphere. A column a wall tops,
+    /// or that holds no ground, waits too (`walled`, `no_ground`). A second
+    /// point target on a column one of the seat's point targets already claims,
+    /// or a second wall on a wall's anchor, is not written: quietly when it is
+    /// the same target again (the same blueprint at the same voxel), told
+    /// (`column_claimed`) when it is another. A wall and a point target claim
+    /// nothing of each other: the wall passes over the point target's column,
+    /// so the structure stands in the wall line.
     #[prost(message, optional, tag="2")]
     pub anchor: ::core::option::Option<Location>,
     /// Quarter turns about the vertical axis, 0-3. An integer because the sim is
@@ -845,8 +865,8 @@ pub struct BuildTarget {
     ///
     /// Required on a `wall` target and refused on any other: a structure's
     /// footprint is its blueprint's, never the author's. A wall's `anchor` still
-    /// names the target, as every target's does (a removal finds it by its
-    /// anchor), and is a voxel inside the box; its `rotation_quarter_turns` is 0.
+    /// names the target (a removal finds a wall by its exact anchor), and is a
+    /// voxel inside the box; its `rotation_quarter_turns` is 0.
     /// Not `box`, which Rust reserves as a keyword.
     #[prost(message, optional, tag="5")]
     pub wall_box: ::core::option::Option<Area>,
@@ -876,11 +896,12 @@ const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.Area".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Area".into() }}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PlaceBeaconStep {
-    /// The site must lie inside one of your own spheres, and not on the column
-    /// of one of your own live beacons (no stacking: `illegal_site`). The
-    /// commander walks there first (walk-in, Step.place_beacon); there is no
-    /// placement range to stand within (decisions-log item 127 (12), amending
-    /// item 11).
+    /// The site must lie inside one of your own spheres, and not on a column
+    /// any building stands on: a live beacon or a live structure, a ruin
+    /// included, of any seat (no stacking: `illegal_site`; decisions-log item
+    /// 247). The commander walks there first (walk-in, Step.place_beacon);
+    /// there is no placement range to stand within (decisions-log item 127
+    /// (12), amending item 11).
     ///
     /// A fixed voxel, or `covering` a feature — the one place `covering` is
     /// legal (docs/design/targeting.md, "Sites"). Under `covering` the sim ranks
@@ -2422,10 +2443,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MandateSettings".into(
 /// `repair_threshold_pct`, `rebuild_destroyed` and `terraform` are stored and
 /// priced in S1 and take effect in S2 (S2's `site` lane). Terraform's meaning
 /// is item 144 (5)'s: before building, a drone levels the target's footprint
-/// to its anchor's height — FILL raises it, DIG lowers it and BOTH does both —
-/// and FILL and BOTH also refill craters and trenches inside the beacon's
-/// sphere back to the generated surface, each voxel at the wall's cost per
-/// voxel. There is no free-form sculpting.
+/// to its anchor's height — FILL raises it, DIG lowers it and BOTH does both,
+/// each as far as the ground allows — and FILL and BOTH also refill craters
+/// and trenches inside the beacon's sphere back to the generated surface, each
+/// voxel at the wall's cost per voxel. The structure then stands on the
+/// ground as it lies when it is bought (decisions-log item 247), so the
+/// anchor's height is the level levelling works toward and not a place the
+/// structure is put. There is no free-form sculpting.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BuildSettings {
     /// Build the highest-order affordable target that is unbuilt or damaged.

@@ -1187,15 +1187,19 @@ fn read_placement(
             )));
         }
     };
-    // The sim's `site_is_legal`, checked before any initial row is read: a
-    // site inside one of the seat's own spheres, not on the column of one of
-    // its own live beacons. A `covering` site is legal by construction.
+    // The sim's `site_is_legal`, its seat's own half, checked before any
+    // initial row is read: a site inside one of the seat's own spheres, not
+    // on a column one of the seat's own buildings stands on (a live beacon or
+    // a live structure). Another seat's building fails the site in the Push
+    // and is not judged here, so a preview reads no building the seat's fog
+    // may hide (decisions-log items 243 (5) and 247). A `covering` site is
+    // legal by construction.
     if failure.is_none()
         && let Some(site) = centre
     {
         let [x, y] = column_of(site);
         let legal = reader.ground.inside_own_sphere(reader.seat, site)
-            && !reader.ground.stacks_on_own(reader.seat, x, y);
+            && !reader.ground.own_building_on(reader.seat, x, y);
         if !legal {
             failure = Some(StepFailure::IllegalSite);
         }

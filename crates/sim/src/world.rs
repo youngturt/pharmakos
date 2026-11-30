@@ -246,6 +246,26 @@ pub(crate) struct BuildEntry {
     pub(crate) wall: Option<crate::site::WallBox>,
 }
 
+/// Whether a Build target of `held`'s blueprint stored at `stored` holds the
+/// site a target of `blueprint` at `at` names (decisions-log item 247): two
+/// point targets -- any blueprint but a wall -- by their column, two walls by
+/// their exact anchor, and a point target and a wall never, since a wall
+/// passes over a point target's column.
+fn same_site((held, stored): (u8, [Fx; 3]), (blueprint, at): (u8, [Fx; 3])) -> bool {
+    let wall = StructureKind::Wall.id();
+    match (held == wall, blueprint == wall) {
+        (true, true) => stored == at,
+        (false, false) => crate::targeting::column_of(stored) == crate::targeting::column_of(at),
+        _ => false,
+    }
+}
+
+/// Whether two anchors name one voxel: one column and one level, whatever
+/// fraction of the voxel either was written at.
+fn same_voxel(a: [Fx; 3], b: [Fx; 3]) -> bool {
+    a.map(Fx::floor_voxels) == b.map(Fx::floor_voxels)
+}
+
 /// One old Build row of a beacon, read before a settings edit clears the
 /// list ([`World::replace_build_targets`]): what it was anchored at or bound
 /// to, and the structure it had been paid for.
@@ -3160,12 +3180,27 @@ impl World {
         if crate::mandate::protected(self, beacon, anchor) {
             return false;
         }
+        // **A structure stands on the ground as it lies now** (decisions-log
+        // item 247): the voxel over its column's top solid voxel, whatever
+        // height the author wrote, which is the level the beacon's terraform
+        // works toward first and nothing more. From this tick its footing
+        // holds the column, so it never floats, is never buried, and always
+        // stands where a drone can reach it. A wall's top is no ground: the
+        // Build mandate reports that wait ([`crate::mandate::blocked_by`]);
+        // this is the backstop.
+        let [x, y] = crate::targeting::column_of(anchor);
+        let Some(placed_at) = crate::site::stand_voxel(self, x, y)
+            .ok()
+            .and_then(crate::site::voxel_point)
+        else {
+            return false;
+        };
         // **Nothing is built outside the beacon's sphere as it stands now**
         // (S3's plan, decision 6: once a Spire falls, "no physical work
-        // reaches" what lies outside until one is rebuilt). The Build mandate
-        // skips such a target ([`crate::mandate::buildable`]); this is the
-        // backstop.
-        if !crate::mandate::inside_sphere(self, beacon, anchor) {
+        // reaches" what lies outside until one is rebuilt), judged where the
+        // structure would stand. The Build mandate skips such a target
+        // ([`crate::mandate::buildable`]); this is the backstop.
+        if !crate::mandate::inside_sphere(self, beacon, placed_at) {
             return false;
         }
         // **One building per column, across seats** (targeting.md, "Sites";
@@ -3174,7 +3209,6 @@ impl World {
         // wins and the other's target waits. The Build mandate skips such a
         // target rather than asking for it, and reports the wait
         // ([`crate::mandate::blocked_by`]); this is the backstop.
-        let [x, y] = crate::targeting::column_of(anchor);
         if self.ground().building_on(x, y) {
             return false;
         }
@@ -3194,7 +3228,7 @@ impl World {
             STRUCTURE_ROWS,
             seat,
             kind,
-            anchor,
+            placed_at,
             Hp::new(1),
             beacon,
             true,
@@ -3213,7 +3247,7 @@ impl World {
             Emission::of(EventKind::StructureQueued)
                 .seat(seat)
                 .subject_of(AssetId::of_structure(id))
-                .at(Position::from_array(anchor))
+                .at(Position::from_array(placed_at))
                 .value(i64::from(kind.id())),
         );
         true
@@ -3909,8 +3943,8 @@ impl World {
         blueprint: u8,
         at: [Fx; 3],
     ) -> Result<(), TargetsFull> {
-        self.targets.add(beacon, blueprint, at)?;
-        let _ = self.adopt_paused(beacon, at, blueprint);
+        let row = self.targets.add(beacon, blueprint, at)?;
+        let _ = self.adopt_paused(beacon, (row, at), blueprint);
         Ok(())
     }
 
@@ -4013,32 +4047,26 @@ impl World {
     /// another seat's unbuilt target stays hidden, and the first seat to
     /// *build* wins the voxel ([`World::queue_target`]'s one-structure rule;
     /// `docs/design/targeting.md`, "Sites").
+    ///
+    /// A point target -- any blueprint but a wall -- claims its **column**
+    /// (decisions-log item 247: a seat holds one point target per column),
+    /// a wall its exact anchor; a point target and a wall claim nothing of
+    /// each other, since the wall passes over the point target's column.
     #[must_use]
-    pub fn anchor_is_claimed(&self, seat: SeatId, at: [Fx; 3]) -> bool {
-        self.anchor_is_claimed_metered(seat, at, &())
+    pub fn anchor_is_claimed(&self, seat: SeatId, blueprint: u8, at: [Fx; 3]) -> bool {
+        self.claim_on_metered(seat, (blueprint, at), &()).is_some()
     }
 
-    /// [`World::anchor_is_claimed`], reporting the rows it reads to `meter`
-    /// ([`crate::seams::Meter`]; dunit part 2): a decision passes its seat's
-    /// tally, every other caller `()` through the plain form.
-    pub(crate) fn anchor_is_claimed_metered(
-        &self,
-        seat: SeatId,
-        at: [Fx; 3],
-        meter: &dyn crate::seams::Meter,
-    ) -> bool {
-        self.claim_on_metered(seat, at, meter).is_some()
-    }
-
-    /// The blueprint of the Build target of `seat`'s that claims the anchor
-    /// `at` ([`World::anchor_is_claimed`]), or `None` when none does,
-    /// reporting the rows it reads to `meter`.
+    /// The blueprint and anchor of the Build target of `seat`'s that claims
+    /// the site a target of `blueprint` at `at` names
+    /// ([`World::anchor_is_claimed`]), or `None` when none does, reporting
+    /// the rows it reads to `meter`.
     pub(crate) fn claim_on_metered(
         &self,
         seat: SeatId,
-        at: [Fx; 3],
+        (blueprint, at): (u8, [Fx; 3]),
         meter: &dyn crate::seams::Meter,
-    ) -> Option<u8> {
+    ) -> Option<(u8, [Fx; 3])> {
         let rows = self
             .targets
             .beacons()
@@ -4047,13 +4075,13 @@ impl World {
             .zip(self.targets.anchors().iter().zip(self.targets.blueprints()));
         let mut read: usize = 0;
         let mut claim = None;
-        for ((beacon, kind), (anchor, blueprint)) in rows {
+        for ((beacon, kind), (anchor, held)) in rows {
             read += 1;
             if *kind == TargetKind::Build.id()
-                && *anchor == at
+                && same_site((*held, *anchor), (blueprint, at))
                 && self.seat_of_beacon(*beacon) == seat
             {
-                claim = Some(*blueprint);
+                claim = Some((*held, *anchor));
                 break;
             }
         }
@@ -4064,13 +4092,14 @@ impl World {
     }
 
     /// Whether a Build target of `blueprint` that `beacon` writes at `at` is
-    /// written (decisions-log item 246): `true` when no target of the seat's
-    /// claims the anchor; `false`, quietly, when one of the same blueprint
-    /// does, which is the same target written again (item 239 (6)); and
-    /// `false`, told by a `column_claimed` wait
-    /// ([`crate::mandate::TargetBlocked::ColumnClaimed`]), when one of
-    /// another blueprint does, since the first target holds the ground and
-    /// the second would never be built.
+    /// written (decisions-log items 246 and 247): `true` when no target of
+    /// the seat's claims its site ([`World::anchor_is_claimed`]); `false`,
+    /// quietly, when the target that does is the same target -- the same
+    /// blueprint at the same anchor, so for a point target the same column
+    /// and level -- written again (item 239 (6)); and `false`, told by a
+    /// `column_claimed` wait ([`crate::mandate::TargetBlocked::ColumnClaimed`]),
+    /// when another does, since the first target holds the ground and the
+    /// second would never be built.
     pub(crate) fn claim_admits(
         &mut self,
         beacon: BeaconId,
@@ -4078,9 +4107,9 @@ impl World {
         meter: &dyn crate::seams::Meter,
     ) -> bool {
         let seat = self.seat_of_beacon(beacon);
-        match self.claim_on_metered(seat, at, meter) {
+        match self.claim_on_metered(seat, (blueprint, at), meter) {
             None => true,
-            Some(held) if held == blueprint => false,
+            Some((held, anchor)) if held == blueprint && same_voxel(anchor, at) => false,
             Some(_) => {
                 let tick = self.tick;
                 self.emit_wait(
@@ -4130,7 +4159,7 @@ impl World {
         wall: Option<crate::site::WallBox>,
         meter: &dyn crate::seams::Meter,
     ) -> Result<(), TargetsFull> {
-        self.targets.add_bound_metered(
+        let row = self.targets.add_bound_metered(
             beacon,
             TargetKind::Build,
             blueprint,
@@ -4141,9 +4170,9 @@ impl World {
             meter,
         )?;
         if let Some(wall) = wall {
-            let _ = self.make_wall_at(beacon, at, wall, meter);
+            let _ = self.make_wall_at(row, wall);
         } else {
-            let _ = self.adopt_paused_metered(beacon, at, blueprint, meter);
+            let _ = self.adopt_paused_metered(beacon, (row, at), blueprint, meter);
         }
         Ok(())
     }
@@ -4307,7 +4336,10 @@ impl World {
             if !self.claim_admits(beacon, (anchor, entry.blueprint), meter) {
                 continue;
             }
-            self.targets.add_bound_metered(
+            // What the new row carries is written by its row, never by its
+            // anchor: a wall and a point target may share one exact anchor
+            // (decisions-log item 247).
+            let row = self.targets.add_bound_metered(
                 beacon,
                 TargetKind::Build,
                 entry.blueprint,
@@ -4318,7 +4350,7 @@ impl World {
                 meter,
             )?;
             if let Some(wall) = entry.wall
-                && let Some(slot) = self.make_wall_at(beacon, anchor, wall, meter)
+                && let Some(slot) = self.make_wall_at(row, wall)
             {
                 // The same wall sealed again, anchor and box alike, keeps its
                 // filled-whole flag; any change to the box is a new wall
@@ -4339,8 +4371,10 @@ impl World {
             let mut read: usize = 0;
             let carried = self.carry.iter_mut().find(|old| {
                 read += 1;
+                // A fixed target is carried by its site: a point target by its
+                // column, a wall by its anchor (decisions-log item 247).
                 let placed = if entry.feature == NO_FEATURE {
-                    old.anchor == anchor
+                    same_site((old.blueprint, old.anchor), (entry.blueprint, anchor))
                 } else {
                     old.feature == entry.feature
                 };
@@ -4354,14 +4388,14 @@ impl World {
                 (old.built, old.blocked)
             });
             if blocked != 0 {
-                self.set_blocked_at(beacon, anchor, blocked, meter);
+                self.targets.set_blocked(row, blocked);
             }
             if built.is_some() {
-                self.set_built_at(beacon, anchor, built, meter);
-                self.face_as_its_target(seat, beacon, anchor, meter);
+                self.set_built_at(row, built);
+                self.face_as_its_target(seat, row, built);
             } else if entry.wall.is_none()
                 && let Some(adopted) =
-                    self.adopt_paused_metered(beacon, anchor, entry.blueprint, meter)
+                    self.adopt_paused_metered(beacon, (row, anchor), entry.blueprint, meter)
             {
                 // A structure this entry adopted is kept, whichever old entry
                 // it stood for: an old fixed-voxel row the new list wrote by
@@ -4446,11 +4480,11 @@ impl World {
         if let Some(list) = build {
             for (index, entry) in list.clone().enumerate() {
                 read += 1;
-                let anchor = entry.anchor;
-                if self.anchor_claimed_elsewhere(seat, anchor, beacon, meter)
+                let site = (entry.blueprint, entry.anchor);
+                if self.anchor_claimed_elsewhere(seat, site, beacon, meter)
                     || list.clone().take(index).any(|earlier| {
                         read += 1;
-                        earlier.anchor == anchor
+                        same_site((earlier.blueprint, earlier.anchor), site)
                     })
                 {
                     continue;
@@ -4526,12 +4560,13 @@ impl World {
     }
 
     /// Whether a Build target of `seat`'s on a beacon **other than** `except`
-    /// claims `at`: [`World::anchor_is_claimed`] as it will read once
-    /// `except`'s own Build list is cleared.
+    /// claims the site a target of `blueprint` at `at` names:
+    /// [`World::anchor_is_claimed`] as it will read once `except`'s own Build
+    /// list is cleared.
     fn anchor_claimed_elsewhere(
         &self,
         seat: SeatId,
-        at: [Fx; 3],
+        site: (u8, [Fx; 3]),
         except: BeaconId,
         meter: &dyn crate::seams::Meter,
     ) -> bool {
@@ -4543,36 +4578,25 @@ impl World {
             beacon != Some(except)
                 && beacon.is_some_and(|beacon| self.seat_of_beacon(beacon) == seat)
                 && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
-                && self.targets.anchors().get(row).copied() == Some(at)
+                && self
+                    .targets
+                    .anchors()
+                    .get(row)
+                    .zip(self.targets.blueprints().get(row))
+                    .is_some_and(|(anchor, held)| same_site((*held, *anchor), site))
         });
         // One unit a target row read, to the meter the caller passed.
         meter.rows(read);
         claimed
     }
 
-    /// Write the Build target of `beacon` at `at`, just added, as a wall with
-    /// `wall`'s box (S2's `site`).
-    fn make_wall_at(
-        &mut self,
-        beacon: BeaconId,
-        at: [Fx; 3],
-        wall: crate::site::WallBox,
-        meter: &dyn crate::seams::Meter,
-    ) -> Option<usize> {
-        let count = self.targets.row_count();
-        let mut read: usize = 0;
-        let slot = (0..count).rev().find(|row| {
-            read += 1;
-            self.targets.beacons().get(*row).copied() == Some(beacon)
-                && self.targets.kinds().get(*row).copied() == Some(TargetKind::Build.id())
-                && self.targets.anchors().get(*row).copied() == Some(at)
-        });
-        // One unit a target row read, back to the row just added.
-        meter.rows(read);
-        let slot = slot?;
+    /// Write the Build target just added in `row` as a wall with `wall`'s box
+    /// (S2's `site`). The row is the one the table answered, so nothing is
+    /// searched (decisions-log item 247).
+    fn make_wall_at(&mut self, row: usize, wall: crate::site::WallBox) -> Option<usize> {
         self.targets
-            .make_wall(slot, wall.columns, wall.top)
-            .then_some(slot)
+            .make_wall(row, wall.columns, wall.top)
+            .then_some(row)
     }
 
     /// Recycle what stands for a Build target `beacon` just dropped (S2-10,
@@ -4638,53 +4662,13 @@ impl World {
         }
     }
 
-    /// Set the wait of `beacon`'s Build target at `at` to `reason`: the one
-    /// row [`World::replace_build_targets`] just wrote there, carrying the old
-    /// target's wait.
-    fn set_blocked_at(
-        &mut self,
-        beacon: BeaconId,
-        at: [Fx; 3],
-        reason: u8,
-        meter: &dyn crate::seams::Meter,
-    ) {
-        let count = crate::math::index::row(self.targets.len());
-        let mut row: usize = 0;
-        while row < count {
-            // One unit a target row read, up to the one set.
-            meter.rows(1);
-            if self.targets.beacons().get(row).copied() == Some(beacon)
-                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
-                && self.targets.anchors().get(row).copied() == Some(at)
-            {
-                self.targets.set_blocked(row, reason);
-                return;
-            }
-            row = row.saturating_add(1);
-        }
-    }
-
-    fn set_built_at(
-        &mut self,
-        beacon: BeaconId,
-        at: [Fx; 3],
-        built: StructureId,
-        meter: &dyn crate::seams::Meter,
-    ) {
-        let count = crate::math::index::row(self.targets.len());
-        let mut row: usize = 0;
-        while row < count {
-            // One unit a target row read, up to the one linked.
-            meter.rows(1);
-            if self.targets.beacons().get(row).copied() == Some(beacon)
-                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
-                && self.targets.anchors().get(row).copied() == Some(at)
-                && let Some(slot) = self.targets.built_mut().get_mut(row)
-            {
-                *slot = built;
-                return;
-            }
-            row = row.saturating_add(1);
+    /// Link the Build target in `row`, just written, to `built`: the
+    /// structure an old entry carried or a paused one adopted. Written by the
+    /// row the table answered and never searched by anchor, which a wall and
+    /// a point target may share (decisions-log item 247).
+    pub(crate) fn set_built_at(&mut self, row: usize, built: StructureId) {
+        if let Some(slot) = self.targets.built_mut().get_mut(row) {
+            *slot = built;
         }
     }
 
@@ -4716,12 +4700,13 @@ impl World {
         }
     }
 
-    /// Remove the Build target of `beacon` anchored at `at`.
+    /// Remove the Build target of `beacon` at `at`: the one anchored there, or
+    /// else the point target on its column ([`World::build_row_at`]).
     ///
-    /// Named by its anchor rather than by an index because a playbook is sealed
-    /// before the round runs and an index into a list the mandate may have
-    /// changed is not a stable reference (`playbook.proto`'s own words).
-    /// `false` when no target is anchored there.
+    /// Named by its place rather than by an index because a playbook is
+    /// sealed before the round runs and an index into a list the mandate may
+    /// have changed is not a stable reference (`playbook.proto`'s own words).
+    /// `false` when no target stands there.
     ///
     /// What it reads is reported to `meter`, one unit a row
     /// ([`crate::seams::Meter`]; dunit part 2): a decision passes its seat's
@@ -4732,23 +4717,52 @@ impl World {
         at: [Fx; 3],
         meter: &dyn crate::seams::Meter,
     ) -> bool {
+        let Some(row) = self.build_row_at(beacon, at, None, meter) else {
+            return false;
+        };
+        let built = self.built_of(row);
+        self.targets.remove(row);
+        self.recycle_dropped(beacon, built);
+        true
+    }
+
+    /// The row of `beacon`'s Build target at `at` -- of `blueprint`, when one
+    /// is named -- the one anchored there exactly, or else the point target
+    /// on `at`'s column, since a seat holds one point target per column
+    /// (decisions-log item 247) and a wall is found only by its anchor. One
+    /// unit to `meter` a target row read.
+    fn build_row_at(
+        &self,
+        beacon: BeaconId,
+        at: [Fx; 3],
+        blueprint: Option<u8>,
+        meter: &dyn crate::seams::Meter,
+    ) -> Option<usize> {
         let count = crate::math::index::row(self.targets.len());
+        let column = crate::targeting::column_of(at);
+        let mut on_column = None;
         let mut row: usize = 0;
         while row < count {
-            // One unit a target row read, up to the one removed.
             meter.rows(1);
+            let held = self.targets.blueprints().get(row).copied();
             if self.targets.beacons().get(row).copied() == Some(beacon)
                 && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
-                && self.targets.anchors().get(row).copied() == Some(at)
+                && blueprint.is_none_or(|kind| held == Some(kind))
+                && let (Some(anchor), Some(held)) = (self.targets.anchors().get(row).copied(), held)
             {
-                let built = self.built_of(row);
-                self.targets.remove(row);
-                self.recycle_dropped(beacon, built);
-                return true;
+                if anchor == at {
+                    return Some(row);
+                }
+                if on_column.is_none()
+                    && held != StructureKind::Wall.id()
+                    && crate::targeting::column_of(anchor) == column
+                {
+                    on_column = Some(row);
+                }
             }
             row = row.saturating_add(1);
         }
-        false
+        on_column
     }
 
     /// Recycle a beacon: refund `economy.recycle_refund_percent` of its
@@ -5435,12 +5449,12 @@ impl World {
         }
     }
 
-    /// The Build target of `beacon` anchored at `at` that names a machine of
-    /// `kind` with its structure raised or going up, as `(target row,
+    /// The Build target of `beacon` at `at` -- anchored there, or the point
+    /// target on its column ([`World::build_row_at`]) -- that names a machine
+    /// of `kind` with its structure raised or going up, as `(target row,
     /// structure row)`: a frame still being built is turned like a finished
-    /// one, since the facing is the order's and not the gun's;
-    /// what an install row's `turn` names. One unit to `meter` a target row
-    /// read.
+    /// one, since the facing is the order's and not the gun's; what an
+    /// install row's `turn` names. One unit to `meter` a target row read.
     fn machine_at(
         &self,
         beacon: BeaconId,
@@ -5448,28 +5462,16 @@ impl World {
         at: [Fx; 3],
         meter: &dyn crate::seams::Meter,
     ) -> Option<(usize, usize)> {
-        let count = crate::math::index::row(self.targets.len());
-        let mut row: usize = 0;
-        while row < count {
-            meter.rows(1);
-            if self.targets.beacons().get(row).copied() == Some(beacon)
-                && self.targets.kinds().get(row).copied() == Some(TargetKind::Build.id())
-                && self.targets.anchors().get(row).copied() == Some(at)
-                && self.targets.blueprints().get(row).copied() == Some(kind.id())
-            {
-                let built = self.targets.built().get(row).copied()?;
-                let structure = self.structures.row_of(built).ok()?.index();
-                let alive = self
-                    .structures
-                    .hit_points()
-                    .get(structure)
-                    .is_some_and(|hp| hp.is_alive());
-                let same = self.structures.kinds().get(structure).copied() == Some(kind.id());
-                return (alive && same).then_some((row, structure));
-            }
-            row = row.saturating_add(1);
-        }
-        None
+        let row = self.build_row_at(beacon, at, Some(kind.id()), meter)?;
+        let built = self.targets.built().get(row).copied()?;
+        let structure = self.structures.row_of(built).ok()?.index();
+        let alive = self
+            .structures
+            .hit_points()
+            .get(structure)
+            .is_some_and(|hp| hp.is_alive());
+        let same = self.structures.kinds().get(structure).copied() == Some(kind.id());
+        (alive && same).then_some((row, structure))
     }
 
     /// Commit an `install_rote` row at `beacon` (S4's slice 1;
@@ -5555,22 +5557,29 @@ impl World {
         self.emit(self.tick, emission);
     }
 
-    /// After a settings edit kept the machine standing for the Build target
-    /// of `beacon` at `anchor`: when the new list names another facing than
-    /// the machine has, the machine is turned to it. The newest sealed order
+    /// After a settings edit kept `built` standing for the Build target just
+    /// written in `row`: when that structure is a Sentry and the new list names
+    /// another facing than it has, it is turned to it. The newest sealed order
     /// is the facing, whether an install row's turn wrote it or a Build row.
-    fn face_as_its_target(
-        &mut self,
-        seat: SeatId,
-        beacon: BeaconId,
-        anchor: [Fx; 3],
-        meter: &dyn crate::seams::Meter,
-    ) {
-        let Some((target, structure)) =
-            self.machine_at(beacon, StructureKind::Sentry, anchor, meter)
+    fn face_as_its_target(&mut self, seat: SeatId, target: usize, built: StructureId) {
+        let Some(structure) = self
+            .structures
+            .row_of(built)
+            .ok()
+            .map(crate::ids::Row::index)
         else {
             return;
         };
+        let alive = self
+            .structures
+            .hit_points()
+            .get(structure)
+            .is_some_and(|hp| hp.is_alive());
+        if !alive
+            || self.structures.kinds().get(structure).copied() != Some(StructureKind::Sentry.id())
+        {
+            return;
+        }
         let (Some(wanted), Some(held)) = (
             self.targets.rotations().get(target).copied(),
             self.structures.rotations().get(structure).copied(),
@@ -10895,14 +10904,18 @@ mod decision_visits {
         let second = points.get(1).copied().unwrap_or([Fx::ZERO; 3]);
         assert_eq!(
             measured(&mut world, |world, meter| assert!(
-                world.anchor_is_claimed_metered(seat, second, meter)
+                world
+                    .claim_on_metered(seat, (StructureKind::Autocannon.id(), second), meter)
+                    .is_some()
             )),
             2
         );
         let nowhere = beside(&world, at, 9);
         assert_eq!(
             measured(&mut world, |world, meter| assert!(
-                !world.anchor_is_claimed_metered(seat, nowhere, meter)
+                world
+                    .claim_on_metered(seat, (StructureKind::Autocannon.id(), nowhere), meter)
+                    .is_none()
             )),
             rows
         );

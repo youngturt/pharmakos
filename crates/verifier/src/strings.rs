@@ -804,8 +804,8 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0714",
         message: "this Build target names column {x}, {y}, as an earlier Build target of this \
-                  step does; one building stands on a column, so this one is not built while \
-                  the other stands.",
+                  step does; a seat holds one Build target other than a wall on a column, so \
+                  this one is not written.",
         beginner: "Two buildings cannot share a column. Move one of them to a column of its own.",
     },
     // --- I...: information ---------------------------------------------------

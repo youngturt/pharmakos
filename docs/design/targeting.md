@@ -200,7 +200,7 @@ range narrows to 12–49.
     xy distance from the commander's column at step start, then y, then x. The spiral is bounded by
     the sphere radius and excludes every feature footprint.
   - It takes the first column that is a legal site (inside one of the seat's own spheres, no
-    stacking below), standable, reachable by the commander, and whose sphere holds both the
+    building on its column, below), standable, reachable by the commander, and whose sphere holds both the
     feature's `on` column and its anchor point (the anchor column's standing point). The second
     test keeps a `covering` from binding a site where its own `covered {}`, which tests the anchor
     point first, would answer `no_target`; where the anchor column is free the two points are one
@@ -232,14 +232,35 @@ range narrows to 12–49.
   is bought once the column clears. The wait, and each other reason a target waits for, is told
   by `build_target_blocked` once when it begins, and again only if it changes to another reason;
   another seat's building is "something", never whose or what, and is told only of a column inside
-  the beacon's sphere, which is judged first, so a wait is no probe of the map. A second target written on an anchor the seat already claims is not written:
-  quietly when it is the same target again, told (`column_claimed`) when it is another. The vent's
+  the beacon's sphere, which is judged first, so a wait is no probe of the map. A second point
+  target on a column the seat already claims, or a second wall on a wall's anchor, is not written
+  (decisions-log item 247): quietly when it is the same target again, told (`column_claimed`) when
+  it is another. The vent's
   heat stays one Generator's (spec section 5), and an `on` column is never a beacon's. At plan time
   only the seat's own facts are judged: `compose_build_target` refuses a column one of its own
   buildings stands on, and answers a target on another seat's building's column as on any other;
   the editor asks it for every ground click on a point target's anchor, a new row's or a rule-list
   chip's; and the Ledger warns of a target or a `place_beacon` site on one of its own
-  beacons' columns (`E0422`) and of two targets one step writes on one column (`W0714`).
+  beacons' columns (`E0422`) and of two point targets one step writes on one column (`W0714`).
+- **A Build target stands on the ground** (decisions-log item 247). A point target, any blueprint
+  but a wall, names a column and a level. Its structure stands on the ground of that column as
+  the ground lies at the tick it is bought: the voxel over the column's top solid voxel, which
+  must not be a wall's (`site::stand_voxel`, the one reader of where a structure stands, for the
+  purchase, the waits and `compose_build_target`). From that tick its footing holds the column, so
+  no structure floats, is buried, or stands out of a drone's reach. The written height is the
+  level the beacon's terraform works the ground to first (FILL up to it, DIG down to it, BOTH
+  either way, each as far as the ground allows; item 144 (5)); under NONE, and for a Generator,
+  which is never levelled, it is not read. The sphere is judged where the structure would stand:
+  at the voxel over the column's ground under any wall and at that level, so no paid levelling
+  ends in an `outside_sphere` wait; and a structure going up is raised, and counted as work for a
+  drone, by where it stands. A column a wall tops waits `walled`, one with no ground `no_ground`.
+- **A seat holds one point target per column** (decisions-log item 247). A removal and an install
+  row's turn find the target anchored at the voxel they name, or else the point target on its
+  column at any height; a settings edit carries a structure to the entry on its column of the same
+  blueprint. A wall is found by its exact anchor, and a wall and a point target claim nothing of
+  each other: the seat's own wall passes over the column of its own point target still to be
+  bought inside the box, so the structure stands in the wall line whichever would be built first,
+  and the wall is whole once it does.
 - **`covered {}`**, legal only under `on` in a Build target inside the `initial` of a `place_beacon`
   whose `at` is a `covering` arm: "the feature this beacon was placed to cover". It binds as a name
   at deploy and idles like one when its feature is lost.
@@ -265,9 +286,13 @@ range narrows to 12–49.
 - **Restart keeps the placed beacon.** A step that death or the reflex clears after its deploy
   resumes as a visit to the beacon it placed, with the rows it had left, and reads nothing again, so
   it never pays for a second beacon. Handlers do not fire during a deploy or a commit.
-- **No stacking.** A site on the same column as one of the seat's own live beacons is illegal
-  (`illegal_site`). A minimum spacing between beacons is a tuning row S1 proposes, as a PLACEHOLDER
-  for the owner. This also cures carried fixed-voxel files.
+- **No stacking.** A site on a column any building stands on -- a live beacon or a live
+  structure, a ruin included, of any seat -- is illegal (`illegal_site`; decisions-log item 247,
+  widening the seat's own beacons to every building, so one building per column holds both ways).
+  A `covering` site and a stepping stone are picked only on such a free column. A preview
+  (`resolve_refs`) judges only the seat's own buildings, and the Ledger's `E0422` only its own
+  beacons. A minimum spacing between beacons is a tuning row S1 proposes, as a PLACEHOLDER for the
+  owner. This also cures carried fixed-voxel files.
 - **Bugs fixed with it.**
   - `estimate_route` sends every ranked selector leg (`nearest`, `weakest`, `most_threatened`) to
     the seat's first beacon (`crates/gateway/src/surface/knowledge.rs`).

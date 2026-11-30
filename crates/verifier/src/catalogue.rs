@@ -1165,8 +1165,9 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
     },
-    // Item 246: two Build targets one step writes on one column, so the
-    // second is not built while the first stands.
+    // Items 246 and 247: two point Build targets (any blueprint but a wall)
+    // one step writes on one column, at any height, so the second is not
+    // written (`column_claimed`).
     Entry {
         code: "W0714",
         family: Family::ScheduleConflictsAndStaleness,

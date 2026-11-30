@@ -1632,10 +1632,10 @@ fn a_committed_wall_counts_the_columns_it_checks() {
         vec![
             b_00_rows(&world_at(SEED, 2, &[180_000])) + 2,
             0,
-            spire + 2 * columns + 1,
+            spire + 2 * columns,
             1
         ],
-        "the step's start finds b_00 and reads its row and its target; the walk and interface charge nothing; the commit reads the sphere's Spire test, checks its six columns, each with the one voxel of its fall (its top is ground), and finds the row it wrote to make it a wall (the claim test and the place found nothing to read); then the wait one node a decision"
+        "the step's start finds b_00 and reads its row and its target; the walk and interface charge nothing; the commit reads the sphere's Spire test and checks its six columns, each with the one voxel of its fall (its top is ground), and makes the row the table answers it wrote a wall, reading nothing for it (decisions-log item 247; the claim test and the place found nothing to read); then the wait one node a decision"
     );
 }
 

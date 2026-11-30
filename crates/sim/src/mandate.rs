@@ -471,11 +471,16 @@ pub enum TargetBlocked {
     /// claims with a different target, so it was not written: the first
     /// target holds the column.
     ColumnClaimed,
+    /// The column's top solid voxel is a wall's, so no structure stands on
+    /// it until the wall is gone (decisions-log item 247).
+    Walled,
+    /// The column holds no ground a structure can stand on.
+    NoGround,
 }
 
 impl TargetBlocked {
     /// Every reason, in ascending [`TargetBlocked::id`] order.
-    pub const ALL: [TargetBlocked; 7] = [
+    pub const ALL: [TargetBlocked; 9] = [
         TargetBlocked::OwnBuildingOnColumn,
         TargetBlocked::OtherBuildingOnColumn,
         TargetBlocked::OutsideSphere,
@@ -483,6 +488,8 @@ impl TargetBlocked {
         TargetBlocked::FeatureLost,
         TargetBlocked::NoStructureRoom,
         TargetBlocked::ColumnClaimed,
+        TargetBlocked::Walled,
+        TargetBlocked::NoGround,
     ];
 
     /// The reason's id, from 1: what an event's value and the target
@@ -497,6 +504,8 @@ impl TargetBlocked {
             TargetBlocked::FeatureLost => 5,
             TargetBlocked::NoStructureRoom => 6,
             TargetBlocked::ColumnClaimed => 7,
+            TargetBlocked::Walled => 8,
+            TargetBlocked::NoGround => 9,
         }
     }
 
@@ -512,6 +521,8 @@ impl TargetBlocked {
             5 => Some(TargetBlocked::FeatureLost),
             6 => Some(TargetBlocked::NoStructureRoom),
             7 => Some(TargetBlocked::ColumnClaimed),
+            8 => Some(TargetBlocked::Walled),
+            9 => Some(TargetBlocked::NoGround),
             _ => None,
         }
     }
@@ -535,6 +546,8 @@ impl TargetBlocked {
             TargetBlocked::FeatureLost => "feature_lost",
             TargetBlocked::NoStructureRoom => "no_structure_room",
             TargetBlocked::ColumnClaimed => "column_claimed",
+            TargetBlocked::Walled => "walled",
+            TargetBlocked::NoGround => "no_ground",
         }
     }
 }
@@ -555,13 +568,22 @@ pub(crate) fn buildable(world: &World, beacon: BeaconId, row: usize) -> bool {
 
 /// Why the Build target at `row` of `beacon` waits, the first reason in this
 /// order, or `None` when it can be bought: it lies in one of the beacon's
-/// protected areas; the feature it is bound to, if any, is lost; it lies
-/// outside the beacon's sphere as it stands now (S3's plan, decision 6: a
-/// target a fallen Spire's sphere left outside waits, unbought and unworked,
-/// until a Spire is rebuilt); a building stands on its column, the seat's own
-/// or another's (one building per column, across seats: a live structure, a
-/// ruin included, or a live beacon; decisions-log item 246); or the seat's
-/// share of the structure table is full, so no purchase could place it.
+/// protected areas; the feature it is bound to, if any, is lost; its column
+/// holds no ground; it lies outside the beacon's sphere as it stands now
+/// (S3's plan, decision 6: a target a fallen Spire's sphere left outside
+/// waits, unbought and unworked, until a Spire is rebuilt); a building stands
+/// on its column, the seat's own or another's (one building per column,
+/// across seats: a live structure, a ruin included, or a live beacon;
+/// decisions-log item 246); a wall tops its column; or the seat's share of
+/// the structure table is full, so no purchase could place it.
+///
+/// The sphere is judged where the structure would stand, not at the anchor
+/// the author wrote (decisions-log item 247): at the voxel over the column's
+/// ground under any wall ([`crate::site::ground_point`]), and at the level
+/// the beacon's terraform would work that ground to
+/// ([`crate::site::destination`]). The voxels between the two lie on one
+/// column, so a target that passes both is never levelled into an
+/// `outside_sphere` wait.
 ///
 /// The sphere is judged before the column, so a seat is told of another
 /// seat's building only on a column inside its own sphere, the ground its
@@ -594,15 +616,27 @@ pub(crate) fn blocked_by(
     if !live {
         return Ok(Some(TargetBlocked::FeatureLost));
     }
-    if !inside_sphere(world, beacon, anchor) {
+    let [x, y] = crate::targeting::column_of(anchor);
+    let Some(ground) = crate::site::ground_point(world, x, y) else {
+        return Ok(Some(TargetBlocked::NoGround));
+    };
+    let reach = crate::site::destination(world, beacon, row, ground);
+    let inside = |at: [i32; 3]| {
+        crate::site::voxel_point(at).is_some_and(|point| inside_sphere(world, beacon, point))
+    };
+    if !inside(ground) || !inside(reach) {
         return Ok(Some(TargetBlocked::OutsideSphere));
     }
-    let [x, y] = crate::targeting::column_of(anchor);
     if crate::site::own_building_on(world, seat, x, y) {
         return Ok(Some(TargetBlocked::OwnBuildingOnColumn));
     }
     if world.ground().building_on(x, y) {
         return Ok(Some(TargetBlocked::OtherBuildingOnColumn));
+    }
+    match crate::site::stand_voxel(world, x, y) {
+        Ok(_) => {}
+        Err(crate::site::NoStand::Walled) => return Ok(Some(TargetBlocked::Walled)),
+        Err(crate::site::NoStand::NoGround) => return Ok(Some(TargetBlocked::NoGround)),
     }
     if world.structure_room_full(seat) {
         return Ok(Some(TargetBlocked::NoStructureRoom));
@@ -688,15 +722,17 @@ pub(crate) fn next_unfinished_target(world: &World, beacon: BeaconId) -> Option<
             || *kind != TargetKind::Build.id()
             || !built.is_some()
             || protected(world, beacon, *at)
-            // Decision 6: a structure a fallen Spire's sphere left outside
-            // stands, and no drone raises it until a Spire is rebuilt.
-            || !inside_sphere(world, beacon, *at)
         {
             continue;
         }
         let Some(index) = built_row(world, *built) else {
             continue;
         };
+        // Decision 6: a structure a fallen Spire's sphere left outside
+        // stands, and no drone raises it until a Spire is rebuilt.
+        if !stands_inside_sphere(world, beacon, index) {
+            continue;
+        }
         let unfinished = structures.building().get(index).copied() == Some(true);
         let alive = structures
             .hit_points()
@@ -741,9 +777,9 @@ fn building_work(world: &World, beacon: BeaconId) -> u32 {
             buildable(world, beacon, row)
         } else {
             !protected(world, beacon, *at)
-                && inside_sphere(world, beacon, *at)
                 && built_row(world, *built).is_some_and(|index| {
                     world.structures().building().get(index).copied() == Some(true)
+                        && stands_inside_sphere(world, beacon, index)
                 })
         };
         if outstanding {
@@ -751,6 +787,18 @@ fn building_work(world: &World, beacon: BeaconId) -> u32 {
         }
     }
     work
+}
+
+/// Whether the structure in row `index` stands inside `beacon`'s sphere:
+/// decision 6's test for a structure going up, judged where it stands, which
+/// is the ground it was bought on and not the anchor its target names
+/// (decisions-log item 247), as [`crate::site::build_job`] judges it.
+fn stands_inside_sphere(world: &World, beacon: BeaconId, index: usize) -> bool {
+    world
+        .structures()
+        .positions()
+        .get(index)
+        .is_some_and(|at| inside_sphere(world, beacon, *at))
 }
 
 /// Whether `at` lies inside `beacon`'s sphere of authority, grown by a

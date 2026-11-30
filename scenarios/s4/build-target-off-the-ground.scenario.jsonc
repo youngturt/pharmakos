@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Decisions-log item 247 (a Build target stands on the ground): on the
+// golden seed, over one round of two minutes.
+//
+//   seat 0  seals scenarios/s4/build-target-off-the-ground.playbook.jsonc:
+//           a visit to its core, b_00 at (358, 24, 36), that writes its Build
+//           list under terraform NONE as a Sentry at (362, 28, 50), high in
+//           the air over its column, and an Autocannon at (354, 28, 20),
+//           deep in the rock under its column;
+//   seat 1  seals nothing, so it files the safe playbook.
+//
+// Before item 247 each structure was placed at the anchor written: the
+// Sentry in the air at one hit point, out of every drone's reach, so it was
+// never raised; the Autocannon inside the rock, which its footing then held
+// for good. Now each stands on the ground of its column as the ground lies
+// when it is bought, and both are raised whole, which `structure_completed`
+// and the chain pin.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "build-target-off-the-ground",
+  "summary": "Seat 0 writes a Sentry in the air and an Autocannon in the rock under NONE; both stand on the ground and are raised.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+  "round_limit": 1,
+
+  "seats": [
+    { "seat": 0, "kind": "playbook", "playbook": "scenarios/s4/build-target-off-the-ground.playbook.jsonc" },
+    { "seat": 1, "kind": "safe" }
+  ],
+
+  "segments": [
+    { "index": 0, "length_ms": 120000, "note": "Two targets written off the ground, each built on it." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 2400,
+      "note": "A structure written off the ground stands on it, where a drone reaches it, and is raised whole." },
+    { "assert": "hash_chain_equals",
+      "golden": "tests/golden/scenarios/build-target-off-the-ground/expected.hashes.txt",
+      "note": "Byte-identical on Windows, Linux and macOS. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
+  ]
+}

@@ -1454,9 +1454,10 @@ fn commit_row_resolved(
                     )
                 }
             };
-            // One anchor, one building: a target on ground another target of
-            // the seat's has already claimed would be charged for in its own
-            // right and would stand a second structure in the same voxel
+            // One site, one building: a target on a site another target of
+            // the seat's has already claimed -- a point target's column, a
+            // wall's anchor (decisions-log item 247) -- would be charged for
+            // in its own right and would never be built
             // ([`World::anchor_is_claimed`]). The same target written again
             // writes nothing, quietly; another target there writes nothing
             // and is told (`column_claimed`, decisions-log item 246;
@@ -2191,7 +2192,7 @@ fn site_is_legal(
     // The rows both tests read, charged to the decision (dunit part 2).
     let meter = units;
     crate::targeting::metered::inside_own_sphere(&ground, seat, site, meter)
-        && !crate::targeting::metered::stacks_on_own(&ground, seat, [x, y], meter)
+        && !crate::targeting::metered::building_on(&ground, [x, y], meter)
 }
 
 /// Send the commander somewhere. The route itself is the router's (T7): this

@@ -75,7 +75,13 @@ const SCENARIOS: &[&str] = &[
     SEALED_REPLAY,
     A_SENTRY_AT_THE_CORE,
     BUILD_TARGET_ON_A_BEACON_COLUMN,
+    BUILD_TARGET_OFF_THE_GROUND,
 ];
+
+/// A Build target stands on the ground (decisions-log item 247): a Sentry
+/// written in the air and an Autocannon written in the rock, each bought on
+/// its column's ground and raised whole.
+const BUILD_TARGET_OFF_THE_GROUND: &str = "scenarios/s4/build-target-off-the-ground.scenario.jsonc";
 
 /// One building per column (decisions-log item 246): a Build target on its own
 /// beacon's column waits, told once as `build_target_blocked`, and is never
@@ -398,6 +404,7 @@ fn the_committed_list_is_the_whole_set() {
             "s4",
             &[
                 "a-sentry-at-the-core",
+                "build-target-off-the-ground",
                 "build-target-on-a-beacon-column",
                 "sealed-replay",
             ][..],
@@ -1001,6 +1008,30 @@ fn played_on_its_beats(
         );
     }
     played
+}
+
+/// `build-target-off-the-ground` on its beats (decisions-log item 247): its
+/// events log committed beside its chain, and both of seat 0's targets,
+/// written off the ground, bought and raised whole. Before item 247 the
+/// Sentry stood in the air at one hit point, beyond every drone, and was
+/// never completed.
+#[test]
+fn targets_written_off_the_ground_are_built_on_it() {
+    let played = played_on_its_beats(
+        "build-target-off-the-ground",
+        BUILD_TARGET_OFF_THE_GROUND,
+        &[],
+    );
+    let count = |kind: &str| {
+        played
+            .events
+            .iter()
+            .filter(|event| event.kind == kind && event.seat == Some(0))
+            .count()
+    };
+    assert_eq!(count("structure_queued"), 2, "both bought");
+    assert_eq!(count("structure_completed"), 2, "and both raised whole");
+    assert_eq!(count("build_target_blocked"), 0, "and neither waits");
 }
 
 #[test]

@@ -566,6 +566,98 @@ pub fn ground_under_walls(world: &World, x: i32, y: i32) -> Option<i32> {
     ground_under_walls_metered(world, x, y, &())
 }
 
+/// Why a column has no voxel a structure can stand in ([`stand_voxel`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoStand {
+    /// The column is off the map, holds no ground, or its ground is the map's
+    /// top voxel, so no voxel stands over it.
+    NoGround,
+    /// The column's top solid voxel is a wall's, so a structure would stand on
+    /// the wall, or in the gap under a wall that hangs over air.
+    Walled,
+}
+
+/// The voxel a structure stands in on the column `(x, y)` now: the one over
+/// the column's top solid voxel, as the ground lies (decisions-log item 247:
+/// a structure always stands on the ground as it lies at the tick it is
+/// bought, and from that tick its footing holds the column).
+///
+/// The one reader of where a structure stands: the purchase, the Build
+/// mandate's `walled` and `no_ground` waits, and [`point_anchor`], so what is
+/// bought, what waits and what the gateway composes stand on one ground. The
+/// sphere is judged at [`ground_point`] and [`destination`], and levelling
+/// works the footprint through its own reads of the ground. It reads the
+/// pathing surface and one voxel, and steps nothing.
+///
+/// # Errors
+///
+/// [`NoStand::Walled`] when the top solid voxel is a wall's;
+/// [`NoStand::NoGround`] when there is no ground or no voxel over it.
+pub fn stand_voxel(world: &World, x: i32, y: i32) -> Result<[i32; 3], NoStand> {
+    let top = ground_top(world, x, y).ok_or(NoStand::NoGround)?;
+    if world
+        .voxels()
+        .get([x, y, top])
+        .is_some_and(|material| material.wall_of().is_some())
+    {
+        return Err(NoStand::Walled);
+    }
+    let at = [x, y, top.checked_add(1).ok_or(NoStand::NoGround)?];
+    match world.voxels().get(at) {
+        Some(material) if material.is_air() => Ok(at),
+        // The surface's top is the column's top solid voxel, so the voxel
+        // over it is air or off the map.
+        Some(_) | None => Err(NoStand::NoGround),
+    }
+}
+
+/// The voxel over the column `(x, y)`'s ground under any wall
+/// ([`ground_under_walls`]): where a structure's site is measured when a
+/// wall stands on the column, so whether a column lies in a sphere does not
+/// move with a wall. `None` when the column has no ground, or no voxel over
+/// it.
+pub(crate) fn ground_point(world: &World, x: i32, y: i32) -> Option<[i32; 3]> {
+    let ground = ground_under_walls(world, x, y)?;
+    let at = [x, y, ground.checked_add(1)?];
+    world.voxels().get(at).is_some().then_some(at)
+}
+
+/// The voxel the structure of the Build target at `row` of `beacon` will
+/// stand in once its footprint is levelled, from `stand`, the voxel it would
+/// stand in now: the target's written level when the beacon's terraform
+/// moves the ground toward it (FILL up to a level over `stand`, DIG down to
+/// one under it, BOTH either way; decisions-log item 144 (5)), and `stand`
+/// otherwise. A Generator and a wall are never levelled
+/// ([`levelling_due`]), so theirs is `stand`. Levelling can stop short (a
+/// voxel it may not dig or fill), and then the structure stands where it
+/// stopped; this is the furthest it goes.
+pub(crate) fn destination(
+    world: &World,
+    beacon: BeaconId,
+    row: usize,
+    stand: [i32; 3],
+) -> [i32; 3] {
+    let [x, y, z] = stand;
+    let targets = world.targets();
+    let level = targets
+        .anchors()
+        .get(row)
+        .map(|[_, _, height]| height.floor_voxels());
+    let levelled = targets.blueprints().get(row).is_some_and(|blueprint| {
+        *blueprint != StructureKind::Generator.id() && *blueprint != StructureKind::Wall.id()
+    });
+    let terraform = settings_of(world, beacon).map(|site| site.settings.terraform);
+    match (level, terraform) {
+        (Some(level), Some(terraform))
+            if levelled
+                && ((terraform.fills() && level > z) || (terraform.digs() && level < z)) =>
+        {
+            [x, y, level]
+        }
+        _ => stand,
+    }
+}
+
 /// Why [`point_anchor`] answers no anchor on a column.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NoPointAnchor {
@@ -581,19 +673,21 @@ pub enum NoPointAnchor {
     /// building is not told: what stands there is the Push's to find (item
     /// 243 (5)).
     OwnBuilding,
-    /// The voxel on the column's ground is not air: a wall stands there.
+    /// The column's top solid voxel is a wall's ([`NoStand::Walled`]): a
+    /// structure there would stand on the wall, or under one that hangs over
+    /// air.
     Walled,
 }
 
 /// The voxel a structure of one column stands in on the column `(x, y)` for a
-/// Build target of `beacon`: the voxel over the column's ground under any
-/// wall ([`ground_under_walls`]), inside the beacon's sphere as the Build
-/// mandate judges every target before it is paid for
-/// ([`crate::mandate::inside_sphere`]), and air.
+/// Build target of `beacon`: [`stand_voxel`], the voxel over the column's top
+/// solid voxel, inside the beacon's sphere as the Build mandate judges every
+/// target before it is paid for ([`crate::mandate::inside_sphere`]), on a
+/// column no building of the seat's own stands on.
 ///
-/// The sphere is judged first and at the voxel on the ground, whatever stands
-/// over it, so the answer about the sphere does not move with a wall; and the
-/// wall is told only of a voxel inside the sphere.
+/// The sphere is judged first and at the voxel over the ground under any
+/// wall ([`ground_point`]), so the answer about the sphere does not move with
+/// a wall; and the wall is told only of a column inside the sphere.
 ///
 /// Public for one reader outside the sim: the gateway's
 /// `compose_build_target` (S4's slice 1; decisions-log item 243), a planning
@@ -610,38 +704,50 @@ pub fn point_anchor(
     x: i32,
     y: i32,
 ) -> Result<[i32; 3], NoPointAnchor> {
-    let ground = ground_under_walls(world, x, y).ok_or(NoPointAnchor::NoGround)?;
-    let at = [x, y, ground.checked_add(1).ok_or(NoPointAnchor::NoGround)?];
-    let point = voxel_point(at).ok_or(NoPointAnchor::NoGround)?;
+    let ground = ground_point(world, x, y).ok_or(NoPointAnchor::NoGround)?;
+    let point = voxel_point(ground).ok_or(NoPointAnchor::NoGround)?;
     if !crate::mandate::inside_sphere(world, beacon, point) {
         return Err(NoPointAnchor::OutsideSphere);
     }
     if own_building_on(world, seat, x, y) {
         return Err(NoPointAnchor::OwnBuilding);
     }
-    match world.voxels().get(at) {
-        Some(material) if material.is_air() => Ok(at),
-        Some(_) => Err(NoPointAnchor::Walled),
-        None => Err(NoPointAnchor::NoGround),
-    }
+    stand_voxel(world, x, y).map_err(|no| match no {
+        NoStand::NoGround => NoPointAnchor::NoGround,
+        NoStand::Walled => NoPointAnchor::Walled,
+    })
+}
+
+/// Whether a point Build target of `seat`'s still to be bought -- any
+/// blueprint but a wall, on any of its beacons, whose structure is unpaid or
+/// destroyed and to be rebuilt ([`crate::mandate::needs_buying`]) -- is
+/// anchored on the column `(x, y)`: a column the seat's own wall passes
+/// over, so the structure stands in the wall line whichever is built first
+/// (decisions-log item 247). A bought one is a building, which every wall
+/// passes over already.
+fn own_point_target_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
+    let targets = world.targets();
+    targets
+        .beacons()
+        .iter()
+        .zip(targets.kinds())
+        .zip(targets.blueprints().iter().zip(targets.anchors()))
+        .zip(targets.built())
+        .enumerate()
+        .any(|(row, (((beacon, kind), (blueprint, anchor)), built))| {
+            *kind == TargetKind::Build.id()
+                && *blueprint != StructureKind::Wall.id()
+                && crate::targeting::column_of(*anchor) == [x, y]
+                && seat_of(world, *beacon) == Some(seat)
+                && crate::mandate::needs_buying(world, *beacon, row, *built)
+        })
 }
 
 /// Whether a building of `seat`'s own stands on the column `(x, y)`: one of
-/// its live beacons, or one of its live structures.
+/// its live beacons, or one of its live structures
+/// ([`crate::targeting::Ground::own_building_on`]).
 pub(crate) fn own_building_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
-    let ground = world.ground();
-    let structures = world.structures();
-    ground.stacks_on_own(seat, x, y)
-        || structures
-            .seats()
-            .iter()
-            .zip(structures.hit_points())
-            .zip(structures.positions())
-            .any(|((owner, hp), at)| {
-                SeatId::new(*owner) == seat
-                    && hp.is_alive()
-                    && crate::targeting::column_of(*at) == [x, y]
-            })
+    world.ground().own_building_on(seat, x, y)
 }
 
 /// [`ground_under_walls`], one unit to `meter` a voxel of the column's fall
@@ -901,6 +1007,7 @@ fn wall_voxel(
                 || !sphere.holds_point(point)
                 || !fillable(world, at)
                 || occupied(world, at)
+                || own_point_target_on(world, seat, x, y)
             {
                 continue;
             }
@@ -1046,11 +1153,13 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
                 .get(index)
                 .is_some_and(|hp| hp.is_alive());
         // Decision 6: a structure a fallen Spire's sphere left outside stands,
-        // and no drone raises it until a Spire is rebuilt.
-        if !going_up || !crate::mandate::inside_sphere(world, home, *anchor) {
+        // and no drone raises it until a Spire is rebuilt. Judged where the
+        // structure stands, which is the ground it was bought on and not the
+        // anchor the author wrote (decisions-log item 247).
+        let at = structures.positions().get(index).copied()?;
+        if !going_up || !crate::mandate::inside_sphere(world, home, at) {
             continue;
         }
-        let at = structures.positions().get(index).copied()?;
         return Some(BuildJob::Raise {
             structure: *built,
             at,
@@ -2419,10 +2528,19 @@ impl World {
                     let filled = ground_under_walls(self, x, y).is_some_and(|ground| {
                         lowest_air(self, x, y, ground, i32::from(top)).is_none()
                     });
+                    if filled {
+                        continue;
+                    }
+                    // A column a building stands on is never filled. A column
+                    // the wall passes over for the seat's own point target
+                    // still to be bought is not one: it is unfilled until the
+                    // structure stands there, so a wall is never counted whole
+                    // with a gap that a later removal of the target would
+                    // leave open for good (decisions-log item 247).
                     let unfillable = self.ground().building_on(x, y)
                         || voxel_point([x, y, 0])
                             .is_some_and(|point| crate::mandate::protected(self, beacon, point));
-                    if !filled && !unfillable {
+                    if !unfillable {
                         whole = false;
                         break 'columns;
                     }
@@ -2444,7 +2562,7 @@ fn wall_rebuild_barred(world: &World, row: usize, settings: BuildSettings) -> bo
 }
 
 impl World {
-    /// Link the Build target of `beacon` just written at `at` to a structure
+    /// Link the Build target of `beacon` just written in `row`, at `at`, to a structure
     /// of the beacon's that stands there half built: the structure a mandate
     /// switch paused (the switch clears the old writ's targets, spec section
     /// 5), which resumes now that the beacon is Build again and a Build row
@@ -2456,10 +2574,10 @@ impl World {
     pub(crate) fn adopt_paused(
         &mut self,
         beacon: BeaconId,
-        at: [Fx; 3],
+        written: (usize, [Fx; 3]),
         blueprint: u8,
     ) -> Option<StructureId> {
-        self.adopt_paused_metered(beacon, at, blueprint, &())
+        self.adopt_paused_metered(beacon, written, blueprint, &())
     }
 
     /// [`World::adopt_paused`], reporting the rows its search and its link
@@ -2468,12 +2586,12 @@ impl World {
     pub(crate) fn adopt_paused_metered(
         &mut self,
         beacon: BeaconId,
-        at: [Fx; 3],
+        (row, at): (usize, [Fx; 3]),
         blueprint: u8,
         meter: &dyn crate::seams::Meter,
     ) -> Option<StructureId> {
         let id = self.paused_at(beacon, at, blueprint, meter)?;
-        self.set_built_at(beacon, at, id, meter);
+        self.set_built_at(row, id);
         Some(id)
     }
 

@@ -328,40 +328,38 @@ impl Written<'_> {
     /// route re-faces.
     fn facings(&self, standing: &mut BTreeMap<Column, Standing>) -> Vec<Facing> {
         let mut facings = Vec::new();
-        // The Sentries this playbook raises, by column: the voxel each is
-        // anchored at and the step that raises it.
-        let mut raised: BTreeMap<Column, (Option<Voxel>, Option<usize>)> = BTreeMap::new();
+        // The Sentries this playbook raises, by column, and the step that
+        // raises each. A seat holds one point target per column, at any
+        // height, and its structure stands on the column's ground, so a
+        // Sentry is matched by its column and never by the height a row
+        // writes (decisions-log item 247).
+        let mut raised: BTreeMap<Column, Option<usize>> = BTreeMap::new();
         for target in &self.targets {
-            let source = match standing.get_mut(&target.column) {
-                // On a standing Sentry's own anchor: an added target is
-                // skipped by the sim, and a settings row's turns the Sentry.
-                Some(stood) if target.voxel == Some(stood.at) => {
-                    if target.added {
-                        continue;
-                    }
-                    if target.step.is_some() {
-                        stood.silenced = true;
-                    }
-                    Source::Reset(target.rotation_at.clone())
+            // On a standing Sentry's column, at any height: an added target
+            // is not written by the sim, and a settings row's carries the
+            // Sentry to it and turns it.
+            let source = if let Some(stood) = standing.get_mut(&target.column) {
+                if target.added {
+                    continue;
                 }
-                // On a stood column at another height: never built while the
-                // Sentry stands there.
-                Some(_) => continue,
-                None => {
-                    match raised.entry(target.column) {
-                        // The anchor is claimed by an earlier row of this
-                        // file: an added target is skipped.
-                        Entry::Occupied(_) => {
-                            if target.added {
-                                continue;
-                            }
-                        }
-                        Entry::Vacant(free) => {
-                            free.insert((target.voxel, target.step));
+                if target.step.is_some() {
+                    stood.silenced = true;
+                }
+                Source::Reset(target.rotation_at.clone())
+            } else {
+                match raised.entry(target.column) {
+                    // The column is claimed by an earlier row of this file:
+                    // an added target is not written.
+                    Entry::Occupied(_) => {
+                        if target.added {
+                            continue;
                         }
                     }
-                    Source::Raised(target.rotation_at.clone())
+                    Entry::Vacant(free) => {
+                        free.insert(target.step);
+                    }
                 }
+                Source::Raised(target.rotation_at.clone())
             };
             facings.push(Facing {
                 column: target.column,
@@ -370,32 +368,35 @@ impl Written<'_> {
                 source,
             });
         }
+        // A turn finds its Sentry by its column, whatever height it names,
+        // as the sim's turn finds the Sentry's target (decisions-log item
+        // 247).
         for turn in &self.turns {
             let column = (turn.tower.x, turn.tower.y);
-            let read = match standing.get_mut(&column) {
+            let (read, at) = match standing.get_mut(&column) {
                 Some(stood) => {
-                    let named = stood.at == turn.tower;
-                    if named && turn.step.is_some() {
+                    if turn.step.is_some() {
                         stood.silenced = true;
                     }
-                    named
+                    (true, stood.at)
                 }
                 None => match raised.get(&column) {
                     // Raised in an earlier step of the route, or one of the
                     // two rows is in a rule's response.
-                    Some((voxel, raised_in)) if *voxel == Some(turn.tower) => {
-                        match (raised_in, turn.step) {
+                    Some(raised_in) => {
+                        let later = match (raised_in, turn.step) {
                             (Some(raised_in), Some(turned_in)) => turned_in > *raised_in,
                             _ => true,
-                        }
+                        };
+                        (later, turn.tower)
                     }
-                    _ => false,
+                    None => (false, turn.tower),
                 },
             };
             if read {
                 facings.push(Facing {
                     column,
-                    at: Some(turn.tower),
+                    at: Some(at),
                     turns: turn.facing,
                     source: Source::Turned(turn.rotation_at.clone()),
                 });

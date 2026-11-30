@@ -23,10 +23,10 @@
       "beginner": "\"The vent this beacon was placed to cover\" only means something for a beacon placed to cover one, in the settings it starts with."
     }
   ],
-  "report_hash": "VT7xvXnmZlI=",
+  "report_hash": "tVlGe+ylfRE=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "NxwS1GvM6Qo=",
-  "verifier_version": "0.1.0-s4.1",
+  "verifier_version": "0.1.0-s4.2",
   "size_units": 2,
   "size_budget": 128
 }

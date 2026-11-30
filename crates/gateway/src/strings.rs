@@ -294,8 +294,11 @@ pub const fn target_wait(reason: pharmakos_sim::mandate::TargetBlocked) -> &'sta
         TargetBlocked::FeatureLost => "the vent or seam it was written on is lost",
         TargetBlocked::NoStructureRoom => "its seat holds as many structures as a seat may",
         TargetBlocked::ColumnClaimed => {
-            "another Build target of the same seat already holds that anchor"
+            "another Build target of the same seat already holds that column (a wall, that \
+             anchor)"
         }
+        TargetBlocked::Walled => "a wall tops its column, and a structure stands only on ground",
+        TargetBlocked::NoGround => "its column holds no ground a structure can stand on",
     }
 }
 
@@ -1286,10 +1289,10 @@ pub const WALL_BOX_OFF_THE_MAP: &str = "no ground here: the box reaches past the
 /// beacon's sphere, building's only range (S4's slice 1).
 pub const TARGET_OUTSIDE_SPHERE: &str =
     "outside the sphere: a structure is built only inside the sphere of the beacon that holds it";
-/// `compose_build_target`: a wall stands on the column's ground, inside the
-/// beacon's sphere.
-pub const TARGET_ON_A_WALL: &str =
-    "a wall stands here: a structure stands on the ground, and this column's ground is walled";
+/// `compose_build_target`: the column's top solid voxel is a wall's -- a wall
+/// stands on its ground, or hangs over it -- inside the beacon's sphere
+/// (decisions-log item 247).
+pub const TARGET_ON_A_WALL: &str = "a wall stands here: a wall tops this column, on its ground or over it, and a structure stands only on ground";
 /// `compose_build_target`: a beacon or a structure of the seat's own stands
 /// on the column (decisions-log item 246).
 pub const TARGET_ON_OWN_BUILDING: &str = "a building of your own stands on this column: one building stands on a column, so a target here would wait";
@@ -1493,7 +1496,7 @@ mod tests {
         assert_eq!(
             line(TargetBlocked::ColumnClaimed),
             "A Build target of seat 0 was not written: another Build target of the same seat \
-             already holds that anchor."
+             already holds that column (a wall, that anchor)."
         );
         for reason in TargetBlocked::ALL {
             let said = line(reason);

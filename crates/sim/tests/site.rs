@@ -2028,8 +2028,10 @@ fn a_different_blueprint_on_the_anchor_leaves_the_paused_structure_alone() {
 
 /// A dig and a wall voxel filed on a Build target's column on the tick the
 /// Quartermaster would buy it: the purchase waits, so the footing it begins
-/// refuses neither edit and nothing is charged that tick; once the column's
-/// edits stop, it is bought (R4, D1).
+/// refuses neither edit and nothing is charged that tick (R4, D1). The wall
+/// voxel left on top is no ground, so the target waits while it stands
+/// (decisions-log item 247); once it is dug out and the column's edits stop,
+/// the target is bought, standing on the ground as it lies then.
 #[test]
 fn a_purchase_waits_for_an_edit_filed_on_its_column_the_same_tick() {
     let mut world = fixture(settings(Terraform::None, 0, false), UnitKind::BuildDrone);
@@ -2062,8 +2064,33 @@ fn a_purchase_waits_for_an_edit_filed_on_its_column_the_same_tick() {
     assert_eq!(world.footing_refusals().sets, 0, "no edit was refused");
     assert_eq!(world.voxels().get([x, y, g]), Some(wall), "both landed");
     assert_eq!(treasury(world), before, "nothing was charged");
+    let walled = run(&mut runner, 60, &[EventKind::StructureQueued]);
+    assert!(
+        walled.is_empty(),
+        "a wall tops the column, and a structure stands only on ground: {walled:?}"
+    );
+    runner
+        .world_mut()
+        .request_voxel_edit(VoxelEdit::Set {
+            at: [x, y, g],
+            material: Material::AIR,
+            by: Some(SEAT),
+        })
+        .expect("files");
     let later = run(&mut runner, 60, &[EventKind::StructureQueued]);
     assert_eq!(later.len(), 1, "bought once the column is quiet");
+    let structures = runner.world().structures();
+    let stands = structures
+        .kinds()
+        .iter()
+        .zip(structures.positions())
+        .find(|(kind, _)| **kind == StructureKind::Autocannon.id())
+        .map(|(_, point)| point.map(Fx::floor_voxels));
+    assert_eq!(
+        stands,
+        Some([x, y, g]),
+        "on the ground the dig left, one voxel under the anchor written"
+    );
 }
 
 /// A Build beacon of seat 0's away from the core, on Build with a drone's

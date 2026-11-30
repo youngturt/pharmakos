@@ -426,8 +426,14 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// of one of the seat's own beacons (`E0422`) and of two Build targets one
 /// step writes on one column (`W0714`), and the snapshot it is handed holds
 /// each Build target's wait, so its reports are not comparable with
-/// `0.1.0-s4.0`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.1";
+/// `0.1.0-s4.0`'s. `0.1.0-s4.2` from the build sites' second lane (a Build
+/// target stands on the ground, decisions-log item 247): a seat holds one
+/// point target per column, so `W0714` reads only point targets, a
+/// `remove_build_target` row clears every target the step wrote on its
+/// column, and a wall beside a point target on one column says nothing,
+/// since the wall passes over it; its reports are not comparable with
+/// `0.1.0-s4.1`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.2";
 
 /// Everything one verification is a function of, apart from the depth.
 ///
