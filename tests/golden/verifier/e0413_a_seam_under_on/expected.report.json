@@ -23,10 +23,10 @@
       "beginner": "Buildings stand on vents. A seam is dug, not built on."
     }
   ],
-  "report_hash": "kc7AmAml8fQ=",
+  "report_hash": "dHVQy+vjC40=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "NEzUNuia/Us=",
-  "verifier_version": "0.1.0-s4.1",
+  "verifier_version": "0.1.0-s4.2",
   "size_units": 2,
   "size_budget": 128
 }

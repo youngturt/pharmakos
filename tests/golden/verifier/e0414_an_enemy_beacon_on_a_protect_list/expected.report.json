@@ -23,10 +23,10 @@
       "beginner": "A Defend beacon protects your own beacons, and an Attack beacon attacks an enemy's."
     }
   ],
-  "report_hash": "i/qA3RMG2Fk=",
+  "report_hash": "6nx3VRCGRL8=",
   "rules_hash": "VVWOiBEOv0A=",
   "plan_fingerprint": "nApc7Csh3Ds=",
-  "verifier_version": "0.1.0-s4.1",
+  "verifier_version": "0.1.0-s4.2",
   "size_units": 2,
   "size_budget": 128
 }

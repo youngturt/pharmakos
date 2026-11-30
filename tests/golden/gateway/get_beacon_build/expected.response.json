@@ -176,7 +176,7 @@
       "Wall at voxel 360, 24, 36, filling the box from voxel 360, 24, 0 to voxel 362, 24, 40",
       "Generator at a spot on Heat vent (324, 16)",
       "Generator at a spot on the nearest heat vent (nearest by travel, read when the step starts)",
-      "Mortar at voxel 360, 24, 36"
+      "Mortar at voxel 360, 24, 36, standing on that column's ground, its height the level terraform works toward"
     ],
     "lists": [
       {

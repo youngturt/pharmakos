@@ -1441,7 +1441,7 @@ W0713  WARNING  schedule, conflicts and staleness  raised at: lint
   A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
 
 W0714  WARNING  schedule, conflicts and staleness  raised at: lint
-  this Build target names column {x}, {y}, as an earlier Build target of this step does; one building stands on a column, so this one is not built while the other stands.
+  this Build target names column {x}, {y}, as an earlier Build target of this step does; a seat holds one Build target other than a wall on a column, so this one is not written.
   Two buildings cannot share a column. Move one of them to a column of its own.
 
 I0001  INFO  information  raised at: estimate
