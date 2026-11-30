@@ -389,13 +389,20 @@ const NAMED_TICKS_KEPT: &[(&str, u32, &str)] = &[
     ),
 ];
 
-/// Every tick a scenario's text names -- its comments, its notes and the
-/// comments of the playbooks it seals -- is a tick one of its match's events
-/// fires on, unless the sentence is a deadline (`by tick`, `before tick`) or
-/// the tick is one [`NAMED_TICKS_KEPT`] keeps. A chain re-blessed after a
-/// behaviour change moves its events, and `by_tick` is only a deadline, so a
-/// note quoting an old tick would otherwise go on passing:
+/// Every tick a scenario writes as `tick N` (or `ticks N, M and K`) -- in its
+/// comments and notes, and in the playbooks and sealed files its seats seal --
+/// is a tick one of its match's events lands on, unless the sentence is a
+/// deadline (`by tick`, `before tick`), a range (`ticks 1 to 3 600`), or the
+/// tick is one [`NAMED_TICKS_KEPT`] keeps. A chain re-blessed after a
+/// behaviour change moves its events, earlier or later, and `by_tick` is only
+/// a deadline, so a note quoting an old tick would otherwise go on passing:
 /// `brownout-by-recycle` said 4911 long after its recycle had moved to 4296.
+///
+/// What it cannot see: a tick written without the word (`at 776`), which is
+/// why the scenarios write `at tick 776` (scenarios/README.md); and which
+/// event a tick names: any event of the match on that tick passes it. A kept
+/// tick is kept wherever its file names it.
+///
 /// Returns the kept ticks it met, `(file name, tick)`.
 fn named_ticks_fire(
     source: &str,
@@ -406,8 +413,13 @@ fn named_ticks_fire(
         played.events.iter().map(|event| event.tick).collect();
     let mut files = vec![source.to_owned()];
     for seat in &loaded.seats {
-        if let scenario::SeatKind::Playbook(path) = &seat.kind {
-            files.push(path.clone());
+        match &seat.kind {
+            scenario::SeatKind::Playbook(path) => files.push(path.clone()),
+            scenario::SeatKind::Sealed(folder) => files.extend(
+                (1..=loaded.segments.len())
+                    .map(|round| scenario::sealed_file(folder, u32::try_from(round).unwrap())),
+            ),
+            scenario::SeatKind::Safe | scenario::SeatKind::Builtin => {}
         }
     }
     let mut met = Vec::new();
@@ -448,9 +460,11 @@ enum Token {
     Mark(char),
 }
 
-/// The text's tokens, each with its line (from 1). A number's digits may be
-/// grouped in threes by single spaces, as the docs write them (`9 600`); a
-/// comment's `//` is a mark, so a sentence reads on across a line break.
+/// The text's tokens, each with its line (from 1). A number may be grouped
+/// in threes by single spaces after a leading run of one to three digits, as
+/// the docs write them (`9 600`). A `/` makes no token, so a sentence reads
+/// on across a comment's line break (`at tick` / `// 721`); a word is read in
+/// lower case, so a sentence may open with `Ticks`.
 fn tokens(text: &str) -> Vec<(usize, Token)> {
     let chars: Vec<char> = text.chars().collect();
     let digit_at = |at: usize| chars.get(at).is_some_and(char::is_ascii_digit);
@@ -462,15 +476,18 @@ fn tokens(text: &str) -> Vec<(usize, Token)> {
             while digit_at(at) {
                 digits.extend(chars.get(at));
                 at += 1;
-                // A group of three after one space, and no fourth digit.
-                if !digit_at(at)
-                    && chars.get(at) == Some(&' ')
+            }
+            // Groups of three after one space, each with no fourth digit,
+            // after a leading run of one to three.
+            if digits.len() <= 3 {
+                while chars.get(at) == Some(&' ')
                     && digit_at(at + 1)
                     && digit_at(at + 2)
                     && digit_at(at + 3)
                     && !digit_at(at + 4)
                 {
-                    at += 1;
+                    digits.extend(chars.get(at + 1..at + 4).into_iter().flatten());
+                    at += 4;
                 }
             }
             if let Ok(number) = digits.parse() {
@@ -479,7 +496,7 @@ fn tokens(text: &str) -> Vec<(usize, Token)> {
         } else if c.is_alphanumeric() || c == '_' {
             let mut word = String::new();
             while let Some(&c) = chars.get(at).filter(|c| c.is_alphanumeric() || **c == '_') {
-                word.push(c);
+                word.extend(c.to_lowercase());
                 at += 1;
             }
             out.push((line, Token::Word(word)));
@@ -497,8 +514,9 @@ fn tokens(text: &str) -> Vec<(usize, Token)> {
 
 /// The ticks the text names as a tick something happens on, each with its
 /// line: `tick N`, and a list after `ticks` (`ticks 686 and 716`, `ticks
-/// 241, 526 and 811`). A deadline (`by tick N`, `before tick N`) names no
-/// event's tick, and is left out.
+/// 241, 526 and 811`, `ticks 241, 526, and 811`). A deadline (`by tick N`,
+/// `before tick N`) and a range (`ticks 1 to 3 600`) name no event's tick,
+/// and are left out.
 fn named_ticks(text: &str) -> Vec<(usize, u32)> {
     let tokens = tokens(text);
     let mut found = Vec::new();
@@ -514,16 +532,22 @@ fn named_ticks(text: &str) -> Vec<(usize, u32)> {
         }
         let mut next = index + 1;
         while let Some((line, Token::Number(tick))) = tokens.get(next) {
-            found.push((*line, *tick));
-            let joined = match tokens.get(next + 1) {
-                Some((_, Token::Mark(','))) => true,
-                Some((_, Token::Word(word))) => word == "and" || word == "to" || word == "or",
-                _ => false,
-            };
-            if !joined {
+            let word_at = |at: usize, wanted: &str| matches!(tokens.get(at), Some((_, Token::Word(word))) if word == wanted);
+            if word_at(next + 1, "to") {
+                // A range, `N to M`: its ends bound a span and name no event.
                 break;
             }
-            next += 2;
+            found.push((*line, *tick));
+            next += match tokens.get(next + 1) {
+                Some((_, Token::Mark(',')))
+                    if word_at(next + 2, "and") || word_at(next + 2, "or") =>
+                {
+                    3
+                }
+                Some((_, Token::Mark(','))) => 2,
+                Some((_, Token::Word(word))) if word == "and" || word == "or" => 2,
+                _ => break,
+            };
         }
     }
     found
@@ -536,6 +560,15 @@ fn the_named_tick_scanner_reads_the_ways_a_scenario_names_a_tick() {
         |text: &str| -> Vec<u32> { named_ticks(text).into_iter().map(|(_, t)| t).collect() };
     assert_eq!(ticks("lands at tick 721 and its"), [721]);
     assert_eq!(ticks("land at ticks 241, 526 and 811."), [241, 526, 811]);
+    assert_eq!(ticks("land at ticks 241, 526, and 811."), [241, 526, 811]);
+    assert_eq!(ticks("Tick 5 opens it"), [5]);
+    assert_eq!(ticks("Ticks 1 to 3 600 are round 1"), Vec::<u32>::new());
+    assert_eq!(ticks("at tick 1262 100 voxels away"), [1262]);
+    assert_eq!(ticks("at tick 24 206."), [24206]);
+    assert_eq!(
+        ticks("(ticks 10489, 11032 and\n// 24247), and"),
+        [10489, 11032, 24247]
+    );
     assert_eq!(ticks("commit at ticks 686 and 716."), [686, 716]);
     assert_eq!(ticks("lands at tick\n// 721) and"), [721]);
     assert_eq!(ticks("to tick 9 600."), [9600]);

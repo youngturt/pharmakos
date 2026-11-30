@@ -54,7 +54,7 @@
     { "index": 2, "length_ms": 30000, "note": "Round 3." },
     { "index": 3, "length_ms": 30000, "note": "Round 4." },
     { "index": 4, "length_ms": 30000, "note": "Round 5." },
-    { "index": 5, "length_ms": 30000, "note": "Round 6, the last: its final tick, 3600, is the match's." }
+    { "index": 5, "length_ms": 30000, "note": "Round 6, the last: its final tick, tick 3600, is the match's." }
   ],
 
   "assertions": [

@@ -295,13 +295,18 @@ the sim's.
 `by_tick` is **required**. An assertion with no deadline is satisfied by the end
 of the match, which is not an assertion.
 
-`by_tick` is a deadline, so an event that moves earlier still passes it. The
-ticks a scenario's text names are held to the match instead.
+`by_tick` is a deadline, so an event that moves, earlier or later within its
+deadline, still passes it. The ticks a scenario's text names are held to the
+match instead. For every scenario the acceptance test plays,
 `crates/gamectl/tests/scenarios.rs` reads every `tick N` and `ticks N and M` in
-a scenario file and in the playbooks it seals, and fails unless an event of the
+the scenario file and in what its seats seal, and fails unless an event of the
 played match lands on that tick. It skips a deadline (`by tick N`, `before tick
-N`). A tick quoted as history is listed in `NAMED_TICKS_KEPT` with the reason.
-When a re-bless moves an event, write the tick it lands on now.
+N`) and a range (`ticks 1 to 3 600`). A tick quoted as history is listed in
+`NAMED_TICKS_KEPT` with the reason. So write a tick something happens on as
+`tick N` (`at tick 776`, not `at 776`), which the test reads, and when a
+re-bless moves an event, write the tick it lands on now. The nightly arms and
+the arena match are played over seed sets, not by the acceptance test, so their
+text is not read.
 
 `golden` is a repository-relative path under **`tests/golden/scenarios/`**,
 ending `.hashes.txt`, by the path rule above. It need not exist yet: the task that first drives the run

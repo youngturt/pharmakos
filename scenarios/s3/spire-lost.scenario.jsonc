@@ -21,9 +21,9 @@
 // structure table, crates/sim/src/spire.rs, and crates/sim/tests/spire.rs'
 // `the_sphere_returns_to_its_base_on_the_tick_the_spire_is_destroyed` holds
 // the rule). The raiders then take the stone itself, still in reach of the
-// aim, at 22501. `event_fired` has no value predicate (register M-05), so the
+// aim, at tick 22501. `event_fired` has no value predicate (register M-05), so the
 // chain is what pins which structure fell. Seat 0's commander, standing at
-// the stone, dies to the same raid at 22571: the seat is defeated and the
+// the stone, dies to the same raid at tick 22571: the seat is defeated and the
 // match ends there, short of round 4's eight minutes (the defeat rule,
 // decisions-log item 235).
 {
@@ -55,7 +55,7 @@
     { "assert": "event_fired", "event": "licence_awarded", "seat": 0, "by_tick": 9600,
       "note": "Round 2's settlement awards seat 0 the licence, as in resonance-spire." },
     { "assert": "event_fired", "event": "attack_launched", "seat": 1, "by_tick": 16000,
-      "note": "Seat 1's force launches at 320 s of round 3, tick 16000; the Spire was finished at 11709." },
+      "note": "Seat 1's force launches at 320 s of round 3, tick 16000; the Spire was finished at tick 11709." },
     { "assert": "event_fired", "event": "structure_destroyed", "seat": 0, "by_tick": 22324,
       "note": "Round 4: the Spire falls to the raid at tick 22324, seat 0's first loss of the match; the stone's sphere is its base from that tick." },
     { "assert": "event_fired", "event": "beacon_destroyed", "seat": 0, "by_tick": 22501,
