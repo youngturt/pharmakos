@@ -999,6 +999,16 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // Item 249: a `recycle_structure` row whose column holds no structure
+    // the row can recycle, as far as the snapshot and the file say. A
+    // warning: the Ledger does not predict what will stand there when the
+    // row runs, and the Push fails the step `no_structure_there`.
+    Entry {
+        code: "W0503",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Entry {
         code: "E0601",

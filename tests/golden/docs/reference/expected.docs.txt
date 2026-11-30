@@ -60,7 +60,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-125 messages. A field's name is the one the canonical form writes, which is
+126 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -357,6 +357,7 @@ gp.v1.InterfaceRow
   remove_build_target          6   gp.v1.RemoveBuildTargetRow
   queue_structure              7   gp.v1.QueueStructureRow
   install_rote                 8   gp.v1.InstallRoteRow
+  recycle_structure            10  gp.v1.RecycleStructureRow
 
 gp.v1.InterfaceStep
   beacon                       1   gp.v1.BeaconRef
@@ -493,6 +494,9 @@ gp.v1.Reading
 
 gp.v1.RecycleRow
 
+gp.v1.RecycleStructureRow
+  structure                    1   gp.v1.Voxel
+
 gp.v1.RemoveBuildTargetRow
   anchor                       1   gp.v1.Location
 
@@ -590,6 +594,7 @@ gp.v1.RulesTable.InterfaceTimes
   recycle_ms                   9   int32
   place_beacon_deploy_ms       10  int32
   install_rote_ms              11  int32
+  recycle_structure_ms         12  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -951,7 +956,7 @@ gp.v1.Playbook.Kind
 
 ## Diagnostics
 
-129 codes. A code is language-neutral, append-only and never
+130 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1359,6 +1364,10 @@ W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired b
 W0502  WARNING  settings and recycle  raised at: structure
   `{name}` is on this protect list more than once; its guards escort it once, and the repeat only adds a field to the edit.
   This asset is already on the list. Naming it again changes nothing.
+
+W0503  WARNING  settings and recycle  raised at: lint
+  this seat's snapshot shows no structure of this beacon's on column {x}, {y}, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.
+  A recycle names a structure the visited beacon already has. Check the structure's column on the map.
 
 E0601  ERROR  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; set `allow_dormant_beacons` to accept the shortfall instead.

@@ -179,10 +179,12 @@ pub fn event_text(event: &Event) -> String {
         EventKind::AssetRepaired => {
             format!("A repair drone brought an asset of {seat} back to full.")
         }
-        EventKind::StructureRecycled => format!(
-            "A structure of {seat} left its dropped Build target and was recycled for $ {}.",
-            event.value
-        ),
+        // A structure is recycled when its Build target is dropped or
+        // removed, by a `recycle_structure` row, or with its beacon
+        // (decisions-log item 249), so the words name no one cause.
+        EventKind::StructureRecycled => {
+            format!("A structure of {seat} was recycled for $ {}.", event.value)
+        }
         EventKind::GroundRefilled => {
             format!("A Build beacon of {seat} refilled a crater to the ground it was made at.")
         }
@@ -593,6 +595,10 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
              installed"
         }
         StepFailure::RoteUnwritten => "the rote could not be stored, so nothing was installed",
+        StepFailure::NoStructureThere => {
+            "no structure of that beacon's stands on the column the row named, so nothing was \
+             recycled"
+        }
     }
 }
 
@@ -1391,10 +1397,7 @@ mod tests {
             "A repair drone brought an asset of seat 1 back to full."
         );
         let text = event_text(&event(EventKind::StructureRecycled, Some(0), 22));
-        assert_eq!(
-            text,
-            "A structure of seat 0 left its dropped Build target and was recycled for $ 22."
-        );
+        assert_eq!(text, "A structure of seat 0 was recycled for $ 22.");
         let text = event_text(&event(EventKind::GroundRefilled, Some(2), 0));
         assert_eq!(
             text,

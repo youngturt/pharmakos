@@ -76,7 +76,12 @@ const SCENARIOS: &[&str] = &[
     A_SENTRY_AT_THE_CORE,
     BUILD_TARGET_ON_A_BEACON_COLUMN,
     BUILD_TARGET_OFF_THE_GROUND,
+    RECYCLE_A_STRUCTURE,
 ];
+
+/// Recycle a structure on site (decisions-log item 249): an Autocannon
+/// raised, then recycled by its column, refunded and not rebuilt.
+const RECYCLE_A_STRUCTURE: &str = "scenarios/s4/recycle-a-structure.scenario.jsonc";
 
 /// A Build target stands on the ground (decisions-log item 247): a Sentry
 /// written in the air and an Autocannon written in the rock, each bought on
@@ -406,6 +411,7 @@ fn the_committed_list_is_the_whole_set() {
                 "a-sentry-at-the-core",
                 "build-target-off-the-ground",
                 "build-target-on-a-beacon-column",
+                "recycle-a-structure",
                 "sealed-replay",
             ][..],
         ),
@@ -1032,6 +1038,26 @@ fn targets_written_off_the_ground_are_built_on_it() {
     assert_eq!(count("structure_queued"), 2, "both bought");
     assert_eq!(count("structure_completed"), 2, "and both raised whole");
     assert_eq!(count("build_target_blocked"), 0, "and neither waits");
+}
+
+/// `recycle-a-structure` on its beats (decisions-log item 249): its events
+/// log committed beside its chain; seat 0's Autocannon bought and raised
+/// once, recycled once by the row, and with `rebuild_destroyed` set never
+/// bought again, and no step failed.
+#[test]
+fn a_structure_is_recycled_on_site() {
+    let played = played_on_its_beats("recycle-a-structure", RECYCLE_A_STRUCTURE, &[]);
+    let count = |kind: &str| {
+        played
+            .events
+            .iter()
+            .filter(|event| event.kind == kind && event.seat == Some(0))
+            .count()
+    };
+    assert_eq!(count("structure_queued"), 1, "bought once");
+    assert_eq!(count("structure_completed"), 1, "raised whole");
+    assert_eq!(count("structure_recycled"), 1, "recycled by the row");
+    assert_eq!(count("step_failed"), 0, "and no step failed");
 }
 
 #[test]

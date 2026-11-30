@@ -4772,10 +4772,15 @@ impl World {
     /// build cost scaled by condition — and "removal books destruction credit
     /// exactly as destruction does, through the damage split". So this sets the
     /// beacon's hit points to zero and lets the ordinary death path run: the
-    /// match phase ruins its structures, re-homes its units and reports it,
-    /// and [`crate::credit`] apportions whatever damage anybody had already
-    /// done to it. A removal path of its own would have been a second way for a
-    /// beacon to die, and the two would have drifted.
+    /// match phase re-homes its units and reports it, and [`crate::credit`]
+    /// apportions whatever damage anybody had already done to it. A removal
+    /// path of its own would have been a second way for a beacon to die, and
+    /// the two would have drifted.
+    ///
+    /// Its structures are recycled first, each refunded as a
+    /// `recycle_structure` row refunds one, so the death path finds none of
+    /// them to ruin (decisions-log item 249, the owner's answer of
+    /// 2026-11-29): a destroyed beacon's structures are still ruined.
     ///
     /// `false` when the beacon is not the seat's own, or is already dead.
     pub fn recycle_beacon(&mut self, seat: SeatId, beacon: BeaconId) -> bool {
@@ -4814,6 +4819,7 @@ impl World {
         // Work paid for in advance and not yet done is the seat's `$` still,
         // and goes back whole, apart from the recycle's refund (S2's `site`).
         self.return_site_funds(row);
+        self.recycle_structures_of(seat, beacon, meter);
         if let Some(slot) = self.beacons.hit_points_mut().get_mut(row) {
             *slot = Hp::ZERO;
         }
@@ -10346,7 +10352,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "55558e88110ebf40",
+            "d0a358c8fa92f3e2",
             "the committed table's rules hash is the one every golden names"
         );
     }
@@ -11024,7 +11030,7 @@ mod decision_visits {
     }
 
     #[test]
-    fn a_recycle_charges_its_core_search() {
+    fn a_recycle_charges_its_core_search_and_every_structure_row() {
         let mut world = world();
         let (_, _, at) = core(&world);
         let seat = SeatId::new(0);
@@ -11032,13 +11038,64 @@ mod decision_visits {
         let placed = world
             .place_beacon(seat, site, MandateKind::Build)
             .unwrap_or_else(|_| panic!("placed"));
-        let rows = n(world.beacons().ids().len());
-        // The beacon's value asks whether it is its seat's core: every row.
+        for dx in [6, 8] {
+            let stand = beside(&world, at, dx);
+            world
+                .raise_structure(seat, placed, StructureKind::Autocannon, stand)
+                .unwrap_or_else(|| panic!("raised"));
+        }
+        // The beacon's value asks whether it is its seat's core, every beacon
+        // row, and its structures go with it, every structure row
+        // (decisions-log item 249).
+        let rows = n(world.beacons().ids().len() + world.structures().ids().len());
         assert_eq!(
             measured(&mut world, |world, meter| assert!(
                 world.recycle_beacon_metered(seat, placed, meter)
             )),
             rows
+        );
+    }
+
+    /// A `recycle_structure` row charges the structure rows up to the one it
+    /// finds and every target row its removal reads; one that finds nothing
+    /// charges every structure row and no target row (decisions-log item 249).
+    #[test]
+    fn a_recycle_row_charges_its_structure_search_and_its_target_removal() {
+        let mut world = world();
+        let (core, _, at) = core(&world);
+        let seat = SeatId::new(0);
+        let mut columns = Vec::new();
+        for dx in [4, 6, 8] {
+            let stand = beside(&world, at, dx);
+            world
+                .raise_structure(seat, core, StructureKind::Autocannon, stand)
+                .unwrap_or_else(|| panic!("raised"));
+            columns.push(crate::targeting::column_of(stand));
+        }
+        let second = columns.get(1).copied().unwrap_or_else(|| panic!("three"));
+        let found = world
+            .structures()
+            .positions()
+            .iter()
+            .position(|held| crate::targeting::column_of(*held) == second)
+            .unwrap_or_else(|| panic!("the second"));
+        let targets = n(world.targets().len().try_into().unwrap_or(usize::MAX));
+        assert_eq!(
+            measured(&mut world, |world, meter| assert!(
+                world
+                    .recycle_structure_at(seat, core, second, meter)
+                    .is_ok()
+            )),
+            n(found + 1) + targets
+        );
+        let structures = n(world.structures().ids().len());
+        let empty = crate::targeting::column_of(beside(&world, at, 12));
+        assert_eq!(
+            measured(&mut world, |world, meter| assert_eq!(
+                world.recycle_structure_at(seat, core, empty, meter),
+                Err(crate::interpreter::StepFailure::NoStructureThere)
+            )),
+            structures
         );
     }
 

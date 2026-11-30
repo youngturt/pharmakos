@@ -1254,6 +1254,19 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
             )
         ),
         Some(interface_row::Row::InstallRote(install)) => install_words(install),
+        // A structure is named by its column; the height is not read
+        // (decisions-log item 249). Plain words, as the install row's are.
+        Some(interface_row::Row::RecycleStructure(recycle)) => {
+            if let Some(voxel) = recycle.structure.as_ref() {
+                cat!(
+                    s::ROW_RECYCLE_STRUCTURE,
+                    " ",
+                    format!("{}, {}", voxel.x, voxel.y)
+                )
+            } else {
+                cat!(s::ROW_RECYCLE_NO_STRUCTURE)
+            }
+        }
     }
 }
 

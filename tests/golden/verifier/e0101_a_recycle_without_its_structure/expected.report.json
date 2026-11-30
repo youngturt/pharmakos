@@ -1,0 +1,33 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0101",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/recycle_structure/structure",
+      "message": "`structure` is required and is missing.",
+      "beginner": "A part that every playbook must have is not here."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "byGEX9lqLyY=",
+  "rules_hash": "0KNYyPqS8+I=",
+  "plan_fingerprint": "c9ZMRgJhEAw=",
+  "verifier_version": "0.1.0-s4.3",
+  "size_units": 1,
+  "size_budget": 128
+}
+

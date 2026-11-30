@@ -256,7 +256,8 @@ range narrows to 12–49.
   drone, by where it stands. A column a wall tops waits `walled`, one with no ground `no_ground`.
 - **A seat holds one point target per column** (decisions-log item 247). A removal and an install
   row's turn find the target anchored at the voxel they name, or else the point target on its
-  column at any height; a settings edit carries a structure to the entry on its column of the same
+  column at any height; a `recycle_structure` row finds the live structure on its column, not a
+  target, and takes that column's point target with it (decisions-log item 249); a settings edit carries a structure to the entry on its column of the same
   blueprint. A wall is found by its exact anchor, and a wall and a point target claim nothing of
   each other: the seat's own wall passes over the column of its own point target still to be
   bought inside the box, so the structure stands in the wall line whichever would be built first,

@@ -2,8 +2,8 @@
   "format": "pharmakos.save",
   "stamp": {
     "format_version": 5,
-    "rules_hash": "55558e88110ebf40",
-    "verifier_version": "0.1.0-s4.2",
+    "rules_hash": "d0a358c8fa92f3e2",
+    "verifier_version": "0.1.0-s4.3",
     "snapshot_version": 19
   },
   "config": {
@@ -30,7 +30,7 @@
         "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 362, \"y\": 22, \"z\": 36}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
         "round": 1,
         "filed_by_the_gateway": false,
-        "report_hash": "9b2c2f3e36ba10d1",
+        "report_hash": "fd9a2e06747f24d4",
         "plan_fingerprint": "d1351838b896f30e"
       },
       "handles": [],
@@ -44,7 +44,7 @@
         "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"wait0\", \"hold\": {\"ms\": 250}}, {\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 360, \"y\": 357, \"z\": 29}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
         "round": 1,
         "filed_by_the_gateway": false,
-        "report_hash": "f186326b98299efc",
+        "report_hash": "7daf2ee2c995961f",
         "plan_fingerprint": "9ee8fe8250f5fc51"
       },
       "handles": [],

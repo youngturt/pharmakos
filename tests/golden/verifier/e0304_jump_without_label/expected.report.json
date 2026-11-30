@@ -9,10 +9,10 @@
       "beginner": "This says to jump, but not where to."
     }
   ],
-  "report_hash": "F/mvt5/pL08=",
-  "rules_hash": "VVWOiBEOv0A=",
+  "report_hash": "L5PxVCqbaM0=",
+  "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "02NhsXDZGo4=",
-  "verifier_version": "0.1.0-s4.2",
+  "verifier_version": "0.1.0-s4.3",
   "size_units": 1,
   "size_budget": 128
 }

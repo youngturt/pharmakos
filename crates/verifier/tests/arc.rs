@@ -615,7 +615,7 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
         "{}",
         arc.message
     );
-    assert_eq!(arc.fix, None);
+    assert!(arc.fix.is_some(), "the recycle Fix: see the test below");
 
     // A turn naming its voxel.
     let turn_to = |z: i32, turns: u32| {
@@ -693,6 +693,46 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
     });
     let found = arcs(&check(&idle, &theirs, &snapshot, &rules));
     assert!(found.is_empty(), "{:?}", said(&found));
+}
+
+/// A Sentry that stands has no row to turn, so its warning's Fix recycles it:
+/// a visit to its beacon, first in the route (decisions-log item 249). A
+/// `recycle_structure` row of the route on its column, at any height, takes
+/// it down, and its warning goes.
+#[test]
+fn a_standing_sentry_is_offered_its_recycle_and_a_recycle_silences_it() {
+    let (snapshot, core, sentry) = a_world_with_a_standing_sentry();
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    let rules = rules();
+    let with_rows = |rows: &str| arcs(&check(&playbook(&visit(rows)), &scope, &snapshot, &rules));
+    let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let found = arcs(&check(&idle, &scope, &snapshot, &rules));
+    let arc = only(&found);
+    let (title, patch) = arc.fix.clone().expect("the recycle Fix");
+    assert_eq!(
+        title,
+        "Recycle the Sentry: visit its beacon first and take it down"
+    );
+    assert_eq!(
+        patch,
+        format!(
+            r#"[{{"op":"add","path":"/declarative/route/0","value":{{"label":"recycle the Sentry","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"recycle_structure":{{"structure":{{"x":{},"y":{},"z":{}}}}}}}]}}}}}}]"#,
+            sentry.x, sentry.y, sentry.z
+        )
+    );
+    // A recycle of it in the route, named at any height, takes it down.
+    let recycled = with_rows(&format!(
+        r#"{{"recycle_structure":{{"structure":{{"x":{},"y":{},"z":{}}}}}}}"#,
+        sentry.x,
+        sentry.y,
+        sentry.z.saturating_add(4)
+    ));
+    assert!(recycled.is_empty(), "recycled: {:?}", said(&recycled));
 }
 
 /// A standing Sentry is found by its column, at any height a row writes, as
@@ -794,4 +834,35 @@ fn a_core_its_mining_drone_is_homed_to_is_read_as_mining() {
         "no drone is homed to the core: {:?}",
         said(&none)
     );
+}
+
+/// `W0503` (decisions-log item 249) reads the snapshot: a
+/// `recycle_structure` row on the column of a structure of the beacon's that
+/// stands there says nothing, and one on a column the snapshot shows empty
+/// and no row builds on is warned.
+#[test]
+fn a_recycle_reads_the_snapshots_structures() {
+    let (snapshot, core, sentry) = a_world_with_a_standing_sentry();
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    let rules = rules();
+    let codes = |x: i32, y: i32| {
+        let row = format!(
+            r#"{{"recycle_structure":{{"structure":{{"x":{x},"y":{y},"z":{}}}}}}}"#,
+            sentry.z.saturating_add(3)
+        );
+        check(&playbook(&visit(&row)), &scope, &snapshot, &rules)
+            .diagnostics
+            .iter()
+            .map(|found| found.code.clone())
+            .collect::<Vec<_>>()
+    };
+    let standing = codes(sentry.x, sentry.y);
+    assert!(!standing.iter().any(|code| code == "W0503"), "{standing:?}");
+    let empty = codes(sentry.x.saturating_add(3), sentry.y.saturating_add(3));
+    assert!(empty.iter().any(|code| code == "W0503"), "{empty:?}");
 }

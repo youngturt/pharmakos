@@ -1,0 +1,40 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0402",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/recycle_structure/structure",
+      "message": "the voxel (9999, 15, 55) lies outside the map, which is 384 by 384 by 64.",
+      "beginner": "That place is off the edge of the world.",
+      "map_refs": [
+        {
+          "x": 9999,
+          "y": 15,
+          "z": 55
+        }
+      ]
+    }
+  ],
+  "report_hash": "K11fFWKbiKQ=",
+  "rules_hash": "0KNYyPqS8+I=",
+  "plan_fingerprint": "nku6cKyvRiQ=",
+  "verifier_version": "0.1.0-s4.3",
+  "size_units": 1,
+  "size_budget": 128
+}
+

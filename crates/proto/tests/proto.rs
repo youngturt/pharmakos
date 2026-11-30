@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 9,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), and revision 9 S4's slice 1 rows"
+        table.revision, 10,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, and revision 10 the structure recycle's time"
     );
 
     let pathing = table.pathing.expect("the pathing block");
@@ -1345,6 +1345,30 @@ fn point_seventys_row_is_omitted_from_the_table_and_ruled_in_the_readme() {
     assert!(
         ruled.contains("Ruled, not a placeholder") && !ruled.contains("**PLACEHOLDER**"),
         "point 70 is the owner's ruling, not a guess"
+    );
+}
+
+/// The structure recycle's time, the owner's 2.5 s of 2026-11-29
+/// (decisions-log item 249), in the table and ruled in the README.
+#[test]
+fn the_structure_recycles_row_is_the_owners_and_ruled_in_the_readme() {
+    let times = committed_rules_table()
+        .interface_times
+        .expect("the interface_times block");
+    assert_eq!(
+        times.recycle_structure_ms, 2_500,
+        "decisions-log item 249: the owner's 2.5 s"
+    );
+    let readme = fs::read_to_string(workspace_root().join("rules").join("README.md"))
+        .expect("reading rules/README.md");
+    let opening = "| `interface_times.recycle_structure_ms` 2500 |";
+    let line = readme
+        .lines()
+        .find(|line| line.starts_with(opening))
+        .unwrap_or_else(|| panic!("rules/README.md has no table row opening {opening}"));
+    assert!(
+        line.contains("Ruled, not a placeholder") && !line.contains("**PLACEHOLDER**"),
+        "the 2.5 s is the owner's answer, not a guess"
     );
 }
 

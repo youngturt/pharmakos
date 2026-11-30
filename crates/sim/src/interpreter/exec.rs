@@ -753,7 +753,8 @@ fn bind_rows(
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
-            | Row::InstallRote { .. } => {
+            | Row::InstallRote { .. }
+            | Row::RecycleStructure { .. } => {
                 continue;
             }
         };
@@ -1300,9 +1301,11 @@ fn run_deploy(
 /// the step `feature_lost` instead. `bindings` are the step's, and `slot` is
 /// where this row's first one is.
 ///
-/// The one row that does more than write a column is [`Row::Recycle`], which
-/// takes the beacon out of the world; it is applied last of its visit because
-/// the rows after it would have nothing to write to, which
+/// Three rows do more than write a column: [`Row::InstallRote`], which writes
+/// a Sentry's rote and turns it, [`Row::RecycleStructure`], which takes one of
+/// the beacon's structures out of the world, and [`Row::Recycle`], which
+/// takes the beacon out with its structures; that one is applied last of its
+/// visit because the rows after it would have nothing to write to, which
 /// [`run_visit`]'s `BeaconGone` test then catches on the next decision.
 fn commit_row(
     world: &mut World,
@@ -1439,6 +1442,9 @@ fn commit_row_resolved(
         Row::InstallRote { kind, cards, turn } => {
             let turn = turn.map(|(voxel, facing)| (point_of(voxel), facing));
             world.commit_install(seat, beacon, *kind, cards, turn, units)?;
+        }
+        Row::RecycleStructure { column } => {
+            world.recycle_structure_at(seat, beacon, *column, units)?;
         }
         Row::AddTarget { target } => {
             let (at, bound) = match target.anchor {

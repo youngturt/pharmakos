@@ -73,7 +73,12 @@
 //! nothing can step over on the way (no jump lands between the two, and, in
 //! the route, no handler resumes by skipping the step in flight). A step
 //! guarded by `skip_if` is not refused for a Spire that stands: the guard
-//! may be the author's own test for it. A handler's queue where one stands is
+//! may be the author's own test for it. A `recycle_structure` row at that
+//! beacon that may run before the queue lifts both refusals (decisions-log
+//! item 249): one in another list, which may run at any time, or one of the
+//! same list between the two queues, or before the route's queue. The view
+//! does not say which column the Spire stands on, so any recycle there may
+//! be the Spire's, and the sim counts only a live one. A handler's queue where one stands is
 //! not refused here: a handler is how a seat rebuilds a destroyed Spire (spec section 8:
 //! "Destroyed structures are rebuilt without earning the licence again"), and
 //! the sim refuses one at run time if the Spire still stands then, since the
@@ -130,6 +135,11 @@ pub(crate) fn run(
     symbols: &Symbols,
     out: &mut Builder,
 ) {
+    let mut recycles = Recycles {
+        step: None,
+        found: Vec::new(),
+    };
+    walk::walk(playbook, &mut recycles);
     let mut visitor = Semantics {
         scope,
         limits,
@@ -137,6 +147,7 @@ pub(crate) fn run(
         out,
         step: None,
         spires: BTreeMap::new(),
+        recycles: recycles.found,
         flow: Flow::of(playbook, symbols),
         sites: Vec::new(),
     };
@@ -218,12 +229,76 @@ struct Here {
     aborts: bool,
 }
 
+/// A `recycle_structure` row at a beacon the visit names by its handle, for
+/// `E0513`: it may recycle the Spire a queue there would otherwise meet.
+struct Recycle {
+    beacon: String,
+    list: List,
+    step: usize,
+    row: usize,
+}
+
+/// The pass that finds every [`Recycle`] before the stage's own walk, since a
+/// handler's may run before a route step the walk meets first.
+struct Recycles {
+    step: Option<(List, usize)>,
+    found: Vec<Recycle>,
+}
+
+impl Visit for Recycles {
+    fn entry(&mut self, _at: &str, _entry: &Step, list: List, index: usize) {
+        self.step = Some((list, index));
+    }
+
+    fn interface(&mut self, _at: &str, interface: &InterfaceStep) {
+        let (Some((list, step)), Some(beacon_ref::Ref::BeaconId(id))) = (
+            self.step,
+            interface
+                .beacon
+                .as_ref()
+                .and_then(|beacon| beacon.r#ref.as_ref()),
+        ) else {
+            return;
+        };
+        for (row, held) in interface.rows.iter().enumerate() {
+            if matches!(held.row, Some(interface_row::Row::RecycleStructure(_))) {
+                self.found.push(Recycle {
+                    beacon: id.clone(),
+                    list,
+                    step,
+                    row,
+                });
+            }
+        }
+    }
+}
+
+/// Whether a `recycle_structure` row at `beacon` may run before the queue
+/// at `to` in `list`, and after the one at `from` when it is given: a row
+/// of another list may run at any time, and one of the same list when it
+/// lies between the two (a jump only goes forward).
+fn may_recycle(
+    recycles: &[Recycle],
+    beacon: &str,
+    list: List,
+    from: Option<(usize, usize)>,
+    to: (usize, usize),
+) -> bool {
+    recycles.iter().any(|recycle| {
+        let at = (recycle.step, recycle.row);
+        recycle.beacon == beacon
+            && (recycle.list != list || (at < to && from.is_none_or(|from| at > from)))
+    })
+}
+
 /// One Spire queued earlier in a list, for `E0513`.
 struct Queued {
     /// The pointer to its row.
     at: String,
     /// The step it is in.
     step: usize,
+    /// Its row in the step's visit.
+    row: usize,
     /// Whether it queued for certain if a later step in its list runs: no
     /// `skip_if`, and an `on_fail` that ends the route.
     certain: bool,
@@ -311,6 +386,9 @@ struct Semantics<'a> {
     step: Option<Here>,
     /// The Spires queued so far at each beacon, by list, for `E0513`.
     spires: BTreeMap<(ListKey, String), Vec<Queued>>,
+    /// Every `recycle_structure` row at a beacon named by its handle, for
+    /// `E0513`.
+    recycles: Vec<Recycle>,
     /// Where each list's steps can be stepped over, for `E0513`.
     flow: Flow,
     /// The columns of the `place_beacon` voxel sites met so far, in file
@@ -362,6 +440,7 @@ impl Visit for Semantics<'_> {
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         self.licences(at, interface);
         self.turns(at, interface);
+        self.recycles(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
             return;
         };
@@ -1036,13 +1115,16 @@ impl Semantics<'_> {
             }
             let here = pointer::child(&pointer::at(&rows_base, index), "queue_structure");
             let id = &known.beacon_id;
+            let now = (step.index, index);
+            let recycles = &self.recycles;
             let earlier = self.spires.get(&(key, id.clone())).and_then(|queued| {
                 queued.iter().find(|first| {
                     // In one step the rows commit in order and a failed row
                     // fails the step, so a later row runs only after the
                     // earlier one queued.
-                    first.step == step.index
-                        || (first.certain && !self.flow.bypassed(list, first.step, step.index))
+                    (first.step == step.index
+                        || (first.certain && !self.flow.bypassed(list, first.step, step.index)))
+                        && !may_recycle(recycles, id, list, Some((first.step, first.row)), now)
                 })
             });
             if let Some(first) = earlier {
@@ -1052,7 +1134,11 @@ impl Semantics<'_> {
                         .arg("why", strings::SPIRE_QUEUED_EARLIER)
                         .related(first.at.clone()),
                 );
-            } else if list == List::Route && !step.guarded && self.scope.spire_at(id) {
+            } else if list == List::Route
+                && !step.guarded
+                && self.scope.spire_at(id)
+                && !may_recycle(&self.recycles, id, list, None, now)
+            {
                 self.out.emit(
                     Diag::new("E0513", here.clone())
                         .arg_text("id", id)
@@ -1067,6 +1153,7 @@ impl Semantics<'_> {
                 .push(Queued {
                     at: here,
                     step: step.index,
+                    row: index,
                     certain: !step.guarded && step.aborts,
                 });
         }
@@ -1221,6 +1308,28 @@ impl Semantics<'_> {
             }
             if let Some(tower) = turn.tower.as_ref() {
                 self.voxel(&pointer::child(&turn_at, "tower"), tower);
+            }
+        }
+    }
+
+    /// A `recycle_structure` row's voxel off the map is `E0402`, as the sim's
+    /// compile refuses it (decisions-log item 249). Whether a structure
+    /// stands there is the Push's to say (`no_structure_there`), and
+    /// `W0503`'s to warn of at FULL.
+    fn recycles(&mut self, at: &str, interface: &InterfaceStep) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::RecycleStructure(recycle)) = row.row.as_ref() else {
+                continue;
+            };
+            if let Some(structure) = recycle.structure.as_ref() {
+                self.voxel(
+                    &pointer::child(
+                        &pointer::child(&pointer::at(&rows_base, index), "recycle_structure"),
+                        "structure",
+                    ),
+                    structure,
+                );
             }
         }
     }

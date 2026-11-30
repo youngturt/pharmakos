@@ -178,7 +178,15 @@ Revision 9 is also the first revision number since the defeat rule took
 8, against the rule under "Editing it"; it is said here so the gap is on the
 record.
 
-On `tune3`'s final tree (this revision and the lane's Survey fix,
+Revision 10 (decisions-log item 249) adds one row and moves no other value:
+`interface_times.recycle_structure_ms` 2500, the time of the new interface row
+that recycles one of the visited beacon's structures, the owner's 2.5 s of
+2026-11-29. The row moves `rules_hash`, and every `report_hash` golden and the
+nightly result's with it; a chain moves only where a playbook writes the row
+or recycles a beacon that has structures, whose structures are now recycled
+with it rather than left as ruins.
+
+On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
 the 65 % band, and Easy launches a raid in 3 of the 60 matches, where it
@@ -316,6 +324,7 @@ so it is the first place the omission is visible.
 | `licences.resonance_vents` 2 | spec §8, S3's plan decision 6, item 153 (3) | **PLACEHOLDER** — tuning, the spec's 2, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22. Finished, powered Generators on this many different vents at a settlement earn the Spire's licence. Nothing reads it until `lic` |
 | `structures.resonance_spire_build_ms` 60000 | spec §8 ("A crystal lattice grows over about 60 s") | **PLACEHOLDER** — tuning, the spec's about 60 s, owner, at S3's demo, with `tune3`'s report. How long a Resonance Spire takes to go up while its beacon's fabricator works on it: the sim's `SPIRE_BUILD` given a row at its own value (revision 8), so no chain moves; the sim reads it at load (`RulesTable::spire_build_ticks`) and the constant is gone. The table loads only when it is a positive whole number of ticks, so it moves in steps of 50. The Spire's hit points are spread over the time by the tick, so the row prices time and `structures.resonance_spire`'s HP stays what the Spire withstands |
 | `interface_times.install_rote_ms` 4000 | `holdfast.md` §§12 and 15, S4's plan step 2 | **PLACEHOLDER** — tuning, owner, at the three towers' close. The time of `install_rote`, which installs a rote at a beacon or turns one of its standing Sentries; between adding a Build target (2.5 s) and queueing a structure (5 s). Nothing reads it until slice 1's sim lane |
+| `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at the three towers' close. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
 | `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28 | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
 

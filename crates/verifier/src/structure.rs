@@ -366,6 +366,88 @@ fn walk_route_entry(entry: &Step, at: &str, out: &mut Builder) {
     walk_action(kind, at, out);
 }
 
+/// An interface step's shape: the beacon it visits and each row's required
+/// blocks ([`walk_action`]).
+fn check_interface(
+    interface: &pharmakos_proto::gp::v1::InterfaceStep,
+    here: &str,
+    out: &mut Builder,
+) {
+    match interface.beacon.as_ref() {
+        None => {
+            out.emit(Diag::new("E0101", pointer::child(here, "beacon")).arg("what", "`beacon`"));
+        }
+        Some(target) => {
+            check_beacon_ref(target, &pointer::child(here, "beacon"), out);
+        }
+    }
+    for (index, row) in interface.rows.iter().enumerate() {
+        let row_at = pointer::at(&pointer::child(here, "rows"), index);
+        match row.row.as_ref() {
+            None => out.emit(Diag::new("E0101", row_at).arg("what", "the interface row")),
+            Some(interface_row::Row::QueueStructure(queue)) => {
+                if queue.blueprint_id.is_empty() {
+                    out.emit(
+                        Diag::new("E0101", pointer::child(&row_at, "queue_structure"))
+                            .arg("what", "`blueprint_id`"),
+                    );
+                }
+            }
+            // A row that adds or removes a Build target names it; the
+            // sim's compile requires both blocks (S3's `vfyq2`, fix
+            // pass 1, item 6). The target's own anchor is checked
+            // where every Build target is ([`Sites::build_target`]).
+            Some(interface_row::Row::AddBuildTarget(add)) => {
+                if add.target.is_none() {
+                    out.emit(
+                        Diag::new(
+                            "E0101",
+                            pointer::child(&pointer::child(&row_at, "add_build_target"), "target"),
+                        )
+                        .arg("what", "`target`"),
+                    );
+                }
+            }
+            Some(interface_row::Row::RemoveBuildTarget(remove)) => {
+                let anchor_at =
+                    pointer::child(&pointer::child(&row_at, "remove_build_target"), "anchor");
+                match remove.anchor.as_ref() {
+                    None => out.emit(Diag::new("E0101", anchor_at).arg("what", "`anchor`")),
+                    Some(anchor) if anchor.place.is_none() => {
+                        out.emit(Diag::new("E0111", anchor_at).arg("field", "place"));
+                    }
+                    Some(_) => {}
+                }
+            }
+            Some(interface_row::Row::InstallRote(install)) => {
+                install_row(&pointer::child(&row_at, "install_rote"), install, out);
+            }
+            // A structure's recycle names the structure; the sim's
+            // compile requires the voxel (decisions-log item 249).
+            Some(interface_row::Row::RecycleStructure(recycle)) => {
+                if recycle.structure.is_none() {
+                    out.emit(
+                        Diag::new(
+                            "E0101",
+                            pointer::child(
+                                &pointer::child(&row_at, "recycle_structure"),
+                                "structure",
+                            ),
+                        )
+                        .arg("what", "`structure`"),
+                    );
+                }
+            }
+            Some(
+                interface_row::Row::SetMandate(_)
+                | interface_row::Row::SetMandateSettings(_)
+                | interface_row::Row::SetPriority(_)
+                | interface_row::Row::Recycle(_),
+            ) => {}
+        }
+    }
+}
+
 /// One step's action: present, and naming what it needs.
 ///
 /// **How an omitted enum or setting inside the body reads (the register's
@@ -395,69 +477,7 @@ fn walk_action(kind: &step::Kind, at: &str, out: &mut Builder) {
             );
         }
         step::Kind::Interface(interface) => {
-            let here = pointer::child(at, "interface");
-            match interface.beacon.as_ref() {
-                None => out.emit(
-                    Diag::new("E0101", pointer::child(&here, "beacon")).arg("what", "`beacon`"),
-                ),
-                Some(target) => {
-                    check_beacon_ref(target, &pointer::child(&here, "beacon"), out);
-                }
-            }
-            for (index, row) in interface.rows.iter().enumerate() {
-                let row_at = pointer::at(&pointer::child(&here, "rows"), index);
-                match row.row.as_ref() {
-                    None => out.emit(Diag::new("E0101", row_at).arg("what", "the interface row")),
-                    Some(interface_row::Row::QueueStructure(queue)) => {
-                        if queue.blueprint_id.is_empty() {
-                            out.emit(
-                                Diag::new("E0101", pointer::child(&row_at, "queue_structure"))
-                                    .arg("what", "`blueprint_id`"),
-                            );
-                        }
-                    }
-                    // A row that adds or removes a Build target names it; the
-                    // sim's compile requires both blocks (S3's `vfyq2`, fix
-                    // pass 1, item 6). The target's own anchor is checked
-                    // where every Build target is ([`Sites::build_target`]).
-                    Some(interface_row::Row::AddBuildTarget(add)) => {
-                        if add.target.is_none() {
-                            out.emit(
-                                Diag::new(
-                                    "E0101",
-                                    pointer::child(
-                                        &pointer::child(&row_at, "add_build_target"),
-                                        "target",
-                                    ),
-                                )
-                                .arg("what", "`target`"),
-                            );
-                        }
-                    }
-                    Some(interface_row::Row::RemoveBuildTarget(remove)) => {
-                        let anchor_at = pointer::child(
-                            &pointer::child(&row_at, "remove_build_target"),
-                            "anchor",
-                        );
-                        match remove.anchor.as_ref() {
-                            None => out.emit(Diag::new("E0101", anchor_at).arg("what", "`anchor`")),
-                            Some(anchor) if anchor.place.is_none() => {
-                                out.emit(Diag::new("E0111", anchor_at).arg("field", "place"));
-                            }
-                            Some(_) => {}
-                        }
-                    }
-                    Some(interface_row::Row::InstallRote(install)) => {
-                        install_row(&pointer::child(&row_at, "install_rote"), install, out);
-                    }
-                    Some(
-                        interface_row::Row::SetMandate(_)
-                        | interface_row::Row::SetMandateSettings(_)
-                        | interface_row::Row::SetPriority(_)
-                        | interface_row::Row::Recycle(_),
-                    ) => {}
-                }
-            }
+            check_interface(interface, &pointer::child(at, "interface"), out);
         }
         step::Kind::PlaceBeacon(place) => {
             let here = pointer::child(at, "place_beacon");

@@ -38,6 +38,9 @@
 //!   turns it, decisions-log item 239 (6)). The row is then warned on the
 //!   facing it writes. A row of a rule's response re-faces it only if the
 //!   rule fires, so it is warned on its own facing and silences nothing.
+//!   A `recycle_structure` row of the route on its column, at the beacon it
+//!   is homed to, silences it too: the route takes it down (decisions-log
+//!   item 249).
 //! * **An `add_build_target` on an anchor a Sentry stands on** is skipped by
 //!   the sim (the anchor is claimed) and turns nothing: it is not read. Nor
 //!   is any target on a stood column at another height, which the sim never
@@ -86,6 +89,12 @@
 //! there is one. It is `MAYBE_INCORRECT`: the other facing leaves another
 //! quarter unwatched, which is the player's to weigh.
 //!
+//! A warning on a Sentry that stands has no row to turn, so it offers to
+//! recycle it: a visit to the beacon it is homed to, first in the route,
+//! whose `recycle_structure` row names its voxel (decisions-log item 249),
+//! when the seat's view names that beacon. It is `MAYBE_INCORRECT` too: the
+//! visit costs the walk and the row's time, and the quarter goes unwatched.
+//!
 //! # Cost
 //!
 //! A playbook past the size budget (`E0110`) is not read: a Build target
@@ -105,6 +114,7 @@ use pharmakos_proto::gp::v1::{
     BeaconRef, BuildTarget, InterfaceStep, Location, Playbook, Voxel, beacon_ref, feature_ref,
     interface_row, location, step,
 };
+use pharmakos_proto::json::Json;
 use pharmakos_proto::json::grammar::Said;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
@@ -139,17 +149,27 @@ pub(crate) fn run(
         targets: Vec::new(),
         turns: Vec::new(),
         sites: Vec::new(),
+        recycles: Vec::new(),
     };
     walk::walk(playbook, &mut written);
     let mut standing = standing(snapshot, scope, limits);
     let mut facings = written.facings(&mut standing);
+    if let Ok(snapshot) = snapshot {
+        written.recycled(&mut standing, snapshot);
+    }
+    let route = playbook
+        .declarative
+        .as_ref()
+        .map(|declarative| declarative.route.len());
     for (column, stood) in &standing {
         if !stood.silenced {
             facings.push(Facing {
                 column: *column,
                 at: Some(stood.at),
                 turns: stood.facing,
-                source: Source::Standing,
+                source: Source::Standing(
+                    route.and_then(|steps| recycle_fix(stood, steps, scope, snapshot)),
+                ),
             });
         }
     }
@@ -192,8 +212,10 @@ struct Facing {
 
 /// What a facing was read from.
 enum Source {
-    /// The snapshot: the Sentry stands, and no row of the route re-faces it.
-    Standing,
+    /// The snapshot: the Sentry stands, and no row of the route re-faces or
+    /// recycles it. With the Fix that recycles it, when the view names its
+    /// beacon: the patch's path and the step it adds.
+    Standing(Option<(String, Json)>),
     /// A Build target that raises the Sentry: its `rotation_quarter_turns`,
     /// at this JSON Pointer.
     Raised(String),
@@ -209,8 +231,10 @@ enum Source {
 struct Standing {
     at: Voxel,
     facing: u8,
-    /// A row of the route re-faces it, so the facing it has is not one it is
-    /// left with.
+    /// The snapshot id of the beacon it is homed to.
+    home: u32,
+    /// A row of the route re-faces or recycles it, so the facing it has is
+    /// not one it is left with.
     silenced: bool,
 }
 
@@ -243,11 +267,12 @@ fn standing(
         let Some(start) = row.checked_mul(3) else {
             continue;
         };
-        let (Some(x), Some(y), Some(z), Some(facing)) = (
+        let (Some(x), Some(y), Some(z), Some(facing), Some(home)) = (
             snapshot.structure_pos.get(start),
             snapshot.structure_pos.get(start.wrapping_add(1)),
             snapshot.structure_pos.get(start.wrapping_add(2)),
             snapshot.structure_rotation.get(row).copied(),
+            snapshot.structure_home.get(row).copied(),
         ) else {
             continue;
         };
@@ -264,6 +289,7 @@ fn standing(
             Standing {
                 at,
                 facing,
+                home,
                 silenced: false,
             },
         );
@@ -273,7 +299,7 @@ fn standing(
 
 /// The step of the route a JSON Pointer lies in, from 0, or `None` for a
 /// place outside the route (a rule's response).
-fn step_in_route(at: &str) -> Option<usize> {
+pub(crate) fn step_in_route(at: &str) -> Option<usize> {
     let rest = at.strip_prefix("/declarative/route/")?;
     let digits = match rest.split_once('/') {
         Some((digits, _)) => digits,
@@ -306,6 +332,13 @@ struct Turn {
     step: Option<usize>,
 }
 
+/// A `recycle_structure` row of the route, on the map.
+struct Recycled {
+    column: Column,
+    /// The column of the beacon its visit names by its handle, when it does.
+    beacon: Option<Column>,
+}
+
 /// A Build site the playbook writes: its column, and the column of the beacon
 /// that holds it, when the file names one.
 struct Site {
@@ -313,16 +346,37 @@ struct Site {
     holder: Option<Column>,
 }
 
-/// The walk that finds the targets, the turns and the sites.
+/// The walk that finds the targets, the turns, the sites and the recycles.
 struct Written<'a> {
     scope: &'a Scope,
     limits: &'a Limits,
     targets: Vec<Target>,
     turns: Vec<Turn>,
     sites: Vec<Site>,
+    recycles: Vec<Recycled>,
 }
 
 impl Written<'_> {
+    /// Mark each standing Sentry a `recycle_structure` row of the route takes
+    /// down: one on its column, at the beacon it is homed to, or at a beacon
+    /// the snapshot does not place (a selector's, or one it does not hold),
+    /// whichever of the seat's it is. A row of a rule's response recycles it
+    /// only if the rule fires, and was not collected.
+    fn recycled(&self, standing: &mut BTreeMap<Column, Standing>, snapshot: &Snapshot) {
+        let seat = self.scope.seat().raw();
+        for recycle in &self.recycles {
+            let Some(stood) = standing.get_mut(&recycle.column) else {
+                continue;
+            };
+            let home = recycle
+                .beacon
+                .and_then(|column| crate::recycle::own_beacon_id(snapshot, seat, column));
+            if home.is_none_or(|home| home == stood.home) {
+                stood.silenced = true;
+            }
+        }
+    }
+
     /// Every facing the playbook's rows may leave a Sentry with (the module
     /// doc's "Which facings"), marking each standing Sentry a row of the
     /// route re-faces.
@@ -436,6 +490,20 @@ impl Visit for Written<'_> {
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
+        if step_in_route(at).is_some() {
+            let beacon = beacon(interface.beacon.as_ref(), self.scope);
+            for row in &interface.rows {
+                if let Some(interface_row::Row::RecycleStructure(recycle)) = row.row.as_ref()
+                    && let Some(voxel) = recycle.structure
+                    && in_the_map(&voxel, self.limits)
+                {
+                    self.recycles.push(Recycled {
+                        column: (voxel.x, voxel.y),
+                        beacon,
+                    });
+                }
+            }
+        }
         for (index, row) in interface.rows.iter().enumerate() {
             let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
                 continue;
@@ -476,16 +544,89 @@ fn on_the_map((x, y): Column, limits: &Limits) -> bool {
 }
 
 /// Whether a voxel is on the map, height included: what `E0402` asks.
-fn in_the_map(voxel: &Voxel, limits: &Limits) -> bool {
+pub(crate) fn in_the_map(voxel: &Voxel, limits: &Limits) -> bool {
     let [_, _, size_z] = limits.map_size();
     on_the_map((voxel.x, voxel.y), limits) && voxel.z >= 0 && voxel.z < size_z
+}
+
+/// Whether a Build target is anchored `on` a feature the sim picks: a vent
+/// or seam pick, or the feature a covering deploy covers.
+pub(crate) fn picked(at: Option<&Location>) -> bool {
+    match at.and_then(|at| at.place.as_ref()) {
+        Some(location::Place::On(reference)) => matches!(
+            reference.r#ref,
+            Some(
+                feature_ref::Ref::Vent(_)
+                    | feature_ref::Ref::Seam(_)
+                    | feature_ref::Ref::Covered(_)
+            )
+        ),
+        _ => false,
+    }
+}
+
+/// The Fix on a standing Sentry's warnings: a visit to the beacon it is homed
+/// to, first in a route of `steps` steps, that recycles it. `None` when the
+/// seat's view names no beacon of its own where the snapshot's stands.
+fn recycle_fix(
+    stood: &Standing,
+    steps: usize,
+    scope: &Scope,
+    snapshot: &Result<Snapshot, SnapshotError>,
+) -> Option<(String, Json)> {
+    let snapshot = snapshot.as_ref().ok()?;
+    let row = snapshot.beacon_id.iter().position(|id| *id == stood.home)?;
+    let start = row.checked_mul(3)?;
+    let column = (
+        Fx::from_raw(*snapshot.beacon_pos.get(start)?).floor_voxels(),
+        Fx::from_raw(*snapshot.beacon_pos.get(start.checked_add(1)?)?).floor_voxels(),
+    );
+    let handle = scope
+        .own_beacons()
+        .find(|known| (known.at.x, known.at.y) == column)?
+        .beacon_id
+        .clone();
+    let voxel = Json::Object(vec![
+        ("x".to_owned(), number(stood.at.x)),
+        ("y".to_owned(), number(stood.at.y)),
+        ("z".to_owned(), number(stood.at.z)),
+    ]);
+    let step = Json::Object(vec![
+        (
+            "label".to_owned(),
+            Json::String(strings::RECYCLE_SENTRY_LABEL.to_owned()),
+        ),
+        (
+            "interface".to_owned(),
+            Json::Object(vec![
+                (
+                    "beacon".to_owned(),
+                    Json::Object(vec![("beacon_id".to_owned(), Json::String(handle))]),
+                ),
+                (
+                    "rows".to_owned(),
+                    Json::Array(vec![Json::Object(vec![(
+                        "recycle_structure".to_owned(),
+                        Json::Object(vec![("structure".to_owned(), voxel)]),
+                    )])]),
+                ),
+            ]),
+        ),
+    ]);
+    // proto3 JSON leaves an empty route out, so a route with no step is
+    // added whole.
+    Some(if steps == 0 {
+        ("/declarative/route".to_owned(), Json::Array(vec![step]))
+    } else {
+        ("/declarative/route/0".to_owned(), step)
+    })
 }
 
 /// Where a Build target is anchored, when the file and the snapshot name the
 /// column: a voxel on the map, with the voxel, or `on` a feature named by its
 /// id, whose height the snapshot does not hold. A description is the sim's to
 /// resolve, and a beacon anchor is refused for a Build target.
-fn anchor(
+pub(crate) fn anchor(
     at: Option<&Location>,
     scope: &Scope,
     limits: &Limits,
@@ -527,7 +668,7 @@ fn place(at: Option<&Location>, scope: &Scope) -> Option<Column> {
 }
 
 /// Where a beacon is, when it is named by an id the snapshot knows.
-fn beacon(reference: Option<&BeaconRef>, scope: &Scope) -> Option<Column> {
+pub(crate) fn beacon(reference: Option<&BeaconRef>, scope: &Scope) -> Option<Column> {
     match reference?.r#ref.as_ref()? {
         beacon_ref::Ref::BeaconId(id) => scope.beacon(id).map(|known| (known.at.x, known.at.y)),
         beacon_ref::Ref::Safest(_)
@@ -888,7 +1029,7 @@ impl<'a> Hazards<'a> {
     fn report(&self, facing: &Facing, out: &mut Builder) {
         let bit: Facings = 1 << facing.turns;
         let (path, subject, fix) = match &facing.source {
-            Source::Standing => (
+            Source::Standing(_) => (
                 pointer::ROOT.to_owned(),
                 strings::arc_standing(facing.column, facing.at, facing.turns),
                 None,
@@ -923,6 +1064,13 @@ impl<'a> Hazards<'a> {
                 diag = diag.fix(
                     strings::fix_face(other),
                     patch_add(&path, &number(other)),
+                    Applicability::MaybeIncorrect,
+                );
+            }
+            if let Source::Standing(Some((at, step))) = &facing.source {
+                diag = diag.fix(
+                    strings::FIX_RECYCLE_SENTRY,
+                    patch_add(at, step),
                     Applicability::MaybeIncorrect,
                 );
             }

@@ -1,0 +1,41 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0503",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/recycle_structure/structure",
+      "message": "this seat's snapshot shows no structure of this beacon's on column 84, 15, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
+      "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map.",
+      "map_refs": [
+        {
+          "x": 84,
+          "y": 15,
+          "z": 60
+        }
+      ]
+    }
+  ],
+  "report_hash": "EB6SnD5Uhw0=",
+  "rules_hash": "0KNYyPqS8+I=",
+  "plan_fingerprint": "8bcOLhmknZQ=",
+  "verifier_version": "0.1.0-s4.3",
+  "size_units": 2,
+  "size_budget": 128
+}
+
