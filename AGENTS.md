@@ -634,13 +634,16 @@ to full quality once and changed only with the owner's explicit approval.
   `bundle_format` skips a key it does not know and refuses a format it does not know (decisions-log
   item 200)
 - The event vocabulary: an event kind's id and name (`EventKind`, `crates/sim/src/events.rs`), a
-  step failure's reason id and name (`StepFailure`, `crates/sim/src/interpreter/state.rs`) and an
-  event value's bit layout (`StepFailed`, beside it) are read by the interpreter transcripts, the
-  scenario files' event assertions and event logs, and the gateway's feed, recap and strings, so
-  each changes additively only: a new kind or reason takes a new id at the end and a new name, a
-  shipped name never changes, a retired id is never reused (`not_own`'s 10), and a new field in a
-  value takes bits every older value holds zero, so a value written before still decodes as itself
-  (decisions-log item 135)
+  step failure's reason id and name (`StepFailure`, `crates/sim/src/interpreter/state.rs`), a
+  Build target's wait reason id and name (`TargetBlocked`, `crates/sim/src/mandate.rs`, carried
+  in `build_target_blocked`'s value) and an event value's bit layout (`StepFailed`, beside
+  `StepFailure`, and each kind's value as `EventKind` documents it) are read by the interpreter
+  transcripts, the scenario files' event assertions and event logs, and the gateway's feed, recap
+  and strings, so each changes additively only: a new kind or reason takes a new id at the end and
+  a new name, a shipped name never changes, a retired id is never reused (`not_own`'s 10), and a
+  new field in a value takes bits every older value holds zero, so a value written before still
+  decodes as itself (decisions-log items 135 and 248). A structure's, a unit's or an asset's kind
+  id in a value is its table's own id, which the snapshot format already holds
 - CI: `.github/workflows/**`, `xtask/**`'s definition of what `ci` runs and of what
   `cargo xtask package` checks (`xtask/src/package.rs`, `xtask/src/zip.rs`), golden-file *formats*
   (including `tests/golden/package/`, the zips' manifests)
