@@ -1987,23 +1987,11 @@ impl World {
         column: [i32; 2],
         meter: &dyn crate::seams::Meter,
     ) -> Result<(), crate::interpreter::StepFailure> {
-        let structures = &self.structures;
-        let mut read: usize = 0;
-        let found = structures
-            .ids()
-            .iter()
-            .zip(structures.seats().iter().zip(structures.homes()))
-            .zip(structures.hit_points().iter().zip(structures.positions()))
-            .inspect(|_| read += 1)
-            .find(|((_, (owner, home)), (hp, at))| {
-                **owner == seat.raw()
-                    && **home == beacon
-                    && hp.is_alive()
-                    && crate::targeting::column_of(**at) == column
-            })
-            .map(|((id, _), _)| StructureId::new(*id));
-        meter.rows(read);
-        let structure = found.ok_or(crate::interpreter::StepFailure::NoStructureThere)?;
+        let structure = self
+            .own_structure_on(seat, beacon, column, None, meter)
+            .and_then(|row| self.structures.ids().get(row).copied())
+            .map(StructureId::new)
+            .ok_or(crate::interpreter::StepFailure::NoStructureThere)?;
         if !self.recycle_structure(seat, structure) {
             return Err(crate::interpreter::StepFailure::NoStructureThere);
         }
@@ -2028,6 +2016,42 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    /// The row of the live structure of `seat`'s homed to `beacon` that
+    /// stands, or is going up, on `column`, of `kind` when one is given: one
+    /// building stands on a column (decisions-log items 246 and 247), so at
+    /// most one is, but a structure of another kind on the column is passed
+    /// over rather than answered, so a turn never mistakes it for the Sentry
+    /// it names. What a `recycle_structure` row (any kind) and an install
+    /// row's turn (a Sentry) find (decisions-log items 249 and 250). One unit
+    /// to `meter` a structure row read, up to the one found.
+    pub(crate) fn own_structure_on(
+        &self,
+        seat: SeatId,
+        beacon: BeaconId,
+        column: [i32; 2],
+        kind: Option<StructureKind>,
+        meter: &dyn crate::seams::Meter,
+    ) -> Option<usize> {
+        let structures = &self.structures;
+        let mut read: usize = 0;
+        let found = structures
+            .seats()
+            .iter()
+            .zip(structures.homes())
+            .zip(structures.hit_points().iter().zip(structures.positions()))
+            .zip(structures.kinds())
+            .inspect(|_| read = read.saturating_add(1))
+            .position(|(((owner, home), (hp, at)), held)| {
+                *owner == seat.raw()
+                    && *home == beacon
+                    && hp.is_alive()
+                    && kind.is_none_or(|kind| *held == kind.id())
+                    && crate::targeting::column_of(*at) == column
+            });
+        meter.rows(read);
+        found
     }
 
     /// Recycle every live structure of `seat`'s homed to `beacon`, each as
@@ -2701,6 +2725,11 @@ impl World {
     ) -> Option<StructureId> {
         let id = self.paused_at(beacon, at, blueprint, meter)?;
         self.set_built_at(row, id);
+        // The newest sealed order is the facing (decisions-log item 239
+        // (12) (h)): a paused Sentry a turn re-faced while no target held it
+        // (item 250) takes the facing of the target that adopts it, so the
+        // two never disagree.
+        self.face_as_its_target(self.seat_of_beacon(beacon), row, id);
         Some(id)
     }
 

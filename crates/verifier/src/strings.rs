@@ -968,14 +968,14 @@ pub fn arc_standing(
 ) -> Said {
     match at {
         Some(at) => pharmakos_proto::said!(
-            "your Sentry at ({}, {}, {}), which an install row's turn at a visit re-faces, faces {}",
+            "your Sentry at ({}, {}, {}), which an install row's turn at a visit to its beacon re-faces, faces {}",
             at.x,
             at.y,
             at.z,
             facing_word(facing)
         ),
         None => pharmakos_proto::said!(
-            "your Sentry at ({}, {}), which an install row's turn at a visit re-faces, faces {}",
+            "your Sentry at ({}, {}), which an install row's turn at a visit to its beacon re-faces, faces {}",
             column.0,
             column.1,
             facing_word(facing)

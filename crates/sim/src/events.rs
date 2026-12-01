@@ -375,8 +375,9 @@ pub enum EventKind {
     /// Emitted on a decision tick when an unbought target's reason changes
     /// to one, and so once a wait, not each tick it lasts (a wait that
     /// clears and begins again is told again); and when a row or a settings
-    /// edit commits a target on a column its beacon's list already claims
-    /// with a different one (`column_claimed`), which is not written. A
+    /// edit commits a target on a column the seat already claims with a
+    /// different one, in any of its beacons' lists (`column_claimed`;
+    /// decisions-log item 247), which is not written. A
     /// target's purchase is `structure_queued`.
     BuildTargetBlocked,
 }

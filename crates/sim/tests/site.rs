@@ -2000,6 +2000,66 @@ fn paused_cannon(world: World) -> (Runner, pharmakos_sim::tables::StructureId, [
     (runner, cannon, at)
 }
 
+/// A paused Sentry frame that was turned while no target held it takes the
+/// facing of the Build target that adopts it (decisions-log item 250; the
+/// newest sealed order is the facing, item 239 (12) (h)): the frame and the
+/// target that raises it again never disagree.
+#[test]
+fn an_adopted_sentry_frame_faces_as_its_new_target() {
+    let mut world = fixture(settings(Terraform::None, 0, false), UnitKind::BuildDrone);
+    let beacon = core(&world);
+    let [x, y] = open_column(&world, [5, 3]);
+    let at = standing(&world, x, y);
+    world
+        .add_target(beacon, StructureKind::Sentry.id(), at)
+        .expect("room");
+    let mut runner = push(world, &idle());
+    let queued = run(&mut runner, 60, &[EventKind::StructureQueued]);
+    assert_eq!(queued.len(), 1, "the Sentry is bought");
+    let sentry = runner
+        .world()
+        .targets()
+        .built()
+        .iter()
+        .copied()
+        .find(|id| id.is_some())
+        .expect("its structure");
+    runner.world_mut().set_writ(beacon, MandateKind::Survey);
+    run(&mut runner, 5, &[]);
+    let row = runner
+        .world()
+        .structures()
+        .row_of(sentry)
+        .expect("it stands")
+        .index();
+    assert!(
+        runner.world().structures().building().get(row) == Some(&true),
+        "paused half built"
+    );
+    assert!(
+        !runner.world().targets().built().contains(&sentry),
+        "no target holds it"
+    );
+    let east = pharmakos_sim::tables::QuarterTurns::new(1).expect("a facing");
+    assert!(runner.world_mut().turn_structure(sentry, east));
+    runner.world_mut().set_writ(beacon, MandateKind::Build);
+    runner
+        .world_mut()
+        .add_target(beacon, StructureKind::Sentry.id(), at)
+        .expect("room");
+    assert!(
+        runner.world().targets().built().contains(&sentry),
+        "the new target adopts the frame"
+    );
+    assert_eq!(
+        runner.world().structures().rotations().get(row),
+        Some(&0),
+        "and turns it to the target's facing, north"
+    );
+    let turned = run(&mut runner, 1, &[EventKind::SentryTurned]);
+    assert_eq!(turned.len(), 1, "told as a turn: {turned:?}");
+}
+
 /// A Build row of another blueprint on the paused structure's anchor does not
 /// adopt it: the autocannon stays paused, and nothing is bought on its column
 /// while it stands (R3).

@@ -23,10 +23,10 @@
       "beginner": "An Attack beacon attacks what the seat has seen recently. Look again with a scout, or choose a target the seat has seen."
     }
   ],
-  "report_hash": "tfDAYtTJvYQ=",
+  "report_hash": "jA+IPkDOnPw=",
   "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "5vTfDNd5ku8=",
-  "verifier_version": "0.1.0-s4.3",
+  "verifier_version": "0.1.0-s4.4",
   "size_units": 1,
   "size_budget": 128
 }

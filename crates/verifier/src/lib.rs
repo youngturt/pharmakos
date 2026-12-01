@@ -439,8 +439,14 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// (`E0101`) or a voxel off the map (`E0402`), and warns of one whose column
 /// holds no structure it can recycle (`W0503`); and the rules table its
 /// reports hash holds the new row, so they are not comparable with
-/// `0.1.0-s4.2`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.3";
+/// `0.1.0-s4.2`'s. `0.1.0-s4.4` from the visit-turn polish (decisions-log
+/// item 250): an install row's turn, a recycle or a Build settings row
+/// silences a standing Sentry's arc warning only at a visit that reaches it
+/// (its home beacon, or a selector's), as the sim finds the Sentry by its
+/// column and its home beacon; a turn of a Sentry the playbook raises at
+/// another named beacon is not read; and the warning says the turn is at a
+/// visit to its beacon. Its reports are not comparable with `0.1.0-s4.3`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.4";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

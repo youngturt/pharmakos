@@ -254,11 +254,13 @@ range narrows to 12–49.
   at the voxel over the column's ground under any wall and at that level, so no paid levelling
   ends in an `outside_sphere` wait; and a structure going up is raised, and counted as work for a
   drone, by where it stands. A column a wall tops waits `walled`, one with no ground `no_ground`.
-- **A seat holds one point target per column** (decisions-log item 247). A removal and an install
-  row's turn find the target anchored at the voxel they name, or else the point target on its
-  column at any height; a `recycle_structure` row finds the live structure on its column, not a
-  target, and takes that column's point target with it (decisions-log item 249); a settings edit carries a structure to the entry on its column of the same
-  blueprint. A wall is found by its exact anchor, and a wall and a point target claim nothing of
+- **A seat holds one point target per column** (decisions-log item 247). A removal finds the
+  target anchored at the voxel it names, or else the point target on its column at any height; a
+  `recycle_structure` row finds the live structure on its column, not a target, and takes that
+  column's point target with it (decisions-log item 249), and an install row's turn finds the
+  live Sentry on its column the same way, turning the target that raised it too while one holds
+  it (decisions-log item 250); a settings edit carries a structure to the entry on its column of
+  the same blueprint. A wall is found by its exact anchor, and a wall and a point target claim nothing of
   each other: the seat's own wall passes over the column of its own point target still to be
   bought inside the box, so the structure stands in the wall line whichever would be built first,
   and the wall is whole once it does.

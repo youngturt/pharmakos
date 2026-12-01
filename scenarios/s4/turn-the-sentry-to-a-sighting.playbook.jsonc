@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Seat 0's half of turn-the-sentry-to-a-sighting.scenario.jsonc (decisions-log
+// item 250). The commander raises a Sentry eight voxels north of the core,
+// facing east: a Sentry fires on whatever moves in its arc, its own drones
+// included, and east of it is clear of the drones' walks to and from the
+// core. It switches the core to Defend, which clears the core's Build targets
+// and leaves the Sentry standing with no target holding it, and holds at the
+// core. One rule, `face`, watches the core's ground: once the seat holds a
+// sighting of an enemy unit within 30 voxels of the core no older than 10 s,
+// the commander visits the core and turns the Sentry north, toward where the
+// enemy comes from. The row names the Sentry's column; the turn finds the
+// Sentry by that column and by the beacon it is homed to, not through a Build
+// target, so the Sentry the switch left standing is turned. The Ledger warns
+// on the turn (W0711): the mining drones' haul to the Scrap seam north of the
+// core may cross the north arc. It cannot know that the core is on Defend by
+// the time the rule fires, and in this match nothing moves in that arc.
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "Turn the Sentry to a sighting", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "raise",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"add_build_target": {"target":
+            {"blueprint_id": "sentry", "anchor": {"voxel": {"x": 188, "y": 36, "z": 29}},
+              "rotation_quarter_turns": 1}}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      {"label": "wait for the drones", "hold": {"ms": 45000}},
+      {"label": "hold the ground",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"set_mandate": {"defend": {}}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      {"label": "watch", "hold": {"ms": 400000}, "on_fail": {"action": "SKIP"}}
+    ],
+    "handlers": [
+      {"id": "face",
+        "when": {"enemy_units_near": {
+          "near": {"beacon_anchor": {"beacon_id": "b_00"}},
+          "radius_voxels": 30,
+          "count": {"op": "GE", "value": 1},
+          "freshness": {"kind": "KNOWN_WITHIN", "known_within_ms": 10000}}},
+        "body": [
+          {"label": "turn north",
+            "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+              {"install_rote": {
+                "turn": {"tower": {"x": 188, "y": 36, "z": 29}, "rotation_quarter_turns": 0}}}]},
+            "timeout_ms": 60000, "on_fail": {"action": "SKIP"}}
+        ],
+        "resume": "CONTINUE", "cooldown_ms": 30000, "max_fires": 1}
+    ]
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

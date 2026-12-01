@@ -385,7 +385,10 @@ owner as its own batch:
 - **The arc** is drawn on the map in the editor and during the Push. The Ledger warns when an arc
   may cover the seat's own Stakes, seams or route, with a Fix that turns the Sentry. Turning a
   standing Sentry is the install row again, with a facing: an install on a tower that already
-  holds that rote changes only the facing. It is not a rebuild.
+  holds that rote changes only the facing. It is not a rebuild. The row names the tower by its
+  column, and the turn finds the Stake's own Sentry there whether or not a Build target still
+  holds it, so a Sentry a mandate switch left standing can still be turned (decisions-log
+  item 250).
 - **The recap line**: "Sentry 2 fired on card 1 (motion in arc) and destroyed your Scout." A
   Ledger memo explains a seat's first friendly fire.
 
