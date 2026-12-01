@@ -20,6 +20,9 @@
 #   * the CONFLICT CONNECTOR joins the two rules a W0702 row names, a line in the list's left
 #     margin from the earlier rule to the later one, with the verifier's sentence under the
 #     later rule;
+#   * each CARD of an installed rote gets a row under the line it is written on, with Earlier,
+#     Later, Copy and Remove: each asks the bridge for one JSON Patch from the gateway's own
+#     pointers (decisions-log item 255);
 #   * a refusal of a rule-list edit is shown under the rule it was of: the gateway's in its
 #     words, this client's (a value field's text that is no whole number, a value it already
 #     holds) in the status line's (S3's `fixp`).
@@ -54,8 +57,10 @@ const DRAWN := "drawn"
 ## the chip a pick is on for (-1 none), `conflicts`, `refusal` and `conflicts_more` the bridge's. `on_chip` is
 ## called with a chip's index when it is clicked, `on_move` with the dragged rule's index and
 ## pointer, the dropped-on rule's index and pointer, and the rendering, when one is dropped on
-## the other.
-static func fill(container: Container, list: Dictionary, revision: int, editable: bool, picking: int, conflicts: Array, refusal: Dictionary, on_chip: Callable, on_move: Callable, on_slot: Callable = Callable(), on_remove: Callable = Callable(), on_add: Callable = Callable(), has_text: bool = false, conflicts_more: String = "") -> bool:
+## the other. `on_card` is called with a card's index in the list's `members`, its pointer, the
+## rendering and the edit's name (`earlier`, `later`, `copy`, `remove`) when one of a card's
+## controls is pressed (decisions-log item 255).
+static func fill(container: Container, list: Dictionary, revision: int, editable: bool, picking: int, conflicts: Array, refusal: Dictionary, on_chip: Callable, on_move: Callable, on_slot: Callable = Callable(), on_remove: Callable = Callable(), on_add: Callable = Callable(), has_text: bool = false, conflicts_more: String = "", on_card: Callable = Callable()) -> bool:
 	var drawn := var_to_str([list, revision, editable, picking, conflicts, refusal, has_text, conflicts_more])
 	if container.has_meta(DRAWN) and String(container.get_meta(DRAWN)) == drawn:
 		return false
@@ -84,6 +89,8 @@ static func fill(container: Container, list: Dictionary, revision: int, editable
 		if rule >= 0 and rule < rules.size():
 			_draggable(row, rule, String(rules[rule].get("pointer", "")), String(rules[rule].get("parent", "")), revision, editable, on_move)
 		container.add_child(row)
+		if on_card.is_valid():
+			_cards(container, list.get("members", []), number, revision, editable, on_card, unread)
 		if rule >= 0 and on_slot.is_valid():
 			_slots(container, list.get("slots", []), rule, editable, on_slot, unread)
 		if rule >= 0 and rule < rules.size() and on_remove.is_valid():
@@ -107,6 +114,38 @@ static func fill(container: Container, list: Dictionary, revision: int, editable
 		container.add_child(add)
 	container.queue_redraw()
 	return true
+
+
+## The cards written on line `line` (the list's `members`), each a row of the gateway's title for
+## it ("card 2 of the rote twice") and its four controls; Up and Down take no click where the
+## gateway sent no member on that side. Nothing is composed here: the bridge names the patch from
+## the pointers the gateway sent.
+static func _cards(container: Container, members: Array, line: int, revision: int, editable: bool, on_card: Callable, unread: Array) -> void:
+	for index in members.size():
+		var member: Dictionary = members[index]
+		if _index(member.get("line", -1), unread) != line:
+			continue
+		var title := String(member.get("title", ""))
+		var pointer := String(member.get("pointer", ""))
+		var row := HBoxContainer.new()
+		row.set_meta("card", index)
+		var said := Label.new()
+		said.text = title
+		said.custom_minimum_size = Vector2(MARGIN * 12.0, 0)
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(said)
+		var open := {"earlier": member.get("has_before", false), "later": member.get("has_after", false), "copy": true, "remove": true}
+		for edit in ["earlier", "later", "copy", "remove"]:
+			var button := Button.new()
+			button.flat = true
+			button.focus_mode = Control.FOCUS_NONE
+			button.text = Strings.text("rule_card_" + edit)
+			button.accessibility_name = Strings.text("rule_card_named", {"title": title, "edit": button.text})
+			button.disabled = not editable or not open[edit]
+			button.set_meta("card_edit", edit)
+			button.pressed.connect(func() -> void: on_card.call(index, pointer, revision, edit))
+			row.add_child(button)
+		container.add_child(row)
 
 
 ## Remove under rule `rule`'s sentence: the bridge's one `remove` at its pointer.

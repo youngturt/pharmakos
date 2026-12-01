@@ -3845,8 +3845,29 @@ fn first_answer(surface: &mut Surface, method: &str, params: &str) -> String {
 /// part 2).
 #[test]
 fn get_vocabulary_answers_its_golden() {
-    let mut surface = hosted();
+    // The committed library, as `gamectl host` hands it over, so the answer
+    // carries its rotes (decisions-log item 255).
+    let mut surface = hosted_as(
+        SEGMENT_MS,
+        FogPolicy::fogged(),
+        Some(workspace_root().join(pharmakos_gateway::host::LIBRARY_FOLDER)),
+    );
     let answer = first_answer(&mut surface, "get_vocabulary", "{}");
+    {
+        let words = pharmakos_proto::json::read(&answer).expect("the answer reads");
+        let rotes = array_of(&result(&words, "get_vocabulary"), "rotes");
+        let names: Vec<String> = rotes.iter().map(|rote| text_of(rote, "name")).collect();
+        assert_eq!(names, ["sentry.basic"], "the library's one rote");
+        let first = rotes.first().expect("one rote");
+        let row = pharmakos_proto::json::read(&text_of(first, "skeleton_json"))
+            .expect("the skeleton is JSON");
+        assert!(
+            row.get("install_rote")
+                .and_then(|row| row.get("rote"))
+                .is_some(),
+            "the skeleton is the whole install row: {row:?}"
+        );
+    }
     for open in [
         "beacon_units_by_role",
         "beacon_mandate",

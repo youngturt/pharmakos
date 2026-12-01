@@ -67,6 +67,10 @@ pub enum RefusedReason {
     TooLarge,
     /// A file that is not UTF-8 text, or not a playbook.
     NotAPlaybook,
+    /// A file of the library's rote folder that is not a rote (decisions-log item 255).
+    NotARote,
+    /// A rote whose id is not its file's name.
+    RoteNamedOtherwise,
 }
 
 impl RefusedReason {
@@ -77,6 +81,8 @@ impl RefusedReason {
             Self::Unreadable => "unreadable",
             Self::TooLarge => "too_large",
             Self::NotAPlaybook => "not_a_playbook",
+            Self::NotARote => "not_a_rote",
+            Self::RoteNamedOtherwise => "rote_named_otherwise",
         }
     }
 }
@@ -319,7 +325,7 @@ pub fn templates_of(result: &Json) -> Result<TemplateList, BridgeError> {
 /// The refused entries as sent, each read to a reason this client has words for. A reason it
 /// does not name (a value from a newer schema, or the never-sent `REASON_UNSPECIFIED`) and a
 /// count of none are refusals of the list, never drawn as another reason or dropped.
-fn refused_of(
+pub(crate) fn refused_of(
     entries: &[pharmakos_proto::gp::api::v1::RefusedTemplates],
 ) -> Result<Vec<RefusedRow>, BridgeError> {
     use pharmakos_proto::gp::api::v1::refused_templates::Reason;
@@ -331,6 +337,8 @@ fn refused_of(
                 Ok(Reason::Unreadable) => RefusedReason::Unreadable,
                 Ok(Reason::TooLarge) => RefusedReason::TooLarge,
                 Ok(Reason::NotAPlaybook) => RefusedReason::NotAPlaybook,
+                Ok(Reason::NotARote) => RefusedReason::NotARote,
+                Ok(Reason::RoteNamedOtherwise) => RefusedReason::RoteNamedOtherwise,
                 Ok(Reason::Unspecified) | Err(_) => {
                     return Err(unreadable_list(
                         &format!("/refused/{index}/reason"),

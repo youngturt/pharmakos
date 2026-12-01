@@ -80,14 +80,21 @@ pub enum Refusal {
     TooLarge,
     /// It is not UTF-8 text, or not a playbook this build reads.
     NotAPlaybook,
+    /// In [`ROTES_FOLDER`]: it was read and is not one `gp.v1.Rote`
+    /// (decisions-log item 255).
+    NotARote,
+    /// In [`ROTES_FOLDER`]: a rote whose `id` is not its file's name.
+    RoteNamedOtherwise,
 }
 
 impl Refusal {
     /// Every reason, in declared order.
-    pub const ALL: [Refusal; 3] = [
+    pub const ALL: [Refusal; 5] = [
         Refusal::Unreadable,
         Refusal::TooLarge,
         Refusal::NotAPlaybook,
+        Refusal::NotARote,
+        Refusal::RoteNamedOtherwise,
     ];
 }
 
@@ -123,16 +130,42 @@ impl Listing {
 /// # Errors
 ///
 /// When the folder cannot be read at all.
+pub fn listing(folder: &Path) -> Result<Listing, Error> {
+    let ids = file_stems(folder)?;
+    let mut listed = Listing::default();
+    for template_id in ids {
+        let text = match read_classified(folder, &template_id) {
+            Ok(text) => text,
+            Err((_, reason)) => {
+                listed.refused.push((template_id, reason));
+                continue;
+            }
+        };
+        match canonicalise_text(&text) {
+            Ok(canonical) => listed
+                .summaries
+                .push(summarise(&template_id, &canonical.playbook)),
+            Err(_) => listed.refused.push((template_id, Refusal::NotAPlaybook)),
+        }
+    }
+    Ok(listed)
+}
+
+/// The stem of every library file directly in `folder`, sorted and without
+/// repeats: the one read of a folder's entries, which the template listing
+/// and the rote listing share.
+///
+/// # Errors
+///
+/// When the folder, or any entry of it, cannot be read: an entry skipped
+/// would list a library short of a file without saying so (E22).
 #[allow(
     clippy::disallowed_methods,
     reason = "clippy.toml's own reason string sanctions read_dir for a template list when the listing is collected and sorted before use, which is exactly what happens here"
 )]
-pub fn listing(folder: &Path) -> Result<Listing, Error> {
+fn file_stems(folder: &Path) -> Result<Vec<String>, Error> {
     let entries = std::fs::read_dir(folder)
         .map_err(|error| reading(&folder.display().to_string(), &error))?;
-    // An entry the folder cannot read is refused with the folder, as an
-    // unreadable folder is (E22): skipping it would list a library short of a
-    // template without saying so.
     let paths = entries
         .map(|entry| {
             entry
@@ -153,24 +186,85 @@ pub fn listing(folder: &Path) -> Result<Listing, Error> {
         .collect();
     ids.sort();
     ids.dedup();
+    Ok(ids)
+}
 
-    let mut listed = Listing::default();
-    for template_id in ids {
-        let text = match read_classified(folder, &template_id) {
+/// The library's folder of rotes, beside its templates (decisions-log item
+/// 242): one `gp.v1.Rote` a file, its `id` its file's name.
+pub const ROTES_FOLDER: &str = "rotes";
+
+/// One rote of the library, as `get_vocabulary`'s `rotes` offers it
+/// (decisions-log item 255).
+#[derive(Clone, PartialEq, Debug)]
+pub struct LibraryRote {
+    /// Its id, its file's name.
+    pub id: String,
+    /// The rote in the prose's words ([`crate::render::rote_words`]).
+    pub title: String,
+    /// The `install_rote` row that installs it, as compact JSON text:
+    /// `{"install_rote":{"rote":{...}}}`, which a client appends to a visit
+    /// as it is.
+    pub row_json: String,
+}
+
+/// The library's rotes and the files it refused, by name and reason
+/// ([`rotes`]).
+pub type RoteListing = (Vec<LibraryRote>, Vec<(String, Refusal)>);
+
+/// The library's rotes, in file-name order, and each file it could not
+/// read, by name and reason. A library with no [`ROTES_FOLDER`] holds no
+/// rote; that is not a refusal.
+///
+/// # Errors
+///
+/// When the folder exists and cannot be read at all, as [`listing`].
+pub fn rotes(folder: &Path) -> Result<RoteListing, Error> {
+    let folder = folder.join(ROTES_FOLDER);
+    if !folder.is_dir() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let ids = file_stems(&folder)?;
+    let mut found = Vec::new();
+    let mut refused = Vec::new();
+    for id in ids {
+        let text = match read_classified(&folder, &id) {
             Ok(text) => text,
             Err((_, reason)) => {
-                listed.refused.push((template_id, reason));
+                refused.push((id, reason));
                 continue;
             }
         };
-        match canonicalise_text(&text) {
-            Ok(canonical) => listed
-                .summaries
-                .push(summarise(&template_id, &canonical.playbook)),
-            Err(_) => listed.refused.push((template_id, Refusal::NotAPlaybook)),
+        match library_rote(&id, &text) {
+            Ok(rote) => found.push(rote),
+            Err(reason) => refused.push((id, reason)),
         }
     }
-    Ok(listed)
+    Ok((found, refused))
+}
+
+/// The rote file `id` holds, when it is one `gp.v1.Rote` whose `id` is the
+/// file's name: [`Refusal::NotARote`] for text that is not JSONC or JSON that
+/// is not a `gp.v1.Rote`, and [`Refusal::RoteNamedOtherwise`] for a rote
+/// named other than its file.
+fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
+    let json = Document::parse(text)
+        .map_err(|_| Refusal::NotARote)?
+        .to_json();
+    let rote: pharmakos_proto::gp::v1::Rote =
+        pharmakos_proto::json::decode_json(&json).map_err(|_| Refusal::NotARote)?;
+    if rote.id != id {
+        return Err(Refusal::RoteNamedOtherwise);
+    }
+    let encoded = pharmakos_proto::json::encode_json(&rote).map_err(|_| Refusal::NotARote)?;
+    let row = Json::Object(vec![(
+        String::from("install_rote"),
+        Json::Object(vec![(String::from("rote"), encoded)]),
+    )]);
+    Ok(LibraryRote {
+        id: id.to_owned(),
+        title: crate::render::rote_words(&rote),
+        row_json: compact(&row),
+    })
 }
 
 /// The most bytes a library file may hold: a text at the playbook's cap,

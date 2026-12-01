@@ -140,6 +140,12 @@ pub enum ChipEditor {
         /// decided here (S3's `zerotitle`).
         value_title: Option<String>,
     },
+    /// Free text, typed and sent as typed to `set_value_text`, which writes it as a JSON string:
+    /// a card's label (decisions-log item 255). The client escapes and checks nothing.
+    Text {
+        /// The text now, as sent: what the field pre-fills with.
+        value_text: String,
+    },
     /// A closed list: each value the JSON text to write, and its title, as sent.
     Choice {
         /// The values, in the gateway's order.
@@ -324,6 +330,32 @@ pub struct RuleList {
     pub chips: Vec<RuleChip>,
     /// The condition slots, in the order the answer lists them.
     pub slots: Vec<RuleSlot>,
+    /// The list members a player may reorder, copy and remove one by one (each card of an
+    /// installed rote), in the order the answer lists them (decisions-log item 255).
+    pub members: Vec<RuleMember>,
+}
+
+/// One member of a list the rendering lets the player edit by hand: a card of an installed
+/// rote (`gp.api.v1.ListMember`; decisions-log item 255). Its pointer and its list's are the
+/// gateway's, and the client parses neither.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RuleMember {
+    /// Its JSON Pointer, as sent.
+    pub pointer: String,
+    /// Its list's JSON Pointer, as sent: the same on every member of one list.
+    pub list: String,
+    /// The line it is written on, as sent.
+    pub line: usize,
+    /// Its place in the list, from 1, as sent.
+    pub place: u32,
+    /// The member a move up lands on, as sent; empty for the first.
+    pub before: String,
+    /// The member a move down lands on, as sent; empty for the last.
+    pub after: String,
+    /// The member in the gateway's words, naming its list: drawn as sent.
+    pub title: String,
+    /// The rule it was sent under, by its index in [`RuleList::rules`].
+    pub rule: usize,
 }
 
 impl RuleList {
@@ -362,6 +394,7 @@ pub fn rule_list_of(result: &Json) -> Result<RuleList, BridgeError> {
     let mut rules = Vec::with_capacity(response.rules.len());
     let mut chips = Vec::new();
     let mut slots = Vec::new();
+    let mut members = Vec::new();
     for (number, rule) in response.rules.iter().enumerate() {
         let line = index(rule.line, "a rule's line")?;
         let line_count = index(rule.line_count, "a rule's line count")?;
@@ -382,6 +415,26 @@ pub fn rule_list_of(result: &Json) -> Result<RuleList, BridgeError> {
         });
         for chip in &rule.chips {
             chips.push(rule_chip(chip, &lines)?);
+        }
+        for member in &rule.members {
+            let at = index(member.line, "a list member's line")?;
+            if at < line || at >= last {
+                return Err(BridgeError::Rpc(format!(
+                    "the list member {} stands on line {at}, outside its rule's lines \
+                     {line}+{line_count}",
+                    member.pointer
+                )));
+            }
+            members.push(RuleMember {
+                pointer: member.pointer.clone(),
+                list: member.list.clone(),
+                line: at,
+                place: member.place,
+                before: member.before.clone(),
+                after: member.after.clone(),
+                title: member.title.clone(),
+                rule: number,
+            });
         }
         for slot in &rule.slots {
             slots.push(RuleSlot {
@@ -411,6 +464,7 @@ pub fn rule_list_of(result: &Json) -> Result<RuleList, BridgeError> {
         rules,
         chips,
         slots,
+        members,
     })
 }
 
@@ -536,6 +590,9 @@ pub(crate) fn editor_of(chip: &Chip) -> Result<ChipEditor, BridgeError> {
                 value_title,
             }
         }
+        Shape::Text(_) => ChipEditor::Text {
+            value_text: chip.value_text.clone(),
+        },
         Shape::Choice(choice) => {
             if choice.titles.len() != choice.values.len() {
                 return Err(BridgeError::Rpc(format!(
@@ -737,6 +794,17 @@ fn op_patch(op: &str, pointer: &str, value: Json) -> String {
         ("op".to_owned(), Json::String(op.to_owned())),
         ("path".to_owned(), Json::String(pointer.to_owned())),
         ("value".to_owned(), value),
+    ])]))
+}
+
+/// The RFC 6902 patch that copies the list member at `from` to the end of its list `list`: a
+/// card's Copy (decisions-log item 255). `/-` is RFC 6901's name for the place past the last.
+#[must_use]
+pub fn copy_patch(from: &str, list: &str) -> String {
+    json::write(&Json::Array(vec![Json::Object(vec![
+        ("op".to_owned(), Json::String("copy".to_owned())),
+        ("from".to_owned(), Json::String(from.to_owned())),
+        ("path".to_owned(), Json::String(format!("{list}/-"))),
     ])]))
 }
 

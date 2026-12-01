@@ -415,11 +415,33 @@ pub(crate) fn rule_list_dictionary(list: &RuleList) -> VarDictionary {
         one.set(&"pickable".to_variant(), &slot.pickable().to_variant());
         slots.push(&one.to_variant());
     }
+    // Decisions-log item 255: each card of an installed rote, with the line it is on and its
+    // place, which the panel draws beside its rule's lines with its Earlier, Later, Copy and
+    // Remove controls.
+    let mut members = VarArray::new();
+    for member in &list.members {
+        let mut one = VarDictionary::new();
+        one.set(&"pointer".to_variant(), &member.pointer.to_variant());
+        one.set(&"line".to_variant(), &int_variant(member.line));
+        one.set(&"place".to_variant(), &i64::from(member.place).to_variant());
+        one.set(&"title".to_variant(), &member.title.to_variant());
+        one.set(
+            &"has_before".to_variant(),
+            &(!member.before.is_empty()).to_variant(),
+        );
+        one.set(
+            &"has_after".to_variant(),
+            &(!member.after.is_empty()).to_variant(),
+        );
+        one.set(&"rule".to_variant(), &int_variant(member.rule));
+        members.push(&one.to_variant());
+    }
     let mut out = VarDictionary::new();
     out.set(&"lines".to_variant(), &lines.to_variant());
     out.set(&"rules".to_variant(), &rules.to_variant());
     out.set(&"chips".to_variant(), &chips.to_variant());
     out.set(&"slots".to_variant(), &slots.to_variant());
+    out.set(&"members".to_variant(), &members.to_variant());
     out
 }
 
@@ -467,7 +489,8 @@ fn bounds_into(
 /// `min_text` and `max_text`, the bounds as shown and typed, and `display_unit`, `value_text`
 /// and `value_title`, what the field is typed in, pre-fills with and says beside it, and
 /// `zero_title`, what a 0 does there, all as sent),
-/// `choice` (with `values`, the JSON texts, and `titles`, their words, as sent), `pick` (with
+/// `text` (with `value_text`, what the field pre-fills with; a card's label, decisions-log item
+/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent), `pick` (with
 /// `kind` and `arms`), `name` (with `kind`) or `read_only` (with `why`).
 fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
     let named = match editor {
@@ -495,6 +518,10 @@ fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
                 &text_or_empty(zero_title.as_deref()).to_variant(),
             );
             "number"
+        }
+        ChipEditor::Text { value_text } => {
+            out.set(&"value_text".to_variant(), &value_text.to_variant());
+            "text"
         }
         ChipEditor::Choice { values, titles } => {
             out.set(&"values".to_variant(), &packed(values).to_variant());
@@ -530,7 +557,8 @@ fn packed(texts: &[String]) -> PackedStringArray {
 /// The words the pickers draw (decisions-log item 160 (4)): `known` (whether this Lull's answer is on
 /// hand), `failed` (`""`, `refused` or `unreadable`) with `detail`, and `families` (each
 /// `{family, title, locked, predicates}`), `mandates`, `blueprints` (Add a build target's),
-/// `queue_blueprints` (Queue a structure's) and `groups`, every entry [`entry_dictionary`].
+/// `queue_blueprints` (Queue a structure's), `groups` and `rotes` (Install a rote's; decisions-log
+/// item 255), every entry [`entry_dictionary`].
 /// `locked` is the gateway's sentence, `""` when the entry can be used.
 pub(crate) fn vocabulary_dictionary(
     words: Option<&Vocabulary>,
@@ -544,6 +572,7 @@ pub(crate) fn vocabulary_dictionary(
     let mut blueprints = VarArray::new();
     let mut queue_blueprints = VarArray::new();
     let mut groups = VarArray::new();
+    let mut rotes = VarArray::new();
     if let Some(words) = words {
         for family in &words.families {
             let mut one = VarDictionary::new();
@@ -567,6 +596,7 @@ pub(crate) fn vocabulary_dictionary(
             (&mut blueprints, &words.blueprints),
             (&mut queue_blueprints, &words.queue_blueprints),
             (&mut groups, &words.groups),
+            (&mut rotes, &words.rotes),
         ] {
             for entry in entries {
                 list.push(&entry_dictionary(entry).to_variant());
@@ -581,6 +611,19 @@ pub(crate) fn vocabulary_dictionary(
         &queue_blueprints.to_variant(),
     );
     out.set(&"groups".to_variant(), &groups.to_variant());
+    out.set(&"rotes".to_variant(), &rotes.to_variant());
+    // The rote files the gateway left out, each `{reason, count}` as sent (decisions-log item
+    // 255): Install a rote says them under its list.
+    let mut rotes_refused = VarArray::new();
+    if let Some(words) = words {
+        for row in &words.rotes_refused {
+            let mut one = VarDictionary::new();
+            one.set(&"reason".to_variant(), &row.reason.name().to_variant());
+            one.set(&"count".to_variant(), &i64::from(row.count).to_variant());
+            rotes_refused.push(&one.to_variant());
+        }
+    }
+    out.set(&"rotes_refused".to_variant(), &rotes_refused.to_variant());
     out
 }
 

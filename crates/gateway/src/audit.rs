@@ -201,6 +201,8 @@ pub struct AuditLog {
     library_unreadable: u64,
     library_too_large: u64,
     library_not_a_playbook: u64,
+    library_not_a_rote: u64,
+    library_rote_named_otherwise: u64,
 }
 
 impl AuditLog {
@@ -215,6 +217,8 @@ impl AuditLog {
             library_unreadable: 0,
             library_too_large: 0,
             library_not_a_playbook: 0,
+            library_not_a_rote: 0,
+            library_rote_named_otherwise: 0,
         }
     }
 
@@ -225,6 +229,8 @@ impl AuditLog {
             Refusal::Unreadable => &mut self.library_unreadable,
             Refusal::TooLarge => &mut self.library_too_large,
             Refusal::NotAPlaybook => &mut self.library_not_a_playbook,
+            Refusal::NotARote => &mut self.library_not_a_rote,
+            Refusal::RoteNamedOtherwise => &mut self.library_rote_named_otherwise,
         };
         *count = count.saturating_add(1);
     }
@@ -240,6 +246,8 @@ impl AuditLog {
             Refusal::Unreadable => self.library_unreadable,
             Refusal::TooLarge => self.library_too_large,
             Refusal::NotAPlaybook => self.library_not_a_playbook,
+            Refusal::NotARote => self.library_not_a_rote,
+            Refusal::RoteNamedOtherwise => self.library_rote_named_otherwise,
         }
     }
 

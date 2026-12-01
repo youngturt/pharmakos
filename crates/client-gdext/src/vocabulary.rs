@@ -156,6 +156,12 @@ pub struct Vocabulary {
     /// The condition groups a picker may insert (`all`, `any`, `not`), each with its skeleton
     /// of empty items.
     pub groups: Vec<Entry>,
+    /// The library's rotes, as Install a rote's list offers them: each entry's skeleton is the
+    /// whole `install_rote` row, appended to a visit as sent (decisions-log item 255).
+    pub rotes: Vec<Entry>,
+    /// The rote files the gateway left out, by reason and count as sent: Install a rote says
+    /// them under its list, so a short list is never read as the whole library.
+    pub rotes_refused: Vec<crate::wizard::RefusedRow>,
 }
 
 /// A `get_vocabulary` answer.
@@ -188,6 +194,8 @@ pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
         blueprints: entries(response.blueprints)?,
         queue_blueprints: entries(response.queue_blueprints)?,
         groups: entries(response.groups)?,
+        rotes: entries(response.rotes)?,
+        rotes_refused: crate::wizard::refused_of(&response.rotes_refused)?,
     })
 }
 
@@ -272,7 +280,8 @@ fn parameter_shape(
             Ok(Kind::HandlerId) => ParameterShape::Reference { kind: "rule_id" },
             Ok(Kind::Unspecified) | Err(_) => ParameterShape::Unknown,
         },
-        None => ParameterShape::Unknown,
+        // No vocabulary parameter is free text; one would be drawn and not edited.
+        Some(Shape::Text(_)) | None => ParameterShape::Unknown,
     })
 }
 
@@ -672,6 +681,18 @@ pub fn queue_row(blueprint: &Entry) -> Result<Json, PickError> {
     )]))
 }
 
+/// The interface row Install a rote appends: the rote entry's skeleton as the gateway sent it,
+/// the whole `install_rote` row, which the client reads nothing of (decisions-log item 255).
+///
+/// # Errors
+///
+/// [`PickError::Locked`] or [`PickError::Unnamed`] as [`usable_name`] says, and
+/// [`PickError::NotJson`] for a skeleton that is not JSON.
+pub fn install_row(rote: &Entry) -> Result<Json, PickError> {
+    usable_name(rote)?;
+    json::read(&rote.skeleton_json).map_err(|_| PickError::NotJson)
+}
+
 /// The word an entry writes: refused as [`PickError::Locked`] when the gateway locked it (its
 /// reason is drawn beside it), and as [`PickError::Unnamed`] when it carries no lock and no name,
 /// which says what is true: the answer named nothing to write.
@@ -753,6 +774,35 @@ fn names_under(text: &str, list: &str, key: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **Install a rote appends the gateway's row as sent** (decisions-log item 255): the
+    /// skeleton is read as JSON and nothing of it is looked at; a locked or nameless entry and
+    /// a skeleton that is not JSON compose nothing.
+    #[test]
+    fn install_a_rote_appends_the_gateways_row_as_sent() {
+        let rote = |name: &str, skeleton: &str, locked: Option<&str>| Entry {
+            name: name.to_owned(),
+            title: String::from("install the rote"),
+            parameters: Vec::new(),
+            skeleton_json: skeleton.to_owned(),
+            locked: locked.map(str::to_owned),
+            anchor_shape: AnchorShape::Unnamed,
+        };
+        let row = r#"{"install_rote":{"rote":{"id":"a","machine":"m","cards":[]}}}"#;
+        assert_eq!(
+            install_row(&rote("a", row, None)).map(|json| json::write(&json)),
+            Ok(json::write(&json::read(row).expect("json")))
+        );
+        assert_eq!(
+            install_row(&rote("a", row, Some("not yet"))),
+            Err(PickError::Locked)
+        );
+        assert_eq!(install_row(&rote("", row, None)), Err(PickError::Unnamed));
+        assert_eq!(
+            install_row(&rote("a", "{not json", None)),
+            Err(PickError::NotJson)
+        );
+    }
 
     /// The gateway's `get_vocabulary` golden, by its byte copy (`godot/fixtures/vocabulary.json`).
     const VOCABULARY: &str = include_str!("../../../godot/fixtures/vocabulary.json");

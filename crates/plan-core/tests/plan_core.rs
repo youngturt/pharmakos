@@ -309,7 +309,7 @@ fn an_install_row_says_its_rote_card_by_card_and_its_turn() {
     for said in [
         "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire, and turn the Sentry at voxel 20, 20, 12 to face east",
         "turn the Sentry at voxel 22, 20, 12 to face west",
-        "install the rote twice for the machine sentry: card 1: when something moves in its arc, fire; card 2, and again: when something moves in its arc, fire",
+        "install the rote twice for the machine sentry: card 1, no label: when something moves in its arc, fire; card 2, and again: when something moves in its arc, fire",
         "install the rote with no name for the machine autocannon with no cards",
         "card 1, says nothing: when nothing the file names happens, do nothing the file names, and turn the Sentry at nowhere the file names to face a way nothing faces: quarter turns 5",
         "install nothing, which is not a row the verifier accepts",
@@ -559,6 +559,7 @@ fn shape_text(shape: &Shape) -> String {
         Shape::Reference { kind, arms } => {
             format!("reference {} [{}]", kind.proto_name(), arms.join(", "))
         }
+        Shape::Text => String::from("text"),
     }
 }
 
@@ -612,6 +613,14 @@ fn chips_text(rendering: &Rendering) -> String {
                     .map_or_else(String::new, |title| format!(" \"{title}\"")),
                 if chip.outside { ", outside" } else { "" },
                 chip.pick.proto_name().to_lowercase()
+            );
+        }
+        // Decisions-log item 255: the list members a player edits one by one.
+        for member in &rule.members {
+            let _ = writeln!(
+                out,
+                "  member {} of {} on line {}: {}",
+                member.place, member.list, member.line, member.pointer
             );
         }
     }
@@ -727,7 +736,9 @@ fn assert_chips_hold(case: &str, rendering: &Rendering, canonical_json: &str) {
                         || max.is_some_and(|max| number > i64::from(max));
                     assert_eq!(chip.outside, past, "{case}: {}", chip.pointer);
                 }
-                Shape::Reference { .. } => assert!(!chip.outside, "{case}: {}", chip.pointer),
+                Shape::Reference { .. } | Shape::Text => {
+                    assert!(!chip.outside, "{case}: {}", chip.pointer);
+                }
             }
         }
     }

@@ -3,8 +3,72 @@
     /declarative/route/0/interface/beacon
     reference BEACON [beacon_id, nearest, weakest, most_threatened, safest]
     = {"beacon_id":"b_01"}, replace
+  4:114-133 "anything that moves"
+    /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/label
+    text
+    = "anything that moves" (typed anything that moves), replace
+  4:140-166 "something moves in its arc"
+    /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when
+    choice {"motion_in_arc":{}} (something moves in its arc)
+    = {"motion_in_arc":{}}, replace
+  4:168-172 "fire"
+    /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act
+    choice {"fire":{}} (fire)
+    = {"fire":{}}, replace
+  4:222-226 "east"
+    /declarative/route/0/interface/rows/0/install_rote/turn/rotation_quarter_turns
+    choice 0 (north) | 1 (east) | 2 (south) | 3 (west)
+    = 1, replace
+  4:272-276 "west"
+    /declarative/route/0/interface/rows/1/install_rote/turn/rotation_quarter_turns
+    choice 0 (north) | 1 (east) | 2 (south) | 3 (west)
+    = 3, replace
+  4:336-344 "no label"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/label
+    text
+    = "", add
+  4:351-377 "something moves in its arc"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/when
+    choice {"motion_in_arc":{}} (something moves in its arc)
+    = {"motion_in_arc":{}}, replace
+  4:379-383 "fire"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/act
+    choice {"fire":{}} (fire)
+    = {"fire":{}}, replace
+  4:393-402 "and again"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/label
+    text
+    = "and again" (typed and again), replace
+  4:409-435 "something moves in its arc"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/when
+    choice {"motion_in_arc":{}} (something moves in its arc)
+    = {"motion_in_arc":{}}, replace
+  4:437-441 "fire"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/act
+    choice {"fire":{}} (fire)
+    = {"fire":{}}, replace
+  member 1 of /declarative/route/0/interface/rows/0/install_rote/rote/cards on line 4: /declarative/route/0/interface/rows/0/install_rote/rote/cards/0
+  member 1 of /declarative/route/0/interface/rows/2/install_rote/rote/cards on line 4: /declarative/route/0/interface/rows/2/install_rote/rote/cards/0
+  member 2 of /declarative/route/0/interface/rows/2/install_rote/rote/cards on line 4: /declarative/route/0/interface/rows/2/install_rote/rote/cards/1
 /declarative/route/1  lines 5+1
   5:29-42 "beacon "b_01""
     /declarative/route/1/interface/beacon
     reference BEACON [beacon_id, nearest, weakest, most_threatened, safest]
     = {"beacon_id":"b_01"}, replace
+  5:165-177 "says nothing"
+    /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/label
+    text
+    = "says nothing" (typed says nothing), replace
+  5:184-214 "nothing the file names happens"
+    /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/when
+    choice {"motion_in_arc":{}} (something moves in its arc)
+    = {}, outside, add
+  5:216-241 "do nothing the file names"
+    /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/act
+    choice {"fire":{}} (fire)
+    = {}, outside, add
+  5:297-333 "a way nothing faces: quarter turns 5"
+    /declarative/route/1/interface/rows/1/install_rote/turn/rotation_quarter_turns
+    choice 0 (north) | 1 (east) | 2 (south) | 3 (west)
+    = 5, outside, replace
+  member 1 of /declarative/route/1/interface/rows/1/install_rote/rote/cards on line 5: /declarative/route/1/interface/rows/1/install_rote/rote/cards/0

@@ -363,6 +363,9 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
                 ),
             ]),
         ),
+        // Free text carries nothing more: the client sends what was typed
+        // (decisions-log item 255).
+        Shape::Text => ("text", Json::Object(Vec::new())),
     };
     Json::Object(vec![(String::from(arm), body)])
 }

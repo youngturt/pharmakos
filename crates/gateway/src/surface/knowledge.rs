@@ -3040,7 +3040,8 @@ impl Settings {
                 )
             }
             pharmakos_plan_core::shape::Shape::Choice { .. }
-            | pharmakos_plan_core::shape::Shape::Reference { .. } => (String::new(), None),
+            | pharmakos_plan_core::shape::Shape::Reference { .. }
+            | pharmakos_plan_core::shape::Shape::Text => (String::new(), None),
         };
         let mut row = vec![
             (String::from("pointer"), Json::String(pointer)),

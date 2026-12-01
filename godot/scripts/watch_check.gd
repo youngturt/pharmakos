@@ -2123,6 +2123,11 @@ func _planning_wire() -> bool:
 	if editor.entry_rows().size() != queued.size() or queued.is_empty():
 		_failures.append("the planning wire: Queue a structure lists %d rows of the Queue's %d" % [editor.entry_rows().size(), queued.size()])
 	editor._entry_popup.hide()
+	# Install a rote (decisions-log item 255): the library's rote from the vocabulary, appended as
+	# the gateway sent it; then card 1's label typed, which the gateway writes as typed, and the
+	# card copied by its control, from the pointers the gateway sent.
+	if not await _rote_edited(core):
+		return false
 	# Undo takes every one of them back to the committed bytes.
 	while _count(_editor(), "undo_depth") > depth:
 		var undone := _count(_editor(), "undo_depth")
@@ -2143,7 +2148,55 @@ func _planning_wire() -> bool:
 	if not await _editor_until(func(s: Dictionary) -> bool: return s.get("accepted", false) and not s.get("pending", true) and vista.bridge.editor_sealed_bytes() == original, "the planning wire: the same text submitted again was not the same seal"):
 		return false
 	print("[watch-check] the planning wire: the same text submitted twice, accepted twice, the same seal")
-	print("[watch-check] the planning wire: a duration typed in seconds landed, titles drawn, the core's empty list said and not cleared, a rule added, filled with a group and removed, a wall's box composed, a point target composed on the ground, the Queue's own list, all undone")
+	print("[watch-check] the planning wire: a duration typed in seconds landed, titles drawn, the core's empty list said and not cleared, a rule added, filled with a group and removed, a wall's box composed, a point target composed on the ground, the Queue's own list, a rote installed, its card relabelled and copied, all undone")
+	return true
+
+
+## Install a rote at beacon `core`, relabel its first card and copy it, against the real gateway
+## (decisions-log item 255). Every step is one edit whose text and rendering are the gateway's.
+func _rote_edited(core: String) -> bool:
+	var rotes: Array = _editor().get("vocabulary", {}).get("rotes", [])
+	if rotes.is_empty():
+		_failures.append("the planning wire: the vocabulary offers no rote to install")
+		return false
+	var before := _count(_editor(), "revision")
+	if not vista.bridge.editor_visit_row(core, "install_rote", 0):
+		_failures.append("the planning wire: Install a rote took nothing: %s" % _editor().get("status_key", ""))
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return _count(s, "revision") > before and s.get("rules_editable", false) and not s.get("rule_list", {}).get("members", []).is_empty(), "the planning wire: the installed rote's cards were never drawn"):
+		return false
+	if not ("\"install_rote\"" in vista.bridge.editor_bytes().get_string_from_utf8()):
+		_failures.append("the planning wire: the installed rote is not in the text")
+	var label := -1
+	var chips: Array = _editor().get("rule_list", {}).get("chips", [])
+	for index in chips.size():
+		if String(chips[index].get("editor", "")) == "text":
+			label = index
+			break
+	if label < 0:
+		_failures.append("the planning wire: the installed rote's card has no label chip")
+		return false
+	before = _count(_editor(), "revision")
+	var words := "watch the gate"
+	if not vista.bridge.editor_set_number_text(label, _count(_editor(), "rules_rendering"), String(chips[label].get("pointer", "")), words):
+		_failures.append("the planning wire: the card's label was not sent: %s" % _editor().get("status_key", ""))
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return _count(s, "revision") > before and s.get("rules_editable", false), "the planning wire: the card's label never landed"):
+		return false
+	if not (words in vista.bridge.editor_bytes().get_string_from_utf8()):
+		_failures.append("the planning wire: the typed label is not in the text")
+	var members: Array = _editor().get("rule_list", {}).get("members", [])
+	if members.is_empty():
+		_failures.append("the planning wire: the relabelled rote draws no card")
+		return false
+	before = _count(_editor(), "revision")
+	if not vista.bridge.editor_edit_card(0, String(members[0].get("pointer", "")), _count(_editor(), "rules_rendering"), "copy"):
+		_failures.append("the planning wire: the card's Copy was not sent: %s" % _editor().get("status_key", ""))
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return _count(s, "revision") > before and s.get("rules_editable", false), "the planning wire: the copied card never landed"):
+		return false
+	if _editor().get("rule_list", {}).get("members", []).size() != members.size() + 1:
+		_failures.append("the planning wire: Copy left %d cards, not %d" % [_editor().get("rule_list", {}).get("members", []).size(), members.size() + 1])
 	return true
 
 

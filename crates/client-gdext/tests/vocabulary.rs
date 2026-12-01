@@ -159,6 +159,11 @@ fn vocabulary_names() -> Vec<String> {
     take(result.get("mandates"));
     take(result.get("steps"));
     take(result.get("blueprints"));
+    take(result.get("queue_blueprints"));
+    // Decisions-log item 255: a rote's id is the library's word, which no client names.
+    take(result.get("rotes"));
+    // `groups` (`all`, `any`, `not`) is left out: `not` and `and` are GDScript's own keywords,
+    // so no scan of the scripts can tell the vocabulary's word from the language's.
     names
 }
 

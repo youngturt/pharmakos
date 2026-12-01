@@ -62,7 +62,7 @@ fn admits_zero(shape: &Shape) -> bool {
         Shape::Integer { min, max, .. } => {
             min.is_none_or(|least| least <= 0) && max.is_none_or(|most| most >= 0)
         }
-        Shape::Choice { .. } | Shape::Reference { .. } => false,
+        Shape::Choice { .. } | Shape::Reference { .. } | Shape::Text => false,
     }
 }
 

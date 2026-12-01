@@ -163,6 +163,34 @@ pub struct RenderedRule {
     /// Every place a condition stands or could stand in it, filled or not,
     /// in document order ([`ConditionSlot`]).
     pub slots: Vec<ConditionSlot>,
+    /// The members of the lists in it a player may reorder, copy and remove
+    /// one by one, in document order ([`ListMember`]).
+    pub members: Vec<ListMember>,
+}
+
+/// One member of a list a rendering lets the player edit by hand
+/// (`gp.api.v1.ListMember`; decisions-log item 255): today each card of an
+/// `install_rote` row's rote. A client composes a `move`, a `copy` or a
+/// `remove` from a click on it and parses no pointer.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ListMember {
+    /// The member's JSON Pointer.
+    pub pointer: String,
+    /// The list's JSON Pointer, the same on every member of one list.
+    pub list: String,
+    /// The zero-based line of the prose it is written on.
+    pub line: u32,
+    /// Its place in the list, from 1.
+    pub place: u32,
+    /// The member one place before it, where a move up lands; empty for the
+    /// first.
+    pub before: String,
+    /// The member one place after it, where a move down lands; empty for
+    /// the last.
+    pub after: String,
+    /// The member in the player's words, naming its list: "card 2 of the
+    /// rote twice".
+    pub title: String,
 }
 
 /// One place in a rule or step where a condition stands, or could
@@ -372,6 +400,8 @@ struct Ctx<'a> {
 enum Spec {
     Ready(Shape),
     Choice(&'static str),
+    /// The arms of a oneof, by message and oneof name ([`Shape::arms`]).
+    Arms(&'static str, &'static str),
     /// A blueprint id, a choice over the kinds the verifier takes in that
     /// slot ([`crate::vocabulary::blueprints_by_slot`]).
     Blueprint(Slot),
@@ -428,6 +458,10 @@ enum Value {
     Location(Location),
     Near(NearPlace),
     Beacon(BeaconRef),
+    /// A card's reading as the file holds it, fields and all.
+    Reading(pharmakos_proto::gp::v1::Reading),
+    /// A card's action as the file holds it, fields and all.
+    Act(pharmakos_proto::gp::v1::CardAction),
 }
 
 impl Value {
@@ -452,6 +486,8 @@ impl Value {
             Value::Location(place) => pharmakos_proto::json::encode_json(place)?,
             Value::Near(place) => pharmakos_proto::json::encode_json(place)?,
             Value::Beacon(reference) => pharmakos_proto::json::encode_json(reference)?,
+            Value::Reading(reading) => pharmakos_proto::json::encode_json(reading)?,
+            Value::Act(act) => pharmakos_proto::json::encode_json(act)?,
         };
         Ok(crate::library::compact(&message))
     }
@@ -640,6 +676,7 @@ struct Pending {
     line_count: u32,
     marks: Vec<Placed>,
     slots: Vec<ConditionSlot>,
+    members: Vec<ListMember>,
 }
 
 impl Pending {
@@ -652,6 +689,7 @@ impl Pending {
                 line_count: 0,
                 marks: Vec::new(),
                 slots: Vec::new(),
+                members: Vec::new(),
             },
             out.marks.len(),
         )
@@ -736,6 +774,53 @@ impl Pending {
         }
     }
 
+    /// The cards of each `install_rote` row of a visit step `entry` at
+    /// `here`, written on the line the prose is on now, where the step's
+    /// sentence is about to be written.
+    fn step_members(&mut self, entry: &Step, here: &str, out: &mut Out) {
+        let Some(step::Kind::Interface(visit)) = entry.kind.as_ref() else {
+            return;
+        };
+        let rows_at = at(&at(here, "interface"), "rows");
+        for (index, row) in visit.rows.iter().enumerate() {
+            let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
+                continue;
+            };
+            let Some(rote) = install.rote.as_ref() else {
+                continue;
+            };
+            let list = at(
+                &at(&at(&at(&rows_at, index), "install_rote"), "rote"),
+                "cards",
+            );
+            let count = rote.cards.len();
+            let named = if rote.id.is_empty() {
+                String::from(s::ROTE_NO_NAME)
+            } else {
+                format!("{} {}", s::MEMBER_OF_ROTE, rote.id)
+            };
+            for (card, place) in (0..count).zip(1_u32..) {
+                let before = match card.checked_sub(1) {
+                    Some(earlier) => at(&list, earlier),
+                    None => String::new(),
+                };
+                let after = match card.checked_add(1) {
+                    Some(later) if later < count => at(&list, later),
+                    _ => String::new(),
+                };
+                self.members.push(ListMember {
+                    pointer: at(&list, card),
+                    list: list.clone(),
+                    line: out.line,
+                    place,
+                    before,
+                    after,
+                    title: format!("{} {place} {named}", s::ROTE_CARD),
+                });
+            }
+        }
+    }
+
     /// Closes it: every line since it opened, and every chip placed on them.
     fn close(mut self, from: usize, out: &mut Out) -> Pending {
         match out.line.checked_sub(self.line) {
@@ -760,6 +845,12 @@ impl Pending {
                 let shape = match placed.spec {
                     Spec::Ready(shape) => shape,
                     Spec::Choice(name) => Shape::choice(name).map_err(|error| {
+                        Error::at(
+                            placed.pointer.clone(),
+                            pharmakos_proto::json::grammar::Said::engine_error(&error),
+                        )
+                    })?,
+                    Spec::Arms(message, oneof) => Shape::arms(message, oneof).map_err(|error| {
                         Error::at(
                             placed.pointer.clone(),
                             pharmakos_proto::json::grammar::Said::engine_error(&error),
@@ -794,6 +885,7 @@ impl Pending {
             line_count: self.line_count,
             chips,
             slots: self.slots,
+            members: self.members,
         })
     }
 }
@@ -843,6 +935,15 @@ fn held(shape: &Shape, value_json: &str) -> Result<Held, &'static str> {
             outside: false,
             title: None,
         }),
+        // The text as the player typed it is what the field pre-fills with.
+        Shape::Text => match pharmakos_proto::json::read(value_json) {
+            Ok(pharmakos_proto::json::Json::String(text)) => Ok(Held {
+                text,
+                outside: false,
+                title: None,
+            }),
+            _ => Err(s::RENDER_CHIP_NOT_TEXT),
+        },
     }
 }
 
@@ -931,6 +1032,7 @@ fn route(book: &Playbook, ctx: &Ctx<'_>, out: &mut Out) -> Vec<Pending> {
         let here = at("/declarative/route", index);
         let (mut open, from) = Pending::open(here.clone(), out);
         open.step_slots(entry, &here, None, out);
+        open.step_members(entry, &here, out);
         let number = out.ordinal(index);
         line(
             1,
@@ -1192,49 +1294,7 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
             priority_chip(*value, at(here, "set_priority"))
         ),
         Some(interface_row::Row::Recycle(_)) => cat!(s::ROW_RECYCLE),
-        Some(interface_row::Row::AddBuildTarget(add)) => {
-            let target = add.target.as_ref();
-            let target_at = at(&at(here, "add_build_target"), "target");
-            // A row with no target names no blueprint; the verifier refuses
-            // the row.
-            let blueprint = match target {
-                Some(target) => blueprint_chip(
-                    &target.blueprint_id,
-                    at(&target_at, "blueprint_id"),
-                    Slot::BuildTarget,
-                ),
-                None => Text::default(),
-            };
-            // A wall's anchor is a voxel inside its box; any other target's
-            // is a voxel or `on` a feature.
-            let arms = if target.is_some_and(|target| target.blueprint_id == "wall") {
-                WALL_ANCHOR_ARMS.to_vec()
-            } else {
-                crate::shape::anchor_arms()
-            };
-            let anchor = location_chip(
-                target.and_then(|target| target.anchor.as_ref()),
-                at(&target_at, "anchor"),
-                &arms,
-            );
-            let wall_box = match target {
-                Some(target) => box_words(target),
-                None => String::new(),
-            };
-            let stands = match target {
-                Some(target) => point_clause(target),
-                None => String::new(),
-            };
-            cat!(
-                s::ROW_ADD_TARGET,
-                " ",
-                blueprint,
-                " at ",
-                anchor,
-                wall_box,
-                stands
-            )
-        }
+        Some(interface_row::Row::AddBuildTarget(add)) => add_target_words(add, here),
         Some(interface_row::Row::RemoveBuildTarget(remove)) => cat!(
             s::ROW_REMOVE_TARGET,
             " ",
@@ -1253,7 +1313,9 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                 Slot::Queue
             )
         ),
-        Some(interface_row::Row::InstallRote(install)) => install_words(install),
+        Some(interface_row::Row::InstallRote(install)) => {
+            install_words(install, &at(here, "install_rote"))
+        }
         // A structure is named by its column; the height is not read
         // (decisions-log item 249). Plain words, as the install row's are.
         Some(interface_row::Row::RecycleStructure(recycle)) => {
@@ -1270,11 +1332,82 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
     }
 }
 
-/// An `install_rote` row: its rote, card by card in the order the machine
-/// reads them, and its turn. Plain words, with no chip yet: the editor's
-/// lane gives the row its picks.
-fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow) -> Text {
-    use pharmakos_proto::gp::v1::{card_action, reading};
+/// An `add_build_target` row at `here`: the blueprint and its anchor, a
+/// wall's box, where the structure stands and, for a Sentry or any turned
+/// target, its facing.
+fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str) -> Text {
+    let target = add.target.as_ref();
+    let target_at = at(&at(here, "add_build_target"), "target");
+    // A row with no target names no blueprint; the verifier refuses
+    // the row.
+    let blueprint = match target {
+        Some(target) => blueprint_chip(
+            &target.blueprint_id,
+            at(&target_at, "blueprint_id"),
+            Slot::BuildTarget,
+        ),
+        None => Text::default(),
+    };
+    // A wall's anchor is a voxel inside its box; any other target's
+    // is a voxel or `on` a feature.
+    let arms = if target.is_some_and(|target| target.blueprint_id == "wall") {
+        WALL_ANCHOR_ARMS.to_vec()
+    } else {
+        crate::shape::anchor_arms()
+    };
+    let anchor = location_chip(
+        target.and_then(|target| target.anchor.as_ref()),
+        at(&target_at, "anchor"),
+        &arms,
+    );
+    let wall_box = match target {
+        Some(target) => box_words(target),
+        None => String::new(),
+    };
+    let stands = match target {
+        Some(target) => point_clause(target),
+        None => String::new(),
+    };
+    // A Sentry's facing is its target's rotation (decisions-log item
+    // 255), by the sim's own reading of the blueprint id. Any other
+    // blueprint's rotation is said, as a chip, only where the file
+    // turns it, so a turned target is never shown as unturned.
+    let facing = match target {
+        Some(target)
+            if pharmakos_sim::tables::StructureKind::from_blueprint_id(&target.blueprint_id)
+                == Some(pharmakos_sim::tables::StructureKind::Sentry)
+                || target.rotation_quarter_turns != 0 =>
+        {
+            cat!(
+                ", ",
+                s::TARGET_FACING,
+                " ",
+                facing_chip(
+                    target.rotation_quarter_turns,
+                    at(&target_at, "rotation_quarter_turns")
+                )
+            )
+        }
+        _ => Text::default(),
+    };
+    cat!(
+        s::ROW_ADD_TARGET,
+        " ",
+        blueprint,
+        " at ",
+        anchor,
+        wall_box,
+        stands,
+        facing
+    )
+}
+
+/// An `install_rote` row at `here`: its rote, card by card in the order the
+/// machine reads them, and its turn. Each card's label, reading and action
+/// and the turn's facing are chips (decisions-log item 255); the rote's name
+/// and machine are words, since the library names them.
+fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) -> Text {
+    let list_at = at(&at(here, "rote"), "cards");
     let mut text = Text::default();
     if let Some(rote) = install.rote.as_ref() {
         text.push(s::ROW_INSTALL_ROTE);
@@ -1296,47 +1429,147 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow) -> Text {
             text.push(" ");
             text.push(s::ROTE_NO_CARDS);
         }
-        for (card, place) in rote.cards.iter().zip(1_u32..) {
+        for ((index, card), place) in rote.cards.iter().enumerate().zip(1_u32..) {
             text.push(if place == 1 { ": " } else { "; " });
-            text.push(format!("{} {place}", s::ROTE_CARD));
-            let label = card.label.trim();
-            if !label.is_empty() {
-                text.push(", ");
-                text.push(escaped(label).as_str());
-            }
-            let when = match card.when.as_ref().and_then(|when| when.reading.as_ref()) {
-                Some(reading::Reading::MotionInArc(_)) => s::READING_MOTION_IN_ARC,
-                None => s::READING_NOTHING,
-            };
-            let act = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
-                Some(card_action::Action::Fire(_)) => s::ACT_FIRE,
-                None => s::ACT_NOTHING,
-            };
-            text.push(format!(": {} {when}, {act}", s::ROTE_WHEN));
+            text.push(card_words(card, place, &at(&list_at, index)));
         }
     }
     if let Some(turn) = install.turn.as_ref() {
         if install.rote.is_some() {
             text.push(", and ");
         }
-        let facing = match turn.rotation_quarter_turns {
-            0 => s::FACING_NORTH.to_owned(),
-            1 => s::FACING_EAST.to_owned(),
-            2 => s::FACING_SOUTH.to_owned(),
-            3 => s::FACING_WEST.to_owned(),
-            other => format!("{} {other}", s::FACING_NONE),
-        };
         text.push(format!(
-            "{} {} {} {facing}",
+            "{} {} {} ",
             s::ROW_TURN,
             corner(turn.tower.as_ref()),
             s::TURN_TO_FACE
+        ));
+        text.push(facing_chip(
+            turn.rotation_quarter_turns,
+            at(&at(here, "turn"), "rotation_quarter_turns"),
         ));
     }
     if install.rote.is_none() && install.turn.is_none() {
         text.push(s::ROW_INSTALL_NOTHING);
     }
     text
+}
+
+/// One card of a rote at `card_at`, the `place`-th: "card 1, <label>: when
+/// <reading>, <action>", its label, reading and action each a chip
+/// (decisions-log item 255).
+fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -> Text {
+    use pharmakos_proto::gp::v1::{card_action, reading};
+    let mut text = Text::default();
+    text.push(format!("{} {place}, ", s::ROTE_CARD));
+    let label_at = at(card_at, "label");
+    let label = card.label.trim();
+    text.push(if label.is_empty() {
+        // An empty label is proto3's default, which the file leaves
+        // out: an edit adds it.
+        default_chip(
+            s::CARD_NO_LABEL,
+            label_at,
+            Spec::Ready(Shape::Text),
+            Value::text(&card.label),
+        )
+    } else {
+        chip(
+            escaped(label).as_str(),
+            label_at,
+            Spec::Ready(Shape::Text),
+            Value::text(&card.label),
+        )
+    });
+    text.push(format!(": {} ", s::ROTE_WHEN));
+    let when_at = at(card_at, "when");
+    text.push(
+        match card.when.as_ref().map(|when| (when, when.reading.as_ref())) {
+            Some((when, Some(reading::Reading::MotionInArc(_)))) => chip(
+                s::READING_MOTION_IN_ARC,
+                when_at,
+                Spec::Arms("gp.v1.Reading", "reading"),
+                Value::Reading(*when),
+            ),
+            // No reading: the verifier refuses the card (E0101), and the
+            // chip offers every reading in its place.
+            Some((_, None)) | None => absent_arm_chip(
+                s::READING_NOTHING,
+                card.when.is_some(),
+                when_at,
+                ("gp.v1.Reading", "reading"),
+            ),
+        },
+    );
+    text.push(", ");
+    let act_at = at(card_at, "act");
+    text.push(
+        match card.act.as_ref().map(|act| (act, act.action.as_ref())) {
+            Some((act, Some(card_action::Action::Fire(_)))) => chip(
+                s::ACT_FIRE,
+                act_at,
+                Spec::Arms("gp.v1.CardAction", "action"),
+                Value::Act(*act),
+            ),
+            Some((_, None)) | None => absent_arm_chip(
+                s::ACT_NOTHING,
+                card.act.is_some(),
+                act_at,
+                ("gp.v1.CardAction", "action"),
+            ),
+        },
+    );
+    text
+}
+
+/// A library rote in the prose's words, as its `install_rote` row writes it
+/// with no turn: "install the rote sentry.basic for the machine sentry: card
+/// 1, ...". The "Install a rote" menu's entry title (`get_vocabulary`'s
+/// `rotes`; decisions-log item 255).
+#[must_use]
+pub fn rote_words(rote: &pharmakos_proto::gp::v1::Rote) -> String {
+    let row = pharmakos_proto::gp::v1::InstallRoteRow {
+        rote: Some(rote.clone()),
+        turn: None,
+    };
+    install_words(&row, "").words
+}
+
+/// A Sentry's facing as a chip of the four ways it may face; a facing past 3
+/// is written as its number, outside the choice, for the verifier to refuse.
+/// North is proto3's default, which the file may leave out: an edit adds it.
+fn facing_chip(quarters: u32, pointer: String) -> Text {
+    let spec = Spec::Ready(Shape::facing());
+    match quarters {
+        0 => default_chip(s::FACING_NORTH, pointer, spec, Value::int(0)),
+        1 => chip(s::FACING_EAST, pointer, spec, Value::int(1)),
+        2 => chip(s::FACING_SOUTH, pointer, spec, Value::int(2)),
+        3 => chip(s::FACING_WEST, pointer, spec, Value::int(3)),
+        other => chip(
+            &format!("{} {other}", s::FACING_NONE),
+            pointer,
+            spec,
+            Value::int(other),
+        ),
+    }
+}
+
+/// A card's reading or action that holds no arm, as a chip offering every
+/// arm of the oneof `arms` in its place: one the file writes as an empty
+/// message (`present`) is replaced, one it leaves out is added. Its value,
+/// `{}`, is none of the choice's, so the chip says it is outside.
+fn absent_arm_chip(
+    words: &str,
+    present: bool,
+    pointer: String,
+    arms: (&'static str, &'static str),
+) -> Text {
+    let (spec, value) = (Spec::Arms(arms.0, arms.1), Value::Json(String::from("{}")));
+    if present {
+        chip(words, pointer, spec, value)
+    } else {
+        default_chip(words, pointer, spec, value)
+    }
 }
 
 /// A Build target as one sentence for a player: its blueprint's name in the
@@ -2907,6 +3140,7 @@ fn rules_section(book: &Playbook, ctx: &Ctx<'_>, out: &mut Out) -> Vec<Pending> 
         let body_at = at(&here, "body");
         for (position, entry) in rule.body.iter().enumerate() {
             let entry_at = at(&body_at, position);
+            open.step_members(entry, &entry_at, out);
             let step_number = out.ordinal(position);
             line(
                 2,

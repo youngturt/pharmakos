@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # ONE VALUE FIELD FOR EVERY TYPED VALUE (S3's `fixp`, P6b findings 1 and 2): the rule list's
-# number chip, the Visit & change number setting and every template wizard page type into this
-# one component, and nothing else.
+# number chip, a card's label chip (free text, which the gateway writes as typed; decisions-log
+# item 255), the Visit & change number setting and every template wizard page type into this one
+# component, and nothing else.
 #
 # What it replaced, as measured on Godot 4.7.2 (`fixp`'s pull request): a `SpinBox` copies its
 # text into its `value` only on Enter or a focus change, so a click on the popup's Send button

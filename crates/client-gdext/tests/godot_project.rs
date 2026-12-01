@@ -2419,7 +2419,7 @@ fn the_rule_list_draws_the_gateways_cut_and_forwards_every_click() {
     );
     let chip = gd_code(&editor, "_on_rule_chip");
     for wanted in [
-        "\"number\":",
+        "\"number\", \"text\":",
         "\"choice\":",
         "\"pick\":",
         "bridge.editor_begin_pick(index, _rules_rendering, named[\"pointer\"])",

@@ -39,7 +39,8 @@
             "predicate": "",
             "pick_op": "add"
           }
-        ]
+        ],
+        "members": []
       },
       {
         "pointer": "/declarative/route/1",
@@ -231,7 +232,8 @@
             "predicate": "",
             "pick_op": "add"
           }
-        ]
+        ],
+        "members": []
       },
       {
         "pointer": "/declarative/route/2",
@@ -266,7 +268,8 @@
             "predicate": "",
             "pick_op": "add"
           }
-        ]
+        ],
+        "members": []
       },
       {
         "pointer": "/declarative/handlers/0",
@@ -459,7 +462,8 @@
             "predicate": "",
             "pick_op": "add"
           }
-        ]
+        ],
+        "members": []
       }
     ],
     "_status": {

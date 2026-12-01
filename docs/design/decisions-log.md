@@ -3214,3 +3214,64 @@ Agenda:
     These are published figures, not the certified gate, which is run on the owner's machine with the certifying command.
   - **(5) Still owed.** A card costs the sim on each beat a Sentry stands ready. G3′-real's segment builds nothing, so no measure yet has Sentries standing with rotes installed. That figure is S4's plan's gate for slice 1 and is still owed. The decision tick's figures keep `budget_128`.
   - **(6) Review.** One review (bench and verifier lens) read the lane. It found the free-row gap in (1), and its other findings were applied: the many-Sentries case, the `E0110` regression, the word-for-word test of the cases' notice and verdict, and the harness's check of every at-budget case. The AI review is not independent review.
+- **Item 255, rotes in the editor's rule list: install one by hand, edit and reorder its cards, set a Sentry's facing (2026-12-01; lane `rotes`, `feat/client-rotes`, the main session's own).** S4's plan, step 2, lets the player "open its rote (`sentry.basic`, one card) in the editor's rule list, edit or reorder the cards and have the commander install it at the Stake by hand", and place and turn a Sentry with a facing. The server side had landed (items 236 to 250). The client had none of it; items 239 (9), 241 and 242 (3) left it to a client lane. This item builds it, all but the arc on the map, which is the next lane's. Each call below is the main session's, decided under the owner's standing instruction, and the owner may veto it.
+  - **(1) Install a rote by hand, from the vocabulary.** `get_vocabulary` gains `rotes` (`gp.api.v1.GetVocabularyResponse`, field 7). It holds one entry for each file in `library/rotes/`, in file-name order:
+    - `name` is the rote's id;
+    - `title` is the rote in the prose's own words;
+    - `skeleton_json` is the whole `install_rote` row that installs it.
+
+    Each call re-reads the folder, as `list_templates` does, and stores nothing. A file that is not a `gp.v1.Rote` (`NOT_A_ROTE`) or whose `id` is not its file's name (`ROTE_NAMED_OTHERWISE`), two new `RefusedTemplates.Reason` values (4 and 5) with their own audit counters, is left out. It is counted, and said by reason and count in the new `rotes_refused` (field 8), as a template listing says its own. The client draws those lines under the Install a rote list, so a short list is never read as the whole library. A library with no rote folder holds no rote. A rote folder that cannot be read at all leaves `rotes` empty with one `UNREADABLE`, and the rest of the vocabulary still answers.
+
+    No new method was added. Item 242 (3) expected one, but the vocabulary already answers "what may a playbook name", and it is agent-shaped. The visit menu gains "Install a rote", whose list appends the row as the gateway sent it (`vocabulary::install_row`). The client reads nothing of it and names no rote, card or machine.
+  - **(2) A card's label, reading and action are chips.** `render_plan` makes each card's label, its reading (`when`) and its action (`act`) a chip.
+    - **Reading and action:** each is a choice over the arms of its oneof (`gp.v1.Reading`, `gp.v1.CardAction`), read from the schema with their words (`shape::Shape::arms`, `shape::arm_title`). A reading or action the schema adds is offered in the build it lands in. The chip's value is the card's own reading or action, encoded, so an arm that later carries fields is shown as it stands and not as a bare arm. A card with no reading or no action offers every arm in its place, and its chip says it is outside its shape.
+    - **The label:** a label is free text, a new value shape (`gp.api.v1.TextShape`, `ValueShape.text`, field 4). The value field pre-fills with the label. `set_value_text` writes what was typed as a JSON string, with no trimming or bounding, since no label has a limit anywhere. An empty label is proto3's default, so its chip reads "no label" and an edit adds it. The prose of a card with no label moves from "card 1:" to "card 1, no label:".
+  - **(3) Reorder, copy and remove cards.** `gp.api.v1.RenderedRule` gains `members` (field 6, `ListMember`: `pointer`, `list`, `line`, `place`, `before`, `after` and `title`). It holds each card of each installed rote, on a route step or a rule's body step.
+    - The rule list draws each card's `title` as sent ("card 2 of the rote twice") with Up, Down, Copy and Remove. Each is one JSON Patch the client composes from the gateway's pointers: a `move` onto the `before` or `after` the gateway sent, a `copy` to the list's end (RFC 6901's `/-`), or a `remove`.
+    - The client parses no pointer and does no arithmetic on places. Up and Down take no click where the gateway sent no card on that side. A move asked for anyway is refused as `at_the_end`, a card no longer in the list as `no_such_card`, and one redrawn since as `card_changed`.
+    - Whether a rote may be left with no card is the check's to say (`E0101`).
+    - Every rendered rule now carries `members`, empty where it has none, as every field of the answer is written. The seven demo render goldens moved for that alone.
+  - **(4) A Sentry's facing.** An install row's turn and a Sentry's `add_build_target` write their facing as a chip of the four ways (`Shape::facing`). North, proto3's default, is added by an edit. A facing past 3 is shown as its number, outside the choice, for the verifier to refuse.
+
+    The Build target's prose now says ", facing north" (or the way it faces) for a Sentry, by the sim's own reading of the blueprint id (`StructureKind::from_blueprint_id`). Any other blueprint's rotation is said, as the same chip, only where the file turns it, so a turned target is never shown as unturned. Placing a Sentry still writes north. The chip then turns it, and the next lane draws the arc to choose by.
+  - **(5) Tests and goldens.**
+    - **Tests:**
+      - plan-core:
+        - `edits.rs`: label typed as text, readings and actions as choices, the Sentry's facing chip;
+        - `rote_library.rs`: the rote listing and its refusals;
+        - `confinement.rs`: holds `src/` to its one sanctioned `read_dir`, which the template and rote listings now share (`library::file_stems`);
+        - the agreement test in `shapes.rs`: the verifier accepts any label.
+      - The client's `a_cards_controls_send_one_patch_from_the_gateways_pointers` and `install_a_rote_appends_the_gateways_row_as_sent`.
+      - `crates/proto/tests/proto.rs`: the new fields' spellings.
+      - The gateway's `get_vocabulary` golden test now hosts the committed library and asserts `sentry.basic` with its row.
+    - **Goldens moved:**
+      - `tests/golden/plan-core/rote_and_turn` (the chips, the members and the "no label" words);
+      - the seven gateway demo render goldens (`members`) and `get_vocabulary` (`rotes`);
+      - the byte copies `godot/fixtures/vocabulary.json` and `rule_list_render.json`.
+  - **(6) Review.** One review, with a client-thin and wire lens and a correctness lens, read the lane. Its nine findings were all engineering calls, and all were applied:
+    - the gateway sends each card's `before`, `after` and `title`, so the client does no arithmetic on places;
+    - AGENTS.md section 3 rule 4 names the new client pieces;
+    - the rote refusals have their own reasons and are said in `rotes_refused`;
+    - an unreadable rote folder no longer fails the whole vocabulary;
+    - the reading and action chips carry the card's own value;
+    - the facing chip is keyed on the sim's blueprint kind;
+    - new tests:
+      - the text chip (`a_text_chip_sends_what_was_typed_and_refuses_the_same_text`);
+      - every edit refusal has its words (`every_rule_edit_refusal_has_its_words`);
+      - the card rows (`client_check.gd`'s `_check_a_cards_controls`);
+      - the planning wire against a real host: install `sentry.basic`, relabel card 1 and copy it (`watch_check.gd`'s `_rote_edited`);
+    - the vocabulary name scan reads `rotes` and `queue_blueprints`;
+    - an empty entry list says so;
+    - `value_field.gd`'s header names the label.
+
+    The AI review is not independent review.
+  - **Contract paths:**
+    - `proto/gp/api/v1/gateway.proto`: additive fields and messages, with the prost tree and `descriptor.binpb` regenerated:
+      - `GetVocabularyResponse.rotes` = 7 and `rotes_refused` = 8;
+      - `ValueShape.text` = 4, with `TextShape`;
+      - `RenderedRule.members` = 6, with `ListMember`;
+      - `RefusedTemplates.Reason` `NOT_A_ROTE` = 4 and `ROTE_NAMED_OTHERWISE` = 5;
+    - `AGENTS.md` section 3 rule 4;
+    - this item.
+
+    Nothing in `gp.v1`, the sim or the save moved.

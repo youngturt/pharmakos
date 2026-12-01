@@ -18,7 +18,7 @@
 use std::path::{Path, PathBuf};
 
 use pharmakos_plan_core::edit::{NewRuleError, SetValueError, new_rule, set_value_text};
-use pharmakos_plan_core::shape::{Shape, Typed};
+use pharmakos_plan_core::shape::{Choice, Shape, Typed};
 use pharmakos_plan_core::{Chip, PickOp, PlanContext, decode_jsonc, patch_text, render};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::Snapshot;
@@ -82,6 +82,80 @@ fn chip_at(text: &str, pointer: &str) -> Chip {
 
 fn typed(text: &str, pointer: &str, value: &str) -> Result<(String, String), SetValueError> {
     set_value_text(text, pointer, value, &context(), &rules())
+}
+
+/// A visit that installs a rote of two cards, the first with no label
+/// (decisions-log item 255).
+const A_ROTE: &str = r#"{
+  "schema_version": {"major": 1},
+  "meta": {"title": "a rote", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {"route": [{"label": "v", "interface": {"beacon": {"beacon_id": "b_01"}, "rows": [
+    {"install_rote": {"rote": {"id": "mine", "machine": "sentry", "cards": [
+      {"when": {"motion_in_arc": {}}, "act": {"fire": {}}},
+      {"label": "second", "when": {"motion_in_arc": {}}, "act": {"fire": {}}}
+    ]}}},
+    {"add_build_target": {"target": {"blueprint_id": "sentry", "anchor": {"voxel": {"x": 98, "y": 24, "z": 58}}, "rotation_quarter_turns": 2}}}
+  ]}}]},
+  "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}}
+}
+"#;
+
+/// A card's label is free text: its chip says the label as it stands, an
+/// unwritten one is added and a written one replaced, the typed text lands
+/// exactly as typed, and the undo gives the file back (decisions-log item
+/// 255). The reading, the action and a turn's facing are choices.
+#[test]
+fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
+    let cards = "/declarative/route/0/interface/rows/0/install_rote/rote/cards";
+    let unlabelled = chip_at(A_ROTE, &format!("{cards}/0/label"));
+    assert_eq!(unlabelled.shape, Shape::Text);
+    assert_eq!(unlabelled.pick, PickOp::Add);
+    assert_eq!(unlabelled.value_text, "");
+    let labelled = chip_at(A_ROTE, &format!("{cards}/1/label"));
+    assert_eq!(labelled.pick, PickOp::Replace);
+    assert_eq!(labelled.value_text, "second");
+    for (pointer, typed_text) in [
+        (format!("{cards}/0/label"), "watch the gate"),
+        (format!("{cards}/1/label"), "  a \"quoted\" one  "),
+    ] {
+        let (patched, inverse) = typed(A_ROTE, &pointer, typed_text).expect("typed");
+        assert_eq!(chip_at(&patched, &pointer).value_text, typed_text);
+        let (undone, _) = patch_text(&patched, &inverse).expect("the undo applies");
+        assert_eq!(undone, A_ROTE, "the undo gives the file back byte for byte");
+    }
+    let when = chip_at(A_ROTE, &format!("{cards}/0/when"));
+    assert_eq!(
+        when.shape,
+        Shape::Choice {
+            options: vec![Choice::new(
+                r#"{"motion_in_arc":{}}"#,
+                "something moves in its arc"
+            )]
+        }
+    );
+    assert!(!when.outside);
+    let act = chip_at(A_ROTE, &format!("{cards}/0/act"));
+    assert_eq!(
+        act.shape,
+        Shape::Choice {
+            options: vec![Choice::new(r#"{"fire":{}}"#, "fire")]
+        }
+    );
+    // A Sentry's Build target says its facing, as a choice of the four
+    // ways; the file's south is the value now.
+    let facing = chip_at(
+        A_ROTE,
+        "/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns",
+    );
+    assert_eq!(facing.value_json, "2");
+    assert_eq!(facing.pick, PickOp::Replace);
+    assert!(matches!(&facing.shape, Shape::Choice { options } if options.len() == 4));
+    // No number is typed at a choice, and none at a label.
+    assert!(matches!(
+        typed(A_ROTE, &format!("{cards}/0/when"), "1"),
+        Err(SetValueError::NoNumberHere)
+    ));
 }
 
 /// A duration chip says its value in seconds and is shown in them; the

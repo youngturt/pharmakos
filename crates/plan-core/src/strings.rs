@@ -153,6 +153,15 @@ pub const ROTE_NO_CARDS: &str = "with no cards";
 pub const ROTE_CARD: &str = "card";
 /// Before a card's reading.
 pub const ROTE_WHEN: &str = "when";
+/// Between a card's place and its rote's id, in a list member's title: "card
+/// 2 of the rote twice" (decisions-log item 255).
+pub const MEMBER_OF_ROTE: &str = "of the rote";
+/// A card the file gives no label, where its label would stand: the label's
+/// chip (decisions-log item 255).
+pub const CARD_NO_LABEL: &str = "no label";
+/// Before a Sentry's facing on an `add_build_target` row (decisions-log item
+/// 255).
+pub const TARGET_FACING: &str = "facing";
 /// `gp.v1.Reading.motion_in_arc`.
 pub const READING_MOTION_IN_ARC: &str = "something moves in its arc";
 /// A card whose reading is absent or unset.
@@ -823,6 +832,11 @@ pub const RENDER_COUNT_PAST_RANGE: &str =
 /// A rules-table bound past what a chip's `int32` bound holds (E22).
 pub const RENDER_BOUND_PAST_RANGE: &str =
     "the rules table bounds a value past what a chip's bound holds";
+
+/// A chip of a text shape whose value this crate wrote as something other
+/// than a JSON string: this crate disagreeing with itself.
+pub const RENDER_CHIP_NOT_TEXT: &str =
+    "the rendering wrote a text chip whose value is not a string";
 
 /// A chip of an integer shape whose value this crate wrote as something
 /// other than a whole number: this crate disagreeing with itself.
