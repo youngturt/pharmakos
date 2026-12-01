@@ -19,6 +19,11 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Easy plans its round without wasted picks.** Easy, the built-in operator, now cuts its
+  shortlist again after it funds a goal, not only after a guard or Survey post, and leaves out
+  any candidate it would certainly refuse (a second stepping stone, a goal of another template,
+  a second post, something it can no longer pay for). Its Survey post now goes up in round 2
+  beside its first stepping stone, where it used to wait for round 4 (decisions-log item 252).
 - **Recycle a structure from the map.** A click on one of your own structures offers "Recycle
   this structure", which adds a visit to the beacon it is homed to with the row that recycles
   it. The gateway composes the visit through the new `compose_recycle_structure` method, since

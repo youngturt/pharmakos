@@ -2100,30 +2100,40 @@ fn score(
 }
 
 /// The top-k by utility per second, ties to the lowest id, of every
-/// candidate worth something whose time fits `share` (fix pass 2, item 3):
-/// a goal the share cannot hold is no goal this round, and ranked among the
-/// top-k it would only crowd out one that fits.
-pub(crate) fn ranked(candidates: &[Candidate], share: i64) -> Vec<&Candidate> {
-    ranked_rest(candidates, share, &[], EASY_TOP_K)
+/// candidate worth something whose time fits `share` (fix pass 2, item 3)
+/// and that `refused` does not say the walk refuses for good (decisions-log
+/// item 252): a goal the share cannot hold, or one the walk could never
+/// fund, is no goal this round, and ranked among the top-k it would only
+/// crowd out one that fits.
+pub(crate) fn ranked(
+    candidates: &[Candidate],
+    share: i64,
+    refused: impl Fn(&Candidate) -> bool,
+) -> Vec<&Candidate> {
+    ranked_rest(candidates, share, &[], EASY_TOP_K, refused)
 }
 
-/// The cut again, once a post has taken its time out of the share
-/// (decisions-log item 238): of the candidates not yet `walked`, those worth
-/// something whose time fits what is `left`, by the same order, up to
-/// `slots`, the places of the first cut the walk has not used. A goal that fitted
-/// the whole share and does not fit what the post leaves is no goal this
-/// round, and kept on the list it would only crowd out one that fits.
+/// The cut again, once the walk has funded something and taken its time out
+/// of the share (decisions-log items 238 and 252): of the candidates not yet
+/// `walked`, those worth something whose time fits what is `left` and that
+/// `refused` does not say the walk refuses for good, by the same order, up
+/// to `slots`, the places of the first cut the walk has not used. A goal that
+/// fitted the whole share and does not fit what the funded leave, or that
+/// what is funded rules out, is no goal this round, and kept on the list it
+/// would only crowd out one that fits.
 pub(crate) fn ranked_rest<'c>(
     candidates: &'c [Candidate],
     left: i64,
     walked: &[usize],
     slots: usize,
+    refused: impl Fn(&Candidate) -> bool,
 ) -> Vec<&'c Candidate> {
     let mut ranked: Vec<&Candidate> = candidates
         .iter()
         .filter(|candidate| candidate.rate.is_positive())
         .filter(|candidate| candidate.time_ms <= left)
         .filter(|candidate| !walked.contains(&candidate.id))
+        .filter(|candidate| !refused(candidate))
         .collect();
     ranked.sort_by_key(|candidate| (std::cmp::Reverse(candidate.rate), candidate.id));
     ranked.truncate(slots);
@@ -2200,7 +2210,29 @@ mod cut_tests {
             candidate(4, 0, 10_000),
             candidate(5, 4_000, 10_000),
         ];
-        assert_eq!(ids(&ranked(&all, 42_000)), vec![0, 1, 3]);
+        assert_eq!(ids(&ranked(&all, 42_000, |_| false)), vec![0, 1, 3]);
+    }
+
+    /// Decisions-log item 252: a candidate the walk refuses for good gives
+    /// its place to the next, in the first cut and in a later one.
+    #[test]
+    fn a_candidate_refused_for_good_gives_its_place_to_the_next() {
+        let all = [
+            candidate(0, 10_000, 10_000),
+            candidate(1, 10_000, 10_000),
+            candidate(3, 5_000, 10_000),
+            candidate(5, 4_000, 10_000),
+        ];
+        assert_eq!(
+            ids(&ranked(&all, 42_000, |candidate| candidate.id == 1)),
+            vec![0, 3, 5]
+        );
+        assert_eq!(
+            ids(&ranked_rest(&all, 42_000, &[0], 2, |candidate| candidate
+                .id
+                == 3)),
+            vec![1, 5]
+        );
     }
 
     #[test]
@@ -2213,12 +2245,18 @@ mod cut_tests {
             candidate(4, 8_000, 17_000),
         ];
         // The first cut holds 0, 1 and 2; 0 is walked and leaves 23 s.
-        assert_eq!(ids(&ranked(&all, 42_000)), vec![0, 1, 2]);
-        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0], 2)), vec![3, 4]);
+        assert_eq!(ids(&ranked(&all, 42_000, |_| false)), vec![0, 1, 2]);
+        assert_eq!(
+            ids(&ranked_rest(&all, 23_000, &[0], 2, |_| false)),
+            vec![3, 4]
+        );
         // No more than the places left, and none with no place left.
-        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0], 1)), vec![3]);
-        assert!(ranked_rest(&all, 23_000, &[0], 0).is_empty());
+        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0], 1, |_| false)), vec![3]);
+        assert!(ranked_rest(&all, 23_000, &[0], 0, |_| false).is_empty());
         // A candidate walked before the cut never comes back.
-        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0, 3], 2)), vec![4]);
+        assert_eq!(
+            ids(&ranked_rest(&all, 23_000, &[0, 3], 2, |_| false)),
+            vec![4]
+        );
     }
 }

@@ -20,12 +20,21 @@
 //! whose Keybearer dies plans no further round (decisions-log items 235 and
 //! 236), so the guard is ranked on its threat like every other candidate.
 //! The top-k of what the Spire leaves -- every candidate worth something
-//! whose time fits the share, by utility per second, ties to the lowest id
-//! -- is walked in rank order. A funded post takes its time out of the
-//! share, so the places of the top-k the walk has not yet used are cut
-//! again against what the post leaves (the owner's "Re-cut it now",
-//! decisions-log item 238): a goal that no longer fits gives its place to
-//! the next that does. The walk:
+//! whose time fits the share and that the walk would not refuse for good, by
+//! utility per second, ties to the lowest id -- is walked in rank order.
+//! Whatever the walk funds, a post or a goal, takes its time out of the
+//! share, so the places of the top-k the walk has not yet used are cut again
+//! against what is left (the owner's "Re-cut it now", decisions-log item 238,
+//! after a post; and "Yes, both", item 252, after a goal too): a goal that
+//! no longer fits gives its place to the next that does. Every cut, the
+//! first included, also leaves out a candidate the walk is certain to refuse
+//! whatever it funds next ([`refused_for_good`], item 252): a post when a
+//! post is funded or no Defend the Core template is declared, a goal of
+//! another template than the first, a feature something funded already
+//! names, a second stone, and anything whose price is past the treasury left
+//! or, for a post, whose draw is past the headroom left. Each of those only
+//! hardens as the walk funds more, so the place it would have held goes to
+//! the next candidate that can be funded. The walk:
 //!
 //! * a **post** (the guard, the Survey post) is funded when no post is yet:
 //!   both cover the post seam beside the core, so a round places one; its step
@@ -390,15 +399,24 @@ fn fund<'a>(
     funded.spire = spire
         .filter(|spire| core == Some(spire.core.as_str()))
         .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
-    // The walk uses the top-k's places one by one. When it funds a post, the
-    // places it has left are cut again against what the post leaves of the
-    // share (module docs, "One ranking").
-    let list = crate::candidates::ranked(evaluated, purse.share);
+    // The walk uses the top-k's places one by one. When it funds anything,
+    // the places it has left are cut again against what is left of the
+    // budget, leaving out what the walk would now refuse for good (module
+    // docs, "One ranking").
+    let ground = Ground {
+        segment_ms: situation.segment_ms,
+        tuning,
+        declared,
+        defend,
+    };
+    let list = crate::candidates::ranked(evaluated, purse.share, |candidate| {
+        refused_for_good(candidate, &funded, &purse, &ground)
+    });
     let mut walked: Vec<usize> = Vec::with_capacity(list.len());
     let mut rest = list.into_iter();
     while let Some(candidate) = rest.next() {
         walked.push(candidate.id);
-        let posted = funded.post.is_some();
+        let held = (funded.post.is_some(), funded.goals.len());
         match candidate.goal {
             Goal::Guard { .. } | Goal::Survey { .. } => {
                 if defend {
@@ -427,13 +445,23 @@ fn fund<'a>(
                 );
             }
         }
-        if !posted && funded.post.is_some() {
-            // The places left are the ones the first cut had not walked yet:
-            // every candidate the second cut can hold was in the first, so
-            // there are never more of them than places.
+        if held != (funded.post.is_some(), funded.goals.len()) {
+            // Every reason a cut leaves a candidate out only hardens as the
+            // walk funds more, so every candidate this cut can hold passed the
+            // filters of the cut before, and none ranks above one already
+            // walked: the walk keeps its rank order. It may hold one the cut
+            // before had no place for, which is the point; the places stay
+            // those the cut before had not used, so the walk still reads at
+            // most the top-k's number of candidates.
             let places = rest.len();
-            rest =
-                crate::candidates::ranked_rest(evaluated, purse.share, &walked, places).into_iter();
+            rest = crate::candidates::ranked_rest(
+                evaluated,
+                purse.share,
+                &walked,
+                places,
+                |candidate| refused_for_good(candidate, &funded, &purse, &ground),
+            )
+            .into_iter();
         }
     }
     // Last, from what the rest leave: its time comes out of the hold, as the
@@ -442,6 +470,106 @@ fn fund<'a>(
         .filter(|sentry| core == Some(sentry.core.as_str()))
         .filter(|sentry| purse.spend(0, sentry.cost_dollars, sentry.draw_kw));
     Some(funded)
+}
+
+/// What the walk judges by and never changes while it walks: the segment,
+/// the rules, the declared templates and whether Defend the Core is one.
+struct Ground<'g> {
+    segment_ms: i64,
+    tuning: &'g Tuning,
+    declared: &'g [Declared],
+    defend: bool,
+}
+
+/// Whether the walk refuses `candidate` whatever it funds after this
+/// (decisions-log item 252), so a cut leaves it out rather than give it a
+/// place it could only waste. Each reason only hardens as the walk funds
+/// more: the purse only shrinks, a funded post or goal is never unfunded,
+/// the first goal's template never changes, and a post's timeouts read only
+/// itself and the first goal ([`post_out_of_time`]). A goal's timeout, which
+/// depends on the goal walked before it, can still change, so it is not one
+/// of them and stays the walk's to judge ([`fund_goal`]).
+fn refused_for_good(
+    candidate: &Candidate,
+    funded: &Funded<'_>,
+    purse: &Purse,
+    ground: &Ground<'_>,
+) -> bool {
+    if purse.short(candidate.time_ms, candidate.cost_dollars, 0) {
+        return true;
+    }
+    match candidate.goal {
+        Goal::Guard { .. } | Goal::Survey { .. } => {
+            let draw = match candidate.goal {
+                Goal::Survey { .. } => ground.tuning.survey_draw_kw,
+                Goal::Guard { .. }
+                | Goal::Mine { .. }
+                | Goal::Generator { .. }
+                | Goal::Tap { .. }
+                | Goal::Raid { .. }
+                | Goal::Stone { .. } => ground.tuning.guard_draw_kw,
+            };
+            !ground.defend
+                || post_ruled_out(funded, candidate)
+                || post_out_of_time(ground, funded, candidate)
+                || purse.short(0, 0, draw)
+        }
+        Goal::Mine { .. }
+        | Goal::Generator { .. }
+        | Goal::Tap { .. }
+        | Goal::Raid { .. }
+        | Goal::Stone { .. } => goal_ruled_out(funded, candidate),
+    }
+}
+
+/// What funded rules a post out for the round: a post already funded (both
+/// cover the post seam beside the core, so a round places one), or a goal
+/// naming its feature.
+fn post_ruled_out(funded: &Funded<'_>, candidate: &Candidate) -> bool {
+    funded.post.is_some()
+        || funded
+            .goals
+            .iter()
+            .any(|goal| goal.goal.feature() == candidate.goal.feature())
+}
+
+/// Whether a post's timeouts rule it out: its own past the segment, or, once
+/// a first goal is funded, the first goal's past it when its walk starts at
+/// the post's site. The first reads only the post; the second only the post
+/// and the first goal, which never changes once funded; so either, once
+/// true, stays true for the rest of the walk.
+fn post_out_of_time(ground: &Ground<'_>, funded: &Funded<'_>, candidate: &Candidate) -> bool {
+    let within = |back: i64, step: &Candidate| {
+        timeout_ms(back, step, ground.tuning).is_some_and(|timeout| timeout <= ground.segment_ms)
+    };
+    !within(0, candidate)
+        || funded.goals.first().is_some_and(|first| {
+            !lead_back(ground.declared, first.goal.template(), candidate.walk_ms)
+                .is_some_and(|back| within(back, first))
+        })
+}
+
+/// What funded rules a goal out for the round: a first goal of another
+/// template (the first chooses the template), a feature a goal or the post
+/// already names (a second beacon covering one seam, or a second Generator on
+/// one vent, would buy nothing the first did not, and a raid post covers the
+/// posts' seam), or a stone when one is funded (a round walks toward one far
+/// feature, and the next round's scoring says whether the same one is still
+/// the one to reach).
+fn goal_ruled_out(funded: &Funded<'_>, candidate: &Candidate) -> bool {
+    let goals = &funded.goals;
+    let other_template = goals
+        .first()
+        .is_some_and(|first| first.goal.template() != candidate.goal.template());
+    let named_before = goals
+        .iter()
+        .chain(funded.post.map(Post::candidate))
+        .any(|held| held.goal.feature() == candidate.goal.feature());
+    let second_stone = matches!(candidate.goal, Goal::Stone { .. })
+        && goals
+            .iter()
+            .any(|held| matches!(held.goal, Goal::Stone { .. }));
+    other_template || named_before || second_stone
 }
 
 /// Fund a post when no post is funded yet and no goal names its seam, its
@@ -456,20 +584,13 @@ fn fund_post<'a>(
     funded: &mut Funded<'a>,
     candidate: &'a Candidate,
 ) {
-    if funded.post.is_some()
-        || funded
-            .goals
-            .iter()
-            .any(|goal| goal.goal.feature() == candidate.goal.feature())
-        || timeout_within(0, candidate, tuning, situation).is_none()
-    {
-        return;
-    }
-    if let Some(first) = funded.goals.first()
-        && lead_back(declared, first.goal.template(), candidate.walk_ms)
-            .and_then(|back| timeout_within(back, first, tuning, situation))
-            .is_none()
-    {
+    let ground = Ground {
+        segment_ms: situation.segment_ms,
+        tuning,
+        declared,
+        defend: true,
+    };
+    if post_ruled_out(funded, candidate) || post_out_of_time(&ground, funded, candidate) {
         return;
     }
     let (post, draw) = match candidate.goal {
@@ -486,13 +607,8 @@ fn fund_post<'a>(
     }
 }
 
-/// Fund a goal when it is the same template's as the first, names a feature
-/// no goal or post before it names (a second beacon covering one seam, or a
-/// second Generator on one vent, would buy nothing the first did not, and a
-/// raid post covers the posts' seam), is the round's one stone if it is a
-/// stone (a round walks toward one far feature, and the next round's scoring
-/// says whether the same one is still the one to reach), its timeout fits
-/// the round, and the budget carries its time and its price.
+/// Fund a goal when nothing funded rules it out ([`goal_ruled_out`]), its
+/// timeout fits the round, and the budget carries its time and its price.
 fn fund_goal(
     situation: &Situation,
     tuning: &Tuning,
@@ -501,22 +617,10 @@ fn fund_goal(
     funded: &mut Funded<'_>,
     candidate: &Candidate,
 ) {
-    let goals = &funded.goals;
-    let other_template = goals
-        .first()
-        .is_some_and(|first| first.goal.template() != candidate.goal.template());
-    let named_before = goals
-        .iter()
-        .chain(funded.post.map(Post::candidate))
-        .any(|held| held.goal.feature() == candidate.goal.feature());
-    let second_stone = matches!(candidate.goal, Goal::Stone { .. })
-        && goals
-            .iter()
-            .any(|held| matches!(held.goal, Goal::Stone { .. }));
-    if other_template || named_before || second_stone {
+    if goal_ruled_out(funded, candidate) {
         return;
     }
-    let back = match goals.last() {
+    let back = match funded.goals.last() {
         Some(before) => Some(before.walk_ms),
         None => lead_back(declared, candidate.goal.template(), walk_of(funded.post)),
     };
@@ -882,6 +986,16 @@ impl Purse {
             }
             _ => false,
         }
+    }
+
+    /// Whether `time`, `dollars` or `kw` is past what is left, so
+    /// [`Purse::spend`] refuses it now and, the purse only shrinking, ever
+    /// after (decisions-log item 252). A figure of zero or less is never
+    /// short, as `spend` holds it to nothing.
+    const fn short(&self, time: i64, dollars: i64, kw: i64) -> bool {
+        (time > 0 && time > self.share)
+            || (dollars > 0 && dollars > self.treasury)
+            || (kw > 0 && kw > self.headroom)
     }
 }
 
@@ -1428,4 +1542,230 @@ pub(crate) fn why_no_vent(no_vent: &NoVent) -> String {
         ),
     };
     format!("{why}, so this template's own values stand.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Funded, Ground, Post, Purse, refused_for_good};
+    use crate::candidates::{Candidate, Goal, Rate};
+    use crate::situation::Kind;
+    use crate::tuning::{Richness, Tuning};
+
+    fn tuning() -> Tuning {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules/rules.v1.json");
+        let text = std::fs::read_to_string(path).expect("the committed rules text");
+        Tuning::read(&text).expect("the committed rules text reads")
+    }
+
+    fn candidate(id: usize, goal: Goal, time_ms: i64, cost_dollars: i64) -> Candidate {
+        Candidate {
+            id,
+            goal,
+            place: [0, 0, 0],
+            time_ms,
+            lead_ms: 0,
+            walk_ms: 0,
+            on_site_ms: 0,
+            cost_dollars,
+            utility: 10,
+            rate: Rate::new(10, 1_000).expect("a positive time"),
+        }
+    }
+
+    fn generator(vent: &str) -> Goal {
+        Goal::Generator {
+            vent: vent.to_owned(),
+            grade: Richness::Lean,
+        }
+    }
+
+    fn stone(feature: &str) -> Goal {
+        Goal::Stone {
+            feature: feature.to_owned(),
+            kind: Kind::Seam,
+            grade: Richness::Rich,
+        }
+    }
+
+    fn guard(seam: &str) -> Goal {
+        Goal::Guard {
+            seam: seam.to_owned(),
+        }
+    }
+
+    /// `refused_for_good` in a 60 s segment, with no template declared but
+    /// Defend the Core when `defend` says so.
+    fn refused(
+        tuning: &Tuning,
+        candidate: &Candidate,
+        funded: &Funded<'_>,
+        purse: &Purse,
+        defend: bool,
+    ) -> bool {
+        let ground = Ground {
+            segment_ms: 60_000,
+            tuning,
+            declared: &[],
+            defend,
+        };
+        refused_for_good(candidate, funded, purse, &ground)
+    }
+
+    fn nothing<'a>() -> Funded<'a> {
+        Funded {
+            post: None,
+            spire: None,
+            sentry: None,
+            goals: Vec::new(),
+        }
+    }
+
+    fn purse(tuning: &Tuning) -> Purse {
+        Purse {
+            share: 40_000,
+            treasury: 500,
+            headroom: tuning.guard_draw_kw,
+        }
+    }
+
+    /// Decisions-log item 252: what the walk refuses for good, whatever it
+    /// funds next, and what it may still fund.
+    #[test]
+    fn what_the_walk_refuses_for_good() {
+        let tuning = tuning();
+        assert!(tuning.guard_draw_kw > 0, "a guard post draws");
+        let nothing = nothing();
+        let purse = purse(&tuning);
+        let refused = |candidate: &Candidate, funded: &Funded<'_>, purse: &Purse, defend: bool| {
+            refused(&tuning, candidate, funded, purse, defend)
+        };
+        // The purse: time past the share, a price past the treasury, and a
+        // post's draw past the headroom; a figure at what is left fits.
+        let fits = candidate(0, generator("vent_1_1"), 40_000, 500);
+        assert!(!refused(&fits, &nothing, &purse, true));
+        assert!(refused(
+            &candidate(1, generator("vent_2_1"), 40_001, 0),
+            &nothing,
+            &purse,
+            true
+        ));
+        assert!(refused(
+            &candidate(2, generator("vent_3_1"), 1_000, 501),
+            &nothing,
+            &purse,
+            true
+        ));
+        let post = candidate(3, guard("seam_9_9"), 1_000, 0);
+        assert!(!refused(&post, &nothing, &purse, true));
+        let short = Purse {
+            headroom: tuning.guard_draw_kw - 1,
+            ..purse
+        };
+        assert!(refused(&post, &nothing, &short, true));
+        // With no Defend the Core template declared, no post is ever funded.
+        assert!(refused(&post, &nothing, &purse, false));
+        // A figure at or below zero is never short, whatever is left.
+        let spent = Purse {
+            share: 0,
+            treasury: 0,
+            headroom: -1,
+        };
+        assert!(!spent.short(0, 0, 0));
+        assert!(!spent.short(-1, -1, -1));
+        assert!(spent.short(1, 0, 0) && spent.short(0, 1, 0) && spent.short(0, 0, 1));
+        // A post whose own timeout is past the segment: its walk alone is.
+        let far_post = Candidate {
+            walk_ms: 60_001,
+            ..candidate(12, guard("seam_12_12"), 1_000, 0)
+        };
+        assert!(refused(&far_post, &nothing, &purse, true));
+        // A post whose seam a funded goal names.
+        let mine_on_it = Goal::Mine {
+            seam: "seam_13_13".to_owned(),
+            grade: Richness::Rich,
+        };
+        let named = Funded {
+            post: None,
+            spire: None,
+            sentry: None,
+            goals: vec![candidate(13, mine_on_it, 1_000, 0)],
+        };
+        assert!(refused(
+            &candidate(14, guard("seam_13_13"), 1_000, 0),
+            &named,
+            &purse,
+            true
+        ));
+    }
+
+    /// Decisions-log item 252: what a funded post and funded goals rule out
+    /// for good, each reason alone, and what they leave fundable.
+    #[test]
+    fn what_funding_rules_out_for_good() {
+        let tuning = tuning();
+        let purse = purse(&tuning);
+        let refused = |candidate: &Candidate, funded: &Funded<'_>, purse: &Purse, defend: bool| {
+            refused(&tuning, candidate, funded, purse, defend)
+        };
+        let post = candidate(3, guard("seam_9_9"), 1_000, 0);
+        // What is funded: a guard post, a Generator and a stone, all of Hold
+        // & Build's template but the post.
+        let first = candidate(4, generator("vent_4_4"), 1_000, 0);
+        let far = candidate(5, stone("seam_5_5"), 1_000, 0);
+        let funded = Funded {
+            post: Some(Post::Guard(&post)),
+            spire: None,
+            sentry: None,
+            goals: vec![first, far],
+        };
+        // A second post, a goal of another template, a feature named
+        // already (a funded vent; the post's seam, for a goal of the same
+        // template, alone) and a second stone, alone.
+        assert!(refused(
+            &candidate(6, guard("seam_6_6"), 1_000, 0),
+            &funded,
+            &purse,
+            true
+        ));
+        let mine = Goal::Mine {
+            seam: "seam_7_7".to_owned(),
+            grade: Richness::Rich,
+        };
+        assert!(refused(
+            &candidate(7, mine, 1_000, 0),
+            &funded,
+            &purse,
+            true
+        ));
+        assert!(refused(
+            &candidate(8, generator("vent_4_4"), 1_000, 0),
+            &funded,
+            &purse,
+            true
+        ));
+        let tap_on_seam = Goal::Generator {
+            vent: "seam_9_9".to_owned(),
+            grade: Richness::Lean,
+        };
+        assert!(refused(
+            &candidate(9, tap_on_seam, 1_000, 0),
+            &funded,
+            &purse,
+            true
+        ));
+        assert!(refused(
+            &candidate(10, stone("seam_10_10"), 1_000, 0),
+            &funded,
+            &purse,
+            true
+        ));
+        // A Generator on another vent may still be funded.
+        assert!(!refused(
+            &candidate(11, generator("vent_11_11"), 1_000, 0),
+            &funded,
+            &purse,
+            true
+        ));
+    }
 }
