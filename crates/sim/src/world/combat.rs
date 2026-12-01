@@ -40,7 +40,9 @@
 //! own, fires as `FREE_FIRE` (decision 8); every other armed asset follows its
 //! home beacon's Common settings. Return fire is announced
 //! (`returned_fire`), once per engagement rather than once per shot: the shot
-//! that opens it, fired after the weapon stood ready for at least a tick.
+//! that opens it, fired after the weapon stood ready for at least a tick. A
+//! Push opens every engagement anew, so return fire that runs on into the
+//! next Push is announced there again (decisions-log item 253).
 //!
 //! # Targeting (decisions 8, 21 and 41)
 //!
@@ -845,10 +847,13 @@ impl World {
         {
             self.emit(
                 self.tick,
+                // Its target's place and id, as the event's vocabulary says
+                // (decisions-log item 253).
                 Emission::of(EventKind::ReturnedFire)
                     .seat(SeatId::new(gun.seat))
                     .subject(gun.asset)
-                    .at(Position::from_array(gun.at)),
+                    .at(Position::from_array(mark.at))
+                    .value(i64::from(mark.asset.raw())),
             );
         }
     }

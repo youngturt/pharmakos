@@ -19,6 +19,9 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Return fire is announced at each Push.** An asset that answers fire under Return Fire says
+  so again in each Push it does it, even at the same attacker it was answering when the last Push
+  closed, and the announcement names the target it fired on (decisions-log item 253).
 - **Recycle a structure from the map.** A click on one of your own structures offers "Recycle
   this structure", which adds a visit to the beacon it is homed to with the row that recycles
   it. The gateway composes the visit through the new `compose_recycle_structure` method, since
