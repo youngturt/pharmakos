@@ -231,7 +231,7 @@ impl Surface {
     ///
     /// [`crate::error::Code::Internal`] when the licence table holds a licence
     /// this build does not define or the vocabulary disagrees with the schema.
-    pub(super) fn get_vocabulary(&self, subject: crate::token::Subject) -> Result<Json, Error> {
+    pub(super) fn get_vocabulary(&mut self, subject: crate::token::Subject) -> Result<Json, Error> {
         let held: Vec<pharmakos_proto::gp::v1::Licence> = match subject.seat() {
             Some(seat) => self
                 .host()?
@@ -259,6 +259,29 @@ impl Surface {
                 pharmakos_proto::json::grammar::Said::engine_error(&error)
             ))
         })?;
+        // The library's rotes (decisions-log item 255), read and never
+        // stored, as the templates are; each file the read refused is counted
+        // by its reason, as a template listing's are.
+        // A folder that cannot be read at all leaves the rotes out as one
+        // unreadable file, said and counted, and the rest of the vocabulary
+        // stands: one folder's fault takes no picker away.
+        let (rotes, rotes_refused) = match self.host()?.library() {
+            Some(folder) => match pharmakos_plan_core::library::rotes(folder) {
+                Ok(listed) => listed,
+                Err(_) => (
+                    Vec::new(),
+                    vec![(
+                        String::new(),
+                        pharmakos_plan_core::library::Refusal::Unreadable,
+                    )],
+                ),
+            },
+            None => (Vec::new(), Vec::new()),
+        };
+        for (_, reason) in &rotes_refused {
+            self.audit.library_refused(*reason);
+        }
+        let rotes_refused = refused_counts(rotes_refused.iter().map(|(_, reason)| *reason))?;
         let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
             Json::Array(entries.iter().map(vocabulary_entry).collect())
         };
@@ -291,6 +314,23 @@ impl Surface {
                 entries(&words.queue_blueprints),
             ),
             (String::from("groups"), entries(&words.groups)),
+            (
+                String::from("rotes"),
+                Json::Array(
+                    rotes
+                        .into_iter()
+                        .map(|rote| {
+                            Json::Object(vec![
+                                (String::from("name"), Json::String(rote.id)),
+                                (String::from("title"), Json::String(rote.title)),
+                                (String::from("parameters"), Json::Array(Vec::new())),
+                                (String::from("skeleton_json"), Json::String(rote.row_json)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            (String::from("rotes_refused"), Json::Array(rotes_refused)),
         ]))
     }
 
@@ -2033,6 +2073,8 @@ const fn refused_reason(
         Refusal::Unreadable => Reason::Unreadable,
         Refusal::TooLarge => Reason::TooLarge,
         Refusal::NotAPlaybook => Reason::NotAPlaybook,
+        Refusal::NotARote => Reason::NotARote,
+        Refusal::RoteNamedOtherwise => Reason::RoteNamedOtherwise,
     }
 }
 
@@ -2045,9 +2087,20 @@ const fn refused_reason(
 /// [`crate::error::Code::Internal`] for a count past the field's `uint32`,
 /// never clamped.
 fn refused_json(listed: &pharmakos_plan_core::library::Listing) -> Result<Vec<Json>, Error> {
+    refused_counts(listed.refused.iter().map(|(_, reason)| *reason))
+}
+
+/// One `gp.api.v1.RefusedTemplates` per reason among `reasons`, in
+/// [`pharmakos_plan_core::library::Refusal::ALL`]'s order, each with its
+/// count: what a template listing and the vocabulary's rotes say they left
+/// out, never by name.
+fn refused_counts(
+    reasons: impl Iterator<Item = pharmakos_plan_core::library::Refusal>,
+) -> Result<Vec<Json>, Error> {
+    let reasons: Vec<pharmakos_plan_core::library::Refusal> = reasons.collect();
     let mut entries = Vec::new();
     for reason in pharmakos_plan_core::library::Refusal::ALL {
-        let count = listed.refused_count(reason);
+        let count = reasons.iter().filter(|held| **held == reason).count();
         if count == 0 {
             continue;
         }
@@ -2328,6 +2381,30 @@ fn rendered_rule(rule: &pharmakos_plan_core::RenderedRule) -> Json {
         (
             String::from("slots"),
             Json::Array(rule.slots.iter().map(condition_slot).collect()),
+        ),
+        // Decisions-log item 255: the cards a client may reorder, copy and
+        // remove one by one, every field written.
+        (
+            String::from("members"),
+            Json::Array(
+                rule.members
+                    .iter()
+                    .map(|member| {
+                        Json::Object(vec![
+                            (
+                                String::from("pointer"),
+                                Json::String(member.pointer.clone()),
+                            ),
+                            (String::from("list"), Json::String(member.list.clone())),
+                            (String::from("line"), number(member.line)),
+                            (String::from("place"), number(member.place)),
+                            (String::from("before"), Json::String(member.before.clone())),
+                            (String::from("after"), Json::String(member.after.clone())),
+                            (String::from("title"), Json::String(member.title.clone())),
+                        ])
+                    })
+                    .collect(),
+            ),
         ),
     ])
 }

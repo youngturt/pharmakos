@@ -71,7 +71,7 @@ use pharmakos_proto::json;
 use crate::api;
 use crate::chunks;
 use crate::editor::Action;
-use crate::editor::{RuleEditRefusal, RuleNamed};
+use crate::editor::{CardEdit, RuleEditRefusal, RuleNamed};
 use crate::editor_view::{
     instance_dictionary, meter_dictionary, name_into, recap_dictionary, rows_array,
     rows_of_report_text, rule_list_dictionary, state_dictionary, target_of, vocabulary_dictionary,
@@ -1568,6 +1568,38 @@ impl PharmakosBridge {
         })
     }
 
+    /// A click on card `member` of the rule list `rendering`, drawn with pointer `pointer`:
+    /// `edit` is `earlier`, `later`, `copy` or `remove` (decisions-log item 255). Returns
+    /// whether the edit was asked.
+    #[func]
+    fn editor_edit_card(
+        &mut self,
+        member: i64,
+        pointer: GString,
+        rendering: i64,
+        edit: GString,
+    ) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let (pointer, edit) = (pointer.to_string(), edit.to_string());
+        self.panics.guard_or("editor_edit_card", false, || {
+            let editor = rig.editor_mut();
+            match (
+                usize::try_from(member),
+                u64::try_from(rendering),
+                CardEdit::named(&edit),
+            ) {
+                (Ok(member), Ok(rendering), Some(edit)) => {
+                    editor.edit_card(member, rendering, &pointer, edit).is_ok()
+                }
+                (Err(_), _, _) => refused(editor, RuleEditRefusal::NoSuchCard),
+                (_, Err(_), _) => refused(editor, RuleEditRefusal::RenderingOutOfRange),
+                (_, _, None) => refused(editor, RuleEditRefusal::NotThisEditor),
+            }
+        })
+    }
+
     /// Remove rule `rule` (its index and `pointer` in the rendering `rendering` it was drawn in):
     /// one `remove` at its pointer. Returns whether it was taken.
     #[func]
@@ -1679,8 +1711,9 @@ impl PharmakosBridge {
     /// Visit & change: one row on beacon `beacon` naming entry `which` of what `row` names:
     /// `mandate` (switch to the vocabulary's mandate `which`), `add_target` (the next ground
     /// click anchors the vocabulary's blueprint `which`), `remove_target` (the detail's target
-    /// `which`), `queue` (queue the vocabulary's blueprint `which`) or `clear_list` (empty the
-    /// detail's list `which`, S3's `edlists`).
+    /// `which`), `queue` (queue the vocabulary's blueprint `which`), `clear_list` (empty the
+    /// detail's list `which`, S3's `edlists`) or `install_rote` (install the vocabulary's rote
+    /// `which`, decisions-log item 255).
     #[func]
     fn editor_visit_row(&mut self, beacon: GString, row: GString, which: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1696,6 +1729,7 @@ impl PharmakosBridge {
                 (Ok(which), "remove_target") => editor.remove_build_target(&beacon, which).is_ok(),
                 (Ok(which), "queue") => editor.queue_structure(&beacon, which).is_ok(),
                 (Ok(which), "clear_list") => editor.clear_list(&beacon, which).is_ok(),
+                (Ok(which), "install_rote") => editor.install_rote(&beacon, which).is_ok(),
                 (Ok(_), _) => refused(editor, RuleEditRefusal::NotThisEditor),
             }
         })

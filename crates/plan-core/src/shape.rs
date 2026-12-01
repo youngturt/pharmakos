@@ -110,6 +110,9 @@ pub enum Shape {
         /// is a plain string (a label, a rule id).
         arms: Vec<&'static str>,
     },
+    /// Free text the player types, written as a JSON string: a card's label
+    /// (`gp.api.v1.TextShape`; decisions-log item 255).
+    Text,
 }
 
 /// One value of a [`Shape::Choice`] (`gp.api.v1.EnumShape`'s `values` and
@@ -277,7 +280,7 @@ impl Shape {
     pub const fn zero_title(&self) -> Option<&'static str> {
         match self {
             Shape::Integer { zero, .. } => *zero,
-            Shape::Choice { .. } | Shape::Reference { .. } => None,
+            Shape::Choice { .. } | Shape::Reference { .. } | Shape::Text => None,
         }
     }
 
@@ -302,7 +305,7 @@ impl Shape {
                 min.map(|least| shown_text(unit, i64::from(least))),
                 max.map(|most| shown_text(unit, i64::from(most))),
             ),
-            Shape::Choice { .. } | Shape::Reference { .. } => (None, None),
+            Shape::Choice { .. } | Shape::Reference { .. } | Shape::Text => (None, None),
         }
     }
 
@@ -335,6 +338,58 @@ impl Shape {
                 Choice::new("false", s::CHOICE_FALSE),
             ],
         }
+    }
+
+    /// A Sentry's facing, as `BuildTarget.rotation_quarter_turns` and an
+    /// install row's turn write it: quarter turns clockwise from north, 0 to
+    /// 3, each with the prose's word for the way it faces (decisions-log item
+    /// 255).
+    #[must_use]
+    pub fn facing() -> Shape {
+        Shape::Choice {
+            options: vec![
+                Choice::new("0", s::FACING_NORTH),
+                Choice::new("1", s::FACING_EAST),
+                Choice::new("2", s::FACING_SOUTH),
+                Choice::new("3", s::FACING_WEST),
+            ],
+        }
+    }
+
+    /// Every arm of the schema's oneof `oneof` of message `full_name`, each
+    /// written as the arm holding an empty message (`{"motion_in_arc":{}}`),
+    /// in declaration order, with its words ([`arm_title`]): what a card may
+    /// read (`gp.v1.Reading`) or do (`gp.v1.CardAction`), whose arms carry no
+    /// field yet (decisions-log item 255). An arm the schema adds is offered
+    /// the build it lands in, and nothing here lists one by hand.
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownEnum::Enum`] when the schema declares no such message or
+    /// oneof, and [`UnknownEnum::Untitled`] for an arm [`arm_title`] has no
+    /// words for.
+    pub fn arms(full_name: &'static str, oneof: &'static str) -> Result<Shape, UnknownEnum> {
+        let message = schema()
+            .message(full_name)
+            .ok_or(UnknownEnum::Enum(full_name))?;
+        let position = message
+            .oneofs
+            .iter()
+            .position(|name| name == oneof)
+            .ok_or(UnknownEnum::Enum(oneof))?;
+        let index = i32::try_from(position).map_err(|_| UnknownEnum::Enum(oneof))?;
+        Ok(Shape::Choice {
+            options: message
+                .fields
+                .iter()
+                .filter(|field| field.is_arm() && field.oneof_index == Some(index))
+                .map(|field| {
+                    arm_title(full_name, &field.name)
+                        .map(|title| Choice::new(format!("{{\"{}\":{{}}}}", field.name), title))
+                        .ok_or_else(|| UnknownEnum::Untitled(full_name, field.name.clone()))
+                })
+                .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
+        })
     }
 
     /// Every value of the schema's enum `full_name` but its unspecified zero,
@@ -370,7 +425,7 @@ impl Shape {
     pub fn display_unit(&self) -> Option<&'static str> {
         match self {
             Shape::Integer { unit, .. } => Some(display_unit(unit)),
-            Shape::Choice { .. } | Shape::Reference { .. } => None,
+            Shape::Choice { .. } | Shape::Reference { .. } | Shape::Text => None,
         }
     }
 
@@ -521,6 +576,19 @@ pub fn typed_value(shape: &Shape, typed: &str) -> Result<i64, Typed> {
         ));
     }
     Ok(value)
+}
+
+/// The words for arm `arm` (its proto field name) of the oneof
+/// [`Shape::arms`] offers in message `full_name`: the words the prose writes
+/// for it ([`crate::strings`]); `None` for any other. `tests` hold every arm
+/// offered to a title.
+#[must_use]
+pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
+    match (full_name, arm) {
+        ("gp.v1.Reading", "motion_in_arc") => Some(s::READING_MOTION_IN_ARC),
+        ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
+        _ => None,
+    }
 }
 
 /// The words for value `value` (its schema name, `"LE"` unquoted) of the

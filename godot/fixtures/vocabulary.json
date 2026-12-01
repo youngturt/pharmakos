@@ -1495,6 +1495,15 @@
         "skeleton_json": "{\"item\":{}}"
       }
     ],
+    "rotes": [
+      {
+        "name": "sentry.basic",
+        "title": "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.basic\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}"
+      }
+    ],
+    "rotes_refused": [],
     "_status": {
       "phase": "lull",
       "phase_remaining_ms": 599950,

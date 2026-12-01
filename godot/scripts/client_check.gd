@@ -336,6 +336,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	_check_the_refused_ghost_line(editor, failures)
 	_check_the_ghost_states(editor, failures)
 	_check_the_conflicts_left_out(failures)
+	_check_a_cards_controls(failures)
 	_check_the_refused_library_files(failures)
 	stage.queue_free()
 	_check_the_recap_words(failures)
@@ -1887,6 +1888,49 @@ func _check_the_conflicts_left_out(failures: Array[String]) -> void:
 		if said != (more != ""):
 			failures.append("conflicts left out `%s`: the note is %s" % [more, "drawn" if said else "missing"])
 		box.queue_free()
+
+
+## **A card's controls** (decisions-log item 255): each card the rule list sends on a line gets a
+## row under it, its title as sent and Up, Down, Copy and Remove; Up takes no click on a card the
+## gateway sent nothing before, Down none on one with nothing after; and a press calls back with
+## the card's index, its pointer, the rendering and the edit's name.
+func _check_a_cards_controls(failures: Array[String]) -> void:
+	var box := VBoxContainer.new()
+	add_child(box)
+	var pressed: Array = []
+	var list := {
+		"lines": [{"segments": [{"text": "1. a visit", "chip": -1}], "rule": 0, "in_rule": 0}],
+		"rules": [{"pointer": "/declarative/route/0", "parent": "/declarative/route", "line": 0, "line_count": 1}],
+		"chips": [],
+		"members": [
+			{"pointer": "/c/0", "line": 0, "place": 1, "rule": 0, "title": "card 1 of the rote r", "has_before": false, "has_after": true},
+			{"pointer": "/c/1", "line": 0, "place": 2, "rule": 0, "title": "card 2 of the rote r", "has_before": true, "has_after": false},
+		],
+	}
+	RuleList.fill(box, list, 7, true, -1, [], {}, func(_chip: int) -> void: pass, func(_from: int, _from_at: String, _to: int, _to_at: String, _rendering: int) -> void: pass, Callable(), Callable(), Callable(), false, "", func(member: int, pointer: String, rendering: int, edit: String) -> void: pressed.append([member, pointer, rendering, edit]))
+	var rows: Array = []
+	for child in box.get_children():
+		if child.has_meta("card"):
+			rows.append(child)
+	if rows.size() != 2:
+		failures.append("the two cards drew %d rows" % rows.size())
+		box.queue_free()
+		return
+	for index in rows.size():
+		var row: Node = rows[index]
+		var title: String = (row.get_child(0) as Label).text
+		if title != "card %d of the rote r" % (index + 1):
+			failures.append("card %d is titled `%s`" % [index + 1, title])
+		var buttons := {}
+		for child in row.get_children():
+			if child is Button:
+				buttons[String(child.get_meta("card_edit"))] = child
+		if (buttons["earlier"] as Button).disabled != (index == 0) or (buttons["later"] as Button).disabled != (index == 1):
+			failures.append("card %d's Up and Down take clicks where the gateway sent no card" % (index + 1))
+		(buttons["copy"] as Button).pressed.emit()
+	if pressed != [[0, "/c/0", 7, "copy"], [1, "/c/1", 7, "copy"]]:
+		failures.append("the cards' Copy called back with %s" % [pressed])
+	box.queue_free()
 
 
 ## **The library files the template list refused are said, as sent** (S3's `leftout`): one line

@@ -118,6 +118,16 @@ pub fn set_value_text(
             PickOp::Add,
         ),
     };
+    // Free text, a card's label (decisions-log item 255), is written as the
+    // player typed it, as a JSON string: nothing is read, trimmed or bounded.
+    if matches!(shape, Shape::Text) {
+        return write_value(
+            playbook_jsonc,
+            pointer,
+            op,
+            pharmakos_proto::json::Json::String(typed.to_owned()),
+        );
+    }
     if !matches!(shape, Shape::Integer { .. }) {
         return Err(SetValueError::NoNumberHere);
     }
@@ -129,6 +139,21 @@ pub fn set_value_text(
     if !fits(kind, value).ok_or(SetValueError::NoNumberHere)? {
         return Err(SetValueError::DoesNotFit);
     }
+    write_value(
+        playbook_jsonc,
+        pointer,
+        op,
+        pharmakos_proto::json::Json::Number(value.to_string()),
+    )
+}
+
+/// `value` written at `pointer` by the op a chip names, as one JSON Patch.
+fn write_value(
+    playbook_jsonc: &str,
+    pointer: &str,
+    op: PickOp,
+    value: pharmakos_proto::json::Json,
+) -> Result<Patched, SetValueError> {
     let patch =
         pharmakos_proto::json::Json::Array(vec![pharmakos_proto::json::Json::Object(vec![
             (
@@ -142,10 +167,7 @@ pub fn set_value_text(
                 String::from("path"),
                 pharmakos_proto::json::Json::String(pointer.to_owned()),
             ),
-            (
-                String::from("value"),
-                pharmakos_proto::json::Json::Number(value.to_string()),
-            ),
+            (String::from("value"), value),
         ])]);
     crate::patch_text(playbook_jsonc, &pharmakos_proto::json::write(&patch))
         .map_err(SetValueError::Refused)

@@ -177,3 +177,64 @@ fn the_template_listing_never_reads_the_rote_folder() {
         listed.refused
     );
 }
+
+/// The library's rotes as `get_vocabulary` offers them (decisions-log item
+/// 255): each file's rote in name order, with the prose's words and the whole
+/// install row; a file that is not a rote, or names another, is refused and
+/// counted, never listed; and a library with no rote folder holds none.
+#[test]
+fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest() {
+    use pharmakos_plan_core::library::{Refusal, rotes};
+    let (found, refused) = rotes(&root().join("library")).expect("the committed library reads");
+    assert!(refused.is_empty(), "{refused:?}");
+    let ids: Vec<&str> = found.iter().map(|rote| rote.id.as_str()).collect();
+    assert_eq!(ids, ["sentry.basic"]);
+    let basic = found.first().expect("one rote");
+    assert!(
+        basic
+            .title
+            .starts_with("install the rote sentry.basic for the machine sentry: card 1"),
+        "{}",
+        basic.title
+    );
+    let row = json::read(&basic.row_json).expect("the row is JSON");
+    let rote: Rote = json::decode_json(
+        row.get("install_rote")
+            .and_then(|install| install.get("rote"))
+            .expect("the row installs a rote"),
+    )
+    .expect("a gp.v1.Rote");
+    assert_eq!(rote.id, "sentry.basic");
+
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rote-listing");
+    let rotes_at = folder.join("rotes");
+    std::fs::create_dir_all(&rotes_at).expect("a scratch library");
+    for (name, text) in [
+        (
+            "a.jsonc",
+            r#"{"id": "a", "machine": "sentry", "cards": []}"#,
+        ),
+        (
+            "b.jsonc",
+            r#"{"id": "not_b", "machine": "sentry", "cards": []}"#,
+        ),
+        ("c.jsonc", "not json at all"),
+        ("d.jsonc", r#"{"id": "d", "unknown_field": 1}"#),
+    ] {
+        std::fs::write(rotes_at.join(name), text).expect("a scratch rote");
+    }
+    let (found, refused) = rotes(&folder).expect("the scratch library reads");
+    let ids: Vec<&str> = found.iter().map(|rote| rote.id.as_str()).collect();
+    assert_eq!(ids, ["a"]);
+    assert_eq!(
+        refused,
+        [
+            (String::from("b"), Refusal::RoteNamedOtherwise),
+            (String::from("c"), Refusal::NotARote),
+            (String::from("d"), Refusal::NotARote),
+        ]
+    );
+    let empty = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rote-listing-none");
+    std::fs::create_dir_all(&empty).expect("a library with no rotes");
+    assert_eq!(rotes(&empty).expect("reads"), (Vec::new(), Vec::new()));
+}

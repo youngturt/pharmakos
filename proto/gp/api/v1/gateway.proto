@@ -1403,6 +1403,13 @@ message RefusedTemplates {
     // text, or its text is not a playbook this build reads (not JSONC, or
     // refused by the playbook's own reader).
     NOT_A_PLAYBOOK = 3;
+
+    // A file of the library's rote folder that was read and is not one
+    // `gp.v1.Rote` (decisions-log item 255).
+    NOT_A_ROTE = 4;
+
+    // A rote whose `id` is not its file's name (decisions-log item 255).
+    ROTE_NAMED_OTHERWISE = 5;
   }
 }
 
@@ -1458,6 +1465,21 @@ message GetVocabularyResponse {
   // and `not`, each with a skeleton of empty items whose slots then take
   // predicates (S3's `fixq`). Static, the same for every seat.
   repeated VocabularyEntry groups = 6;
+
+  // The library's rotes (`library/rotes/`), one entry per file in file-name
+  // order, as the Visit & change menu's "Install a rote" offers them
+  // (decisions-log item 255): `name` is the rote's id, `title` the machine it
+  // is for and its cards in the player's words, and `skeleton_json` the whole
+  // interface row that installs it, `{"install_rote":{"rote":{...}}}`, which a
+  // client appends to a visit as it is and never reads. Static for a library,
+  // the same for every seat.
+  repeated VocabularyEntry rotes = 7;
+
+  // The rote files `rotes` left out, by reason and count, one entry per
+  // reason, never by name: as ListTemplatesResponse.refused says a template
+  // listing's. A folder that cannot be read at all is one UNREADABLE, and
+  // `rotes` is then empty while the rest of the answer stands.
+  repeated RefusedTemplates rotes_refused = 8;
 }
 
 message VocabularyFamily {
@@ -1528,8 +1550,14 @@ message ValueShape {
     IntegerShape integer = 1;
     EnumShape choice = 2;
     ReferenceShape reference = 3;
+    TextShape text = 4;
   }
 }
+
+// Free text the player types: a card's label (decisions-log item 255). The
+// client sends what was typed to `set_value_text`, which writes it as a JSON
+// string at the chip's pointer; the client escapes and checks nothing.
+message TextShape {}
 
 // A whole number, within bounds, inclusive. The bounds are the effective ones
 // the verifier enforces at this pointer: the rules table's, the field type's
@@ -1908,6 +1936,46 @@ message RenderedRule {
   // route step has at least one slot, and a client composes no pointer to a
   // condition of its own.
   repeated ConditionSlot slots = 5;
+
+  // The members of the lists inside this rule or step that the player may
+  // reorder, copy and remove one by one, in document order: today each card
+  // of an `install_rote` row's rote (decisions-log item 255). A client
+  // composes a JSON Patch from a click on one, a `move` from its `pointer` to
+  // its `before` or its `after`, a `copy` from its `pointer` to
+  // `list` + "/-", or a `remove` at its `pointer`, and parses no pointer; the
+  // check after the patch says whether the list may be left that way (a rote
+  // with no card is refused, E0101).
+  repeated ListMember members = 6;
+}
+
+// One member of a list a rendering lets the player edit by hand.
+message ListMember {
+  // RFC 6901 JSON Pointer of the member:
+  // "/declarative/route/3/interface/rows/0/install_rote/rote/cards/1".
+  string pointer = 1;
+
+  // RFC 6901 JSON Pointer of the list it is in, the same string on every
+  // member of one list: ".../install_rote/rote/cards".
+  string list = 2;
+
+  // The zero-based line of RenderPlanResponse.prose the member is written
+  // on.
+  uint32 line = 3;
+
+  // Its place in the list, from 1, as the player reads it ("card 2").
+  uint32 place = 4;
+
+  // The pointer of the member one place before it in `list`, where a move
+  // up lands; empty for the first.
+  string before = 5;
+
+  // The pointer of the member one place after it in `list`, where a move
+  // down lands; empty for the last.
+  string after = 6;
+
+  // The member in the player's words, naming its list: "card 2 of the rote
+  // twice". Drawn as sent.
+  string title = 7;
 }
 
 // One place in a rule or step where a condition stands, or could. The gateway

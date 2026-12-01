@@ -379,6 +379,13 @@ fn agrees(what: &str, text: &str, pointer: &str, shape: &Shape) -> Vec<String> {
             }
         }
         Shape::Reference { .. } => {}
+        // Free text: any string is the player's to write (decisions-log item 255).
+        Shape::Text => {
+            let value = "\"a label of the player's own\"";
+            if refused_with(value) {
+                wrong.push(format!("{what}: {pointer} refuses the text {value}"));
+            }
+        }
     }
     wrong
 }

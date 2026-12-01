@@ -841,6 +841,14 @@ pub enum RuleEditRefusal {
     /// The gateway offered no clear for that list (its row carried no `clear_title`, which it
     /// sends only for a list with entries): nothing is composed (S3's `edlists`, fix pass 1).
     NoClearOffered,
+    /// No list member at that index of the rule list on screen, or not the one the control
+    /// named (decisions-log item 255).
+    NoSuchCard,
+    /// A card asked to move past the end of its rote it already stands at: the gateway sent no
+    /// member on that side.
+    AtTheEnd,
+    /// The card at that index is not the one the control was drawn for: the list was redrawn.
+    CardChanged,
 }
 
 impl RuleEditRefusal {
@@ -879,6 +887,9 @@ impl RuleEditRefusal {
             Self::GroupSlot => "group_slot",
             Self::NoPickOp => "no_pick_op",
             Self::NoClearOffered => "no_clear_offered",
+            Self::NoSuchCard => "no_such_card",
+            Self::AtTheEnd => "at_the_end",
+            Self::CardChanged => "card_changed",
         }
     }
 
@@ -1000,6 +1011,34 @@ pub struct RuleNamed {
     pub rendering: u64,
     /// Its JSON Pointer.
     pub pointer: String,
+}
+
+/// What a click on a card of an installed rote asks (decisions-log item 255): each is one
+/// JSON Patch composed from the gateway's pointers, and the check after it is the gateway's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CardEdit {
+    /// Move it one place up its rote, onto the card before it.
+    Earlier,
+    /// Move it one place down its rote, onto the card after it.
+    Later,
+    /// Copy it to the end of its rote.
+    Copy,
+    /// Remove it. A rote left with no card is the verifier's to refuse (E0101).
+    Remove,
+}
+
+impl CardEdit {
+    /// The edit GDScript names: `earlier`, `later`, `copy` or `remove`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<CardEdit> {
+        match name {
+            "earlier" => Some(CardEdit::Earlier),
+            "later" => Some(CardEdit::Later),
+            "copy" => Some(CardEdit::Copy),
+            "remove" => Some(CardEdit::Remove),
+            _ => None,
+        }
+    }
 }
 
 /// Two rules the conflict connector joins (W0702), by their index in the rule list.
@@ -2144,10 +2183,16 @@ impl Editor {
         let outcome =
             self.chip_drawn(chip, revision, pointer)
                 .and_then(|found| match &found.editor {
-                    ChipEditor::Number { value_text, .. } if value_text == text => {
+                    ChipEditor::Number { value_text, .. } | ChipEditor::Text { value_text }
+                        if value_text == text =>
+                    {
                         Err(RuleEditRefusal::Unchanged)
                     }
-                    ChipEditor::Number { .. } => Ok(found.pointer.clone()),
+                    // A card's label goes the same way: `set_value_text` writes it as
+                    // a string (decisions-log item 255).
+                    ChipEditor::Number { .. } | ChipEditor::Text { .. } => {
+                        Ok(found.pointer.clone())
+                    }
                     _ => Err(RuleEditRefusal::NotThisEditor),
                 });
         let asked = match outcome {
@@ -2521,6 +2566,64 @@ impl Editor {
         self.queue.push_back(Job::NewRule);
         self.say("rule_adding", "");
         Ok(())
+    }
+
+    /// A click on card `member` of the rule list `rendering` (its pointer `pointer`, as the
+    /// control was drawn): `edit`, one JSON Patch composed from the gateway's pointers, whose
+    /// patched text and check are the gateway's (decisions-log item 255).
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the list takes no edit now or was
+    /// redrawn since, there is no such card, or a move past the end its card stands at.
+    pub fn edit_card(
+        &mut self,
+        member: usize,
+        rendering: u64,
+        pointer: &str,
+        edit: CardEdit,
+    ) -> Result<(), RuleEditRefusal> {
+        let outcome = self.card_patch(member, rendering, pointer, edit);
+        self.ask_rule_edit(outcome, pointer, None)
+    }
+
+    fn card_patch(
+        &self,
+        member: usize,
+        rendering: u64,
+        pointer: &str,
+        edit: CardEdit,
+    ) -> Result<(String, String), RuleEditRefusal> {
+        if let Some(blocked) = self.rules_blocked() {
+            return Err(blocked);
+        }
+        if self.rules_rendering != Some(rendering) {
+            return Err(RuleEditRefusal::CardChanged);
+        }
+        let card = self
+            .rule_list
+            .members
+            .get(member)
+            .ok_or(RuleEditRefusal::NoSuchCard)?;
+        if card.pointer != pointer {
+            return Err(RuleEditRefusal::CardChanged);
+        }
+        // Where a move lands is the gateway's: the member it sent before or after this one,
+        // none at either end.
+        let neighbour = |sent: &str| {
+            if sent.is_empty() {
+                Err(RuleEditRefusal::AtTheEnd)
+            } else {
+                Ok(sent.to_owned())
+            }
+        };
+        let patch = match edit {
+            CardEdit::Earlier => rule_list::move_patch(&card.pointer, &neighbour(&card.before)?),
+            CardEdit::Later => rule_list::move_patch(&card.pointer, &neighbour(&card.after)?),
+            CardEdit::Copy => rule_list::copy_patch(&card.pointer, &card.list),
+            CardEdit::Remove => rule_list::remove_patch(&card.pointer),
+        };
+        Ok((patch, card.pointer.clone()))
     }
 
     /// A drag of rule `from` onto rule `to` of the rendering `revision`: one `move` of it to
@@ -3193,6 +3296,26 @@ impl Editor {
                 .get(which)
                 .ok_or(RuleEditRefusal::NoSuchEntry)?;
             Ok(vocabulary::queue_row(blueprint)?)
+        });
+        self.ask_visit(beacon, outcome, None)
+    }
+
+    /// Appends a visit to beacon `beacon` that installs the library's rote `which`
+    /// (`get_vocabulary`'s `rotes`), its row the gateway's skeleton as sent (decisions-log item
+    /// 255): the commander installs it at the Stake by hand, and its cards are then the rule
+    /// list's to edit.
+    ///
+    /// # Errors
+    ///
+    /// As [`Editor::queue_structure`].
+    pub fn install_rote(&mut self, beacon: &str, which: usize) -> Result<(), RuleEditRefusal> {
+        let outcome = self.visit_gate(beacon).and_then(|()| {
+            let rote = self
+                .words()?
+                .rotes
+                .get(which)
+                .ok_or(RuleEditRefusal::NoSuchEntry)?;
+            Ok(vocabulary::install_row(rote)?)
         });
         self.ask_visit(beacon, outcome, None)
     }
@@ -6808,6 +6931,206 @@ mod tests {
             patch_of_call(&call),
             r#"[{"op":"replace","path":"/declarative/route/0/place_beacon/initial/priority","value":"HIGH"}]"#
         );
+    }
+
+    /// A rendering whose one route step holds a rote of two cards, as the gateway sends its
+    /// list members (decisions-log item 255), put on screen by an edit landing.
+    fn with_cards() -> Editor {
+        rendered_as(
+            r#"{"prose":"Route\n  1. a visit\n","rules":[{"pointer":"/declarative/route/0","line":1,"line_count":1,"members":[{"pointer":"/c/0","list":"/c","line":1,"place":1,"after":"/c/1","title":"card 1 of the rote r"},{"pointer":"/c/1","list":"/c","line":1,"place":2,"before":"/c/0","title":"card 2 of the rote r"}]}]}"#,
+        )
+    }
+
+    /// The editor with the render answer `answer` on screen, put there by an edit landing.
+    fn rendered_as(answer: &str) -> Editor {
+        let mut editor = rendered(EXPAND_EAST);
+        let (from, onto) = (rule_named(&editor, 1), rule_named(&editor, 0));
+        assert_eq!(editor.move_rule(&from, &onto), Ok(()));
+        let _ = editor.next_call(false).expect("the move");
+        editor
+            .answered(Ok(&patched("{\"moved\": 1}", "[]")))
+            .expect("reads");
+        rerender(&mut editor, &read(answer));
+        assert!(editor.rules_editable());
+        editor
+    }
+
+    /// **A card's controls** (decisions-log item 255): Up, Down, Copy and Remove each send one
+    /// JSON Patch composed from the gateway's pointers; a move past its rote's end, a card the
+    /// list does not hold and a pointer that is not the card's are refused and said, and send
+    /// nothing.
+    #[test]
+    fn a_cards_controls_send_one_patch_from_the_gateways_pointers() {
+        for (member, pointer, edit, patch) in [
+            (
+                1,
+                "/c/1",
+                CardEdit::Earlier,
+                r#"[{"op":"move","from":"/c/1","path":"/c/0"}]"#,
+            ),
+            (
+                0,
+                "/c/0",
+                CardEdit::Later,
+                r#"[{"op":"move","from":"/c/0","path":"/c/1"}]"#,
+            ),
+            (
+                0,
+                "/c/0",
+                CardEdit::Copy,
+                r#"[{"op":"copy","from":"/c/0","path":"/c/-"}]"#,
+            ),
+            (
+                1,
+                "/c/1",
+                CardEdit::Remove,
+                r#"[{"op":"remove","path":"/c/1"}]"#,
+            ),
+        ] {
+            let mut editor = with_cards();
+            let rendering = editor.rules_rendering().expect("a rendering");
+            assert_eq!(editor.edit_card(member, rendering, pointer, edit), Ok(()));
+            let call = editor.next_call(false).expect("the patch");
+            assert_eq!(patch_of_call(&call), patch, "{edit:?}");
+        }
+        let mut editor = with_cards();
+        let rendering = editor.rules_rendering().expect("a rendering");
+        for (member, pointer, edit, refusal) in [
+            (0, "/c/0", CardEdit::Earlier, RuleEditRefusal::AtTheEnd),
+            (1, "/c/1", CardEdit::Later, RuleEditRefusal::AtTheEnd),
+            (2, "/c/2", CardEdit::Copy, RuleEditRefusal::NoSuchCard),
+            (0, "/c/1", CardEdit::Remove, RuleEditRefusal::CardChanged),
+        ] {
+            assert_eq!(
+                editor.edit_card(member, rendering, pointer, edit),
+                Err(refusal),
+                "{edit:?} on {pointer}"
+            );
+            assert_eq!(
+                editor.status().key,
+                format!("rule_refused_{}", refusal.name())
+            );
+        }
+        assert_eq!(
+            editor.edit_card(0, rendering.wrapping_add(1), "/c/0", CardEdit::Copy),
+            Err(RuleEditRefusal::CardChanged),
+            "another rendering"
+        );
+        assert!(editor.next_call(false).is_none(), "nothing was sent");
+        for name in ["earlier", "later", "copy", "remove"] {
+            assert!(CardEdit::named(name).is_some(), "{name}");
+        }
+        assert_eq!(CardEdit::named("swap"), None);
+    }
+
+    /// **A card's label is typed as text** (decisions-log item 255): the field's text goes to
+    /// `set_value_text` at the chip's pointer as typed, and the text the chip already holds is
+    /// refused as unchanged, as a number's is.
+    #[test]
+    fn a_text_chip_sends_what_was_typed_and_refuses_the_same_text() {
+        let mut editor = rendered_as(
+            r#"{"prose":"Route\n  1. a visit, card 1, mine\n","rules":[{"pointer":"/declarative/route/0","line":1,"line_count":1,"chips":[{"pointer":"/c/0/label","line":1,"start":22,"end":26,"shape":{"text":{}},"value_json":"\"mine\"","value_text":"mine","pick_op":"REPLACE"}]}]}"#,
+        );
+        let (label, revision, pointer) = drawn(&editor, "/c/0/label");
+        assert_eq!(
+            editor.set_number_text(label, revision, &pointer, "mine"),
+            Err(RuleEditRefusal::Unchanged)
+        );
+        assert_eq!(
+            editor.set_number_text(label, revision, &pointer, "watch the gate"),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the call");
+        assert_eq!(call.method, "set_value_text");
+        let (_, at, typed) = typed_of_call(&call);
+        assert_eq!(
+            (at.as_str(), typed.as_str()),
+            ("/c/0/label", "watch the gate")
+        );
+    }
+
+    /// **Every refusal of a rule-list edit has words** (decisions-log item 255, the review): the
+    /// status line looks each up as `status_rule_refused_<name>` in `strings.gd`, so a name with
+    /// no words would say nothing. The `match` lists every variant, so one added without a place
+    /// here does not compile.
+    #[test]
+    fn every_rule_edit_refusal_has_its_words() {
+        const STRINGS: &str = include_str!("../../../godot/scripts/strings.gd");
+        let listed = |refusal: RuleEditRefusal| match refusal {
+            RuleEditRefusal::Shut
+            | RuleEditRefusal::NoText
+            | RuleEditRefusal::Stale
+            | RuleEditRefusal::Busy
+            | RuleEditRefusal::Changed
+            | RuleEditRefusal::NoSuchChip
+            | RuleEditRefusal::NotThisEditor
+            | RuleEditRefusal::NoSuchValue
+            | RuleEditRefusal::NotJson
+            | RuleEditRefusal::Unchanged
+            | RuleEditRefusal::NoSuchRule
+            | RuleEditRefusal::OntoItself
+            | RuleEditRefusal::OtherList
+            | RuleEditRefusal::NotPicking
+            | RuleEditRefusal::NoTarget
+            | RuleEditRefusal::RenderingOutOfRange
+            | RuleEditRefusal::NotThisKind(_)
+            | RuleEditRefusal::ArmNotHere(_)
+            | RuleEditRefusal::NoAnchorShape
+            | RuleEditRefusal::RouteUnread
+            | RuleEditRefusal::NoVocabulary
+            | RuleEditRefusal::NotInRule
+            | RuleEditRefusal::NoSuchEntry
+            | RuleEditRefusal::Locked
+            | RuleEditRefusal::NoDetail
+            | RuleEditRefusal::NoPointer
+            | RuleEditRefusal::Unnamed
+            | RuleEditRefusal::NoSuchSlot
+            | RuleEditRefusal::GroupSlot
+            | RuleEditRefusal::NoPickOp
+            | RuleEditRefusal::NoClearOffered
+            | RuleEditRefusal::NoSuchCard
+            | RuleEditRefusal::AtTheEnd
+            | RuleEditRefusal::CardChanged => refusal,
+        };
+        for refusal in [
+            RuleEditRefusal::Shut,
+            RuleEditRefusal::NoText,
+            RuleEditRefusal::Stale,
+            RuleEditRefusal::Busy,
+            RuleEditRefusal::Changed,
+            RuleEditRefusal::NoSuchChip,
+            RuleEditRefusal::NotThisEditor,
+            RuleEditRefusal::NoSuchValue,
+            RuleEditRefusal::NotJson,
+            RuleEditRefusal::Unchanged,
+            RuleEditRefusal::NoSuchRule,
+            RuleEditRefusal::OntoItself,
+            RuleEditRefusal::OtherList,
+            RuleEditRefusal::NotPicking,
+            RuleEditRefusal::NoTarget,
+            RuleEditRefusal::RenderingOutOfRange,
+            RuleEditRefusal::NotThisKind(""),
+            RuleEditRefusal::ArmNotHere(""),
+            RuleEditRefusal::NoAnchorShape,
+            RuleEditRefusal::RouteUnread,
+            RuleEditRefusal::NoVocabulary,
+            RuleEditRefusal::NotInRule,
+            RuleEditRefusal::NoSuchEntry,
+            RuleEditRefusal::Locked,
+            RuleEditRefusal::NoDetail,
+            RuleEditRefusal::NoPointer,
+            RuleEditRefusal::Unnamed,
+            RuleEditRefusal::NoSuchSlot,
+            RuleEditRefusal::GroupSlot,
+            RuleEditRefusal::NoPickOp,
+            RuleEditRefusal::NoClearOffered,
+            RuleEditRefusal::NoSuchCard,
+            RuleEditRefusal::AtTheEnd,
+            RuleEditRefusal::CardChanged,
+        ] {
+            let key = format!("\"status_rule_refused_{}\":", listed(refusal).name());
+            assert!(STRINGS.contains(&key), "strings.gd has no {key}");
+        }
     }
 
     /// **Setting a number to 0** writes the 0, as any other value (M1's second test).

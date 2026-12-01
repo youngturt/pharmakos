@@ -1383,6 +1383,11 @@ pub mod refused_templates {
         /// text, or its text is not a playbook this build reads (not JSONC, or
         /// refused by the playbook's own reader).
         NotAPlaybook = 3,
+        /// A file of the library's rote folder that was read and is not one
+        /// `gp.v1.Rote` (decisions-log item 255).
+        NotARote = 4,
+        /// A rote whose `id` is not its file's name (decisions-log item 255).
+        RoteNamedOtherwise = 5,
     }
     impl Reason {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1395,6 +1400,8 @@ pub mod refused_templates {
                 Self::Unreadable => "UNREADABLE",
                 Self::TooLarge => "TOO_LARGE",
                 Self::NotAPlaybook => "NOT_A_PLAYBOOK",
+                Self::NotARote => "NOT_A_ROTE",
+                Self::RoteNamedOtherwise => "ROTE_NAMED_OTHERWISE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1404,6 +1411,8 @@ pub mod refused_templates {
                 "UNREADABLE" => Some(Self::Unreadable),
                 "TOO_LARGE" => Some(Self::TooLarge),
                 "NOT_A_PLAYBOOK" => Some(Self::NotAPlaybook),
+                "NOT_A_ROTE" => Some(Self::NotARote),
+                "ROTE_NAMED_OTHERWISE" => Some(Self::RoteNamedOtherwise),
                 _ => None,
             }
         }
@@ -1479,6 +1488,21 @@ pub struct GetVocabularyResponse {
     /// predicates (S3's `fixq`). Static, the same for every seat.
     #[prost(message, repeated, tag="6")]
     pub groups: ::prost::alloc::vec::Vec<VocabularyEntry>,
+    /// The library's rotes (`library/rotes/`), one entry per file in file-name
+    /// order, as the Visit & change menu's "Install a rote" offers them
+    /// (decisions-log item 255): `name` is the rote's id, `title` the machine it
+    /// is for and its cards in the player's words, and `skeleton_json` the whole
+    /// interface row that installs it, `{"install_rote":{"rote":{...}}}`, which a
+    /// client appends to a visit as it is and never reads. Static for a library,
+    /// the same for every seat.
+    #[prost(message, repeated, tag="7")]
+    pub rotes: ::prost::alloc::vec::Vec<VocabularyEntry>,
+    /// The rote files `rotes` left out, by reason and count, one entry per
+    /// reason, never by name: as ListTemplatesResponse.refused says a template
+    /// listing's. A folder that cannot be read at all is one UNREADABLE, and
+    /// `rotes` is then empty while the rest of the answer stands.
+    #[prost(message, repeated, tag="8")]
+    pub rotes_refused: ::prost::alloc::vec::Vec<RefusedTemplates>,
 }
 impl ::prost::Name for GetVocabularyResponse {
 const NAME: &'static str = "GetVocabularyResponse";
@@ -1590,7 +1614,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.VocabularyParamete
 /// parameter and a beacon's setting share, so a client has one editor per shape.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ValueShape {
-    #[prost(oneof="value_shape::Shape", tags="1, 2, 3")]
+    #[prost(oneof="value_shape::Shape", tags="1, 2, 3, 4")]
     pub shape: ::core::option::Option<value_shape::Shape>,
 }
 /// Nested message and enum types in `ValueShape`.
@@ -1603,12 +1627,24 @@ pub mod value_shape {
         Choice(super::EnumShape),
         #[prost(message, tag="3")]
         Reference(super::ReferenceShape),
+        #[prost(message, tag="4")]
+        Text(super::TextShape),
     }
 }
 impl ::prost::Name for ValueShape {
 const NAME: &'static str = "ValueShape";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ValueShape".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ValueShape".into() }}
+/// Free text the player types: a card's label (decisions-log item 255). The
+/// client sends what was typed to `set_value_text`, which writes it as a JSON
+/// string at the chip's pointer; the client escapes and checks nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TextShape {
+}
+impl ::prost::Name for TextShape {
+const NAME: &'static str = "TextShape";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.TextShape".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.TextShape".into() }}
 /// A whole number, within bounds, inclusive. The bounds are the effective ones
 /// the verifier enforces at this pointer: the rules table's, the field type's
 /// floor and the unit's own limits (a percentage is 0-100), whichever is
@@ -2142,11 +2178,56 @@ pub struct RenderedRule {
     /// condition of its own.
     #[prost(message, repeated, tag="5")]
     pub slots: ::prost::alloc::vec::Vec<ConditionSlot>,
+    /// The members of the lists inside this rule or step that the player may
+    /// reorder, copy and remove one by one, in document order: today each card
+    /// of an `install_rote` row's rote (decisions-log item 255). A client
+    /// composes a JSON Patch from a click on one, a `move` from its `pointer` to
+    /// its `before` or its `after`, a `copy` from its `pointer` to
+    /// `list` + "/-", or a `remove` at its `pointer`, and parses no pointer; the
+    /// check after the patch says whether the list may be left that way (a rote
+    /// with no card is refused, E0101).
+    #[prost(message, repeated, tag="6")]
+    pub members: ::prost::alloc::vec::Vec<ListMember>,
 }
 impl ::prost::Name for RenderedRule {
 const NAME: &'static str = "RenderedRule";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.RenderedRule".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.RenderedRule".into() }}
+/// One member of a list a rendering lets the player edit by hand.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListMember {
+    /// RFC 6901 JSON Pointer of the member:
+    /// "/declarative/route/3/interface/rows/0/install_rote/rote/cards/1".
+    #[prost(string, tag="1")]
+    pub pointer: ::prost::alloc::string::String,
+    /// RFC 6901 JSON Pointer of the list it is in, the same string on every
+    /// member of one list: ".../install_rote/rote/cards".
+    #[prost(string, tag="2")]
+    pub list: ::prost::alloc::string::String,
+    /// The zero-based line of RenderPlanResponse.prose the member is written
+    /// on.
+    #[prost(uint32, tag="3")]
+    pub line: u32,
+    /// Its place in the list, from 1, as the player reads it ("card 2").
+    #[prost(uint32, tag="4")]
+    pub place: u32,
+    /// The pointer of the member one place before it in `list`, where a move
+    /// up lands; empty for the first.
+    #[prost(string, tag="5")]
+    pub before: ::prost::alloc::string::String,
+    /// The pointer of the member one place after it in `list`, where a move
+    /// down lands; empty for the last.
+    #[prost(string, tag="6")]
+    pub after: ::prost::alloc::string::String,
+    /// The member in the player's words, naming its list: "card 2 of the rote
+    /// twice". Drawn as sent.
+    #[prost(string, tag="7")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ListMember {
+const NAME: &'static str = "ListMember";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ListMember".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ListMember".into() }}
 /// One place in a rule or step where a condition stands, or could. The gateway
 /// names it, so a client composes no pointer from its own knowledge of the
 /// schema.

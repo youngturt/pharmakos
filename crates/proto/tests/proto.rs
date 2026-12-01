@@ -1947,6 +1947,7 @@ fn the_condition_slots_round_trip_in_their_documented_spellings() {
                 pick_op: PickOp::Add.into(),
             },
         ],
+        members: Vec::new(),
     };
     round_trips(
         &rule,
@@ -1959,6 +1960,59 @@ fn the_condition_slots_round_trip_in_their_documented_spellings() {
     assert!(
         message.reserved_ranges.is_empty(),
         "slots discharged nothing"
+    );
+}
+
+/// Decisions-log item 255: a rendered rule's list members, a free-text
+/// shape and the vocabulary's rotes, in their documented spellings.
+#[test]
+fn the_rote_editing_fields_round_trip_in_their_documented_spellings() {
+    use gp_api::{
+        GetVocabularyResponse, ListMember, RenderedRule, TextShape, ValueShape, VocabularyEntry,
+        value_shape,
+    };
+    let cards = "/declarative/route/0/interface/rows/0/install_rote/rote/cards";
+    round_trips(
+        &RenderedRule {
+            pointer: String::from("/declarative/route/0"),
+            line: 2,
+            line_count: 1,
+            chips: Vec::new(),
+            slots: Vec::new(),
+            members: vec![ListMember {
+                pointer: format!("{cards}/0"),
+                list: String::from(cards),
+                line: 2,
+                place: 1,
+                before: String::new(),
+                after: format!("{cards}/1"),
+                title: String::from("card 1 of the rote r"),
+            }],
+        },
+        &format!(
+            r#"{{"pointer":"/declarative/route/0","line":2,"line_count":1,"members":[{{"pointer":"{cards}/0","list":"{cards}","line":2,"place":1,"after":"{cards}/1","title":"card 1 of the rote r"}}]}}"#
+        ),
+        &["members", "list", "place", "after", "title"],
+    );
+    round_trips(
+        &ValueShape {
+            shape: Some(value_shape::Shape::Text(TextShape {})),
+        },
+        r#"{"text":{}}"#,
+        &["text"],
+    );
+    round_trips(
+        &GetVocabularyResponse {
+            rotes: vec![VocabularyEntry {
+                name: String::from("sentry.basic"),
+                title: String::from("install the rote sentry.basic"),
+                skeleton_json: String::from(r#"{"install_rote":{"rote":{}}}"#),
+                ..VocabularyEntry::default()
+            }],
+            ..GetVocabularyResponse::default()
+        },
+        r#"{"rotes":[{"name":"sentry.basic","title":"install the rote sentry.basic","skeleton_json":"{\"install_rote\":{\"rote\":{}}}"}]}"#,
+        &["rotes"],
     );
 }
 

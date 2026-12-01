@@ -215,7 +215,9 @@ const SELECTORS := ["nearest", "weakest", "safest", "most_threatened"]
 const ITEM_LIST_MANDATE := 31
 const ITEM_LIST_ADD_TARGET := 32
 const ITEM_LIST_QUEUE := 33
-const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"]}
+## Install a rote: the library's rotes, as the vocabulary sends them (decisions-log item 255).
+const ITEM_LIST_ROTE := 34
+const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"], ITEM_LIST_ROTE: ["install_rote", "rotes", "menu_install_rote"]}
 ## A locked entry's sentence colour. PLACEHOLDER: the entry list's look — OWNER, at S6.
 const LOCKED_COLOUR := Color(0.65, 0.65, 0.65)
 ## How much of the window's height the entry list leaves free, in pixels: its panel's margins.
@@ -1430,7 +1432,7 @@ func _rebind_number() -> bool:
 	var pointer := String(_number_chip.get("pointer", ""))
 	for index in _rule_chips.size():
 		var chip: Dictionary = _rule_chips[index]
-		if String(chip.get("pointer", "")) == pointer and String(chip.get("editor", "")) == "number":
+		if String(chip.get("pointer", "")) == pointer and String(chip.get("editor", "")) in ["number", "text"]:
 			_number_chip = {"index": index, "revision": _rules_rendering, "pointer": pointer}
 			return true
 	return false
@@ -1458,7 +1460,7 @@ func _draw_rules(state: Dictionary, unchecked: String) -> void:
 	_rule_slots = list.get("slots", [])
 	# An unreadable picking index highlights no chip; the map click still goes to the bridge.
 	var picking: Variant = Values.int_of(state.get("picking", -1))
-	var redrawn: bool = RuleList.fill(_rules_box, list, _rules_rendering, state.get("rules_editable", false), picking if picking is int else -1, state.get("conflicts", []), state.get("rule_refusal", {}), Callable(self, "_on_rule_chip"), Callable(self, "_on_rule_move"), Callable(self, "open_condition_picker"), Callable(self, "_on_rule_remove"), Callable(self, "_on_rule_add"), state.get("has_text", false), String(state.get("conflicts_more", "")))
+	var redrawn: bool = RuleList.fill(_rules_box, list, _rules_rendering, state.get("rules_editable", false), picking if picking is int else -1, state.get("conflicts", []), state.get("rule_refusal", {}), Callable(self, "_on_rule_chip"), Callable(self, "_on_rule_move"), Callable(self, "open_condition_picker"), Callable(self, "_on_rule_remove"), Callable(self, "_on_rule_add"), state.get("has_text", false), String(state.get("conflicts_more", "")), Callable(self, "_on_rule_card"))
 	# An editor opened on the rendering drawn before names chips that may not be there any more
 	# (M1): it closes with that rendering, and the bridge would refuse its edit anyway. A redraw
 	# of the same rendering (an edit on its way, a refusal on a rule) keeps it, so its popup can
@@ -1486,7 +1488,9 @@ func _on_rule_chip(index: int) -> void:
 	var chip: Dictionary = _rule_chips[index]
 	var named := {"index": index, "revision": _rules_rendering, "pointer": String(chip.get("pointer", ""))}
 	match String(chip.get("editor", "")):
-		"number":
+		# A card's label is typed in the same field, with no bounds and no unit; the gateway
+		# writes it as typed (decisions-log item 255).
+		"number", "text":
 			_open_number(named, chip)
 		"choice":
 			_choice_chip = named
@@ -1577,7 +1581,7 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		return
 	var detail: Dictionary = state.get("beacon_detail", {})
 	var vocabulary: Dictionary = state.get("vocabulary", {})
-	var drawn := var_to_str([_visit_beacon, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", [])])
+	var drawn := var_to_str([_visit_beacon, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1618,6 +1622,7 @@ func _fill_visit_menu(state: Dictionary) -> void:
 	for which in lists.size():
 		_list_submenu(which, lists[which])
 	_visit_menu.add_item(Strings.text("menu_queue"), ITEM_LIST_QUEUE)
+	_visit_menu.add_item(Strings.text("menu_install_rote"), ITEM_LIST_ROTE)
 
 
 ## The id of a list submenu's clear item; its entry lines take the ids after it.
@@ -1758,6 +1763,13 @@ func open_entry_list(item: int, entries: Array, beside: Rect2) -> void:
 	_entry_box.add_child(heading)
 	for which in entries.size():
 		_entry_box.add_child(_entry(entries[which], which))
+	# An empty list says so, and Install a rote says the rote files the gateway left out, by
+	# reason and count as sent (decisions-log item 255), so a short list is never read as all.
+	if entries.is_empty():
+		_entry_box.add_child(_entry_note(Strings.text("entry_list_none")))
+	if item == ITEM_LIST_ROTE:
+		for row in _vocabulary.get("rotes_refused", []):
+			_entry_box.add_child(_entry_note(Strings.text("library_refused_" + String(row.get("reason", "")), {"count": str(row.get("count", ""))})))
 	# Taller than the window, the list scrolls inside a frame the window's height (fix pass 1):
 	# the frame is as tall as the entries, and never taller than the window allows.
 	var window := get_viewport().get_visible_rect()
@@ -1769,6 +1781,17 @@ func open_entry_list(item: int, entries: Array, beside: Rect2) -> void:
 	# Placed beside the menu it was picked from; Godot's Popup keeps itself inside the window
 	# (measured: placed past the window's right edge, it came back inside), so no clamp here.
 	_entry_popup.popup(Rect2i(Vector2i(int(beside.end.x), int(beside.position.y)), _entry_popup.size))
+
+
+## A line of the entry list that is no entry: its words, greyed and wrapped.
+func _entry_note(words: String) -> Label:
+	var note := Label.new()
+	note.text = words
+	note.accessibility_name = words
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
+	note.add_theme_color_override("font_color", LOCKED_COLOUR)
+	return note
 
 
 ## One entry's row: a flat button with its title, or, locked, a greyed button that takes no click
@@ -1905,6 +1928,12 @@ func _on_choice(which: int) -> void:
 ## Remove on rule `rule` (its index and pointer in the rendering drawn): the bridge's one `remove`.
 func _on_rule_remove(rule: int, pointer: String) -> void:
 	bridge.editor_remove_rule(rule, pointer, _rules_rendering)
+
+
+## A card's control (decisions-log item 255): card `member` of the rendering `rendering`, drawn
+## with `pointer`, and the edit it names. The bridge composes the patch from the gateway's pointers.
+func _on_rule_card(member: int, pointer: String, rendering: int, edit: String) -> void:
+	bridge.editor_edit_card(member, pointer, rendering, edit)
 
 
 ## Add a rule: the gateway writes an empty one with a fresh id, whose condition the picker fills.

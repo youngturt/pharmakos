@@ -19,6 +19,11 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Install and edit a rote in the editor.** A beacon's Visit & change menu offers "Install a
+  rote", listing the library's rotes. Each card of an installed rote can be relabelled, given
+  another reading or action, moved up or down, copied or removed in the rule list, and a
+  Sentry's facing, on its Build target or on a turn, is a choice of north, east, south or west
+  (decisions-log item 255).
 - **Every row of a visit counts toward the playbook's size budget.** A row that turns a
   Sentry, recycles or queues a structure, sets a priority or removes a Build target now costs
   one size unit, as rows that carry cards or targets already did, so a playbook on the budget
