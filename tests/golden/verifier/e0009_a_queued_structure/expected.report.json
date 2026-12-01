@@ -23,11 +23,11 @@
       "beginner": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
     }
   ],
-  "report_hash": "gO25lRLICBU=",
+  "report_hash": "A1I0CyxAaLI=",
   "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "zSEg6NZKHLw=",
-  "verifier_version": "0.1.0-s4.4",
-  "size_units": 1,
+  "verifier_version": "0.1.0-s4.5",
+  "size_units": 2,
   "size_budget": 128
 }
 

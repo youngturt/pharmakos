@@ -67,6 +67,19 @@ fn read_error(path: &Path, error: &std::io::Error) -> Error {
 /// as in the pool (S1's plan section 5 item 1).
 pub const BUDGET_CASE: &str = "budget_128";
 
+/// Slice 1's card-heavy case, also exactly on the size budget and nearly all
+/// of it rote cards, one Sentry turned round its four facings (S4's plan,
+/// step 2: "the verifier's P1 ... with the card-heavy case added";
+/// decisions-log item 254). Published on its own beside [`BUDGET_CASE`], and
+/// in the pool.
+pub const BUDGET_CARDS_CASE: &str = "budget_128_cards";
+
+/// Slice 1's many-Sentries case, exactly on the size budget: one visit adding
+/// 127 Sentries at every facing round the core, the arc warnings' heaviest
+/// read inside the budget (item 241 (7) left it to this lane; item 254).
+/// Published on its own beside [`BUDGET_CASE`], and in the pool.
+pub const BUDGET_SENTRIES_CASE: &str = "budget_128_sentries";
+
 /// One committed verifier case: its name and its exact bytes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Case {
@@ -89,8 +102,9 @@ pub fn cases_dir(root: &Path) -> PathBuf {
 ///
 /// # Errors
 ///
-/// When the directory cannot be read, holds no case, or holds no
-/// [`BUDGET_CASE`]: a measurement over fewer inputs than it names is not one.
+/// When the directory cannot be read, holds no case, or holds none of
+/// [`BUDGET_CASE`], [`BUDGET_CARDS_CASE`] and [`BUDGET_SENTRIES_CASE`]: a
+/// measurement over fewer inputs than it names is not one.
 pub fn committed_cases(root: &Path) -> Result<Vec<Case>, Error> {
     let dir = cases_dir(root);
     let entries = fs::read_dir(&dir).map_err(|error| read_error(&dir, &error))?;
@@ -119,11 +133,13 @@ pub fn committed_cases(root: &Path) -> Result<Vec<Case>, Error> {
     if cases.is_empty() {
         return Err(Error::Empty(format!("{} holds no case", dir.display())));
     }
-    if !cases.iter().any(|case| case.name == BUDGET_CASE) {
-        return Err(Error::Empty(format!(
-            "{} holds no {BUDGET_CASE}.json",
-            dir.display()
-        )));
+    for named in [BUDGET_CASE, BUDGET_CARDS_CASE, BUDGET_SENTRIES_CASE] {
+        if !cases.iter().any(|case| case.name == named) {
+            return Err(Error::Empty(format!(
+                "{} holds no {named}.json",
+                dir.display()
+            )));
+        }
     }
     Ok(cases)
 }
@@ -281,6 +297,8 @@ pub const SHORT_CASES: &[&str] = &["w0601_an_existing_shortfall"];
 /// that names or describes a feature, and the one whose lint reads the map
 /// around a fixed site.
 pub const MAP_CASES: &[&str] = &[
+    "budget_128_cards",
+    "budget_128_sentries",
     "cover_the_nearest_vent",
     "e0111_covering_without_coverage",
     "e0111_pick_without_a_rank",
@@ -531,6 +549,10 @@ pub struct QuickTiming {
     pub pooled: Summary,
     /// [`BUDGET_CASE`]'s calls alone.
     pub budget: Summary,
+    /// [`BUDGET_CARDS_CASE`]'s calls alone.
+    pub cards: Summary,
+    /// [`BUDGET_SENTRIES_CASE`]'s calls alone.
+    pub sentries: Summary,
     /// The case whose own p99 was the highest, and that p99.
     pub slowest: (String, u128),
 }
@@ -540,8 +562,9 @@ pub struct QuickTiming {
 ///
 /// # Errors
 ///
-/// When `cases` holds no [`BUDGET_CASE`], `plan.calls` is zero, or a call
-/// cannot assemble its input.
+/// When `cases` holds no [`BUDGET_CASE`], [`BUDGET_CARDS_CASE`] or
+/// [`BUDGET_SENTRIES_CASE`], `plan.calls` is zero, or a call cannot assemble
+/// its input.
 pub fn measure(fixture: &Fixture, cases: &[Case], plan: QuickPlan) -> Result<QuickTiming, Error> {
     measure_at(fixture, cases, plan, Depth::Quick)
 }
@@ -570,6 +593,8 @@ pub fn measure_at(
     let mut pooled: Vec<u128> = Vec::with_capacity(room);
     let mut taken: Option<usize> = None;
     let mut budget: Option<Summary> = None;
+    let mut cards: Option<Summary> = None;
+    let mut sentries: Option<Summary> = None;
     let mut slowest: (String, u128) = (String::new(), 0);
     for case in cases {
         for _ in 0..plan.warmup {
@@ -590,15 +615,25 @@ pub fn measure_at(
         }
         if case.name == BUDGET_CASE {
             budget = Some(summary);
+        } else if case.name == BUDGET_CARDS_CASE {
+            cards = Some(summary);
+        } else if case.name == BUDGET_SENTRIES_CASE {
+            sentries = Some(summary);
         }
     }
     let budget = budget.ok_or_else(|| Error::Empty(format!("the cases hold no {BUDGET_CASE}")))?;
+    let cards =
+        cards.ok_or_else(|| Error::Empty(format!("the cases hold no {BUDGET_CARDS_CASE}")))?;
+    let sentries = sentries
+        .ok_or_else(|| Error::Empty(format!("the cases hold no {BUDGET_SENTRIES_CASE}")))?;
     let calls_per_case = taken.ok_or_else(|| Error::Empty("no case was timed".to_owned()))?;
     Ok(QuickTiming {
         cases: cases.len(),
         calls_per_case,
         pooled: Summary::of(pooled)?,
         budget,
+        cards,
+        sentries,
         slowest,
     })
 }
@@ -620,10 +655,17 @@ pub fn notices(timing: &QuickTiming, role: crate::provenance::Role, os: &str) ->
         ),
         format!(
             "::notice title=QUICK p99 at the size budget::{BUDGET_CASE}: {} p99, {} p50 on {os} \
-             over {} calls; slowest case by p99: {} at {}",
+             over {} calls; {BUDGET_CARDS_CASE}: {} p99, {} p50 over {} calls; \
+             {BUDGET_SENTRIES_CASE}: {} p99, {} p50 over {} calls; slowest case by p99: {} at {}",
             micros(timing.budget.p99_ns),
             micros(timing.budget.p50_ns),
             timing.budget.samples,
+            micros(timing.cards.p99_ns),
+            micros(timing.cards.p50_ns),
+            timing.cards.samples,
+            micros(timing.sentries.p99_ns),
+            micros(timing.sentries.p50_ns),
+            timing.sentries.samples,
             timing.slowest.0,
             micros(timing.slowest.1),
         ),
@@ -653,6 +695,20 @@ mod tests {
                 max_ns: 500_000,
                 samples: 200,
             },
+            cards: Summary {
+                p50_ns: 350_000,
+                p99_ns: 380_000,
+                mean_ns: 355_000,
+                max_ns: 390_000,
+                samples: 200,
+            },
+            sentries: Summary {
+                p50_ns: 2_000_000,
+                p99_ns: 2_500_000,
+                mean_ns: 2_100_000,
+                max_ns: 2_600_000,
+                samples: 200,
+            },
             slowest: ("budget_128".to_owned(), 400_001),
         };
         assert_eq!(
@@ -664,8 +720,9 @@ mod tests {
                  nowhere (the gate, P1's QUICK bar, is certified on the owner's machine)"
                     .to_owned(),
                 "::notice title=QUICK p99 at the size budget::budget_128: 400.001 us p99, \
-                 300.000 us p50 on windows over 200 calls; slowest case by p99: budget_128 at \
-                 400.001 us"
+                 300.000 us p50 on windows over 200 calls; budget_128_cards: 380.000 us p99, \
+                 350.000 us p50 over 200 calls; budget_128_sentries: 2500.000 us p99, 2000.000 us \
+                 p50 over 200 calls; slowest case by p99: budget_128 at 400.001 us"
                     .to_owned(),
             ]
         );

@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Every row of a visit counts toward the playbook's size budget.** A row that turns a
+  Sentry, recycles or queues a structure, sets a priority or removes a Build target now costs
+  one size unit, as rows that carry cards or targets already did, so a playbook on the budget
+  holds at most 127 rows and the seal inspection stays quick (decisions-log item 254).
 - **Return fire is announced at each Push.** An asset that answers fire under Return Fire says
   so again in each Push it does it, even at the same attacker it was answering when the last Push
   closed, and the announcement names the target it fired on (decisions-log item 253).

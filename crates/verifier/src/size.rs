@@ -18,6 +18,16 @@
 //! the node they hang off — a condition is capped at 24 nodes and four levels by
 //! spec section 10, and a mandate's settings are a fixed row shape.
 //!
+//! **Every interface row costs at least one unit** (the owner's "One unit per
+//! row", decisions-log item 254, which settles the turn-only row item 249
+//! held for S5): a row costs what it carries that counts -- its cards, its
+//! targets, its areas -- and one unit when it carries none. Before it, a row
+//! that turned a Sentry, recycled a structure, set a priority, removed a
+//! target or queued a structure cost nothing, so one step could hold
+//! thousands of them and the verifier's time ran past P1's bar on a file of
+//! one unit (item 254 (4) has the figures). Counted, the budget bounds the
+//! rows a playbook holds as it bounds its steps.
+//!
 //! The worked example `examples/playbooks/expand_east.jsonc` is **6 units**:
 //! three route steps, one handler, two steps in its body. That number is item
 //! 94's own worked example and `expand_east_is_six_units` pins it.
@@ -78,8 +88,16 @@ fn step_units(entry: &Step) -> u32 {
     units
 }
 
-/// One interface row's share: a build target added is a build target.
+/// One interface row's share: what it carries that counts, and at least one
+/// unit, so no row is free (decisions-log item 254). A build target added is
+/// a build target; a rote is its cards.
 fn row_units(row: &InterfaceRow) -> u32 {
+    carried_units(row).max(1)
+}
+
+/// What one interface row carries that counts on its own: its targets, its
+/// areas, its cards; zero for a row that carries none of them.
+fn carried_units(row: &InterfaceRow) -> u32 {
     match row.row.as_ref() {
         Some(
             interface_row::Row::SetMandate(settings)

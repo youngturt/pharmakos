@@ -10,5 +10,5 @@ Fallback
   Hold at the safest own beacon.
 
 Budget
-  7 of 128 size units.
+  9 of 128 size units.
   49 s standing at a beacon along the route.

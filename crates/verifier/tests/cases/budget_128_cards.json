@@ -1,0 +1,1443 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "the card-heavy size-budget fixture",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s01",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "sentry",
+                  "anchor": {
+                    "voxel": {
+                      "x": 98,
+                      "y": 24,
+                      "z": 58
+                    }
+                  },
+                  "rotation_quarter_turns": 1
+                }
+              }
+            },
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s02",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s03",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 3
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s04",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s05",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 1
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s06",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s07",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 3
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s08",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s09",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 1
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s10",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s11",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 3
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s12",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 0
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s13",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 8",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 1
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s14",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "sentry.basic",
+                  "machine": "sentry",
+                  "cards": [
+                    {
+                      "label": "card 1",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 2",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 3",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 4",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 5",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 6",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "card 7",
+                      "when": {
+                        "motion_in_arc": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    }
+                  ]
+                },
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s15",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "turn": {
+                  "tower": {
+                    "x": 98,
+                    "y": 24,
+                    "z": 58
+                  },
+                  "rotation_quarter_turns": 3
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

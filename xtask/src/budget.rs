@@ -190,12 +190,14 @@ pub(crate) const P1_BUDGET: Budget = Budget {
         ("calls", "planned_calls"),
     ],
     exact: &[("e2e_inputs", "planned_e2e_inputs")],
-    // `crates/bench/src/full.rs`'s `BUDGET_INPUTS` (the shapes and
-    // `budget_128`), `BUDGET_END_TO_END_INPUTS` (the shapes) and `BUDGET_CALLS`.
+    // `crates/bench/src/full.rs`'s `BUDGET_INPUTS` (the shapes and the three
+    // committed cases on the budget, `budget_128`, `budget_128_cards` and
+    // `budget_128_sentries`; decisions-log item 254), `BUDGET_END_TO_END_INPUTS`
+    // (the shapes) and `BUDGET_CALLS`.
     plans: &[
         Planned {
             field: "planned_inputs",
-            count: 7,
+            count: 9,
         },
         Planned {
             field: "planned_e2e_inputs",
@@ -591,7 +593,7 @@ mod tests {
     );
 
     const P1: &str = concat!(
-        "p1-budget-report v2 budget_units=128 inputs=7 planned_inputs=7 e2e_inputs=6 ",
+        "p1-budget-report v2 budget_units=128 inputs=9 planned_inputs=9 e2e_inputs=6 ",
         "planned_e2e_inputs=6 calls=500 planned_calls=500 quick_p99_ns=3000000 ",
         "full_p99_ns=30000000 e2e_p99_ns=32000000",
         " quick_bar_ns=5000000 full_bar_ns=50000000 e2e_bar_ns=50000000"
@@ -659,11 +661,11 @@ mod tests {
             })
         );
         assert_eq!(
-            parse(&P1_BUDGET, &P1.replacen("inputs=7", "inputs=6", 1)),
+            parse(&P1_BUDGET, &P1.replacen("inputs=9", "inputs=8", 1)),
             Err(BudgetError::Short {
                 field: "inputs",
-                measured: 6,
-                planned: 7
+                measured: 8,
+                planned: 9
             })
         );
         assert_eq!(
@@ -788,11 +790,11 @@ mod tests {
             })
         );
         assert_eq!(
-            p1("inputs=7 planned_inputs=7", "inputs=1 planned_inputs=1"),
+            p1("inputs=9 planned_inputs=9", "inputs=1 planned_inputs=1"),
             Err(BudgetError::PlanMismatch {
                 field: "planned_inputs",
                 bench: 1,
-                alarm: 7
+                alarm: 9
             })
         );
         assert_eq!(
@@ -896,7 +898,7 @@ mod tests {
             parse(
                 &P1_BUDGET,
                 &format!(
-                    "p1-budget-report v2 budget_units=128 inputs=7 planned_inputs=7 e2e_inputs=6 \
+                    "p1-budget-report v2 budget_units=128 inputs=9 planned_inputs=9 e2e_inputs=6 \
                      planned_e2e_inputs=6 calls=1 planned_calls=500 quick_p99_ns=1 full_p99_ns=1 \
                      e2e_p99_ns=1{P1_BARS}"
                 )
@@ -961,7 +963,7 @@ mod tests {
         assert!(lines.iter().all(|line| line.starts_with("::notice ")));
         let p1 = |quick: u128, full: u128, e2e: u128| {
             format!(
-                "p1-budget-report v2 budget_units=128 inputs=7 planned_inputs=7 e2e_inputs=6 \
+                "p1-budget-report v2 budget_units=128 inputs=9 planned_inputs=9 e2e_inputs=6 \
                  planned_e2e_inputs=6 calls=500 planned_calls=500 quick_p99_ns={quick} \
                  full_p99_ns={full} e2e_p99_ns={e2e}{P1_BARS}"
             )

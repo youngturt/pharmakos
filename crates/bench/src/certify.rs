@@ -915,6 +915,8 @@ mod tests {
             calls_per_case: plan_calls,
             pooled: summary(each * cases),
             budget: summary(each),
+            cards: summary(each),
+            sentries: summary(each),
             slowest: (String::new(), 1),
         }
     }

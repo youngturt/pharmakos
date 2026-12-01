@@ -121,11 +121,11 @@
           "map_refs": []
         }
       ],
-      "report_hash": "I8SAIK6mtLo=",
+      "report_hash": "xlr0Awq6/Gg=",
       "rules_hash": "0KNYyPqS8+I=",
       "plan_fingerprint": "s/Nmt34GUnc=",
-      "verifier_version": "0.1.0-s4.4",
-      "size_units": 3,
+      "verifier_version": "0.1.0-s4.5",
+      "size_units": 4,
       "size_budget": 128,
       "left_out": [
         {

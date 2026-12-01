@@ -87,7 +87,9 @@ use pharmakos_sim::tables::SeatId;
 use crate::decision::{BENCH_SEATS, BENCH_SEED};
 use crate::error::Error;
 use crate::hosted::PlanningLull;
-use crate::quick::{BUDGET_CASE, Case, Fixture, QuickPlan, QuickTiming};
+use crate::quick::{
+    BUDGET_CARDS_CASE, BUDGET_CASE, BUDGET_SENTRIES_CASE, Case, Fixture, QuickPlan, QuickTiming,
+};
 use crate::shapes::{self, Core, Pad, Shape};
 use crate::stats::{Summary, micros, millis};
 
@@ -102,8 +104,14 @@ pub const BUDGET_PLAN: QuickPlan = QuickPlan {
 };
 
 /// The budget line's inputs: every shape of [`Shape::ALL`] at the committed
-/// budget, and `budget_128`. The line prints it as `planned_inputs`.
-pub const BUDGET_INPUTS: usize = Shape::ALL.len() + 1;
+/// budget, and the three committed cases that sit on it, `budget_128`,
+/// `budget_128_cards` and `budget_128_sentries` (decisions-log item 254). The
+/// line prints it as `planned_inputs`.
+pub const BUDGET_INPUTS: usize = Shape::ALL.len() + AT_BUDGET_CASES.len();
+
+/// The committed cases that sit exactly on the size budget, measured with the
+/// shapes in the budget line.
+pub const AT_BUDGET_CASES: [&str; 3] = [BUDGET_CASE, BUDGET_CARDS_CASE, BUDGET_SENTRIES_CASE];
 
 /// The budget line's end-to-end inputs: every shape of [`Shape::ALL`] at the
 /// committed budget, sent compact through the hosted gateway. The line prints
@@ -685,7 +693,8 @@ pub fn cases_notice(full: &QuickTiming, role: crate::provenance::Role, os: &str)
     format!(
         "::notice title=FULL p99::{} p99, {} p50 on {os}, over {} committed verifier cases x {} \
          calls each, timed singly (Input::new then verify at FULL); {BUDGET_CASE}: {} p99, {} \
-         p50; slowest case by p99: {} at {}. Spec section 16's P1 bar is 50 ms p99 at the size \
+         p50; {BUDGET_CARDS_CASE}: {} p99, {} p50; {BUDGET_SENTRIES_CASE}: {} p99, {} p50; \
+         slowest case by p99: {} at {}. Spec section 16's P1 bar is 50 ms p99 at the size \
          budget; {}",
         micros(full.pooled.p99_ns),
         micros(full.pooled.p50_ns),
@@ -693,6 +702,10 @@ pub fn cases_notice(full: &QuickTiming, role: crate::provenance::Role, os: &str)
         full.calls_per_case,
         micros(full.budget.p99_ns),
         micros(full.budget.p50_ns),
+        micros(full.cards.p99_ns),
+        micros(full.cards.p50_ns),
+        micros(full.sentries.p99_ns),
+        micros(full.sentries.p50_ns),
         full.slowest.0,
         micros(full.slowest.1),
         role.words("P1's FULL bar"),
@@ -915,8 +928,9 @@ pub fn cases_verdict(quick: &QuickTiming, full: &QuickTiming, bars: Bars, os: &s
     let side = |figure: u128, bar: u128| Side::of(figure, bar).word();
     format!(
         "::notice title=P1 verdict (committed cases)::on {os}, {} cases x {} calls: QUICK pooled \
-         {} p99 against {}: {}, {BUDGET_CASE} {}: {}; FULL pooled {} p99 against {}: {}, \
-         {BUDGET_CASE} {}: {}",
+         {} p99 against {}: {}, {BUDGET_CASE} {}: {}, {BUDGET_CARDS_CASE} {}: {}, \
+         {BUDGET_SENTRIES_CASE} {}: {}; FULL pooled {} p99 against {}: {}, {BUDGET_CASE} {}: {}, \
+         {BUDGET_CARDS_CASE} {}: {}, {BUDGET_SENTRIES_CASE} {}: {}",
         quick.cases,
         quick.calls_per_case,
         millis(quick.pooled.p99_ns),
@@ -924,11 +938,19 @@ pub fn cases_verdict(quick: &QuickTiming, full: &QuickTiming, bars: Bars, os: &s
         side(quick.pooled.p99_ns, bars.quick),
         millis(quick.budget.p99_ns),
         side(quick.budget.p99_ns, bars.quick),
+        millis(quick.cards.p99_ns),
+        side(quick.cards.p99_ns, bars.quick),
+        millis(quick.sentries.p99_ns),
+        side(quick.sentries.p99_ns, bars.quick),
         millis(full.pooled.p99_ns),
         millis(bars.full),
         side(full.pooled.p99_ns, bars.full),
         millis(full.budget.p99_ns),
         side(full.budget.p99_ns, bars.full),
+        millis(full.cards.p99_ns),
+        side(full.cards.p99_ns, bars.full),
+        millis(full.sentries.p99_ns),
+        side(full.sentries.p99_ns, bars.full),
     )
 }
 
@@ -999,13 +1021,13 @@ impl BudgetFigures {
     }
 }
 
-/// Measure every shape at the committed budget and `budget_128`, under the
-/// committed table.
+/// Measure every shape at the committed budget and every committed case of
+/// [`AT_BUDGET_CASES`], under the committed table.
 ///
 /// # Errors
 ///
 /// As [`check_at_budget`] and [`sample`], and [`Error::Empty`] when the
-/// committed cases hold no `budget_128`.
+/// committed cases hold one of [`AT_BUDGET_CASES`] not.
 pub fn measure_budget(root: &Path, plan: QuickPlan) -> Result<BudgetFigures, Error> {
     let fixture = Fixture::committed(root)?;
     let budget_units = committed_budget(fixture.rules())?;
@@ -1016,11 +1038,14 @@ pub fn measure_budget(root: &Path, plan: QuickPlan) -> Result<BudgetFigures, Err
     for case in &cases {
         check_at_budget(&fixture, case, budget_units)?;
     }
-    let committed = crate::quick::committed_cases(root)?
-        .into_iter()
-        .find(|case| case.name == BUDGET_CASE)
-        .ok_or_else(|| Error::Empty(format!("the committed cases hold no {BUDGET_CASE}")))?;
-    cases.push(committed);
+    let committed = crate::quick::committed_cases(root)?;
+    for named in AT_BUDGET_CASES {
+        let case = committed
+            .iter()
+            .find(|case| case.name == named)
+            .ok_or_else(|| Error::Empty(format!("the committed cases hold no {named}")))?;
+        cases.push(case.clone());
+    }
     let planned = cases.len();
     let mut inputs: Vec<BudgetInput> = Vec::with_capacity(planned);
     for case in &cases {
@@ -1159,6 +1184,54 @@ mod tests {
         assert_eq!(larger.rules.message(), &expected, "nothing else moved");
     }
 
+    /// FULL's committed-cases notice and the cases' P1 verdict, word for word
+    /// (decisions-log item 254: both name every case on the budget).
+    #[test]
+    fn the_cases_notice_and_verdict_are_word_for_word() {
+        let at = |p50_ns: u128, p99_ns: u128| Summary {
+            p50_ns,
+            p99_ns,
+            mean_ns: p50_ns,
+            max_ns: p99_ns,
+            samples: 200,
+        };
+        let timing = |scale: u128| QuickTiming {
+            cases: 150,
+            calls_per_case: 200,
+            pooled: Summary {
+                samples: 30_000,
+                ..at(20_000 * scale, 400_000 * scale)
+            },
+            budget: at(400_000 * scale, 480_000 * scale),
+            cards: at(300_000 * scale, 390_000 * scale),
+            sentries: at(2_000_000 * scale, 2_500_000 * scale),
+            slowest: ("budget_128_sentries".to_owned(), 2_500_000 * scale),
+        };
+        assert_eq!(
+            cases_notice(&timing(1), crate::provenance::Role::Published, "windows"),
+            "::notice title=FULL p99::400.000 us p99, 20.000 us p50 on windows, over 150 committed \
+             verifier cases x 200 calls each, timed singly (Input::new then verify at FULL); \
+             budget_128: 480.000 us p99, 400.000 us p50; budget_128_cards: 390.000 us p99, \
+             300.000 us p50; budget_128_sentries: 2500.000 us p99, 2000.000 us p50; slowest case \
+             by p99: budget_128_sentries at 2500.000 us. Spec section 16's P1 bar is 50 ms p99 at \
+             the size budget; published here and gated nowhere (the gate, P1's FULL bar, is \
+             certified on the owner's machine)"
+        );
+        let bars = Bars {
+            quick: 5_000_000,
+            full: 50_000_000,
+            end_to_end: 50_000_000,
+        };
+        assert_eq!(
+            cases_verdict(&timing(1), &timing(10), bars, "windows"),
+            "::notice title=P1 verdict (committed cases)::on windows, 150 cases x 200 calls: QUICK \
+             pooled 0.400 ms p99 against 5.000 ms: within, budget_128 0.480 ms: within, \
+             budget_128_cards 0.390 ms: within, budget_128_sentries 2.500 ms: within; FULL pooled \
+             4.000 ms p99 against 50.000 ms: within, budget_128 4.800 ms: within, budget_128_cards \
+             3.900 ms: within, budget_128_sentries 25.000 ms: within"
+        );
+    }
+
     #[test]
     fn the_budget_line_is_word_for_word() {
         let figures = BudgetFigures {
@@ -1192,7 +1265,7 @@ mod tests {
         };
         assert_eq!(
             budget_report_line(&figures),
-            "p1-budget-report v2 budget_units=128 inputs=2 planned_inputs=7 e2e_inputs=1 \
+            "p1-budget-report v2 budget_units=128 inputs=2 planned_inputs=9 e2e_inputs=1 \
              planned_e2e_inputs=6 calls=500 planned_calls=500 quick_p99_ns=4000000 \
              full_p99_ns=12000000 e2e_p99_ns=31000000 quick_bar_ns=5000000 \
              full_bar_ns=50000000 e2e_bar_ns=50000000"

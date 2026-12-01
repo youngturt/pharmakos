@@ -1,0 +1,327 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0422",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/114/add_build_target/target/anchor/voxel",
+      "message": "your beacon `b_01` stands on column 80, 11, and one building stands on a column: this target waits, unbuilt, while the beacon stands.",
+      "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it.",
+      "map_refs": [
+        {
+          "x": 80,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0603",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "related_paths": [
+        "/declarative/options/allow_dormant_beacons"
+      ],
+      "message": "the playbook adds 248 kW of draw beyond supply; `allow_dormant_beacons` accepts it, and the beacons past the supply stay dormant.",
+      "beginner": "Some of what this playbook switches on will have no power and will sit idle."
+    },
+    {
+      "code": "W0602",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "message": "committed spending of $ 6350 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook spends more than the seat is likely to have."
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and the Build site at (60, 3), or the way to it, and 26 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 62,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face east, and the Build site at (62, 1), or the way to it, and 58 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/3/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face west, and the Build site at (62, 1), or the way to it, and 13 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/3/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 68,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/4/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/4/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 70,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/4/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and the Build site at (62, 1), or the way to it, and 125 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/4/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 70,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/8/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/8/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 78,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/12/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/12/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 86,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/15/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face west, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face south",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/15/add_build_target/target/rotation_quarter_turns\",\"value\":2}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 92,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/60/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "suggestions": [
+        {
+          "title": "Turn the Sentry to face east",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/60/add_build_target/target/rotation_quarter_turns\",\"value\":1}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 100,
+          "y": 5,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/80/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "map_refs": [
+        {
+          "x": 98,
+          "y": 7,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/100/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "map_refs": [
+        {
+          "x": 96,
+          "y": 9,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/120/add_build_target/target/rotation_quarter_turns",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
+      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "map_refs": [
+        {
+          "x": 92,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "26 more `W0710` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 26 more `W0710`. Deal with the ones shown, then check again to see the rest."
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "1 more `W0711` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 1 more `W0711`. Deal with the ones shown, then check again to see the rest."
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "111 more `W0713` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 111 more `W0713`. Deal with the ones shown, then check again to see the rest."
+    }
+  ],
+  "report_hash": "Gm+VLMw9hXk=",
+  "rules_hash": "0KNYyPqS8+I=",
+  "plan_fingerprint": "Ytq4y3didiI=",
+  "verifier_version": "0.1.0-s4.5",
+  "size_units": 128,
+  "size_budget": 128,
+  "left_out": [
+    {
+      "code": "W0710",
+      "count": 26,
+      "max": 4,
+      "severity": "WARNING"
+    },
+    {
+      "code": "W0711",
+      "count": 1,
+      "max": 4,
+      "severity": "WARNING"
+    },
+    {
+      "code": "W0713",
+      "count": 111,
+      "max": 4,
+      "severity": "WARNING"
+    }
+  ]
+}
+

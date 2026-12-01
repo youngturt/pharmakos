@@ -97,19 +97,21 @@ fn every_case_under_the_bench_fixture_is_its_committed_report() {
 }
 
 #[test]
-fn the_budget_case_sits_exactly_on_the_budget() {
+fn the_budget_cases_sit_exactly_on_the_budget() {
     let root = workspace_root();
     let fixture = Fixture::committed(&root).expect("the committed fixture");
     let cases = quick::committed_cases(&root).expect("the committed cases");
-    let budget = cases
-        .iter()
-        .find(|case| case.name == BUDGET_CASE)
-        .expect("budget_128 is committed");
-    let report = fixture
-        .report(budget, Depth::Quick)
-        .expect("the rules table is complete");
-    assert!(report.qualifies, "{:?}", report.diagnostics);
-    assert_eq!(report.size_units, report.size_budget);
+    assert!(pharmakos_bench::full::AT_BUDGET_CASES.contains(&BUDGET_CASE));
+    for named in pharmakos_bench::full::AT_BUDGET_CASES {
+        let Some(case) = cases.iter().find(|case| case.name == named) else {
+            panic!("{named} is committed");
+        };
+        let report = fixture
+            .report(case, Depth::Quick)
+            .expect("the rules table is complete");
+        assert!(report.qualifies, "{named}: {:?}", report.diagnostics);
+        assert_eq!(report.size_units, report.size_budget, "{named}");
+    }
 }
 
 #[test]
@@ -273,7 +275,13 @@ fn the_p1_budget_line_covers_every_input() {
     .expect("a measurement");
     assert_eq!(figures.planned, full::BUDGET_INPUTS);
     assert_eq!(figures.inputs.len(), figures.planned);
-    assert!(figures.inputs.iter().any(|input| input.name == BUDGET_CASE));
+    for named in full::AT_BUDGET_CASES {
+        assert!(
+            figures.inputs.iter().any(|input| input.name == named),
+            "{named}"
+        );
+    }
+    assert!(full::AT_BUDGET_CASES.contains(&BUDGET_CASE));
     // Every shape at the budget is sent end to end: none is past the cap.
     assert_eq!(figures.end_to_end.len(), full::BUDGET_END_TO_END_INPUTS);
     assert_eq!(
@@ -289,7 +297,7 @@ fn the_p1_budget_line_covers_every_input() {
     // `a_cut_run_is_no_verdict`).
     assert!(
         line.contains(
-            " inputs=7 planned_inputs=7 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
+            " inputs=9 planned_inputs=9 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
              planned_calls=500 "
         ),
         "{line}"
