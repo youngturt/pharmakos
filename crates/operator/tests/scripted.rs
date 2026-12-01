@@ -4651,6 +4651,69 @@ fn with_no_post_funded_the_cut_is_against_the_whole_share() {
     assert!(ops.contains("toward"), "{} -- {ops}", played.why);
 }
 
+/// Decisions-log item 252: a stone the walk is certain to refuse never holds
+/// a place. In the world above, with no threat and an 80 s segment, so a
+/// share the stone and the vent both fit, the best goal is a stone;
+/// the two other stones then hold the top-k's other places, and the walk
+/// refuses both (a round walks toward one far feature), so nothing past the
+/// first stone was ever walked. Cut again once the stone is funded, they are
+/// left out, and the vent behind them, which fits what the stone leaves, is
+/// composed beside it.
+#[test]
+fn a_second_stone_never_crowds_out_the_vent() {
+    let mut world = Script::new(0);
+    world.treasury = 1_000;
+    world.segment_ms = 80_000;
+    world.remaining_ms = 80_000;
+    world.round = 2;
+    let mut start = Feature::new("seam", "standard", [36, 34]);
+    start.covered = true;
+    start.travel_ms = Some(3_000);
+    world.features.push(start);
+    for x in [30, 32, 34] {
+        let mut seam = Feature::new("seam", "rich", [x, 70]);
+        seam.site = None;
+        seam.stone = Some([x, 62, GROUND]);
+        world.features.push(seam);
+    }
+    world.features.push(vent_at("lean", 40));
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = compact(&Json::Array(composing_ops(&script.transcript)));
+    assert_eq!(
+        ops.matches("\"toward\"").count(),
+        1,
+        "{} -- {ops}",
+        played.why
+    );
+    assert!(ops.contains("vent_40_32"), "{} -- {ops}", played.why);
+}
+
+/// Decisions-log item 252: a funded goal cuts the list again, as a funded
+/// post does. In a 60 s segment, a rich vent close by is the best goal; two
+/// rich vents farther off rank next and fit the whole share, but not what
+/// the first leaves; a lean vent beside the core ranks fourth, outside the
+/// top-k, and fits what the first leaves. Kept on the list, the far vents
+/// would be walked and refused and nothing past them composed; cut again
+/// once the first is funded, the lean vent is.
+#[test]
+fn a_funded_goal_cuts_the_list_again() {
+    let mut world = Script::new(0);
+    world.treasury = 1_000;
+    world.segment_ms = 60_000;
+    world.remaining_ms = 60_000;
+    world.round = 2;
+    for x in [44, 60, 62] {
+        world.features.push(vent_at("rich", x));
+    }
+    world.features.push(vent_at("lean", 40));
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    let ops = compact(&Json::Array(composing_ops(&script.transcript)));
+    assert!(ops.contains("vent_44_32"), "{} -- {ops}", played.why);
+    assert!(ops.contains("vent_40_32"), "{} -- {ops}", played.why);
+}
+
 // ---------------------------------------------------------------------------
 // Fix pass 3: the segment fit, held by its own case
 // ---------------------------------------------------------------------------

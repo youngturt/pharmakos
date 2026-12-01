@@ -1731,15 +1731,26 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// by round 5's Push, because its scouts leave their scan to re-check the
 /// sightings the seat holds and see the beacon on that walk. The posts are
 /// unchanged.
-const SURVEY_POSTS: (usize, usize) = (11, 10);
+///
+/// Moved from `(11, 10)` by lane `recut2` (decisions-log item 252, a cut
+/// leaves out what the walk is certain to refuse): every seat now posts in
+/// round 2, beside its first stone, where before all but seed `0x14`'s
+/// seat 0 posted in round 4. In round 2 the best goal is a stone, and the
+/// seat's other stones held the top-k's other places, each refused (a round
+/// walks toward one far feature), so the post behind them was never walked;
+/// left out, they give the post its place. Seed `0x14`'s seat 0 now posts
+/// too; ten of the twelve find an enemy beacon by round 3's Push, where ten
+/// of eleven found one by round 5's before.
+const SURVEY_POSTS: (usize, usize) = (12, 10);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core
 /// and **ranked** with every other candidate, worth the raid it buys (fix pass
 /// 2, item 2): so it goes up once the seat's first Generator is placed and the
 /// treasury carries it, not ahead of it, and since fix pass 3 a stone charged
-/// its own price outranks it while far features are left to reach (the posts
-/// now go up in round 4, 11 of 12 seats). On the
+/// its own price outranks it while far features are left to reach; since
+/// item 252 the stones the walk would refuse no longer crowd it out, so the
+/// posts go up beside the first stone, in round 2, 12 of 12 seats. On the
 /// committed seeds, every seat Easy, over five rounds: how many seats seal a
 /// post in rounds 1 to 4, and how many of those have their scouts find an
 /// enemy beacon by the end of the next round's Push. A named expectation with
