@@ -20,6 +20,7 @@ use pharmakos_sim::interpreter::{Plan, StepFailed, StepFailure};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Money};
 use pharmakos_sim::runner::{MatchSettings, Runner};
+use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::site::{BuildSettings, Terraform};
 use pharmakos_sim::tables::{BeaconId, SeatId, StructureId, StructureKind, UnitKind};
 use pharmakos_sim::world::{DamageOrder, DamageTarget};
@@ -405,4 +406,112 @@ fn a_sentry_rebuilt_after_it_falls_faces_the_way_it_was_turned() {
         1,
         "the rote is the beacon's and outlives the machine"
     );
+}
+
+/// A Sentry no Build target holds (one a mandate switch left standing, here
+/// raised outside the beacon's list) is found by its column and its home
+/// beacon and turned all the same; there is no target to turn with it
+/// (decisions-log item 250, amending item 239 (6)).
+#[test]
+fn a_turn_finds_a_sentry_no_target_holds() {
+    let (mut world, anchor) = fixture(1);
+    let beacon = core(&world);
+    world
+        .raise_structure(SEAT, beacon, StructureKind::Sentry, point(anchor))
+        .expect("room in the table");
+    assert!(sentry_targets(&world).is_empty(), "no target holds it");
+    let mut runner = push(world, &install_row(anchor, 1));
+    let seen = run(&mut runner, 600);
+    assert!(failures(&seen).is_empty(), "the row commits: {seen:?}");
+    assert_eq!(of_kind(&seen, EventKind::SentryTurned).len(), 1, "{seen:?}");
+    assert_eq!(sentries(runner.world())[0].1, 1, "the Sentry faces east");
+    assert!(
+        sentry_targets(runner.world()).is_empty(),
+        "and the turn wrote no target"
+    );
+}
+
+/// A Sentry of another seat's on the column is not the visited beacon's to
+/// turn: the row fails `no_such_machine` and it keeps its facing.
+#[test]
+fn a_turn_leaves_another_seats_sentry_on_the_column() {
+    let (mut world, anchor) = fixture(1);
+    let other_seat = SeatId::new(1);
+    let other = BeaconId::new(
+        u32::try_from(
+            world
+                .beacons()
+                .row_of_ordinal(other_seat, 0)
+                .expect("seat 1 has a core"),
+        )
+        .expect("a beacon row"),
+    );
+    world
+        .raise_structure(other_seat, other, StructureKind::Sentry, point(anchor))
+        .expect("room in the table");
+    let mut runner = push(world, &install_row(anchor, 1));
+    let seen = run(&mut runner, 600);
+    assert_eq!(
+        failures(&seen),
+        vec![StepFailure::NoSuchMachine],
+        "{seen:?}"
+    );
+    assert!(of_kind(&seen, EventKind::SentryTurned).is_empty());
+    assert_eq!(sentries(runner.world())[0].1, 0, "it still faces north");
+}
+
+/// A Sentry of the seat's own homed to another of its beacons is not the
+/// visited beacon's to turn either (decisions-log item 250): the turn finds
+/// a Sentry by its column and its home beacon, so a visit to the core fails
+/// `no_such_machine` and the Sentry keeps its facing.
+#[test]
+fn a_turn_leaves_a_sentry_homed_to_another_of_the_seats_beacons() {
+    let (mut world, anchor) = fixture(1);
+    let [cx, cy, _] = core_voxel(&world);
+    let (x, y) = (cx - 6, cy - 6);
+    let other = world
+        .place_beacon_directly(
+            SEAT,
+            point([x, y, top(&world, x, y) + 1]),
+            MandateKind::Build,
+            1,
+        )
+        .expect("room for a second beacon");
+    assert_ne!(other, core(&world));
+    world
+        .raise_structure(SEAT, other, StructureKind::Sentry, point(anchor))
+        .expect("room in the table");
+    let mut runner = push(world, &install_row(anchor, 1));
+    let seen = run(&mut runner, 600);
+    assert_eq!(
+        failures(&seen),
+        vec![StepFailure::NoSuchMachine],
+        "{seen:?}"
+    );
+    assert!(of_kind(&seen, EventKind::SentryTurned).is_empty());
+    assert_eq!(sentries(runner.world())[0].1, 0, "it still faces north");
+}
+
+/// The case item 250 is for, through the playbook's own rows: a Build row
+/// raises a Sentry, a switch to Defend clears the core's Build targets and
+/// leaves it standing, and a later visit's turn still finds it, by its column
+/// and its home beacon, and turns it.
+#[test]
+fn a_turn_finds_a_sentry_a_mandate_switch_left_standing() {
+    let (mut runner, _) = with_a_built_sentry(2, |anchor| {
+        format!(
+            "{},{}",
+            visit(r#"{"set_mandate":{"defend":{}}}"#),
+            install_row(anchor, 1)
+        )
+    });
+    let seen = run(&mut runner, 900);
+    assert!(failures(&seen).is_empty(), "both visits commit: {seen:?}");
+    assert!(
+        sentry_targets(runner.world()).is_empty(),
+        "the switch cleared the Sentry's Build target"
+    );
+    assert_eq!(of_kind(&seen, EventKind::SentryTurned).len(), 1, "{seen:?}");
+    assert_eq!(sentries(runner.world()).len(), 1, "it still stands");
+    assert_eq!(sentries(runner.world())[0].1, 1, "facing east");
 }

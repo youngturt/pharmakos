@@ -77,7 +77,14 @@ const SCENARIOS: &[&str] = &[
     BUILD_TARGET_ON_A_BEACON_COLUMN,
     BUILD_TARGET_OFF_THE_GROUND,
     RECYCLE_A_STRUCTURE,
+    TURN_THE_SENTRY_TO_A_SIGHTING,
 ];
+
+/// Turn a Sentry from a rule's visit (decisions-log item 250): a Sentry a
+/// mandate switch left standing, with no Build target holding it, turned
+/// toward an enemy unit the seat sights.
+const TURN_THE_SENTRY_TO_A_SIGHTING: &str =
+    "scenarios/s4/turn-the-sentry-to-a-sighting.scenario.jsonc";
 
 /// Recycle a structure on site (decisions-log item 249): an Autocannon
 /// raised, then recycled by its column, refunded and not rebuilt.
@@ -640,6 +647,7 @@ fn the_committed_list_is_the_whole_set() {
                 "build-target-on-a-beacon-column",
                 "recycle-a-structure",
                 "sealed-replay",
+                "turn-the-sentry-to-a-sighting",
             ][..],
         ),
     ] {
@@ -1284,6 +1292,31 @@ fn a_structure_is_recycled_on_site() {
     assert_eq!(count("structure_queued"), 1, "bought once");
     assert_eq!(count("structure_completed"), 1, "raised whole");
     assert_eq!(count("structure_recycled"), 1, "recycled by the row");
+    assert_eq!(count("step_failed"), 0, "and no step failed");
+}
+
+/// `turn-the-sentry-to-a-sighting` on its beats (decisions-log item 250): its
+/// events log committed beside its chain; seat 0's Sentry raised once, its
+/// Build target cleared by the switch to Defend, and turned once, by the
+/// rule's visit, with no step failed: the turn found the Sentry no target
+/// held.
+#[test]
+fn a_rule_turns_a_sentry_no_target_holds() {
+    let played = played_on_its_beats(
+        "turn-the-sentry-to-a-sighting",
+        TURN_THE_SENTRY_TO_A_SIGHTING,
+        &[],
+    );
+    let count = |kind: &str| {
+        played
+            .events
+            .iter()
+            .filter(|event| event.kind == kind && event.seat == Some(0))
+            .count()
+    };
+    assert_eq!(count("structure_completed"), 1, "the Sentry raised");
+    assert_eq!(count("rule_fired"), 1, "the rule fires once");
+    assert_eq!(count("sentry_turned"), 1, "and turns the Sentry once");
     assert_eq!(count("step_failed"), 0, "and no step failed");
 }
 

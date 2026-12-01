@@ -23,10 +23,10 @@
       "beginner": "The power the seat has is already less than the power it is using."
     }
   ],
-  "report_hash": "xpvbPHU7jEc=",
+  "report_hash": "MP6NDRJUGwg=",
   "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "WMpr2xMo4dU=",
-  "verifier_version": "0.1.0-s4.3",
+  "verifier_version": "0.1.0-s4.4",
   "size_units": 1,
   "size_budget": 128
 }

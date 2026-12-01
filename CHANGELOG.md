@@ -19,6 +19,14 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Turn a Sentry no Build target holds.** An install row's turn finds the visited beacon's own
+  Sentry by its column, whether or not a Build target still holds it, so a Sentry left standing
+  by a mandate switch can be turned too; before, the turn failed `no_such_machine` once the
+  target was gone. A paused frame a Build row adopts again takes that row's facing. The Ledger
+  reads a turn, a recycle or a Build settings row as reaching a standing Sentry only at a visit
+  to the beacon it is homed to, as the Push does. The new scenario
+  `turn-the-sentry-to-a-sighting` shows a rule that turns a Sentry toward an enemy the core
+  sights (decisions-log item 250).
 - **Recycle a structure on site.** A visit's new row, `recycle_structure`, recycles one of the
   visited beacon's structures, named by its column, in 2.5 s, for half its remaining value, and
   takes its Build target with it, so nothing buys it again; a Resonance Spire can be recycled and

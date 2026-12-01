@@ -37,10 +37,10 @@
       "beginner": "The seat does not know a beacon by that name."
     }
   ],
-  "report_hash": "2k1MEAIn/5I=",
+  "report_hash": "iIvZKB4LAzw=",
   "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "xWuAi6SPv2s=",
-  "verifier_version": "0.1.0-s4.3",
+  "verifier_version": "0.1.0-s4.4",
   "size_units": 1,
   "size_budget": 128
 }

@@ -665,11 +665,14 @@ pub mod install_rote_row {
     /// One standing Sentry and the way it is to face.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Turn {
-        /// The Sentry, named by a voxel of its column: the Build target anchored
-        /// at this voxel, or else the beacon's point target on its column at any
-        /// height, since a Sentry stands on its column's ground and not at the
-        /// height its target wrote (decisions-log item 247). A voxel and not a
-        /// `Location`, because a description names no one tower to turn.
+        /// The Sentry, named by a voxel of its column: the seat's live Sentry,
+        /// standing or going up, homed to the visited beacon, on this voxel's
+        /// column at any height, since a Sentry stands on its column's ground and
+        /// not at the height its target wrote (decisions-log item 247). It is
+        /// found whether or not a Build target still holds it, so a Sentry a
+        /// mandate switch left standing can be turned (decisions-log item 250).
+        /// A voxel and not a `Location`, because a description names no one tower
+        /// to turn.
         #[prost(message, optional, tag="1")]
         pub tower: ::core::option::Option<super::Voxel>,
         /// The way it is to face: quarter turns clockwise from north, seen from

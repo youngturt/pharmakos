@@ -33,14 +33,18 @@
 //!   the verifier is handed (one going up among them, a ruin not), is warned
 //!   on the facing it has, at the file's root and with no Fix: turning it
 //!   takes a visit. That warning is silenced by a row of the route that
-//!   re-faces it: an install row's turn naming its voxel, or a Build settings
+//!   re-faces it: an install row's turn on its column, at the beacon it is
+//!   homed to (decisions-log item 250), or a Build settings
 //!   row whose target is anchored at its voxel (the sim keeps the Sentry and
 //!   turns it, decisions-log item 239 (6)). The row is then warned on the
 //!   facing it writes. A row of a rule's response re-faces it only if the
 //!   rule fires, so it is warned on its own facing and silences nothing.
 //!   A `recycle_structure` row of the route on its column, at the beacon it
 //!   is homed to, silences it too: the route takes it down (decisions-log
-//!   item 249).
+//!   item 249). Each of these rows reaches the Sentry only at a visit to its
+//!   home beacon, or one the file leaves to the Push (a selector); a row at
+//!   another beacon, one the snapshot places or not, acts on nothing of it
+//!   and is not read (decisions-log item 250).
 //! * **An `add_build_target` on an anchor a Sentry stands on** is skipped by
 //!   the sim (the anchor is claimed) and turns nothing: it is not read. Nor
 //!   is any target on a stood column at another height, which the sim never
@@ -55,9 +59,10 @@
 //! * **A turn of a Sentry this playbook raises** is warned on its own facing
 //!   too, when the row that raises it is in an earlier step of the route (or
 //!   either row is in a rule's response): in the same visit the Sentry is not
-//!   yet there to turn, and the row fails in the Push (`no_such_machine`). A
-//!   turn that names a tower where nothing stands and nothing is raised is
-//!   not read.
+//!   yet there to turn, and the row fails in the Push (`no_such_machine`); a
+//!   turn at a beacon the file names other than the one whose list raises
+//!   it is not read either. A turn that names a tower where nothing stands
+//!   and nothing is raised is not read.
 //!
 //! # They say "may"
 //!
@@ -153,7 +158,7 @@ pub(crate) fn run(
     };
     walk::walk(playbook, &mut written);
     let mut standing = standing(snapshot, scope, limits);
-    let mut facings = written.facings(&mut standing);
+    let mut facings = written.facings(&mut standing, snapshot.as_ref().ok());
     if let Ok(snapshot) = snapshot {
         written.recycled(&mut standing, snapshot);
     }
@@ -321,6 +326,8 @@ struct Target {
     added: bool,
     /// The route step it is written in, or `None` in a rule's response.
     step: Option<usize>,
+    /// The column of the beacon whose list holds it, when the file names one.
+    holder: Option<Column>,
 }
 
 /// An install row's turn.
@@ -330,6 +337,8 @@ struct Turn {
     tower: Voxel,
     facing: u8,
     step: Option<usize>,
+    /// The column of the beacon its visit names by its handle, when it does.
+    beacon: Option<Column>,
 }
 
 /// A `recycle_structure` row of the route, on the map.
@@ -357,21 +366,31 @@ struct Written<'a> {
 }
 
 impl Written<'_> {
+    /// Whether a row at the beacon `beacon` names (its column, when the file
+    /// names it by its handle) reaches a standing Sentry homed to `home`: the
+    /// sim's turn, recycle and settings edit act only on a structure homed
+    /// to the visited beacon (decisions-log items 249 and 250). A handle the
+    /// snapshot places is that beacon, and reaches the Sentry only if it is
+    /// its home; a handle the snapshot does not place is no beacon a Sentry
+    /// that stands now is homed to, and reaches nothing. A selector, or a
+    /// row whose beacon the file does not name, is the Push's to bind and
+    /// may be at its home, so it reaches it.
+    fn reaches(&self, snapshot: &Snapshot, beacon: Option<Column>, home: u32) -> bool {
+        beacon.is_none_or(|beacon| {
+            crate::recycle::own_beacon_id(snapshot, self.scope.seat().raw(), beacon) == Some(home)
+        })
+    }
+
     /// Mark each standing Sentry a `recycle_structure` row of the route takes
-    /// down: one on its column, at the beacon it is homed to, or at a beacon
-    /// the snapshot does not place (a selector's, or one it does not hold),
-    /// whichever of the seat's it is. A row of a rule's response recycles it
-    /// only if the rule fires, and was not collected.
+    /// down: one on its column at a beacon that reaches it
+    /// ([`Written::reaches`]). A row of a rule's response recycles it only if
+    /// the rule fires, and was not collected.
     fn recycled(&self, standing: &mut BTreeMap<Column, Standing>, snapshot: &Snapshot) {
-        let seat = self.scope.seat().raw();
         for recycle in &self.recycles {
             let Some(stood) = standing.get_mut(&recycle.column) else {
                 continue;
             };
-            let home = recycle
-                .beacon
-                .and_then(|column| crate::recycle::own_beacon_id(snapshot, seat, column));
-            if home.is_none_or(|home| home == stood.home) {
+            if self.reaches(snapshot, recycle.beacon, stood.home) {
                 stood.silenced = true;
             }
         }
@@ -380,20 +399,30 @@ impl Written<'_> {
     /// Every facing the playbook's rows may leave a Sentry with (the module
     /// doc's "Which facings"), marking each standing Sentry a row of the
     /// route re-faces.
-    fn facings(&self, standing: &mut BTreeMap<Column, Standing>) -> Vec<Facing> {
+    fn facings(
+        &self,
+        standing: &mut BTreeMap<Column, Standing>,
+        snapshot: Option<&Snapshot>,
+    ) -> Vec<Facing> {
         let mut facings = Vec::new();
         // The Sentries this playbook raises, by column, and the step that
         // raises each. A seat holds one point target per column, at any
         // height, and its structure stands on the column's ground, so a
         // Sentry is matched by its column and never by the height a row
         // writes (decisions-log item 247).
-        let mut raised: BTreeMap<Column, Option<usize>> = BTreeMap::new();
+        // Each is kept with the column of the beacon whose list raises it.
+        let mut raised: BTreeMap<Column, (Option<usize>, Option<Column>)> = BTreeMap::new();
         for target in &self.targets {
             // On a standing Sentry's column, at any height: an added target
             // is not written by the sim, and a settings row's carries the
-            // Sentry to it and turns it.
+            // Sentry to it and turns it, when the list is its home beacon's.
+            // Another beacon's list holds a target the Sentry's building on
+            // the column keeps waiting, which turns nothing: it is not read.
             let source = if let Some(stood) = standing.get_mut(&target.column) {
-                if target.added {
+                if target.added
+                    || snapshot
+                        .is_some_and(|snapshot| !self.reaches(snapshot, target.holder, stood.home))
+                {
                     continue;
                 }
                 if target.step.is_some() {
@@ -410,7 +439,7 @@ impl Written<'_> {
                         }
                     }
                     Entry::Vacant(free) => {
-                        free.insert(target.step);
+                        free.insert((target.step, target.holder));
                     }
                 }
                 Source::Raised(target.rotation_at.clone())
@@ -423,11 +452,22 @@ impl Written<'_> {
             });
         }
         // A turn finds its Sentry by its column, whatever height it names,
-        // as the sim's turn finds the Sentry's target (decisions-log item
-        // 247).
+        // and by the beacon it is homed to, as the sim's turn does
+        // (decisions-log items 247 and 250): a turn at a beacon that does not
+        // reach a standing Sentry ([`Written::reaches`]) turns nothing there
+        // and fails `no_such_machine`, so it is not read; nor is a turn of a
+        // Sentry this playbook raises at a beacon the file names other than
+        // the one whose list raises it.
         for turn in &self.turns {
             let column = (turn.tower.x, turn.tower.y);
             let (read, at) = match standing.get_mut(&column) {
+                Some(stood)
+                    if snapshot.is_some_and(|snapshot| {
+                        !self.reaches(snapshot, turn.beacon, stood.home)
+                    }) =>
+                {
+                    continue;
+                }
                 Some(stood) => {
                     if turn.step.is_some() {
                         stood.silenced = true;
@@ -437,12 +477,16 @@ impl Written<'_> {
                 None => match raised.get(&column) {
                     // Raised in an earlier step of the route, or one of the
                     // two rows is in a rule's response.
-                    Some(raised_in) => {
+                    Some((raised_in, holder)) => {
                         let later = match (raised_in, turn.step) {
                             (Some(raised_in), Some(turned_in)) => turned_in > *raised_in,
                             _ => true,
                         };
-                        (later, turn.tower)
+                        let elsewhere = matches!(
+                            (holder, turn.beacon),
+                            (Some(holder), Some(visited)) if *holder != visited
+                        );
+                        (later && !elsewhere, turn.tower)
                     }
                     None => (false, turn.tower),
                 },
@@ -486,12 +530,13 @@ impl Visit for Written<'_> {
             facing,
             added: at.ends_with("/add_build_target/target"),
             step: step_in_route(at),
+            holder,
         });
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
+        let beacon = beacon(interface.beacon.as_ref(), self.scope);
         if step_in_route(at).is_some() {
-            let beacon = beacon(interface.beacon.as_ref(), self.scope);
             for row in &interface.rows {
                 if let Some(interface_row::Row::RecycleStructure(recycle)) = row.row.as_ref()
                     && let Some(voxel) = recycle.structure
@@ -532,6 +577,7 @@ impl Visit for Written<'_> {
                 tower,
                 facing,
                 step: step_in_route(at),
+                beacon,
             });
         }
     }

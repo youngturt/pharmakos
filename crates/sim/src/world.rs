@@ -5441,7 +5441,8 @@ impl World {
     /// Turn a standing structure directly: `false` when `id` names none.
     ///
     /// Fixture API: a playbook turns a Sentry through an `install_rote` row
-    /// ([`World::commit_install`]), which rewrites its Build target as well.
+    /// ([`World::commit_install`]), which rewrites the Build target that
+    /// raised it as well, while one holds it.
     pub fn turn_structure(&mut self, id: StructureId, facing: QuarterTurns) -> bool {
         let Ok(row) = self.structures.row_of(id) else {
             return false;
@@ -5455,36 +5456,49 @@ impl World {
         }
     }
 
-    /// The Build target of `beacon` at `at` -- anchored there, or the point
-    /// target on its column ([`World::build_row_at`]) -- that names a machine
-    /// of `kind` with its structure raised or going up, as `(target row,
-    /// structure row)`: a frame still being built is turned like a finished
-    /// one, since the facing is the order's and not the gun's; what an
-    /// install row's `turn` names. One unit to `meter` a target row read.
+    /// The machine of `kind` of `seat`'s homed to `beacon` that stands, or
+    /// is going up, on the column of `at`, which is what an install row's
+    /// `turn` names, as `(the Build target that raised it, while one still
+    /// holds it, structure row)`. It is found by its column and its home
+    /// beacon ([`World::own_structure_on`]), not through a Build target, so a
+    /// Sentry no target holds any more (one a mandate switch left standing)
+    /// is turned too (decisions-log item 250, amending item 239 (6)). A frame
+    /// still being built is turned like a finished one, since the facing is
+    /// the order's and not the gun's. One unit to `meter` a structure row
+    /// read, up to the one found, and, once one is, one a target row read,
+    /// up to the one that holds it.
     fn machine_at(
         &self,
+        seat: SeatId,
         beacon: BeaconId,
         kind: StructureKind,
         at: [Fx; 3],
         meter: &dyn crate::seams::Meter,
-    ) -> Option<(usize, usize)> {
-        let row = self.build_row_at(beacon, at, Some(kind.id()), meter)?;
-        let built = self.targets.built().get(row).copied()?;
-        let structure = self.structures.row_of(built).ok()?.index();
-        let alive = self
-            .structures
-            .hit_points()
-            .get(structure)
-            .is_some_and(|hp| hp.is_alive());
-        let same = self.structures.kinds().get(structure).copied() == Some(kind.id());
-        (alive && same).then_some((row, structure))
+    ) -> Option<(Option<usize>, usize)> {
+        let structure = self.own_structure_on(
+            seat,
+            beacon,
+            crate::targeting::column_of(at),
+            Some(kind),
+            meter,
+        )?;
+        let id = StructureId::new(*self.structures.ids().get(structure)?);
+        let rows = crate::math::index::row(self.targets.len());
+        let target = (0..rows).find(|row| {
+            self.targets.beacons().get(*row).copied() == Some(beacon)
+                && self.targets.kinds().get(*row).copied() == Some(TargetKind::Build.id())
+                && self.targets.built().get(*row).copied() == Some(id)
+        });
+        meter.rows(target.map_or(rows, |row| row.saturating_add(1)));
+        Some((target, structure))
     }
 
     /// Commit an `install_rote` row at `beacon` (S4's slice 1;
     /// `gp.v1.InstallRoteRow`): store `cards` as the beacon's rote for
     /// `kind`, replacing the one before, and turn the Sentry `turn` names to
-    /// its facing, rewriting the rotation of the Build target that raised it
-    /// so a Sentry rebuilt after it falls faces the same way. Either part may
+    /// its facing, rewriting the rotation of the Build target that raised it,
+    /// while one holds it, so a Sentry rebuilt after it falls faces the same
+    /// way. Either part may
     /// be absent (`cards` empty, `turn` `None`); the compile refuses a row
     /// with neither.
     ///
@@ -5493,7 +5507,7 @@ impl World {
     ///
     /// # Errors
     ///
-    /// [`StepFailure::NoSuchMachine`] when `turn` names a voxel where no
+    /// [`StepFailure::NoSuchMachine`] when `turn` names a column where no
     /// machine of `kind` of this beacon's stands, and
     /// [`StepFailure::RoteUnwritten`] when the rote table refuses the rote;
     /// both write nothing.
@@ -5508,7 +5522,7 @@ impl World {
     ) -> Result<(), StepFailure> {
         let turned = match turn {
             Some((at, facing)) => Some((
-                self.machine_at(beacon, kind, at, meter)
+                self.machine_at(seat, beacon, kind, at, meter)
                     .ok_or(StepFailure::NoSuchMachine)?,
                 facing,
             )),
@@ -5533,17 +5547,18 @@ impl World {
         Ok(())
     }
 
-    /// Turn the machine in the structure row `structure`, raised by the Build
-    /// target in row `target`, to `facing`: both rows hold the facing, so the
-    /// machine and the order that raises it again never disagree.
+    /// Turn the machine in the structure row `structure` to `facing`, and
+    /// the Build target in row `target` that raised it, while one holds it:
+    /// both rows hold the facing, so the machine and the order that raises it
+    /// again never disagree.
     fn turn_machine(
         &mut self,
         seat: SeatId,
-        target: usize,
+        target: Option<usize>,
         structure: usize,
         facing: QuarterTurns,
     ) {
-        if let Some(slot) = self.targets.rotations_mut().get_mut(target) {
+        if let Some(slot) = target.and_then(|target| self.targets.rotations_mut().get_mut(target)) {
             *slot = facing.raw();
         }
         if let Some(slot) = self.structures.rotations_mut().get_mut(structure) {
@@ -5595,7 +5610,7 @@ impl World {
         if wanted != held
             && let Some(facing) = QuarterTurns::new(u32::from(wanted))
         {
-            self.turn_machine(seat, target, structure, facing);
+            self.turn_machine(seat, Some(target), structure, facing);
         }
     }
 

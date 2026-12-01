@@ -953,10 +953,12 @@ pub enum StepFailure {
     /// and charges nothing.
     NoStructureRoom,
     /// An `install_rote` row whose `turn` names a column where no Sentry of
-    /// the visited beacon's stands (S4's slice 1; by its column since
-    /// decisions-log item 247): the Sentry fell, was never raised, or its
-    /// Build target was removed. The row commits whole or not at all, so
-    /// nothing is installed either.
+    /// the seat's homed to the visited beacon stands or is going up (S4's
+    /// slice 1; by its column since decisions-log item 247, and with or
+    /// without a Build target holding it since item 250): the Sentry fell,
+    /// was recycled, was never raised, or is homed to another beacon, or
+    /// another kind of structure stands on that column. The row commits
+    /// whole or not at all, so nothing is installed either.
     NoSuchMachine,
     /// An `install_rote` row whose rote the rote table had no room for, which
     /// its reservation rules out; a rote of no card or of too many is refused

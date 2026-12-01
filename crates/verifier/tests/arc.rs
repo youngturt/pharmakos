@@ -543,6 +543,15 @@ fn a_playbook_past_the_size_budget_is_not_read() {
 /// A world with seat 0's Sentry eight columns south of its core, facing north
 /// as built, as snapshot bytes; with the core's voxel and the Sentry's.
 fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
+    let (snapshot, core, _, sentry) = a_world_with_a_second_beacon(false);
+    (snapshot, core, sentry)
+}
+
+/// [`a_world_with_a_standing_sentry`], and, when `second` is set, a second
+/// Build beacon of seat 0's own 20 voxels east of the core, the Sentry still
+/// homed to the core: the snapshot, the core, the second beacon and the
+/// Sentry.
+fn a_world_with_a_second_beacon(second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) {
     let config = WorldConfig {
         match_seed: 0x00F1_2E00_C0DE_0001,
         seats: 2,
@@ -568,6 +577,18 @@ fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
     world
         .raise_structure(SeatId::new(0), core, StructureKind::Sentry, stand)
         .expect("room for a Sentry");
+    let place = world.standing_point([x.saturating_add(20), y, 0]);
+    if second {
+        world
+            .place_beacon_directly(
+                SeatId::new(0),
+                place,
+                pharmakos_sim::seams::MandateKind::Build,
+                1,
+            )
+            .expect("room for a second beacon");
+    }
+    let [px, py, pz] = place.map(Fx::floor_voxels);
     let [sx, sy, sz] = stand.map(Fx::floor_voxels);
     let bytes = Snapshot::capture(&world)
         .expect("a world between ticks")
@@ -576,6 +597,11 @@ fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
     (
         bytes,
         Voxel { x, y, z },
+        Voxel {
+            x: px,
+            y: py,
+            z: pz,
+        },
         Voxel {
             x: sx,
             y: sy,
@@ -608,7 +634,7 @@ fn a_sentry_that_stands_is_read_from_the_snapshot() {
     assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
     assert!(
         arc.message.starts_with(&format!(
-            "your Sentry at ({}, {}, {}), which an install row's turn at a visit re-faces, \
+            "your Sentry at ({}, {}, {}), which an install row's turn at a visit to its beacon re-faces, \
              faces north, and your beacon b_01 may stand in its arc;",
             sentry.x, sentry.y, sentry.z
         )),
@@ -773,6 +799,181 @@ fn a_standing_sentry_is_found_by_its_column() {
             .starts_with("the Sentry this target turns will face north"),
         "{}",
         arc.message
+    );
+}
+
+/// The world of [`a_world_with_a_second_beacon`] with both of seat 0's
+/// beacons in its scope: `b_01` the core, the Sentry's home, and `b_02` the
+/// second beacon.
+fn two_beacons() -> (Vec<u8>, Scope, Voxel) {
+    let (snapshot, core, second, sentry) = a_world_with_a_second_beacon(true);
+    let scope = bare()
+        .with_beacon(own(
+            "b_01",
+            MandateKind::Build,
+            (core.x, core.y, core.z),
+            true,
+        ))
+        .with_beacon(own(
+            "b_02",
+            MandateKind::Build,
+            (second.x, second.y, second.z),
+            false,
+        ));
+    (snapshot, scope, sentry)
+}
+
+/// A visit to `beacon` whose rows are `rows`.
+fn visit_at(beacon: &str, rows: &str) -> String {
+    format!(r#"{{"label":"visit","interface":{{"beacon":{beacon},"rows":[{rows}]}}}}"#)
+}
+
+/// A turn of the tower at `sentry` to face `turns`.
+fn turn_of(sentry: Voxel, turns: u32) -> String {
+    format!(
+        r#"{{"install_rote":{{"turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":{turns}}}}}}}"#,
+        sentry.x, sentry.y, sentry.z
+    )
+}
+
+/// Whether the standing Sentry's own warning, at the file's root, is among
+/// `found`.
+fn root_warned(found: &[Arc]) -> bool {
+    found
+        .iter()
+        .any(|arc| arc.code == "W0710" && arc.path.is_empty())
+}
+
+/// A turn finds its Sentry by its column and by the beacon it is homed to, as
+/// the sim's turn does (decisions-log item 250). At a visit to its home, the
+/// core, it re-faces the Sentry and the root warning goes; at a visit to the
+/// seat's second beacon it turns nothing, so the root warning stays and the
+/// turn is not read; and a visit the file leaves to the Push (a selector)
+/// may be at its home, so it is read.
+#[test]
+fn a_turn_reaches_a_standing_sentry_only_at_its_own_beacon() {
+    let (snapshot, scope, sentry) = two_beacons();
+    let rules = rules();
+    let found = |beacon: &str| {
+        arcs(&check(
+            &playbook(&visit_at(beacon, &turn_of(sentry, 2))),
+            &scope,
+            &snapshot,
+            &rules,
+        ))
+    };
+    let home = found(r#"{"beacon_id":"b_01"}"#);
+    assert!(!root_warned(&home), "{:?}", said(&home));
+    let elsewhere = found(r#"{"beacon_id":"b_02"}"#);
+    let arc = only(&elsewhere);
+    assert_eq!(
+        (arc.code.as_str(), arc.path.as_str()),
+        ("W0710", ""),
+        "the root warning stays and the turn is not read: {:?}",
+        said(&elsewhere)
+    );
+    let chosen = found(r#"{"safest":{}}"#);
+    assert!(!root_warned(&chosen), "{:?}", said(&chosen));
+}
+
+/// A beacon the scope names but the snapshot does not place is no beacon a
+/// Sentry that stands now is homed to: a turn there turns nothing in the
+/// Push, so it silences nothing.
+#[test]
+fn a_turn_at_a_beacon_the_snapshot_does_not_place_leaves_the_sentry_warned() {
+    let (snapshot, scope, sentry) = two_beacons();
+    let scope = scope.with_beacon(own(
+        "b_03",
+        MandateKind::Build,
+        (sentry.x.saturating_sub(30), sentry.y, sentry.z),
+        false,
+    ));
+    let found = arcs(&check(
+        &playbook(&visit_at(r#"{"beacon_id":"b_03"}"#, &turn_of(sentry, 2))),
+        &scope,
+        &snapshot,
+        &rules(),
+    ));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+}
+
+/// A rule's response that turns the Sentry at the wrong beacon adds no
+/// facing to warn on: the sim fails it, so it is not read.
+#[test]
+fn a_turn_at_another_beacon_in_a_rule_adds_no_facing() {
+    let (snapshot, scope, sentry) = two_beacons();
+    let body = visit_at(r#"{"beacon_id":"b_02"}"#, &turn_of(sentry, 0));
+    let text = format!(
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"case","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"wait","hold":{{"ms":1000}}}}],"handlers":[{{"id":"face","when":{{"enemy_units_near":{{"near":{{"beacon_anchor":{{"beacon_id":"b_01"}}}},"radius_voxels":30,"count":{{"op":"GE","value":1}}}}}},"body":[{body}],"resume":"CONTINUE","max_fires":1}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#
+    );
+    let found = arcs(&check(&text, &scope, &snapshot, &rules()));
+    assert!(
+        found.iter().all(|arc| arc.path.is_empty()),
+        "only the root warning: {:?}",
+        said(&found)
+    );
+    assert!(root_warned(&found), "{:?}", said(&found));
+}
+
+/// A Build settings row at another beacon whose list writes a Sentry on the
+/// standing Sentry's column does not re-face it: the sim turns only a
+/// structure the edited list itself keeps standing, and this one is homed to
+/// the core, so the root warning stays.
+#[test]
+fn a_settings_row_at_another_beacon_leaves_the_sentry_warned() {
+    let (snapshot, scope, sentry) = two_beacons();
+    let row = format!(
+        r#"{{"set_mandate_settings":{{"build":{{"targets":[{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{},"y":{},"z":{}}}}},"rotation_quarter_turns":2}}],"rebuild_destroyed":true,"terraform":"NONE"}}}}}}"#,
+        sentry.x, sentry.y, sentry.z
+    );
+    let rules = rules();
+    let found = |beacon: &str| {
+        arcs(&check(
+            &playbook(&visit_at(beacon, &row)),
+            &scope,
+            &snapshot,
+            &rules,
+        ))
+    };
+    let elsewhere = found(r#"{"beacon_id":"b_02"}"#);
+    let arc = only(&elsewhere);
+    assert_eq!(
+        (arc.code.as_str(), arc.path.as_str()),
+        ("W0710", ""),
+        "{:?}",
+        said(&elsewhere)
+    );
+    let home = found(r#"{"beacon_id":"b_01"}"#);
+    assert!(!root_warned(&home), "{:?}", said(&home));
+}
+
+/// A Sentry this playbook raises at one beacon is not turned by a later
+/// visit to another: the sim fails that turn, so its facing is not read.
+#[test]
+fn a_turn_of_a_raised_sentry_at_another_beacon_is_not_read() {
+    let (snapshot, scope, sentry) = two_beacons();
+    let (x, y) = (sentry.x.saturating_add(4), sentry.y);
+    let raise = visit_at(r#"{"beacon_id":"b_01"}"#, &target("sentry", x, y, 2));
+    let turned = |beacon: &str| {
+        let text = playbook(&format!(
+            "{raise},{}",
+            visit_at(beacon, &turn(x, y, 0)).replace(r#""label":"visit""#, r#""label":"turn""#)
+        ));
+        arcs(&check(&text, &scope, &snapshot, &rules()))
+    };
+    let on_turn = |found: &[Arc]| {
+        found
+            .iter()
+            .any(|arc| arc.path.starts_with("/declarative/route/1/"))
+    };
+    let elsewhere = turned(r#"{"beacon_id":"b_02"}"#);
+    assert!(!on_turn(&elsewhere), "{:?}", said(&elsewhere));
+    let home = turned(r#"{"beacon_id":"b_01"}"#);
+    assert!(
+        on_turn(&home),
+        "the turn at its own beacon is read: {:?}",
+        said(&home)
     );
 }
 
