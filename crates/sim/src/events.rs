@@ -253,7 +253,9 @@ pub enum EventKind {
     /// always announced). `seat` is the firer's seat, `subject` the firer,
     /// `at` its target's place and `value` the target's
     /// [`crate::knowledge::AssetId`] raw value. Once per engagement: the shot
-    /// that opens it, never one per shot (E15).
+    /// that opens it, never one per shot (E15); a Push opens every engagement
+    /// anew, so one that runs on into the next Push is announced there again
+    /// (decisions-log item 253).
     ReturnedFire,
     /// A unit fell below its home beacon's `retreat_hp_pct` and is retreating
     /// (decision 4; spec section 6: retreat is always announced). `seat` is
