@@ -295,6 +295,17 @@ enum Method {
   // only.
   METHOD_COMPOSE_BUILD_TARGET = 64 [(required_scope) = SCOPE_PLAN];
 
+  // "compose_recycle_structure" — the visit that recycles one of the calling
+  // seat's own structures, from one map click on it (decisions-log item
+  // 251): the beacon the structure is homed to, which a `recycle_structure`
+  // row must visit, and the row that names its column. A seat's own
+  // structure is its own to know, but the beacon it is homed to is not on
+  // the view feed, so a client cannot write the visit from the map without
+  // it. PHASE_CLOSED outside a Lull, as compose_build_target is and for its
+  // reasons: it reads the frozen planning world and steps nothing (AGENTS.md
+  // section 3 rule 2). The calling seat's own structures only.
+  METHOD_COMPOSE_RECYCLE_STRUCTURE = 65 [(required_scope) = SCOPE_PLAN];
+
   // --- Commit --------------------------------------------------------------
 
   // "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -2293,6 +2304,29 @@ message ComposeBuildTargetRequest {
 // saying it would tell a seat of a building it may not see.
 message ComposeBuildTargetResponse {
   gp.v1.BuildTarget target = 1;
+}
+
+// One of the calling seat's own structures, from one map click on it
+// (decisions-log item 251).
+message ComposeRecycleStructureRequest {
+  // A voxel of the clicked structure's column. Only its column is read: one
+  // building stands on a column (decisions-log items 246 and 247).
+  gp.v1.Voxel at = 1;
+}
+
+// The visit that recycles it, as a route step writes it: `beacon_id` is the
+// handle of the beacon the structure is homed to, `b_NN`, and `row` the
+// `recycle_structure` row, naming the voxel the structure stands in. It
+// says `blueprint_id`, what stands there ("sentry", "resonance_spire"), for
+// a client's words. NOT_FOUND, one answer for all, in the gateway's words
+// "no structure of yours stands on this column": no live structure of the
+// calling seat's stands or is going up there (none at all, another seat's,
+// or a ruin, whose owner is not said). A wall is ground, not a structure,
+// and is never answered.
+message ComposeRecycleStructureResponse {
+  string beacon_id = 1;
+  gp.v1.RecycleStructureRow row = 2;
+  string blueprint_id = 3;
 }
 
 // What the operator would file on a timeout, so a seat can see the cost of one

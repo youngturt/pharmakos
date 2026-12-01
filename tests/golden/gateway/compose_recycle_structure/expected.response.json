@@ -1,0 +1,21 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "beacon_id": "b_01",
+    "row": {
+      "structure": {
+        "x": 364,
+        "y": 20,
+        "z": 36
+      }
+    },
+    "blueprint_id": "autocannon",
+    "_status": {
+      "phase": "lull",
+      "phase_remaining_ms": 599750,
+      "segment_length_ms": 120000,
+      "round": 1
+    }
+  }
+}

@@ -34,6 +34,7 @@ set_value_text           plan
 new_rule                 plan
 compose_wall_box         plan
 compose_build_target     plan
+compose_recycle_structure plan
 submit_plan              plan.submit
 set_ready                plan.submit
 get_segment_feed         observe

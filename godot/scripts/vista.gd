@@ -227,6 +227,22 @@ func beacons() -> Array:
 	return out
 
 
+## The structures drawn, neither a ruin nor a wall among them: a wall is ground, which the
+## gateway never answers as a structure (decisions-log item 251), and is known by the look the
+## gateway gives it, the slab `gateway.proto` defines as a wall's, not by a name of the
+## vocabulary's. Each: `id`, `owner`, `at` (the voxel
+## the view names) and `position`, the middle of the body as drawn, footprint and height, for the
+## editor to pick by screen distance as it picks beacons.
+func structures() -> Array:
+	var out := []
+	for id in _markers:
+		var marker: Dictionary = _markers[id]
+		if marker["kind"] == "structure" and String((marker["look"] as Dictionary).get("shape", "")) != "slab":
+			var body: Node3D = marker["node"].get_node("Body")
+			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position})
+	return out
+
+
 func _process(delta: float) -> void:
 	var drained: Dictionary = bridge.view_drain(rig.camera.global_position)
 	# A count past `int` is the bridge's refusal (S3's `fixp`): the drain is still owed, and the

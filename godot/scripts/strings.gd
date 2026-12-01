@@ -440,6 +440,7 @@ const TEXT := {
 	"status_wall_second": "Now click the ground at the opposite corner; Escape stops.",
 	"status_wall_composing": "Asking the gateway for the wall's box...",
 	"status_target_composing": "Asking the gateway for the ground under that click...",
+	"status_recycle_composing": "Asking the gateway which beacon that structure answers to...",
 	"status_visit_changing": "Adding the visit...",
 	"status_rule_editing": "Editing...",
 	"status_wizard_used": "The template's playbook is in the editor. Undo takes it back.",
@@ -520,12 +521,14 @@ const TEXT := {
 
 	# --- The map's menu --------------------------------------------------------
 	"beacon_heading": "Beacon {id}",
+	"structure_heading": "Your structure at ({x}, {y})",
 	"menu_visit": "Visit & change",
 	"menu_priority_low": "Set priority low",
 	"menu_priority_normal": "Set priority normal",
 	"menu_priority_high": "Set priority high",
 	"menu_go": "Go here",
 	"menu_recycle": "Recycle",
+	"menu_recycle_structure": "Recycle this structure",
 	"menu_place": "Place beacon",
 	# A click on a vent offers both: its name, and the description (docs/design/targeting.md).
 	# Alt held puts the description first.

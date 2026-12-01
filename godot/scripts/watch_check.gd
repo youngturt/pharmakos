@@ -110,7 +110,10 @@
 #     RECAP; the seat connection then catches up before the rows are counted, and the
 #     recap is read once through `get_recap`, its prose round 1's (S1's plan, task `ui`);
 #   * THE RESUME LEG: Continue leads into round 2's Lull, where the carried draft is opened
-#     through `get_draft`; the host's standard input is closed (the host saves the Lull)
+#     through `get_draft`; Recycle this structure on the empty ground beside the commander
+#     asks the hosted gateway's `compose_recycle_structure` once (decisions-log item 251),
+#     whose refusal is said in its words, and nothing is written;
+#     the host's standard input is closed (the host saves the Lull)
 #     and the host exits; then the scene is changed, so the bridge, its rig and its editor
 #     are rebuilt with nothing carried but the config line and the expectations (in
 #     Engine metadata), and a new host is started with the same six fields plus `resume`.
@@ -488,6 +491,9 @@ func _run() -> void:
 		_finish()
 		return
 	print("[watch-check] round 2: the carried draft opened through get_draft, round 1's sealed bytes")
+	if not await _recycle_refused(sealed):
+		_finish()
+		return
 
 	# The idle stretch, in round 2's Lull: no connection may drop across it.
 	print("[watch-check] idling %.0f s" % IDLE_WAIT)
@@ -954,6 +960,37 @@ func _carried(sealed: PackedByteArray, where: String) -> bool:
 	if int(_editor().get("refusals", 0)) != _asked_refusals:
 		_failures.append("%s: the gateway refused %s of the editor's calls (%d asked for)" % [where, _editor().get("refusals"), _asked_refusals])
 	return await _save_as_offers("", "%s: the carried draft" % where)
+
+
+## **Recycle a structure, on the hosted gateway** (decisions-log item 251): in round 2's Lull,
+## the bridge's `recycle_structure` action on the ground beside the commander, where nothing of
+## the seat's own stands, asks the hosted gateway's `compose_recycle_structure` once; its
+## refusal is said in the gateway's own words, and nothing is written. Round 1's Push, a 30-second
+## segment, raises nothing of the seat's own to click, so the composed visit itself is held by the
+## gateway's played Push (`crates/gateway/tests/editor_wire.rs`) and by the bridge's decoding of
+## the gateway's own golden answer (`editor.rs`). Returns false when a step failed, with the
+## reason recorded.
+func _recycle_refused(sealed: PackedByteArray) -> bool:
+	var commander: Vector3i = vista.my_commander_at()
+	var ground := Vector3i(commander.x - 8, commander.y, commander.z)
+	for structure in vista.structures():
+		if String(structure["owner"]) == vista.my_seat and Vector2i(structure["at"].x, structure["at"].y) == Vector2i(ground.x, ground.y):
+			_failures.append("the positive control: a structure of the seat's own stands on %s" % ground)
+			return false
+	var depth := _count(_editor(), "undo_depth")
+	if not vista.bridge.editor_action("recycle_structure", {"voxel": ground}):
+		_failures.append("Recycle this structure was not taken: %s" % _editor().get("status_key", ""))
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return String(s.get("status_detail", "")) != "" and not s.get("busy", true) and not s.get("pending", true), "the hosted gateway's answer to Recycle on an empty column never came"):
+		return false
+	var detail := String(_editor().get("status_detail", ""))
+	if detail != "NOT_FOUND: no structure of yours stands on this column":
+		_failures.append("Recycle on an empty column said `%s`, not the gateway's refusal" % detail)
+	_take_asked_refusal(detail)
+	if _count(_editor(), "undo_depth") != depth or vista.bridge.editor_bytes() != sealed:
+		_failures.append("Recycle on an empty column wrote something")
+	print("[watch-check] round 2: Recycle on the empty column %s asked the hosted gateway, which refused it in its words; nothing written" % ground)
+	return true
 
 
 ## The meter is drawn from an answer read in `phase`, and its text is strings.gd's frame over

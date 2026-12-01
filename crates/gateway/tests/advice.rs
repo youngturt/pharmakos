@@ -760,7 +760,7 @@ fn an_advisor_is_refused_every_method_off_its_allow_list() {
     // at once.
     // S3's `fixq`: the editor's two new planning edits are not on the
     // advisor's allow-list either; the operator calls neither.
-    const REFUSED: [(&str, &str); 10] = [
+    const REFUSED: [(&str, &str); 11] = [
         ("save_notes", r#"{"notes":"written by the operator"}"#),
         ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
         ("list_drafts", "{}"),
@@ -780,6 +780,7 @@ fn an_advisor_is_refused_every_method_off_its_allow_list() {
             "compose_build_target",
             r#"{"beacon_id":"b_00","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
         ),
+        ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
     ];
     let mut surface = hosted();
     let before = surface

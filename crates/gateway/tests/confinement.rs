@@ -3358,6 +3358,49 @@ fn point_target_json(",
     );
 }
 
+/// `compose_recycle_structure` reads the frozen world in a Lull and steps
+/// nothing (decisions-log item 251). Its body, comments aside, names no
+/// stepping, sealing or mutating call; only the sim's one read-only reader of
+/// a seat's own structure on a column, and the beacon table.
+#[test]
+fn compose_recycle_structure_reads_the_frozen_world_and_steps_nothing() {
+    let text = std::fs::read_to_string("src/surface/planning.rs").expect("planning.rs");
+    let mut body: Vec<String> = Vec::new();
+    for (opening, closing) in [
+        ("pub(super) fn compose_recycle_structure(", "\n    }\n"),
+        ("\nfn recycle_visit_json(", "\n}\n"),
+    ] {
+        let start = text.find(opening).expect("the function is in planning.rs");
+        let rest = &text[start..];
+        let end = rest.find(closing).expect("its body ends");
+        body.extend(code_lines(&rest[..end]).into_iter().map(|(_, line)| line));
+    }
+    assert!(body.len() > 20, "the scan reads the handler: {body:?}");
+    for banned in [
+        "host_mut",
+        "runner(",
+        "Runner",
+        "_mut(",
+        "seal",
+        "phased",
+        ".tick(",
+        "crater",
+        ".set(",
+        "restore",
+        "snapshot(",
+    ] {
+        assert!(
+            !body.iter().any(|line| line.contains(banned)),
+            "compose_recycle_structure or its helper names `{banned}`"
+        );
+    }
+    assert!(
+        body.iter()
+            .any(|line| line.contains("site::own_structure_on_column(")),
+        "compose_recycle_structure reads through the sim's `site::own_structure_on_column`"
+    );
+}
+
 /// S3's `fixq`: `compose_wall_box` reads the frozen world in a Lull and steps
 /// nothing. Its body, comments aside, names no stepping, sealing or mutating
 /// call: no runner, no `host_mut`, no world accessor that writes, no voxel

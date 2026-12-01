@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Recycle a structure from the map.** A click on one of your own structures offers "Recycle
+  this structure", which adds a visit to the beacon it is homed to with the row that recycles
+  it. The gateway composes the visit through the new `compose_recycle_structure` method, since
+  the view does not say which beacon a structure answers to (decisions-log item 251).
 - **Turn a Sentry no Build target holds.** An install row's turn finds the visited beacon's own
   Sentry by its column, whether or not a Build target still holds it, so a Sentry left standing
   by a mandate switch can be turned too; before, the turn failed `no_such_machine` once the

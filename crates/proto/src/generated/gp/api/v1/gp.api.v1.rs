@@ -2715,6 +2715,41 @@ impl ::prost::Name for ComposeBuildTargetResponse {
 const NAME: &'static str = "ComposeBuildTargetResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeBuildTargetResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeBuildTargetResponse".into() }}
+/// One of the calling seat's own structures, from one map click on it
+/// (decisions-log item 251).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeRecycleStructureRequest {
+    /// A voxel of the clicked structure's column. Only its column is read: one
+    /// building stands on a column (decisions-log items 246 and 247).
+    #[prost(message, optional, tag="1")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+}
+impl ::prost::Name for ComposeRecycleStructureRequest {
+const NAME: &'static str = "ComposeRecycleStructureRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeRecycleStructureRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeRecycleStructureRequest".into() }}
+/// The visit that recycles it, as a route step writes it: `beacon_id` is the
+/// handle of the beacon the structure is homed to, `b_NN`, and `row` the
+/// `recycle_structure` row, naming the voxel the structure stands in. It
+/// says `blueprint_id`, what stands there ("sentry", "resonance_spire"), for
+/// a client's words. NOT_FOUND, one answer for all, in the gateway's words
+/// "no structure of yours stands on this column": no live structure of the
+/// calling seat's stands or is going up there (none at all, another seat's,
+/// or a ruin, whose owner is not said). A wall is ground, not a structure,
+/// and is never answered.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeRecycleStructureResponse {
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="2")]
+    pub row: ::core::option::Option<super::super::v1::RecycleStructureRow>,
+    #[prost(string, tag="3")]
+    pub blueprint_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ComposeRecycleStructureResponse {
+const NAME: &'static str = "ComposeRecycleStructureResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeRecycleStructureResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeRecycleStructureResponse".into() }}
 /// What the operator would file on a timeout, so a seat can see the cost of one
 /// (spec section 14). Always qualifies.
 ///
@@ -3628,6 +3663,16 @@ pub enum Method {
     /// steps nothing (AGENTS.md section 3 rule 2). The calling seat's own beacons
     /// only.
     ComposeBuildTarget = 64,
+    /// "compose_recycle_structure" — the visit that recycles one of the calling
+    /// seat's own structures, from one map click on it (decisions-log item
+    /// 251): the beacon the structure is homed to, which a `recycle_structure`
+    /// row must visit, and the row that names its column. A seat's own
+    /// structure is its own to know, but the beacon it is homed to is not on
+    /// the view feed, so a client cannot write the visit from the map without
+    /// it. PHASE_CLOSED outside a Lull, as compose_build_target is and for its
+    /// reasons: it reads the frozen planning world and steps nothing (AGENTS.md
+    /// section 3 rule 2). The calling seat's own structures only.
+    ComposeRecycleStructure = 65,
     // --- Commit --------------------------------------------------------------
 
     /// "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -3711,6 +3756,7 @@ impl Method {
             Self::NewRule => "METHOD_NEW_RULE",
             Self::ComposeWallBox => "METHOD_COMPOSE_WALL_BOX",
             Self::ComposeBuildTarget => "METHOD_COMPOSE_BUILD_TARGET",
+            Self::ComposeRecycleStructure => "METHOD_COMPOSE_RECYCLE_STRUCTURE",
             Self::SubmitPlan => "METHOD_SUBMIT_PLAN",
             Self::SetReady => "METHOD_SET_READY",
             Self::GetSegmentFeed => "METHOD_GET_SEGMENT_FEED",
@@ -3755,6 +3801,7 @@ impl Method {
             "METHOD_NEW_RULE" => Some(Self::NewRule),
             "METHOD_COMPOSE_WALL_BOX" => Some(Self::ComposeWallBox),
             "METHOD_COMPOSE_BUILD_TARGET" => Some(Self::ComposeBuildTarget),
+            "METHOD_COMPOSE_RECYCLE_STRUCTURE" => Some(Self::ComposeRecycleStructure),
             "METHOD_SUBMIT_PLAN" => Some(Self::SubmitPlan),
             "METHOD_SET_READY" => Some(Self::SetReady),
             "METHOD_GET_SEGMENT_FEED" => Some(Self::GetSegmentFeed),

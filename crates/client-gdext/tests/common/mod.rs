@@ -317,13 +317,14 @@ impl Gateway {
     }
 }
 
-/// The planning-wire methods [`fixq_answer`] answers (S3's `fixq`, and decisions-log item 246's
-/// point target).
-const FIXQ_METHODS: [&str; 6] = [
+/// The planning-wire methods [`fixq_answer`] answers (S3's `fixq`, decisions-log item 246's
+/// point target and item 251's recycle).
+const FIXQ_METHODS: [&str; 7] = [
     "new_rule",
     "set_value_text",
     "compose_wall_box",
     "compose_build_target",
+    "compose_recycle_structure",
     "get_beacon",
     "get_vocabulary",
 ];
@@ -350,6 +351,9 @@ fn fixq_answer(method: &str, params: &Json) -> String {
             // A point target on the clicked column, anchored on the ground the gateway reads
             // (decisions-log item 246).
             "compose_build_target" => r#"{"target":{"blueprint_id":"autocannon","anchor":{"voxel":{"x":3,"y":3,"z":2}}}}"#.to_owned(),
+            // The visit that recycles the structure on the clicked column (decisions-log item
+            // 251).
+            "compose_recycle_structure" => r#"{"beacon_id":"b_00","row":{"structure":{"x":4,"y":4,"z":2}},"blueprint_id":"autocannon"}"#.to_owned(),
             // One own beacon's detail with a number setting, and a vocabulary with the wall and
             // the Autocannon, for the burst's typed values, wall box and point target.
             "get_beacon" => r#"{"summary":{"beacon_id":"b_00"},"mandate":"build","settings":[{"pointer":"/retreat_hp_pct","title":"Retreat","value_json":"0","value_text":"0","shape":{"integer":{"min":0,"max":100,"unit":"%","display_unit":"%","zero_title":"retreat off","min_text":"0","max_text":"100"}},"value_title":"retreat off"}]}"#.to_owned(),
