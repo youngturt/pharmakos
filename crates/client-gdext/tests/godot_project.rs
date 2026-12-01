@@ -2869,9 +2869,9 @@ fn every_popup_the_editor_owns_is_opaque() {
 #[test]
 fn the_build_targets_are_marked_from_the_bridges_reading() {
     let editor = read("scripts/editor.gd");
-    assert!(
-        gd_code(&editor, "_draw_state").contains(&"_draw_build(state.get(\"build_targets\", []))")
-    );
+    assert!(gd_code(&editor, "_draw_state").contains(
+        &"_draw_build(state.get(\"build_targets\", []), state.get(\"planned_turns\", []))"
+    ));
     let build = gd_code(&editor, "_draw_build");
     assert!(
         build
@@ -3461,4 +3461,16 @@ fn the_client_and_the_gateway_read_one_message_cap() {
         "the rig refuses a frame past it"
     );
     assert_eq!(pharmakos_proto::transport::MAX_MESSAGE_BYTES, 256 * 1024);
+}
+
+/// Decisions-log item 256: the arc the vista draws is a quarter turn wide, an eighth of a turn
+/// either side of the facing, the width `gp.api.v1.ViewEntity.arc_reach_voxels` pins and the
+/// gateway's `the_arc_is_the_quarter_between_the_two_diagonals` holds to the sim's own quarter.
+#[test]
+fn the_vista_draws_the_arc_a_quarter_turn_wide() {
+    let vista = read("scripts/vista.gd");
+    assert!(
+        vista.contains("const ARC_HALF_TURN := PI / 4.0"),
+        "the vista's arc is an eighth of a turn either side"
+    );
 }

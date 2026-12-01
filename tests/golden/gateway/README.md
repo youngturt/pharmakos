@@ -35,8 +35,8 @@ picker and Visit & change fixtures are byte copies of. The next six are S3's
 `probw`'s: the match's frame and the view's look on the wire (decisions-log
 item 178 (5)). The last five are S3's `fixq`'s: the editor's planning edits
 `set_value_text`, `new_rule` and `compose_wall_box`, `compose_build_target` is S4's
-slice 1's (decisions-log item 243), and `compose_recycle_structure` the map menu's Recycle
-(decisions-log item 251). The last, `save_round_one`, is S3's
+slice 1's (decisions-log item 243), `compose_recycle_structure` the map menu's Recycle
+(decisions-log item 251), and `compose_turn_sentry` its Turn (decisions-log item 256). The last, `save_round_one`, is S3's
 `fpstream`'s: a save's bytes, the format a match leaves on a player's disk (AGENTS.md
 section 5), produced by `crates/gateway/tests/save.rs`.
 
@@ -90,6 +90,7 @@ section 5), produced by `crates/gateway/tests/save.rs`.
 | `compose_wall_box/` | `expected.response.json` | Seat 0's `compose_wall_box` near its core in `tests/editor_wire.rs`' opening Lull: the wall's Build target, its box over the corners' columns from the lowest ground to the rules' least wall height over the highest, its anchor the box's lowest corner |
 | `compose_build_target/` | `expected.response.json` | Seat 0's `compose_build_target` six columns east of its core in `tests/editor_wire.rs`' opening Lull: a Sentry's Build target, its anchor the voxel over that column's ground, facing west |
 | `compose_recycle_structure/` | `expected.response.json` | Seat 0's `compose_recycle_structure` on the column of its Autocannon homed to its second beacon, in `tests/editor_wire.rs`' edited opening Lull: the beacon's handle, `b_01`, the `recycle_structure` row naming the voxel the Autocannon stands in, and what it is |
+| `compose_turn_sentry/` | `expected.response.json` | Seat 0's `compose_turn_sentry` on the column of its Sentry homed to its core, facing south, in `tests/editor_wire.rs`' edited opening Lull: the core's handle, `b_00`, and the `install_rote` row whose turn names the voxel the Sentry stands in and the facing, with no rote (decisions-log item 256) |
 | `save_round_one/` | `expected.lull.json`, `expected.sealed.json` | Round 1 of `tests/save.rs`' two-seat match, both seats sealed through `submit_plan`: the `lull` save taken before the Push and the `sealed` save its Push begins with, as `Save::render` writes them; the test also resumes each committed file and saves the Lull again, byte for byte |
 
 ## What a diff means, case by case

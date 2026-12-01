@@ -231,6 +231,10 @@ pub struct Entity {
     /// another seat's beacon, whose radius would show whether its Spire stands (S2's plan,
     /// decision 5), so no ring is drawn for it and none is guessed.
     pub ring: Option<NonZeroU32>,
+    /// A Sentry's reach, whole voxels, when the view carries it beside its facing
+    /// (`ViewEntity.arc_reach_voxels`; decisions-log item 256): the depth of the arc drawn
+    /// ahead of it, as sent. `None` on everything else.
+    pub arc: Option<NonZeroU32>,
     /// How a structure, a wall or a ruin is drawn (`ViewEntity.Look`, S3's `probw`): the
     /// primitive the gateway's one table names and its size in whole voxels, as sent. `None` on
     /// everything else, which the schema sends no look for.
@@ -460,6 +464,17 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
             Some(NonZeroU32::new(radius).ok_or_else(|| refused("has a sphere of radius zero"))?)
         }
     };
+    // An arc's reach goes with a facing, and has a depth: one on an entity with no heading, or
+    // of nothing, is drawn nowhere the gateway said.
+    let arc = match entity.arc_reach_voxels {
+        None => None,
+        Some(_) if heading.is_none() => {
+            return Err(refused("carries an arc's reach and no facing"));
+        }
+        Some(reach) => {
+            Some(NonZeroU32::new(reach).ok_or_else(|| refused("has an arc of reach zero"))?)
+        }
+    };
     // A look is a structure's, a wall's (a structure entity) or a ruin's, and has a size: one
     // anywhere else, or with an edge of nothing, is drawn nowhere the gateway said.
     let look = match entity.look.as_ref() {
@@ -503,6 +518,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         hp,
         heading,
         ring,
+        arc,
         look,
         title: entity.title.clone(),
         building,
@@ -1525,6 +1541,35 @@ mod tests {
         let mut zero = entity("b_01", view_entity::Kind::Beacon, "seat.0");
         zero.sphere_radius_voxels = Some(0);
         for refused in [on_a_unit, on_a_structure, zero] {
+            let id = refused.id.clone();
+            let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
+            assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
+        }
+    }
+
+    /// A Sentry's arc is the reach the view sent beside its facing (decisions-log item 256),
+    /// carried as sent; a reach with no facing, or a reach of zero, refuses the page rather than
+    /// drawing an arc nobody aimed or an arc of nothing.
+    #[test]
+    fn a_sentrys_arc_is_carried_as_sent_and_an_arc_with_no_facing_is_refused() {
+        let mut aimed = entity("s_1", view_entity::Kind::Structure, "seat.0");
+        aimed.heading = Some(16_384);
+        aimed.arc_reach_voxels = Some(16);
+        let plain = entity("s_2", view_entity::Kind::Structure, "seat.0");
+        let page = decode_page(&with_entities(vec![aimed, plain])).expect("decodes");
+        let arcs: Vec<Option<u32>> = page
+            .entities
+            .iter()
+            .map(|one| one.arc.map(NonZeroU32::get))
+            .collect();
+        assert_eq!(arcs, [Some(16), None]);
+
+        let mut unaimed = entity("s_3", view_entity::Kind::Structure, "seat.0");
+        unaimed.arc_reach_voxels = Some(16);
+        let mut zero = entity("s_4", view_entity::Kind::Structure, "seat.0");
+        zero.heading = Some(0);
+        zero.arc_reach_voxels = Some(0);
+        for refused in [unaimed, zero] {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
             assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");

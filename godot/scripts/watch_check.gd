@@ -491,6 +491,9 @@ func _run() -> void:
 		_finish()
 		return
 	print("[watch-check] round 2: the carried draft opened through get_draft, round 1's sealed bytes")
+	if not await _turn_refused(sealed):
+		_finish()
+		return
 	if not await _recycle_refused(sealed):
 		_finish()
 		return
@@ -960,6 +963,27 @@ func _carried(sealed: PackedByteArray, where: String) -> bool:
 	if int(_editor().get("refusals", 0)) != _asked_refusals:
 		_failures.append("%s: the gateway refused %s of the editor's calls (%d asked for)" % [where, _editor().get("refusals"), _asked_refusals])
 	return await _save_as_offers("", "%s: the carried draft" % where)
+
+
+## Decisions-log item 256: Turn it to face east on a column where no Sentry of the seat's stands
+## is the hosted gateway's refusal, in its words, and nothing is written.
+func _turn_refused(sealed: PackedByteArray) -> bool:
+	var commander: Vector3i = vista.my_commander_at()
+	var ground := Vector3i(commander.x - 8, commander.y, commander.z)
+	var depth := _count(_editor(), "undo_depth")
+	if not vista.bridge.editor_action("turn_east", {"voxel": ground}):
+		_failures.append("Turn it to face east was not taken: %s" % _editor().get("status_key", ""))
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return String(s.get("status_detail", "")) != "" and not s.get("busy", true) and not s.get("pending", true), "the hosted gateway's answer to Turn on an empty column never came"):
+		return false
+	var detail := String(_editor().get("status_detail", ""))
+	if detail != "NOT_FOUND: no Sentry of yours stands on this column":
+		_failures.append("Turn on an empty column said `%s`, not the gateway's refusal" % detail)
+	_take_asked_refusal(detail)
+	if _count(_editor(), "undo_depth") != depth or vista.bridge.editor_bytes() != sealed:
+		_failures.append("Turn on an empty column wrote something")
+	print("[watch-check] round 2: Turn on the empty column %s asked the hosted gateway, which refused it in its words; nothing written" % ground)
+	return true
 
 
 ## **Recycle a structure, on the hosted gateway** (decisions-log item 251): in round 2's Lull,

@@ -2374,6 +2374,11 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
     if let Some(radius) = entity.ring {
         dictionary.set(&"ring".to_variant(), &i64::from(radius.get()).to_variant());
     }
+    // A Sentry's arc, its reach in whole voxels, only where the view carried it beside a facing
+    // (decisions-log item 256): an absent key is "draw no arc", never one of a guessed size.
+    if let Some(reach) = entity.arc {
+        dictionary.set(&"arc".to_variant(), &i64::from(reach.get()).to_variant());
+    }
     // The look only where the view carried one (a structure, a wall, a ruin): `shape` by name
     // and its size in the SIM's axes as sent; a shape this build cannot name refused the page
     // (`view.rs`). The title and the going-up flag as sent (S3's `fixq-c`).

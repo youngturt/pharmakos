@@ -750,38 +750,41 @@ fn a_built_in_seats_sealed_plan_is_the_same_with_and_without_an_advisor_running(
 // The allow-list
 // ---------------------------------------------------------------------------
 
+/// The methods off an advisor's allow-list, with a request each.
+/// `get_draft` joined the list with T17 (decisions-log item 112 (5)): the
+/// advisor never reads a seat's drafts, one at a time any more than all at
+/// once. S3's `fixq`: the editor's planning edits are not on the advisor's
+/// allow-list either; the operator calls none of them (nor item 251's and
+/// item 256's compositions).
+const REFUSED: [(&str, &str); 12] = [
+    ("save_notes", r#"{"notes":"written by the operator"}"#),
+    ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
+    ("list_drafts", "{}"),
+    ("get_draft", r#"{"draft_id":"carried"}"#),
+    ("submit_plan", r#"{"playbook_jsonc":"{}"}"#),
+    ("set_ready", r#"{"ready":true}"#),
+    (
+        "set_value_text",
+        r#"{"playbook_jsonc":"{}","pointer":"/x","typed":"3"}"#,
+    ),
+    ("new_rule", r#"{"playbook_jsonc":"{}"}"#),
+    (
+        "compose_wall_box",
+        r#"{"beacon_id":"b_00","blueprint_id":"wall","corner_a":{"x":1,"y":1,"z":1},"corner_b":{"x":2,"y":1,"z":1}}"#,
+    ),
+    (
+        "compose_build_target",
+        r#"{"beacon_id":"b_00","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
+    ),
+    ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
+    ("compose_turn_sentry", r#"{"at":{"x":1,"y":1,"z":1}}"#),
+];
+
 /// The five methods the design names -- every write and the drafts -- are
 /// answered `FORBIDDEN_SCOPE` to an advisor and audited, and nothing of the
 /// seat's changes; a read on the list is answered.
 #[test]
 fn an_advisor_is_refused_every_method_off_its_allow_list() {
-    // `get_draft` joined the list with T17 (decisions-log item 112 (5)): the
-    // advisor never reads a seat's drafts, one at a time any more than all
-    // at once.
-    // S3's `fixq`: the editor's two new planning edits are not on the
-    // advisor's allow-list either; the operator calls neither.
-    const REFUSED: [(&str, &str); 11] = [
-        ("save_notes", r#"{"notes":"written by the operator"}"#),
-        ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
-        ("list_drafts", "{}"),
-        ("get_draft", r#"{"draft_id":"carried"}"#),
-        ("submit_plan", r#"{"playbook_jsonc":"{}"}"#),
-        ("set_ready", r#"{"ready":true}"#),
-        (
-            "set_value_text",
-            r#"{"playbook_jsonc":"{}","pointer":"/x","typed":"3"}"#,
-        ),
-        ("new_rule", r#"{"playbook_jsonc":"{}"}"#),
-        (
-            "compose_wall_box",
-            r#"{"beacon_id":"b_00","blueprint_id":"wall","corner_a":{"x":1,"y":1,"z":1},"corner_b":{"x":2,"y":1,"z":1}}"#,
-        ),
-        (
-            "compose_build_target",
-            r#"{"beacon_id":"b_00","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
-        ),
-        ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
-    ];
     let mut surface = hosted();
     let before = surface
         .seat_state(Subject::Seat(SeatId::new(0)), SeatId::new(0))

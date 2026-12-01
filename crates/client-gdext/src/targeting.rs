@@ -496,6 +496,11 @@ pub struct BuildMark {
     /// A wall's box as written, its two corners, sim axes; `None` when the target writes none or
     /// this walk cannot read it.
     pub wall_box: Option<[[i32; 3]; 2]>,
+    /// Its rotation's quarter turns as written, for the arc the editor draws at a planned Sentry
+    /// (decisions-log item 256): 0, proto3's north, when unwritten, and `None` when what is
+    /// written is no whole number in a `u32`, so no arc is drawn for it. Drawn, never judged: a
+    /// rotation past 3 is the verifier's to refuse.
+    pub facing: Option<u32>,
 }
 
 /// Every Build target in the playbook `text`, in the file's order: an `add_build_target` row's
@@ -580,13 +585,95 @@ fn build_mark(pointer: String, target: &Json) -> BuildMark {
         .get("wall_box")
         .or_else(|| target.get("wallBox"))
         .and_then(|area| Some([voxel_axes(area.get("min")?)?, voxel_axes(area.get("max")?)?]));
+    let facing = match target
+        .get("rotation_quarter_turns")
+        .or_else(|| target.get("rotationQuarterTurns"))
+    {
+        None => Some(0),
+        // A number that is no `u32` names no facing to draw: no arc.
+        Some(Json::Number(text)) => text.parse::<u32>().ok(),
+        Some(_) => None,
+    };
     BuildMark {
+        facing,
         step: step_of(&pointer),
         pointer,
         blueprint,
         anchor,
         wall_box,
     }
+}
+
+/// One `install_rote` row's turn the playbook writes: the tower it names and the facing asked,
+/// so the editor draws the arc a planned turn leaves (decisions-log item 256).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TurnMark {
+    /// The turn's JSON Pointer in the file.
+    pub pointer: String,
+    /// The tower's voxel as written, sim axes.
+    pub tower: [i32; 3],
+    /// The facing's quarter turns as written: 0, proto3's north, when unwritten, and `None`
+    /// when what is written is no whole number in a `u32`, so no arc is drawn for it.
+    pub facing: Option<u32>,
+}
+
+/// Every turn the playbook `text` writes, in the file's order: an `install_rote` row's `turn`,
+/// in either of proto JSON's spellings. Read laxly, like [`build_targets`]: a turn whose tower
+/// this walk cannot read is not listed, and whether the turn names a Sentry, and which way it
+/// may face, is the verifier's and the gateway's. A text that is not JSON once its comments
+/// are gone names none.
+#[must_use]
+pub fn planned_turns(text: &str) -> Vec<TurnMark> {
+    fn walk(value: &Json, pointer: &mut String, out: &mut Vec<TurnMark>) {
+        match value {
+            Json::Object(entries) => {
+                for (key, child) in entries {
+                    let mark = pointer.len();
+                    pointer.push('/');
+                    pointer.push_str(&key.replace('~', "~0").replace('/', "~1"));
+                    let row = key == "install_rote" || key == "installRote";
+                    if row
+                        && let Some(turn) = child.get("turn")
+                        && let Some(tower) = turn.get("tower").and_then(voxel_axes)
+                    {
+                        let facing = match turn
+                            .get("rotation_quarter_turns")
+                            .or_else(|| turn.get("rotationQuarterTurns"))
+                        {
+                            None => Some(0),
+                            // A number that is no `u32` names no facing to draw: no arc.
+                            Some(Json::Number(text)) => text.parse::<u32>().ok(),
+                            Some(_) => None,
+                        };
+                        out.push(TurnMark {
+                            pointer: format!("{pointer}/turn"),
+                            tower,
+                            facing,
+                        });
+                    } else {
+                        walk(child, pointer, out);
+                    }
+                    pointer.truncate(mark);
+                }
+            }
+            Json::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    let mark = pointer.len();
+                    pointer.push('/');
+                    pointer.push_str(&index.to_string());
+                    walk(item, pointer, out);
+                    pointer.truncate(mark);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(document) = crate::editor::lax_document(text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    walk(&document, &mut String::new(), &mut out);
+    out
 }
 
 /// A `gp.v1.Voxel` object's axes. An absent axis is zero, proto3 JSON's own rule for an
@@ -665,6 +752,38 @@ pub(crate) fn at_pointer<'a>(document: &'a Json, pointer: &str) -> Option<&'a Js
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The planned turns are read as written** (decisions-log item 256): each `install_rote`
+    /// row's turn, in either spelling, with its tower and facing; north when the facing is left
+    /// out; a facing that is no `u32` names none; a turn with no readable tower and a row with no
+    /// turn are not listed.
+    #[test]
+    fn the_planned_turns_are_read_as_written() {
+        let text = r#"{"declarative":{"route":[{"interface":{"rows":[
+            {"install_rote":{"turn":{"tower":{"x":20,"y":20,"z":12},"rotation_quarter_turns":2}}},
+            {"installRote":{"turn":{"tower":{"x":22,"y":20,"z":12}}}},
+            {"install_rote":{"turn":{"tower":{"x":24,"y":20,"z":12},"rotation_quarter_turns":-1}}},
+            {"install_rote":{"turn":{"rotation_quarter_turns":1}}},
+            {"install_rote":{"rote":{"id":"r"}}}
+        ]}}]}}"#;
+        let turns = planned_turns(text);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|turn| (turn.tower, turn.facing))
+                .collect::<Vec<_>>(),
+            [
+                ([20, 20, 12], Some(2)),
+                ([22, 20, 12], Some(0)),
+                ([24, 20, 12], None),
+            ]
+        );
+        assert_eq!(
+            turns.first().map(|turn| turn.pointer.as_str()),
+            Some("/declarative/route/0/interface/rows/0/install_rote/turn")
+        );
+        assert!(planned_turns("not json").is_empty());
+    }
 
     /// **Every Build target in the text is read for its mark** (S3's `fixp`, P6b finding 7): an
     /// `add_build_target` row's voxel, a placement's mandate's targets with an `on` anchor and a

@@ -101,6 +101,18 @@ const NAME_RANGE := 55.0
 const RING_WIDTH := 0.35
 const RING_LIFT := 0.15
 const RING_COLOUR := Color(1.0, 0.62, 0.20, 0.85)
+## A Sentry's arc (decisions-log item 256): a quarter of a sphere ahead of it out to the reach the
+## view sent, drawn in the marker's own frame, so it turns with the facing the marker turns to. The arc is
+## the sim's quarter, its two edges the diagonals either side of the facing (`ARC_HALF_TURN`, an
+## eighth of a turn each side). PLACEHOLDER: the arc's look — OWNER, at S6.
+const ARC_COLOUR := Color(1.0, 0.25, 0.2, 0.22)
+const ARC_LIFT := 0.12
+const ARC_HALF_TURN := PI / 4.0
+const ARC_SEGMENTS := 24
+## How many bands the wedge's curved face is drawn in, from straight down to straight up.
+const ARC_ROWS := 12
+## How many straight pieces a planned Sentry's arc outline is drawn in.
+const PLANNED_ARC_STEPS := 16
 ## A look's primitive within its voxels: a tower's width as a share of its narrower side, a dish's
 ## foot as a share of its rim and its height as a share of the look's, and how see-through a
 ## structure the gateway says is going up is drawn, all presentation of the view's own words.
@@ -232,14 +244,15 @@ func beacons() -> Array:
 ## gateway gives it, the slab `gateway.proto` defines as a wall's, not by a name of the
 ## vocabulary's. Each: `id`, `owner`, `at` (the voxel
 ## the view names) and `position`, the middle of the body as drawn, footprint and height, for the
-## editor to pick by screen distance as it picks beacons.
+## editor to pick by screen distance as it picks beacons; and `arc`, the reach of the arc drawn on
+## it, 0 for none, which is how the editor knows a structure takes a turn (decisions-log item 256).
 func structures() -> Array:
 	var out := []
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
 		if marker["kind"] == "structure" and String((marker["look"] as Dictionary).get("shape", "")) != "slab":
 			var body: Node3D = marker["node"].get_node("Body")
-			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position})
+			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position, "arc": int(marker["arc"])})
 	return out
 
 
@@ -298,6 +311,7 @@ func _show(entities: Array, snap: bool) -> void:
 				"yaw": null,
 				"fill": node.get_node_or_null("Bar/Fill"),
 				"ring": 0,
+				"arc": 0,
 				"look": entity.get("look", {}),
 				"title": String(entity.get("title", "")),
 				"building": entity.get("building", false),
@@ -308,6 +322,7 @@ func _show(entities: Array, snap: bool) -> void:
 		marker["yaw"] = float(entity["yaw"]) if entity.has("yaw") else null
 		_set_bar(marker, entity)
 		_set_ring(marker, entity)
+		_set_arc(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -365,6 +380,130 @@ func _set_ring(marker: Dictionary, entity: Dictionary) -> void:
 	marker["ring"] = radius
 	if radius > 0:
 		node.add_child(_ring(radius))
+
+
+## Draws a Sentry's arc at the reach the view sent beside its facing, replacing the drawn one
+## when the reach changes and taking it away when the view sends none (decisions-log item 256).
+## The bridge refuses a reach with no facing, and a reach of zero.
+func _set_arc(marker: Dictionary, entity: Dictionary) -> void:
+	var reach: int = 0
+	if entity.has("arc"):
+		var read: Variant = Values.int_of(entity["arc"])
+		if read is int:
+			reach = read
+		else:
+			push_warning(Values.unreadable_text(Strings.text("value_arc"), read))
+	if reach == int(marker["arc"]):
+		return
+	var node: Node3D = marker["node"]
+	var drawn := node.get_node_or_null("Arc")
+	if drawn != null:
+		node.remove_child(drawn)
+		drawn.queue_free()
+	marker["arc"] = reach
+	if reach > 0:
+		node.add_child(_arc(reach))
+
+
+## The space a Sentry's gun reaches, drawn translucent ahead of the marker along its own +z, the
+## way a turned marker faces: the quarter between the two diagonals either side of it, seen from
+## above, out to `reach` voxels in three dimensions (the sim's range test), so a quarter of a
+## sphere: its curved face and its two flat sides. Ground the wedge passes through is ground it
+## reaches. A drawing of what was sent.
+static func _arc(reach: int) -> MeshInstance3D:
+	var points := PackedVector3Array()
+	var radius := float(reach)
+	for row in ARC_ROWS:
+		var low := -PI / 2.0 + PI * float(row) / float(ARC_ROWS)
+		var high := -PI / 2.0 + PI * float(row + 1) / float(ARC_ROWS)
+		for step in ARC_SEGMENTS:
+			var turn := -ARC_HALF_TURN + 2.0 * ARC_HALF_TURN * float(step) / float(ARC_SEGMENTS)
+			var next := -ARC_HALF_TURN + 2.0 * ARC_HALF_TURN * float(step + 1) / float(ARC_SEGMENTS)
+			var a := _on_sphere(turn, low) * radius
+			var b := _on_sphere(next, low) * radius
+			var c := _on_sphere(next, high) * radius
+			var d := _on_sphere(turn, high) * radius
+			points.append_array([a, b, c, a, c, d])
+		# The two flat sides, each a half disc standing on a diagonal.
+		for side in [-ARC_HALF_TURN, ARC_HALF_TURN]:
+			points.append_array([Vector3.ZERO, _on_sphere(side, low) * radius, _on_sphere(side, high) * radius])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var wedge := ArrayMesh.new()
+	wedge.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = ARC_COLOUR
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	wedge.surface_set_material(0, paint)
+	var arc := MeshInstance3D.new()
+	arc.name = "Arc"
+	arc.mesh = wedge
+	arc.position = Vector3(0.0, ARC_LIFT, 0.0)
+	return arc
+
+
+## The point of the unit sphere `turn` round from +z towards +x and `rise` up from level.
+static func _on_sphere(turn: float, rise: float) -> Vector3:
+	return Vector3(sin(turn) * cos(rise), sin(rise), cos(turn) * cos(rise))
+
+
+## A planned Sentry's arc, as an outline into `mesh`: from `centre` (world axes) out `reach`
+## voxels along the way `facing` points (quarter turns clockwise from north: north is the world's
+## +z, east its +x), between the two diagonals either side of it, as a standing Sentry's arc is
+## drawn (decisions-log item 256). `facing` is the file's, as the bridge read it, and `reach` the
+## vocabulary's for its blueprint; either missing or unreadable draws nothing. A drawing of what
+## the file and the vocabulary say, kept here so the editor's typed-input script converts nothing.
+func planned_arc(mesh: ImmediateMesh, centre: Vector3, facing: Variant, reach: Variant) -> void:
+	var quarters: Variant = Values.int_of(facing) if facing != null else null
+	var depth: Variant = Values.int_of(reach) if reach != null else null
+	# A facing past the four is the verifier's to refuse: no arc is drawn for it, never a wrapped one.
+	if not (quarters is int and depth is int) or int(depth) <= 0 or int(quarters) < 0 or int(quarters) > 3:
+		return
+	var ahead := float(int(quarters)) * PI / 2.0
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	var last := centre
+	for step in PLANNED_ARC_STEPS + 1:
+		var turn := ahead - ARC_HALF_TURN + 2.0 * ARC_HALF_TURN * float(step) / float(PLANNED_ARC_STEPS)
+		var point := centre + Vector3(sin(turn), 0.0, cos(turn)) * float(depth)
+		mesh.surface_add_vertex(last)
+		mesh.surface_add_vertex(point)
+		last = point
+	mesh.surface_add_vertex(last)
+	mesh.surface_add_vertex(centre)
+	# The two flat sides' rims, from straight down to straight up on each diagonal: the reach is
+	# a distance in three dimensions.
+	for side in [ahead - ARC_HALF_TURN, ahead + ARC_HALF_TURN]:
+		var below := centre + _on_sphere(side, -PI / 2.0) * float(depth)
+		for row in PLANNED_ARC_STEPS:
+			var rise := -PI / 2.0 + PI * float(row + 1) / float(PLANNED_ARC_STEPS)
+			var point := centre + _on_sphere(side, rise) * float(depth)
+			mesh.surface_add_vertex(below)
+			mesh.surface_add_vertex(point)
+			below = point
+	mesh.surface_end()
+
+
+## A planned turn's arc, as an outline into `mesh`: at `centre`, the world position of the turn's
+## `tower` voxel, facing the way the file asks, out to the reach of the arc this vista draws on
+## the structure standing on that column; nothing where none stands or none is drawn
+## (decisions-log item 256). The reach is the view's, matched by column; nothing is named.
+func planned_turn_arc(mesh: ImmediateMesh, tower: Vector3i, centre: Vector3, facing: Variant) -> void:
+	for id in _markers:
+		var marker: Dictionary = _markers[id]
+		var at: Vector3i = marker["at"]
+		if marker["kind"] == "structure" and int(marker["arc"]) > 0 and at.x == tower.x and at.y == tower.y:
+			planned_arc(mesh, centre, facing, marker["arc"])
+			return
+
+
+## The reach of the arc drawn on the marker the view calls `id`, in voxels; 0 for none.
+func arc_of(id: String) -> int:
+	if not _markers.has(id):
+		return 0
+	return int(_markers[id]["arc"])
 
 
 ## A flat ring of `radius` voxels round the marker's feet, on the plane of its voxel.

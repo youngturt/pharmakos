@@ -767,11 +767,12 @@ pub struct OwnStructure {
 /// column (decisions-log items 246 and 247), so at most one does. A ruin is
 /// nobody's and is not answered, nor is another seat's structure.
 ///
-/// Public for one reader outside the sim: the gateway's
-/// `compose_recycle_structure` (decisions-log item 251), a planning read over
-/// the frozen world in a Lull, which answers the visit a `recycle_structure`
-/// row needs from a click on the structure. It reads the structure table and
-/// steps nothing.
+/// Public for two readers outside the sim: the gateway's
+/// `compose_recycle_structure` (decisions-log item 251) and
+/// `compose_turn_sentry` (item 256), planning reads over the frozen world in a
+/// Lull, which answer the visit a `recycle_structure` row, or an
+/// `install_rote` row's turn, needs from a click on the structure. It reads the
+/// structure table and steps nothing.
 #[must_use]
 pub fn own_structure_on_column(
     world: &World,

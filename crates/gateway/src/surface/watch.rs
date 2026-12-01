@@ -350,6 +350,9 @@ struct Condition {
     heading: Option<u32>,
     /// True on a structure going up, where the viewer may be told it.
     building: bool,
+    /// A Sentry's reach, whole voxels, set exactly where its facing is
+    /// (decisions-log item 256).
+    arc_reach: Option<u32>,
     /// How a structure or a wall is drawn.
     look: Option<Look>,
 }
@@ -673,10 +676,17 @@ fn visible_structures<V: Vision>(
         } else {
             None
         };
+        // Its reach beside its facing, so the client draws the arc it never
+        // computes (decisions-log item 256).
+        let arc_reach = match heading {
+            Some(_) => Some(view::sentry_reach(world.rules())?),
+            None => None,
+        };
         let condition = Condition {
             hp,
             heading,
             building,
+            arc_reach,
             look: Some(Look {
                 shape: view::structure_shape(kind),
                 size: view::STRUCTURE_SIZE,
@@ -1189,6 +1199,12 @@ fn entity(
     }
     if let Some(heading) = condition.heading {
         entries.push((String::from("heading"), Json::Number(heading.to_string())));
+    }
+    if let Some(reach) = condition.arc_reach {
+        entries.push((
+            String::from("arc_reach_voxels"),
+            Json::Number(reach.to_string()),
+        ));
     }
     if condition.building {
         entries.push((String::from("building"), Json::Bool(true)));

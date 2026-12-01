@@ -203,6 +203,10 @@ const ITEM_COVER_NEAREST := 5
 const ITEM_GHOST := 6
 ## A structure's menu: Recycle this structure.
 const ITEM_RECYCLE_STRUCTURE := 7
+## A structure's menu, on one the view draws an arc on: Turn it to face north, east, south or
+## west (decisions-log item 256), in that order.
+const ITEM_TURN_FIRST := 14
+const TURNS := ["turn_north", "turn_east", "turn_south", "turn_west"]
 const ITEM_LOW := 11
 const ITEM_NORMAL := 12
 const ITEM_HIGH := 13
@@ -837,6 +841,10 @@ func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
 	_menu_targets = {}
 	_menu.clear()
 	_menu.add_item(Strings.text("menu_recycle_structure"), ITEM_RECYCLE_STRUCTURE)
+	# A structure the view draws an arc on takes a turn: the arc is the view's word, not a name.
+	if structure.get("arc", 0) > 0:
+		for index in TURNS.size():
+			_menu.add_item(Strings.text("menu_" + String(TURNS[index])), ITEM_TURN_FIRST + index)
 	_menu.position = Vector2i(at)
 	_menu.popup()
 
@@ -982,6 +990,8 @@ func _on_menu(id: int) -> void:
 			act("recycle", target)
 		ITEM_RECYCLE_STRUCTURE:
 			act("recycle_structure", target)
+		ITEM_TURN_FIRST, ITEM_TURN_FIRST + 1, ITEM_TURN_FIRST + 2, ITEM_TURN_FIRST + 3:
+			act(String(TURNS[id - ITEM_TURN_FIRST]), target)
 		ITEM_PLACE:
 			act("place", target)
 		ITEM_COVER, ITEM_COVER_NEAREST:
@@ -1034,7 +1044,7 @@ func _draw_state(state: Dictionary) -> void:
 	_draw_this_round(String(state.get("this_round", "")))
 	_draw_chips(state.get("chips", []), state.get("chips_current", false), state.get("has_text", false), unchecked_text(state, "chips"))
 	_draw_attack(state.get("attack_targets", []))
-	_draw_build(state.get("build_targets", []))
+	_draw_build(state.get("build_targets", []), state.get("planned_turns", []))
 	_draw_dormant(state.get("dormant", {}))
 	# The report the meter draws describes the text on screen only while the rows do. A Load the
 	# verifier refused opened nothing, so the text on screen is still the one it counted.
@@ -2080,7 +2090,7 @@ func _draw_attack(targets: Array) -> void:
 ## `get_map_summary` lists it this Lull), and a wall's box drawn as the outline of its two corners
 ## as written. It decides nothing: an anchor it cannot read, or a vent it does not list, is not
 ## drawn, and its line says so. The verdict on each target is the verifier's, on the rows.
-func _draw_build(targets: Array) -> void:
+func _draw_build(targets: Array, turns: Array = []) -> void:
 	for child in _build_marks.get_children():
 		child.queue_free()
 	var boxes: ImmediateMesh = _build_boxes.mesh
@@ -2110,8 +2120,25 @@ func _draw_build(targets: Array) -> void:
 			_build_marks.add_child(mark)
 		if target.get("has_box", false):
 			_box_outline(boxes, target["box_min"], target["box_max"])
+		# A planned structure that fires on an arc gets its arc drawn from the facing the file
+		# writes and the reach the vocabulary sends for its blueprint (decisions-log item 256).
+		if at != null:
+			vista.planned_arc(boxes, _world(at), target.get("facing"), _arc_reach_of(String(target.get("blueprint", ""))))
+	# Each turn the file writes draws the arc it would leave: at the Sentry standing on its
+	# tower's column, with the reach the view draws on it (decisions-log item 256).
+	for turn in turns:
+		vista.planned_turn_arc(boxes, turn["tower"], _world(turn["tower"]), turn.get("facing"))
 	_build_label.text = "\n".join(lines) if not lines.is_empty() else Strings.text("build_none")
 	_build_label.accessibility_name = _build_label.text
+
+
+## The arc reach the vocabulary sends for blueprint `id`, as sent; null for a blueprint the
+## vocabulary sends none for, or does not list.
+func _arc_reach_of(id: String) -> Variant:
+	for entry in _vocabulary.get("blueprints", []):
+		if String(entry.get("name", "")) == id:
+			return entry.get("arc_reach")
+	return null
 
 
 ## The outline of the box whose corners are the voxels `low` and `high` (inclusive, as written,

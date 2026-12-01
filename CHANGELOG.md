@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **See a Sentry's arc, and turn it from the map.** A Sentry's arc, the ground it fires over,
+  is drawn on the map during the Push and in the editor, where each planned Sentry's arc is
+  drawn too. A click on one of your Sentries offers to turn it to face north, east, south or
+  west (decisions-log item 256).
 - **Install and edit a rote in the editor.** A beacon's Visit & change menu offers "Install a
   rote", listing the library's rotes. Each card of an installed rote can be relabelled, given
   another reading or action, moved up or down, copied or removed in the rule list, and a

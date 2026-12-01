@@ -20,6 +20,8 @@
 //! check, not the client, says whether a pick is a legal one: the client lists names and
 //! judges none (decisions-log item 160 (4)).
 
+use std::num::NonZeroU32;
+
 use pharmakos_proto::gp::api::v1::reference_shape::Kind;
 use pharmakos_proto::gp::api::v1::value_shape::Shape;
 use pharmakos_proto::gp::api::v1::vocabulary_entry::AnchorShape as WireAnchorShape;
@@ -112,6 +114,11 @@ pub struct Entry {
     /// On a blueprint, how its Build target is anchored, as the gateway read it from the
     /// verifier's table (`VocabularyEntry.anchor_shape`).
     pub anchor_shape: AnchorShape,
+    /// On a blueprint of a structure that fires on an arc, its reach in whole voxels, as sent
+    /// (`VocabularyEntry.arc_reach_voxels`; decisions-log item 256); `None` on every other entry.
+    /// A reach of zero, or a reach on an entry that is no blueprint, refuses the whole answer, as
+    /// the view's arc does.
+    pub arc_reach: Option<NonZeroU32>,
 }
 
 /// How a blueprint's Build target is anchored, as `get_vocabulary` names it (S3's `fixq`).
@@ -177,7 +184,9 @@ pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
     let canonical = enums::canonical("gp.api.v1.GetVocabularyResponse", &answer);
     let response: GetVocabularyResponse = json::decode_json(&canonical)?;
     let entries = |list: Vec<VocabularyEntry>| -> Result<Vec<Entry>, BridgeError> {
-        list.into_iter().map(entry_of).collect()
+        list.into_iter()
+            .map(|entry| entry_of(entry, Reach::Refused))
+            .collect()
     };
     let mut families = Vec::with_capacity(response.families.len());
     for family in response.families {
@@ -191,7 +200,11 @@ pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
     Ok(Vocabulary {
         families,
         mandates: entries(response.mandates)?,
-        blueprints: entries(response.blueprints)?,
+        blueprints: response
+            .blueprints
+            .into_iter()
+            .map(|entry| entry_of(entry, Reach::Carried))
+            .collect::<Result<_, _>>()?,
         queue_blueprints: entries(response.queue_blueprints)?,
         groups: entries(response.groups)?,
         rotes: entries(response.rotes)?,
@@ -219,7 +232,29 @@ pub fn vocabulary_of_text(text: &str) -> Result<Vocabulary, BridgeError> {
     }
 }
 
-fn entry_of(entry: VocabularyEntry) -> Result<Entry, BridgeError> {
+/// Whether an entry's list may carry an arc's reach: the blueprints alone (decisions-log item 256).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Carried,
+    Refused,
+}
+
+fn entry_of(entry: VocabularyEntry, reach: Reach) -> Result<Entry, BridgeError> {
+    let arc_reach = match (entry.arc_reach_voxels, reach) {
+        (None, _) => None,
+        (Some(_), Reach::Refused) => {
+            return Err(BridgeError::Rpc(format!(
+                "`{}` carries an arc's reach, which only a blueprint may",
+                entry.name
+            )));
+        }
+        (Some(voxels), Reach::Carried) => Some(NonZeroU32::new(voxels).ok_or_else(|| {
+            BridgeError::Rpc(format!(
+                "blueprint `{}` carries an arc's reach of zero",
+                entry.name
+            ))
+        })?),
+    };
     let mut parameters = Vec::with_capacity(entry.parameters.len());
     for parameter in entry.parameters {
         parameters.push(Parameter {
@@ -239,6 +274,7 @@ fn entry_of(entry: VocabularyEntry) -> Result<Entry, BridgeError> {
             Ok(WireAnchorShape::Box) => AnchorShape::Box,
             Ok(WireAnchorShape::Unspecified) | Err(_) => AnchorShape::Unnamed,
         },
+        arc_reach,
     })
 }
 
@@ -787,6 +823,7 @@ mod tests {
             skeleton_json: skeleton.to_owned(),
             locked: locked.map(str::to_owned),
             anchor_shape: AnchorShape::Unnamed,
+            arc_reach: None,
         };
         let row = r#"{"install_rote":{"rote":{"id":"a","machine":"m","cards":[]}}}"#;
         assert_eq!(
@@ -1054,6 +1091,34 @@ mod tests {
         assert!(vocabulary_of(&answer(r#"["below","above"]"#)).is_ok());
     }
 
+    /// An arc's reach is a blueprint's alone, and never zero (decisions-log item 256): a reach of
+    /// zero, or one on a mandate, refuses the whole answer, as the view refuses an arc of nothing.
+    #[test]
+    fn an_arc_reach_of_zero_or_off_a_blueprint_refuses_the_vocabulary() {
+        let read = |text: &str| json::read(text).expect("json");
+        let carried = vocabulary_of(&read(
+            r#"{"blueprints":[{"name":"sentry","title":"Sentry","skeleton_json":"{}","arc_reach_voxels":16}]}"#,
+        ))
+        .expect("a blueprint's reach reads");
+        assert_eq!(
+            carried
+                .blueprints
+                .first()
+                .and_then(|entry| entry.arc_reach)
+                .map(NonZeroU32::get),
+            Some(16)
+        );
+        for refused in [
+            r#"{"blueprints":[{"name":"sentry","title":"Sentry","skeleton_json":"{}","arc_reach_voxels":0}]}"#,
+            r#"{"mandates":[{"name":"build","title":"Build","skeleton_json":"{}","arc_reach_voxels":16}]}"#,
+        ] {
+            assert!(
+                matches!(vocabulary_of(&read(refused)), Err(BridgeError::Rpc(_))),
+                "{refused}"
+            );
+        }
+    }
+
     /// The Remove list draws each target's line beside it, so lines that do not pair with the
     /// targets one for one are refused whole: a line beside the wrong target removes the wrong one.
     #[test]
@@ -1112,6 +1177,7 @@ mod tests {
             skeleton_json: skeleton.to_owned(),
             locked: locked.map(str::to_owned),
             anchor_shape: AnchorShape::Point,
+            arc_reach: None,
         };
         assert_eq!(
             compact(&mandate_row(&entry("defend", "{}", None)).expect("a row")),
