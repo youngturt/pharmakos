@@ -16,6 +16,10 @@
 #
 # The map route surface (spec section 13):
 #   * click one of your beacons: Visit & change (a priority row), Go here, or Recycle;
+#   * click one of your structures: Recycle this structure, a visit to the beacon it is homed
+#     to with a `recycle_structure` row, both composed by the gateway from the clicked column
+#     (`compose_recycle_structure`, decisions-log item 251); another seat's structure, or a
+#     ruin, opens no menu of its own, and the click goes to the ground under it as before;
 #   * click the ground: Go here, or Place beacon - the ghost shows QUICK's verdict for this
 #     click (per click at the skeleton, not live on hover: plan T19 amendment).
 #     PLACEHOLDER: the ghost per click, not live on hover — OWNER, S6 (w6 notes A4 item 5);
@@ -197,6 +201,8 @@ const ITEM_COVER := 4
 const ITEM_COVER_NEAREST := 5
 ## The ground menu's first line: the ghost's words, a line and not an action.
 const ITEM_GHOST := 6
+## A structure's menu: Recycle this structure.
+const ITEM_RECYCLE_STRUCTURE := 7
 const ITEM_LOW := 11
 const ITEM_NORMAL := 12
 const ITEM_HIGH := 13
@@ -727,6 +733,11 @@ func map_click(at: Vector2, alt: bool) -> bool:
 		_take_map_click()
 		_on_beacon_clicked(beacon, alt, at)
 		return true
+	var structure := _own_structure_under(camera, at)
+	if not structure.is_empty():
+		_take_map_click()
+		_on_structure_clicked(structure, at)
+		return true
 	var vent := _vent_under(camera, at)
 	if not vent.is_empty():
 		_take_map_click()
@@ -793,6 +804,39 @@ func _beacon_under(camera: Camera3D, at: Vector2) -> Dictionary:
 			best_distance = distance
 			best = beacon
 	return best
+
+
+## The structure of the seat's own nearest the click on screen, within PICK_PIXELS, as the vista
+## draws them; empty when there is none. Menu routing, not a rule: the owner is the gateway's own
+## field on the view, as for a beacon, and another seat's structure is left to the ground pick.
+func _own_structure_under(camera: Camera3D, at: Vector2) -> Dictionary:
+	var best := {}
+	var best_distance := PICK_PIXELS
+	for structure in vista.structures():
+		if String(structure["owner"]) != vista.my_seat:
+			continue
+		var where: Vector3 = structure["position"]
+		if camera.is_position_behind(where):
+			continue
+		var distance := camera.unproject_position(where).distance_to(at)
+		if distance <= best_distance:
+			best_distance = distance
+			best = structure
+	return best
+
+
+## A click on one of the seat's own structures offers to recycle it: the bridge asks the gateway
+## for the visit, since the beacon a structure is homed to is not on the view.
+func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
+	var where: Vector3i = structure["at"]
+	_selector = ""
+	_beacon_label.text = Strings.text("structure_heading", {"x": where.x, "y": where.y})
+	_menu_target = {"voxel": where}
+	_menu_targets = {}
+	_menu.clear()
+	_menu.add_item(Strings.text("menu_recycle_structure"), ITEM_RECYCLE_STRUCTURE)
+	_menu.position = Vector2i(at)
+	_menu.popup()
 
 
 ## The heat vent nearest the click on screen, within PICK_PIXELS, as the bridge lists the
@@ -934,6 +978,8 @@ func _on_menu(id: int) -> void:
 			act("go", target)
 		ITEM_RECYCLE:
 			act("recycle", target)
+		ITEM_RECYCLE_STRUCTURE:
+			act("recycle_structure", target)
 		ITEM_PLACE:
 			act("place", target)
 		ITEM_COVER, ITEM_COVER_NEAREST:

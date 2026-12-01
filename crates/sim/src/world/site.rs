@@ -750,6 +750,49 @@ pub(crate) fn own_building_on(world: &World, seat: SeatId, x: i32, y: i32) -> bo
     world.ground().own_building_on(seat, x, y)
 }
 
+/// One of a seat's own live structures, as [`own_structure_on_column`]
+/// answers it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OwnStructure {
+    /// The beacon it is homed to: the one a `recycle_structure` row visits.
+    pub home: BeaconId,
+    /// What it is.
+    pub kind: StructureKind,
+    /// The voxel it stands in, on its column's ground.
+    pub at: [i32; 3],
+}
+
+/// The live structure of `seat`'s that stands, or is going up, on the column
+/// `(x, y)`, whichever beacon it is homed to: one building stands on a
+/// column (decisions-log items 246 and 247), so at most one does. A ruin is
+/// nobody's and is not answered, nor is another seat's structure.
+///
+/// Public for one reader outside the sim: the gateway's
+/// `compose_recycle_structure` (decisions-log item 251), a planning read over
+/// the frozen world in a Lull, which answers the visit a `recycle_structure`
+/// row needs from a click on the structure. It reads the structure table and
+/// steps nothing.
+#[must_use]
+pub fn own_structure_on_column(
+    world: &World,
+    seat: SeatId,
+    x: i32,
+    y: i32,
+) -> Option<OwnStructure> {
+    let structures = world.structures();
+    let row = structures
+        .seats()
+        .iter()
+        .zip(structures.hit_points().iter().zip(structures.positions()))
+        .position(|(owner, (hp, at))| {
+            *owner == seat.raw() && hp.is_alive() && crate::targeting::column_of(*at) == [x, y]
+        })?;
+    let kind = StructureKind::from_id(*structures.kinds().get(row)?)?;
+    let home = *structures.homes().get(row)?;
+    let at = structures.positions().get(row)?.map(Fx::floor_voxels);
+    Some(OwnStructure { home, kind, at })
+}
+
 /// [`ground_under_walls`], one unit to `meter` a voxel of the column's fall
 /// it reads ([`crate::seams::Meter`]; dunit part 2): what [`check_wall`]
 /// charges a decision committing a wall row.
@@ -2812,6 +2855,61 @@ mod tests {
             match_settings: MatchSettings::default(),
         })
         .unwrap_or_else(|error| panic!("the committed table describes a world: {error}"))
+    }
+
+    /// Decisions-log item 251: `own_structure_on_column` answers the seat's
+    /// own live structure with its home, its kind and the voxel it stands in;
+    /// another seat's is not answered, nor a neighbouring column, nor a ruin,
+    /// which is nobody's, so a click on a ruin tells its former owner nothing.
+    #[test]
+    fn own_structure_on_column_answers_only_a_live_structure_of_the_seats() {
+        let mut world = world();
+        let (mine, theirs) = (SeatId::new(0), SeatId::new(1));
+        let core =
+            crate::power::core_of(&world, mine).unwrap_or_else(|| panic!("seat 0 has a core"));
+        let row = world
+            .beacons()
+            .row_of(core)
+            .unwrap_or_else(|_| panic!("the core has a row"))
+            .index();
+        let [x, y] = crate::targeting::column_of(
+            world
+                .beacons()
+                .positions()
+                .get(row)
+                .copied()
+                .unwrap_or_else(|| panic!("the core has a position")),
+        );
+        let at = world.standing_point([x + 6, y + 3, 0]);
+        assert!(
+            world
+                .raise_structure(mine, core, StructureKind::Sentry, at)
+                .is_some()
+        );
+        let [sx, sy] = crate::targeting::column_of(at);
+        let found = super::own_structure_on_column(&world, mine, sx, sy)
+            .unwrap_or_else(|| panic!("the Sentry is answered"));
+        assert_eq!(
+            (found.home, found.kind, found.at),
+            (core, StructureKind::Sentry, at.map(Fx::floor_voxels))
+        );
+        assert!(
+            super::own_structure_on_column(&world, theirs, sx, sy).is_none(),
+            "another seat's"
+        );
+        assert!(
+            super::own_structure_on_column(&world, mine, sx + 1, sy).is_none(),
+            "a neighbouring column"
+        );
+        world.ruin_structures(Some(core), None);
+        assert!(
+            world.structures().ids().len() == 1,
+            "the ruin still holds its row"
+        );
+        assert!(
+            super::own_structure_on_column(&world, mine, sx, sy).is_none(),
+            "a ruin"
+        );
     }
 
     /// A fallen core's bore holds its column only up to the generated

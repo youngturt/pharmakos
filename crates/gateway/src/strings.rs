@@ -1302,6 +1302,11 @@ pub const TARGET_ON_A_WALL: &str = "a wall stands here: a wall tops this column,
 /// `compose_build_target`: a beacon or a structure of the seat's own stands
 /// on the column (decisions-log item 246).
 pub const TARGET_ON_OWN_BUILDING: &str = "a building of your own stands on this column: one building stands on a column, so a target here would wait";
+/// `compose_recycle_structure`: no live structure of the calling seat's
+/// stands on the column (decisions-log item 251): none at all, another
+/// seat's, or a ruin. One answer for all, so it says nothing of another
+/// seat's structure.
+pub const NO_OWN_STRUCTURE_HERE: &str = "no structure of yours stands on this column";
 /// `compose_build_target`: a rotation past three quarter turns.
 pub const TARGET_ROTATION_PAST_THREE: &str =
     "`rotation_quarter_turns` is 0 to 3: quarter turns clockwise from north";

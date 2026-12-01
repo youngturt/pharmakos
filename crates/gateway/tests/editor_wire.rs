@@ -252,6 +252,10 @@ fn the_new_planning_methods_are_closed_in_a_push() {
                 r#"{"beacon_id":"b_00","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
             ),
         ),
+        (
+            "compose_recycle_structure",
+            String::from(r#"{"at":{"x":1,"y":1,"z":1}}"#),
+        ),
     ] {
         let response = call(&mut surface, &token, method, &params);
         assert_eq!(code(&response), "PHASE_CLOSED", "{method}: {response:?}");
@@ -965,9 +969,17 @@ fn compose_build_target_answers_a_target_standing_on_the_ground() {
 fn resumed_edited(
     edit: impl FnOnce(&mut pharmakos_sim::world::World),
 ) -> pharmakos_gateway::surface::Surface {
+    resumed_edited_for(SEGMENT_MS, edit)
+}
+
+/// [`resumed_edited`] with Pushes of `segment_ms`.
+fn resumed_edited_for(
+    segment_ms: i32,
+    edit: impl FnOnce(&mut pharmakos_sim::world::World),
+) -> pharmakos_gateway::surface::Surface {
     use pharmakos_sim::runner::MatchSettings;
     use pharmakos_sim::tables::SeatId;
-    let opening = hosted(2, SEGMENT_MS, 3);
+    let opening = hosted(2, segment_ms, 3);
     let mut world = opening.host().expect("hosted").world().clone();
     edit(&mut world);
     let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
@@ -987,7 +999,7 @@ fn resumed_edited(
         seats: 2,
         rules: support::rules(),
         match_settings: MatchSettings {
-            segment_lengths_ms: vec![SEGMENT_MS],
+            segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
         },
     };
@@ -1312,4 +1324,310 @@ fn compose_build_target_refuses_a_walled_column_inside_the_sphere() {
             message(&refused)
         );
     }
+}
+
+/// `compose_recycle_structure`'s parameter: the clicked voxel.
+fn clicked(at: [i32; 3]) -> String {
+    let [x, y, z] = at;
+    format!(r#"{{"at":{{"x":{x},"y":{y},"z":{z}}}}}"#)
+}
+
+/// The opening Lull of the golden match with three structures raised in it:
+/// a Sentry of seat 0's homed to its core, an Autocannon of seat 0's homed to
+/// a second beacon of its own, and a Sentry of seat 1's homed to seat 1's
+/// core. The surface, and each one's column and standing voxel, in that
+/// order.
+fn three_structures() -> (pharmakos_gateway::surface::Surface, [[i32; 3]; 3]) {
+    use pharmakos_sim::math::fixed::Fx;
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::{SeatId, StructureKind};
+    let opening = hosted(2, 120_000, 3);
+    let (core, [cx, cy, _]) = support::core_beacon(&opening, 0);
+    let (theirs, [tx, ty, _]) = support::core_beacon(&opening, 1);
+    let ground = |x: i32, y: i32| [x, y, top_solid(&opening, x, y) + 1];
+    let at = [
+        ground(cx - 6, cy + 3),
+        ground(cx + 6, cy - 4),
+        ground(tx + 5, ty + 2),
+    ];
+    let second = ground(cx + 10, cy - 8);
+    let point = |voxel: [i32; 3]| -> [Fx; 3] {
+        voxel.map(|axis| Fx::from_voxels(i16::try_from(axis).expect("a coordinate")))
+    };
+    let surface = resumed_edited_for(120_000, |world| {
+        let other = world
+            .place_beacon_directly(SeatId::new(0), point(second), MandateKind::Build, 1)
+            .expect("room for a second beacon");
+        for (seat, home, kind, voxel) in [
+            (0, core, StructureKind::Sentry, at[0]),
+            (0, other, StructureKind::Autocannon, at[1]),
+            (1, theirs, StructureKind::Sentry, at[2]),
+        ] {
+            world
+                .raise_structure(SeatId::new(seat), home, kind, point(voxel))
+                .expect("room for a structure");
+        }
+    });
+    (surface, at)
+}
+
+/// Decisions-log item 251: a click on one of the seat's own structures
+/// composes the visit that recycles it: the handle of the beacon it is homed
+/// to, which is the one the row must visit, and the row naming the voxel it
+/// stands in, whatever height the click named. A golden. Written into a
+/// route step as it came, the visit draws none of the Ledger's refusals and
+/// no `W0503`, since its column holds the structure.
+#[test]
+fn compose_recycle_structure_answers_the_visit_that_recycles_it() {
+    let (mut surface, at) = three_structures();
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let [sentry, autocannon, _] = at;
+    for ([x, y, z], (beacon, blueprint)) in [
+        (sentry, ("b_00", "sentry")),
+        (autocannon, ("b_01", "autocannon")),
+    ] {
+        for click_z in [z + 20, 0] {
+            let response = call_in_lull(
+                &mut surface,
+                &token,
+                &mut left,
+                "compose_recycle_structure",
+                &clicked([x, y, click_z]),
+            );
+            let answer = result(&response, "compose_recycle_structure");
+            assert_eq!(text_of(&answer, "beacon_id"), beacon);
+            assert_eq!(text_of(&answer, "blueprint_id"), blueprint);
+            assert_eq!(
+                ["x", "y", "z"].map(|axis| number(&answer, &["row", "structure", axis])),
+                [i64::from(x), i64::from(y), i64::from(z)],
+                "the row names the voxel it stands in"
+            );
+        }
+    }
+    let [x, y, z] = at[1];
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_recycle_structure",
+        &clicked([x, y, z]),
+    );
+    support::write_golden(
+        "compose_recycle_structure",
+        &pharmakos_gateway::rpc::render(&response),
+    );
+    let playbook = ONE_RULE.replace(
+        r#"[{"label": "wait", "hold": {"ms": 90000}}]"#,
+        &recycle_step(&result(&response, "compose_recycle_structure")),
+    );
+    let report = result(
+        &call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "verify_plan",
+            &format!(
+                "{{\"playbook_jsonc\":{},\"depth\":\"full\"}}",
+                quote(&playbook)
+            ),
+        ),
+        "verify_plan",
+    );
+    let codes: Vec<String> = array_of(report.get("report").expect("a report"), "diagnostics")
+        .iter()
+        .map(|diagnostic| text_of(diagnostic, "code"))
+        .collect();
+    assert!(
+        !codes
+            .iter()
+            .any(|code| code.starts_with('E') || code == "W0503"),
+        "{codes:?}"
+    );
+}
+
+/// The route step a `compose_recycle_structure` answer writes, as a client
+/// writes it: a visit to its beacon with its row.
+fn recycle_step(answer: &Json) -> String {
+    let beacon = text_of(answer, "beacon_id");
+    let row = pharmakos_proto::json::write(answer.get("row").expect("a row"));
+    format!(
+        r#"[{{"label": "recycle", "interface": {{"beacon": {{"beacon_id": "{beacon}"}}, "rows": [{{"recycle_structure": {row}}}]}}}}]"#
+    )
+}
+
+/// One answer for every column where no structure of the calling seat's
+/// stands: an empty column, and one another seat's structure stands on,
+/// answer alike, so a click tells a seat nothing of another's buildings.
+#[test]
+fn compose_recycle_structure_answers_only_the_seats_own_structures() {
+    let (mut surface, [[x, y, z], _, their_sentry]) = three_structures();
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let [said, beside] = [their_sentry, [x + 1, y, z]].map(|voxel| {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_recycle_structure",
+            &clicked(voxel),
+        );
+        (code(&response), message(&response))
+    });
+    assert_eq!(said, beside, "one answer for both");
+    assert_eq!(said.0, "NOT_FOUND");
+    assert!(
+        said.1
+            .starts_with("no structure of yours stands on this column"),
+        "{}",
+        said.1
+    );
+    // Seat 1 is answered its own.
+    let theirs = seat_token(&mut surface, 1);
+    let response = call_in_lull(
+        &mut surface,
+        &theirs,
+        &mut left,
+        "compose_recycle_structure",
+        &clicked(their_sentry),
+    );
+    assert_eq!(
+        text_of(&result(&response, "compose_recycle_structure"), "beacon_id"),
+        "b_00"
+    );
+    // A voxel that is no voxel.
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_recycle_structure",
+        r#"{"at":{"x":1,"y":1}}"#,
+    );
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
+    // A column at either end of the coordinates is only compared, and is an
+    // empty column's answer.
+    for edge in [i32::MIN, i32::MAX] {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_recycle_structure",
+            &clicked([edge, edge, edge]),
+        );
+        assert_eq!(
+            (code(&response), message(&response)),
+            said.clone(),
+            "the column ({edge}, {edge})"
+        );
+    }
+}
+
+/// A live structure is homed to one of its seat's living beacons, since a
+/// fallen beacon's structures turn to ruins and a recycled one's go with it
+/// (decisions-log item 251). One that is not is the sim's broken rule: the
+/// seat is told the gateway failed, naming the structure, and never that
+/// nothing of its own stands where it can see its own structure.
+#[test]
+fn compose_recycle_structure_names_a_structure_homed_to_no_living_beacon_of_its_seats() {
+    use pharmakos_sim::math::fixed::Fx;
+    use pharmakos_sim::tables::{SeatId, StructureKind};
+    let opening = hosted(2, 120_000, 3);
+    let (_, [cx, cy, _]) = support::core_beacon(&opening, 0);
+    let (theirs, _) = support::core_beacon(&opening, 1);
+    let at = [cx - 6, cy + 3, top_solid(&opening, cx - 6, cy + 3) + 1];
+    let point = at.map(|axis| Fx::from_voxels(i16::try_from(axis).expect("a coordinate")));
+    let mut surface = resumed_edited_for(120_000, |world| {
+        world
+            .raise_structure(SeatId::new(0), theirs, StructureKind::Sentry, point)
+            .expect("room for a structure");
+    });
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_recycle_structure",
+        &clicked(at),
+    );
+    assert_eq!(code(&response), "INTERNAL", "{response:?}");
+    let said = message(&response);
+    assert!(
+        said.contains(&format!("({}, {}, {})", at[0], at[1], at[2]))
+            && said.contains("not one of its living beacons"),
+        "{said}"
+    );
+}
+
+/// The claim the method stands on: the visit it answers recycles the
+/// structure. Seat 0 composes the visit for its Autocannon homed to its
+/// second beacon, seals it as it came and plays the Push; the Autocannon is
+/// recycled, and the Sentry homed to the core is not.
+#[test]
+fn the_composed_visit_recycles_the_structure() {
+    use pharmakos_sim::tables::SeatId;
+    let (mut surface, at) = three_structures();
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_recycle_structure",
+        &clicked(at[1]),
+    );
+    let playbook = ONE_RULE.replace(
+        r#"[{"label": "wait", "hold": {"ms": 90000}}]"#,
+        &recycle_step(&result(&response, "compose_recycle_structure")),
+    );
+    let sealed = result(
+        &call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "submit_plan",
+            &format!("{{\"playbook_jsonc\":{}}}", quote(&playbook)),
+        ),
+        "submit_plan",
+    );
+    assert_eq!(
+        sealed.get("accepted"),
+        Some(&Json::Bool(true)),
+        "{sealed:?}"
+    );
+    assert!(surface.begin_push().expect("a Push"));
+    let [x, y, _] = at[1];
+    let standing = |surface: &pharmakos_gateway::surface::Surface| {
+        pharmakos_sim::site::own_structure_on_column(
+            surface.host().expect("hosted").world(),
+            SeatId::new(0),
+            x,
+            y,
+        )
+        .is_some()
+    };
+    assert!(
+        standing(&surface),
+        "the Autocannon stands as the Push opens"
+    );
+    while standing(&surface) {
+        let Some(report) = surface.step().expect("a tick") else {
+            break;
+        };
+        if report.segment_ended {
+            break;
+        }
+    }
+    assert!(!standing(&surface), "the composed visit recycled it");
+    let [ox, oy, _] = at[0];
+    assert!(
+        pharmakos_sim::site::own_structure_on_column(
+            surface.host().expect("hosted").world(),
+            SeatId::new(0),
+            ox,
+            oy,
+        )
+        .is_some(),
+        "and only it: the Sentry homed to the core still stands"
+    );
 }

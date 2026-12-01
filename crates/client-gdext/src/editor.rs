@@ -68,9 +68,9 @@ use pharmakos_proto::gp::api::v1::LeftOut;
 use pharmakos_proto::gp::api::v1::diagnostic::Severity;
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::api::v1::{
-    ComposeBuildTargetResponse, ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse,
-    ListDraftsResponse, NewRuleResponse, PatchPlanResponse, SaveNotesResponse,
-    SetValueTextResponse, SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
+    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeWallBoxResponse,
+    GetBriefingResponse, GetDraftResponse, ListDraftsResponse, NewRuleResponse, PatchPlanResponse,
+    SaveNotesResponse, SetValueTextResponse, SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -301,6 +301,11 @@ pub enum Action {
     Visit(Priority),
     /// Recycle: an interface step with the recycle row.
     Recycle,
+    /// Recycle a structure: a click on one of the seat's own structures, whose visit the
+    /// gateway composes (`compose_recycle_structure`, decisions-log item 251), since the beacon
+    /// it is homed to is not on the view: an interface step at that beacon with the
+    /// `recycle_structure` row naming its column.
+    RecycleStructure,
     /// Place beacon: a place-beacon step at a voxel.
     Place,
     /// Place beacon covering a feature: a place-beacon step whose site is `covering` the
@@ -310,7 +315,7 @@ pub enum Action {
 
 impl Action {
     /// The action a name stands for: `go`, `visit_low`, `visit_normal`, `visit_high`,
-    /// `recycle`, `place`.
+    /// `recycle`, `recycle_structure`, `place`, `place_covering`.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
@@ -319,6 +324,7 @@ impl Action {
             "visit_normal" => Some(Self::Visit(Priority::Normal)),
             "visit_high" => Some(Self::Visit(Priority::High)),
             "recycle" => Some(Self::Recycle),
+            "recycle_structure" => Some(Self::RecycleStructure),
             "place" => Some(Self::Place),
             "place_covering" => Some(Self::PlaceCovering),
             _ => None,
@@ -330,7 +336,7 @@ impl Action {
         match self {
             Self::Go => "go",
             Self::Visit(_) => "visit",
-            Self::Recycle => "recycle",
+            Self::Recycle | Self::RecycleStructure => "recycle",
             Self::Place | Self::PlaceCovering => "place",
         }
     }
@@ -1220,6 +1226,18 @@ enum Job {
         rotation: Option<Json>,
         into: Composed,
     },
+    /// A click on one of the seat's own structures: `compose_recycle_structure` for the
+    /// clicked column (decisions-log item 251), whose answer becomes [`Job::RecycleVisit`].
+    ComposeRecycle {
+        at: [i32; 3],
+    },
+    /// The route step that recycles a structure: a visit to `beacon`, the one it is homed to,
+    /// with the one `recycle_structure` `row`, labelled `recycle_N` against the text the patch
+    /// is applied to, as a map action is.
+    RecycleVisit {
+        beacon: String,
+        row: Json,
+    },
 }
 
 /// Where a composed Build target goes ([`Job::ComposeTarget`]).
@@ -1236,6 +1254,22 @@ enum Composed {
 }
 
 impl Job {
+    /// Whether this job is a call the gateway composes the edit for
+    /// ([`Editor::render_wire`]).
+    const fn goes_by_wire(&self) -> bool {
+        matches!(
+            self,
+            Self::SetValue { .. }
+                | Self::NewRule
+                | Self::VisitValue { .. }
+                | Self::VisitValueText { .. }
+                | Self::WallBox { .. }
+                | Self::ComposeTarget { .. }
+                | Self::ComposeRecycle { .. }
+                | Self::RecycleVisit { .. }
+        )
+    }
+
     /// Whether this job changes the text, so it goes before the checks of the text.
     const fn is_edit(&self) -> bool {
         matches!(
@@ -1258,6 +1292,8 @@ impl Job {
                 | Self::VisitValueText { .. }
                 | Self::WallBox { .. }
                 | Self::ComposeTarget { .. }
+                | Self::ComposeRecycle { .. }
+                | Self::RecycleVisit { .. }
         )
     }
 }
@@ -1374,6 +1410,9 @@ enum Wire {
         into: Composed,
         retry: Box<Job>,
     },
+    /// `compose_recycle_structure` for the clicked column, asked again as `retry` after a
+    /// drop.
+    ComposeRecycle { retry: Box<Job> },
 }
 
 /// One call to send: the method and its params.
@@ -1630,6 +1669,15 @@ impl Editor {
                 return self.place(*at);
             }
             return false;
+        }
+        if action == Action::RecycleStructure {
+            let Target::Voxel(at) = target else {
+                return false;
+            };
+            self.queue.push_back(Job::ComposeRecycle { at: *at });
+            self.say("recycle_composing", "");
+            self.touch();
+            return true;
         }
         // Whether the action can name this target at all. The label is chosen later,
         // against the text the patch is applied to (see [`Job`]).
@@ -3630,7 +3678,11 @@ impl Editor {
                     };
                 }
             }
-            Sent::Wire(Wire::WallBox { retry, .. } | Wire::ComposeTarget { retry, .. }) => {
+            Sent::Wire(
+                Wire::WallBox { retry, .. }
+                | Wire::ComposeTarget { retry, .. }
+                | Wire::ComposeRecycle { retry },
+            ) => {
                 self.queue.push_front(*retry);
             }
             Sent::Undo { base } => {
@@ -4184,12 +4236,40 @@ impl Editor {
                     params,
                 ))
             }
-            job @ (Job::SetValue { .. }
-            | Job::NewRule
-            | Job::VisitValue { .. }
-            | Job::VisitValueText { .. }
-            | Job::WallBox { .. }
-            | Job::ComposeTarget { .. }) => self.render_wire(job),
+            job if job.goes_by_wire() => self.render_wire(job),
+            other => self.render(other),
+        }
+    }
+
+    /// The map menu's Recycle on a structure (decisions-log item 251): the composition
+    /// ([`Job::ComposeRecycle`]) and the step it answers ([`Job::RecycleVisit`]).
+    fn render_recycle(&mut self, job: Job) -> Option<Call> {
+        match job {
+            Job::RecycleVisit { beacon, row } => {
+                let playbook = self.text.clone()?;
+                let revision = self.revision;
+                let label = fresh_label(&playbook, Action::RecycleStructure.stem());
+                let step = vocabulary::visit_step(&beacon, row.clone(), &label);
+                let params = patch_params(&playbook, &append_patch(step));
+                Some(self.send(
+                    Sent::Edit {
+                        base: revision,
+                        retry: Box::new(Job::RecycleVisit { beacon, row }),
+                    },
+                    "patch_plan",
+                    params,
+                ))
+            }
+            Job::ComposeRecycle { at } => {
+                let params = object(vec![("at", voxel_params(at))]);
+                Some(self.send(
+                    Sent::Wire(Wire::ComposeRecycle {
+                        retry: Box::new(Job::ComposeRecycle { at }),
+                    }),
+                    "compose_recycle_structure",
+                    params,
+                ))
+            }
             other => self.render(other),
         }
     }
@@ -4272,6 +4352,9 @@ impl Editor {
                 rotation,
                 into,
             } => Some(self.render_compose_target(beacon, blueprint, at, (rotation, into))),
+            job @ (Job::ComposeRecycle { .. } | Job::RecycleVisit { .. }) => {
+                self.render_recycle(job)
+            }
             other => self.render(other),
         }
     }
@@ -4771,7 +4854,25 @@ impl Editor {
                     }
                 }
             }
+            Wire::ComposeRecycle { .. } => self.settle_recycle(result)?,
         }
+        Ok(())
+    }
+
+    /// `compose_recycle_structure`'s answer: the visit that recycles the structure, queued
+    /// first ([`Job::RecycleVisit`]).
+    fn settle_recycle(&mut self, result: &Json) -> Result<(), BridgeError> {
+        let answer: ComposeRecycleStructureResponse =
+            json::decode_json(&body(result, "gp.api.v1.ComposeRecycleStructureResponse"))?;
+        let row = answer.row.ok_or_else(|| {
+            BridgeError::Rpc("compose_recycle_structure answered no row".to_owned())
+        })?;
+        // The row as the gateway composed it, in the playbook's canonical spelling.
+        let row = json::encode_json(&row)?;
+        self.queue.push_front(Job::RecycleVisit {
+            beacon: answer.beacon_id,
+            row: object(vec![("recycle_structure", row)]),
+        });
         Ok(())
     }
 
@@ -5542,7 +5643,8 @@ pub fn step_value(action: Action, target: &Target, label: &str) -> Option<Json> 
             };
             ("place_beacon", object(vec![("at", location)]))
         }
-        Action::PlaceCovering => return None,
+        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`]).
+        Action::RecycleStructure | Action::PlaceCovering => return None,
     };
     Some(object(vec![
         ("label", Json::String(label.to_owned())),
@@ -9591,6 +9693,48 @@ mod tests {
         assert_eq!(
             refused.status().detail,
             "INVALID_ARGUMENT: a building of your own stands on this column"
+        );
+        assert!(!refused.has_pending_jobs());
+    }
+
+    /// **The map menu's Recycle on a structure is the gateway's to compose** (decisions-log
+    /// item 251): a click asks `compose_recycle_structure` for the clicked column, and the step
+    /// is a visit to the beacon it answered, the structure's home, with the row as it composed
+    /// it, labelled `recycle_N`; its refusal is said, and nothing written. Any other target is
+    /// not this action's.
+    #[test]
+    fn a_structures_recycle_is_composed_by_the_gateway() {
+        let mut editor = visit_editor();
+        assert!(!editor.act(Action::RecycleStructure, &Target::Beacon("b_00".to_owned())));
+        assert!(editor.act(Action::RecycleStructure, &Target::Voxel([364, 20, 50])));
+        assert_eq!(editor.status().key, "recycle_composing");
+        let call = editor.next_call(false).expect("the composition");
+        assert_eq!(call.method, "compose_recycle_structure");
+        assert_eq!(compact(&call.params), r#"{"at":{"x":364,"y":20,"z":50}}"#);
+        // The hosted gateway's own answer, `_status` footer and all: the committed golden its
+        // `tests/editor_wire.rs` writes (decisions-log item 251).
+        let golden = read(include_str!(
+            "../../../tests/golden/gateway/compose_recycle_structure/expected.response.json"
+        ));
+        let answer = golden.get("result").expect("the golden's result");
+        editor.answered(Ok(answer)).expect("settled");
+        assert_eq!(
+            visit_patch(&mut editor),
+            r#"[{"op":"add","path":"/declarative/route/-","value":{"label":"recycle_1","interface":{"beacon":{"beacon_id":"b_01"},"rows":[{"recycle_structure":{"structure":{"x":364,"y":20,"z":36}}}]}}}]"#
+        );
+        // The gateway refuses the column: said in its words, and nothing is appended.
+        let mut refused = visit_editor();
+        assert!(refused.act(Action::RecycleStructure, &Target::Voxel([80, 11, 56])));
+        let _ = refused.next_call(false).expect("the composition");
+        refused
+            .answered(Err((
+                "NOT_FOUND",
+                "no structure of yours stands on this column",
+            )))
+            .expect("settled");
+        assert_eq!(
+            refused.status().detail,
+            "NOT_FOUND: no structure of yours stands on this column"
         );
         assert!(!refused.has_pending_jobs());
     }

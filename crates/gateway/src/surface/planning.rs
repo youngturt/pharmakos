@@ -920,6 +920,65 @@ impl Surface {
         Ok(point_target_json(blueprint, anchor, rotation))
     }
 
+    /// `compose_recycle_structure`: the visit that recycles one of the
+    /// calling seat's own structures, from a click on its column
+    /// (decisions-log item 251). It answers the handle of the beacon the
+    /// structure is homed to, which the `recycle_structure` row must visit,
+    /// and the row naming the voxel the structure stands in. One `NOT_FOUND`
+    /// for every column where no live structure of the seat's stands: a ruin,
+    /// another seat's structure and an empty column answer alike. A live
+    /// structure is homed to one of its seat's living beacons, since a fallen
+    /// beacon's structures turn to ruins and a recycled one's go with it, so
+    /// one homed elsewhere is the sim's broken rule, answered `INTERNAL` and
+    /// named, never as an empty column. Only in a Lull, where the hosted world
+    /// is the frozen planning world.
+    pub(super) fn compose_recycle_structure(
+        &self,
+        subject: crate::token::Subject,
+        request: &Request,
+    ) -> Result<Json, Error> {
+        if !self.time.planning_open() {
+            return Err(Error::phase_closed(said!(
+                "`compose_recycle_structure` reads the frozen planning world, which is open \
+                 only in a Lull: ask in a Lull"
+            )));
+        }
+        let seat = Surface::seat_of(subject, "a structure to recycle")?;
+        let [x, y, _] = corner_of(request, "at")?;
+        let world = self.host()?.world();
+        let none = || Error::not_found(crate::strings::NO_OWN_STRUCTURE_HERE);
+        let found =
+            pharmakos_sim::site::own_structure_on_column(world, seat, x, y).ok_or_else(none)?;
+        let beacons = world.beacons();
+        let homeless = || {
+            Error::internal(said!(
+                "the live structure of seat {}'s at ({}, {}, {}) is homed to a beacon that is \
+                 not one of its living beacons",
+                seat.raw(),
+                found.at[0],
+                found.at[1],
+                found.at[2]
+            ))
+        };
+        let row = beacons.row_of(found.home).map_err(|_| homeless())?.index();
+        let living = beacons.seats().get(row).copied() == Some(seat.raw())
+            && beacons
+                .hit_points()
+                .get(row)
+                .is_some_and(|hp| hp.is_alive());
+        if !living {
+            return Err(homeless());
+        }
+        let ordinal = beacons.ordinals().get(row).copied().ok_or_else(|| {
+            Error::internal(said!("the beacon table has no ordinal in row {}", row))
+        })?;
+        Ok(recycle_visit_json(
+            &pharmakos_sim::tables::own_beacon_name(ordinal),
+            found.at,
+            found.kind.blueprint_id(),
+        ))
+    }
+
     /// `save_draft`: keep a playbook, privately, for this seat.
     ///
     /// A draft never leaves the gateway for anybody but its seat (spec section
@@ -1632,6 +1691,31 @@ fn standing_anchor(
         NoPointAnchor::OwnBuilding => Error::invalid(crate::strings::TARGET_ON_OWN_BUILDING),
         NoPointAnchor::Walled => Error::invalid(crate::strings::TARGET_ON_A_WALL),
     })
+}
+
+/// The `ComposeRecycleStructureResponse` for the structure of `blueprint`
+/// standing at `at`, homed to the beacon `beacon`: the voxel written whole,
+/// zeros included, as `point_target_json` writes an anchor.
+fn recycle_visit_json(beacon: &str, at: [i32; 3], blueprint: &str) -> Json {
+    let [x, y, z] = at;
+    Json::Object(vec![
+        (String::from("beacon_id"), Json::String(beacon.to_owned())),
+        (
+            String::from("row"),
+            Json::Object(vec![(
+                String::from("structure"),
+                Json::Object(vec![
+                    (String::from("x"), Json::Number(x.to_string())),
+                    (String::from("y"), Json::Number(y.to_string())),
+                    (String::from("z"), Json::Number(z.to_string())),
+                ]),
+            )]),
+        ),
+        (
+            String::from("blueprint_id"),
+            Json::String(blueprint.to_owned()),
+        ),
+    ])
 }
 
 /// The `ComposeBuildTargetResponse` for `blueprint` anchored at `anchor` and

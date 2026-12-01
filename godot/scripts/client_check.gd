@@ -1475,10 +1475,61 @@ func _check_the_planning_wire(stage: SubViewport, editor: CanvasLayer, bridge: N
 	var row := "" if _patches.is_empty() else _patches[0].replace(" ", "")
 	if not ("\"add_build_target\"" in row and "\"z\":4" in row and not "\"z\":9" in row):
 		failures.append("the point target's row is not the gateway's target: %s" % [_patches])
+	# A structure of the seat's own, through the map as a click reaches it: the vista draws a
+	# Sentry and a wall of the seat's own; a click on the Sentry's body through `map_click`
+	# opens its menu with the one entry, Recycle this structure, whose pick asks the gateway once
+	# for the clicked column, and the step is the gateway's answer: a visit to the beacon it is
+	# homed to, with the row naming the voxel it stands in (decisions-log item 251). The wall is
+	# ground, which the gateway never answers as a structure, so the pick passes it by.
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true))
+	if not await _check_the_structure_menu(editor, bridge, failures):
+		return
 	# The panel back at its top, as the checks after this one find it.
 	editor.panel_scroll().scroll_vertical = 0
 	await _settle()
 	print("[client-check] the planning wire: a duration typed in seconds, titles, the Queue's list, target lines, Add and Remove rule, a group, a wall's box, a point target")
+
+
+## **Recycle a structure from the map** (decisions-log item 251), for `_check_the_planning_wire`.
+## Returns false when a step failed, with the reason recorded.
+func _check_the_structure_menu(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> bool:
+	var vista: Node3D = editor.vista
+	var sentry_at := Vector3i(20, 20, 4)
+	vista.rig.frame_extent(Vector3(64, 16, 64))
+	vista.take_view({"entities": [
+		{"id": "s_own", "kind": "structure", "subtype": "sentry", "owner": vista.my_seat, "at": sentry_at, "title": "Sentry", "look": {"shape": "tower", "x": 1, "y": 1, "z": 1}},
+		{"id": "s_wall", "kind": "structure", "subtype": "wall", "owner": vista.my_seat, "at": Vector3i(44, 44, 4), "title": "", "look": {"shape": "slab", "x": 1, "y": 1, "z": 1}},
+	]})
+	vista.settle_markers()
+	var listed: Array = vista.structures().map(func(one: Dictionary) -> String: return String(one["id"]))
+	if listed != ["s_own"]:
+		failures.append("the vista's structures to pick are %s, not the Sentry alone (a wall is ground)" % [listed])
+	var camera: Camera3D = vista.rig.camera
+	var on_sentry := camera.unproject_position((vista.marker_node("s_own").get_node("Body") as Node3D).global_position)
+	var on_wall := camera.unproject_position((vista.marker_node("s_wall").get_node("Body") as Node3D).global_position)
+	if not editor._own_structure_under(camera, on_wall).is_empty():
+		failures.append("a click on the seat's own wall picks it as a structure to recycle")
+	_recycles.clear()
+	_patches.clear()
+	var taken: bool = editor.map_click(on_sentry, false)
+	var menu: PopupMenu = editor._menu
+	if not taken or not menu.visible or menu.item_count != 1 or menu.get_item_index(EditorPanel.ITEM_RECYCLE_STRUCTURE) != 0:
+		failures.append("a click on the seat's own Sentry at %s opened no menu of Recycle alone (taken %s, %d items)" % [on_sentry, taken, menu.item_count])
+		editor.close_menu()
+		vista.take_view({"entities": []})
+		return false
+	editor._on_menu(EditorPanel.ITEM_RECYCLE_STRUCTURE)
+	if editor.menu_open():
+		failures.append("Recycle this structure, picked, left the map menu open")
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	vista.take_view({"entities": []})
+	var asked := "" if _recycles.is_empty() else _recycles[0].replace(" ", "").replace("\n", "")
+	if _recycles.size() != 1 or not ("\"x\":%d,\"y\":%d" % [sentry_at.x, sentry_at.y]) in asked:
+		failures.append("one Recycle did not ask `compose_recycle_structure` once for the Sentry's column: %s" % [_recycles])
+	var recycle := "" if _patches.is_empty() else _patches[0].replace(" ", "")
+	if not ("\"recycle_structure\"" in recycle and "\"b_02\"" in recycle and "\"z\":4" in recycle):
+		failures.append("the recycle step is not the gateway's visit: %s" % [_patches])
+	return true
 
 
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the
@@ -1634,6 +1685,8 @@ var _typed: Array[String] = []
 var _walls: Array[String] = []
 ## Every `compose_build_target` request's text.
 var _points: Array[String] = []
+## Every `compose_recycle_structure` request's text.
+var _recycles: Array[String] = []
 var _new_rules := 0
 
 
@@ -1743,6 +1796,11 @@ func _answer(text: String, error: String) -> String:
 			# The target on the clicked column, anchored on the ground the gateway reads.
 			_points.append(text)
 			body = "\"target\":{\"blueprint_id\":%s,\"anchor\":{\"voxel\":{\"x\":10,\"y\":12,\"z\":4}}}," % JSON.stringify(String(params.get("blueprint_id", "")))
+		"compose_recycle_structure":
+			# The visit for the structure on the clicked column: the beacon it is homed to, and
+			# the row naming the voxel it stands in.
+			_recycles.append(text)
+			body = "\"beacon_id\":\"b_02\",\"row\":{\"structure\":{\"x\":11,\"y\":12,\"z\":4}},\"blueprint_id\":\"sentry\","
 		"compose_wall_box":
 			_walls.append(text)
 			body = "\"target\":{\"blueprint_id\":\"wall\",\"anchor\":{\"voxel\":{\"x\":10,\"y\":10,\"z\":4}},\"wall_box\":{\"min\":{\"x\":10,\"y\":10,\"z\":4},\"max\":{\"x\":12,\"y\":11,\"z\":6}}},"
