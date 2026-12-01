@@ -256,6 +256,10 @@ fn the_new_planning_methods_are_closed_in_a_push() {
             "compose_recycle_structure",
             String::from(r#"{"at":{"x":1,"y":1,"z":1}}"#),
         ),
+        (
+            "compose_turn_sentry",
+            String::from(r#"{"at":{"x":1,"y":1,"z":1},"rotation_quarter_turns":1}"#),
+        ),
     ] {
         let response = call(&mut surface, &token, method, &params);
         assert_eq!(code(&response), "PHASE_CLOSED", "{method}: {response:?}");
@@ -1444,6 +1448,134 @@ fn compose_recycle_structure_answers_the_visit_that_recycles_it() {
             .any(|code| code.starts_with('E') || code == "W0503"),
         "{codes:?}"
     );
+}
+
+/// `compose_turn_sentry`'s parameters: the clicked voxel and the facing.
+fn turned(at: [i32; 3], facing: u32) -> String {
+    let [x, y, z] = at;
+    format!(r#"{{"at":{{"x":{x},"y":{y},"z":{z}}},"rotation_quarter_turns":{facing}}}"#)
+}
+
+/// Decisions-log item 256: a click on one of the seat's own Sentries, with a
+/// facing, composes the visit that turns it: the handle of the beacon it is
+/// homed to and the install row whose turn names the voxel it stands in and
+/// the facing, with no rote; north, proto3's zero, is left out. A golden.
+/// Written into a route step as it came, the visit draws none of the
+/// Ledger's refusals.
+#[test]
+fn compose_turn_sentry_answers_the_visit_that_turns_it() {
+    let (mut surface, at) = three_structures();
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let [x, y, z] = at[0];
+    for (facing, written) in [(0_u32, None), (1, Some(1_i64)), (3, Some(3))] {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_turn_sentry",
+            &turned([x, y, z + 20], facing),
+        );
+        let answer = result(&response, "compose_turn_sentry");
+        assert_eq!(text_of(&answer, "beacon_id"), "b_00");
+        assert_eq!(
+            ["x", "y", "z"].map(|axis| number(&answer, &["row", "turn", "tower", axis])),
+            [i64::from(x), i64::from(y), i64::from(z)],
+            "the turn names the voxel it stands in"
+        );
+        let turn = answer
+            .get("row")
+            .and_then(|row| row.get("turn"))
+            .expect("a turn");
+        assert_eq!(
+            turn.get("rotation_quarter_turns")
+                .map(|_| number(&answer, &["row", "turn", "rotation_quarter_turns"])),
+            written,
+            "facing {facing}"
+        );
+        assert!(
+            answer.get("row").and_then(|row| row.get("rote")).is_none(),
+            "no rote"
+        );
+    }
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_turn_sentry",
+        &turned([x, y, z], 2),
+    );
+    support::write_golden(
+        "compose_turn_sentry",
+        &pharmakos_gateway::rpc::render(&response),
+    );
+    let answer = result(&response, "compose_turn_sentry");
+    let beacon = text_of(&answer, "beacon_id");
+    let row = pharmakos_proto::json::write(answer.get("row").expect("a row"));
+    let playbook = ONE_RULE.replace(
+        r#"[{"label": "wait", "hold": {"ms": 90000}}]"#,
+        &format!(
+            r#"[{{"label": "turn", "interface": {{"beacon": {{"beacon_id": "{beacon}"}}, "rows": [{{"install_rote": {row}}}]}}}}]"#
+        ),
+    );
+    let report = result(
+        &call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "verify_plan",
+            &format!(
+                "{{\"playbook_jsonc\":{},\"depth\":\"full\"}}",
+                quote(&playbook)
+            ),
+        ),
+        "verify_plan",
+    );
+    let codes: Vec<String> = array_of(report.get("report").expect("a report"), "diagnostics")
+        .iter()
+        .map(|diagnostic| text_of(diagnostic, "code"))
+        .collect();
+    assert!(!codes.iter().any(|code| code.starts_with('E')), "{codes:?}");
+}
+
+/// One answer for every column where no Sentry of the calling seat's stands:
+/// its own Autocannon, another seat's Sentry and an empty column answer
+/// alike; a facing past 3 is refused, never wrapped.
+#[test]
+fn compose_turn_sentry_answers_only_the_seats_own_sentries() {
+    let (mut surface, [sentry, autocannon, their_sentry]) = three_structures();
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let [x, y, z] = sentry;
+    let answers = [autocannon, their_sentry, [x + 1, y, z]].map(|voxel| {
+        let response = call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "compose_turn_sentry",
+            &turned(voxel, 1),
+        );
+        (code(&response), message(&response))
+    });
+    for said in &answers {
+        assert_eq!(said, &answers[0], "one answer for all");
+    }
+    assert_eq!(answers[0].0, "NOT_FOUND");
+    assert!(
+        answers[0]
+            .1
+            .starts_with("no Sentry of yours stands on this column"),
+        "{}",
+        answers[0].1
+    );
+    let response = call_in_lull(
+        &mut surface,
+        &token,
+        &mut left,
+        "compose_turn_sentry",
+        &turned(sentry, 4),
+    );
+    assert_eq!(code(&response), "INVALID_ARGUMENT");
 }
 
 /// The route step a `compose_recycle_structure` answer writes, as a client

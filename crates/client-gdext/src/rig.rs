@@ -3369,6 +3369,7 @@ mod tests {
                     hp: None,
                     heading: None,
                     ring: None,
+                    arc: None,
                     look: None,
                     title: String::new(),
                     building: false,

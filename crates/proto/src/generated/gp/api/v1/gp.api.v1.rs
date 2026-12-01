@@ -1554,6 +1554,13 @@ pub struct VocabularyEntry {
     /// "point", "box". Static, the same for every seat. (S3's `fixq`.)
     #[prost(enumeration="vocabulary_entry::AnchorShape", tag="6")]
     pub anchor_shape: i32,
+    /// On an entry of GetVocabularyResponse.blueprints for a structure that
+    /// fires on an arc, a Sentry, its reach in whole voxels, as
+    /// ViewEntity.arc_reach_voxels says it: so the editor draws a planned
+    /// Sentry's arc from its Build target's facing (decisions-log item 256).
+    /// Unset on every other entry.
+    #[prost(uint32, optional, tag="7")]
+    pub arc_reach_voxels: ::core::option::Option<u32>,
 }
 /// Nested message and enum types in `VocabularyEntry`.
 pub mod vocabulary_entry {
@@ -2831,6 +2838,42 @@ impl ::prost::Name for ComposeRecycleStructureResponse {
 const NAME: &'static str = "ComposeRecycleStructureResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeRecycleStructureResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeRecycleStructureResponse".into() }}
+/// One of the calling seat's own Sentries, from one map click on it, and the
+/// way it is to face (decisions-log item 256).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComposeTurnSentryRequest {
+    /// A voxel of the clicked Sentry's column. Only its column is read: one
+    /// building stands on a column (decisions-log items 246 and 247).
+    #[prost(message, optional, tag="1")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// The facing: quarter turns clockwise from north, 0 to 3, as
+    /// InstallRoteRow.Turn.rotation_quarter_turns reads. More is refused
+    /// (INVALID_ARGUMENT), never wrapped.
+    #[prost(uint32, tag="2")]
+    pub rotation_quarter_turns: u32,
+}
+impl ::prost::Name for ComposeTurnSentryRequest {
+const NAME: &'static str = "ComposeTurnSentryRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTurnSentryRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTurnSentryRequest".into() }}
+/// The visit that turns it, as a route step writes it: `beacon_id` is the
+/// handle of the beacon the Sentry is homed to, `b_NN`, and `row` the
+/// `install_rote` row whose `turn` names the voxel the Sentry stands in and
+/// the facing asked; it carries no rote. NOT_FOUND, one answer for all, in the
+/// gateway's words "no Sentry of yours stands on this column": no live Sentry
+/// of the calling seat's stands or is going up there (none, another kind of
+/// structure, another seat's, or a ruin, whose owner is not said).
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ComposeTurnSentryResponse {
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="2")]
+    pub row: ::core::option::Option<super::super::v1::InstallRoteRow>,
+}
+impl ::prost::Name for ComposeTurnSentryResponse {
+const NAME: &'static str = "ComposeTurnSentryResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ComposeTurnSentryResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ComposeTurnSentryResponse".into() }}
 /// What the operator would file on a timeout, so a seat can see the cost of one
 /// (spec section 14). Always qualifies.
 ///
@@ -3303,6 +3346,20 @@ pub struct ViewEntity {
     /// ruined".
     #[prost(string, tag="18")]
     pub title: ::prost::alloc::string::String,
+    /// A Sentry's reach, in whole voxels: its weapon's range from the rules
+    /// table (`structures.sentry.weapon.range_voxels`), set exactly where
+    /// `heading` is set on a Sentry (decisions-log item 256), so a client draws
+    /// the arc it never computes, as it draws a beacon's ring from
+    /// `sphere_radius_voxels`. The arc is the sim's own quarter
+    /// (`pharmakos_sim::rote::in_quarter`): the space ahead of the Sentry that
+    /// lies no further to either side than it lies ahead, seen from above, so
+    /// its two edges are the diagonals either side of the facing, and no further
+    /// from the Sentry than this reach, a distance in three dimensions (the sim's
+    /// range test), so ground below or above the Sentry is reached nearer than
+    /// ground level with it. The quarter's width, a quarter turn between the two
+    /// diagonals, is part of this contract. Unset on everything else.
+    #[prost(uint32, optional, tag="19")]
+    pub arc_reach_voxels: ::core::option::Option<u32>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -3754,6 +3811,15 @@ pub enum Method {
     /// reasons: it reads the frozen planning world and steps nothing (AGENTS.md
     /// section 3 rule 2). The calling seat's own structures only.
     ComposeRecycleStructure = 65,
+    /// "compose_turn_sentry" — the visit that turns one of the calling seat's
+    /// own Sentries to a facing, from one map click on it (decisions-log item
+    /// 256): the beacon the Sentry is homed to, which the turn must visit, and
+    /// the install row whose turn names its column. As compose_recycle_structure
+    /// is, and for its reasons: the beacon a structure is homed to is not on the
+    /// view feed. PHASE_CLOSED outside a Lull; it reads the frozen planning
+    /// world and steps nothing (AGENTS.md section 3 rule 2). The calling seat's
+    /// own Sentries only.
+    ComposeTurnSentry = 66,
     // --- Commit --------------------------------------------------------------
 
     /// "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -3838,6 +3904,7 @@ impl Method {
             Self::ComposeWallBox => "METHOD_COMPOSE_WALL_BOX",
             Self::ComposeBuildTarget => "METHOD_COMPOSE_BUILD_TARGET",
             Self::ComposeRecycleStructure => "METHOD_COMPOSE_RECYCLE_STRUCTURE",
+            Self::ComposeTurnSentry => "METHOD_COMPOSE_TURN_SENTRY",
             Self::SubmitPlan => "METHOD_SUBMIT_PLAN",
             Self::SetReady => "METHOD_SET_READY",
             Self::GetSegmentFeed => "METHOD_GET_SEGMENT_FEED",
@@ -3883,6 +3950,7 @@ impl Method {
             "METHOD_COMPOSE_WALL_BOX" => Some(Self::ComposeWallBox),
             "METHOD_COMPOSE_BUILD_TARGET" => Some(Self::ComposeBuildTarget),
             "METHOD_COMPOSE_RECYCLE_STRUCTURE" => Some(Self::ComposeRecycleStructure),
+            "METHOD_COMPOSE_TURN_SENTRY" => Some(Self::ComposeTurnSentry),
             "METHOD_SUBMIT_PLAN" => Some(Self::SubmitPlan),
             "METHOD_SET_READY" => Some(Self::SetReady),
             "METHOD_GET_SEGMENT_FEED" => Some(Self::GetSegmentFeed),

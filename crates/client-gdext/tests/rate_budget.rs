@@ -70,6 +70,7 @@ fn burst(edits: usize, order: Order, latency: usize) -> (Gateway, Rig) {
         hp: None,
         heading: None,
         ring: None,
+        arc: None,
         look: None,
         title: String::new(),
         building: false,
@@ -205,6 +206,12 @@ fn type_fast_and_place_a_wall(rig: &mut Rig) {
         rig.editor_mut()
             .act(Action::RecycleStructure, &Target::Voxel([4, 4, 9]))
     );
+    // And a Sentry's Turn from the map menu: `compose_turn_sentry`, then its step (decisions-log
+    // item 256).
+    assert!(
+        rig.editor_mut()
+            .act(Action::TurnSentry(1), &Target::Voxel([5, 5, 9]))
+    );
 }
 
 #[test]
@@ -239,11 +246,11 @@ fn an_editing_burst_is_not_rate_limited_under_the_default_limits() {
                 gateway.methods
             );
             // Every map action, the five typed values' first halves (the step, then
-            // `set_value_text` writes the value), the wall's row, the point target's and the
-            // recycle's step.
+            // `set_value_text` writes the value), the wall's row, the point target's, the
+            // recycle's and the turn's step.
             assert_eq!(
                 gateway.methods.get("patch_plan").copied(),
-                Some(u32::try_from(edits).expect("small") + 5 + 1 + 1 + 1),
+                Some(u32::try_from(edits).expect("small") + 5 + 1 + 1 + 1 + 1),
                 "{context}: every edit went out"
             );
             assert_eq!(
@@ -293,24 +300,16 @@ fn an_editing_burst_is_not_rate_limited_under_the_default_limits() {
                 "{context}: {:?}",
                 gateway.methods
             );
-            assert_eq!(
-                count("compose_wall_box"),
-                1,
-                "{context}: {:?}",
-                gateway.methods
-            );
-            assert_eq!(
-                count("compose_build_target"),
-                1,
-                "{context}: {:?}",
-                gateway.methods
-            );
-            assert_eq!(
-                count("compose_recycle_structure"),
-                1,
-                "{context}: {:?}",
-                gateway.methods
-            );
+            // Each composition the gateway makes, once: the wall's box, the point target, the
+            // structure's recycle and the Sentry's turn (decisions-log item 256).
+            for composed in [
+                "compose_wall_box",
+                "compose_build_target",
+                "compose_recycle_structure",
+                "compose_turn_sentry",
+            ] {
+                assert_eq!(count(composed), 1, "{context}: {:?}", gateway.methods);
+            }
             assert_eq!(count("get_draft"), 1, "{context}: {:?}", gateway.methods);
             assert!(count("get_economy_forecast") >= 1, "{context}");
             // The vocabulary the pickers draw, read once per Lull, and once more by the picker's

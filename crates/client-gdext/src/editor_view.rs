@@ -262,6 +262,19 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         &"build_targets".to_variant(),
         &build_array(editor.build_targets()).to_variant(),
     );
+    // The planned turns, each `tower` (a `Vector3i`, sim axes) and `facing` where it could be
+    // read (decisions-log item 256).
+    let mut turns = VarArray::new();
+    for mark in editor.planned_turns() {
+        let mut one = VarDictionary::new();
+        let [x, y, z] = mark.tower;
+        one.set(&"tower".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        if let Some(facing) = mark.facing {
+            one.set(&"facing".to_variant(), &i64::from(facing).to_variant());
+        }
+        turns.push(&one.to_variant());
+    }
+    state.set(&"planned_turns".to_variant(), &turns.to_variant());
 }
 
 /// The E0601 checkbox as the panel draws it: `shown`, `checked`, `enabled` (only the door
@@ -712,6 +725,14 @@ fn entry_dictionary(entry: &Entry) -> VarDictionary {
         AnchorShape::Unnamed => "",
     };
     one.set(&"anchor_shape".to_variant(), &anchor.to_variant());
+    // A blueprint's arc reach, as sent, only where the gateway sent one (decisions-log item
+    // 256): an absent key is "draws no arc".
+    if let Some(reach) = entry.arc_reach {
+        one.set(
+            &"arc_reach".to_variant(),
+            &i64::from(reach.get()).to_variant(),
+        );
+    }
     let mut parameters = VarArray::new();
     for parameter in &entry.parameters {
         let mut drawn = VarDictionary::new();
@@ -909,8 +930,10 @@ fn attack_dictionary(mark: &AttackMark) -> VarDictionary {
 
 /// The Build targets as an array, in the file's order: each `pointer`, `step` (from 1; 0 outside
 /// the route), `blueprint` as written, `anchor` (`voxel`, `on`, `unknown`) with `at` (a
-/// `Vector3i`, sim axes) for a voxel or `feature` (its name) for `on`, and `has_box`, with
-/// `box_min` and `box_max` (`Vector3i`s) for a wall's box as written.
+/// `Vector3i`, sim axes) for a voxel or `feature` (its name) for `on`, `has_box`, with
+/// `box_min` and `box_max` (`Vector3i`s) for a wall's box as written, and `facing`, its
+/// rotation's quarter turns as written (0 when unwritten, proto3's north; left out when it cannot
+/// be read; decisions-log item 256).
 fn build_array(marks: &[BuildMark]) -> VarArray {
     let mut out = VarArray::new();
     for mark in marks {
@@ -919,6 +942,10 @@ fn build_array(marks: &[BuildMark]) -> VarArray {
         one.set(&"step".to_variant(), &step_count(mark.step));
         one.set(&"blueprint".to_variant(), &mark.blueprint.to_variant());
         one.set(&"anchor".to_variant(), &mark.anchor.name().to_variant());
+        // Only where the file's facing could be read: an absent key draws no arc.
+        if let Some(facing) = mark.facing {
+            one.set(&"facing".to_variant(), &i64::from(facing).to_variant());
+        }
         match &mark.anchor {
             BuildAnchor::Voxel([x, y, z]) => {
                 one.set(&"at".to_variant(), &Vector3i::new(*x, *y, *z).to_variant());

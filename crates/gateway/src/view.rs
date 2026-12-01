@@ -221,6 +221,30 @@ pub const fn structure_shape(kind: StructureKind) -> Shape {
     }
 }
 
+/// A Sentry's reach, in whole voxels: its weapon's range from the rules table
+/// (`structures.sentry.weapon.range_voxels`), the depth of the arc the sim's
+/// `rote::in_quarter` bounds (`gp.api.v1.ViewEntity.arc_reach_voxels` and
+/// `VocabularyEntry.arc_reach_voxels`; decisions-log item 256).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the rules table lacks the row: the
+/// rules the match was hosted with disagree with what loading them checked.
+pub fn sentry_reach(rules: &pharmakos_sim::rules::RulesTable) -> Result<u32, Error> {
+    rules
+        .message()
+        .structures
+        .as_ref()
+        .and_then(|structures| structures.sentry.as_ref())
+        .and_then(|sentry| sentry.weapon.as_ref())
+        .map(|weapon| weapon.range_voxels)
+        .ok_or_else(|| {
+            Error::internal(pharmakos_proto::said!(
+                "the rules table has no `structures.sentry.weapon.range_voxels`"
+            ))
+        })
+}
+
 /// The way a Sentry faces as the wire's heading
 /// (`gp.api.v1.ViewEntity.heading`): the sim's quarter turns clockwise from
 /// north, seen from above (0 north, +y; 1 east, +x; 2 south; 3 west), in the
@@ -378,6 +402,33 @@ mod tests {
     };
     use crate::error::Code;
     use pharmakos_sim::math::quantity::{Hp, Money};
+
+    /// Decisions-log item 256: the arc the wire's `arc_reach_voxels` contract
+    /// names is the sim's own quarter, a quarter turn wide between the two
+    /// diagonals either side of the facing, as `godot/scripts/vista.gd` draws
+    /// it (`ARC_HALF_TURN`, an eighth of a turn each side, which the client's
+    /// `godot_project.rs` holds). A point on a diagonal is in, one a voxel past
+    /// it is out, and the Sentry's own column is in none.
+    #[test]
+    fn the_arc_is_the_quarter_between_the_two_diagonals() {
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::rote::in_quarter;
+        use pharmakos_sim::tables::QuarterTurns;
+        let at = |x: i16, y: i16| [Fx::from_voxels(x), Fx::from_voxels(y), Fx::from_voxels(0)];
+        let north = QuarterTurns::new(0).expect("north");
+        let from = at(0, 0);
+        for (to, inside) in [
+            (at(0, 10), true),
+            (at(10, 10), true),
+            (at(-10, 10), true),
+            (at(11, 10), false),
+            (at(-11, 10), false),
+            (at(0, -1), false),
+            (at(0, 0), false),
+        ] {
+            assert_eq!(in_quarter(north, from, to), inside, "{to:?}");
+        }
+    }
 
     /// S4's slice 1: each of a Sentry's four facings is the heading the
     /// schema names for it, a quarter turn apart and clockwise from north, in

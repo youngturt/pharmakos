@@ -1,0 +1,23 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "beacon_id": "b_00",
+    "row": {
+      "turn": {
+        "tower": {
+          "x": 352,
+          "y": 27,
+          "z": 36
+        },
+        "rotation_quarter_turns": 2
+      }
+    },
+    "_status": {
+      "phase": "lull",
+      "phase_remaining_ms": 599800,
+      "segment_length_ms": 120000,
+      "round": 1
+    }
+  }
+}

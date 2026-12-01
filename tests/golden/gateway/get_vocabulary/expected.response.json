@@ -1421,7 +1421,8 @@
         "title": "Sentry",
         "parameters": [],
         "skeleton_json": "\"sentry\"",
-        "anchor_shape": "point"
+        "anchor_shape": "point",
+        "arc_reach_voxels": 16
       }
     ],
     "queue_blueprints": [

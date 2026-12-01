@@ -259,32 +259,13 @@ impl Surface {
                 pharmakos_proto::json::grammar::Said::engine_error(&error)
             ))
         })?;
-        // The library's rotes (decisions-log item 255), read and never
-        // stored, as the templates are; each file the read refused is counted
-        // by its reason, as a template listing's are.
-        // A folder that cannot be read at all leaves the rotes out as one
-        // unreadable file, said and counted, and the rest of the vocabulary
-        // stands: one folder's fault takes no picker away.
-        let (rotes, rotes_refused) = match self.host()?.library() {
-            Some(folder) => match pharmakos_plan_core::library::rotes(folder) {
-                Ok(listed) => listed,
-                Err(_) => (
-                    Vec::new(),
-                    vec![(
-                        String::new(),
-                        pharmakos_plan_core::library::Refusal::Unreadable,
-                    )],
-                ),
-            },
-            None => (Vec::new(), Vec::new()),
-        };
-        for (_, reason) in &rotes_refused {
-            self.audit.library_refused(*reason);
-        }
-        let rotes_refused = refused_counts(rotes_refused.iter().map(|(_, reason)| *reason))?;
+        let (rotes, rotes_refused) = self.library_rotes()?;
         let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
             Json::Array(entries.iter().map(vocabulary_entry).collect())
         };
+        // A Sentry's reach on its blueprint entry, so the editor draws a
+        // planned Sentry's arc (decisions-log item 256).
+        let reach = crate::view::sentry_reach(self.host()?.rules())?;
         Ok(Json::Object(vec![
             (
                 String::from("families"),
@@ -308,7 +289,16 @@ impl Surface {
             ),
             (String::from("mandates"), entries(&words.mandates)),
             (String::from("steps"), entries(&words.steps)),
-            (String::from("blueprints"), entries(&words.blueprints)),
+            (
+                String::from("blueprints"),
+                Json::Array(
+                    words
+                        .blueprints
+                        .iter()
+                        .map(|entry| blueprint_entry(entry, reach))
+                        .collect(),
+                ),
+            ),
             (
                 String::from("queue_blueprints"),
                 entries(&words.queue_blueprints),
@@ -332,6 +322,44 @@ impl Surface {
             ),
             (String::from("rotes_refused"), Json::Array(rotes_refused)),
         ]))
+    }
+
+    /// The library's rotes for `get_vocabulary` (decisions-log item 255), read
+    /// and never stored, as the templates are, with what was left out said by
+    /// reason and count; each file the read refused is counted by its reason,
+    /// as a template listing's are.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`], and [`crate::error::Code::Internal`] for a count
+    /// past a `uint32`.
+    fn library_rotes(
+        &mut self,
+    ) -> Result<(Vec<pharmakos_plan_core::library::LibraryRote>, Vec<Json>), Error> {
+        // The library's rotes (decisions-log item 255), read and never
+        // stored, as the templates are; each file the read refused is counted
+        // by its reason, as a template listing's are.
+        // A folder that cannot be read at all leaves the rotes out as one
+        // unreadable file, said and counted, and the rest of the vocabulary
+        // stands: one folder's fault takes no picker away.
+        let (rotes, rotes_refused) = match self.host()?.library() {
+            Some(folder) => match pharmakos_plan_core::library::rotes(folder) {
+                Ok(listed) => listed,
+                Err(_) => (
+                    Vec::new(),
+                    vec![(
+                        String::new(),
+                        pharmakos_plan_core::library::Refusal::Unreadable,
+                    )],
+                ),
+            },
+            None => (Vec::new(), Vec::new()),
+        };
+        for (_, reason) in &rotes_refused {
+            self.audit.library_refused(*reason);
+        }
+        let rotes_refused = refused_counts(rotes_refused.iter().map(|(_, reason)| *reason))?;
+        Ok((rotes, rotes_refused))
     }
 
     /// `list_templates`: the local library, read and never stored.
@@ -989,36 +1017,97 @@ impl Surface {
         let none = || Error::not_found(crate::strings::NO_OWN_STRUCTURE_HERE);
         let found =
             pharmakos_sim::site::own_structure_on_column(world, seat, x, y).ok_or_else(none)?;
-        let beacons = world.beacons();
-        let homeless = || {
-            Error::internal(said!(
-                "the live structure of seat {}'s at ({}, {}, {}) is homed to a beacon that is \
-                 not one of its living beacons",
-                seat.raw(),
-                found.at[0],
-                found.at[1],
-                found.at[2]
-            ))
-        };
-        let row = beacons.row_of(found.home).map_err(|_| homeless())?.index();
-        let living = beacons.seats().get(row).copied() == Some(seat.raw())
-            && beacons
-                .hit_points()
-                .get(row)
-                .is_some_and(|hp| hp.is_alive());
-        if !living {
-            return Err(homeless());
-        }
-        let ordinal = beacons.ordinals().get(row).copied().ok_or_else(|| {
-            Error::internal(said!("the beacon table has no ordinal in row {}", row))
-        })?;
         Ok(recycle_visit_json(
-            &pharmakos_sim::tables::own_beacon_name(ordinal),
+            &home_beacon_name(world, seat, &found)?,
             found.at,
             found.kind.blueprint_id(),
         ))
     }
 
+    /// `compose_turn_sentry`: the visit that turns one of the calling seat's
+    /// own Sentries to a facing, from a click on its column (decisions-log
+    /// item 256). As [`Surface::compose_recycle_structure`], whose home-beacon
+    /// read it shares: the beacon the Sentry is homed to is not on the view
+    /// feed, so a client cannot write the visit from the map without it.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::PhaseClosed`] outside a Lull, before anything is
+    /// parsed; [`crate::error::Code::InvalidArgument`] for a facing past 3;
+    /// [`crate::error::Code::NotFound`] when no live Sentry of the seat's
+    /// stands or is going up on the column.
+    pub(super) fn compose_turn_sentry(
+        &self,
+        subject: crate::token::Subject,
+        request: &Request,
+    ) -> Result<Json, Error> {
+        if !self.time.planning_open() {
+            return Err(Error::phase_closed(said!(
+                "`compose_turn_sentry` reads the frozen planning world, which is open only in \
+                 a Lull: ask in a Lull"
+            )));
+        }
+        let seat = Surface::seat_of(subject, "a Sentry to turn")?;
+        // Absent is proto3's zero: facing north.
+        let facing = match request.integer_param("rotation_quarter_turns")? {
+            None => 0,
+            Some(turns @ 0..=3) => turns,
+            Some(_) => return Err(Error::invalid(crate::strings::TARGET_ROTATION_PAST_THREE)),
+        };
+        let [x, y, _] = corner_of(request, "at")?;
+        let world = self.host()?.world();
+        let found = pharmakos_sim::site::own_structure_on_column(world, seat, x, y)
+            .filter(|found| found.kind == pharmakos_sim::tables::StructureKind::Sentry)
+            .ok_or_else(|| Error::not_found(crate::strings::NO_OWN_SENTRY_HERE))?;
+        Ok(turn_visit_json(
+            &home_beacon_name(world, seat, &found)?,
+            found.at,
+            facing,
+        ))
+    }
+}
+
+/// The handle, `b_NN`, of the beacon the seat's live structure `found` is
+/// homed to, which a row about it must visit (decisions-log items 251 and
+/// 256).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when that beacon is not one of the seat's
+/// living beacons: a structure outlives no home in the sim.
+fn home_beacon_name(
+    world: &pharmakos_sim::world::World,
+    seat: pharmakos_sim::tables::SeatId,
+    found: &pharmakos_sim::site::OwnStructure,
+) -> Result<String, Error> {
+    let beacons = world.beacons();
+    let homeless = || {
+        Error::internal(said!(
+            "the live structure of seat {}'s at ({}, {}, {}) is homed to a beacon that is \
+             not one of its living beacons",
+            seat.raw(),
+            found.at[0],
+            found.at[1],
+            found.at[2]
+        ))
+    };
+    let row = beacons.row_of(found.home).map_err(|_| homeless())?.index();
+    let living = beacons.seats().get(row).copied() == Some(seat.raw())
+        && beacons
+            .hit_points()
+            .get(row)
+            .is_some_and(|hp| hp.is_alive());
+    if !living {
+        return Err(homeless());
+    }
+    let ordinal =
+        beacons.ordinals().get(row).copied().ok_or_else(|| {
+            Error::internal(said!("the beacon table has no ordinal in row {}", row))
+        })?;
+    Ok(pharmakos_sim::tables::own_beacon_name(ordinal))
+}
+
+impl Surface {
     /// `save_draft`: keep a playbook, privately, for this seat.
     ///
     /// A draft never leaves the gateway for anybody but its seat (spec section
@@ -1758,6 +1847,34 @@ fn recycle_visit_json(beacon: &str, at: [i32; 3], blueprint: &str) -> Json {
     ])
 }
 
+/// The `ComposeTurnSentryResponse` for the Sentry standing in `at`, homed to
+/// `beacon`, turned to `facing`: the install row's turn and no rote, the
+/// facing left out when it is proto3's zero, as the canonical form leaves it.
+fn turn_visit_json(beacon: &str, at: [i32; 3], facing: i64) -> Json {
+    let [x, y, z] = at;
+    let mut turn = vec![(
+        String::from("tower"),
+        Json::Object(vec![
+            (String::from("x"), Json::Number(x.to_string())),
+            (String::from("y"), Json::Number(y.to_string())),
+            (String::from("z"), Json::Number(z.to_string())),
+        ]),
+    )];
+    if facing != 0 {
+        turn.push((
+            String::from("rotation_quarter_turns"),
+            Json::Number(facing.to_string()),
+        ));
+    }
+    Json::Object(vec![
+        (String::from("beacon_id"), Json::String(beacon.to_owned())),
+        (
+            String::from("row"),
+            Json::Object(vec![(String::from("turn"), Json::Object(turn))]),
+        ),
+    ])
+}
+
 /// The `ComposeBuildTargetResponse` for `blueprint` anchored at `anchor` and
 /// facing `rotation`: its Build target as a row writes it, the rotation left
 /// out when it is proto3's zero, as the canonical form leaves it.
@@ -2271,6 +2388,23 @@ fn diagnostic_json(diagnostic: &pharmakos_proto::gp::api::v1::Diagnostic) -> Jso
         (String::from("suggestions"), Json::Array(suggestions)),
         (String::from("map_refs"), Json::Array(map_refs)),
     ])
+}
+
+/// A blueprint's `gp.api.v1.VocabularyEntry`, with `arc_reach_voxels`
+/// (`reach`) on the blueprint of a structure that fires on an arc, by the
+/// sim's own reading of the blueprint id (decisions-log item 256).
+fn blueprint_entry(entry: &pharmakos_plan_core::vocabulary::Entry, reach: u32) -> Json {
+    let mut written = vocabulary_entry(entry);
+    if pharmakos_sim::tables::StructureKind::from_blueprint_id(entry.name)
+        == Some(pharmakos_sim::tables::StructureKind::Sentry)
+        && let Json::Object(fields) = &mut written
+    {
+        fields.push((
+            String::from("arc_reach_voxels"),
+            Json::Number(reach.to_string()),
+        ));
+    }
+    written
 }
 
 /// One `gp.api.v1.VocabularyEntry`: `locked` only when it is set, every other

@@ -3275,3 +3275,53 @@ Agenda:
     - this item.
 
     Nothing in `gp.v1`, the sim or the save moved.
+- **Item 256, a Sentry's arc on the map, and turning a standing Sentry from it (2026-12-01; lane `arc`, `feat/client-arc`, the main session's own).** S4's plan, step 2, lets the player "see the arc on the map in the editor and in the Push; turn a standing Sentry by the install row again, with a facing". Item 255 gave the rule list the facing chips. This item draws the arc and adds the map's Turn. Each call below is the main session's, decided under the owner's standing instruction, and the owner may veto it.
+  - **(1) The arc comes from the gateway, as a beacon's ring does.** The client draws a ring from `sphere_radius_voxels` and computes none. In the same way, the view feed's Sentry now carries `arc_reach_voxels` (`gp.api.v1.ViewEntity`, field 19).
+    - **The value:** the Sentry's weapon range from the rules table (`structures.sentry.weapon.range_voxels`, read by `view::sentry_reach`).
+    - **Where it is set:** exactly where the Sentry's facing (`heading`) is set: standing or going up, the viewer's own or another seat's in live vision. A facing is what a seat sees of a gun, and the range is the public rules table's.
+    - **The shape:** the sim's own quarter (`rote::in_quarter`): the space ahead of the Sentry that, seen from above, lies no further to either side than it lies ahead, so its edges are the two diagonals either side of the facing. It reaches no further from the Sentry than the reach, a distance in three dimensions, because the sim's range test is. So it is a quarter of a sphere, and ground below or above the Sentry is reached nearer than ground level with it. The proto comment names the quarter's width as part of the wire's contract. The gateway's `the_arc_is_the_quarter_between_the_two_diagonals` holds the sim to it, and the client's `the_vista_draws_the_arc_a_quarter_turn_wide` holds the vista to it.
+    - **Drawing it:** `vista.gd` draws that quarter sphere, translucent, in the marker's own frame, so it turns as the marker turns to the facing (`_set_arc`, `_arc`). Ground the wedge passes through is ground it reaches. The client refuses a reach with no facing, or a reach of zero, as it refuses a ring on anything but a beacon.
+    - **When it is drawn:** whenever a Sentry has a facing, so the arc shows where the Sentry would fire, not whether it can fire now. A Sentry going up, one with no rote and one whose Stake is dark all draw it. This is the main session's reading, and the owner may veto it. The other reading, where it fires now, would send the reach only for the seat's own armed Sentries, because another seat's rotes are private.
+  - **(2) A planned Sentry's arc in the editor.** The vocabulary's Sentry blueprint entry carries the same reach (`VocabularyEntry.arc_reach_voxels`, field 7). The editor's Build target reader now also reads a target's facing as written (`BuildMark.facing`; none when it cannot be read).
+    - `vista.gd`'s `planned_arc` outlines the arc at each planned target whose blueprint the vocabulary gives a reach: its level rim and its two side rims. A facing outside 0 to 3 draws nothing rather than a wrapped arc. The drawing code lives in the vista and not in the editor's typed-input script, which converts nothing.
+    - **A planned turn draws its arc too.** `targeting::planned_turns` reads each `install_rote` row's turn as written. `vista.gd`'s `planned_turn_arc` outlines the arc the turn leaves, at the Sentry standing on the tower's column, with the reach the view draws on it, matched by column.
+    - The client names no blueprint: the reach is the vocabulary's, matched by the target's blueprint id.
+  - **(3) Turn a standing Sentry from the map: `compose_turn_sentry`** (method 66, scope `plan`). It mirrors item 251's `compose_recycle_structure`, and shares its home-beacon read (`home_beacon_name`).
+    - **Request and answer:** given a click on one of the seat's own Sentries and a facing, it answers the beacon the Sentry is homed to and the `install_rote` row whose `turn` names the Sentry's voxel and the facing, with no rote. North, proto3's zero, is left out.
+    - **Refusals:** `NOT_FOUND` is one answer for every column where no live Sentry of the seat's stands, whatever stands there: the seat's own Autocannon, another seat's Sentry, nothing. A facing past 3 is refused, never wrapped. It is `PHASE_CLOSED` outside a Lull, reads the frozen world and steps nothing (`crates/gateway/tests/confinement.rs`).
+    - **The map menu:** the menu of a structure the view draws an arc on adds Turn it to face north, east, south or west beside Recycle. The arc is the view's word, so the client names no kind. A pick composes the visit through the gateway and appends it labelled `turn_N` (`Action::TurnSentry`, `Job::ComposeTurn`).
+  - **(4) Tests and goldens.**
+    - **New tests:**
+      - gateway: the turn's answers and refusals, its golden `tests/golden/gateway/compose_turn_sentry`, the confinement scan, and the advisor's refusal;
+      - client: `a_sentrys_turn_is_composed_by_the_gateway`, and the editing burst with a Turn in it;
+      - `client_check.gd`'s `_check_a_sentrys_turn`: the arc is drawn at the reach sent, the menu offers Recycle and the four Turns, a Turn asks once, and the step is the gateway's;
+      - `watch_check.gd`'s `_turn_refused`: a Turn on an empty column, against a real host, draws the gateway's refusal and writes nothing;
+      - the client's `a_sentrys_arc_is_carried_as_sent_and_an_arc_with_no_facing_is_refused` and `the_planned_turns_are_read_as_written`.
+    - **Moved:**
+      - `get_vocabulary` (the Sentry's `arc_reach_voxels`) and its byte copy `godot/fixtures/vocabulary.json`;
+      - `tests/golden/proto/expected.method-scopes.txt` (the new method).
+  - **Contract paths:**
+    - `proto/gp/api/v1/gateway.proto`: additive, with the prost tree and `descriptor.binpb` regenerated:
+      - `METHOD_COMPOSE_TURN_SENTRY` = 66, with `ComposeTurnSentryRequest` and `ComposeTurnSentryResponse`;
+      - `ViewEntity.arc_reach_voxels` = 19;
+      - `VocabularyEntry.arc_reach_voxels` = 7;
+    - `AGENTS.md` section 3 rule 4: names the new client pieces;
+    - this item.
+
+    Nothing in `gp.v1` or the save moved, and in the sim only one doc comment (6).
+  - **(5) Review.** One review, with a wire, fog and client-thin lens and a correctness lens, read the lane. It found nothing that leaks through fog, and the facing-to-world mapping right. Of its eight findings, one was a question of intent (when the arc is drawn), decided above with the owner's veto open. Seven were engineering calls, all applied:
+    - the arc is drawn as a quarter sphere, and the proto comment says the reach is a distance in three dimensions;
+    - a facing out of range draws nothing;
+    - a planned turn's arc is drawn;
+    - the quarter's width is pinned on both sides;
+    - a misplaced doc comment is restored;
+    - the hosted Turn refusal is checked;
+    - the arc's look is listed as a PLACEHOLDER in the PR.
+  - **(6) Second review.** The lane touches `proto/**`, so it took a second review (AGENTS.md section 6), with a security and confinement lens and a wire-contract lens. It found nothing that leaks through fog: the facing is checked before the world is read, and every column with no Sentry of the seat's own gets the same `NOT_FOUND` in the same words. The proto change is strictly additive, and the goldens move only for the stated reasons. Its five findings were engineering calls, all applied:
+    - a lost backslash in `client_check.gd` restored;
+    - `_recycle_refused`'s doc comment moved back above it in `watch_check.gd`;
+    - the vocabulary's reach refused when zero or on anything but a blueprint (`Entry.arc_reach` is a `NonZeroU32`);
+    - AGENTS.md section 3 rule 4 names the planned turns' reader and drawing;
+    - the doc comment on the sim's `own_structure_on_column` names its second reader (a comment-only edit in the sim).
+
+    The AI review is not independent review.

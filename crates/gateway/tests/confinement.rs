@@ -3369,6 +3369,7 @@ fn compose_recycle_structure_reads_the_frozen_world_and_steps_nothing() {
     for (opening, closing) in [
         ("pub(super) fn compose_recycle_structure(", "\n    }\n"),
         ("\nfn recycle_visit_json(", "\n}\n"),
+        ("\nfn home_beacon_name(", "\n}\n"),
     ] {
         let start = text.find(opening).expect("the function is in planning.rs");
         let rest = &text[start..];
@@ -3398,6 +3399,49 @@ fn compose_recycle_structure_reads_the_frozen_world_and_steps_nothing() {
         body.iter()
             .any(|line| line.contains("site::own_structure_on_column(")),
         "compose_recycle_structure reads through the sim's `site::own_structure_on_column`"
+    );
+}
+
+/// `compose_turn_sentry` reads the frozen world in a Lull and steps nothing
+/// (decisions-log item 256), as `compose_recycle_structure` does, through the
+/// same reader and the same home-beacon read.
+#[test]
+fn compose_turn_sentry_reads_the_frozen_world_and_steps_nothing() {
+    let text = std::fs::read_to_string("src/surface/planning.rs").expect("planning.rs");
+    let mut body: Vec<String> = Vec::new();
+    for (opening, closing) in [
+        ("pub(super) fn compose_turn_sentry(", "\n    }\n"),
+        ("\nfn turn_visit_json(", "\n}\n"),
+        ("\nfn home_beacon_name(", "\n}\n"),
+    ] {
+        let start = text.find(opening).expect("the function is in planning.rs");
+        let rest = &text[start..];
+        let end = rest.find(closing).expect("its body ends");
+        body.extend(code_lines(&rest[..end]).into_iter().map(|(_, line)| line));
+    }
+    assert!(body.len() > 20, "the scan reads the handler: {body:?}");
+    for banned in [
+        "host_mut",
+        "runner(",
+        "Runner",
+        "_mut(",
+        "seal",
+        "phased",
+        ".tick(",
+        "crater",
+        ".set(",
+        "restore",
+        "snapshot(",
+    ] {
+        assert!(
+            !body.iter().any(|line| line.contains(banned)),
+            "compose_turn_sentry or its helpers name `{banned}`"
+        );
+    }
+    assert!(
+        body.iter()
+            .any(|line| line.contains("site::own_structure_on_column(")),
+        "compose_turn_sentry reads through the sim's `site::own_structure_on_column`"
     );
 }
 

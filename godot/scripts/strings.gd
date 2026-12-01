@@ -370,6 +370,7 @@ const TEXT := {
 	# A count the bridge sent as its refusal, one past what `int` holds (S3's `fixp`): `what` it
 	# is, and the digits it held.
 	"value_ring": "A beacon's sphere radius",
+	"value_arc": "A Sentry's arc reach",
 	"value_look": "A look's size",
 	"value_limit": "The gateway's message cap",
 	"value_unreadable": "{what} could not be read: the bridge sent {held}, past what this client's numbers hold.",
@@ -453,6 +454,7 @@ const TEXT := {
 	"status_wall_composing": "Asking the gateway for the wall's box...",
 	"status_target_composing": "Asking the gateway for the ground under that click...",
 	"status_recycle_composing": "Asking the gateway which beacon that structure answers to...",
+	"status_turn_composing": "Asking the gateway which beacon that Sentry answers to...",
 	"status_visit_changing": "Adding the visit...",
 	"status_rule_editing": "Editing...",
 	"status_wizard_used": "The template's playbook is in the editor. Undo takes it back.",
@@ -541,6 +543,10 @@ const TEXT := {
 	"menu_go": "Go here",
 	"menu_recycle": "Recycle",
 	"menu_recycle_structure": "Recycle this structure",
+	"menu_turn_north": "Turn it to face north",
+	"menu_turn_east": "Turn it to face east",
+	"menu_turn_south": "Turn it to face south",
+	"menu_turn_west": "Turn it to face west",
 	"menu_place": "Place beacon",
 	# A click on a vent offers both: its name, and the description (docs/design/targeting.md).
 	# Alt held puts the description first.

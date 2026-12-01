@@ -1307,6 +1307,11 @@ pub const TARGET_ON_OWN_BUILDING: &str = "a building of your own stands on this 
 /// seat's, or a ruin. One answer for all, so it says nothing of another
 /// seat's structure.
 pub const NO_OWN_STRUCTURE_HERE: &str = "no structure of yours stands on this column";
+
+/// `compose_turn_sentry`: no live Sentry of the calling seat's stands or is
+/// going up on the clicked column, one answer for every cause (decisions-log
+/// item 256).
+pub const NO_OWN_SENTRY_HERE: &str = "no Sentry of yours stands on this column";
 /// `compose_build_target`: a rotation past three quarter turns.
 pub const TARGET_ROTATION_PAST_THREE: &str =
     "`rotation_quarter_turns` is 0 to 3: quarter turns clockwise from north";

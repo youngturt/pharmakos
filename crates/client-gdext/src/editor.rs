@@ -68,9 +68,10 @@ use pharmakos_proto::gp::api::v1::LeftOut;
 use pharmakos_proto::gp::api::v1::diagnostic::Severity;
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::api::v1::{
-    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeWallBoxResponse,
-    GetBriefingResponse, GetDraftResponse, ListDraftsResponse, NewRuleResponse, PatchPlanResponse,
-    SaveNotesResponse, SetValueTextResponse, SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
+    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeTurnSentryResponse,
+    ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse, ListDraftsResponse,
+    NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SetValueTextResponse,
+    SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -306,6 +307,10 @@ pub enum Action {
     /// it is homed to is not on the view: an interface step at that beacon with the
     /// `recycle_structure` row naming its column.
     RecycleStructure,
+    /// Turn a Sentry to a facing, quarter turns clockwise from north (0 to 3): a click on one of
+    /// the seat's own Sentries, whose visit the gateway composes (`compose_turn_sentry`,
+    /// decisions-log item 256), as Recycle a structure's is.
+    TurnSentry(u8),
     /// Place beacon: a place-beacon step at a voxel.
     Place,
     /// Place beacon covering a feature: a place-beacon step whose site is `covering` the
@@ -315,7 +320,8 @@ pub enum Action {
 
 impl Action {
     /// The action a name stands for: `go`, `visit_low`, `visit_normal`, `visit_high`,
-    /// `recycle`, `recycle_structure`, `place`, `place_covering`.
+    /// `recycle`, `recycle_structure`, `turn_north`, `turn_east`, `turn_south`, `turn_west`,
+    /// `place`, `place_covering`.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
@@ -325,6 +331,10 @@ impl Action {
             "visit_high" => Some(Self::Visit(Priority::High)),
             "recycle" => Some(Self::Recycle),
             "recycle_structure" => Some(Self::RecycleStructure),
+            "turn_north" => Some(Self::TurnSentry(0)),
+            "turn_east" => Some(Self::TurnSentry(1)),
+            "turn_south" => Some(Self::TurnSentry(2)),
+            "turn_west" => Some(Self::TurnSentry(3)),
             "place" => Some(Self::Place),
             "place_covering" => Some(Self::PlaceCovering),
             _ => None,
@@ -337,6 +347,7 @@ impl Action {
             Self::Go => "go",
             Self::Visit(_) => "visit",
             Self::Recycle | Self::RecycleStructure => "recycle",
+            Self::TurnSentry(_) => "turn",
             Self::Place | Self::PlaceCovering => "place",
         }
     }
@@ -1270,12 +1281,21 @@ enum Job {
     ComposeRecycle {
         at: [i32; 3],
     },
-    /// The route step that recycles a structure: a visit to `beacon`, the one it is homed to,
-    /// with the one `recycle_structure` `row`, labelled `recycle_N` against the text the patch
-    /// is applied to, as a map action is.
+    /// A click on one of the seat's own Sentries: `compose_turn_sentry` for the clicked column
+    /// and `facing` (decisions-log item 256), whose answer becomes [`Job::RecycleVisit`] with the
+    /// turn's row.
+    ComposeTurn {
+        at: [i32; 3],
+        facing: u8,
+    },
+    /// The route step about one of the seat's own structures the gateway composed: a visit to
+    /// `beacon`, the one it is homed to, with its one `row` (a `recycle_structure` row, or an
+    /// `install_rote` row's turn), labelled `<stem>_N` against the text the patch is applied
+    /// to, as a map action is.
     RecycleVisit {
         beacon: String,
         row: Json,
+        stem: &'static str,
     },
 }
 
@@ -1305,6 +1325,7 @@ impl Job {
                 | Self::WallBox { .. }
                 | Self::ComposeTarget { .. }
                 | Self::ComposeRecycle { .. }
+                | Self::ComposeTurn { .. }
                 | Self::RecycleVisit { .. }
         )
     }
@@ -1332,6 +1353,7 @@ impl Job {
                 | Self::WallBox { .. }
                 | Self::ComposeTarget { .. }
                 | Self::ComposeRecycle { .. }
+                | Self::ComposeTurn { .. }
                 | Self::RecycleVisit { .. }
         )
     }
@@ -1452,6 +1474,8 @@ enum Wire {
     /// `compose_recycle_structure` for the clicked column, asked again as `retry` after a
     /// drop.
     ComposeRecycle { retry: Box<Job> },
+    /// `compose_turn_sentry` for the clicked column, asked again as `retry` after a drop.
+    ComposeTurn { retry: Box<Job> },
 }
 
 /// One call to send: the method and its params.
@@ -1563,6 +1587,8 @@ pub struct Editor {
     /// Every Build target in the text on screen, read once per text
     /// ([`targeting::build_targets`]).
     build_marks: Vec<targeting::BuildMark>,
+    /// The turns the text on screen writes, for the planned arcs (decisions-log item 256).
+    turn_marks: Vec<targeting::TurnMark>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -1715,6 +1741,15 @@ impl Editor {
             };
             self.queue.push_back(Job::ComposeRecycle { at: *at });
             self.say("recycle_composing", "");
+            self.touch();
+            return true;
+        }
+        if let Action::TurnSentry(facing) = action {
+            let Target::Voxel(at) = target else {
+                return false;
+            };
+            self.queue.push_back(Job::ComposeTurn { at: *at, facing });
+            self.say("turn_composing", "");
             self.touch();
             return true;
         }
@@ -2099,6 +2134,12 @@ impl Editor {
     #[must_use]
     pub fn build_targets(&self) -> &[targeting::BuildMark] {
         &self.build_marks
+    }
+
+    /// The turns the text on screen writes, in the file's order ([`targeting::planned_turns`]).
+    #[must_use]
+    pub fn planned_turns(&self) -> &[targeting::TurnMark] {
+        &self.turn_marks
     }
 
     /// The chips: what each feature reference in the text reads now, in the file's order.
@@ -3804,7 +3845,8 @@ impl Editor {
             Sent::Wire(
                 Wire::WallBox { retry, .. }
                 | Wire::ComposeTarget { retry, .. }
-                | Wire::ComposeRecycle { retry },
+                | Wire::ComposeRecycle { retry }
+                | Wire::ComposeTurn { retry },
             ) => {
                 self.queue.push_front(*retry);
             }
@@ -4368,18 +4410,31 @@ impl Editor {
     /// ([`Job::ComposeRecycle`]) and the step it answers ([`Job::RecycleVisit`]).
     fn render_recycle(&mut self, job: Job) -> Option<Call> {
         match job {
-            Job::RecycleVisit { beacon, row } => {
+            Job::RecycleVisit { beacon, row, stem } => {
                 let playbook = self.text.clone()?;
                 let revision = self.revision;
-                let label = fresh_label(&playbook, Action::RecycleStructure.stem());
+                let label = fresh_label(&playbook, stem);
                 let step = vocabulary::visit_step(&beacon, row.clone(), &label);
                 let params = patch_params(&playbook, &append_patch(step));
                 Some(self.send(
                     Sent::Edit {
                         base: revision,
-                        retry: Box::new(Job::RecycleVisit { beacon, row }),
+                        retry: Box::new(Job::RecycleVisit { beacon, row, stem }),
                     },
                     "patch_plan",
+                    params,
+                ))
+            }
+            Job::ComposeTurn { at, facing } => {
+                let params = object(vec![
+                    ("at", voxel_params(at)),
+                    ("rotation_quarter_turns", Json::Number(facing.to_string())),
+                ]);
+                Some(self.send(
+                    Sent::Wire(Wire::ComposeTurn {
+                        retry: Box::new(Job::ComposeTurn { at, facing }),
+                    }),
+                    "compose_turn_sentry",
                     params,
                 ))
             }
@@ -4475,9 +4530,9 @@ impl Editor {
                 rotation,
                 into,
             } => Some(self.render_compose_target(beacon, blueprint, at, (rotation, into))),
-            job @ (Job::ComposeRecycle { .. } | Job::RecycleVisit { .. }) => {
-                self.render_recycle(job)
-            }
+            job @ (Job::ComposeRecycle { .. }
+            | Job::ComposeTurn { .. }
+            | Job::RecycleVisit { .. }) => self.render_recycle(job),
             other => self.render(other),
         }
     }
@@ -4978,6 +5033,7 @@ impl Editor {
                 }
             }
             Wire::ComposeRecycle { .. } => self.settle_recycle(result)?,
+            Wire::ComposeTurn { .. } => self.settle_turn(result)?,
         }
         Ok(())
     }
@@ -4995,6 +5051,25 @@ impl Editor {
         self.queue.push_front(Job::RecycleVisit {
             beacon: answer.beacon_id,
             row: object(vec![("recycle_structure", row)]),
+            stem: Action::RecycleStructure.stem(),
+        });
+        Ok(())
+    }
+
+    /// `compose_turn_sentry`'s answer: the visit that turns the Sentry, queued first
+    /// ([`Job::RecycleVisit`] with the install row's turn; decisions-log item 256).
+    fn settle_turn(&mut self, result: &Json) -> Result<(), BridgeError> {
+        let answer: ComposeTurnSentryResponse =
+            json::decode_json(&body(result, "gp.api.v1.ComposeTurnSentryResponse"))?;
+        let row = answer
+            .row
+            .ok_or_else(|| BridgeError::Rpc("compose_turn_sentry answered no row".to_owned()))?;
+        // The row as the gateway composed it, in the playbook's canonical spelling.
+        let row = json::encode_json(&row)?;
+        self.queue.push_front(Job::RecycleVisit {
+            beacon: answer.beacon_id,
+            row: object(vec![("install_rote", row)]),
+            stem: Action::TurnSentry(0).stem(),
         });
         Ok(())
     }
@@ -5162,6 +5237,7 @@ impl Editor {
         self.size = None;
         self.attack.clear();
         self.build_marks.clear();
+        self.turn_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5200,6 +5276,7 @@ impl Editor {
     fn accept_text(&mut self, text: String) {
         self.attack = targeting::attack_targets(&text);
         self.build_marks = targeting::build_targets(&text);
+        self.turn_marks = targeting::planned_turns(&text);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;
@@ -5766,8 +5843,8 @@ pub fn step_value(action: Action, target: &Target, label: &str) -> Option<Json> 
             };
             ("place_beacon", object(vec![("at", location)]))
         }
-        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`]).
-        Action::RecycleStructure | Action::PlaceCovering => return None,
+        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`], [`Job::ComposeTurn`]).
+        Action::RecycleStructure | Action::TurnSentry(_) | Action::PlaceCovering => return None,
     };
     Some(object(vec![
         ("label", Json::String(label.to_owned())),
@@ -6282,6 +6359,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -6731,6 +6809,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8347,6 +8426,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8614,6 +8694,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8918,6 +8999,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8956,6 +9038,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -8984,6 +9067,7 @@ mod tests {
             hp: None,
             heading: None,
             ring: None,
+            arc: None,
             look: None,
             title: String::new(),
             building: false,
@@ -10062,6 +10146,57 @@ mod tests {
         assert!(!refused.has_pending_jobs());
     }
 
+    /// **The map menu's Turn on a Sentry is the gateway's to compose** (decisions-log item
+    /// 256): a click with a facing asks `compose_turn_sentry` for the clicked column and that
+    /// facing, and the step is a visit to the beacon it answered with the install row's turn as
+    /// it composed it, labelled `turn_N`; its refusal is said, and nothing written.
+    #[test]
+    fn a_sentrys_turn_is_composed_by_the_gateway() {
+        for (name, facing) in [
+            ("turn_north", 0),
+            ("turn_east", 1),
+            ("turn_south", 2),
+            ("turn_west", 3),
+        ] {
+            assert_eq!(Action::from_name(name), Some(Action::TurnSentry(facing)));
+        }
+        let mut editor = visit_editor();
+        assert!(!editor.act(Action::TurnSentry(2), &Target::Beacon("b_00".to_owned())));
+        assert!(editor.act(Action::TurnSentry(2), &Target::Voxel([352, 27, 60])));
+        assert_eq!(editor.status().key, "turn_composing");
+        let call = editor.next_call(false).expect("the composition");
+        assert_eq!(call.method, "compose_turn_sentry");
+        assert_eq!(
+            compact(&call.params),
+            r#"{"at":{"x":352,"y":27,"z":60},"rotation_quarter_turns":2}"#
+        );
+        // The hosted gateway's own answer: the committed golden its `tests/editor_wire.rs`
+        // writes.
+        let golden = read(include_str!(
+            "../../../tests/golden/gateway/compose_turn_sentry/expected.response.json"
+        ));
+        let answer = golden.get("result").expect("the golden's result");
+        editor.answered(Ok(answer)).expect("settled");
+        assert_eq!(
+            visit_patch(&mut editor),
+            r#"[{"op":"add","path":"/declarative/route/-","value":{"label":"turn_1","interface":{"beacon":{"beacon_id":"b_00"},"rows":[{"install_rote":{"turn":{"tower":{"x":352,"y":27,"z":36},"rotation_quarter_turns":2}}}]}}}]"#
+        );
+        let mut refused = visit_editor();
+        assert!(refused.act(Action::TurnSentry(1), &Target::Voxel([80, 11, 56])));
+        let _ = refused.next_call(false).expect("the composition");
+        refused
+            .answered(Err((
+                "NOT_FOUND",
+                "no Sentry of yours stands on this column",
+            )))
+            .expect("settled");
+        assert_eq!(
+            refused.status().detail,
+            "NOT_FOUND: no Sentry of yours stands on this column"
+        );
+        assert!(!refused.has_pending_jobs());
+    }
+
     /// **Item 6: each Visit & change row is one route step with one row**, each exact.
     #[test]
     fn each_visit_and_change_row_is_one_exact_step() {
@@ -10463,6 +10598,7 @@ mod tests {
                 skeleton_json: String::new(),
                 locked: None,
                 anchor_shape: vocabulary::AnchorShape::Point,
+                arc_reach: None,
             });
             let nameless = words.blueprints.last().cloned();
             words.queue_blueprints.extend(nameless);

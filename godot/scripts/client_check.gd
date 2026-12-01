@@ -1530,6 +1530,49 @@ func _check_the_structure_menu(editor: CanvasLayer, bridge: Node, failures: Arra
 	var recycle := "" if _patches.is_empty() else _patches[0].replace(" ", "")
 	if not ("\"recycle_structure\"" in recycle and "\"b_02\"" in recycle and "\"z\":4" in recycle):
 		failures.append("the recycle step is not the gateway's visit: %s" % [_patches])
+	return await _check_a_sentrys_turn(editor, bridge, sentry_at, failures)
+
+
+## **Turn a Sentry from the map, and its arc drawn** (decisions-log item 256): a structure the
+## view sends an arc for draws it at the reach sent and offers Recycle and the four Turns; Turn it
+## to face east asks `compose_turn_sentry` once, for its column and that facing, and the step is
+## the gateway's visit.
+func _check_a_sentrys_turn(editor: CanvasLayer, bridge: Node, sentry_at: Vector3i, failures: Array[String]) -> bool:
+	var vista: Node3D = editor.vista
+	vista.take_view({"entities": [
+		{"id": "s_own", "kind": "structure", "subtype": "sentry", "owner": vista.my_seat, "at": sentry_at, "title": "Sentry", "look": {"shape": "tower", "x": 1, "y": 1, "z": 1}, "yaw": 0.0, "arc": 16},
+	]})
+	vista.settle_markers()
+	if vista.arc_of("s_own") != 16 or vista.marker_node("s_own").get_node_or_null("Arc") == null:
+		failures.append("the Sentry's arc of reach 16 is drawn at %d" % vista.arc_of("s_own"))
+	var camera: Camera3D = vista.rig.camera
+	var on_sentry := camera.unproject_position((vista.marker_node("s_own").get_node("Body") as Node3D).global_position)
+	_turns.clear()
+	_patches.clear()
+	var taken: bool = editor.map_click(on_sentry, false)
+	var menu: PopupMenu = editor._menu
+	var offered: Array = []
+	for index in menu.item_count:
+		offered.append(menu.get_item_id(index))
+	var wanted := [EditorPanel.ITEM_RECYCLE_STRUCTURE]
+	for index in EditorPanel.TURNS.size():
+		wanted.append(EditorPanel.ITEM_TURN_FIRST + index)
+	if not taken or not menu.visible or offered != wanted:
+		failures.append("a click on the seat's own Sentry with an arc offered %s, not Recycle and the four Turns" % [offered])
+		editor.close_menu()
+		vista.take_view({"entities": []})
+		return false
+	editor._on_menu(EditorPanel.ITEM_TURN_FIRST + 1)
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	vista.take_view({"entities": []})
+	var asked := "" if _turns.is_empty() else _turns[0].replace(" ", "").replace("\n", "")
+	if _turns.size() != 1 or not ("\"x\":%d,\"y\":%d" % [sentry_at.x, sentry_at.y]) in asked or not ("\"rotation_quarter_turns\":1" in asked):
+		failures.append("Turn it to face east did not ask `compose_turn_sentry` once for the Sentry's column, facing east: %s" % [_turns])
+	var turn := "" if _patches.is_empty() else _patches[0].replace(" ", "")
+	if not ("\"install_rote\"" in turn and "\"b_02\"" in turn and "\"tower\"" in turn):
+		failures.append("the turn step is not the gateway's visit: %s" % [_patches])
+	if vista.arc_of("s_own") != 0:
+		failures.append("the arc stayed drawn once the view sent no Sentry")
 	return true
 
 
@@ -1688,6 +1731,8 @@ var _walls: Array[String] = []
 var _points: Array[String] = []
 ## Every `compose_recycle_structure` request's text.
 var _recycles: Array[String] = []
+## Every `compose_turn_sentry` request's text (decisions-log item 256).
+var _turns: Array[String] = []
 var _new_rules := 0
 
 
@@ -1802,6 +1847,11 @@ func _answer(text: String, error: String) -> String:
 			# the row naming the voxel it stands in.
 			_recycles.append(text)
 			body = "\"beacon_id\":\"b_02\",\"row\":{\"structure\":{\"x\":11,\"y\":12,\"z\":4}},\"blueprint_id\":\"sentry\","
+		"compose_turn_sentry":
+			# The visit that turns the Sentry on the clicked column: its home beacon, and the
+			# install row's turn naming the voxel it stands in and the facing asked.
+			_turns.append(text)
+			body = "\"beacon_id\":\"b_02\",\"row\":{\"turn\":{\"tower\":{\"x\":11,\"y\":12,\"z\":4},\"rotation_quarter_turns\":1}},"
 		"compose_wall_box":
 			_walls.append(text)
 			body = "\"target\":{\"blueprint_id\":\"wall\",\"anchor\":{\"voxel\":{\"x\":10,\"y\":10,\"z\":4}},\"wall_box\":{\"min\":{\"x\":10,\"y\":10,\"z\":4},\"max\":{\"x\":12,\"y\":11,\"z\":6}}},"
