@@ -297,10 +297,10 @@
       "beginner": "Not shown: 111 more `W0713`. Deal with the ones shown, then check again to see the rest."
     }
   ],
-  "report_hash": "CsJdZayknEA=",
+  "report_hash": "Gm+VLMw9hXk=",
   "rules_hash": "0KNYyPqS8+I=",
   "plan_fingerprint": "Ytq4y3didiI=",
-  "verifier_version": "0.1.0-s4.4",
+  "verifier_version": "0.1.0-s4.5",
   "size_units": 128,
   "size_budget": 128,
   "left_out": [
