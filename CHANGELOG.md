@@ -23,6 +23,9 @@ to that tag's version.
   Sentry, recycles or queues a structure, sets a priority or removes a Build target now costs
   one size unit, as rows that carry cards or targets already did, so a playbook on the budget
   holds at most 127 rows and the seal inspection stays quick (decisions-log item 254).
+- **Return fire is announced at each Push.** An asset that answers fire under Return Fire says
+  so again in each Push it does it, even at the same attacker it was answering when the last Push
+  closed, and the announcement names the target it fired on (decisions-log item 253).
 - **Easy plans its round without wasted picks.** Easy, the built-in operator, now cuts its
   shortlist again after it funds a goal, not only after a guard or Survey post, and leaves out
   any candidate it would certainly refuse (a second stepping stone, a goal of another template,

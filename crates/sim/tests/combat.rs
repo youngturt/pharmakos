@@ -314,6 +314,197 @@ fn return_fire_waits_for_damage() {
     no_drop(runner.world());
 }
 
+/// A one-second segment's world with an autocannon of seat 0's (its home's
+/// `roe` unset, so `RETURN_FIRE`) and a raider of seat 1's on `HOLD_FIRE` beside
+/// it: the gun, the raider and the raider's id.
+fn a_gun_and_a_raider() -> (World, StructureId, UnitId, AssetId) {
+    let mut world = World::new(&WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![1_000],
+            round_limit: 3,
+        },
+    })
+    .unwrap_or_else(|error| panic!("generating the world: {error}"));
+    let here = field(&world);
+    let spot_2 = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), spot_2, 0);
+    let gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
+    let raider_at = ground(&world, here, 10, 0);
+    let raider_home = beacon(&mut world, seat(1), raider_at, HOLD_FIRE);
+    let raider = unit(
+        &mut world,
+        seat(1),
+        raider_home,
+        UnitKind::Raider,
+        raider_at,
+    );
+    let raider_id = AssetId::of_unit(raider).expect("an id");
+    (world, gun, raider, raider_id)
+}
+
+/// The raider hits the gun, as a host's order carrying the raider as its
+/// source.
+fn raider_hits(runner: &mut Runner, gun: StructureId, raider_id: AssetId) {
+    assert!(
+        runner
+            .world_mut()
+            .request_damage(hit(
+                DamageTarget::Structure(gun),
+                1,
+                seat(1),
+                Some(raider_id)
+            ))
+            .is_ok()
+    );
+}
+
+/// Play the Push to its end. Each `returned_fire` names the raider by its
+/// id and by its place on the tick it was announced; the count of them.
+fn returned_in_the_push(runner: &mut Runner, raider: UnitId, raider_id: AssetId) -> usize {
+    let mut returned = 0_usize;
+    while runner
+        .step()
+        .unwrap_or_else(|error| panic!("the tick runs: {error}"))
+        .is_some()
+    {
+        let world = runner.world();
+        let row = world.units().row_of(raider).expect("the raider lives");
+        let place =
+            pharmakos_sim::knowledge::Position::from_array(world.units().positions()[row.index()]);
+        for event in runner.events() {
+            if event.kind == EventKind::ReturnedFire {
+                assert_eq!(event.value, i64::from(raider_id.raw()), "the target's id");
+                assert_eq!(event.at, Some(place), "the target's place");
+                returned += 1;
+            }
+        }
+        runner.clear_events();
+    }
+    assert_eq!(
+        runner
+            .events()
+            .iter()
+            .filter(|event| event.kind == EventKind::ReturnedFire)
+            .count(),
+        0,
+        "none as the segment closes"
+    );
+    runner.clear_events();
+    returned
+}
+
+/// Whether every armed asset has forgotten what it last fired on.
+fn nothing_engaged(world: &World) -> bool {
+    world
+        .units()
+        .arms()
+        .iter()
+        .chain(world.structures().arms())
+        .chain(world.beacons().arms())
+        .all(|arms| arms.engaged == pharmakos_sim::tables::NO_ATTACKER)
+}
+
+/// Decisions-log item 253 (the owner's "Yes, at each Push"): return fire is
+/// announced once per engagement, and a Push opens every engagement anew. In
+/// a one-second segment the autocannon answers the raider that hit it, and
+/// says so once; the raider hits it again as the next Push opens, the
+/// autocannon answers the same raider, and says so again, once. Each names
+/// the raider by its id and its place.
+#[test]
+fn return_fire_is_announced_again_at_each_push() {
+    let (world, gun, raider, raider_id) = a_gun_and_a_raider();
+    let mut runner = pushing(world);
+    let mut announced = Vec::new();
+    for push in 1..=2 {
+        raider_hits(&mut runner, gun, raider_id);
+        announced.push(returned_in_the_push(&mut runner, raider, raider_id));
+        if push == 1 {
+            assert_eq!(runner.end_recap(), Ok(true), "the recap closes");
+            assert_eq!(runner.begin_push(), Ok(true), "the next Push begins");
+            assert!(
+                nothing_engaged(runner.world()),
+                "a Push opens every engagement anew"
+            );
+        }
+    }
+    assert_eq!(announced, vec![1, 1], "once in each Push");
+    no_drop(runner.world());
+}
+
+/// Item 253's reset is the same on a match restored in the Lull: a snapshot
+/// taken there, after a Push that ended mid-engagement, restored into a fresh
+/// world, opens the next Push with nothing engaged, and plays it tick for
+/// tick as the match that never stopped, its announcement included.
+#[test]
+fn a_restored_lull_opens_the_next_push_as_the_match_that_never_stopped() {
+    let (world, gun, raider, raider_id) = a_gun_and_a_raider();
+    let mut straight = pushing(world);
+    raider_hits(&mut straight, gun, raider_id);
+    assert_eq!(returned_in_the_push(&mut straight, raider, raider_id), 1);
+    assert_eq!(straight.end_recap(), Ok(true), "the recap closes");
+    assert!(
+        !nothing_engaged(straight.world()),
+        "the Lull remembers the engagement"
+    );
+    let saved = Snapshot::capture(straight.world()).expect("a world between ticks");
+    let (fresh, _, _, _) = a_gun_and_a_raider();
+    let mut restored = Runner::new(fresh).unwrap_or_else(|error| panic!("{error}"));
+    restored.restore(&saved).expect("restores");
+    assert_eq!(restored.world().state_hash(), straight.world().state_hash());
+    for runner in [&mut straight, &mut restored] {
+        assert_eq!(runner.begin_push(), Ok(true), "the next Push begins");
+        assert!(
+            nothing_engaged(runner.world()),
+            "a Push opens every engagement anew"
+        );
+        raider_hits(runner, gun, raider_id);
+        runner.clear_events();
+    }
+    // An event's sequence number is the bus's own count, which a snapshot
+    // does not carry; everything else about it is compared.
+    let told = |runner: &Runner| -> Vec<_> {
+        runner
+            .events()
+            .iter()
+            .map(|event| {
+                (
+                    event.tick,
+                    event.kind,
+                    event.seat,
+                    event.subject,
+                    event.at,
+                    event.value,
+                )
+            })
+            .collect()
+    };
+    let mut announced = 0_usize;
+    loop {
+        let a = straight.step().unwrap_or_else(|error| panic!("{error}"));
+        let b = restored.step().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            a.as_ref().map(|report| report.hash),
+            b.as_ref().map(|report| report.hash),
+            "tick for tick"
+        );
+        assert_eq!(told(&straight), told(&restored), "the same events");
+        announced += straight
+            .events()
+            .iter()
+            .filter(|event| event.kind == EventKind::ReturnedFire)
+            .count();
+        straight.clear_events();
+        restored.clear_events();
+        if a.is_none() {
+            break;
+        }
+    }
+    assert_eq!(announced, 1, "the engagement is announced again, once");
+}
+
 #[test]
 fn return_fire_answers_a_shell_by_its_firer() {
     let mut world = world(2);

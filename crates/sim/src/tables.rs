@@ -867,11 +867,13 @@ pub const NEVER_ATTACKED: u32 = u32::MAX;
 ///   [`NO_ATTACKER`]: a shot at a different target opens a new engagement,
 ///   which is announced (`returned_fire`, decision 4), and a shot at the same
 ///   one is not, so return fire is announced once per engagement and never
-///   once per shot (E15). A machine that runs a rote (S4's slice 1) keeps
-///   here the target its last card's shot was dealt at, and forgets it on
-///   a beat its gun stands ready and deals no shot (the machine rests, or
-///   its Stake is dark or dormant) and when a Push opens, so `fired_on_card`
-///   announces each time the gun opens fire.
+///   once per shot (E15). Every armed asset forgets it when a Push opens, so
+///   an engagement that runs on into the next Push is announced again there
+///   (decisions-log item 253). A machine that runs a rote (S4's slice 1)
+///   keeps here the target its last card's shot was dealt at, and also
+///   forgets it on a beat its gun stands ready and deals no shot (the machine
+///   rests, or its Stake is dark or dormant), so `fired_on_card` announces
+///   each time the gun opens fire.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Arms {
     /// The first tick the weapon may fire on.
