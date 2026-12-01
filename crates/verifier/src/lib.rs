@@ -446,7 +446,12 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// column and its home beacon; a turn of a Sentry the playbook raises at
 /// another named beacon is not read; and the warning says the turn is at a
 /// visit to its beacon. Its reports are not comparable with `0.1.0-s4.3`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.4";
+/// `0.1.0-s4.5` from the card-heavy case (decisions-log item 254): every
+/// interface row costs at least one size unit, so a playbook of rows that
+/// carry nothing now counts toward the budget, and one past it is refused
+/// (`E0110`) where `0.1.0-s4.4` passed it. Its reports are not comparable with
+/// `0.1.0-s4.4`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.5";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

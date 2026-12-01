@@ -290,6 +290,8 @@ const SHORT_CASES: &[&str] = &["w0601_an_existing_shortfall"];
 /// The cases checked against [`map_scope`]: every case that names or describes
 /// a feature, and the one whose lint reads the map around a fixed site.
 const MAP_CASES: &[&str] = &[
+    "budget_128_cards",
+    "budget_128_sentries",
     "cover_the_nearest_vent",
     "e0111_covering_without_coverage",
     "e0111_pick_without_a_rank",

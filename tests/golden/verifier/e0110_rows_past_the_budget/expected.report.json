@@ -1,0 +1,101 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0110",
+      "severity": "ERROR",
+      "path": "/declarative",
+      "message": "the playbook is 129 size units; the budget is 128.",
+      "beginner": "This playbook is larger than the seal allows. Take something out of it."
+    },
+    {
+      "code": "W0503",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/recycle_structure/structure",
+      "message": "this seat's snapshot shows no structure of this beacon's on column 90, 20, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
+      "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map.",
+      "map_refs": [
+        {
+          "x": 90,
+          "y": 20,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0503",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/recycle_structure/structure",
+      "message": "this seat's snapshot shows no structure of this beacon's on column 91, 20, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
+      "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map.",
+      "map_refs": [
+        {
+          "x": 91,
+          "y": 20,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0503",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/2/recycle_structure/structure",
+      "message": "this seat's snapshot shows no structure of this beacon's on column 92, 20, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
+      "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map.",
+      "map_refs": [
+        {
+          "x": 92,
+          "y": 20,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0503",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/3/recycle_structure/structure",
+      "message": "this seat's snapshot shows no structure of this beacon's on column 93, 20, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
+      "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map.",
+      "map_refs": [
+        {
+          "x": 93,
+          "y": 20,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "1 more `I0003` not listed: a report lists at most 4 of one code one by one, and no `I0003` once the size budget is past.",
+      "beginner": "Not shown: 1 more `I0003`. They say the same kind of thing as the ones shown."
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "124 more `W0503` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 124 more `W0503`. Deal with the ones shown, then check again to see the rest."
+    }
+  ],
+  "report_hash": "svv0zeBZRI8=",
+  "rules_hash": "0KNYyPqS8+I=",
+  "plan_fingerprint": "yR4Yp+ingpM=",
+  "verifier_version": "0.1.0-s4.4",
+  "size_units": 129,
+  "size_budget": 128,
+  "left_out": [
+    {
+      "code": "I0003",
+      "count": 1,
+      "max": 4,
+      "severity": "INFO"
+    },
+    {
+      "code": "W0503",
+      "count": 124,
+      "max": 4,
+      "severity": "WARNING"
+    }
+  ]
+}
+

@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Every row of a visit counts toward the playbook's size budget.** A row that turns a
+  Sentry, recycles or queues a structure, sets a priority or removes a Build target now costs
+  one size unit, as rows that carry cards or targets already did, so a playbook on the budget
+  holds at most 127 rows and the seal inspection stays quick (decisions-log item 254).
 - **Easy plans its round without wasted picks.** Easy, the built-in operator, now cuts its
   shortlist again after it funds a goal, not only after a guard or Survey post, and leaves out
   any candidate it would certainly refuse (a second stepping stone, a goal of another template,

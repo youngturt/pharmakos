@@ -3163,3 +3163,47 @@ Agenda:
     - The same file's `a_funded_goal_cuts_the_list_again` needs the cut after a goal alone: a close rich vent is funded. Two far rich vents fit the share but not what the first vent leaves. A lean vent outside the top-k fits what it leaves, and is composed.
     - Unit tests: `refused_for_good` over each reason, each alone, including a post whose own timeout is past the segment and `Purse::short` at and below zero, where it must agree with `Purse::spend`; and the cuts' predicate in `candidates.rs`.
   - **(5) Review.** One skeptical review, an operator lens. It found no correctness bug, and its findings are applied: a post's timeouts, which are refusals for good too, are now among them (one set, `post_out_of_time`, shared with `fund_post`); the comment on why a later cut is sound is corrected (it may hold a candidate the cut before had no place for); the unit test checks each reason alone and `Purse::short` at the boundaries; and (4) says which test needs which half. The AI review is not independent review.
+- **Item 254, slice 1's card-heavy case for the verifier's timing gate, and every row costs a size unit (2026-12-01; lane `cards`, `feat/bench-cards`, the main session's own).** S4's plan, step 2, gives slice 1 "a card-heavy case for the verifier's timing gate" and asks it to hold P1 (QUICK at most 5 ms p99, FULL at most 50 ms p99 at the playbook size budget) "with the card-heavy case added". No such case existed. Building one, and the lane's review, found that P1 did not hold at the budget at all: a row that carried no card, target or area cost no size unit, so a playbook could be on the budget and hold thousands of rows. Under the plan's F3, that went to the owner.
+  - **(1) The owner's ruling: every row costs at least one unit.** The review measured playbooks of free rows on the owner's machine:
+    - 2,800 `recycle_structure` rows in one unit's worth of steps took 6.4 to 6.9 ms p99 at QUICK;
+    - a Sentry and 2,800 turn-only rows took 8.1 ms;
+    - 126 Sentry targets and 2,000 turns took 4.9 to 6.0 ms at QUICK and 13 ms at FULL.
+
+    Each is over QUICK's 5 ms bar, and the gateway's 256 KiB message limit was the only cap on the count. The rows that cost nothing were a turn-only `install_rote`, `recycle_structure`, `set_priority`, `remove_build_target` and `queue_structure`. On 2026-12-01 the owner answered "One unit per row (Recommended)". This supersedes the deferral to S5, in the owner's answer of 2026-11-29, of the turn-only row's unit.
+
+    Built in `crates/verifier/src/size.rs`: a row costs what it carries, and at least one (`row_units` is `carried_units(row).max(1)`). That reading of "one unit per row" is the main session's, and the owner may veto it. A row that carries cards or targets costs exactly what it did. With 128 units, a playbook now holds at most 127 rows, so every per-row read the verifier makes is bounded by the budget. The arc warnings' doc in `crates/verifier/src/arc.rs` says so, in place of its old note that a file might hold thousands of turns.
+
+    Twenty-three verifier report goldens moved, in `size_units` alone: each holds a row that used to cost nothing. No diagnostic moved in them. A report is a pure function of its five inputs, the verifier's version among them, and this build counts a file differently, so `VERIFIER_VERSION` moves to `0.1.0-s4.5`, and with it every report's `verifier_version` and `report_hash`: the verifier, gateway and wizard goldens that carry them were re-blessed for that alone. They were re-blessed in the lane's commit.
+  - **(2) Three new committed cases.**
+    - **`budget_128_cards`, the card-heavy case.** It is exactly 128 units, nearly all of them rote cards (a card is one unit, item 237; a rote holds at most `MAX_ROTE_CARDS`, eight). It makes fifteen visits to the fixture's Build beacon `b_01`:
+      - the first adds a Sentry's Build target at 98, 24, 58 and installs a rote of eight cards with no turn, because in the visit that raises it the Sentry is not yet there to turn;
+      - thirteen install a rote each (eight cards, the last seven), and each also turns that Sentry, round its four quarters;
+      - the last visit is a turn alone, which costs its step and its row: 128.
+
+      Against the map it qualifies, with `W0710` four times, every one at the south facing, and `W0711` at the east and south facings. North and west raise nothing on this ground.
+    - **`budget_128_sentries`, the many-Sentries case.** It makes one visit, which adds 127 Sentries on the bench's anchor grid round the core at every facing, and sets `allow_dormant_beacons`. That is 128 units. It is the heaviest read of the arc warnings inside the budget: item 241 (7) left that worst case to this lane. It qualifies, with `W0710`, `W0711` and `W0713` four times each, and `E0422` (a warning here), `W0602` and `W0603` once.
+    - **`e0110_rows_past_the_budget`, the regression.** It makes one visit of 128 `recycle_structure` rows. That is 129 units, so it is refused with `E0110`. Before this item it cost one unit.
+
+    The cards and Sentries cases are checked against the map (`MAP_CASES`, in `crates/verifier/tests/verifier.rs` and the bench's restatement in `crates/bench/src/quick.rs`). Each golden is its fresh report, with its row in `tests/golden/verifier/README.md`.
+  - **(3) The bench publishes both at-budget cases on their own.**
+    - **`crates/bench/src/quick.rs`** gains `BUDGET_CARDS_CASE` and `BUDGET_SENTRIES_CASE` beside `BUDGET_CASE`. The committed cases must hold all three. `QuickTiming` carries each case's summary, and QUICK's at-budget notice names all three.
+    - **`crates/bench/src/full.rs`** names the three as `AT_BUDGET_CASES`. FULL's notice and the committed cases' P1 verdict give each case's own p99 against the bar, and a new test holds both lines word for word. The budget line measures every shape and the three cases, so `BUDGET_INPUTS` is nine, and the alarm's reader in `xtask/src/budget.rs` (outside `ci`) plans nine inputs.
+    - **`crates/bench/tests/harness.rs`** checks that each at-budget case qualifies exactly on the budget and stands in the budget line.
+
+    The generated shapes stay six. `perf-alarms p1` already prints ten notices, which is all GitHub annotates in one step (item 149 (4)). A seventh shape would need the alarm split across steps in `.github/workflows/`, so the card-heavy measure is the committed case, which is what the plan asks for.
+  - **(4) The figures.** These were measured locally on the owner's machine (Windows, `cargo xtask perf-alarms p1`, 200 calls each, each timed singly), against bars of 5 ms at QUICK and 50 ms at FULL:
+
+    | Case | QUICK p99 | FULL p99 |
+    | --- | --- | --- |
+    | `budget_128` | 0.387 ms | 0.473 ms |
+    | `budget_128_cards` | 0.333 ms | 0.445 ms |
+    | `budget_128_sentries` | 0.428 ms | 2.687 ms |
+    | pool of 150 committed cases | 0.365 ms | 0.555 ms |
+
+    - The card-heavy case is lighter than `budget_128`: the verifier reads a card once, as a size unit and its reading.
+    - The many-Sentries case is the heaviest committed case at FULL, where the arc warnings run.
+    - The slowest generated shape at 128 units stays `handlers_24_node`, at 8.0 ms p99 at FULL.
+
+    These are published figures, not the certified gate, which is run on the owner's machine with the certifying command.
+  - **(5) Still owed.** A card costs the sim on each beat a Sentry stands ready. G3′-real's segment builds nothing, so no measure yet has Sentries standing with rotes installed. That figure is S4's plan's gate for slice 1 and is still owed. The decision tick's figures keep `budget_128`.
+  - **(6) Review.** One review (bench and verifier lens) read the lane. It found the free-row gap in (1), and its other findings were applied: the many-Sentries case, the `E0110` regression, the word-for-word test of the cases' notice and verdict, and the harness's check of every at-budget case. The AI review is not independent review.

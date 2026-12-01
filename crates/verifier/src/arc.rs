@@ -105,8 +105,9 @@
 //! A playbook past the size budget (`E0110`) is not read: a Build target
 //! costs a size unit and so does a route step, so inside the budget the
 //! targets read are at most the budget's and the legs at most the budget's.
-//! A turn-only install row costs no unit, so a file may hold thousands; one
-//! that names no Sentry costs a lookup and nothing more. A place off the map
+//! A turn-only install row costs a unit, as every row does since
+//! decisions-log item 254, so the turns read are at most the budget's too;
+//! one that names no Sentry costs a lookup and nothing more. A place off the map
 //! is `E0402`'s and is not read, and a leg is walked only where it runs
 //! beside the Sentry, at most the arc's width in columns.
 

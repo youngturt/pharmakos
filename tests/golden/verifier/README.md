@@ -111,6 +111,25 @@ to have done. Three cases are meant to pass with no error:
   `cargo xtask perf-alarms` publishes QUICK's p50 and p99 over every case here
   and over this one alone, as notices with no threshold until P1's gate sets
   one (AGENTS.md section 9 item 11).
+* `budget_128_cards` — slice 1's card-heavy case (S4's plan, step 2;
+  decisions-log item 254), also exactly on the size budget, nearly all of it
+  rote cards: fifteen visits to `b_01`. The first adds a Sentry's Build target
+  at 98, 24, 58 and installs a rote of eight cards (a card is a size unit; a
+  rote compiles at most eight) with no turn, since in the visit that raises it
+  the Sentry is not yet there to turn. Thirteen more install a rote each, every
+  one turning that Sentry round its four quarters. The last is a turn alone,
+  which costs its step and its row (every row costs at least a unit since item
+  254). Against the map: `W0710` four times, facing south, and `W0711` at the east and south
+  facings; north and west raise nothing.
+* `budget_128_sentries` — slice 1's many-Sentries case (item 254; item 241 (7)
+  left its worst case to the bench's lane): one visit to `b_01` adding 127
+  Sentries on the bench's anchor grid round the core, at every facing, with
+  `allow_dormant_beacons` for the draw. The heaviest read of the arc warnings
+  inside the budget, and against the map.
+* `e0110_rows_past_the_budget` — one visit of 128 `recycle_structure` rows,
+  129 units: refused `E0110` (item 254). Before every row cost at least a unit,
+  a row that carried no target, card or area cost nothing, and a step could
+  hold thousands of them.
 
 ## One `path` that is not a node pointer
 
