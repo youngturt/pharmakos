@@ -122,14 +122,14 @@ pub mod steps {
     /// `compose_build_target` answered it.
     #[must_use]
     pub fn sentry(core: &str, target: Json) -> Json {
-        crate::sentry::raise_step(core, target, &[])
+        crate::sentry::raise_step(core, target, &[], None)
     }
 
     /// The Sentry standing at `tower` turned at the core to `facing`, quarter
     /// turns clockwise from north.
     #[must_use]
     pub fn turn_sentry(core: &str, tower: [i32; 3], facing: u32) -> Json {
-        crate::sentry::turn_step(core, tower, facing)
+        crate::sentry::turn_step(core, tower, facing, None)
     }
 
     /// A stepping stone `toward` a named feature, with a timeout.

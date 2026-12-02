@@ -392,8 +392,8 @@ impl EasySeat {
 
 /// What a built-in seat's round says on standard error (the module docs):
 /// the refusal that kept it from being read, the route estimates refused
-/// for another reason than `NOT_FOUND`, and the refusal of its Sentry's
-/// target; `None` when nothing was refused.
+/// for another reason than `NOT_FOUND`, the refusal of its Sentry's target,
+/// and that of its kin-mark rote's read; `None` when nothing was refused.
 #[must_use]
 pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
     let read = played.refused.as_ref().map(|refused| {
@@ -437,6 +437,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | SentryRound::Withdrawn
         | SentryRound::NoClearFacing
         | SentryRound::Stands { .. }
+        | SentryRound::Kinned { .. }
         | SentryRound::Faced { .. }
         | SentryRound::Recycled { .. }
         | SentryRound::Stranded { .. }
@@ -446,12 +447,16 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | SentryRound::Turned { .. }
         | SentryRound::Dropped { .. } => None,
     };
+    let kin = played.kin_unread.as_ref().map(|refused| {
+        strings::operator_kin_unread(&refused.method, &refused.code, &refused.message)
+    });
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
         .chain(stones)
         .chain(taps)
         .chain(sentry)
+        .chain(kin)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
 }
@@ -707,7 +712,23 @@ mod tests {
             failed_stones: FailedStones::None,
             taps_unread: None,
             sentry: SentryRound::NotWanted,
+            kin_unread: None,
         }
+    }
+
+    /// A refused read of the kin-mark rote is said with its code
+    /// (decisions-log item 261).
+    #[test]
+    fn a_refused_kin_mark_read_is_said() {
+        let mut round = played(None, Vec::new());
+        assert_eq!(refusals_said(0, &round), None);
+        round.kin_unread = Some(refused("get_vocabulary", "RATE_LIMITED", "too many calls"));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains("get_vocabulary with RATE_LIMITED (too many calls)")
+                && said.contains("kin-mark rote"),
+            "{said}"
+        );
     }
 
     /// A refused Sentry target is said with its code; every other end of

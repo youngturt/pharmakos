@@ -65,7 +65,7 @@
 //! | one estimate per candidate | [`EASY_CANDIDATES`] `estimate_route`, a placement's to a `covering` waypoint naming its feature, the guard post's and the raids' among them (a raid's by way of its post's site to its target) |
 //! | the stepping stones ([`STONE_CALLS`]) | one `estimate_route` to a `toward` waypoint per placement whose `covering` was refused `NOT_FOUND`, at most [`STONE_TARGETS_MAX`]; a built-in seat's only |
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
-//! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `get_beacon` of the core, for the Sentry targets a destroyed Sentry left on its list, and one `compose_build_target` (to recycle one hemmed in, the `get_beacon` alone); then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
+//! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `get_beacon` of the core, for the Sentry targets a destroyed Sentry left on its list, and one `compose_build_target` (to recycle one hemmed in, the `get_beacon` alone); one `get_vocabulary` for the kin-mark rote's install row when the view says the core may be vouched or is ([`KIN_CALLS`]); then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -256,9 +256,10 @@ pub const SURVEY_RAID_ROUNDS: i64 = 2;
 /// at most, and Easy evaluates [`EASY_CANDIDATES`] candidates, so no round
 /// can have more refused placements than that: the largest retry count there
 /// can be is [`EASY_CANDIDATES`], and its worst case fits. With it the
-/// built-in seat's budget is [`EASY_CALL_BUDGET`], 124 calls, 4 under the
-/// limit (3 %), which is the stated margin (110 and 18 before S3's `vcap`
-/// asked the tap probe in parts of three, 119 and 9 before S4's Sentry);
+/// built-in seat's budget is [`EASY_CALL_BUDGET`], 125 calls, 3 under the
+/// limit (2 %), which is the stated margin (110 and 18 before S3's `vcap`
+/// asked the tap probe in parts of three, 119 and 9 before S4's Sentry, 124
+/// and 4 before its kin-mark rote);
 /// `crates/gamectl/tests/operator.rs`' `easy_fits_the_in_process_limits`
 /// holds the two together when it compiles,
 /// `easy_never_exceeds_its_derived_call_budget` builds the worst case of the
@@ -396,13 +397,19 @@ pub const STONE_CALLS: u32 = STONE_TARGETS_MAX;
 /// core and one `compose_build_target` when one is raised, and then
 /// [`ARC_CALLS`] when the Ledger warns on its arc, or the two calls of the
 /// plan composed again without it ([`RECOMPOSE_CALLS`]), never both: the
-/// plan without it carries no Sentry to check. A built-in seat's only: the
-/// advisor raises none.
-pub const SENTRY_CALLS: u32 = 2 + if ARC_CALLS > RECOMPOSE_CALLS {
-    ARC_CALLS
-} else {
-    RECOMPOSE_CALLS
-};
+/// plan without it carries no Sentry to check; and [`KIN_CALLS`] for the
+/// kin-mark rote. A built-in seat's only: the advisor raises none.
+pub const SENTRY_CALLS: u32 = 2
+    + KIN_CALLS
+    + if ARC_CALLS > RECOMPOSE_CALLS {
+        ARC_CALLS
+    } else {
+        RECOMPOSE_CALLS
+    };
+
+/// The kin-mark rote's install row (S4's slice 2; decisions-log item 261):
+/// one `get_vocabulary`, when the view says the core may be vouched or is.
+pub const KIN_CALLS: u32 = 1;
 
 /// The plan composed again without the Sentry's step, when the plan with it
 /// does not qualify: one `patch_plan` and one FULL `verify_plan`; its repairs
@@ -523,6 +530,11 @@ pub struct Played {
     /// What became of the round's Sentry beside the core (S4's slice 1;
     /// [`crate::sentry`]).
     pub sentry: crate::SentryRound,
+    /// The refusal of the vocabulary read for the kin-mark rote, or
+    /// `MALFORMED` for an answer that did not read, when the round asked
+    /// it: the Sentry's step then went without the kin-mark rows (S4's slice
+    /// 2; decisions-log item 261).
+    pub kin_unread: Option<Refused>,
 }
 
 /// Which of last round's stones failed, read from the last Push's feed and
@@ -694,6 +706,7 @@ impl Easy {
             failed_stones: FailedStones::None,
             taps_unread: None,
             sentry: crate::SentryRound::NotWanted,
+            kin_unread: None,
         };
         match Situation::read(&mut wire, seat, Steps::Read) {
             Ok(situation) => {
@@ -744,7 +757,13 @@ impl Easy {
             .iter()
             .map(|candidate| [candidate.place[0], candidate.place[1]])
             .collect();
-        let sentry = match crate::sentry::sentry(wire, situation, &self.tuning, &sites) {
+        let sentry = match crate::sentry::sentry(
+            wire,
+            situation,
+            &self.tuning,
+            &sites,
+            &mut round.kin_unread,
+        ) {
             Ok(sentry) => Some(sentry),
             Err(why) => {
                 round.sentry = why;
@@ -993,6 +1012,7 @@ fn arc_checked(
         crate::sentry::Action::Raise => crate::SentryRound::Raised { facing },
         crate::sentry::Action::Turn { from } => crate::SentryRound::Faced { from, facing },
         crate::sentry::Action::Recycle => crate::SentryRound::Recycled { facing },
+        crate::sentry::Action::Kin(_) => crate::SentryRound::Kinned { facing },
     };
     let (kept, at) = match arc_warning(report) {
         Ok(None) => return (text, sealed(sentry.facing, false)),

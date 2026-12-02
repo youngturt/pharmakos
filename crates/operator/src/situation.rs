@@ -399,6 +399,18 @@ impl Situation {
         self.view.as_ref().is_some_and(|view| view.own_spire)
     }
 
+    /// The core's holdfast as a complete view tells the seat (S4's slice 2;
+    /// decisions-log item 261): `None` when the seat is shown no core, the
+    /// view did not complete, or it shows no beacon of that id.
+    pub(crate) fn core_hold(&self) -> Option<Hold> {
+        let core = self.core()?;
+        let view = self.view.as_ref()?;
+        view.holds
+            .iter()
+            .find(|(id, _)| *id == core.id)
+            .map(|(_, hold)| *hold)
+    }
+
     /// The seat's own Sentry a complete view shows standing or going up,
     /// with its facing; the least by position when it shows two. A raised
     /// Sentry stands as a structure from the moment its target is paid for,
@@ -704,6 +716,61 @@ struct Seen {
     own_spire: bool,
     standing_sentry: Option<StandingSentry>,
     own_structures: Vec<[i32; 3]>,
+    /// Each own beacon's holdfast, by its `b_NN`.
+    holds: Vec<(String, Hold)>,
+}
+
+/// An own beacon's holdfast as the view tells its seat (S4's slice 2;
+/// `ViewEntity.grade`, `pressed` and `entered`): what a hand may still do
+/// there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Hold {
+    /// The pressed record holds the vouch: nothing is left to press.
+    Vouched,
+    /// The Ledger has entered it and no hand has vouched it yet: a vouch
+    /// may be pressed.
+    Entered,
+    /// Not yet entered, and not vouched: a vouch would be refused (E0517).
+    NotEntered,
+}
+
+/// The holdfast of an own beacon's view entity.
+///
+/// # Errors
+///
+/// `MALFORMED` for a beacon with no grade, a grade the operator has no name
+/// for, or an unvouched beacon whose entry is not told, which the gateway
+/// tells its own seat on every such beacon.
+fn hold_of(entity: &Json) -> Result<Hold, Refused> {
+    const GRADE: &str = "gp.api.v1.ViewEntity.Grade";
+    let named = |key: &str| -> Result<Option<bool>, Refused> {
+        match entity.get(key) {
+            None => Ok(None),
+            Some(value) => match Wire::enum_name(GRADE, Some(value)).as_deref() {
+                Some("VOUCHED") => Ok(Some(true)),
+                Some("UNKEYED") => Ok(Some(false)),
+                _ => Err(malformed(
+                    "get_view",
+                    "a beacon of the seat's with a grade the operator does not name",
+                )),
+            },
+        }
+    };
+    let in_force = named("grade")?
+        .ok_or_else(|| malformed("get_view", "a beacon of the seat's carries no grade"))?;
+    // No `pressed` when the record and the grade in force agree.
+    let pressed = named("pressed")? == Some(true);
+    if in_force || pressed {
+        return Ok(Hold::Vouched);
+    }
+    match entity.get("entered") {
+        Some(Json::Bool(true)) => Ok(Hold::Entered),
+        Some(Json::Bool(false)) => Ok(Hold::NotEntered),
+        _ => Err(malformed(
+            "get_view",
+            "a beacon of the seat's, not vouched, whose entry is not told",
+        )),
+    }
 }
 
 /// A Sentry of the seat's own that a complete view shows standing or going
@@ -745,6 +812,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         own_spire: false,
         standing_sentry: None,
         own_structures: Vec::new(),
+        holds: Vec::new(),
     };
     let mut cursor = String::new();
     for _ in 0..PAGES_MAX {
@@ -763,6 +831,10 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
             if owner == own {
                 if kind.as_deref() == Some("STRUCTURE") {
                     seen.own_structures.push(at);
+                }
+                if kind.as_deref() == Some("BEACON") {
+                    let id = text_of(entity, "id").map_err(misread)?.to_owned();
+                    seen.holds.push((id, hold_of(entity)?));
                 }
                 if kind.as_deref() == Some("STRUCTURE") && subtype == "resonance_spire" {
                     seen.own_spire = true;

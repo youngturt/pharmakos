@@ -1227,8 +1227,9 @@ fn easy_fits_the_in_process_limits() {
         // for the last seal; the advisor's the same less the feed, the Survey probe, the
         // stones, the composition, the verifies, the commit and the last seal.
         // S4's slice 1 adds the Sentry's 4: its target, and the arc
-        // warning's Fix, second verify and removal.
-        assert!(EASY_CALL_BUDGET == 124);
+        // warning's Fix, second verify and removal; its slice 2 adds 1, the
+        // kin-mark rote's `get_vocabulary` (decisions-log item 261).
+        assert!(EASY_CALL_BUDGET == 125);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
     }
 }
@@ -1744,8 +1745,11 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// walks toward one far feature), so the post behind them was never walked;
 /// left out, they give the post its place. Seed `0x14`'s seat 0 now posts
 /// too; ten of the twelve find an enemy beacon by round 3's Push, where ten
-/// of eleven found one by round 5's before.
-const SURVEY_POSTS: (usize, usize) = (12, 10);
+/// of eleven found one by round 5's before. From S4's slice 2 (decisions-log
+/// item 261) eleven of the twelve do: Easy's Sentry step at the core from
+/// round 2 vouches for it and installs `sentry.kin`, which spends the
+/// round's hold differently and moves the scouts' Pushes with it.
+const SURVEY_POSTS: (usize, usize) = (12, 11);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core
@@ -2553,6 +2557,8 @@ struct SentryMatch {
     /// Seat 0's own feed lines that say one of its Sentries opened fire on
     /// one of its own units, over every Push.
     own_fire: Vec<String>,
+    /// The kinds of seat 0's own feed's events, per Push.
+    kinds: Vec<Vec<String>>,
     /// Seat 0's Sentries at the end: voxel and facing.
     sentries: Vec<([i32; 3], u8)>,
 }
@@ -2596,6 +2602,7 @@ fn sentry_match(seed: u64) -> SentryMatch {
         sealed: Vec::new(),
         standing: Vec::new(),
         own_fire: Vec::new(),
+        kinds: Vec::new(),
         sentries: Vec::new(),
     };
     for round in 1..=3_u32 {
@@ -2621,7 +2628,9 @@ fn sentry_match(seed: u64) -> SentryMatch {
             }
         }
         played.standing.push(seat_sentries(&surface).len());
-        played.own_fire.extend(own_fire_lines(&mut surface, &token));
+        let (own_fire, kinds) = own_feed(&mut surface, &token);
+        played.own_fire.extend(own_fire);
+        played.kinds.push(kinds);
         surface.end_recap().expect("the recap closes");
         if round < 3 {
             surface.open_lull().expect("the next Lull");
@@ -2631,10 +2640,12 @@ fn sentry_match(seed: u64) -> SentryMatch {
     played
 }
 
-/// Seat 0's feed lines for the segment just closed, read page by page, that
-/// say a Sentry of its own opened fire on its own seat's unit.
-fn own_fire_lines(surface: &mut Surface, token: &Token) -> Vec<String> {
+/// Seat 0's feed for the segment just closed, read page by page: the lines
+/// that say a Sentry of its own opened fire on its own seat's unit, and every
+/// event's kind.
+fn own_feed(surface: &mut Surface, token: &Token) -> (Vec<String>, Vec<String>) {
     let mut lines = Vec::new();
+    let mut kinds = Vec::new();
     let mut cursor = String::new();
     loop {
         let page = result(
@@ -2657,6 +2668,9 @@ fn own_fire_lines(surface: &mut Surface, token: &Token) -> Vec<String> {
         }
         for event in events {
             let kind = event.get("kind");
+            if let Some(Json::String(kind)) = kind {
+                kinds.push(kind.clone());
+            }
             let text = match event.get("text") {
                 Some(Json::String(text)) => text.clone(),
                 _ => String::new(),
@@ -2672,7 +2686,7 @@ fn own_fire_lines(surface: &mut Surface, token: &Token) -> Vec<String> {
             _ => break,
         };
     }
-    lines
+    (lines, kinds)
 }
 
 /// Easy's Sentry through the real gateway, verifier and sim (S4's slice 1;
@@ -2714,15 +2728,17 @@ fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
         "never two: {standing:?}"
     );
     // Every round after the first Push that left it standing reads it again
-    // and asks for no other: it is left as it faces, turned, or left with no
-    // clear quarter.
+    // and asks for no other: it is left as it faces (from round 2 with its
+    // core vouched and `sentry.kin` installed, decisions-log item 261),
+    // turned, or left with no clear quarter.
     let first_standing = standing
         .iter()
         .position(|count| *count == 1)
         .expect("it stands after some Push");
     for later in rounds.iter().skip(first_standing + 1) {
         match later {
-            pharmakos_operator::SentryRound::Stands { facing: stood } => {
+            pharmakos_operator::SentryRound::Stands { facing: stood }
+            | pharmakos_operator::SentryRound::Kinned { facing: stood } => {
                 assert_eq!(*stood, facing, "{rounds:?}");
             }
             pharmakos_operator::SentryRound::Faced { from, facing: to } => {
@@ -2731,6 +2747,52 @@ fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
             }
             pharmakos_operator::SentryRound::NoClearFacing => {}
             other => panic!("a later round asked for something else: {other:?} in {rounds:?}"),
+        }
+    }
+    // Once the Ledger has entered the core (round 1's settlement, under the
+    // cold start this match is), a step at the core vouches for it by hand
+    // and installs the library's `sentry.kin`, and the sim does both: the
+    // vouch is told once, the install in every Push whose seal carried it,
+    // and the vouch is written no more once the core is vouched
+    // (decisions-log item 261).
+    let carries = |text: &String, what: &str| text.contains(what);
+    assert!(
+        !played
+            .sealed
+            .first()
+            .is_some_and(|text| carries(text, "\"VOUCH\"") || carries(text, "\"sentry.kin\"")),
+        "round 1 writes no kin-mark rows: the core is not yet entered"
+    );
+    let vouched_in = played
+        .sealed
+        .iter()
+        .position(|text| carries(text, "\"VOUCH\""))
+        .unwrap_or_else(|| panic!("no seal vouches: {rounds:?}"));
+    let told = |round: usize, kind: &str| {
+        played
+            .kinds
+            .get(round)
+            .is_some_and(|kinds| kinds.iter().any(|told| told == kind))
+    };
+    assert!(
+        told(vouched_in, "stake_vouched"),
+        "the sim vouched in that Push: {:?}",
+        played.kinds.get(vouched_in)
+    );
+    for (round, text) in played.sealed.iter().enumerate() {
+        assert_eq!(
+            told(round, "rote_installed"),
+            carries(text, "\"sentry.kin\""),
+            "round {}: a seal that installs the rote installs it",
+            round + 1
+        );
+        if round > vouched_in {
+            assert!(
+                !carries(text, "\"VOUCH\""),
+                "round {}: vouched once",
+                round + 1
+            );
+            assert!(!told(round, "stake_vouched"), "round {}", round + 1);
         }
     }
     let [(at, turns)] = played.sentries.as_slice() else {
@@ -2831,10 +2893,10 @@ fn sealed_sentry_anchor(seal: &str) -> [i32; 3] {
         .get("interface")
         .and_then(|interface| interface.get("rows"))
         .and_then(|rows| match rows {
-            Json::Array(rows) => rows.first(),
+            // The kin-mark rows may come first (decisions-log item 261).
+            Json::Array(rows) => rows.iter().find_map(|row| row.get("add_build_target")),
             _ => None,
         })
-        .and_then(|row| row.get("add_build_target"))
         .and_then(|row| row.get("target"))
         .and_then(|target| target.get("anchor"))
         .and_then(|anchor| anchor.get("voxel"))
