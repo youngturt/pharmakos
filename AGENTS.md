@@ -310,12 +310,14 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    the gateway sent or composing one row from a click: `view.rs`'s `Grade`, `Holdfast` and
    `holdfast_of`, carried as sent, with their refusals (a grade, a pressed grade or a pip on
    anything but a beacon, a beacon with no grade this build names, a pressed grade no higher than
-   the grade in force, a pip beside a vouched record), and the bridge's `grade`, `pressed` and
+   the grade in force, a pip beside a pressed grade of Vouched), and the bridge's `grade`, `pressed` and
    `entered` keys; `vista.gd`'s `_set_holdfast`, `_holdfast`, `_diamond` and `holdfast_of` (the
    lit mark, the hollow mark and the pip, each drawn from a grade's name as sent, its colour from
    `GRADE_COLOURS`, which names no rule) and `beacons()`' holdfast keys; `editor.gd`'s
    `beacon_heading`, the string table's words for what was sent, and `ITEM_VOUCH`, offered where
-   the view sent `entered` true (`_visit_entered`), with `vocabulary.rs`'s `vouch_row`,
+   the view sent `entered` true (`_visit_entered`) and the text holds no vouch there yet
+   (`targeting.rs`'s `planned_vouches`, a lax reader of the player's file, with
+   `Editor::planned_vouches` and `editor_view.rs`'s `planned_vouches` key), with `vocabulary.rs`'s `vouch_row`,
    `Editor::vouch` and the bridge's `editor_visit_row` `vouch` row, whether the Stake may be
    vouched being the verifier's; `host_link.gd`'s `FIRST_ROUND` and `FIRST_ROUNDS`, the config
    line's eighth field's words, and `lobby.gd`'s `_first_round` chooser and

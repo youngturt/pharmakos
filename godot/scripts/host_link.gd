@@ -194,7 +194,8 @@ static func find_root() -> String:
 
 
 ## The one config line `pharmakos_gateway::serve::Config` reads: match id, seed, seats,
-## the human seat, the segment ladder, the round limit and the preset, tab separated.
+## the human seat, the segment ladder, the round limit, the preset and the first round's
+## setting (`-` for the preset's own; S4's slice 2), tab separated.
 ## `seats`, `seed` and `preset` are the lobby's unless a caller names others: the headless
 ## watch check names its own `CHECK_SEATS`, also two (its other seat is the built-in
 ## operator's, which says ready at every Lull's start, so the check's own Ready completes

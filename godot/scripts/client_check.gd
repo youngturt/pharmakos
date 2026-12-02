@@ -1608,23 +1608,33 @@ func _check_a_stakes_holdfast(editor: CanvasLayer, bridge: Node, failures: Array
 		failures.append("the holdfast: the heading says `%s`, not `%s`" % [heading, said])
 	if EditorPanel.beacon_heading({"id": "b_09"}) != Strings.text("beacon_heading", {"id": "b_09"}):
 		failures.append("the holdfast: a beacon sent no grade is headed with words of one")
-	await _rig_until(bridge, func(state: Dictionary) -> bool: return state.get("rules_editable", false))
-	bridge.editor_describe_beacon("b_00")
-	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00"):
-		failures.append("the holdfast: b_00's detail never came")
+	# The click as the map makes it: the beacon as `vista.beacons()` lists it, holdfast keys and
+	# all, through `_on_beacon_clicked`, which opens the menu and reads the pip.
+	var listed := {}
+	for one in vista.beacons():
+		listed[String(one["id"])] = one
+	if not listed.has("b_00") or listed["b_00"].get("entered", false) != true or listed["b_02"].has("entered") or String(listed["e_09"].get("grade", "")) != "vouched":
+		failures.append("the holdfast: the beacons listed carry %s" % [listed])
 		vista.take_view({"entities": []})
 		return
-	for entered in [false, true]:
-		editor._visit_beacon = "b_00"
-		editor._visit_entered = entered
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return state.get("rules_editable", false))
+	for id in ["b_02", "b_00"]:
+		editor._on_beacon_clicked(listed[id], false, Vector2(10, 10))
+		if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == id):
+			failures.append("the holdfast: %s's detail never came" % id)
+			editor.close_menu()
+			vista.take_view({"entities": []})
+			return
 		editor._visit_drawn = ""
 		editor._fill_visit_menu(bridge.editor_state())
-		if (editor._visit_menu.get_item_index(EditorPanel.ITEM_VOUCH) >= 0) != entered:
-			failures.append("the holdfast: Vouch is %s with the pip %s" % ["offered" if not entered else "not offered", "sent" if entered else "not sent"])
+		var offered: bool = editor._visit_menu.get_item_index(EditorPanel.ITEM_VOUCH) >= 0
+		if offered != (id == "b_00"):
+			failures.append("the holdfast: Vouch is %s on %s" % ["offered" if offered else "not offered", id])
+		if editor._beacon_label.text != EditorPanel.beacon_heading(listed[id]):
+			failures.append("the holdfast: %s is headed `%s`" % [id, editor._beacon_label.text])
 	_patches.clear()
 	editor._on_menu(EditorPanel.ITEM_VOUCH)
 	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
-	vista.take_view({"entities": []})
 	var sent: Variant = JSON.parse_string(_patches[0]) if not _patches.is_empty() else null
 	var row: Variant = null
 	if sent is Array and sent.size() == 1:
@@ -1634,6 +1644,20 @@ func _check_a_stakes_holdfast(editor: CanvasLayer, bridge: Node, failures: Array
 			row = rows[0] if rows.size() == 1 else null
 	if not (row is Dictionary and JSON.stringify(row) == JSON.stringify({"press": {"kind": "VOUCH"}})):
 		failures.append("the holdfast: Vouch sent %s, not one visit to b_00 whose one row is the press" % [_patches])
+	# Once the text holds the vouch, the same pip offers no second one. This rig's gateway answers
+	# a patch with the text unpatched, so the text the real gateway would answer is loaded here.
+	bridge.editor_load(VOUCHED_TEXT.to_utf8_buffer())
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return (state.get("planned_vouches", []) as Array).has("b_00") and not state.get("busy", true)):
+		failures.append("the holdfast: the text's vouch at b_00 was never read back")
+	editor._on_beacon_clicked(listed["b_00"], false, Vector2(10, 10))
+	editor._visit_drawn = ""
+	editor._fill_visit_menu(bridge.editor_state())
+	if editor._visit_menu.get_item_index(EditorPanel.ITEM_VOUCH) >= 0:
+		failures.append("the holdfast: Vouch is offered again on b_00 once the text vouches there")
+	editor.close_menu()
+	bridge.editor_load(RIG_TEXT.to_utf8_buffer())
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true))
+	vista.take_view({"entities": []})
 
 
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the
@@ -1780,6 +1804,8 @@ var _held: Array = []
 ## What the stand-in's `verify_plan` reports: diagnostics as JSON text, and whether it qualifies.
 var _diagnostics := ""
 ## Every `patch_plan` the stand-in answered, its `json_patch` as sent.
+## A text whose one step vouches at b_00, as the gateway would answer the Vouch click's patch.
+const VOUCHED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"VOUCH\"}}]}}]}}\n"
 var _patches: Array[String] = []
 ## Whether the stand-in accepted a submission: its `get_status` then says this seat is sealed.
 var _sealed := false

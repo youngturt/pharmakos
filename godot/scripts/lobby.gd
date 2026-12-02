@@ -38,7 +38,8 @@
 # (11)). Nothing starts until the player chooses:
 #   * New match names the match through host_link.gd's one helper, `local-<unix
 #     seconds>-<pid>`, so it cannot collide with an older match whose save is still in the
-#     private match cache, and writes the six-field config line;
+#     private match cache, and writes the eight-field config line (its eighth the first
+#     round's setting the chooser beside it holds, `-` for the preset's own);
 #   * Resume last match, shown only when a line is remembered, writes that same line plus
 #     `resume`. The gateway checks it against the save and decides where the match goes on
 #     (the Push a sealed save began, or the Lull a quit left); a refusal shows the host's
@@ -96,7 +97,7 @@ const AboutScene := preload("res://scenes/credits.tscn")
 
 ## How many event rows the list keeps on screen. PLACEHOLDER, UI, OWNER at S6.
 const EVENT_ROWS := 14
-## The one file the lobby writes: the six-field config line of the last match it started,
+## The one file the lobby writes: the config line of the last match it started,
 ## with no token in it. It is written whole or not at all, by the bridge's `file_write` (an
 ## atomic replace, `crates/client-gdext/src/write.rs`, S3's `fixq-c`); its format is unchanged.
 const REMEMBERED := "user://last_match.txt"
@@ -114,7 +115,7 @@ var _rows: Array[String] = []
 var _follow: Button
 var _started := false
 var _resuming := false
-## The six-field line written to the host, remembered once it announces.
+## The config line written to the host, remembered once it announces.
 var _line := ""
 var _chooser: HBoxContainer
 ## The chooser's first-round setting (S4's slice 2), read by `first_round_chosen`.
@@ -189,7 +190,7 @@ func first_round_chosen() -> String:
 	return String(HostLink.FIRST_ROUNDS[_first_round.selected])
 
 
-## Goes on with the remembered match: the same six fields, plus `resume`.
+## Goes on with the remembered match: the same fields, plus `resume`.
 func resume_match() -> void:
 	var line := remembered_line()
 	if line == "":
@@ -215,7 +216,7 @@ func _start(line: String, resuming: bool) -> void:
 ## Remembers this match's line, whole or not at all, by an atomic replace through the bridge
 ## (`crates/client-gdext/src/write.rs`); a line that could not be written is said on the status
 ## line, which then claims no remembered match. The bytes are what `main`'s writer wrote: the
-## six-field line and a newline, UTF-8.
+## config line and a newline, UTF-8.
 func _remember() -> void:
 	var written: Dictionary = vista.bridge.file_write(ProjectSettings.globalize_path(remembered), (_line + "\n").to_utf8_buffer())
 	_remember_failed = ""

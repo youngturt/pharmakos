@@ -275,6 +275,12 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         turns.push(&one.to_variant());
     }
     state.set(&"planned_turns".to_variant(), &turns.to_variant());
+    // The beacons the text vouches for by hand (S4's slice 2), by their `b_NN`.
+    let mut vouches = VarArray::new();
+    for beacon in editor.planned_vouches() {
+        vouches.push(&beacon.to_variant());
+    }
+    state.set(&"planned_vouches".to_variant(), &vouches.to_variant());
 }
 
 /// The E0601 checkbox as the panel draws it: `shown`, `checked`, `enabled` (only the door

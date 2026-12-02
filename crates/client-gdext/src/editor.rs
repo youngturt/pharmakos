@@ -1589,6 +1589,9 @@ pub struct Editor {
     build_marks: Vec<targeting::BuildMark>,
     /// The turns the text on screen writes, for the planned arcs (decisions-log item 256).
     turn_marks: Vec<targeting::TurnMark>,
+    /// The beacons the text on screen vouches for by hand (S4's slice 2), so Visit & change
+    /// offers no second vouch there.
+    vouch_marks: Vec<String>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -2140,6 +2143,13 @@ impl Editor {
     #[must_use]
     pub fn planned_turns(&self) -> &[targeting::TurnMark] {
         &self.turn_marks
+    }
+
+    /// The beacons the text on screen vouches for by hand, in the file's order
+    /// ([`targeting::planned_vouches`]).
+    #[must_use]
+    pub fn planned_vouches(&self) -> &[String] {
+        &self.vouch_marks
     }
 
     /// The chips: what each feature reference in the text reads now, in the file's order.
@@ -5252,6 +5262,7 @@ impl Editor {
         self.attack.clear();
         self.build_marks.clear();
         self.turn_marks.clear();
+        self.vouch_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5291,6 +5302,7 @@ impl Editor {
         self.attack = targeting::attack_targets(&text);
         self.build_marks = targeting::build_targets(&text);
         self.turn_marks = targeting::planned_turns(&text);
+        self.vouch_marks = targeting::planned_vouches(&text);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;

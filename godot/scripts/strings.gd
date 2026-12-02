@@ -50,7 +50,7 @@ const TEXT := {
 	"lobby_speed_button": "{speed}x",
 	# The preset New match writes, named through the `preset_<name>` rows below (S3's `prob`).
 	"lobby_new_match": "New match: {preset}",
-	"lobby_first_round": "The first round's setting the new match is asked for",
+	"lobby_first_round": "First round's setting for the new match",
 	"lobby_first_round_preset": "First round: as the preset sets it",
 	"lobby_first_round_cold_start": "First round: cold start",
 	"lobby_first_round_home_vouched": "First round: home vouched",

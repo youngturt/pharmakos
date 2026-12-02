@@ -348,7 +348,7 @@ var _rule_slots: Array = []
 var _visit_beacon := ""
 var _visit_drawn := ""
 ## The view's pip for the beacon the visit menu is open for (S4's slice 2): true only where the
-## view sent `entered` true.
+## view sent `entered` true. Vouch is offered on it unless the text already vouches there.
 var _visit_entered := false
 var _visit_submenus: Array[PopupMenu] = []
 ## The entry list (S3's `fixp`, P6b finding 5): the vocabulary's mandates or blueprints, as the
@@ -1617,7 +1617,10 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		return
 	var detail: Dictionary = state.get("beacon_detail", {})
 	var vocabulary: Dictionary = state.get("vocabulary", {})
-	var drawn := var_to_str([_visit_beacon, _visit_entered, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
+	# Vouch is offered where the view's pip is set and the text holds no vouch at this beacon
+	# yet (the bridge's `planned_vouches`, a lax read of the player's file).
+	var vouch := _visit_entered and not (state.get("planned_vouches", []) as Array).has(_visit_beacon)
+	var drawn := var_to_str([_visit_beacon, vouch, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1659,7 +1662,7 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		_list_submenu(which, lists[which])
 	_visit_menu.add_item(Strings.text("menu_queue"), ITEM_LIST_QUEUE)
 	_visit_menu.add_item(Strings.text("menu_install_rote"), ITEM_LIST_ROTE)
-	if _visit_entered:
+	if vouch:
 		_visit_menu.add_item(Strings.text("menu_vouch"), ITEM_VOUCH)
 
 

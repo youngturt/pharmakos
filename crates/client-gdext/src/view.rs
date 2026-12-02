@@ -578,13 +578,17 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
 
 /// A view entity's holdfast (S4's slice 2): the schema sets a grade on every beacon and on
 /// nothing else, a pressed grade only above the grade in force, and the entry pip only while
-/// the record holds no vouch.
+/// the record holds no vouch. The record is told only where it is higher than the grade in
+/// force (`pressed`); where none is sent the record may lie below the grade in force (a grade
+/// a link holds up, from S4's slice 3), so only a pressed grade the view names vouched rules
+/// the pip out.
 ///
 /// # Errors
 ///
 /// Why the entity's holdfast is drawn nowhere the gateway said: a grade, a pressed grade or a
 /// pip on anything but a beacon; a beacon with no grade, or one this build cannot name; a
-/// pressed grade no higher than the grade in force; a pip on a beacon whose record is vouched.
+/// pressed grade no higher than the grade in force; a pip beside a pressed grade of Vouched or
+/// higher.
 fn holdfast_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<Holdfast>, &'static str> {
     if kind != EntityKind::Beacon {
         return if entity.grade == 0 && entity.pressed == 0 && entity.entered.is_none() {
@@ -603,13 +607,8 @@ fn holdfast_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<Holdfast>
     if pressed.is_some_and(|pressed| pressed <= grade) {
         return Err("has a pressed grade no higher than its grade in force");
     }
-    // The view sends no pressed grade when the record and the grade in force agree.
-    let record = match pressed {
-        Some(pressed) => pressed,
-        None => grade,
-    };
-    if entity.entered.is_some() && record >= Grade::Vouched {
-        return Err("is said to be entered and its record holds a vouch");
+    if entity.entered.is_some() && pressed.is_some_and(|pressed| pressed >= Grade::Vouched) {
+        return Err("is said to be entered and its pressed record holds a vouch");
     }
     Ok(Some(Holdfast {
         grade,
@@ -1677,8 +1676,10 @@ mod tests {
 
     /// A beacon's holdfast is carried as sent (S4's slice 2): the grade in force on every
     /// beacon, the hollow mark and the pip where they were sent. A grade anywhere but a beacon,
-    /// a beacon with none, a pressed grade no higher than the grade in force, and a pip beside
-    /// a vouched record refuse the page rather than drawing a mark nobody sent.
+    /// a beacon with none, a pressed grade no higher than the grade in force, and a pip beside a
+    /// pressed grade of Vouched refuse the page rather than drawing a mark nobody sent. A pip
+    /// beside a grade in force of Vouched and no pressed grade is carried: a link may hold the
+    /// grade above the record (S4's slice 3), which the view then does not tell.
     #[test]
     fn a_beacons_holdfast_is_carried_as_sent_and_one_anywhere_else_is_refused() {
         let mut entered = entity("b_00", view_entity::Kind::Beacon, "seat.0");
@@ -1687,10 +1688,15 @@ mod tests {
         vouched.grade = view_entity::Grade::Vouched.into();
         let mut hollow = entity("b_02", view_entity::Kind::Beacon, "seat.0");
         hollow.pressed = view_entity::Grade::Vouched.into();
+        let mut held_up = entity("b_07", view_entity::Kind::Beacon, "seat.0");
+        held_up.grade = view_entity::Grade::Vouched.into();
+        held_up.entered = Some(true);
         let theirs = entity("e_01", view_entity::Kind::Beacon, "seat.1");
         let unit = entity("u_1", view_entity::Kind::Unit, "seat.0");
-        let page = decode_page(&with_entities(vec![entered, vouched, hollow, theirs, unit]))
-            .expect("decodes");
+        let page = decode_page(&with_entities(vec![
+            entered, vouched, hollow, held_up, theirs, unit,
+        ]))
+        .expect("decodes");
         let marks: Vec<Option<Holdfast>> = page.entities.iter().map(|one| one.holdfast).collect();
         let mark = |grade, pressed, entered| {
             Some(Holdfast {
@@ -1705,6 +1711,7 @@ mod tests {
                 mark(Grade::Unkeyed, None, Some(true)),
                 mark(Grade::Vouched, None, None),
                 mark(Grade::Unkeyed, Some(Grade::Vouched), None),
+                mark(Grade::Vouched, None, Some(true)),
                 mark(Grade::Unkeyed, None, None),
                 None,
             ]
@@ -1721,7 +1728,7 @@ mod tests {
         let mut level = entity("b_05", view_entity::Kind::Beacon, "seat.0");
         level.pressed = view_entity::Grade::Unkeyed.into();
         let mut pip_when_vouched = entity("b_06", view_entity::Kind::Beacon, "seat.0");
-        pip_when_vouched.grade = view_entity::Grade::Vouched.into();
+        pip_when_vouched.pressed = view_entity::Grade::Vouched.into();
         pip_when_vouched.entered = Some(false);
         for refused in [
             on_a_unit,
