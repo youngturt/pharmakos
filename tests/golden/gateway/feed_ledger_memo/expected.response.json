@@ -61,18 +61,13 @@
           "id": "first_licence",
           "text": "Notice of licence. You ran Generators on two vents at settlement. You may now queue a Resonance Spire at any of your beacons."
         }
-      },
-      {
-        "at_ms": 10000,
-        "kind": "stake_entered",
-        "text": "The Ledger entered a Stake of seat 0: it may be vouched by hand from now on."
       }
     ],
     "digests": [
       {
         "from_ms": 0,
         "to_ms": 60000,
-        "text": "0:00-1:00: 12 events. fallback_engaged 1, ledger_memo 1, licence_awarded 1, plan_sealed 1, push_started 1, recap_opened 1, safe_playbook_filed 1, segment_ended 1, settled 1, stake_entered 1, step_completed 1, step_started 1.",
+        "text": "0:00-1:00: 11 events. fallback_engaged 1, ledger_memo 1, licence_awarded 1, plan_sealed 1, push_started 1, recap_opened 1, safe_playbook_filed 1, segment_ended 1, settled 1, step_completed 1, step_started 1.",
         "counts": [
           {
             "kind": "fallback_engaged",
@@ -111,10 +106,6 @@
             "count": 1
           },
           {
-            "kind": "stake_entered",
-            "count": 1
-          },
-          {
             "kind": "step_completed",
             "count": 1
           },
@@ -125,7 +116,7 @@
         ]
       }
     ],
-    "next_cursor": "67a65959fc5a2fda0000000c57f2a8e1",
+    "next_cursor": "67a65959fc5a2fda0000000b5119fd5c",
     "_status": {
       "phase": "recap",
       "phase_remaining_ms": 0,

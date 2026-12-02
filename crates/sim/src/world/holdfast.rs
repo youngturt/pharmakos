@@ -178,8 +178,10 @@ impl World {
     /// The Ledger's entry at the settlement, after the licence check
     /// (`holdfast.md`, sections 5, 6 and 15): every Stake of every seat still
     /// in the match that stands at the settlement is entered, lit or dark,
-    /// attacked or not, and told once by a `stake_entered` line, in the beacon
-    /// table's order. Under Warm start every Stake was entered when it was
+    /// attacked or not, and each that no hand has vouched yet is told once by
+    /// a `stake_entered` line, in the beacon table's order: the line tells
+    /// the seat it may vouch there now, which a Stake the match setting
+    /// vouched has no use for. Under Warm start every Stake was entered when it was
     /// driven, and nothing is done here.
     pub(super) fn enter_stakes(&mut self) {
         if self.match_state.first_round().enters_at_once() {
@@ -207,7 +209,13 @@ impl World {
                             .get(index)
                             .is_some_and(|hp| hp.is_alive());
                     let ordinal = self.beacons.ordinals().get(index).copied();
+                    let vouched = self
+                        .beacons
+                        .pressed()
+                        .get(index)
+                        .is_some_and(|record| record & Press::Vouch.bit() != 0);
                     if ours
+                        && !vouched
                         && let Some(ordinal) = ordinal
                         && ordinal >= entered
                         && ordinal < placed

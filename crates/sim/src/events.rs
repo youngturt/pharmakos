@@ -409,7 +409,9 @@ pub enum EventKind {
     /// `docs/design/holdfast.md`, sections 5 and 6): it may be vouched from
     /// now on. `seat` is the beacon's seat, `subject` the beacon, `at` its
     /// place. Emitted in the tick that opens the recap, after the licence
-    /// check's lines, once a Stake, in the beacon table's order. Under the
+    /// check's lines, once a Stake, in the beacon table's order, and only for
+    /// a Stake no hand has vouched yet (a founding Stake the match setting
+    /// vouched is entered and not told). Under the
     /// Warm start match setting every Stake is entered the moment it is
     /// driven, and none is told.
     StakeEntered,

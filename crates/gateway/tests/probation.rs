@@ -66,7 +66,12 @@ fn hosted_under(
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![segment_ms],
                 round_limit,
-                first_round: None,
+                // The preset's own setting, as the lobby's host plays it
+                // (`serve::Config::first_round_in_play`).
+                first_round: match preset {
+                    Preset::Probation => Some(pharmakos_sim::holdfast::FirstRound::HomeVouched),
+                    Preset::Custom => None,
+                },
             },
         },
         Some(library_folder()),
@@ -1291,7 +1296,7 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
         match_settings: MatchSettings {
             segment_lengths_ms: vec![10_000],
             round_limit: 3,
-            first_round: None,
+            first_round: Some(pharmakos_sim::holdfast::FirstRound::HomeVouched),
         },
     };
     let mut world = pharmakos_sim::world::World::new(&config).expect("the world generates");
@@ -1510,7 +1515,7 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![10_000],
             round_limit: 3,
-            first_round: None,
+            first_round: Some(pharmakos_sim::holdfast::FirstRound::HomeVouched),
         },
     };
     let mut world = World::new(&config).expect("the world generates");
