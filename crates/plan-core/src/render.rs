@@ -1443,6 +1443,11 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
             text.push(if place == 1 { ": " } else { "; " });
             text.push(card_words(card, place, &at(&list_at, index)));
         }
+        if let Some(grades) = per_grade_words(&rote.cards) {
+            text.push(" (");
+            text.push(grades);
+            text.push(")");
+        }
     }
     if let Some(turn) = install.turn.as_ref() {
         if install.rote.is_some() {
@@ -1463,6 +1468,61 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
         text.push(s::ROW_INSTALL_NOTHING);
     }
     text
+}
+
+/// What a rote does at each grade of holdfast, when that differs (S4's slice
+/// 2; `docs/design/holdfast.md`, section 13: "At Vouched: cards 1, 2, 3. At
+/// Unkeyed: card 3 only."): the cards that may act at Vouched, then at
+/// Unkeyed, a card skipped where its words need a higher grade. `None` when
+/// every card needs no grade, so the rote does the same everywhere; a card
+/// with no reading is the verifier's to refuse and needs nothing here.
+fn per_grade_words(cards: &[pharmakos_proto::gp::v1::Card]) -> Option<String> {
+    use pharmakos_proto::gp::v1::card_action::Action as WireAct;
+    use pharmakos_proto::gp::v1::reading::Reading as Wire;
+    use pharmakos_sim::holdfast::Grade;
+    use pharmakos_sim::rote::{Act, Card, Reading};
+    // The sim's own rule, the higher of a card's reading's and action's need
+    // (`Card::needs`); a card with neither is the verifier's to refuse.
+    let needs: Vec<Grade> = cards
+        .iter()
+        .map(|card| {
+            let when = match card.when.as_ref().and_then(|when| when.reading.as_ref()) {
+                Some(Wire::MotionInArc(_)) => Reading::MotionInArc,
+                Some(Wire::Answered(_)) => Reading::Answered,
+                Some(Wire::UnansweredInArc(_)) => Reading::UnansweredInArc,
+                None => return Grade::Unkeyed,
+            };
+            let act = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
+                Some(WireAct::Fire(_)) => Act::Fire,
+                Some(WireAct::HoldFire(_)) => Act::HoldFire,
+                None => return Grade::Unkeyed,
+            };
+            Card { when, act }.needs()
+        })
+        .collect();
+    if needs.iter().all(|need| *need == Grade::Unkeyed) {
+        return None;
+    }
+    let at = |grade: Grade| {
+        let places: Vec<String> = needs
+            .iter()
+            .zip(1_u32..)
+            .filter(|(need, _)| **need <= grade)
+            .map(|(_, place)| place.to_string())
+            .collect();
+        match places.as_slice() {
+            [] => String::from(s::GRADE_NO_CARD),
+            [one] => format!("{} {one}", s::ROTE_CARD),
+            [rest @ .., last] => format!("{}s {} and {last}", s::ROTE_CARD, rest.join(", ")),
+        }
+    };
+    Some(format!(
+        "{}: {}; {}: {}",
+        s::GRADE_AT_VOUCHED,
+        at(Grade::Vouched),
+        s::GRADE_AT_UNKEYED,
+        at(Grade::Unkeyed)
+    ))
 }
 
 /// One card of a rote at `card_at`, the `place`-th: "card 1, <label>: when

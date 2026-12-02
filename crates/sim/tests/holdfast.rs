@@ -217,6 +217,20 @@ fn home_vouched_starts_every_founding_stake_vouched_and_warm_start_enters_at_onc
     assert!(of_kind(&first, EventKind::StakeEntered).is_empty());
 }
 
+#[test]
+fn a_vouch_the_record_already_holds_commits_before_the_ledger_has_entered_the_stake() {
+    // Home vouched: the founding Stake starts vouched and is not entered
+    // until the first settlement. A vouch there in round 1 changes nothing,
+    // so it commits rather than failing `not_entered`, and tells no line.
+    let world = world_with(Some(FirstRound::HomeVouched), 60_000);
+    assert_eq!(world.is_entered(core(&world, SEAT)), Some(false));
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    seal(&mut runner, &vouch_visit(1));
+    let first = play_out(&mut runner);
+    assert!(failures(&first).is_empty(), "the press commits: {first:?}");
+    assert!(of_kind(&first, EventKind::StakeVouched).is_empty());
+}
+
 fn column(point: [Fx; 3]) -> [i32; 2] {
     [point[0].floor_voxels(), point[1].floor_voxels()]
 }

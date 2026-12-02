@@ -243,6 +243,7 @@ pub use report::{
 };
 pub use scope::{
     FeatureKind, KnownBeacon, KnownFeature, Ownership, Scope, ScopeError, Sighted, Sighting,
+    StakeHoldfast,
 };
 pub use size::size_units;
 pub use structure::omitted_roe;

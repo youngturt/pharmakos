@@ -64,6 +64,20 @@
 //!   it is not read either. A turn that names a tower where nothing stands
 //!   and nothing is raised is not read.
 //!
+//! # A Sentry that spares its own seat's units
+//!
+//! From S4's slice 2 a Sentry may run a rote that challenges, which spares
+//! the seat's own units: they answer (`holdfast.md`, sections 4 and 12). A
+//! Sentry is read here only when it may fire on them: when the rote its Stake
+//! runs, at the grade in force there, holds a card it may act on that fires
+//! on what moves in the arc or on a contact that answered. Its Stake's rote
+//! and grade are the frozen snapshot's; a Stake a row of this playbook may
+//! install a rote at is read as one that may fire on them, since the rote it
+//! installs runs from that row on, and so is a Stake a vouch row of this
+//! playbook may raise to Vouched, whose rote it may wake; a row at a Stake
+//! the file does not name makes every Stake read so. A Sentry whose Stake spares its units is not warned on, on
+//! any facing.
+//!
 //! # They say "may"
 //!
 //! The warnings are rough by design (`holdfast.md`, sections 17 and 19):
@@ -156,13 +170,22 @@ pub(crate) fn run(
         turns: Vec::new(),
         sites: Vec::new(),
         recycles: Vec::new(),
+        installs: Vec::new(),
     };
     walk::walk(playbook, &mut written);
+    let spared = match snapshot {
+        Ok(snapshot) => written.spared_homes(snapshot),
+        Err(_) => BTreeSet::new(),
+    };
     let mut standing = standing(snapshot, scope, limits);
     let mut facings = written.facings(&mut standing, snapshot.as_ref().ok());
     if let Ok(snapshot) = snapshot {
         written.recycled(&mut standing, snapshot);
     }
+    // S4's slice 2: a Sentry whose Stake spares the seat's own units is no
+    // hazard to them, on any facing (the module doc).
+    facings.retain(|facing| !facing.home.is_some_and(|home| spared.contains(&home)));
+    standing.retain(|_, stood| !spared.contains(&stood.home));
     let route = playbook
         .declarative
         .as_ref()
@@ -173,6 +196,7 @@ pub(crate) fn run(
                 column: *column,
                 at: Some(stood.at),
                 turns: stood.facing,
+                home: Some(stood.home),
                 source: Source::Standing(
                     route.and_then(|steps| recycle_fix(stood, steps, scope, snapshot)),
                 ),
@@ -212,6 +236,9 @@ struct Facing {
     at: Option<Voxel>,
     /// 0 to 3: quarter turns clockwise from north.
     turns: u8,
+    /// The snapshot id of the Stake the Sentry is homed to, where the
+    /// snapshot and the file say which.
+    home: Option<u32>,
     /// What says so.
     source: Source,
 }
@@ -364,9 +391,46 @@ struct Written<'a> {
     turns: Vec<Turn>,
     sites: Vec<Site>,
     recycles: Vec<Recycled>,
+    /// The column of each Stake a row of this playbook installs a rote at,
+    /// or vouches, `None` for one whose beacon the file does not name.
+    installs: Vec<Option<Column>>,
 }
 
 impl Written<'_> {
+    /// The snapshot ids of the seat's own Stakes whose Sentries spare its
+    /// own units (the module doc): the rote the snapshot holds there, at the
+    /// grade in force there, holds no card that may fire on them, and no row
+    /// of this playbook installs a rote there. None when a row installs a
+    /// rote at a Stake the file does not name.
+    fn spared_homes(&self, snapshot: &Snapshot) -> BTreeSet<u32> {
+        let mut spared = BTreeSet::new();
+        if self.installs.iter().any(Option::is_none) {
+            return spared;
+        }
+        let seat = self.scope.seat().raw();
+        let installed: BTreeSet<u32> = self
+            .installs
+            .iter()
+            .flatten()
+            .filter_map(|column| crate::recycle::own_beacon_id(snapshot, seat, *column))
+            .collect();
+        for (row, id) in snapshot.beacon_id.iter().enumerate() {
+            if snapshot.beacon_seat.get(row).copied() != Some(seat)
+                || snapshot.beacon_free.get(row).copied() != Some(0)
+                || installed.contains(id)
+            {
+                continue;
+            }
+            let Some(record) = snapshot.beacon_pressed.get(row).copied() else {
+                continue;
+            };
+            let grade = pharmakos_sim::holdfast::grade_in_force(record);
+            if spares_its_own(snapshot, *id, grade) {
+                spared.insert(*id);
+            }
+        }
+        spared
+    }
     /// Whether a row at the beacon `beacon` names (its column, when the file
     /// names it by its handle) reaches a standing Sentry homed to `home`: the
     /// sim's turn, recycle and settings edit act only on a structure homed
@@ -445,10 +509,18 @@ impl Written<'_> {
                 }
                 Source::Raised(target.rotation_at.clone())
             };
+            let home = match (&source, snapshot) {
+                (Source::Reset(_), _) => standing.get(&target.column).map(|stood| stood.home),
+                (_, Some(snapshot)) => target.holder.and_then(|holder| {
+                    crate::recycle::own_beacon_id(snapshot, self.scope.seat().raw(), holder)
+                }),
+                (_, None) => None,
+            };
             facings.push(Facing {
                 column: target.column,
                 at: target.voxel,
                 turns: target.facing,
+                home,
                 source,
             });
         }
@@ -493,10 +565,18 @@ impl Written<'_> {
                 },
             };
             if read {
+                let home = match (standing.get(&column), snapshot) {
+                    (Some(stood), _) => Some(stood.home),
+                    (None, Some(snapshot)) => turn.beacon.and_then(|beacon| {
+                        crate::recycle::own_beacon_id(snapshot, self.scope.seat().raw(), beacon)
+                    }),
+                    (None, None) => None,
+                };
                 facings.push(Facing {
                     column,
                     at: Some(at),
                     turns: turn.facing,
+                    home,
                     source: Source::Turned(turn.rotation_at.clone()),
                 });
             }
@@ -550,6 +630,21 @@ impl Visit for Written<'_> {
                 }
             }
         }
+        for row in &interface.rows {
+            let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
+                continue;
+            };
+            if install.rote.is_some() {
+                self.installs.push(beacon);
+            }
+        }
+        for row in &interface.rows {
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
+                && press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch)
+            {
+                self.installs.push(beacon);
+            }
+        }
         for (index, row) in interface.rows.iter().enumerate() {
             let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
                 continue;
@@ -582,6 +677,40 @@ impl Visit for Written<'_> {
             });
         }
     }
+}
+
+/// Whether the rote the snapshot holds at the Stake `home` for its Sentries
+/// (its basic rote when none is installed), at `grade`, holds no card it may
+/// act on that fires on what moves in the arc or on a contact that answered:
+/// the two readings that can name the seat's own units.
+fn spares_its_own(snapshot: &Snapshot, home: u32, grade: pharmakos_sim::holdfast::Grade) -> bool {
+    use pharmakos_sim::rote::{Act, Card, Reading};
+    let sentry = StructureKind::Sentry.id();
+    let mut installed: Vec<Card> = Vec::new();
+    for (_, (reading, act)) in snapshot
+        .rote_beacon
+        .iter()
+        .zip(&snapshot.rote_kind)
+        .zip(snapshot.rote_reading.iter().zip(&snapshot.rote_act))
+        .filter(|((beacon, kind), _)| **beacon == home && **kind == sentry)
+    {
+        // A card the build cannot read is no card it can show spares
+        // anything: the Stake is read as one that may fire on them.
+        let (Some(when), Some(act)) = (Reading::from_id(*reading), Act::from_id(*act)) else {
+            return false;
+        };
+        installed.push(Card { when, act });
+    }
+    let cards: &[Card] = if installed.is_empty() {
+        pharmakos_sim::rote::basic(StructureKind::Sentry)
+    } else {
+        &installed
+    };
+    !cards.iter().any(|card| {
+        card.needs() <= grade
+            && card.act == Act::Fire
+            && matches!(card.when, Reading::MotionInArc | Reading::Answered)
+    })
 }
 
 /// Whether a column is on the map.

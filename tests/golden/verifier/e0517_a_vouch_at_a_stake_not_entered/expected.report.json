@@ -1,0 +1,36 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0517",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "`b_01` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.",
+      "beginner": "A Stake can be vouched for only once the Ledger has entered it, at the end of a round. Vouch for this one in a later round."
+    }
+  ],
+  "report_hash": "/YMVbNmIHps=",
+  "rules_hash": "XxRMuq2HC/o=",
+  "plan_fingerprint": "3EX7C3C9S/A=",
+  "verifier_version": "0.1.0-s4.5",
+  "size_units": 2,
+  "size_budget": 128
+}
+

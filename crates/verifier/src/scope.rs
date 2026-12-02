@@ -356,6 +356,33 @@ impl core::fmt::Display for ScopeError {
 
 impl std::error::Error for ScopeError {}
 
+/// What the frozen snapshot holds of one of the seat's own Stakes' holdfast
+/// (S4's slice 2; `docs/design/holdfast.md`, sections 5, 6 and 13): whether
+/// its pressed record holds a hand vouch, and whether the Ledger has entered
+/// it, so a vouch may be pressed there. A Stake the view sets nothing for is
+/// neither: the state every Stake is driven in under Cold start.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct StakeHoldfast {
+    /// Its pressed record holds a hand vouch, so Vouched is in force there.
+    pub vouched: bool,
+    /// The Ledger has entered it ([`pharmakos_sim::holdfast::may_vouch`]).
+    pub entered: bool,
+}
+
+impl StakeHoldfast {
+    /// The grade in force the facts give, by the sim's own function
+    /// ([`pharmakos_sim::holdfast::grade_in_force`]).
+    #[must_use]
+    pub const fn grade(self) -> pharmakos_sim::holdfast::Grade {
+        let record = if self.vouched {
+            pharmakos_sim::holdfast::Pressed::VOUCHED
+        } else {
+            0
+        };
+        pharmakos_sim::holdfast::grade_in_force(record)
+    }
+}
+
 /// What one seat can see of its own frozen snapshot, for one verification.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Scope {
@@ -368,6 +395,8 @@ pub struct Scope {
     licences: Vec<Licence>,
     sphere_radii: Vec<(String, NonZeroU32)>,
     spires: Vec<String>,
+    holdfast: Vec<(String, StakeHoldfast)>,
+    enters_at_once: bool,
 }
 
 impl Scope {
@@ -385,6 +414,8 @@ impl Scope {
             licences: Vec::new(),
             sphere_radii: Vec::new(),
             spires: Vec::new(),
+            holdfast: Vec::new(),
+            enters_at_once: false,
         }
     }
 
@@ -719,6 +750,90 @@ impl Scope {
         &self.spires
     }
 
+    /// Record one of the seat's own Stakes' holdfast, as the frozen snapshot
+    /// holds it (S4's slice 2). A second call for one Stake replaces the
+    /// first. Facts equal to the default ([`StakeHoldfast::default`]) are not
+    /// kept, so a view that says them and one that says nothing encode alike.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_sphere_radius`].
+    pub fn set_holdfast(
+        &mut self,
+        beacon_id: &str,
+        facts: StakeHoldfast,
+    ) -> Result<(), ScopeError> {
+        self.own(beacon_id)?;
+        let at = self
+            .holdfast
+            // item 62: the key is the beacon id, unique in the list.
+            .binary_search_by(|(held, _)| held.as_str().cmp(beacon_id));
+        match (at, facts == StakeHoldfast::default()) {
+            (Ok(index), true) => {
+                self.holdfast.remove(index);
+            }
+            (Ok(index), false) => {
+                if let Some((_, slot)) = self.holdfast.get_mut(index) {
+                    *slot = facts;
+                }
+            }
+            (Err(_), true) => {}
+            (Err(index), false) => self.holdfast.insert(index, (beacon_id.to_owned(), facts)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_holdfast`].
+    pub fn with_holdfast(
+        mut self,
+        beacon_id: &str,
+        facts: StakeHoldfast,
+    ) -> Result<Scope, ScopeError> {
+        self.set_holdfast(beacon_id, facts)?;
+        Ok(self)
+    }
+
+    /// One of the seat's own Stakes' holdfast, as the view holds it: the
+    /// default (not vouched, not entered) for one it sets nothing for.
+    #[must_use]
+    pub fn holdfast(&self, beacon_id: &str) -> StakeHoldfast {
+        // A Stake the view sets nothing for holds the default facts: they are
+        // not kept ([`Scope::set_holdfast`]), so the default is exact.
+        let found = self
+            .holdfast
+            // item 62: the key is the beacon id, unique in the list.
+            .binary_search_by(|(held, _)| held.as_str().cmp(beacon_id))
+            .ok()
+            .and_then(|index| self.holdfast.get(index));
+        match found {
+            Some((_, facts)) => *facts,
+            None => StakeHoldfast::default(),
+        }
+    }
+
+    /// Record whether the match enters a Stake the moment it is driven: the
+    /// Warm start setting (S4's slice 2; `holdfast.md`, section 10).
+    pub fn set_enters_at_once(&mut self, at_once: bool) {
+        self.enters_at_once = at_once;
+    }
+
+    /// The same, as a builder.
+    #[must_use]
+    pub const fn with_enters_at_once(mut self, at_once: bool) -> Scope {
+        self.enters_at_once = at_once;
+        self
+    }
+
+    /// Whether the match enters a Stake the moment it is driven.
+    #[must_use]
+    pub const fn enters_at_once(&self) -> bool {
+        self.enters_at_once
+    }
+
     /// Whether the view's per-beacon facts still hold against the rules
     /// table's base radius: every radius is above `base_radius_voxels`, and
     /// every radius and Spire is about a beacon the view still holds as the
@@ -742,6 +857,9 @@ impl Scope {
             }
         }
         for beacon_id in &self.spires {
+            self.own(beacon_id)?;
+        }
+        for (beacon_id, _) in &self.holdfast {
             self.own(beacon_id)?;
         }
         Ok(())
@@ -852,6 +970,15 @@ impl Scope {
         for beacon_id in &self.spires {
             encode_str(enc, "a Spire's beacon id", beacon_id)?;
         }
+        // S4's slice 2: each own Stake's holdfast, and whether the match
+        // enters a Stake at once.
+        enc.len(length("the view's holdfast", self.holdfast.len())?);
+        for (beacon_id, facts) in &self.holdfast {
+            encode_str(enc, "a Stake's id", beacon_id)?;
+            enc.bool(facts.vouched);
+            enc.bool(facts.entered);
+        }
+        enc.bool(self.enters_at_once);
         Ok(())
     }
 }

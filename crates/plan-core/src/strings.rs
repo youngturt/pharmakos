@@ -176,6 +176,13 @@ pub const READING_UNANSWERED_IN_ARC: &str =
     "something moves in its arc that has not answered its challenge";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
+/// Before the cards a rote may act on at a Vouched Stake (S4's slice 2).
+pub const GRADE_AT_VOUCHED: &str = "at a Vouched Stake";
+/// Before the cards a rote may act on at an Unkeyed Stake (S4's slice 2).
+pub const GRADE_AT_UNKEYED: &str = "at an Unkeyed Stake";
+/// Where no card of a rote may act at a grade (S4's slice 2): the machine
+/// holds its fire there.
+pub const GRADE_NO_CARD: &str = "no card, so it holds its fire";
 /// `gp.v1.CardAction.fire`.
 pub const ACT_FIRE: &str = "fire";
 /// `gp.v1.CardAction.hold_fire` (S4's slice 2).

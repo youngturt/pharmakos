@@ -792,6 +792,14 @@
     "beginner": "A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one."
   },
   {
+    "code": "E0517",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "`{id}` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.",
+    "beginner": "A Stake can be vouched for only once the Ledger has entered it, at the end of a round. Vouch for this one in a later round."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",
@@ -814,6 +822,14 @@
     "emitter": "lint",
     "message": "this seat's snapshot shows no structure of this beacon's on column {x}, {y}, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.",
     "beginner": "A recycle names a structure the visited beacon already has. Check the structure's column on the map."
+  },
+  {
+    "code": "W0504",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.",
+    "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it."
   },
   {
     "code": "E0601",

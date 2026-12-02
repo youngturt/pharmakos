@@ -143,6 +143,17 @@ impl World {
         if self.beacons.seats().get(index) != Some(&seat.raw()) {
             return Err(StepFailure::BeaconGone);
         }
+        // A press the record already holds commits and changes nothing,
+        // entered or not: a founding Stake the match setting vouched may be
+        // vouched again before the Ledger has entered it.
+        if self
+            .beacons
+            .pressed()
+            .get(index)
+            .is_some_and(|record| record & press.bit() != 0)
+        {
+            return Ok(());
+        }
         match press {
             Press::Vouch => {
                 if self.is_entered(beacon) != Some(true) {

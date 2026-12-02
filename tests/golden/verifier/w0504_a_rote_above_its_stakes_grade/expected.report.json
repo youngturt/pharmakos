@@ -1,0 +1,37 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0504",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/install_rote",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "this rote's cards from card 1 on that need `b_01` to be Vouched (2 in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.",
+      "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it."
+    }
+  ],
+  "report_hash": "Uoe5AQHMOJQ=",
+  "rules_hash": "XxRMuq2HC/o=",
+  "plan_fingerprint": "DXSAde3vYa0=",
+  "verifier_version": "0.1.0-s4.5",
+  "size_units": 3,
+  "size_budget": 128
+}
+

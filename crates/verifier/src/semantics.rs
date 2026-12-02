@@ -150,6 +150,8 @@ pub(crate) fn run(
         recycles: recycles.found,
         flow: Flow::of(playbook, symbols),
         sites: Vec::new(),
+        route_vouches: Vec::new(),
+        visit_vouched: std::collections::BTreeSet::new(),
     };
     walk::walk(playbook, &mut visitor);
 
@@ -167,6 +169,69 @@ pub(crate) fn run(
 }
 
 impl Semantics<'_> {
+    /// `W0504` (S4's slice 2; `holdfast.md`, sections 3 and 13): an install
+    /// row whose rote holds cards that need a grade above the one its Stake
+    /// will have when the row runs. That grade is Vouched where the frozen
+    /// snapshot's record holds a hand vouch or a press row of the route is
+    /// sure to have vouched it before this row ([`Semantics::vouched`]), and
+    /// Unkeyed otherwise; a vouch behind a `skip_if` or in a rule's response
+    /// may not come first, so the Ledger says "may". The cards are skipped in
+    /// the Push until the Stake is Vouched. The Fix adds a vouch before the
+    /// row, where the Ledger has entered the Stake; where it has not, no vouch
+    /// can come in this Push, and the warning stands alone.
+    fn rote_above_its_grade(
+        &mut self,
+        id: &str,
+        rows_base: &str,
+        index: usize,
+        install: &pharmakos_proto::gp::v1::InstallRoteRow,
+        at: &str,
+    ) {
+        let Some(rote) = install.rote.as_ref() else {
+            return;
+        };
+        let facts = self.scope.holdfast(id);
+        // A vouch of an earlier route step reaches a route install only where
+        // nothing steps over it on the way (`Flow::bypassed`); a rule's
+        // response may run before any route step, so it counts the
+        // snapshot's record and its own visit alone.
+        let by_the_route = self.step.is_some_and(|here| {
+            here.list == List::Route
+                && self.route_vouches.iter().any(|(stake, step)| {
+                    stake == id
+                        && *step < here.index
+                        && !self.flow.bypassed(List::Route, *step, here.index)
+                })
+        });
+        if facts.vouched || self.visit_vouched.contains(id) || by_the_route {
+            return;
+        }
+        let above: Vec<u32> = rote
+            .cards
+            .iter()
+            .zip(1_u32..)
+            .filter(|(card, _)| card_needs_vouched(card))
+            .map(|(_, place)| place)
+            .collect();
+        let Some(first) = above.first().copied() else {
+            return;
+        };
+        let row_at = pointer::at(rows_base, index);
+        let mut diag = Diag::new("W0504", pointer::child(&row_at, "install_rote"))
+            .arg_text("id", id)
+            .arg("first", first)
+            .arg("count", above.len())
+            .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
+        if facts.entered || self.scope.enters_at_once() {
+            diag = diag.fix(
+                "Vouch for the Stake first, in this visit",
+                patch_add(&row_at, &vouch_row()),
+                Applicability::MaybeIncorrect,
+            );
+        }
+        self.out.emit(diag);
+    }
+
     /// `I0005` (S2's plan, decision 12): a move paced `AVOID_KNOWN_THREATS`
     /// prices the known threats, the armed enemies the seat sees when the step
     /// starts (`crates/sim/src/defend.rs`). The view carries sightings of
@@ -208,6 +273,49 @@ const LICENSED: [(&str, Licence, &str); 1] = [(
     Licence::ResonanceSpire,
     strings::LICENCE_RESONANCE_SPIRE,
 )];
+
+/// Whether a card of a playbook's rote needs Vouched in force, by the sim's
+/// own rule ([`pharmakos_sim::rote::Card::needs`], the higher of its
+/// reading's and its action's). A card the structure stage refuses (no
+/// reading or no action) needs nothing here.
+fn card_needs_vouched(card: &pharmakos_proto::gp::v1::Card) -> bool {
+    wire_card::sim_card(card)
+        .is_some_and(|card| card.needs() >= pharmakos_sim::holdfast::Grade::Vouched)
+}
+
+/// The sim's card for a playbook's card, as the compile reads it.
+mod wire_card {
+    /// The card, or `None` for one with no reading or no action.
+    pub(super) fn sim_card(
+        card: &pharmakos_proto::gp::v1::Card,
+    ) -> Option<pharmakos_sim::rote::Card> {
+        use pharmakos_proto::gp::v1::card_action::Action as WireAct;
+        use pharmakos_proto::gp::v1::reading::Reading as Wire;
+        use pharmakos_sim::rote::{Act, Reading};
+        let when = match card.when.as_ref()?.reading.as_ref()? {
+            Wire::MotionInArc(_) => Reading::MotionInArc,
+            Wire::Answered(_) => Reading::Answered,
+            Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
+        };
+        let act = match card.act.as_ref()?.action.as_ref()? {
+            WireAct::Fire(_) => Act::Fire,
+            WireAct::HoldFire(_) => Act::HoldFire,
+        };
+        Some(pharmakos_sim::rote::Card { when, act })
+    }
+}
+
+/// The press row a Fix adds: a vouch.
+fn vouch_row() -> pharmakos_proto::json::Json {
+    use pharmakos_proto::json::Json;
+    Json::Object(vec![(
+        String::from("press"),
+        Json::Object(vec![(
+            String::from("kind"),
+            Json::String(String::from("VOUCH")),
+        )]),
+    )])
+}
 
 /// The blueprint a beacon holds one of (spec section 8: "one Resonance Spire
 /// per beacon, because two spires interfere with each other").
@@ -394,6 +502,15 @@ struct Semantics<'a> {
     /// The columns of the `place_beacon` voxel sites met so far, in file
     /// order, for `E0422`.
     sites: Vec<[i32; 2]>,
+    /// Each vouch of the route that is sure to have committed once its step
+    /// is passed, for `W0504`: its Stake and its step, a step with no
+    /// `skip_if` whose `on_fail` ends the route, so a later step of the route
+    /// runs only after the vouch has.
+    route_vouches: Vec<(String, usize)>,
+    /// The Stakes a press row earlier in the visit being walked vouches, for
+    /// `W0504`: rows commit in order and a failed row fails the step, so an
+    /// install row after one runs only once the vouch has.
+    visit_vouched: std::collections::BTreeSet<String>,
 }
 
 impl Visit for Semantics<'_> {
@@ -438,6 +555,7 @@ impl Visit for Semantics<'_> {
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
+        self.visit_vouched.clear();
         self.licences(at, interface);
         self.turns(at, interface);
         self.recycles(at, interface);
@@ -475,6 +593,40 @@ impl Visit for Semantics<'_> {
                             .arg_text("id", id)
                             .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id")),
                     );
+                }
+                // S4's slice 2: a vouch at a Stake the Ledger has not
+                // entered can never work in this Push, since the Ledger
+                // enters only at a settlement; the sim fails it with
+                // `not_entered` (`holdfast.md`, section 13).
+                Some(interface_row::Row::Press(press))
+                    if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch)
+                        && !self.scope.enters_at_once()
+                        && !self.scope.holdfast(id).entered
+                        // A vouch the record already holds commits and changes
+                        // nothing, entered or not (the sim's `commit_press`).
+                        && !self.scope.holdfast(id).vouched =>
+                {
+                    self.out.emit(
+                        Diag::new("E0517", pointer::child(&row_at, "press"))
+                            .arg_text("id", id)
+                            .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id")),
+                    );
+                }
+                Some(interface_row::Row::Press(press))
+                    if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch) =>
+                {
+                    // Entered, so the vouch holds once the row commits.
+                    self.visit_vouched.insert(id.clone());
+                    if let Some(here) = self.step
+                        && here.list == List::Route
+                        && !here.guarded
+                        && here.aborts
+                    {
+                        self.route_vouches.push((id.clone(), here.index));
+                    }
+                }
+                Some(interface_row::Row::InstallRote(install)) => {
+                    self.rote_above_its_grade(id, &rows_base, index, install, at);
                 }
                 Some(interface_row::Row::AddBuildTarget(_))
                     if known.mandate != MandateKind::Build =>

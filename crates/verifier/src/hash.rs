@@ -82,8 +82,11 @@ use crate::scope::Scope;
 /// golden. `/3` from S2's second verifier lane (task `vfy2`): the view gained
 /// the seat's sightings with their ages, for an Attack target's freshness.
 /// `/4` from S3's `vfy5`: the view gained the seat's licences, its grown
-/// sphere radii and the beacons a Resonance Spire stands at.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/4";
+/// sphere radii and the beacons a Resonance Spire stands at. `/5` from S4's
+/// slice 2 (decisions-log item 260): the view gained each of the seat's own
+/// Stakes' holdfast (vouched by hand, entered) and whether the match enters
+/// a Stake the moment it is driven.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/5";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past

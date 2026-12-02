@@ -649,6 +649,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    only machine that runs one.",
     },
     Text {
+        code: "E0517",
+        message: "`{id}` has not been entered in the Ledger's books, so a vouch there fails; \
+                  the Ledger enters every standing Stake at each settlement.",
+        beginner: "A Stake can be vouched for only once the Ledger has entered it, at the end \
+                   of a round. Vouch for this one in a later round.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -670,6 +677,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   and the step fails `no_structure_there`.",
         beginner: "A recycle names a structure the visited beacon already has. Check the \
                    structure's column on the map.",
+    },
+    Text {
+        code: "W0504",
+        message: "this rote's cards from card {first} on that need `{id}` to be Vouched \
+                  ({count} in all) are skipped by the Sentries there until it is, and it may \
+                  not be when this row runs; they read on down the list.",
+        beginner: "Cards that challenge work only at a Stake your commander has vouched for. \
+                   Add a vouch to a visit before this one, or put a card that needs no vouch \
+                   where the Sentry reads it.",
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
