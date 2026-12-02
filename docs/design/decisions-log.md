@@ -3325,3 +3325,49 @@ Agenda:
     - the doc comment on the sim's `own_structure_on_column` names its second reader (a comment-only edit in the sim).
 
     The AI review is not independent review.
+- **Item 257, G3′-real's alarm with Sentries standing (2026-12-01; lane `g3s`, `feat/bench-g3-sentries`, the main session's own).** S4's plan, step 2, gives slice 1 a second gate: G3′-real's alarm (`cargo xtask g3-budget`) must hold "with Sentries standing". Item 254 (5) recorded that figure as still owed, because the segment built nothing, so no measure had Sentries standing with rotes installed. This item builds that load and measures it. Each call below is the main session's, decided under the owner's standing instruction, and the owner may veto it.
+  - **(1) A layout can now place finished machines and install rotes.** A lobby layout could place beacons, units and Attack settings, but not a standing structure. The runner gains `seed_layout_with_machines`, the host `Host::seed_layout_with_machines`, and `runner::LayoutMachines` holds the list.
+    - **What it holds:** finished structures (`LayoutStructure`: home, kind, column, facing) and installed rotes (`LayoutRote`). Each is homed to a beacon of the layout or to a seat's core (`LayoutHome::Laid` or `LayoutHome::Core`).
+    - **Why it sits beside the layout:** like the settings rows, it sits beside `Layout` rather than in it, so every layout already written places what it always did. An empty list places exactly that world, and a test holds it.
+    - **What is checked first:** everything, before anything is written. The checks hold:
+      - one building to a column (items 246 and 247), against the world's buildings and the layout's own;
+      - the home seat's share of the structure rows, with the layout's structures counted together;
+      - a rote for a kind that runs one, of one to eight cards, once per beacon and kind, within the rote table's room.
+    - **Refusals:** each is typed (`LayoutRefused::Structure` or `LayoutRefused::Rote`, with a `LayoutMachine` reason) and leaves the world as it was (`crates/sim/tests/layout_machines.rs`).
+    - **Where it is reached:** only the walled harness reaches the seam, as the layout's other doors. `crates/gateway/tests/confinement.rs` names it in both of its seam lists.
+    - **What did not change:** no hashed column, snapshot format, rules row or golden moved. A match with no layout plays exactly as before.
+  - **(2) The load: 24 Sentries a seat round its core.** `crates/bench/src/g3/layout.rs`'s `sentry_machines` raises, beside the gate's layout, 24 finished Sentries round each seat's core and homes them to it. That is 72 in all, 24 of a seat's 40 structure rows, which leaves room to build.
+    - **Where they stand:** on a square ring 5 voxels out, inside the Build beacons' ring, walked in a fixed stride. A column with no ground or with a building is skipped.
+    - **Which way they face:** away from the core, as Easy raises its own (item 245).
+    - **Their rotes:** each core gets a rote of eight cards, the most a rote holds, each the basic card. So every Sentry reads the longest rote a playbook can install.
+    - **Power:** the bench variant already raises each core's surplus to cover the gate's draw. It now adds each Sentry's 2 kW (`SeatLoad::standing_sentries`), so every Sentry stays lit.
+    - These are the harness's inputs, printed in the provenance line, as the rest of the layout's are.
+  - **(3) What the alarm plays.**
+    - **The alarm:** `g3_budget_segment` now plays S2's certified load with the Sentries standing (`GateLoad::S2_SENTRIES`).
+    - **The certifying runs:** the hand-run `g3_raids_segments` adds the raids with Sentries (`GateLoad::RAIDS_SENTRIES`) beside its two loads.
+    - **Unchanged:** the published `perf-alarms g3` figures stay on S2's load as certified.
+    - **The report:** it counts the Sentries' fire (each `fired_on_card`), how much of it opened on their own seat's units, and the Sentries standing at the end. The provenance line says so.
+  - **(4) The figures.** These are local runs on the owner's machine (Windows, one segment each, not certifying), against bars of 25 ms at p99 and 12.5 ms on the mean:
+
+    | Load | tick p99 | tick mean |
+    | --- | --- | --- |
+    | S2's, no Sentry (main, 9f319b6f) | 11.813 ms | 4.675 ms |
+    | S2's with 72 Sentries | 12.332 ms | 5.011 ms |
+    | Raids (S3's, `RAIDS`) | 12.422 ms | 4.934 ms |
+    | Raids, every seat's playbook at the size budget (`RAIDS_AT_B`) | 12.340 ms | 4.907 ms |
+    | Raids with 72 Sentries (`RAIDS_SENTRIES`) | 13.157 ms | 5.477 ms |
+
+    - **The cost:** 72 Sentries reading eight-card rotes cost about half a millisecond at p99 and a third of a millisecond on the mean. On this machine that is well inside the gate. F3 (S4's plan, section 9) is read on the CI alarm itself, the `g3 budget (ubuntu-24.04)` job, and its figure is recorded in the pull request.
+    - **Friendly fire:** in S2's load every one of the 470 times a card opened fire, it opened on the Sentries' own seat's units. The enemy's gathered raiders stand still, and a raw Sentry reads motion, so what moves in its arc is the seat's own drones. That is the friendly fire slice 1 asks the play harness to count (S4's plan, section 7). With raids, 340 of the 708 shots opened on another seat's units (the enemy's raids launch into the arcs), 368 on the seat's own, and 2 of the 72 Sentries fell.
+  - **(5) The arc as built.** On 2026-12-01, after the question of item 256 (1) was put (an arc where a Sentry would fire, or only where it can fire now), the owner said "continue.  go with your recommendations". The main session reads this as keeping the arc as built: drawn whenever a Sentry has a facing.
+  - **(6) Review.** Two reviews read the lane, as its sim paths require (AGENTS.md section 6). One had a sim-correctness and determinism lens; the other had a measurement and contract lens. Neither found new hashed state or a moved format. All ten findings were engineering calls, all applied:
+    - **A layout of machines alone counts as laid out.** `World::is_laid_out` reads the structure and rote tables too, which the generator never fills, so a second layout is refused.
+    - **The rules come from the sim, not copies.** A seat's core is the grid's own (`power::core_of`), and the column rule is `Ground::building_on`.
+    - **One Spire to a beacon.** A second Resonance Spire at one beacon is refused (`LayoutMachine::SpireTwice`). Licences are not asked, as they are not of a layout's units.
+    - **A guard that the Sentries do work.** `crates/bench/tests/harness.rs`'s `the_alarms_sentries_stand_and_fire` holds that the alarm's Sentries stand, carry their rotes and fire. So the alarm cannot quietly measure S2's load again.
+    - **The alarm prints its combat notice.** The deaths and the units alive at the end show whether the Sentries' fire thinned the load.
+    - **Every line names the Sentries.** The verdict and the provenance do, and the provenance prints the machines' digest.
+    - **Shots are counted directly.** A shot is counted as the seat's own or another's, and a shot with no seat is a typed error.
+    - **Stale words are fixed.** In the test's words, the module docs, the variant's table and the CI job's comment (`.github/workflows/ci.yml`).
+
+    The AI review is not independent review.

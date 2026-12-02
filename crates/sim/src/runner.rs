@@ -1199,6 +1199,25 @@ impl Runner {
         layout: &Layout,
         settings: &[LayoutSettings],
     ) -> Result<(), LayoutRefused> {
+        self.seed_layout_with_machines(layout, settings, &LayoutMachines::default())
+    }
+
+    /// [`Runner::seed_layout_with_settings`], with finished machines raised
+    /// beside the layout's beacons and rotes installed at them (S4's plan,
+    /// step 2): the gate's load with Sentries standing. The match host's, as
+    /// the layout is; a seat never reaches it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Runner::seed_layout_with_settings`], and the world's refusals of a
+    /// machine or a rote ([`LayoutRefused::Structure`],
+    /// [`LayoutRefused::Rote`]), which leave the world as it was.
+    pub fn seed_layout_with_machines(
+        &mut self,
+        layout: &Layout,
+        settings: &[LayoutSettings],
+        machines: &LayoutMachines,
+    ) -> Result<(), LayoutRefused> {
         let lobby = self.phase() == MatchPhase::Lull
             && self.round() == 1
             && self.tick() == Tick::ZERO
@@ -1213,7 +1232,8 @@ impl Runner {
         // The snapshot's door, once, before anything is placed: a refusal
         // leaves the world as it was, and the placement hands back the closed
         // world it was given.
-        let closed = Snapshot::door_for_layout(&mut self.world)?.seed_layout(layout, settings)?;
+        let closed =
+            Snapshot::door_for_layout(&mut self.world)?.seed_layout(layout, settings, machines)?;
         self.frozen = FrozenSnapshot::passed(closed);
         Ok(())
     }
@@ -1357,6 +1377,118 @@ pub struct LayoutSettings {
     pub settings: LayoutMandateSettings,
 }
 
+/// The finished machines a lobby layout raises beside its beacons, and the
+/// rotes it installs at them (S4's plan, step 2: G3′-real's alarm "with
+/// Sentries standing"). Like [`LayoutSettings`], it sits beside a [`Layout`]
+/// rather than in it, so every layout already written places exactly the
+/// world it always did, and an empty one places nothing.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct LayoutMachines {
+    /// The structures, raised finished, in this order.
+    pub structures: Vec<LayoutStructure>,
+    /// The rotes, installed in this order.
+    pub rotes: Vec<LayoutRote>,
+}
+
+impl LayoutMachines {
+    /// Whether it raises and installs nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.structures.is_empty() && self.rotes.is_empty()
+    }
+}
+
+/// The beacon a [`LayoutMachines`] row is homed to or installed at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LayoutHome {
+    /// A beacon of the layout, as an index into [`Layout::beacons`].
+    Laid(usize),
+    /// A seat's core, the beacon the generator placed for it: the one a seat
+    /// keeps lit last when its grid browns out (`crate::power`).
+    Core(SeatId),
+}
+
+/// One finished structure of a [`LayoutMachines`]: raised at full hit points,
+/// homed to a beacon and owned by that beacon's seat, standing on its
+/// column's ground, facing as asked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LayoutStructure {
+    /// Its home.
+    pub home: LayoutHome,
+    /// What it is: any kind the structure table holds, which a wall is not,
+    /// and a Resonance Spire once a beacon, as play's Build allows. The
+    /// layout is the match host's, so a seat's licences are not asked, as
+    /// they are not of its fabricated units.
+    pub kind: crate::tables::StructureKind,
+    /// The column it stands on, `[x, y]` in whole voxels: one no building of
+    /// the world's or of the layout's stands on.
+    pub column: [i32; 2],
+    /// The way it faces.
+    pub facing: crate::tables::QuarterTurns,
+}
+
+/// One rote of a [`LayoutMachines`]: `cards`, installed at a beacon for every
+/// machine of `kind` homed to it, as an `install_rote` row would.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LayoutRote {
+    /// The beacon.
+    pub at: LayoutHome,
+    /// The kind of machine that runs it.
+    pub kind: crate::tables::StructureKind,
+    /// Its cards, in the order they are read: one to [`crate::rote::MAX_ROTE_CARDS`].
+    pub cards: Vec<crate::rote::Card>,
+}
+
+/// Which part of a [`LayoutMachines`] a world refused, and why.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LayoutMachine {
+    /// A structure's home names a beacon the layout has not got, or the core
+    /// of a seat this match has not got.
+    NoSuchHome,
+    /// A structure's kind is a wall, which is voxels and never a structure row.
+    Wall,
+    /// A structure's column has no ground on this map.
+    OffTheMap,
+    /// A second Resonance Spire homed to one beacon.
+    SpireTwice,
+    /// A building of the world's, or a beacon or structure of the layout's,
+    /// already stands on the structure's column.
+    ColumnTaken,
+    /// The home's seat's share of the world's structures cannot hold it.
+    NoRoom,
+    /// A rote names a beacon the layout has not got, or the core of a seat
+    /// this match has not got.
+    NoSuchRoteBeacon,
+    /// A rote's kind runs no rote.
+    NoRoteRun,
+    /// A rote has no card, or more than [`crate::rote::MAX_ROTE_CARDS`].
+    CardCount,
+    /// Two rotes name one beacon and kind: neither is taken over the other.
+    RoteTwice,
+    /// The rote table has no room left for it.
+    RoteRoom,
+}
+
+impl LayoutMachine {
+    /// Its words, for a refusal's sentence.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            LayoutMachine::NoSuchHome => "its home names a beacon this match has not got",
+            LayoutMachine::Wall => "a wall is voxels, not a structure to raise",
+            LayoutMachine::OffTheMap => "its column has no ground on this map",
+            LayoutMachine::SpireTwice => "its home holds a Resonance Spire already",
+            LayoutMachine::ColumnTaken => "a building already stands on its column",
+            LayoutMachine::NoRoom => "its seat's share of the world's structures cannot hold it",
+            LayoutMachine::NoSuchRoteBeacon => "it names a beacon this match has not got",
+            LayoutMachine::NoRoteRun => "its kind of machine runs no rote",
+            LayoutMachine::CardCount => "it has no card, or more than a rote holds",
+            LayoutMachine::RoteTwice => "another rote names the same beacon and kind",
+            LayoutMachine::RoteRoom => "the rote table has no room left for it",
+        }
+    }
+}
+
 /// The settings a [`LayoutSettings`] row writes: one arm per mandate that takes
 /// them from a layout. Item 152 (1) 10 asks for the Attack arm alone; another
 /// mandate's is added here when a load needs it.
@@ -1450,6 +1582,20 @@ pub enum LayoutRefused {
         /// Which setting.
         setting: LayoutSetting,
     },
+    /// A structure of the layout's machines cannot be raised.
+    Structure {
+        /// Its index in [`LayoutMachines::structures`].
+        index: usize,
+        /// Why.
+        why: LayoutMachine,
+    },
+    /// A rote of the layout's machines cannot be installed.
+    Rote {
+        /// Its index in [`LayoutMachines::rotes`].
+        index: usize,
+        /// Why.
+        why: LayoutMachine,
+    },
     /// A cluster of the pathing graph is waiting for its repair, so the
     /// match's frozen snapshot cannot be taken (lane `settle`): no lobby
     /// holds one, since only a tick's terrain phase marks a cluster and it
@@ -1508,6 +1654,12 @@ impl core::fmt::Display for LayoutRefused {
             }
             LayoutRefused::BadSetting { index, setting } => {
                 write!(f, "beacon {index}'s {} cannot be taken", setting.name())
+            }
+            LayoutRefused::Structure { index, why } => {
+                write!(f, "structure {index} cannot be raised: {}", why.words())
+            }
+            LayoutRefused::Rote { index, why } => {
+                write!(f, "rote {index} cannot be installed: {}", why.words())
             }
             LayoutRefused::Unsettled => write!(
                 f,

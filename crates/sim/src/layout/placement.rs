@@ -11,7 +11,9 @@ use crate::attack::AttackSettings;
 use crate::math::fixed::Fx;
 use crate::rules::RulesTable;
 use crate::seams::MandateKind;
-use crate::tables::{BeaconId, BeaconTable, SeatId, UnitId, UnitKind};
+use crate::tables::{
+    BeaconId, BeaconTable, QuarterTurns, SeatId, StructureId, StructureKind, UnitId, UnitKind,
+};
 use crate::world::{PlaceRefused, World};
 
 /// A world held for one lobby layout (see the module docs).
@@ -79,6 +81,71 @@ impl<'w> Placement<'w> {
     /// Write an Attack beacon's settings, with no avoid areas.
     pub(crate) fn set_attack(&mut self, beacon: BeaconId, settings: AttackSettings) -> bool {
         self.world.set_attack(beacon, settings, &[])
+    }
+
+    /// Each seat's share of the world's structure rows.
+    pub(crate) const fn structure_share(&self) -> u32 {
+        crate::world::room_per_seat(crate::world::STRUCTURE_TABLE_ROOM, self.world.seats().len())
+    }
+
+    /// The structures `seat` holds.
+    pub(crate) fn structures_held_by(&self, seat: SeatId) -> u32 {
+        self.world.structures_held_by(seat)
+    }
+
+    /// Whether a building stands on the column `(x, y)`, whoever's it is: the
+    /// sim's own rule, one building to a column (decisions-log item 246).
+    pub(crate) fn building_on(&self, x: i32, y: i32) -> bool {
+        self.world.ground().building_on(x, y)
+    }
+
+    /// The seat's core, as the grid names it.
+    pub(crate) fn core_of(&self, seat: SeatId) -> Option<BeaconId> {
+        crate::power::core_of(self.world, seat)
+    }
+
+    /// Whether a Resonance Spire stands homed to `beacon`.
+    pub(crate) fn spire_on(&self, beacon: BeaconId) -> bool {
+        self.world.spire_on(beacon)
+    }
+
+    /// The cards the rote table holds.
+    pub(crate) fn rotes_held(&self) -> usize {
+        self.world.rotes().rows().len()
+    }
+
+    /// The cards installed at `beacon` for `kind`.
+    pub(crate) fn rote_cards_at(&self, beacon: BeaconId, kind: StructureKind) -> usize {
+        self.world.rotes().installed(beacon, kind).count()
+    }
+
+    /// The most cards the rote table holds.
+    pub(crate) fn rote_room(&self) -> usize {
+        self.world.rotes().room()
+    }
+
+    /// Raise a finished structure, facing `facing`, as
+    /// [`World::raise_structure`] does.
+    pub(crate) fn raise_structure(
+        &mut self,
+        seat: SeatId,
+        home: BeaconId,
+        kind: StructureKind,
+        at: [Fx; 3],
+        facing: QuarterTurns,
+    ) -> Option<StructureId> {
+        let id = self.world.raise_structure(seat, home, kind, at)?;
+        self.world.turn_structure(id, facing).then_some(id)
+    }
+
+    /// Install a rote at a beacon, as an `install_rote` row does.
+    pub(crate) fn install_rote(
+        &mut self,
+        beacon: BeaconId,
+        kind: StructureKind,
+        cards: &[crate::rote::Card],
+    ) -> Result<(), crate::rote::RoteRefusal> {
+        self.world.install_rote(beacon, kind, cards)
     }
 
     /// Fabricate a unit at a beacon, as a factory does.

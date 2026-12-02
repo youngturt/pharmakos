@@ -34,6 +34,8 @@
 //! | `full`'s hosted core (seat 0's core is `b_00`, at its beacon row's position) | the gateway's per-seat beacon names (`crates/gateway/src/surface.rs`, "`b_00`, its core, first") | `the_end_to_end_figure_verifies_the_compact_text_through_the_gateway`: the target shape at that core qualifies through `verify_plan` |
 //! | `shapes::FIXTURE_EXTENT` | the committed rules' `map.size_x` and `map.size_y` | `the_fixture_extent_is_the_committed_map` |
 //! | `p3::check_hosted_graph`'s route-adapter half (its columns and cluster edge) | `crates/gateway/src/routes.rs`'s `RouteAdapter`, whose transitions and edges have no getter | the check itself refuses a mismatch; the adapter's transitions and edges are compared only through the world's graph it is built from, until a gateway lane adds a getter |
+//! | `g3::layout`'s `building_on` (a live beacon or structure of anyone's on a column) | `crates/sim/src/targeting.rs`'s `Ground::building_on`, which the sim's layout door asks (decisions-log items 246 and 257) | the door itself refuses a taken column with `LayoutMachine::ColumnTaken`, so a drifted copy fails the segment's opening rather than standing fewer Sentries; `the_alarms_sentries_stand_and_fire` counts every one |
+//! | `g3::variant`'s Sentry term (each Sentry `structures.sentry.draw_kw`) | `crates/sim/src/power.rs`'s draw rule for a capability structure | `the_alarms_sentries_stand_and_fire`: a dark Sentry reads no card, and the unit test `the_variant_moves_only_its_named_rows` pins the sum |
 //! | `g3::layout::raid_settings`' aim (an Attack beacon's nearest enemy core) | `g3::layout::layout_at`'s placing, `ATTACK_FROM_ENEMY_CORE` voxels from the enemy core | `the_gate_load_with_raids_launches`: the hosted segment's `attack_launched` count is above zero |
 
 use std::fs;
@@ -332,6 +334,62 @@ fn the_decision_curve_seals_each_size_and_counts_its_work() {
     assert!(
         point.timing.work_max > 0,
         "the conditions are counted: {point:?}"
+    );
+}
+
+/// The alarm's load with Sentries standing (S4's plan, step 2; decisions-log
+/// item 257): 24 Sentries a seat stand round the cores with an eight-card rote
+/// at every core, and on the hosted segment their cards fire. Without this,
+/// a sim change that left them dark or unread would let the alarm measure
+/// S2's load again and stay green.
+#[test]
+fn the_alarms_sentries_stand_and_fire() {
+    use pharmakos_bench::g3::layout::{Quarters, SENTRIES_PER_SEAT};
+    use pharmakos_bench::g3::segment::{self, GateLoad, SegmentPlan};
+    let root = workspace_root();
+    let report = segment::measure(
+        &root,
+        SegmentPlan {
+            seed: BENCH_SEED,
+            // A hundred ticks: the seats' drones walk into the arcs early.
+            segment_ms: 5_000,
+            craters_per_second: 20,
+            probe_sight: false,
+            share: Quarters::FULL,
+            load: GateLoad::S2_SENTRIES,
+        },
+        None,
+    )
+    .expect("a measurement");
+    let p = &report.provenance;
+    let seats = usize::try_from(BENCH_SEATS).expect("seats");
+    let per_seat = usize::try_from(SENTRIES_PER_SEAT).expect("Sentries");
+    assert_eq!(p.sentries, per_seat * seats, "{p:?}");
+    assert_eq!(p.rotes, seats, "{p:?}");
+    assert_eq!(
+        p.rote_cards,
+        pharmakos_sim::rote::MAX_ROTE_CARDS * seats,
+        "{p:?}"
+    );
+    assert!(
+        report.cards_fired > 0,
+        "the Sentries' cards fire on the hosted segment: {} shots",
+        report.cards_fired
+    );
+    assert_eq!(
+        report.cards_fired,
+        report.cards_fired_on_own + report.cards_fired_on_enemy,
+        "every shot is counted once, by whose unit it opened on"
+    );
+    let verdict = pharmakos_bench::g3::tick_verdict(&report, u128::MAX, u128::MAX, "linux");
+    assert!(
+        verdict.contains(", Sentries standing: tick p99 "),
+        "{verdict}"
+    );
+    let provenance = pharmakos_bench::g3::provenance_notice(&report, "linux");
+    assert!(
+        provenance.contains("72 Sentries stand round the cores (machines "),
+        "{provenance}"
     );
 }
 
