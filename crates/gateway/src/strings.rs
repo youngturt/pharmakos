@@ -256,6 +256,7 @@ pub fn event_text(event: &Event) -> String {
                  {target}."
             )
         }
+        EventKind::KillingShot => killing_shot_text(&seat, event),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -396,6 +397,48 @@ pub const VIEW_BEACON: &str = "Beacon";
 pub const VIEW_SHELL: &str = "Mortar shell";
 /// What a dead unit or structure leaves.
 pub const VIEW_WRECK: &str = "Wreck";
+
+/// A `killing_shot` line (decisions-log item 258): "Fire from seat 0's
+/// Sentry destroyed its own seat's Mining drone." A commander is killed, and
+/// anything else destroyed.
+fn killing_shot_text(seat: &str, event: &Event) -> String {
+    let Some(shot) = pharmakos_sim::events::KillingShot::of_value(event.value) else {
+        return format!("Fire from {seat} destroyed something this build cannot read.");
+    };
+    let firer = asset_title(event.subject, shot.firer_kind);
+    let victim = asset_title(Some(shot.victim), shot.victim_kind);
+    let whose = if event.seat == Some(shot.victim_seat) {
+        "its own seat's"
+    } else {
+        "another seat's"
+    };
+    let commander = shot.victim.tag() == pharmakos_sim::knowledge::AssetId::TAG_UNIT
+        && shot.victim_kind.map(core::num::NonZeroU8::get)
+            == Some(pharmakos_sim::tables::UnitKind::Commander.id());
+    let verb = if commander { "killed" } else { "destroyed" };
+    format!("Fire from {seat}'s {firer} {verb} {whose} {victim}.")
+}
+
+/// An asset's name in the player's words, by its id's table and its kind:
+/// a unit's ([`unit_title`]), a structure's (its blueprint's), a beacon's,
+/// and words that say so for a kind this build does not name.
+fn asset_title(
+    asset: Option<pharmakos_sim::knowledge::AssetId>,
+    kind: Option<core::num::NonZeroU8>,
+) -> &'static str {
+    use pharmakos_sim::knowledge::AssetId;
+    use pharmakos_sim::tables::{StructureKind, UnitKind};
+    const UNNAMED: &str = "asset this build does not name";
+    let kind = kind.map(core::num::NonZeroU8::get);
+    match asset.map(AssetId::tag) {
+        Some(AssetId::TAG_UNIT) => kind.and_then(UnitKind::from_id).map_or(UNNAMED, unit_title),
+        Some(AssetId::TAG_STRUCTURE) => kind
+            .and_then(StructureKind::from_id)
+            .map_or(UNNAMED, pharmakos_plan_core::vocabulary::blueprint_title),
+        Some(AssetId::TAG_BEACON) => "beacon",
+        _ => UNNAMED,
+    }
+}
 
 /// A unit kind's name in the player's words, for the view. Exhaustive over
 /// the sim's kinds, so a new kind is a compile error here.
@@ -1430,6 +1473,53 @@ mod tests {
         assert_eq!(
             text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
+        );
+    }
+
+    /// Item 258: a killing shot names the firer by its kind, the victim by
+    /// its kind and whose it was, and kills a commander where it destroys
+    /// anything else; a value this build cannot read says so.
+    #[test]
+    fn a_killing_shot_names_the_firer_and_whose_the_victim_was() {
+        use core::num::NonZeroU8;
+        use pharmakos_sim::events::KillingShot;
+        use pharmakos_sim::knowledge::AssetId;
+        use pharmakos_sim::tables::{StructureId, StructureKind, UnitId, UnitKind};
+        let sentry = AssetId::of_structure(StructureId::new(4)).expect("an id");
+        let line = |victim: AssetId, victim_seat: u8, kind: Option<NonZeroU8>| {
+            let mut told = event(
+                EventKind::KillingShot,
+                Some(0),
+                KillingShot {
+                    victim,
+                    victim_seat: SeatId::new(victim_seat),
+                    victim_kind: kind,
+                    firer_kind: NonZeroU8::new(StructureKind::Sentry.id()),
+                    victim_pursuing: false,
+                    victim_attacking: false,
+                }
+                .value(),
+            );
+            told.subject = Some(sentry);
+            event_text(&told)
+        };
+        let drone = AssetId::of_unit(UnitId::new(9)).expect("an id");
+        assert_eq!(
+            line(drone, 0, NonZeroU8::new(UnitKind::MiningDrone.id())),
+            "Fire from seat 0's Sentry destroyed its own seat's Mining drone."
+        );
+        assert_eq!(
+            line(drone, 1, NonZeroU8::new(UnitKind::Commander.id())),
+            "Fire from seat 0's Sentry killed another seat's Commander."
+        );
+        let beacon = AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(2)).expect("an id");
+        assert_eq!(
+            line(beacon, 1, None),
+            "Fire from seat 0's Sentry destroyed another seat's beacon."
+        );
+        assert_eq!(
+            event_text(&event(EventKind::KillingShot, Some(0), -1)),
+            "Fire from seat 0 destroyed something this build cannot read."
         );
     }
 

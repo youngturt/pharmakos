@@ -25,8 +25,11 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
 )]
 
+use core::num::NonZeroU8;
+
 use pharmakos_sim::arms::Threat;
-use pharmakos_sim::events::{Event, EventKind};
+use pharmakos_sim::attack::{Aim, AttackSettings, Phase};
+use pharmakos_sim::events::{Event, EventKind, KillingShot};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Hp};
@@ -2224,4 +2227,256 @@ fn the_core_autocannon_fires_while_its_core_is_dormant() {
 /// wreck before the test reads it.
 fn quiet(world: &mut World, beacon: BeaconId) {
     world.set_writ(beacon, MandateKind::Survey);
+}
+
+/// The `killing_shot` lines of `feed`, each with its seat, firer and value
+/// read (decisions-log item 258).
+fn killing_shots(feed: &[Event]) -> Vec<(Option<SeatId>, Option<AssetId>, KillingShot)> {
+    feed.iter()
+        .filter(|event| event.kind == EventKind::KillingShot)
+        .map(|event| {
+            (
+                event.seat,
+                event.subject,
+                KillingShot::of_value(event.value).expect("a value the sim wrote reads back"),
+            )
+        })
+        .collect()
+}
+
+fn kind_byte(id: u8) -> Option<NonZeroU8> {
+    NonZeroU8::new(id)
+}
+
+/// Item 258: the killing shot is the order of the largest amount an asset
+/// dealt on the tick its victim died, ties to the lowest seat and then the
+/// earliest filed; an order no asset dealt is never the shot, however large;
+/// and the line is the firer's seat's, naming the victim, both kinds, and
+/// neither pursuit nor attack where there was none.
+#[test]
+fn the_killing_shot_is_the_largest_order_an_asset_dealt() {
+    let mut world = world(3);
+    let here = field(&world);
+    let homes: Vec<BeaconId> = (0..3_u8)
+        .map(|raw| {
+            let at = ground(&world, here, 20 * i32::from(raw) - 20, 30);
+            beacon(&mut world, seat(raw), at, HOLD_FIRE)
+        })
+        .collect();
+    let firer = |world: &mut World, raw: u8| {
+        let at = ground(world, here, 20 * i32::from(raw) - 20, 26);
+        let id = unit(
+            world,
+            seat(raw),
+            homes[usize::from(raw)],
+            UnitKind::Raider,
+            at,
+        );
+        AssetId::of_unit(id).expect("an id")
+    };
+    let first = firer(&mut world, 0);
+    let second = firer(&mut world, 1);
+    let own = firer(&mut world, 2);
+    let victim = unit(&mut world, seat(2), homes[2], UnitKind::Raider, here);
+    let hp = i64::from(unit_hp(&world, victim));
+    for order in [
+        // Nobody's asset: the largest, and never the shot.
+        hit(DamageTarget::Unit(victim), hp * 4, seat(1), None),
+        // Filed first, the higher seat's tie loses to the lower seat's.
+        hit(DamageTarget::Unit(victim), hp, seat(1), Some(second)),
+        hit(DamageTarget::Unit(victim), hp, seat(0), Some(first)),
+        // The victim's own seat's, smaller.
+        hit(DamageTarget::Unit(victim), 1, seat(2), Some(own)),
+    ] {
+        assert!(world.request_damage(order).is_ok());
+    }
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    assert_eq!(unit_hp(runner.world(), victim), 0, "it died");
+    assert_eq!(
+        killing_shots(&feed),
+        vec![(
+            Some(seat(0)),
+            Some(first),
+            KillingShot {
+                victim: AssetId::of_unit(victim).expect("an id"),
+                victim_seat: seat(2),
+                victim_kind: kind_byte(UnitKind::Raider.id()),
+                firer_kind: kind_byte(UnitKind::Raider.id()),
+                victim_pursuing: false,
+                victim_attacking: false,
+            }
+        )],
+        "one line, the lower seat's tied order's"
+    );
+}
+
+/// Item 258: a death to damage no asset dealt has no killing shot, though it
+/// is credited; and a shot on the firer's own seat's commander is told, the
+/// victim's seat the firer's.
+#[test]
+fn a_death_no_asset_dealt_tells_no_shot_and_a_seats_own_shot_is_told() {
+    let mut world = world(2);
+    let here = field(&world);
+    let home = beacon(&mut world, seat(1), here, HOLD_FIRE);
+    let victim = unit(&mut world, seat(1), home, UnitKind::Raider, here);
+    let hp = i64::from(unit_hp(&world, victim));
+    assert!(
+        world
+            .request_damage(hit(DamageTarget::Unit(victim), hp, seat(0), None))
+            .is_ok()
+    );
+    let commander = world.commander_of(seat(0)).expect("seat 0's commander");
+    let own_at = ground(&world, here, 0, 20);
+    let own_home = beacon(&mut world, seat(0), own_at, HOLD_FIRE);
+    let gun_at = ground(&world, here, 0, 22);
+    let gun = unit(&mut world, seat(0), own_home, UnitKind::Raider, gun_at);
+    let gun = AssetId::of_unit(gun).expect("an id");
+    let commander_hp = i64::from(world.unit_max_hp(UnitKind::Commander).raw());
+    assert!(
+        world
+            .request_damage(hit(
+                DamageTarget::Unit(commander),
+                commander_hp,
+                seat(0),
+                Some(gun)
+            ))
+            .is_ok()
+    );
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    assert_eq!(
+        count(&feed, EventKind::KillCredited),
+        1,
+        "the raider is credited"
+    );
+    let shots = killing_shots(&feed);
+    assert_eq!(
+        shots.len(),
+        1,
+        "only the commander's death had a shot: {shots:?}"
+    );
+    let (whose, firer, shot) = shots[0];
+    assert_eq!((whose, firer), (Some(seat(0)), Some(gun)));
+    assert_eq!(shot.victim, AssetId::of_unit(commander).expect("an id"));
+    assert_eq!(shot.victim_seat, seat(0), "its own seat's");
+    assert_eq!(shot.victim_kind, kind_byte(UnitKind::Commander.id()));
+}
+
+/// Item 258: a unit out with its Attack beacon's launched force is pursuing,
+/// and its seat is attacking the seat its force goes after, not any other.
+#[test]
+fn a_raider_out_on_a_launched_attack_is_pursuing_and_attacking_only_its_target() {
+    let mut world = world(3);
+    let here = field(&world);
+    let target = core(&world, seat(0));
+    let post = world
+        .place_beacon_directly(seat(1), here, MandateKind::Attack, PRIORITY_NORMAL)
+        .expect("an Attack beacon");
+    assert!(world.set_attack(
+        post,
+        AttackSettings {
+            aim: Aim::Beacon(target),
+            force_size: Some(1),
+            waves: 1,
+            ..AttackSettings::default()
+        },
+        &[],
+    ));
+    let raider = unit(&mut world, seat(1), post, UnitKind::Raider, here);
+    // A gun of each other seat's, out of the way, and a drone of seat 1's at
+    // a home of its own.
+    let gun = |world: &mut World, raw: u8, dy: i32| {
+        let home_at = ground(world, here, 30, dy);
+        let home = beacon(world, seat(raw), home_at, HOLD_FIRE);
+        let at = ground(world, here, 30, dy + 2);
+        let id = unit(world, seat(raw), home, UnitKind::Raider, at);
+        AssetId::of_unit(id).expect("an id")
+    };
+    let from_zero = gun(&mut world, 0, 30);
+    let from_two = gun(&mut world, 2, -30);
+    let idle_home_at = ground(&world, here, -30, 0);
+    let idle_home = beacon(&mut world, seat(1), idle_home_at, HOLD_FIRE);
+    let idle_at = ground(&world, here, -30, 2);
+    let idle = unit(
+        &mut world,
+        seat(1),
+        idle_home,
+        UnitKind::BuildDrone,
+        idle_at,
+    );
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 20, &mut feed);
+    assert_eq!(
+        runner.world().attack().row_of(post).map(|row| row.phase),
+        Some(Phase::Launched),
+        "the force launched"
+    );
+    let raider_hp = i64::from(unit_hp(runner.world(), raider));
+    let idle_hp = i64::from(unit_hp(runner.world(), idle));
+    for order in [
+        hit(
+            DamageTarget::Unit(raider),
+            raider_hp,
+            seat(0),
+            Some(from_zero),
+        ),
+        hit(DamageTarget::Unit(idle), idle_hp, seat(2), Some(from_two)),
+    ] {
+        assert!(runner.world_mut().request_damage(order).is_ok());
+    }
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    let shots = killing_shots(&feed);
+    let of = |victim: UnitId| {
+        let victim = AssetId::of_unit(victim).expect("an id");
+        shots
+            .iter()
+            .find(|(_, _, shot)| shot.victim == victim)
+            .map(|(_, _, shot)| (shot.victim_pursuing, shot.victim_attacking))
+    };
+    assert_eq!(of(raider), Some((true, true)), "out on the raid, on seat 0");
+    assert_eq!(
+        of(idle),
+        Some((false, false)),
+        "a drone at home, and seat 1 is not attacking seat 2"
+    );
+}
+
+/// Item 258: a killing shot's value reads back as written, and a value with a
+/// bit no field uses is refused.
+#[test]
+fn a_killing_shots_value_reads_back_and_refuses_bits_it_does_not_use() {
+    let shot = KillingShot {
+        victim: AssetId::of_structure(StructureId::new(7)).expect("an id"),
+        victim_seat: seat(2),
+        victim_kind: kind_byte(StructureKind::Sentry.id()),
+        firer_kind: None,
+        victim_pursuing: true,
+        victim_attacking: true,
+    };
+    assert_eq!(KillingShot::of_value(shot.value()), Some(shot));
+    let on_a_beacon = KillingShot {
+        victim: AssetId::of_beacon(BeaconId::new(3)).expect("an id"),
+        victim_kind: None,
+        firer_kind: kind_byte(UnitKind::Raider.id()),
+        victim_pursuing: false,
+        victim_attacking: false,
+        ..shot
+    };
+    assert_eq!(
+        KillingShot::of_value(on_a_beacon.value()),
+        Some(on_a_beacon)
+    );
+    assert!(shot.value() >= 0);
+    for bit in 58..64 {
+        assert_eq!(
+            KillingShot::of_value(shot.value() | (1_i64 << bit)),
+            None,
+            "bit {bit}"
+        );
+    }
 }

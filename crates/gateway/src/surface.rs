@@ -532,6 +532,10 @@ pub struct Surface {
     /// and on another seat's. Moved into the recap's record when the segment
     /// ends ([`Surface::note_for_the_recap`]). Ordered, so the record is.
     segment_sentry_fire: std::collections::BTreeMap<(u8, [i32; 3], u8), (u32, u32)>,
+    /// Every event the sim's bus reported since the host last took them,
+    /// whole, when the host asked for them to be kept
+    /// ([`Surface::keep_events`]); `None`, and nothing kept, otherwise.
+    kept_events: Option<Vec<pharmakos_sim::events::Event>>,
     /// How many events the sim's bus had dropped, ever, when the host loop
     /// last drained it (`EventBus::dropped`): the mark the next drain's loss
     /// is counted from.
@@ -832,6 +836,7 @@ impl Surface {
             recap: None,
             segment_failures: Vec::new(),
             segment_sentry_fire: std::collections::BTreeMap::new(),
+            kept_events: None,
             bus_dropped: 0,
             segment_dropped: 0,
             recap_lost: None,
@@ -1309,6 +1314,28 @@ impl Surface {
             .iter()
             .find(|(held, _)| *held == handle)
             .map(|(_, treatment)| *treatment)
+    }
+
+    /// Keep, from now on, every event the sim's bus reports, whole, for the
+    /// host to take with [`Surface::take_kept_events`] (decisions-log item
+    /// 258). The feed carries a line's kind, words and audience; a host that
+    /// counts what its lines' values say, `gamectl match tally`'s replay,
+    /// reads them here. Host-side: no handler reaches it, and nothing is kept
+    /// unless the host asks, so a match no host asked this of allocates
+    /// nothing for it. A host that asks takes what was kept as it goes, as
+    /// the tally's runner does after every tick, or the list grows with the
+    /// match.
+    pub fn keep_events(&mut self) {
+        self.kept_events.get_or_insert_with(Vec::new);
+    }
+
+    /// Move every event kept since the last take onto the end of `into`, in
+    /// the order the bus reported them; nothing when the host never asked for
+    /// them to be kept ([`Surface::keep_events`]).
+    pub fn take_kept_events(&mut self, into: &mut Vec<pharmakos_sim::events::Event>) {
+        if let Some(kept) = self.kept_events.as_mut() {
+            into.append(kept);
+        }
     }
 
     /// Start a new segment: a new feed, a new snapshot, and every cursor from
@@ -2397,6 +2424,9 @@ impl Surface {
             return Ok(());
         };
         let drained = host.drain_events();
+        if let Some(kept) = self.kept_events.as_mut() {
+            kept.extend(drained.iter().copied());
+        }
         let ended = drained
             .iter()
             .any(|event| event.kind == pharmakos_sim::events::EventKind::SegmentEnded);
@@ -2897,6 +2927,11 @@ impl Surface {
             | EventKind::RoteInstalled
             | EventKind::SentryTurned
             | EventKind::FiredOnCard
+            // Item 258: a killing shot is told to the firer's seat, about its
+            // own machine's shot, as `fired_on_card` is; what the victim's
+            // seat sees is its loss, by `unit_destroyed`, `structure_destroyed`,
+            // `beacon_destroyed` or `commander_died`.
+            | EventKind::KillingShot
             // Item 246: a Build target's wait is its seat's own orders.
             | EventKind::BuildTargetBlocked => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))

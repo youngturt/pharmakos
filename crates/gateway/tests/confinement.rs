@@ -2032,6 +2032,47 @@ fn stray_seams(text: &str, seams: &[(&str, &str)]) -> Vec<String> {
 ///
 /// `Surface::file_advice` writes a seat's safe playbook and its wizard
 /// suggestions into that seat's private store, and
+/// Decisions-log item 258: `Surface::keep_events` and
+/// `Surface::take_kept_events` hand the host every event the sim's bus
+/// reported, whole, values and subjects among them, with no fog. They are
+/// **host-side**: `gamectl`'s replay is their one caller, so in this crate
+/// each name may appear in `surface.rs`, which defines them, and nowhere else:
+/// not in a handler module, not in a dispatch arm, not in `serve.rs`.
+#[test]
+fn no_handler_takes_the_kept_events() {
+    const HOST_SIDE: &[(&str, &str)] = &[
+        (
+            "keep_events",
+            "the host keeps the sim's events whole; a handler that could would hand a client              every seat's events with no fog",
+        ),
+        (
+            "take_kept_events",
+            "the host takes the kept events; a handler that could would hand a client every              seat's events with no fog",
+        ),
+        (
+            "kept_events",
+            "the kept events are the surface's own field, read only by the host's take",
+        ),
+    ];
+    let findings = scan_except(HOST_SIDE, &["src/surface.rs"]);
+    assert!(
+        findings.is_empty(),
+        "the kept events are named outside the surface:
+{}",
+        findings.join(
+            "
+"
+        )
+    );
+    // The needles are whole words, so the field is not the method.
+    assert!(uses("self.kept_events.as_mut()", "kept_events"));
+    assert!(!uses("self.kept_events.as_mut()", "keep_events"));
+    assert!(!uses(
+        "surface.take_kept_events(&mut taken);",
+        "kept_events"
+    ));
+}
+
 /// `Surface::register_in_process` gives a token its own rate limit and a
 /// scratch view feed. Both are **host-side**: the host loop in `serve.rs`
 /// calls them for the tokens it minted for itself, and nothing a client sends

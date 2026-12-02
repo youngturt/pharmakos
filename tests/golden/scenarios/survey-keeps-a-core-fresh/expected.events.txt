@@ -43,11 +43,13 @@
 10401	sighting_refreshed	0
 10426	sighting_refreshed	0
 10441	sighting_refreshed	0
+10489	killing_shot	1
 10489	kill_credited	1
 10489	unit_destroyed	0
 10489	wreck_left	-
 10491	unit_fabricated	0
 10491	unit_fabricated	1
+11032	killing_shot	1
 11032	kill_credited	1
 11032	unit_destroyed	0
 11032	wreck_left	-
@@ -58,6 +60,7 @@
 13766	sighting_refreshed	0
 13781	sighting_refreshed	0
 13831	sighting_refreshed	0
+14334	killing_shot	1
 14334	kill_credited	1
 14334	unit_destroyed	0
 14334	wreck_left	-
@@ -82,6 +85,7 @@
 17551	sighting_refreshed	0
 17571	sighting_refreshed	0
 17596	sighting_refreshed	0
+17635	killing_shot	1
 17635	kill_credited	1
 17635	unit_destroyed	0
 17635	wreck_left	-
@@ -90,6 +94,7 @@
 19671	sighting_refreshed	0
 20831	sighting_refreshed	0
 20866	sighting_refreshed	0
+20933	killing_shot	1
 20933	kill_credited	1
 20933	unit_destroyed	0
 20933	wreck_left	-
@@ -98,6 +103,7 @@
 22896	sighting_refreshed	0
 24181	sighting_refreshed	0
 24206	sighting_refreshed	0
+24247	killing_shot	1
 24247	kill_credited	1
 24247	unit_destroyed	0
 24247	wreck_left	-

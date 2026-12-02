@@ -268,6 +268,20 @@ pub struct Played {
     /// (`SeatTable::eliminated_at`), read as the run ends. The feed's
     /// `seat_eliminated` line is everybody's and names no seat.
     pub eliminated: Vec<Eliminated>,
+    /// Every event the sim's bus reported, whole, with the round it was read
+    /// in, for a run that kept them (`replay`'s, which the tally counts
+    /// values from; decisions-log item 258), and empty for every other run.
+    pub kept: Vec<Kept>,
+}
+
+/// One event the sim's bus reported, whole, and the round it was read in
+/// (as [`Fired::round`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Kept {
+    /// The round, counted from 1.
+    pub round: u32,
+    /// The event as the sim emitted it.
+    pub event: pharmakos_sim::events::Event,
 }
 
 /// A seat the match eliminated, and the tick it did.
@@ -517,7 +531,13 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         fingerprints: BTreeMap::new(),
         dropped: 0,
         eliminated: Vec::new(),
+        kept: Vec::new(),
     };
+    // The tally's replay counts what lines' values say, which the feed does
+    // not carry: it keeps the events whole.
+    if let Until::Rounds(..) = until {
+        surface.keep_events();
+    }
     let mut seen = 0_usize;
     let mut index = 0_usize;
 
@@ -528,7 +548,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         // is standing on. A Lull consumes no sim tick, so that is the tick
         // every line of it belongs to.
         let standing = surface_tick(&surface)?;
-        drain(&surface, &mut seen, standing, opened, &mut played)?;
+        drain(&mut surface, &mut seen, standing, opened, &mut played)?;
 
         // The `builtin` seats plan first, then the playbook seats submit: the
         // order `gamectl host` has, whose surface thread plans its in-process
@@ -564,7 +584,7 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
             )));
         }
         seen = 0;
-        drain(&surface, &mut seen, anchor, opened, &mut played)?;
+        drain(&mut surface, &mut seen, anchor, opened, &mut played)?;
         let ticks = play_push(&mut surface, &mut seen, opened, &mut played)?;
         if let Until::Segments = until {
             segment_ran_its_length(&surface, scenario, index, ticks)?;
@@ -1335,7 +1355,7 @@ fn left_out_said(gap: &Json, report: Option<&Json>) -> Result<String, Failure> {
 /// the host and for tests -- never for a client"; the fog filter is what a
 /// client's `get_segment_feed` goes through, and a scenario is not a client.
 fn drain(
-    surface: &Surface,
+    surface: &mut Surface,
     seen: &mut usize,
     tick: u32,
     round: u32,
@@ -1369,6 +1389,11 @@ fn drain(
         });
     }
     *seen = events.len();
+    let mut taken = Vec::new();
+    surface.take_kept_events(&mut taken);
+    played
+        .kept
+        .extend(taken.into_iter().map(|event| Kept { round, event }));
     Ok(())
 }
 
@@ -1621,6 +1646,7 @@ mod tests {
             fingerprints: std::collections::BTreeMap::new(),
             dropped: 0,
             eliminated: Vec::new(),
+            kept: Vec::new(),
         }
     }
 

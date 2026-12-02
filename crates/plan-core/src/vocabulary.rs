@@ -241,7 +241,8 @@ pub const fn blueprint_id(kind: StructureKind) -> &'static str {
 }
 
 /// `kind`'s name in the player's words.
-const fn blueprint_title(kind: StructureKind) -> &'static str {
+#[must_use]
+pub const fn blueprint_title(kind: StructureKind) -> &'static str {
     match kind {
         StructureKind::Generator => s::BLUEPRINT_GENERATOR,
         StructureKind::Autocannon => s::BLUEPRINT_AUTOCANNON,

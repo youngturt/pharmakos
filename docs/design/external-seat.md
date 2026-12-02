@@ -165,7 +165,7 @@ gamectl match tally --dir <dir>
 **This is not the seat's command.** It is for whoever keeps the match's folder. It seals every
 seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
 holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
-then does it count: one JSON object, `pharmakos.match-tally.v1`, with the match's values, the
+then does it count: one JSON object, `pharmakos.match-tally.v2`, with the match's values, the
 rounds replayed, how the match ended when it has, `events_dropped`, `eliminated`, and `counts`,
 one line for each round, seat and event kind that occurred
 (`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).

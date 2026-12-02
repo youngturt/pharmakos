@@ -38,8 +38,18 @@
 //!
 //! One JSON object, [`TALLY_FORMAT`]: the match's values, the rounds
 //! replayed, how the match ended when it has, how many events the sim's bus
-//! dropped, the seats eliminated, and `counts`, one line for each round, seat
-//! and kind that occurred, with how often.
+//! dropped, the seats eliminated, `shots`, what S4's slice 1 asks the play
+//! harness to measure ([`shots`]: Sentries built, losses to a seat's own fire
+//! by cause, commander deaths to it, each seat's first Sentry and the seat's
+//! own drones it destroyed, and Sentry credit against seats that were not
+//! attacking), and `counts`, one line for each round, seat and kind that
+//! occurred, with how often.
+//!
+//! * **`shots` reads the events whole.** The feed carries no value, so the
+//!   replay keeps every event the sim's bus reports beside the feed
+//!   ([`pharmakos_gateway::surface::Surface::keep_events`]) and `shots`
+//!   counts from them, under the same rule as the counts: an event the bus
+//!   dropped is in neither, and `events_dropped` says so.
 //!
 //! * **A count is of feed lines.** The feed is the gateway's, read with no
 //!   fog: one line an event, except that a seat's sighting refreshes of one
@@ -89,8 +99,10 @@ use crate::scenario::run::{self, Eliminated, Ending, Fired};
 use crate::scenario::{Home, MAX_SEGMENT_MS, Scenario, Seat, SeatKind, seeds, ticks_of};
 use crate::strings;
 
+pub mod shots;
+
 /// The tally's format name.
-pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v1";
+pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v2";
 
 /// The folder of a match's cache that holds its rounds' chains, and a
 /// chain's file name after its round: the gateway's own layout
@@ -151,6 +163,8 @@ pub struct Tally {
     pub events_dropped: u64,
     /// The seats eliminated in those rounds, in seat order.
     pub eliminated: Vec<Eliminated>,
+    /// What S4's slice 1 measures ([`shots`]).
+    pub shots: shots::Shots,
     /// The counts, by round, then seat (everybody's last), then kind.
     pub counts: Vec<Count>,
 }
@@ -238,6 +252,7 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
         ending,
         events_dropped: played.dropped,
         eliminated: played.eliminated.clone(),
+        shots: shots::shots_of(&played.kept, config.seats)?,
         counts: counts_of(&played.events)?,
     })
 }
@@ -484,6 +499,11 @@ pub fn render(tally: &Tally) -> String {
     ] {
         let _ = writeln!(out, "  {}: {},", compact(&text(key)), compact(&value));
     }
+    let _ = writeln!(
+        out,
+        "  \"shots\": {},",
+        compact(&shots::render(&tally.shots))
+    );
     let lines: Vec<String> = tally
         .counts
         .iter()
@@ -531,6 +551,13 @@ mod tests {
             ending: None,
             events_dropped: 0,
             eliminated,
+            shots: super::shots::Shots {
+                sentries_built: vec![(0, 0)],
+                own_fire: Vec::new(),
+                own_commander_deaths: vec![(0, 0)],
+                first_sentry: Vec::new(),
+                bystander_credit: Vec::new(),
+            },
             counts: vec![Count {
                 round: 1,
                 seat: None,
