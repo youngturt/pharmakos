@@ -3859,16 +3859,23 @@ fn get_vocabulary_answers_its_golden() {
         let words = pharmakos_proto::json::read(&answer).expect("the answer reads");
         let rotes = array_of(&result(&words, "get_vocabulary"), "rotes");
         let names: Vec<String> = rotes.iter().map(|rote| text_of(rote, "name")).collect();
-        assert_eq!(names, ["sentry.basic"], "the library's one rote");
-        let first = rotes.first().expect("one rote");
-        let row = pharmakos_proto::json::read(&text_of(first, "skeleton_json"))
-            .expect("the skeleton is JSON");
-        assert!(
-            row.get("install_rote")
-                .and_then(|row| row.get("rote"))
-                .is_some(),
-            "the skeleton is the whole install row: {row:?}"
+        // The basic rote and S4's slice 2's kin-mark rote (decisions-log
+        // item 261), in the library's order.
+        assert_eq!(
+            names,
+            ["sentry.basic", "sentry.kin"],
+            "the library's two rotes"
         );
+        for rote in &rotes {
+            let row = pharmakos_proto::json::read(&text_of(rote, "skeleton_json"))
+                .expect("the skeleton is JSON");
+            assert!(
+                row.get("install_rote")
+                    .and_then(|row| row.get("rote"))
+                    .is_some(),
+                "the skeleton is the whole install row: {row:?}"
+            );
+        }
     }
     for open in [
         "beacon_units_by_role",

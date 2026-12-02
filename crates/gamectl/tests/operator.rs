@@ -1744,8 +1744,11 @@ const SURVEY_MATCHES: [(u64, u32); 5] = [
 /// walks toward one far feature), so the post behind them was never walked;
 /// left out, they give the post its place. Seed `0x14`'s seat 0 now posts
 /// too; ten of the twelve find an enemy beacon by round 3's Push, where ten
-/// of eleven found one by round 5's before.
-const SURVEY_POSTS: (usize, usize) = (12, 10);
+/// of eleven found one by round 5's before. From S4's slice 2 (decisions-log
+/// item 261) eleven of the twelve do: Easy's Sentry step at the core from
+/// round 2 vouches for it and installs `sentry.kin`, which spends the
+/// round's hold differently and moves the scouts' Pushes with it.
+const SURVEY_POSTS: (usize, usize) = (12, 11);
 
 /// Spec section 14's Survey post through the real gateway (S3's plan,
 /// decision 3), looking over the half of the ground away from the seat's core
@@ -2714,15 +2717,17 @@ fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
         "never two: {standing:?}"
     );
     // Every round after the first Push that left it standing reads it again
-    // and asks for no other: it is left as it faces, turned, or left with no
-    // clear quarter.
+    // and asks for no other: it is left as it faces (from round 2 with its
+    // core vouched and `sentry.kin` installed, decisions-log item 261),
+    // turned, or left with no clear quarter.
     let first_standing = standing
         .iter()
         .position(|count| *count == 1)
         .expect("it stands after some Push");
     for later in rounds.iter().skip(first_standing + 1) {
         match later {
-            pharmakos_operator::SentryRound::Stands { facing: stood } => {
+            pharmakos_operator::SentryRound::Stands { facing: stood }
+            | pharmakos_operator::SentryRound::Kinned { facing: stood } => {
                 assert_eq!(*stood, facing, "{rounds:?}");
             }
             pharmakos_operator::SentryRound::Faced { from, facing: to } => {
@@ -2733,6 +2738,23 @@ fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
             other => panic!("a later round asked for something else: {other:?} in {rounds:?}"),
         }
     }
+    // From round 2 a step at the core vouches for it and installs the
+    // library's `sentry.kin` (decisions-log item 261).
+    assert!(
+        played
+            .sealed
+            .iter()
+            .skip(1)
+            .any(|text| text.contains("\"VOUCH\"") && text.contains("\"sentry.kin\"")),
+        "a later seal vouches and installs the kin-mark rote"
+    );
+    assert!(
+        !played
+            .sealed
+            .first()
+            .is_some_and(|text| text.contains("\"VOUCH\"")),
+        "round 1 writes no vouch: the core is not yet entered"
+    );
     let [(at, turns)] = played.sentries.as_slice() else {
         panic!("one Sentry");
     };

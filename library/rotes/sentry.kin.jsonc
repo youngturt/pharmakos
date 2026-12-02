@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// sentry.kin.jsonc: the Sentry's kin-mark rote (S4's slice 2; decisions-log
+// items 259 and 261; docs/design/holdfast.md, section 12).
+//
+// It challenges what moves in the quarter the Sentry faces, out to its gun's
+// range, and tells friend from foe by the answer: every unit of your own
+// seat, your Keybearer too, answers your Sentry's challenge, and another
+// seat's never does. A challenge takes a moment to answer, so a fast mover
+// can cross the arc before it is read.
+//
+// Card 1 holds the Sentry's fire while one of your own units it challenged
+// is in its arc. Card 2 fires on what moves in the arc and has not answered.
+// Read from the top, the first card whose reading is true acts: with your
+// own unit in the arc the Sentry holds its fire, even on a stranger beside
+// it. Put card 2 first if you would rather it fired then; or keep a card
+// that fires on any motion below them both, for the beats nothing has been
+// challenged yet.
+//
+// Both cards need Vouched in force at the Sentry's Stake: have your
+// Keybearer vouch for the Stake by hand first, once the Ledger has entered
+// it at a settlement. At an Unkeyed Stake both cards are skipped and the
+// Sentry holds its fire, and you are told.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "sentry.kin",
+  "machine": "sentry",
+  "cards": [
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}},
+    {"label": "a stranger moves", "when": {"unanswered_in_arc": {}}, "act": {"fire": {}}}
+  ]
+}

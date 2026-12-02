@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **A Sentry that knows its own.** The library gains `sentry.kin`, a Sentry rote that holds
+  fire while one of your own units answers its challenge and fires on what moves and does not
+  answer; install it at a vouched Stake from the editor's "Install a rote". From round 2 the
+  built-in opponent vouches for its core and runs it there (decisions-log item 261).
 - **The Ledger checks a vouch before the Push.** It refuses a vouch at a Stake it has not yet
   entered, warns when a rote's cards need a grade their Stake may not have when the rote is
   installed (with a Fix that vouches first), says in the playbook's prose what a rote does at

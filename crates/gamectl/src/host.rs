@@ -437,6 +437,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | SentryRound::Withdrawn
         | SentryRound::NoClearFacing
         | SentryRound::Stands { .. }
+        | SentryRound::Kinned { .. }
         | SentryRound::Faced { .. }
         | SentryRound::Recycled { .. }
         | SentryRound::Stranded { .. }

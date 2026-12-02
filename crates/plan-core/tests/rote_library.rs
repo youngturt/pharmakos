@@ -188,7 +188,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
     let (found, refused) = rotes(&root().join("library")).expect("the committed library reads");
     assert!(refused.is_empty(), "{refused:?}");
     let ids: Vec<&str> = found.iter().map(|rote| rote.id.as_str()).collect();
-    assert_eq!(ids, ["sentry.basic"]);
+    assert_eq!(ids, ["sentry.basic", "sentry.kin"]);
     let basic = found.first().expect("one rote");
     assert!(
         basic
@@ -205,6 +205,24 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
     )
     .expect("a gp.v1.Rote");
     assert_eq!(rote.id, "sentry.basic");
+    // S4's slice 2's kin-mark rote (decisions-log item 261): its two cards,
+    // a challenge's answer that holds fire and an unanswered mover fired on.
+    let kin = found.get(1).expect("the kin-mark rote");
+    let row = json::read(&kin.row_json).expect("the row is JSON");
+    let rote: Rote = json::decode_json(
+        row.get("install_rote")
+            .and_then(|install| install.get("rote"))
+            .expect("the row installs a rote"),
+    )
+    .expect("a gp.v1.Rote");
+    assert_eq!((rote.id.as_str(), rote.cards.len()), ("sentry.kin", 2));
+    assert!(
+        kin.title
+            .contains("a contact it challenged has answered, hold fire")
+            && kin.title.contains("has not answered its challenge, fire"),
+        "{}",
+        kin.title
+    );
 
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rote-listing");
     let rotes_at = folder.join("rotes");

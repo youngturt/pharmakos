@@ -993,6 +993,7 @@ fn arc_checked(
         crate::sentry::Action::Raise => crate::SentryRound::Raised { facing },
         crate::sentry::Action::Turn { from } => crate::SentryRound::Faced { from, facing },
         crate::sentry::Action::Recycle => crate::SentryRound::Recycled { facing },
+        crate::sentry::Action::Kin => crate::SentryRound::Kinned { facing },
     };
     let (kept, at) = match arc_warning(report) {
         Ok(None) => return (text, sealed(sentry.facing, false)),
