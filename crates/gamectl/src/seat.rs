@@ -176,8 +176,28 @@ pub fn described() -> Vec<String> {
             Ownership::Own => "own",
             Ownership::EnemyKnown => "enemy, known",
         };
+        // S4's slice 2: a Stake of the seat's own says its holdfast, so a
+        // vouch the reference refuses (`E0517`) says why.
+        let holdfast = if known.side == Ownership::Own {
+            let facts = scope.holdfast(&known.beacon_id);
+            format!(
+                ", {}, {}",
+                if facts.vouched {
+                    "vouched"
+                } else {
+                    "not vouched"
+                },
+                if facts.entered || scope.enters_at_once() {
+                    "entered"
+                } else {
+                    "not entered"
+                }
+            )
+        } else {
+            String::new()
+        };
         lines.push(format!(
-            "{} ({side}{}) at {}, {}, {}",
+            "{} ({side}{}{holdfast}) at {}, {}, {}",
             known.beacon_id,
             if known.is_core { ", core" } else { "" },
             known.at.x,

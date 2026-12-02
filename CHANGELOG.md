@@ -19,6 +19,11 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **The Ledger checks a vouch before the Push.** It refuses a vouch at a Stake it has not yet
+  entered, warns when a rote's cards need a grade their Stake may not have when the rote is
+  installed (with a Fix that vouches first), says in the playbook's prose what a rote does at
+  each grade, and no longer warns about a Sentry whose rote spares its own seat's units
+  (decisions-log item 260).
 - **Vouch for a Stake, and let a Sentry challenge.** A playbook can vouch for a Stake by hand
   (the visit's new press row), once the Ledger has entered it at a settlement; a vouched Stake's
   Sentries can run cards that challenge what they see, holding fire for their own seat's units

@@ -319,6 +319,44 @@ fn an_install_row_says_its_rote_card_by_card_and_its_turn() {
     assert_golden("rote_and_turn", "prose.txt", &prose);
 }
 
+/// S4's slice 2 (decisions-log item 260): an install row whose rote holds a
+/// card above Unkeyed says, after its cards, which may act at each grade.
+#[test]
+fn an_install_rows_rote_says_what_it_does_at_each_grade() {
+    let card =
+        |when: &str, act: &str| format!(r#"{{"when":{{"{when}":{{}}}},"act":{{"{act}":{{}}}}}}"#);
+    let install = |cards: &[String]| {
+        format!(
+            r#"{{"install_rote":{{"rote":{{"id":"r","machine":"sentry","cards":[{}]}}}}}}"#,
+            cards.join(",")
+        )
+    };
+    let text = format!(
+        r#"{{"schema_version":{{"major":1}},"meta":{{"title":"grades","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"v","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{},{},{}]}}}}]}},"fallback":{{"hold":{{"at":{{"beacon_anchor":{{"safest":{{}}}}}}}}}}}}"#,
+        install(&[
+            card("answered", "hold_fire"),
+            card("unanswered_in_arc", "fire")
+        ]),
+        install(&[
+            card("unanswered_in_arc", "fire"),
+            card("answered", "hold_fire"),
+            card("motion_in_arc", "fire"),
+        ]),
+        install(&[card("motion_in_arc", "fire")]),
+    );
+    let canonical = canonicalise_text(&text).expect("the case canonicalises");
+    let prose = render_plan(&canonical.playbook, &context(), &rules())
+        .expect("the committed rules table is complete");
+    for said in [
+        "(at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "(at a Vouched Stake: cards 1, 2 and 3; at an Unkeyed Stake: card 3)",
+    ] {
+        assert!(prose.contains(said), "the prose lacks {said:?}:\n{prose}");
+    }
+    // A rote whose cards need no grade says nothing more.
+    assert_eq!(prose.matches("at a Vouched Stake").count(), 2, "{prose}");
+}
+
 // ---------------------------------------------------------------------------
 // Targeting's sites (S1, task `tgtv`)
 // ---------------------------------------------------------------------------

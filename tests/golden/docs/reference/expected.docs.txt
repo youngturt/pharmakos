@@ -982,7 +982,7 @@ gp.v1.RulesTable.Match.FirstRound
 
 ## Diagnostics
 
-130 codes. A code is language-neutral, append-only and never
+132 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1383,6 +1383,10 @@ E0516  ERROR  settings and recycle  raised at: structure
   a rote names the machine `{id}`, which runs no rote; only `sentry` does.
   A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one.
 
+E0517  ERROR  settings and recycle  raised at: semantics
+  `{id}` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.
+  A Stake can be vouched for only once the Ledger has entered it, at the end of a round. Vouch for this one in a later round.
+
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.
   "Safest" digs the nearest seam that no enemy weapon your side sees can reach.
@@ -1394,6 +1398,10 @@ W0502  WARNING  settings and recycle  raised at: structure
 W0503  WARNING  settings and recycle  raised at: lint
   this seat's snapshot shows no structure of this beacon's on column {x}, {y}, nor a Build target waiting there, and no earlier row of this playbook builds one there; unless one stands there when this row runs, it recycles nothing and the step fails `no_structure_there`.
   A recycle names a structure the visited beacon already has. Check the structure's column on the map.
+
+W0504  WARNING  settings and recycle  raised at: semantics
+  this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.
+  Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it.
 
 E0601  ERROR  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; set `allow_dormant_beacons` to accept the shortfall instead.

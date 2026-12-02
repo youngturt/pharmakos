@@ -4355,9 +4355,12 @@ fn push_enemy_beacons(
 /// only where it is above the base row, so that unset means base
 /// ([`pharmakos_verifier::Scope::set_sphere_radius`]); and each living own
 /// beacon a Resonance Spire stands at, finished or going up, by the sim's own
-/// one-Spire-per-beacon rule ([`pharmakos_verifier::Scope::set_spire`]). Every
-/// one is a `report_hash` input, so a seat that earns nothing and builds no
-/// Spire reports as before.
+/// one-Spire-per-beacon rule ([`pharmakos_verifier::Scope::set_spire`]); and,
+/// from S4's slice 2, each living own beacon's holdfast, whether its pressed
+/// record holds a hand vouch and whether the Ledger has entered it, by the
+/// sim's own reads ([`pharmakos_verifier::Scope::set_holdfast`]), with whether
+/// the match enters a Stake the moment it is driven. Every one is a
+/// `report_hash` input.
 ///
 /// # Errors
 ///
@@ -4414,7 +4417,20 @@ fn push_own_licence_facts(
         if world.spire_on(beacon) {
             scope.set_spire(&name).map_err(refused)?;
         }
+        let unread = || {
+            Error::internal(said!(
+                "the sim holds no holdfast for {}, a living beacon of the seat's",
+                pharmakos_proto::json::grammar::quoted(&name)
+            ))
+        };
+        let facts = pharmakos_verifier::StakeHoldfast {
+            vouched: world.pressed_grade(beacon).ok_or_else(unread)?
+                >= pharmakos_sim::holdfast::Grade::Vouched,
+            entered: world.is_entered(beacon).ok_or_else(unread)?,
+        };
+        scope.set_holdfast(&name, facts).map_err(refused)?;
     }
+    scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
     Ok(())
 }
 

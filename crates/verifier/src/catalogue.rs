@@ -979,6 +979,15 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // S4's slice 2: a vouch at one of the seat's own Stakes the Ledger has
+    // not entered, which the sim fails (`not_entered`); the Ledger enters
+    // only at a settlement, so nothing in the Push can make it work.
+    Entry {
+        code: "E0517",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until
@@ -1008,6 +1017,15 @@ pub const CATALOGUE: &[Entry] = &[
         family: Family::SettingsAndRecycle,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
+    },
+    // S4's slice 2: an install row whose rote holds cards that need a grade
+    // above the one its Stake has when the row runs; they are skipped in the
+    // Push until it is Vouched.
+    Entry {
+        code: "W0504",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Entry {
