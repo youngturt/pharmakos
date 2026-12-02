@@ -396,7 +396,10 @@ pub enum EventKind {
     /// damage that landed on the victim on the tick it died, dealt by a seat's
     /// asset, with ties to the lowest seat and then the earliest filed (the
     /// rule the attacker memory uses, E12). A death to damage no asset dealt
-    /// (a host's, terrain's) has no killing shot and no line.
+    /// (a host's, terrain's, a collapse's: a region's fall carries no source,
+    /// though it is credited to the seats that cut it) has no killing shot
+    /// and no line, so a count of these lines leaves out deaths under a
+    /// fallen region.
     KillingShot,
 }
 
@@ -720,13 +723,15 @@ pub struct KillingShot {
     /// The firer's kind, read by the firer's id's table, or `None` for a
     /// beacon and for a firer whose row had gone when its shot landed.
     pub firer_kind: Option<NonZeroU8>,
-    /// Whether the victim was pursuing: a unit engaged on a target its
-    /// return fire answered, or one homed to an Attack beacon whose force had
-    /// launched.
+    /// Whether the victim was pursuing: a unit out with its Attack beacon's
+    /// launched force, or a guard (any unit but a picket's scout) of a Defend
+    /// beacon whose guards had a quarry. A unit answering fire from where it
+    /// stands is not pursuing.
     pub victim_pursuing: bool,
     /// Whether the victim's seat had an Attack beacon whose launched force
-    /// was going after something of the firer's seat: a beacon, or its
-    /// commander.
+    /// was going after the firer's seat: one of its beacons or its commander,
+    /// or a voxel inside the sphere of one of its live beacons. A force still
+    /// gathering is not attacking.
     pub victim_attacking: bool,
 }
 

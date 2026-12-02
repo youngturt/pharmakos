@@ -15,21 +15,37 @@
 //! * **Losses to the seat's own fire**: `killing_shot` lines whose victim is
 //!   the firer's own seat's, by round, seat, cause, victim and firer. The
 //!   cause is the plan's: `commander` (the seat's commander), `repair` (a
-//!   repair drone), `mining` (a mining drone), `pursuit` (a unit pursuing: on
-//!   a target its return fire answered, or out with its Attack beacon's
-//!   launched force) and `other` (anything else, named by `victim`).
+//!   repair drone), `mining` (a mining drone), `pursuit` (a unit chasing: out
+//!   with its Attack beacon's launched force, or a Defend beacon's guard
+//!   while its guards have a quarry; a unit answering fire from where it
+//!   stands is not pursuing) and `other` (anything else, named by `victim`).
+//!   A firer whose row had gone when its shot landed (a mortar's shell can
+//!   outlive its mortar) is named `null`.
 //! * **Commander deaths to the seat's own fire**: the `commander` cause's
 //!   count, per seat, every seat listed, so a zero is said and not left out.
 //! * **The first Sentry**: each seat's first Sentry to stand (its first
 //!   `structure_completed` of the Sentry's kind), and how many of the seat's
-//!   own drones it destroyed. The newcomer the plan asks about is the seat
-//!   played from outside (`outside_seat`).
+//!   own drones it destroyed. The newcomer the plan asks about is read as the
+//!   seat played from outside (`outside_seat`): the program playing it stands
+//!   in for a newcomer. The plan's newcomer is a person in the Probation
+//!   match, which these commands never play; the reading is the main
+//!   session's, and the owner can veto it.
 //! * **Sentry credit against bystanders**: the kill credit a seat was paid
 //!   for a destruction whose killing shot was its own Sentry's, on another
 //!   seat's asset, where that seat had no launched Attack force going after
-//!   the Sentry's seat ([`KillingShot::victim_attacking`]); with how many
-//!   such destructions. The plan asks it of three-seat matches; it is
-//!   counted in every match, and `seats` says which this was.
+//!   the Sentry's seat ([`KillingShot::victim_attacking`]: one of its beacons
+//!   or its commander, or a voxel inside the sphere of one of its beacons; a
+//!   force still gathering is not attacking); with how many such
+//!   destructions. The plan asks it of three-seat matches; it is counted in
+//!   every match, and `seats` says which this was.
+//!
+//! **What none of these counts.** A death under a fallen region has no
+//! killing shot (a collapse's damage carries no source, though it is credited
+//! to the seats that cut it), so a seat's losses to its own mortar's
+//! undermining are not among its own-fire losses. Like the counts, these
+//! read only what the sim's bus kept: an event it dropped is in neither, and
+//! `events_dropped` says how many were. The tally's `seats_played` says who
+//! played each seat, for a count "per difficulty".
 //!
 //! A credit is the Sentry's when the killing shot was: the shot is told on
 //! the tick its victim dies and the credit settled on that same tick, so a
@@ -715,6 +731,56 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// The whole path, sim to count, over a committed scenario in which seat
+    /// 0 raises a Sentry at its core (`scenarios/s4/a-sentry-at-the-core`):
+    /// the replay keeps the sim's events whole, the Sentry is counted built
+    /// and first, and every killing shot the feed carried is one the kept
+    /// events hold.
+    #[test]
+    fn a_replay_keeps_the_events_slice_one_counts() {
+        use std::path::Path;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .expect("crates/gamectl sits two levels below the workspace root");
+        let scenario = crate::scenario::load(
+            root,
+            Path::new("scenarios/s4/a-sentry-at-the-core.scenario.jsonc"),
+        )
+        .expect("the scenario loads");
+        let rounds = core::num::NonZeroU32::new(2).expect("two rounds");
+        let (played, _) =
+            crate::scenario::run::replay(root, &scenario, rounds).expect("the replay plays");
+        let shots = shots_of(&played.kept, 2).expect("counted");
+        assert!(
+            shots
+                .sentries_built
+                .first()
+                .is_some_and(|(_, built)| *built >= 1),
+            "seat 0's Sentry stood: {:?}",
+            shots.sentries_built
+        );
+        assert!(
+            shots
+                .first_sentry
+                .first()
+                .is_some_and(|first| first.sentry.is_some()),
+            "and is seat 0's first"
+        );
+        let fed = played
+            .events
+            .iter()
+            .filter(|fired| fired.kind == EventKind::KillingShot.name())
+            .count();
+        let kept = played
+            .kept
+            .iter()
+            .filter(|kept| kept.event.kind == EventKind::KillingShot)
+            .count();
+        assert_eq!(fed, kept, "the feed and the kept events agree");
+        assert_eq!(played.dropped, 0, "nothing was dropped");
     }
 
     /// A line the sim and this build disagree on is refused, never counted.

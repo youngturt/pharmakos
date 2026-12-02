@@ -475,6 +475,7 @@ pub fn render(tally: &Tally) -> String {
         ("seed", text(&seeds::spell(tally.seed))),
         ("seats", number(&tally.seats)),
         ("outside_seat", seat_json(tally.outside_seat)),
+        ("seats_played", seats_played(tally)),
         ("round_limit", number(&tally.round_limit)),
         ("rules_hash", text(&pharmakos_sim::hex(tally.rules_hash))),
         ("rounds_replayed", number(&tally.rounds)),
@@ -520,6 +521,30 @@ pub fn render(tally: &Tally) -> String {
     let _ = writeln!(out, "  \"counts\": [\n{}\n  ]", lines.join(",\n"));
     out.push_str("}\n");
     out
+}
+
+/// Who played each seat, in seat order: `outside` for the seat a program
+/// played from outside, and `built_in` for each of the others, which these
+/// commands' matches seat with the built-in operator at Easy, the one
+/// difficulty this build has (decisions-log items 231 and 258). A count
+/// "per difficulty" reads its seat's line here.
+fn seats_played(tally: &Tally) -> Json {
+    Json::Array(
+        (0..tally.seats)
+            .map(|seat| {
+                let outside = tally
+                    .outside_seat
+                    .is_some_and(|outside| u32::from(outside) == seat);
+                Json::Object(vec![
+                    (String::from("seat"), number(&seat)),
+                    (
+                        String::from("by"),
+                        text(if outside { "outside" } else { "built_in" }),
+                    ),
+                ])
+            })
+            .collect(),
+    )
 }
 
 /// A seat's number, or `null` for everybody's.

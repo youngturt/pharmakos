@@ -2480,3 +2480,262 @@ fn a_killing_shots_value_reads_back_and_refuses_bits_it_does_not_use() {
         );
     }
 }
+
+/// Item 258: amount comes before seat, and among one seat's equal orders the
+/// earliest filed is the shot.
+#[test]
+fn a_larger_order_beats_a_lower_seat_and_the_earliest_filed_breaks_a_tie() {
+    let mut world = world(3);
+    let here = field(&world);
+    let homes: Vec<BeaconId> = (0..3_u8)
+        .map(|raw| {
+            let at = ground(&world, here, 20 * i32::from(raw) - 20, 30);
+            beacon(&mut world, seat(raw), at, HOLD_FIRE)
+        })
+        .collect();
+    let gun = |world: &mut World, raw: u8, dx: i32| {
+        let at = ground(world, here, 20 * i32::from(raw) - 20 + dx, 26);
+        let id = unit(
+            world,
+            seat(raw),
+            homes[usize::from(raw)],
+            UnitKind::Raider,
+            at,
+        );
+        AssetId::of_unit(id).expect("an id")
+    };
+    let low = gun(&mut world, 0, 0);
+    let high = gun(&mut world, 1, 0);
+    let first = gun(&mut world, 0, 2);
+    let second = gun(&mut world, 0, 4);
+    let larger = unit(&mut world, seat(2), homes[2], UnitKind::Raider, here);
+    let at = ground(&world, here, 4, 0);
+    let tied = unit(&mut world, seat(2), homes[2], UnitKind::Raider, at);
+    let hp = i64::from(unit_hp(&world, larger));
+    for order in [
+        hit(DamageTarget::Unit(larger), hp, seat(0), Some(low)),
+        hit(DamageTarget::Unit(larger), hp + 1, seat(1), Some(high)),
+        hit(DamageTarget::Unit(tied), hp, seat(0), Some(first)),
+        hit(DamageTarget::Unit(tied), hp, seat(0), Some(second)),
+    ] {
+        assert!(world.request_damage(order).is_ok());
+    }
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    let firer_of = |victim: UnitId| {
+        let victim = AssetId::of_unit(victim).expect("an id");
+        killing_shots(&feed)
+            .into_iter()
+            .find(|(_, _, shot)| shot.victim == victim)
+            .map(|(seat, firer, _)| (seat, firer))
+    };
+    assert_eq!(
+        firer_of(larger),
+        Some((Some(seat(1)), Some(high))),
+        "amount first"
+    );
+    assert_eq!(
+        firer_of(tied),
+        Some((Some(seat(0)), Some(first))),
+        "then filing"
+    );
+}
+
+/// Item 258: a structure killed by a Sentry names both by their structure
+/// kinds; a beacon has no kind; and a firer whose row is gone is told with
+/// no kind.
+#[test]
+fn a_structure_a_beacon_and_a_gone_firer_are_told_by_their_kinds() {
+    let mut world = world(2);
+    let here = field(&world);
+    let own_home_at = ground(&world, here, 0, -20);
+    let own_home = beacon(&mut world, seat(0), own_home_at, HOLD_FIRE);
+    let sentry_at = ground(&world, here, 0, -16);
+    let sentry = world
+        .raise_structure(seat(0), own_home, StructureKind::Sentry, sentry_at)
+        .expect("a Sentry");
+    let sentry = AssetId::of_structure(sentry).expect("an id");
+    let gone_at = ground(&world, here, 4, -18);
+    let gone = unit(&mut world, seat(0), own_home, UnitKind::Raider, gone_at);
+    let their_home = beacon(&mut world, seat(1), here, HOLD_FIRE);
+    let their_spare_at = ground(&world, here, 10, 0);
+    let their_spare = beacon(&mut world, seat(1), their_spare_at, HOLD_FIRE);
+    let gun_at = ground(&world, here, 0, 4);
+    let gun = world
+        .raise_structure(seat(1), their_home, StructureKind::Autocannon, gun_at)
+        .expect("an Autocannon");
+    // The raider dies first, on its own: its row is then gone.
+    let raider_hp = i64::from(unit_hp(&world, gone));
+    assert!(
+        world
+            .request_damage(hit(DamageTarget::Unit(gone), raider_hp, seat(1), None))
+            .is_ok()
+    );
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 2, &mut feed);
+    assert_eq!(unit_hp(runner.world(), gone), 0);
+    let gone = AssetId::of_unit(gone).expect("an id");
+    let big = 1_000_000;
+    for order in [
+        hit(DamageTarget::Structure(gun), big, seat(0), Some(sentry)),
+        hit(DamageTarget::Beacon(their_spare), big, seat(0), Some(gone)),
+    ] {
+        assert!(runner.world_mut().request_damage(order).is_ok());
+    }
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    let shots = killing_shots(&feed);
+    let on_gun = shots
+        .iter()
+        .find(|(_, firer, _)| *firer == Some(sentry))
+        .expect("the Sentry's shot");
+    assert_eq!(on_gun.2.victim, AssetId::of_structure(gun).expect("an id"));
+    assert_eq!(
+        on_gun.2.victim_kind,
+        kind_byte(StructureKind::Autocannon.id())
+    );
+    assert_eq!(on_gun.2.firer_kind, kind_byte(StructureKind::Sentry.id()));
+    let on_beacon = shots
+        .iter()
+        .find(|(_, firer, _)| *firer == Some(gone))
+        .expect("the gone raider's shot");
+    assert_eq!(
+        on_beacon.2.victim,
+        AssetId::of_beacon(their_spare).expect("an id")
+    );
+    assert_eq!(on_beacon.2.victim_kind, None, "a beacon has no kind");
+    assert_eq!(on_beacon.2.firer_kind, None, "the firer's row had gone");
+}
+
+/// Item 258: a Defend beacon's guard is pursuing while its guards have a
+/// quarry, and its picket's scout is not.
+#[test]
+fn a_defend_guard_with_a_quarry_is_pursuing_and_its_picket_is_not() {
+    let mut world = world(2);
+    let here = field(&world);
+    let post = world
+        .place_beacon_directly(seat(1), here, MandateKind::Defend, PRIORITY_NORMAL)
+        .expect("a Defend beacon");
+    world.set_common(
+        post,
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let guard = unit(&mut world, seat(1), post, UnitKind::Raider, here);
+    let picket_at = ground(&world, here, 2, 0);
+    let picket = unit(&mut world, seat(1), post, UnitKind::Scout, picket_at);
+    let threat_home_at = ground(&world, here, 0, 40);
+    let threat_home = beacon(&mut world, seat(0), threat_home_at, HOLD_FIRE);
+    let threat_at = ground(&world, here, 0, 3);
+    let threat = unit(
+        &mut world,
+        seat(0),
+        threat_home,
+        UnitKind::Raider,
+        threat_at,
+    );
+    let threat = AssetId::of_unit(threat).expect("an id");
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    let mut quarry = false;
+    for _ in 0..40 {
+        play(&mut runner, 1, &mut feed);
+        quarry = runner
+            .world()
+            .defend()
+            .row_of(post)
+            .is_some_and(|row| row.quarry != pharmakos_sim::tables::NO_QUARRY);
+        if quarry {
+            break;
+        }
+    }
+    assert!(quarry, "the guards took the raider as their quarry");
+    for victim in [guard, picket] {
+        let hp = i64::from(unit_hp(runner.world(), victim));
+        assert!(
+            runner
+                .world_mut()
+                .request_damage(hit(DamageTarget::Unit(victim), hp, seat(0), Some(threat)))
+                .is_ok()
+        );
+    }
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    let pursuing = |victim: UnitId| {
+        let victim = AssetId::of_unit(victim).expect("an id");
+        killing_shots(&feed)
+            .into_iter()
+            .find(|(_, _, shot)| shot.victim == victim)
+            .map(|(_, _, shot)| shot.victim_pursuing)
+    };
+    assert_eq!(pursuing(guard), Some(true), "a guard with a quarry");
+    assert_eq!(pursuing(picket), Some(false), "a picket keeps its post");
+}
+
+/// Item 258: a launched raid aimed at a voxel inside a seat's sphere is an
+/// attack on that seat.
+#[test]
+fn a_raid_on_a_voxel_inside_a_seats_sphere_attacks_that_seat() {
+    let mut world = world(3);
+    let here = field(&world);
+    let target = core(&world, seat(0));
+    let aim = beacon_at(&world, target);
+    let [x, y] = column(aim);
+    let voxel = [
+        i16::try_from(x).expect("a column"),
+        i16::try_from(y).expect("a column"),
+        i16::try_from(aim[2].floor_voxels()).expect("a height"),
+    ];
+    let post = world
+        .place_beacon_directly(seat(1), here, MandateKind::Attack, PRIORITY_NORMAL)
+        .expect("an Attack beacon");
+    assert!(world.set_attack(
+        post,
+        AttackSettings {
+            aim: Aim::Voxel(voxel),
+            force_size: Some(1),
+            waves: 1,
+            ..AttackSettings::default()
+        },
+        &[],
+    ));
+    let raider = unit(&mut world, seat(1), post, UnitKind::Raider, here);
+    let gun = |world: &mut World, raw: u8, dy: i32| {
+        let home_at = ground(world, here, 30, dy);
+        let home = beacon(world, seat(raw), home_at, HOLD_FIRE);
+        let at = ground(world, here, 30, dy + 2);
+        let id = unit(world, seat(raw), home, UnitKind::Raider, at);
+        AssetId::of_unit(id).expect("an id")
+    };
+    let from_zero = gun(&mut world, 0, 30);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 20, &mut feed);
+    assert_eq!(
+        runner.world().attack().row_of(post).map(|row| row.phase),
+        Some(Phase::Launched),
+        "the force launched"
+    );
+    let hp = i64::from(unit_hp(runner.world(), raider));
+    assert!(
+        runner
+            .world_mut()
+            .request_damage(hit(
+                DamageTarget::Unit(raider),
+                hp,
+                seat(0),
+                Some(from_zero)
+            ))
+            .is_ok()
+    );
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    let shots = killing_shots(&feed);
+    assert_eq!(shots.len(), 1, "{shots:?}");
+    assert!(shots[0].2.victim_attacking, "a raid into seat 0's sphere");
+    assert!(shots[0].2.victim_pursuing);
+}

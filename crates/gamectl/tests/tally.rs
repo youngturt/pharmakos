@@ -167,6 +167,20 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
     );
     assert_eq!(number(&tally, "seats"), "2");
     assert_eq!(number(&tally, "outside_seat"), "0");
+    let Json::Array(played) = member(&tally, "seats_played") else {
+        panic!("`seats_played` is not a list");
+    };
+    let by: Vec<(String, Json)> = played
+        .iter()
+        .map(|line| (number(line, "seat"), member(line, "by").clone()))
+        .collect();
+    assert_eq!(
+        by,
+        [
+            (String::from("0"), Json::String(String::from("outside"))),
+            (String::from("1"), Json::String(String::from("built_in"))),
+        ]
+    );
     assert_eq!(number(&tally, "round_limit"), "2");
     assert_eq!(number(&tally, "rounds_replayed"), "2");
     assert_eq!(*member(&tally, "ended"), Json::Bool(true));
@@ -201,11 +215,15 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
     }
     assert_eq!(count(&tally, "3", None, "push_started"), None);
 
-    // S4's slice 1's measures (decisions-log item 258): every per-seat list
-    // names both seats, a seat's own-fire losses are among its killing
-    // shots on the feed, and its commander deaths to its own fire are the
-    // commander lines of those losses.
-    let shots = member(&tally, "shots");
+    shots_hold_together(&tally);
+}
+
+/// S4's slice 1's measures (decisions-log item 258) in a two-seat tally of
+/// two rounds: every per-seat list names both seats, a seat's own-fire losses
+/// are among its killing shots on the feed, and its commander deaths to its
+/// own fire are the commander lines of those losses.
+fn shots_hold_together(tally: &Json) {
+    let shots = member(tally, "shots");
     for list in [
         "sentries_built",
         "own_commander_deaths",
@@ -235,7 +253,7 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
         };
         let told: u64 = ["1", "2"]
             .iter()
-            .filter_map(|round| count(&tally, round, Some(seat), "killing_shot"))
+            .filter_map(|round| count(tally, round, Some(seat), "killing_shot"))
             .map(|times| times.parse::<u64>().expect("a count"))
             .sum();
         assert!(

@@ -173,11 +173,15 @@ pub enum CombatDrop {
     UnknownWeapon,
     /// A landing's blast named no voxel of the map.
     BlastOffTheMap,
+    /// A death's `killing_shot` line could not be written, because the
+    /// world's own tables disagreed about its order, its victim or an Attack
+    /// row (decisions-log item 258). The death stands; only the line is lost.
+    KillingShotUntold,
 }
 
 impl CombatDrop {
     /// Every reason.
-    pub const ALL: [CombatDrop; 7] = [
+    pub const ALL: [CombatDrop; 8] = [
         CombatDrop::DamageQueueFull,
         CombatDrop::ShellsFull,
         CombatDrop::EditQueueFull,
@@ -185,6 +189,7 @@ impl CombatDrop {
         CombatDrop::NoWreckRoom,
         CombatDrop::UnknownWeapon,
         CombatDrop::BlastOffTheMap,
+        CombatDrop::KillingShotUntold,
     ];
 
     /// The reason's name.
@@ -198,6 +203,7 @@ impl CombatDrop {
             CombatDrop::NoWreckRoom => "no_wreck_room",
             CombatDrop::UnknownWeapon => "unknown_weapon",
             CombatDrop::BlastOffTheMap => "blast_off_the_map",
+            CombatDrop::KillingShotUntold => "killing_shot_untold",
         }
     }
 
@@ -210,6 +216,7 @@ impl CombatDrop {
             CombatDrop::NoWreckRoom => 4,
             CombatDrop::UnknownWeapon => 5,
             CombatDrop::BlastOffTheMap => 6,
+            CombatDrop::KillingShotUntold => 7,
         }
     }
 }
@@ -223,7 +230,7 @@ pub struct CombatCounts {
     shots: u64,
     shells_fired: u64,
     shells_landed: u64,
-    drops: [u64; 7],
+    drops: [u64; 8],
 }
 
 impl CombatCounts {
@@ -1806,7 +1813,13 @@ impl World {
     /// group is in filing order, so a strictly larger amount or a lower seat
     /// is what replaces the one held (E12's rule for the attacker memory).
     /// A group no seat's asset dealt into tells nothing: that death had no
-    /// shot.
+    /// shot. A collapse's damage carries no source (`support.rs`), so a death
+    /// under a fallen region tells none either.
+    ///
+    /// A line this cannot write because the world's own tables disagree (a
+    /// filed order gone from the queue, a victim row with no kind or no
+    /// place, an Attack row whose beacon has no row) is counted
+    /// ([`CombatDrop::KillingShotUntold`]), never written half-read.
     fn tell_killing_shot(
         &mut self,
         target: DamageTarget,
@@ -1818,7 +1831,8 @@ impl World {
         let mut shot: Option<(i64, u8, AssetId)> = None;
         for at in group {
             let Some(order) = self.damage.get(crate::math::index::row(*at)).copied() else {
-                continue;
+                self.combat.drop(CombatDrop::KillingShotUntold);
+                return;
             };
             let Some(source) = order.source else {
                 continue;
@@ -1837,45 +1851,39 @@ impl World {
         let Some((_, firer_seat, firer)) = shot else {
             return;
         };
-        let (victim_kind, at, pursuing) = match target {
-            DamageTarget::Unit(_) => {
-                let engaged = self
-                    .units
-                    .arms()
-                    .get(index)
-                    .is_some_and(|arms| arms.engaged != crate::tables::NO_ATTACKER);
-                let launched = self.units.homes().get(index).is_some_and(|home| {
-                    self.attack
-                        .row_of(*home)
-                        .is_some_and(|row| row.phase == crate::attack::Phase::Launched)
-                });
-                (
-                    self.units.kinds().get(index).copied().map(NonZeroU8::new),
-                    self.units.positions().get(index).copied(),
-                    engaged || launched,
-                )
-            }
+        let read = match target {
+            DamageTarget::Unit(_) => self.units.kinds().get(index).copied().and_then(|kind| {
+                Some((
+                    Some(NonZeroU8::new(kind)?),
+                    self.units.positions().get(index).copied()?,
+                    self.is_pursuing(index, kind),
+                ))
+            }),
             // A beacon has no kind.
-            DamageTarget::Beacon(_) => (
-                Some(None),
-                self.beacons.positions().get(index).copied(),
-                false,
-            ),
-            DamageTarget::Structure(_) => (
+            DamageTarget::Beacon(_) => self
+                .beacons
+                .positions()
+                .get(index)
+                .copied()
+                .map(|at| (None, at, false)),
+            DamageTarget::Structure(_) => {
                 self.structures
                     .kinds()
                     .get(index)
                     .copied()
-                    .map(NonZeroU8::new),
-                self.structures.positions().get(index).copied(),
-                false,
-            ),
+                    .and_then(|kind| {
+                        Some((
+                            Some(NonZeroU8::new(kind)?),
+                            self.structures.positions().get(index).copied()?,
+                            false,
+                        ))
+                    })
+            }
         };
-        // The victim's row was read a moment ago in `apply_group`, so a row
-        // without a kind or a place is the tables disagreeing, counted as the
-        // damage path counts a row it cannot read.
-        let (Some(victim_kind), Some(at)) = (victim_kind, at) else {
-            self.damage_drops.count(DamageDrop::NoSuchRow);
+        let (Some((victim_kind, at, pursuing)), Some(attacking)) =
+            (read, self.attacking(owner, firer_seat))
+        else {
+            self.combat.drop(CombatDrop::KillingShotUntold);
             return;
         };
         let shot = crate::events::KillingShot {
@@ -1884,7 +1892,7 @@ impl World {
             victim_kind,
             firer_kind: self.kind_of_asset(firer),
             victim_pursuing: pursuing,
-            victim_attacking: self.attacking(owner, firer_seat),
+            victim_attacking: attacking,
         };
         self.emit(
             self.tick,
@@ -1894,6 +1902,26 @@ impl World {
                 .at(Position::from_array(at))
                 .value(shot.value()),
         );
+    }
+
+    /// Whether the unit in row `index`, of kind id `kind`, is pursuing: out
+    /// with its Attack beacon's launched force, or a guard (any unit but a
+    /// picket's scout) of a Defend beacon whose guards have a quarry. A unit
+    /// that answers fire from where it stands is not pursuing.
+    fn is_pursuing(&self, index: usize, kind: u8) -> bool {
+        let Some(home) = self.units.homes().get(index).copied() else {
+            return false;
+        };
+        let raiding = self
+            .attack
+            .row_of(home)
+            .is_some_and(|row| row.phase == crate::attack::Phase::Launched);
+        let guarding = kind != UnitKind::Scout.id()
+            && self
+                .defend
+                .row_of(home)
+                .is_some_and(|row| row.quarry != crate::tables::NO_QUARRY);
+        raiding || guarding
     }
 
     /// An asset's kind, read by its id's table: a unit's or a structure's
@@ -1917,27 +1945,45 @@ impl World {
     }
 
     /// Whether `seat` has an Attack beacon whose launched force is going
-    /// after something of `of`'s: one of its beacons, or its commander.
-    fn attacking(&self, seat: u8, of: u8) -> bool {
-        self.attack.rows().iter().any(|row| {
-            row.phase == crate::attack::Phase::Launched
-                && self
-                    .beacons
-                    .row_of(row.beacon)
-                    .ok()
-                    .and_then(|at| self.beacons.seats().get(at.index()).copied())
-                    == Some(seat)
-                && self.owner_of_target(row.target) == Some(of)
-        })
+    /// after `of`: one of its beacons or its commander, or a voxel inside the
+    /// sphere of one of its live beacons. A force still gathering, and a
+    /// unit answering fire, are not attacking. `None` for an Attack row whose
+    /// beacon has no row: the tables disagreeing.
+    fn attacking(&self, seat: u8, of: u8) -> Option<bool> {
+        for row in self.attack.rows() {
+            if row.phase != crate::attack::Phase::Launched {
+                continue;
+            }
+            let at = self.beacons.row_of(row.beacon).ok()?;
+            if self.beacons.seats().get(at.index()).copied() != Some(seat) {
+                continue;
+            }
+            let aimed = if row.target == crate::attack::NO_TARGET {
+                self.on_ground_of(of, row.aim_at)
+            } else {
+                self.owner_of_target(row.target) == Some(of)
+            };
+            if aimed {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether `at` lies inside the sphere of a live beacon of `seat`'s.
+    fn on_ground_of(&self, seat: u8, at: [Fx; 3]) -> bool {
+        self.beacons
+            .ids()
+            .iter()
+            .zip(self.beacons.seats())
+            .filter(|(_, owner)| **owner == seat)
+            .any(|(id, _)| crate::mandate::inside_sphere(self, BeaconId::new(*id), at))
     }
 
     /// The seat of what an Attack row goes after: a beacon's or a unit's
-    /// (a hunted commander), or `None` for no target and for a row that has
-    /// gone.
+    /// (a hunted commander), or `None` for a target that has gone, whose
+    /// seat a launched force can no longer be going after.
     fn owner_of_target(&self, target: u32) -> Option<u8> {
-        if target == crate::attack::NO_TARGET {
-            return None;
-        }
         let asset = AssetId::new(target);
         match asset.tag() {
             AssetId::TAG_BEACON => self

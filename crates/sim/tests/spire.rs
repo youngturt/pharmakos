@@ -539,6 +539,10 @@ const GROWN_NEEDLES: &[&str] = &[
 const GROWS: &[&str] = &[
     // The mandates' areas: Attack's weak point in the target's sphere.
     "sim:attack.rs::weak_point",
+    // Item 258: a killing shot's victim was attacking the firer's seat when
+    // its raid's voxel lay in one of that seat's spheres, grown by a Spire
+    // as the ground it holds is.
+    "sim:world/combat.rs::on_ground_of",
     // Defend's engagement radius, picket ring and the threat it guards against.
     "sim:defend.rs::post_of",
     "sim:mandate.rs::request",
