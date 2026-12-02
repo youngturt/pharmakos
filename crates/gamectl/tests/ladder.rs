@@ -385,6 +385,7 @@ fn ladder_match(rules: &str, seed: u64, seats: u32, rounds: u32) -> Vec<SeatRoun
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: rounds,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )

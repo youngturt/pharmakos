@@ -586,7 +586,10 @@ pub fn typed_value(shape: &Shape, typed: &str) -> Result<i64, Typed> {
 pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
     match (full_name, arm) {
         ("gp.v1.Reading", "motion_in_arc") => Some(s::READING_MOTION_IN_ARC),
+        ("gp.v1.Reading", "answered") => Some(s::READING_ANSWERED),
+        ("gp.v1.Reading", "unanswered_in_arc") => Some(s::READING_UNANSWERED_IN_ARC),
         ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
+        ("gp.v1.CardAction", "hold_fire") => Some(s::ACT_HOLD_FIRE),
         _ => None,
     }
 }

@@ -484,6 +484,7 @@ mod tests {
             match_settings: crate::runner::MatchSettings {
                 segment_lengths_ms: vec![180_000],
                 round_limit: 1,
+                first_round: None,
             },
         })
         .unwrap_or_else(|error| panic!("a world: {error:?}"));

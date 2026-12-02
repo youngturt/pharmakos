@@ -47,6 +47,7 @@ fn world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![600_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -72,6 +73,7 @@ fn short_sighted_world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![600_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -125,6 +127,7 @@ fn world_with(push_ms: i32) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![push_ms],
             round_limit: 1,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -442,8 +445,11 @@ fn a_scout_walking_to_a_due_cell_turns_to_an_unexplored_one_that_opens() {
 /// `a_cell_older_than_reach_memory_is_scanned_again_nearest_first`.
 const RENEWAL_TICK: u32 = 3_961;
 
-/// The chain's hash on [`RENEWAL_TICK`].
-const RENEWAL_HASH: u64 = 0x99a8_fea6_8c68_e42a;
+/// The chain's hash on [`RENEWAL_TICK`]. Re-blessed by S4's slice 2
+/// (decisions-log item 259): the match's first-round setting is hashed with
+/// the match state, and the settlement enters each seat's Stakes; the tick
+/// did not move.
+const RENEWAL_HASH: u64 = 0xb30f_9d81_47a1_8633;
 
 /// Fix pass 1, C1 (AGENTS.md section 4.8, the second place): a save and a
 /// restore with both of snapshot 16's columns filled. A Survey scout has

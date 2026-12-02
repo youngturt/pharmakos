@@ -42,6 +42,7 @@
 //! determinism artefact itself.
 
 mod combat;
+mod holdfast;
 pub mod site;
 // The support rule (S2's plan, `fall`): a child of this module so its `impl
 // World` block reaches the edit and damage queues, kept in its own file.
@@ -136,6 +137,11 @@ const ROTE_HASH_TAG: u8 = 10;
 /// The Build targets' wait block's tag in the state hash, after the rote
 /// block's 10 (decisions-log item 246).
 const TARGET_WAIT_HASH_TAG: u8 = 11;
+
+/// The pressed-record block's tag in the state hash, after the Build targets'
+/// waits' 11 (S4's slice 2); the holdfast table's block follows it with 13
+/// ([`crate::holdfast::HoldfastTable::HASH_TAG`]).
+const PRESSED_HASH_TAG: u8 = 12;
 
 /// The tick, in order. Determinism code: see the module docs.
 pub const PHASE_ORDER: [Phase; 12] = [
@@ -664,6 +670,11 @@ pub struct World {
     /// Hashed state, as a block after the tables that writes nothing while
     /// nothing is installed, and carried by the snapshot.
     rotes: crate::rote::RoteTable,
+    /// Each seat's entered mark, every challenge a Sentry holds and every
+    /// skip a Sentry has told ([`crate::holdfast::HoldfastTable`]; S4's slice
+    /// 2). Hashed state, as a block after the pressed records, and carried by
+    /// the snapshot.
+    holdfast: crate::holdfast::HoldfastTable,
     /// Where each unit row stood when this tick opened, with the unit's id:
     /// what a motion sensor compares a unit's place with
     /// ([`World::moved_this_beat`]). Filled by the Broadphase phase from the
@@ -1368,6 +1379,7 @@ pub(crate) struct RestoredTables {
     pub(crate) attack: crate::attack::AttackTable,
     pub(crate) licences: crate::licence::LicenceTable,
     pub(crate) rotes: crate::rote::RoteTable,
+    pub(crate) holdfast: crate::holdfast::HoldfastTable,
     pub(crate) voxels: VoxelStore,
     pub(crate) chunks: ChunkDigests,
     /// The map's feature table, regenerated with the pristine map rather than
@@ -1642,6 +1654,10 @@ impl World {
             combat: CombatCounts::default(),
             damage_dealt: vec![0; seat_rows.saturating_mul(seat_rows)],
             rotes: crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit)),
+            holdfast: crate::holdfast::HoldfastTable::with_room(
+                crate::math::index::row(config.seats),
+                crate::math::index::row(STRUCTURE_TABLE_ROOM),
+            ),
             stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
@@ -1696,6 +1712,9 @@ impl World {
             protect_room,
             beacon_limit,
         };
+        // S4's slice 2: the match setting's vouch on each founding Stake,
+        // before the first tick (`holdfast.md`, section 10).
+        world.vouch_founding_stakes();
         world.reserve_table_rooms();
         Ok(world)
     }
@@ -5220,6 +5239,11 @@ impl World {
         {
             arms.engaged = crate::tables::NO_ATTACKER;
         }
+        // S4's slice 2: a Sentry's challenges and its told skip are the
+        // Push's own, as its engagement is: a contact that stood in its arc
+        // through the Lull is challenged afresh, and a skip that goes on is
+        // told in the round it goes on in, so each recap tells its own.
+        self.holdfast.open_push();
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.
@@ -7053,6 +7077,9 @@ impl World {
         // (S3's plan, E2), so an award is in this tick's hash and in the
         // frozen snapshot the next Lull plans against, as the income is.
         crate::licence::settle(self);
+        // S4's slice 2: the Ledger enters every Stake standing at the
+        // settlement, after the licence check (`holdfast.md`, section 15).
+        self.enter_stakes();
         // The last round's segment end is the match's **final tick** (spec
         // section 3: "the last tick of the last Push, before the recap"), so
         // the round limit is decided here, after the final settlement, by the
@@ -7480,6 +7507,64 @@ impl World {
         // Item 246: the Build targets' waits, writing nothing while no
         // target waits (item 136's block rule).
         self.encode_target_waits(enc);
+        // S4's slice 2: the pressed records, writing nothing while nothing
+        // is pressed, then the holdfast table, writing each part only while
+        // it holds something (item 136's block rule).
+        self.encode_pressed(enc);
+        self.encode_holdfast(enc);
+    }
+
+    /// The beacons' pressed records (S4's slice 2;
+    /// [`crate::tables::BeaconTable::pressed`]), as a block after the Build
+    /// targets' waits that **writes nothing while no record holds a press**
+    /// and otherwise writes its tag, how many records hold one, and for each
+    /// in the table's order the beacon's id and its record.
+    fn encode_pressed(&self, enc: &mut Enc) {
+        let pressed = self
+            .beacons
+            .pressed()
+            .iter()
+            .filter(|record| **record != 0)
+            .count();
+        if pressed == 0 {
+            return;
+        }
+        enc.u8(PRESSED_HASH_TAG);
+        enc.len(table_len(pressed));
+        for (id, record) in self.beacons.ids().iter().zip(self.beacons.pressed()) {
+            if *record != 0 {
+                enc.u32(*id);
+                enc.u8(*record);
+            }
+        }
+    }
+
+    /// The holdfast table (S4's slice 2; [`crate::holdfast::HoldfastTable`]),
+    /// as a block after the pressed records that **writes nothing while it
+    /// holds nothing** (no seat entered, no challenge, no told skip) and
+    /// otherwise writes its tag, then each seat's entered mark, then its
+    /// challenges (Sentry, contact, tick put) and its told skips (Sentry,
+    /// place), each a counted list in the table's order.
+    fn encode_holdfast(&self, enc: &mut Enc) {
+        if self.holdfast.is_empty() {
+            return;
+        }
+        enc.u8(crate::holdfast::HoldfastTable::HASH_TAG);
+        enc.len(table_len(self.holdfast.entered().len()));
+        for mark in self.holdfast.entered() {
+            enc.u32(*mark);
+        }
+        enc.len(table_len(self.holdfast.challenges().len()));
+        for row in self.holdfast.challenges() {
+            enc.u32(row.sentry);
+            enc.u32(row.unit);
+            enc.u32(row.since);
+        }
+        enc.len(table_len(self.holdfast.skips().len()));
+        for row in self.holdfast.skips() {
+            enc.u32(row.sentry);
+            enc.u8(row.place);
+        }
     }
 
     /// Why each unbought Build target waits (decisions-log item 246;
@@ -8083,6 +8168,7 @@ impl World {
         self.attack = restored.attack;
         self.licences = restored.licences;
         self.rotes = restored.rotes;
+        self.holdfast = restored.holdfast;
         // Every table's room, from the one statement of it
         // ([`World::reserve_table_rooms`]): a table assigned from the file
         // above holds its rows and no room for more.
@@ -10374,7 +10460,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "d0a358c8fa92f3e2",
+            "5f144cbaad870bfa",
             "the committed table's rules hash is the one every golden names"
         );
     }

@@ -119,6 +119,11 @@ pub const ROW_RECYCLE: &str = "recycle it and its structures";
 pub const ROW_RECYCLE_STRUCTURE: &str = "recycle its structure on column";
 /// A `recycle_structure` row with no voxel, which the verifier refuses.
 pub const ROW_RECYCLE_NO_STRUCTURE: &str = "recycle a structure the row does not name";
+/// `press` with `kind: VOUCH` (S4's slice 2): the Keybearer vouches for the
+/// Stake by hand.
+pub const ROW_PRESS_VOUCH: &str = "vouch for it by hand";
+/// A `press` row of no kind, which the verifier refuses.
+pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `add_build_target`.
 pub const ROW_ADD_TARGET: &str = "add a build target:";
 /// A `wall` target's box, before its first corner (`BuildTarget.wall_box`).
@@ -164,10 +169,17 @@ pub const CARD_NO_LABEL: &str = "no label";
 pub const TARGET_FACING: &str = "facing";
 /// `gp.v1.Reading.motion_in_arc`.
 pub const READING_MOTION_IN_ARC: &str = "something moves in its arc";
+/// `gp.v1.Reading.answered` (S4's slice 2).
+pub const READING_ANSWERED: &str = "a contact it challenged has answered";
+/// `gp.v1.Reading.unanswered_in_arc` (S4's slice 2).
+pub const READING_UNANSWERED_IN_ARC: &str =
+    "something moves in its arc that has not answered its challenge";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
 /// `gp.v1.CardAction.fire`.
 pub const ACT_FIRE: &str = "fire";
+/// `gp.v1.CardAction.hold_fire` (S4's slice 2).
+pub const ACT_HOLD_FIRE: &str = "hold fire";
 /// A card whose action is absent or unset.
 pub const ACT_NOTHING: &str = "do nothing the file names";
 /// An `install_rote` row's turn, before the tower's voxel.

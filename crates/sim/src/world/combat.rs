@@ -383,6 +383,10 @@ impl World {
     /// filed between ticks lands at the next one.
     pub(super) fn run_combat(&mut self) {
         if self.match_state.phase() == MatchPhase::Push {
+            // S4's slice 2: every challenge is put or dropped before any gun
+            // fires, so a card reads only challenges of earlier beats.
+            self.forget_fallen_sentries();
+            self.challenge_pass();
             self.fire_all();
         }
         self.land_shells();
@@ -634,24 +638,189 @@ impl World {
     /// forgets it the same way ([`World::fire_one`]). It is reached only on a beat its gun stands ready
     /// ([`World::gun_of`]), so a gun between two shots at one target has not
     /// rested.
+    ///
+    /// From S4's slice 2 a card that needs a grade above the one in force at
+    /// the machine's Stake is skipped, and the machine reads on down its list
+    /// (`holdfast.md`, section 3, rule 3). The first skipped card that would
+    /// otherwise have acted (its machine's motion sensor reads a contact) is
+    /// told once when its skipping begins ([`World::tell_skip`]). A card whose
+    /// action is to hold fire rests the machine, as no true card does, and
+    /// reads nothing below it.
     fn run_rote(&mut self, firer: Firer, gun: &Gun, machine: Machine, rows: &mut Vec<Row>) {
+        // Cannot miss: `gun_of` found the machine's home live before its gun
+        // was handed here, and a live beacon has a row and a record. A home
+        // with none rests the machine, as a dark one does.
+        let Some(in_force) = self.grade_in_force(machine.home) else {
+            self.disengage(firer);
+            return;
+        };
+        let mut skipped: Option<(u8, crate::holdfast::Grade, u8, u8)> = None;
+        let mut any_skipped = false;
         // Each card with its place in the list, from 1, as the recap says it.
-        for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_i64..) {
+        for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_u8..) {
             let Some(card) = self.rotes.card(machine.home, machine.kind, index) else {
                 break;
             };
+            if card.needs() > in_force {
+                any_skipped = true;
+                if skipped.is_none()
+                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows)
+                {
+                    skipped = Some((place, card.needs(), kind, seat));
+                }
+                continue;
+            }
             let found = match card.when {
                 crate::rote::Reading::MotionInArc => self.nearest_mover(gun, machine, rows),
+                crate::rote::Reading::Answered => {
+                    self.nearest_challenged(firer, gun, machine, true)
+                }
+                crate::rote::Reading::UnansweredInArc => {
+                    self.nearest_challenged(firer, gun, machine, false)
+                }
             };
             let Some((mark, kind, seat)) = found else {
                 continue;
             };
+            self.tell_skip(firer, gun, (skipped, any_skipped), in_force);
             match card.act {
-                crate::rote::Act::Fire => self.fire_on_card(firer, gun, mark, place, kind, seat),
+                crate::rote::Act::Fire => {
+                    self.fire_on_card(firer, gun, mark, i64::from(place), (kind, seat), card.when);
+                }
+                crate::rote::Act::HoldFire => self.disengage(firer),
             }
             return;
         }
+        self.tell_skip(firer, gun, (skipped, any_skipped), in_force);
         self.disengage(firer);
+    }
+
+    /// Tell a skipped card that would otherwise have acted, once when its
+    /// skipping begins (`card_skipped`; S4's slice 2): `skipped` is the first
+    /// such card of this beat, as its place, the grade it needs and the
+    /// contact's kind and seat, or `None` when the beat skipped none. A
+    /// Sentry keeps what it told while it goes on skipping any card, a
+    /// contact in sight or not, so a walker that pauses a beat is not told
+    /// twice; it forgets it on a ready beat that skips no card, and at each
+    /// Push, whose skips are the round's own ([`World::open_push`]). A
+    /// skipped card that would act, other than the one told, is told.
+    fn tell_skip(
+        &mut self,
+        firer: Firer,
+        gun: &Gun,
+        (skipped, any_skipped): (Option<(u8, crate::holdfast::Grade, u8, u8)>, bool),
+        in_force: crate::holdfast::Grade,
+    ) {
+        if firer.tag != AssetId::TAG_STRUCTURE {
+            return;
+        }
+        let sentry = StructureId::new(firer.id);
+        let told = self.holdfast.told_skip(sentry);
+        let place = match skipped {
+            Some((place, ..)) => Some(place),
+            // Still skipping, with nothing in sight to act on: what was told
+            // stands.
+            None if any_skipped => return,
+            None => None,
+        };
+        if told == place {
+            return;
+        }
+        if !self.holdfast.set_told_skip(sentry, place) {
+            return;
+        }
+        if let Some((place, needs, kind, seat)) = skipped {
+            let value = crate::events::CardSkipped {
+                place,
+                needs,
+                in_force,
+                contact_kind: kind,
+                contact_seat: SeatId::new(seat),
+            }
+            .value();
+            self.emit(
+                self.tick,
+                Emission::of(EventKind::CardSkipped)
+                    .seat(SeatId::new(gun.seat))
+                    .subject(gun.asset)
+                    .at(Position::from_array(gun.at))
+                    .value(value),
+            );
+        }
+    }
+
+    /// The nearest contact a machine's challenge has been read on
+    /// (`holdfast.md`, section 4; S4's slice 2): among the challenges it
+    /// holds that have run the rules table's `structures.sentry_challenge_ms`
+    /// since they were put, one whose contact answered (`answered`: a unit of
+    /// the machine's own seat) or one whose contact did not and has moved on
+    /// this beat (another seat's), still inside the arc and reach and seen by
+    /// the machine's seat; ties as every gun's ([`Mark::key`]). The machine's
+    /// own seat's Keybearer answers, and is no contact while
+    /// `structures.sentry_fires_on_own_keybearer` is false, as for the motion
+    /// sensor. With the mark, the unit's kind id and its seat.
+    fn nearest_challenged(
+        &self,
+        firer: Firer,
+        gun: &Gun,
+        machine: Machine,
+        answered: bool,
+    ) -> Option<(Mark, u8, u8)> {
+        if firer.tag != AssetId::TAG_STRUCTURE {
+            return None;
+        }
+        let sentry = StructureId::new(firer.id);
+        let tick = self.tick.raw();
+        let wait = self.rules.sentry_challenge_ticks().get();
+        let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
+        let reach = Sq::of_radius(gun.weapon.range());
+        let mut best: Option<(Mark, u8, u8)> = None;
+        for challenge in self.holdfast.challenges_of(sentry) {
+            if challenge.since.saturating_add(wait) > tick {
+                continue;
+            }
+            let id = UnitId::new(challenge.unit);
+            let Ok(row) = self.units.row_of(id) else {
+                continue;
+            };
+            let index = row.index();
+            let (Some(seat), Some(hp), Some(kind), Some(at)) = (
+                self.units.seats().get(index).copied(),
+                self.units.hit_points().get(index).copied(),
+                self.units.kinds().get(index).copied(),
+                self.units.positions().get(index).copied(),
+            ) else {
+                continue;
+            };
+            let own = seat == gun.seat;
+            if !hp.is_alive() || own != answered {
+                continue;
+            }
+            if spares_keybearer && own && kind == UnitKind::Commander.id() {
+                continue;
+            }
+            if !crate::rote::in_quarter(machine.facing, gun.at, at)
+                || Sq::between(gun.at, at) > reach
+                || !self.seen_by(gun.seat, at)
+                || (!answered && !self.moved_this_beat(row))
+            {
+                continue;
+            }
+            let Ok(asset) = AssetId::of_unit(id) else {
+                continue;
+            };
+            let mark = Mark {
+                target: DamageTarget::Unit(id),
+                asset,
+                at,
+                d2: Sq::between(gun.at, at),
+            };
+            best = match best {
+                Some((held, ..)) if held.key() <= mark.key() => best,
+                _ => Some((mark, kind, seat)),
+            };
+        }
+        best
     }
 
     /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):
@@ -719,7 +888,15 @@ impl World {
     /// fired on another, or since the Push opened ([`World::open_push`]). So
     /// the event is the gun opening fire, once a burst, never once a shot. The damage is the machine's seat's, so a hit on its own seat's
     /// unit is credited to nobody, as every own-seat hit is.
-    fn fire_on_card(&mut self, firer: Firer, gun: &Gun, mark: Mark, card: i64, kind: u8, seat: u8) {
+    fn fire_on_card(
+        &mut self,
+        firer: Firer,
+        gun: &Gun,
+        mark: Mark,
+        card: i64,
+        (kind, seat): (u8, u8),
+        reading: crate::rote::Reading,
+    ) {
         let order = DamageOrder {
             target: mark.target,
             amount: gun.weapon.damage,
@@ -735,7 +912,10 @@ impl World {
         let ready_at = self.tick.raw().saturating_add(gun.weapon.cooldown_ticks());
         self.set_ready_at(firer, ready_at);
         if self.set_engaged(firer, mark.asset) {
-            let value = card | (i64::from(kind) << 8) | (i64::from(seat) << 16);
+            let value = card
+                | (i64::from(kind) << 8)
+                | (i64::from(seat) << 16)
+                | (i64::from(reading.id()) << 24);
             self.emit(
                 self.tick,
                 Emission::of(EventKind::FiredOnCard)

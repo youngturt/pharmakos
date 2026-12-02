@@ -35,6 +35,9 @@
 3600	recap_opened	-
 3600	settled	0
 3600	settled	1
+3600	stake_entered	0
+3600	stake_entered	0
+3600	stake_entered	1
 3600	lull_opened	-
 3600	safe_playbook_filed	1
 3600	plan_sealed	0
@@ -69,6 +72,8 @@
 9600	settled	0
 9600	settled	1
 9600	licence_awarded	0
+9600	stake_entered	0
+9600	stake_entered	0
 9600	lull_opened	-
 9600	safe_playbook_filed	1
 9600	plan_sealed	0
@@ -127,6 +132,7 @@
 28800	recap_opened	-
 28800	settled	0
 28800	settled	1
+28800	stake_entered	0
 28800	final_audit	-
 28800	final_audit	-
 28800	match_ended	-

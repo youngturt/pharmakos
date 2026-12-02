@@ -240,6 +240,10 @@ pub struct MatchSettings {
     pub segment_lengths_ms: Vec<i32>,
     /// How many rounds the match plays before the round limit ends it.
     pub round_limit: u32,
+    /// How the first round treats trust (S4's slice 2;
+    /// `docs/design/holdfast.md`, section 10): the lobby's choice, or `None`
+    /// for the rules table's default (`match.first_round`).
+    pub first_round: Option<crate::holdfast::FirstRound>,
 }
 
 impl MatchSettings {
@@ -279,6 +283,7 @@ impl MatchSettings {
         Ok(CheckedSettings {
             segment_lengths_ms: lengths.to_vec(),
             round_limit,
+            first_round: self.first_round.unwrap_or(rules.first_round()),
         })
     }
 }
@@ -289,6 +294,16 @@ impl MatchSettings {
 pub struct CheckedSettings {
     segment_lengths_ms: Vec<i32>,
     round_limit: core::num::NonZeroU32,
+    first_round: crate::holdfast::FirstRound,
+}
+
+impl CheckedSettings {
+    /// The first round's match setting the match plays: the lobby's, or the
+    /// rules table's default.
+    #[must_use]
+    pub const fn first_round(&self) -> crate::holdfast::FirstRound {
+        self.first_round
+    }
 }
 
 /// Why [`MatchSettings::validate`] refused the lobby's settings.
@@ -341,6 +356,7 @@ impl Default for MatchSettings {
         MatchSettings {
             segment_lengths_ms: Vec::new(),
             round_limit: DEFAULT_ROUND_LIMIT,
+            first_round: None,
         }
     }
 }
@@ -362,6 +378,7 @@ pub struct MatchState {
     segment_length_ms: i32,
     coming_segment_ms: i32,
     outcome: Option<MatchOutcome>,
+    first_round: crate::holdfast::FirstRound,
 }
 
 impl MatchState {
@@ -385,6 +402,7 @@ impl MatchState {
             segment_length_ms: 0,
             coming_segment_ms,
             outcome: None,
+            first_round: settings.first_round,
         }
     }
 
@@ -447,6 +465,12 @@ impl MatchState {
         self.outcome
     }
 
+    /// The first round's match setting the match plays (S4's slice 2).
+    #[must_use]
+    pub const fn first_round(&self) -> crate::holdfast::FirstRound {
+        self.first_round
+    }
+
     /// The length round `round` plays, from the effective list.
     #[must_use]
     pub fn length_for_round(&self, round: u32) -> Ms {
@@ -486,6 +510,9 @@ impl MatchState {
         enc.u8(reason);
         enc.u8(winner);
         enc.u32(at);
+        // S4's slice 2: the first round's match setting, part of the match's
+        // hashed settings (`holdfast.md`, section 10).
+        enc.u8(self.first_round.id());
     }
 
     // --- the transitions, all crate-internal -----------------------------
@@ -594,6 +621,8 @@ impl MatchState {
                 ms: *ms,
             }));
         }
+        let first_round = crate::holdfast::FirstRound::from_id(parts.first_round)
+            .ok_or(PartsRefused::Structure)?;
         let outcome = if parts.end_reason == 0 {
             None
         } else {
@@ -619,6 +648,7 @@ impl MatchState {
             segment_length_ms: parts.segment_length_ms,
             coming_segment_ms: parts.coming_segment_ms,
             outcome,
+            first_round,
         })
     }
 
@@ -644,6 +674,7 @@ impl MatchState {
             end_reason,
             winner,
             ended_at,
+            first_round: self.first_round.id(),
         }
     }
 }
@@ -670,6 +701,7 @@ pub(crate) struct MatchParts {
     pub(crate) end_reason: u8,
     pub(crate) winner: u8,
     pub(crate) ended_at: u32,
+    pub(crate) first_round: u8,
 }
 
 /// Item 40's lookup: round *i* takes the *i*-th entry, rounds past the end take

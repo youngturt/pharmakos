@@ -43,6 +43,8 @@
 9600	recap_opened	-
 9600	settled	0
 9600	settled	1
+9600	stake_entered	0
+9600	stake_entered	1
 9600	final_audit	-
 9600	final_audit	-
 9600	match_ended	-

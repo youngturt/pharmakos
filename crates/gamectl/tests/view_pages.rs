@@ -61,6 +61,7 @@ fn easys_page_budget_holds_the_view_at_the_gate_load() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![60_000],
                 round_limit: 3,
+                first_round: None,
             },
         },
         None,

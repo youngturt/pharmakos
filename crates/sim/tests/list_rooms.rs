@@ -82,6 +82,7 @@ fn world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![900_000],
             round_limit: DEFAULT_ROUND_LIMIT,
+            first_round: None,
         },
     })
     .expect("the rules table describes a two-seat map")

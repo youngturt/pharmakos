@@ -150,6 +150,7 @@ pub fn hosted_with(
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![segment_ms],
                 round_limit,
+                first_round: None,
             },
         },
         library,

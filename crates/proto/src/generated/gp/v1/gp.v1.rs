@@ -431,16 +431,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() 
 /// per-row durations are rules-table data (gp.v1.RulesTable), not schema.
 ///
 /// Number 8 is the install row (S4's slice 1), which is holdfast's and not in
-/// the spec's list. Number 9 is held for the press row, whose kind field names
-/// the press (vouch, commission, underwrite, oath, strike), so every press
-/// shares one row (docs/design/holdfast.md, section 15); it arrives with S4's
-/// slice 2. It is held in this comment and not by a `reserved` line, since a
-/// reservation would only buy an `ignore_only` block to lift it one pull
-/// request later. Number 10 is the structure recycle (decisions-log item 249),
-/// which came before the press row and so takes the number after the one held.
+/// the spec's list. Number 9 is the press row (S4's slice 2), whose kind field
+/// names the press (vouch, commission, underwrite, oath, strike), so every
+/// press shares one row (docs/design/holdfast.md, section 15). It was held in
+/// this comment, not by a `reserved` line, until slice 2 filled it. Number 10
+/// is the structure recycle (decisions-log item 249), which came before the
+/// press row and so took the number after the one held.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceRow {
-    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 10")]
+    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub row: ::core::option::Option<interface_row::Row>,
 }
 /// Nested message and enum types in `InterfaceRow`.
@@ -521,6 +520,11 @@ pub mod interface_row {
         /// Stake, on the commander's legs.
         #[prost(message, tag="8")]
         InstallRote(super::InstallRoteRow),
+        /// Press the commander's key to the beacon's key-core — the press's own
+        /// time, by its kind (S4's slice 2; docs/design/holdfast.md, sections 3,
+        /// 6 and 15). The one way a seat raises a Stake's holdfast.
+        #[prost(message, tag="9")]
+        Press(super::PressRow),
         /// Recycle one of the beacon's own structures — 2.5 s (decisions-log item
         /// 249).
         #[prost(message, tag="10")]
@@ -691,6 +695,65 @@ impl ::prost::Name for InstallRoteRow {
 const NAME: &'static str = "InstallRoteRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.InstallRoteRow".into() }}
+/// The Keybearer presses its key to the visited beacon's key-core
+/// (docs/design/holdfast.md, sections 3 to 6; S4's slice 2). A press adds to
+/// the beacon's pressed record, which is never lost while the beacon stands;
+/// the grade in force is worked out from that record.
+///
+/// The row is safe to repeat: a visit interrupted and resumed pays again and
+/// presses nothing twice, and a press the record already holds commits and
+/// changes nothing.
+///
+/// Every kind of press shares this row. Slice 2 builds the vouch; the
+/// commission arrives with slice 3, and the underwrite, the oath and the
+/// strike with later stages, each a value added at the end of `Kind`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PressRow {
+    /// Which press. Required.
+    #[prost(enumeration="press_row::Kind", tag="1")]
+    pub kind: i32,
+}
+/// Nested message and enum types in `PressRow`.
+pub mod press_row {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Kind {
+        Unspecified = 0,
+        /// The hand vouch: the Keybearer vouches for the place, which puts a
+        /// vouch on the beacon's pressed record and makes Vouched its grade in
+        /// force (holdfast.md, section 6). Only a beacon the Ledger has entered
+        /// may be vouched: the Ledger enters every Stake standing at a
+        /// settlement, and under the Warm start match setting a Stake the moment
+        /// it is driven (holdfast.md, section 10). A vouch on a beacon not yet
+        /// entered fails its step with the reason `not_entered` and presses
+        /// nothing.
+        Vouch = 1,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "KIND_UNSPECIFIED",
+                Self::Vouch => "VOUCH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "KIND_UNSPECIFIED" => Some(Self::Unspecified),
+                "VOUCH" => Some(Self::Vouch),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for PressRow {
+const NAME: &'static str = "PressRow";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.PressRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.PressRow".into() }}
 /// A rote: a machine's program, as a short numbered list of cards
 /// (docs/design/holdfast.md, section 2; the spec's term table maps "Program"
 /// to "rote"). The machine reads the list from the top on every beat, and the
@@ -756,7 +819,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -775,6 +838,16 @@ pub mod reading {
         /// false.
         #[prost(message, tag="1")]
         MotionInArc(super::MotionInArc),
+        /// A contact in the arc has answered the machine's challenge (S4's slice
+        /// 2; holdfast.md, sections 4 and 12). Needs Vouched in force at the
+        /// machine's beacon: below it the card is skipped, and the machine reads
+        /// on down its list.
+        #[prost(message, tag="2")]
+        Answered(super::Answered),
+        /// Something moved inside the arc on this beat and has not answered the
+        /// machine's challenge. Needs Vouched, as `answered` does.
+        #[prost(message, tag="3")]
+        UnansweredInArc(super::UnansweredInArc),
     }
 }
 impl ::prost::Name for Reading {
@@ -792,11 +865,42 @@ impl ::prost::Name for MotionInArc {
 const NAME: &'static str = "MotionInArc";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInArc".into() }}
+/// The challenge (holdfast.md, section 4): a short sealed question and
+/// answer between a machine and what its sensor sees, through the sim's sight
+/// seam, which is radius-only. A machine at a Vouched beacon challenges each
+/// contact its motion sensor reads (a unit or commander that moved in the arc,
+/// of any seat), and holds the challenge while the contact stays inside the
+/// arc and the reach, moving or not. Every unit of the machine's own seat, and
+/// its Keybearer, answers; another seat's never does. An answer, or its
+/// absence, is read only once the challenge has run the rules table's
+/// `structures.sentry_challenge_ms`, and only from an earlier beat, so the
+/// order machines act in changes nothing and a fast mover may cross the arc
+/// before it is read.
+///
+/// True while one contact the machine is challenging has answered.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Answered {
+}
+impl ::prost::Name for Answered {
+const NAME: &'static str = "Answered";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Answered".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Answered".into() }}
+/// True while a contact that moved in the arc on this beat has run its
+/// challenge's time without answering; `fire` then takes the nearest such
+/// contact. A contact still being challenged is neither answered nor
+/// unanswered.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnansweredInArc {
+}
+impl ::prost::Name for UnansweredInArc {
+const NAME: &'static str = "UnansweredInArc";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnansweredInArc".into() }}
 /// What a card does: only what its machine has. One oneof, extended at the
 /// end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CardAction {
-    #[prost(oneof="card_action::Action", tags="1")]
+    #[prost(oneof="card_action::Action", tags="1, 2")]
     pub action: ::core::option::Option<card_action::Action>,
 }
 /// Nested message and enum types in `CardAction`.
@@ -808,6 +912,11 @@ pub mod card_action {
         /// ties broken as every gun's are (the sim's combat rule).
         #[prost(message, tag="1")]
         Fire(super::Fire),
+        /// Hold fire on this beat: the machine rests, as with no true card, and
+        /// reads no card below this one (S4's slice 2; `sentry.kin`'s first card,
+        /// "when a contact answers, hold fire"). Needs no grade.
+        #[prost(message, tag="2")]
+        HoldFire(super::HoldFire),
     }
 }
 impl ::prost::Name for CardAction {
@@ -822,6 +931,14 @@ impl ::prost::Name for Fire {
 const NAME: &'static str = "Fire";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.Fire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Fire".into() }}
+/// Hold the machine's fire.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HoldFire {
+}
+impl ::prost::Name for HoldFire {
+const NAME: &'static str = "HoldFire";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.HoldFire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.HoldFire".into() }}
 /// One entry in a Build mandate's target list: blueprint, anchor, rotation,
 /// order (spec section 6, the Build row).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3268,6 +3385,56 @@ pub mod rules_table {
         /// PLACEHOLDER: value is Tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
         #[prost(int32, tag="4")]
         pub first_lull_ms: i32,
+        /// How the first round treats trust: the match setting's default, which
+        /// the match's own settings override (S4's slice 2; docs/design/
+        /// holdfast.md, section 10; decisions-log item 229, point 58, which ruled
+        /// the setting and its three values). A standard match plays Cold start;
+        /// the newcomers' Probation preset plays Home vouched, set by the preset
+        /// and not by this row. Unset is refused.
+        #[prost(enumeration="r#match::FirstRound", tag="5")]
+        pub first_round: i32,
+    }
+    /// Nested message and enum types in `Match`.
+    pub mod r#match {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum FirstRound {
+            Unspecified = 0,
+            /// Every Stake starts Unkeyed, the founding Stake too; a Stake is
+            /// entered at a settlement and may be vouched after.
+            ColdStart = 1,
+            /// The founding Stake starts with a hand vouch on its record; other
+            /// Stakes as under Cold start.
+            HomeVouched = 2,
+            /// The founding Stake starts with a hand vouch, and every Stake is
+            /// entered the moment it is driven, so it may be vouched on any later
+            /// visit.
+            WarmStart = 3,
+        }
+        impl FirstRound {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Unspecified => "FIRST_ROUND_UNSPECIFIED",
+                    Self::ColdStart => "COLD_START",
+                    Self::HomeVouched => "HOME_VOUCHED",
+                    Self::WarmStart => "WARM_START",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "FIRST_ROUND_UNSPECIFIED" => Some(Self::Unspecified),
+                    "COLD_START" => Some(Self::ColdStart),
+                    "HOME_VOUCHED" => Some(Self::HomeVouched),
+                    "WARM_START" => Some(Self::WarmStart),
+                    _ => None,
+                }
+            }
+        }
     }
 impl ::prost::Name for Match {
 const NAME: &'static str = "Match";
@@ -3445,6 +3612,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 2500
         #[prost(int32, tag="12")]
         pub recycle_structure_ms: i32,
+        /// A vouch press (`InterfaceRow.press` with `kind: VOUCH`; holdfast.md,
+        /// section 6: "a vouch press on site takes a few seconds"). The sim, the
+        /// verifier and the operator price the row by it.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 3000
+        #[prost(int32, tag="13")]
+        pub press_vouch_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";
@@ -4280,6 +4456,17 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// point 70: false
         #[prost(bool, tag="13")]
         pub sentry_fires_on_own_keybearer: bool,
+        /// How long a Sentry's challenge runs before its answer, or the lack of
+        /// one, is read, in game milliseconds (S4's slice 2; holdfast.md,
+        /// sections 4 and 6: "a challenge takes time to answer, so a fast mover can
+        /// cross the arc before the answer is read"). The sim reads it at load,
+        /// refused unless it is a positive whole number of ticks.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 1000
+        #[prost(uint32, tag="14")]
+        pub sentry_challenge_ms: u32,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";

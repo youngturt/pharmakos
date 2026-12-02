@@ -84,6 +84,7 @@ fn fixture(rounds: u32) -> (World, [i32; 3]) {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: rounds,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map");

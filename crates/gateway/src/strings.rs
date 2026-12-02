@@ -251,12 +251,17 @@ pub fn event_text(event: &Event) -> String {
             } else {
                 "another seat's"
             };
-            format!(
-                "A Sentry of {seat} fired on card {card} ({READING_MOTION_IN_ARC}) at {whose} \
-                 {target}."
-            )
+            let reading = reading_words(fire.reading);
+            format!("A Sentry of {seat} fired on card {card} ({reading}) at {whose} {target}.")
         }
         EventKind::KillingShot => killing_shot_line(event, ShotSight::Unseen),
+        // S4's slice 2: holdfast's lines (`docs/design/holdfast.md`, section
+        // 13), each its seat's own.
+        EventKind::StakeEntered => {
+            format!("The Ledger entered a Stake of {seat}: it may be vouched by hand from now on.")
+        }
+        EventKind::StakeVouched => format!("A Stake of {seat} was vouched by hand."),
+        EventKind::CardSkipped => card_skipped_line(event),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -312,16 +317,83 @@ pub fn target_waits_line(line: &str, reason: pharmakos_sim::mandate::TargetBlock
     format!("{line} It waits: {}.", target_wait(reason))
 }
 
-/// The one reading a card of S4's slice 1 holds, in the player's words: the
-/// feed's line and the recap's say it alike. A `fired_on_card` event names
-/// its card and not the card's reading; while the vocabulary holds one
-/// reading, the card's is this one.
+/// The reading `motion_in_arc`, in the player's words: the feed's line and
+/// the recap's say it alike.
 pub const READING_MOTION_IN_ARC: &str = "motion in arc";
+
+/// The reading `answered`, in the player's words (S4's slice 2).
+pub const READING_ANSWERED: &str = "a contact answered";
+
+/// The reading `unanswered_in_arc`, in the player's words (S4's slice 2).
+pub const READING_UNANSWERED_IN_ARC: &str = "unanswered motion in arc";
+
+/// A card's reading, from the id a `fired_on_card` value carries in bits
+/// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
+/// line; an id this build does not name, 0 among them, is said as the code
+/// it is.
+#[must_use]
+pub fn reading_words(reading: i64) -> String {
+    use pharmakos_sim::rote::Reading;
+    let named = match u8::try_from(reading) {
+        Ok(id) => Reading::from_id(id),
+        Err(_) => None,
+    };
+    match named {
+        Some(Reading::MotionInArc) => String::from(READING_MOTION_IN_ARC),
+        Some(Reading::Answered) => String::from(READING_ANSWERED),
+        Some(Reading::UnansweredInArc) => String::from(READING_UNANSWERED_IN_ARC),
+        None => format!("a reading this build does not name (code {reading})"),
+    }
+}
+
+/// A grade of holdfast, by its name (`holdfast.md`, section 6).
+#[must_use]
+pub const fn grade_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
+    match grade {
+        pharmakos_sim::holdfast::Grade::Unkeyed => "Unkeyed",
+        pharmakos_sim::holdfast::Grade::Vouched => "Vouched",
+    }
+}
+
+/// A `card_skipped` line (S4's slice 2; `holdfast.md`, section 13: "Sentry 4
+/// at B3 saw a Raider at 4:20 and stayed quiet: card 2 needs Vouched; B3 is
+/// Unkeyed"). The contact was seen by the machine's seat, as every contact
+/// its sensor reads is, so its kind is told.
+fn card_skipped_line(event: &Event) -> String {
+    let seat = match event.seat {
+        Some(id) => format!("seat {}", id.raw()),
+        // A machine is always a seat's; a line naming none says so.
+        None => String::from("no seat"),
+    };
+    let Some(skipped) = pharmakos_sim::events::CardSkipped::of_value(event.value) else {
+        return format!(
+            "A Sentry of {seat} skipped a card, told in a form this build does not read (code {}).",
+            event.value
+        );
+    };
+    let contact = match pharmakos_sim::tables::UnitKind::from_id(skipped.contact_kind) {
+        Some(kind) => unit_title(kind).to_owned(),
+        None => String::from("a unit this build does not name"),
+    };
+    let whose = if event.seat == Some(skipped.contact_seat) {
+        "its own seat's"
+    } else {
+        "another seat's"
+    };
+    format!(
+        "A Sentry of {seat} saw {whose} {contact} and stayed quiet: card {} needs {}, and its \
+         Stake is {}.",
+        skipped.place,
+        grade_name(skipped.needs),
+        grade_name(skipped.in_force)
+    )
+}
 
 /// What a `fired_on_card` event's value holds, by the sim's layout
 /// (`pharmakos_sim::events::EventKind::FiredOnCard`): the card in the low
 /// byte, the target's unit kind in the next and the target's seat in the
-/// third. Each as the number it is; a reader that wants a `u8` asks for one.
+/// third, and the card's reading in the fourth (S4's slice 2). Each as the
+/// number it is; a reader that wants a `u8` asks for one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CardFire {
     /// The card that fired: its place in the rote, from 1.
@@ -330,6 +402,9 @@ pub struct CardFire {
     pub target_kind: i64,
     /// The seat of the unit fired on.
     pub target_seat: i64,
+    /// The card's reading, `pharmakos_sim::rote::Reading::id`
+    /// ([`reading_words`]).
+    pub reading: i64,
 }
 
 impl CardFire {
@@ -340,6 +415,7 @@ impl CardFire {
             card: value & 0xFF,
             target_kind: (value >> 8) & 0xFF,
             target_seat: (value >> 16) & 0xFF,
+            reading: (value >> 24) & 0xFF,
         }
     }
 }
@@ -656,6 +732,10 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
         StepFailure::NoTarget => {
             "it found nothing: nothing matched what it named, or nothing it matched could be \
              reached"
+        }
+        StepFailure::NotEntered => {
+            "the Ledger has not entered that Stake yet, and a Stake may be vouched only once it \
+             is entered, at the next settlement"
         }
         StepFailure::NoPath => "the commander could not reach its target",
         StepFailure::OutOfRange => "the commander left the beacon's range mid-visit",
@@ -1006,11 +1086,10 @@ pub fn memo_friendly_fire(fires_on_own_keybearer: bool) -> String {
 /// sim's `fired_on_card`: its first shot at a target since it rested, since
 /// it fired on another, or since the Push began, and not each shot.
 #[must_use]
-pub fn recap_sentry_fire(at: [i32; 3], card: u8, own: u32, other: u32) -> String {
+pub fn recap_sentry_fire(at: [i32; 3], card: u8, reading: u8, own: u32, other: u32) -> String {
     let [x, y, z] = at;
-    let lead = format!(
-        "Your Sentry at ({x}, {y}, {z}) opened fire on card {card} ({READING_MOTION_IN_ARC})"
-    );
+    let reading = reading_words(i64::from(reading));
+    let lead = format!("Your Sentry at ({x}, {y}, {z}) opened fire on card {card} ({reading})");
     let times = |many: u32| match many {
         1 => String::from("once"),
         2 => String::from("twice"),
@@ -1659,14 +1738,18 @@ mod tests {
         );
         // Card 1, a scout (kind 6), of the Sentry's own seat and of another.
         assert_eq!(
-            event_text(&event(EventKind::FiredOnCard, Some(0), 1 | (6 << 8))),
+            event_text(&event(
+                EventKind::FiredOnCard,
+                Some(0),
+                1 | (6 << 8) | (1 << 24)
+            )),
             "A Sentry of seat 0 fired on card 1 (motion in arc) at its own seat's Scout."
         );
         assert_eq!(
             event_text(&event(
                 EventKind::FiredOnCard,
                 Some(0),
-                1 | (5 << 8) | (1 << 16)
+                1 | (5 << 8) | (1 << 16) | (1 << 24)
             )),
             "A Sentry of seat 0 fired on card 1 (motion in arc) at another seat's Raider."
         );
@@ -1758,7 +1841,7 @@ mod tests {
     /// the reading, and counts the gun's openings by whose unit it opened on.
     #[test]
     fn the_recaps_sentry_line_names_the_place_the_card_and_the_reading() {
-        let line = |own, other| super::recap_sentry_fire([362, 30, 36], 2, own, other);
+        let line = |own, other| super::recap_sentry_fire([362, 30, 36], 2, 1, own, other);
         let lead = "Your Sentry at (362, 30, 36) opened fire on card 2 (motion in arc)";
         assert_eq!(
             line(1, 0),
@@ -1778,26 +1861,36 @@ mod tests {
             format!("{lead}, 5 times on your own units and once on other seats'.")
         );
         assert_eq!(
-            super::recap_sentry_fire([-4, 0, 7], 1, 2, 2),
+            super::recap_sentry_fire([-4, 0, 7], 1, 1, 2, 2),
             "Your Sentry at (-4, 0, 7) opened fire on card 1 (motion in arc), twice on your own \
              units and twice on other seats'."
         );
         assert_eq!(line(0, 0), format!("{lead} at nothing."));
     }
 
-    /// A `fired_on_card` value's three bytes, as the sim lays them out.
+    /// A `fired_on_card` value's four bytes, as the sim lays them out; the
+    /// fourth, the reading, is zero in a value written before S4's slice 2
+    /// and read as motion in the arc.
     #[test]
     fn a_card_fires_value_is_read_byte_by_byte() {
-        let fire = super::CardFire::of(3 | (6 << 8) | (1 << 16));
-        assert_eq!((fire.card, fire.target_kind, fire.target_seat), (3, 6, 1));
+        let fire = super::CardFire::of(3 | (6 << 8) | (1 << 16) | (3 << 24));
+        assert_eq!(
+            (fire.card, fire.target_kind, fire.target_seat, fire.reading),
+            (3, 6, 1, 3)
+        );
         assert_eq!(
             super::CardFire::of(0),
             super::CardFire {
                 card: 0,
                 target_kind: 0,
-                target_seat: 0
+                target_seat: 0,
+                reading: 0,
             }
         );
+        assert!(super::reading_words(0).contains("code 0"));
+        assert_eq!(super::reading_words(1), super::READING_MOTION_IN_ARC);
+        assert_eq!(super::reading_words(3), super::READING_UNANSWERED_IN_ARC);
+        assert!(super::reading_words(9).contains("code 9"));
     }
 
     /// S3's `gwr` (decision 4's copy): the first-licence memo says the rules

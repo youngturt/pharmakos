@@ -81,6 +81,8 @@
 //! | [`cluster_shape`](RulesTable::cluster_shape) | `locomotion.hpa_cluster_voxels`, `pathing.long_run` and `pathing.smooth_lookahead` (S3's `lic`) |
 //! | [`grown_sphere_radius_voxels`](RulesTable::grown_sphere_radius_voxels) | `beacon.sphere_radius_voxels` plus `structures.resonance_spire_sphere_bonus_voxels` (S3's `lic`) |
 //! | [`spire_build_ticks`](RulesTable::spire_build_ticks) | `structures.resonance_spire_build_ms` (S3's `tune3`) |
+//! | [`sentry_challenge_ticks`](RulesTable::sentry_challenge_ticks) | `structures.sentry_challenge_ms` (S4's slice 2) |
+//! | [`first_round`](RulesTable::first_round) | `match.first_round` (S4's slice 2) |
 //!
 //! The map generator ([`crate::mapgen`]) reads a dozen more rows — the whole of
 //! `map`, `beacon`, `power`, `economy` and `units` — and reads them from
@@ -286,6 +288,13 @@ pub struct RulesTable {
     /// fabricator's share of a tick ([`crate::spire`]) divides by a count that
     /// is never nought and the build time needs no rounding rule.
     spire_build_ticks: NonZeroU32,
+    /// How many ticks a Sentry's challenge runs before its answer is read:
+    /// `structures.sentry_challenge_ms` over the tick's length (S4's slice
+    /// 2), refused at load unless a positive whole number of ticks.
+    sentry_challenge_ticks: NonZeroU32,
+    /// The first round's match setting's default, `match.first_round` (S4's
+    /// slice 2), refused at load when unset.
+    first_round: crate::holdfast::FirstRound,
     /// `pathing.long_run` and `pathing.smooth_lookahead`, the HPA* decomposition's
     /// and the smoother's shape values (the register's S3-10; S3's `lic` reads
     /// them in place of the old `LONG_RUN` and `SMOOTH_LOOKAHEAD` constants),
@@ -872,6 +881,20 @@ impl RulesTable {
         self.spire_build_ticks
     }
 
+    /// How many ticks a Sentry's challenge runs before its answer, or its
+    /// absence, is read (`structures.sentry_challenge_ms`; S4's slice 2).
+    #[must_use]
+    pub const fn sentry_challenge_ticks(&self) -> NonZeroU32 {
+        self.sentry_challenge_ticks
+    }
+
+    /// The first round's match setting when a match names none
+    /// (`match.first_round`; S4's slice 2).
+    #[must_use]
+    pub const fn first_round(&self) -> crate::holdfast::FirstRound {
+        self.first_round
+    }
+
     /// The HPA* decomposition's shape: the cluster edge
     /// (`locomotion.hpa_cluster_voxels`), `pathing.long_run` and
     /// `pathing.smooth_lookahead`, refused at load as
@@ -1013,6 +1036,8 @@ impl RulesTable {
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
         let spire_build_ticks = spire_build_ticks_of(message)?;
+        let sentry_challenge_ticks = sentry_challenge_ticks_of(message)?;
+        let first_round = first_round_of(message)?;
         let resonance_vents = resonance_vents_of(message)?;
         let hpa_cluster_voxels = signed(
             "locomotion.hpa_cluster_voxels",
@@ -1102,6 +1127,8 @@ impl RulesTable {
             resonance_vents,
             grown_sphere_radius_voxels,
             spire_build_ticks,
+            sentry_challenge_ticks,
+            first_round,
             cluster_shape,
         };
         longest_row_fits(&table)?;
@@ -1376,6 +1403,51 @@ fn spire_build_ticks_of(message: &gp::v1::RulesTable) -> Result<NonZeroU32, Rule
         .checked_div(tick_ms)
         .and_then(NonZeroU32::new)
         .ok_or_else(|| refused("a Spire that takes no time has no tick to go up in"))
+}
+
+/// `structures.sentry_challenge_ms` as the challenge reads it (S4's slice 2):
+/// present, positive, and a whole number of ticks, so a challenge's answer is
+/// read on a tick and no rounding rule decides which.
+fn sentry_challenge_ticks_of(message: &gp::v1::RulesTable) -> Result<NonZeroU32, RulesError> {
+    let structures = message
+        .structures
+        .as_ref()
+        .ok_or(RulesError::MissingBlock("structures"))?;
+    let challenge_ms = structures.sentry_challenge_ms;
+    let refused = |why: &str| RulesError::OutOfRange {
+        field: "structures.sentry_challenge_ms".to_owned(),
+        value: format!("{challenge_ms}; {why}"),
+    };
+    let tick_ms = MS_PER_TICK.unsigned_abs();
+    if challenge_ms.checked_rem(tick_ms) != Some(0) {
+        return Err(refused(
+            "the challenge's time must be a whole number of ticks, or the tick its answer is \
+             read on would need a rounding rule",
+        ));
+    }
+    challenge_ms
+        .checked_div(tick_ms)
+        .and_then(NonZeroU32::new)
+        .ok_or_else(|| {
+            refused("a challenge answered at once would read an answer on the beat it was put")
+        })
+}
+
+/// `match.first_round` (S4's slice 2): one of the three settings the owner
+/// ruled (decisions-log item 229, point 58); unset is refused, since a table
+/// that names no default would leave the match to a guess.
+fn first_round_of(message: &gp::v1::RulesTable) -> Result<crate::holdfast::FirstRound, RulesError> {
+    let block = message
+        .r#match
+        .as_ref()
+        .ok_or(RulesError::MissingBlock("match"))?;
+    crate::holdfast::FirstRound::of_wire(block.first_round).ok_or_else(|| RulesError::OutOfRange {
+        field: "match.first_round".to_owned(),
+        value: format!(
+            "{}; the first round's setting is one of cold_start, home_vouched or warm_start",
+            block.first_round
+        ),
+    })
 }
 
 /// `defend.picket_radius_voxels` as the Defend mandate reads it (S2's

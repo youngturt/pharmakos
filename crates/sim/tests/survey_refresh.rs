@@ -103,6 +103,7 @@ fn world_on(
         match_settings: MatchSettings {
             segment_lengths_ms,
             round_limit,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -1365,6 +1366,7 @@ fn two_scouts_refresh_both_enemy_cores_and_a_forward_beacon() {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![480_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"));

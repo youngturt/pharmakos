@@ -128,10 +128,14 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
     assert_eq!(
         when.shape,
         Shape::Choice {
-            options: vec![Choice::new(
-                r#"{"motion_in_arc":{}}"#,
-                "something moves in its arc"
-            )]
+            options: vec![
+                Choice::new(r#"{"motion_in_arc":{}}"#, "something moves in its arc"),
+                Choice::new(r#"{"answered":{}}"#, "a contact it challenged has answered"),
+                Choice::new(
+                    r#"{"unanswered_in_arc":{}}"#,
+                    "something moves in its arc that has not answered its challenge"
+                ),
+            ]
         }
     );
     assert!(!when.outside);
@@ -139,7 +143,10 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
     assert_eq!(
         act.shape,
         Shape::Choice {
-            options: vec![Choice::new(r#"{"fire":{}}"#, "fire")]
+            options: vec![
+                Choice::new(r#"{"fire":{}}"#, "fire"),
+                Choice::new(r#"{"hold_fire":{}}"#, "hold fire"),
+            ]
         }
     );
     // A Sentry's Build target says its facing, as a choice of the four

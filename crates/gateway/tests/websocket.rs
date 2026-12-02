@@ -142,6 +142,7 @@ fn hosted() -> Surface {
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![1_000],
                 round_limit: 3,
+                first_round: None,
             },
         },
         None,
@@ -821,6 +822,7 @@ fn a_playbook_submitted_over_the_transport_is_executed() {
                 // spare.
                 segment_lengths_ms: vec![12_000],
                 round_limit: 3,
+                first_round: None,
             },
         },
         None,

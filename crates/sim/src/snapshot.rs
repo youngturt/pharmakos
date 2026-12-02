@@ -265,7 +265,15 @@ use serde::{Deserialize, Serialize};
 /// a [`crate::mandate::TargetBlocked::id`] or zero (`target_blocked`), after
 /// `target_wall_done`. A version-18 file is refused rather than read, by the
 /// same rule.
-pub const SNAPSHOT_VERSION: u32 = 19;
+///
+/// **Version 20 is holdfast's slice 2** (S4's plan, step 3; decisions-log item
+/// 259). It adds each beacon's pressed record (`beacon_pressed`), the match's
+/// first-round setting (`match_first_round`), each seat's entered mark
+/// (`holdfast_entered`), every challenge a Sentry holds (`challenge_sentry`,
+/// `challenge_unit`, `challenge_since`) and every skip a Sentry has told
+/// (`skip_sentry`, `skip_place`), after `rote_act`. A version-19 file is
+/// refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 20;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -701,6 +709,27 @@ pub struct Snapshot {
     pub rote_reading: Vec<u8>,
     /// Each card's action, by [`crate::rote::Act::id`].
     pub rote_act: Vec<u8>,
+    /// S4's slice 2 (version 20): each beacon's pressed record, per row
+    /// ([`crate::tables::BeaconTable::pressed`]).
+    pub beacon_pressed: Vec<u8>,
+    /// The first round's match setting, by
+    /// [`crate::holdfast::FirstRound::id`].
+    pub match_first_round: u8,
+    /// Each seat's entered mark, in seat order
+    /// ([`crate::holdfast::HoldfastTable::entered`]).
+    pub holdfast_entered: Vec<u32>,
+    /// Each challenge's Sentry, by raw structure id, ascending by Sentry then
+    /// contact ([`crate::holdfast::HoldfastTable::challenges`]).
+    pub challenge_sentry: Vec<u32>,
+    /// Each challenge's contact, by raw unit id.
+    pub challenge_unit: Vec<u32>,
+    /// The tick each challenge was put.
+    pub challenge_since: Vec<u32>,
+    /// Each told skip's Sentry, by raw structure id, ascending
+    /// ([`crate::holdfast::HoldfastTable::skips`]).
+    pub skip_sentry: Vec<u32>,
+    /// Each told skip's card place, from 1.
+    pub skip_place: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -902,6 +931,14 @@ impl Default for Snapshot {
             rote_kind: Vec::new(),
             rote_reading: Vec::new(),
             rote_act: Vec::new(),
+            beacon_pressed: Vec::new(),
+            match_first_round: crate::holdfast::FirstRound::ColdStart.id(),
+            holdfast_entered: Vec::new(),
+            challenge_sentry: Vec::new(),
+            challenge_unit: Vec::new(),
+            challenge_since: Vec::new(),
+            skip_sentry: Vec::new(),
+            skip_place: Vec::new(),
         }
     }
 }
@@ -1421,6 +1458,7 @@ impl Snapshot {
             beacon_seam: beacons.seams().to_vec(),
             beacon_free: beacons.frees().iter().map(|f| u8::from(*f)).collect(),
             beacon_grown: beacons.grown().iter().map(|g| u8::from(*g)).collect(),
+            beacon_pressed: beacons.pressed().to_vec(),
             beacon_ready_at: beacons.arms().iter().map(|a| a.ready_at).collect(),
             beacon_attacker: beacons.arms().iter().map(|a| a.attacker).collect(),
             beacon_attacked_at: beacons.arms().iter().map(|a| a.attacked_at).collect(),
@@ -1536,6 +1574,7 @@ impl Snapshot {
             match_end_reason: state.end_reason,
             match_winner: state.winner,
             match_ended_at: state.ended_at,
+            match_first_round: state.first_round,
 
             plan_cursor: plan.cursor,
             plan_reached: plan.reached,
@@ -1627,6 +1666,37 @@ impl Snapshot {
                 .rows()
                 .iter()
                 .map(|row| row.card.act.id())
+                .collect(),
+            holdfast_entered: world.holdfast().entered().to_vec(),
+            challenge_sentry: world
+                .holdfast()
+                .challenges()
+                .iter()
+                .map(|row| row.sentry)
+                .collect(),
+            challenge_unit: world
+                .holdfast()
+                .challenges()
+                .iter()
+                .map(|row| row.unit)
+                .collect(),
+            challenge_since: world
+                .holdfast()
+                .challenges()
+                .iter()
+                .map(|row| row.since)
+                .collect(),
+            skip_sentry: world
+                .holdfast()
+                .skips()
+                .iter()
+                .map(|row| row.sentry)
+                .collect(),
+            skip_place: world
+                .holdfast()
+                .skips()
+                .iter()
+                .map(|row| row.place)
                 .collect(),
         }
     }
@@ -1848,6 +1918,7 @@ impl Snapshot {
             site: self.sites()?,
             free: flags(&self.beacon_free, "beacon_free")?,
             grown: flags(&self.beacon_grown, "beacon_grown")?,
+            pressed: self.pressed_records()?,
         }) {
             return Err(SnapshotError::Ragged("beacon"));
         }
@@ -1942,6 +2013,7 @@ impl Snapshot {
         let attack = self.restore_attack(&beacons)?;
         let licences = self.restore_licences(&seats)?;
         let rotes = self.restore_rotes(&beacons, beacon_limit)?;
+        let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
 
         let targets = self.restore_targets(world)?;
         Self::check_list_rooms(&beacons, &targets, &attack, seat_count)?;
@@ -1992,6 +2064,7 @@ impl Snapshot {
             attack,
             licences,
             rotes,
+            holdfast,
             voxels,
             chunks,
             features,
@@ -2486,6 +2559,7 @@ impl Snapshot {
             end_reason: self.match_end_reason,
             winner: self.match_winner,
             ended_at: self.match_ended_at,
+            first_round: self.match_first_round,
         })
         .map_err(|refused| match refused {
             crate::runner::PartsRefused::Structure => SnapshotError::MatchState {
@@ -3002,6 +3076,95 @@ impl Snapshot {
         if !table.restore(&rows) {
             return Err(SnapshotError::Ragged("rote"));
         }
+        Ok(table)
+    }
+
+    /// Each beacon's pressed record (S4's slice 2, version 20): one a row,
+    /// and none on a freed row, which no run writes (a row is cleared when it
+    /// is freed).
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] and [`SnapshotError::OutOfRange`].
+    fn pressed_records(&self) -> Result<Vec<u8>, SnapshotError> {
+        if self.beacon_pressed.len() != self.beacon_free.len() {
+            return Err(SnapshotError::Ragged("beacon_pressed"));
+        }
+        let on_a_free_row = self
+            .beacon_pressed
+            .iter()
+            .zip(&self.beacon_free)
+            .any(|(record, free)| *record != 0 && *free != 0);
+        if on_a_free_row {
+            return Err(SnapshotError::OutOfRange("beacon_pressed"));
+        }
+        Ok(self.beacon_pressed.clone())
+    }
+
+    /// The holdfast table (S4's slice 2, version 20), checked before anything
+    /// is written: one entered mark a seat, and challenges and skips in the
+    /// order and within the room a writer keeps
+    /// ([`crate::holdfast::HoldfastTable::restore`]). A challenge or a skip
+    /// whose Sentry or contact has gone is dropped by the next tick's
+    /// challenge pass as the unbroken run's would be, so it is not refused
+    /// here.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`].
+    fn restore_holdfast(
+        &self,
+        seat_count: usize,
+    ) -> Result<crate::holdfast::HoldfastTable, SnapshotError> {
+        let n = self.challenge_sentry.len();
+        if self.challenge_unit.len() != n
+            || self.challenge_since.len() != n
+            || self.skip_place.len() != self.skip_sentry.len()
+        {
+            return Err(SnapshotError::Ragged("holdfast"));
+        }
+        let challenges: Vec<crate::holdfast::ChallengeRow> = self
+            .challenge_sentry
+            .iter()
+            .zip(&self.challenge_unit)
+            .zip(&self.challenge_since)
+            .map(|((sentry, unit), since)| crate::holdfast::ChallengeRow {
+                sentry: *sentry,
+                unit: *unit,
+                since: *since,
+            })
+            .collect();
+        let skips: Vec<crate::holdfast::SkipRow> = self
+            .skip_sentry
+            .iter()
+            .zip(&self.skip_place)
+            .map(|(sentry, place)| crate::holdfast::SkipRow {
+                sentry: *sentry,
+                place: *place,
+            })
+            .collect();
+        // What no run writes: a seat entered past the Stakes it has driven
+        // (a vouch would then pass on a Stake not yet driven), and a
+        // challenge put after the file's own tick.
+        let past_placed = self.holdfast_entered.len() != self.seat_placed.len()
+            || self
+                .holdfast_entered
+                .iter()
+                .zip(&self.seat_placed)
+                .any(|(entered, placed)| entered > placed);
+        if past_placed {
+            return Err(SnapshotError::OutOfRange("holdfast_entered"));
+        }
+        if challenges.iter().any(|row| row.since > self.tick) {
+            return Err(SnapshotError::OutOfRange("challenge_since"));
+        }
+        let mut table = crate::holdfast::HoldfastTable::with_room(
+            seat_count,
+            crate::math::index::row(crate::world::STRUCTURE_TABLE_ROOM),
+        );
+        table
+            .restore(&self.holdfast_entered, &challenges, &skips)
+            .map_err(|_| SnapshotError::Ragged("holdfast"))?;
         Ok(table)
     }
 

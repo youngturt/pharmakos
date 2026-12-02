@@ -209,6 +209,7 @@ fn unresumed(match_id: &str) -> (Host, Surface) {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: ROUNDS,
+            first_round: None,
         },
         None,
     )
@@ -554,6 +555,7 @@ fn resume_of(match_id: &str, rounds: u32, saved: &SavedMatch) -> Surface {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: rounds,
+            first_round: None,
         },
         None,
     )

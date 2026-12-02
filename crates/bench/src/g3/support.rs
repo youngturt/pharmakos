@@ -665,6 +665,7 @@ pub fn footing_at_room(root: &Path, seed: u64) -> Result<FootingQuery, Error> {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![super::G3_SEGMENT_MS],
             round_limit: 1,
+            first_round: None,
         },
     })
     .map_err(|error| Error::Sim {

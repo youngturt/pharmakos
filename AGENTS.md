@@ -609,7 +609,9 @@ to full quality once and changed only with the owner's explicit approval.
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 5: a version-4 save still loads, without the last
+  `crates/gateway/src/save.rs`), at format version 6: a version-5 save still loads, without the
+  first round's match setting and with each Sentry fire row read as motion in the arc (decisions-log
+  item 259), a version-4 save without the last
   Push's count of Sentry fire (`sentry_fire`, decisions-log item 240), a version-3 save without the last
   Push (`last_push`, decisions-log item 177 (5)), and its third boundary, `ended`, is written when a
   match ends and never resumed (item 202); the private replay's inputs — `match.json` (the seed, the settings
@@ -618,7 +620,8 @@ to full quality once and changed only with the owner's explicit approval.
   format, which therefore lives on players' disks as well as under `tests/golden`; the audit log's
   leading sequence and tick fields, which a resume reads back (`MatchCache::continuation`); and,
   from T19 PR 2, the config line the lobby remembers in `user://last_match.txt`: the seven
-  `serve::Config` fields that `serve::ConfigLine` reads (the seventh is the preset), without
+  `serve::Config` fields that `serve::ConfigLine` reads (the seventh is the preset) and, from S4's
+  slice 2, an optional eighth, the first round's match setting (decisions-log item 259), without
   `resume`, and no token
   (decisions-log items 113 and 114; the file is replaced atomically from a temporary file beside it,
   `.last_match.txt.<pid>.<count>.pharmakos-write`, while it is written, and its format is

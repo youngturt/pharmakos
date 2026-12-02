@@ -754,7 +754,8 @@ fn bind_rows(
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
             | Row::InstallRote { .. }
-            | Row::RecycleStructure { .. } => {
+            | Row::RecycleStructure { .. }
+            | Row::Press { .. } => {
                 continue;
             }
         };
@@ -1445,6 +1446,9 @@ fn commit_row_resolved(
         }
         Row::RecycleStructure { column } => {
             world.recycle_structure_at(seat, beacon, *column, units)?;
+        }
+        Row::Press { press } => {
+            world.commit_press(seat, beacon, *press, units)?;
         }
         Row::AddTarget { target } => {
             let (at, bound) = match target.anchor {

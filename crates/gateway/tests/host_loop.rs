@@ -201,6 +201,7 @@ fn config(match_id: &str, human: Option<u8>) -> Config {
         segment_lengths_ms: vec![1_000],
         round_limit: 2,
         preset: pharmakos_gateway::probation::Preset::Custom,
+        first_round: None,
     }
 }
 
@@ -1528,6 +1529,7 @@ fn the_replay_files_reproduce_the_matchs_chain() {
         &pharmakos_gateway::host::Settings {
             segment_lengths_ms: lengths,
             round_limit,
+            first_round: None,
         },
         None,
     )
@@ -2858,7 +2860,7 @@ fn a_refused_resume_writes_nothing() {
     };
     let ended = good.replacen("\"boundary\": \"lull\"", "\"boundary\": \"ended\"", 1);
     assert_ne!(ended, good, "the boundary is spelt as the test expects");
-    let future = good.replacen("\"format_version\": 5", "\"format_version\": 99", 1);
+    let future = good.replacen("\"format_version\": 6", "\"format_version\": 99", 1);
     assert_ne!(future, good, "the version is spelt as the test expects");
     let hash = good
         .lines()

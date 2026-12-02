@@ -80,6 +80,7 @@ fn short_of_power(round_limit: u32) -> Surface {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit,
+                first_round: None,
             },
         },
         None,

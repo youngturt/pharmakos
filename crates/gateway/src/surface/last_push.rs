@@ -648,7 +648,7 @@ fn check_sentry_fire(
     most: u64,
     ticks: u32,
 ) -> Result<(), Error> {
-    let key = |row: &SentryFire| (row.seat.raw(), row.at, row.card);
+    let key = |row: &SentryFire| (row.seat.raw(), row.at, row.card, row.reading);
     let ordered = rows
         .windows(2)
         .all(|pair| matches!(pair, [a, b] if key(a) < key(b)));
@@ -656,10 +656,19 @@ fn check_sentry_fire(
         .iter()
         .all(|row| row.card >= 1 && usize::from(row.card) <= pharmakos_sim::rote::MAX_ROTE_CARDS);
     let counted = rows.iter().all(|row| row.own > 0 || row.other > 0);
-    if !ordered || !cards || !counted || !rows.iter().all(|row| world_seats.contains(&row.seat)) {
+    let readings = rows
+        .iter()
+        .all(|row| pharmakos_sim::rote::Reading::from_id(row.reading).is_some());
+    if !ordered
+        || !cards
+        || !counted
+        || !readings
+        || !rows.iter().all(|row| world_seats.contains(&row.seat))
+    {
         return Err(damaged(
-            "its recap's Sentry fire is not a row a seat of this match, place and card, each \
-             once and in order, a card a rote holds, with a count",
+            "its recap's Sentry fire is not a row a seat of this match, place, card and \
+             reading, each once and in order, a card a rote holds and a reading this build \
+             names, with a count",
         ));
     }
     let mut openings: u64 = 0;
@@ -901,38 +910,60 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
     if !as_version_4 {
         members.push((
             "sentry_fire",
-            nullable(facts.sentry_fire.as_deref(), render_sentry_fire),
+            nullable(facts.sentry_fire.as_deref(), |rows| {
+                render_sentry_fire(rows, format_version)
+            }),
         ));
     }
     object(members)
 }
 
-/// The record's count of Sentry fire, a row a seat, place and card.
-fn render_sentry_fire(rows: &[SentryFire]) -> Json {
+/// The record's count of Sentry fire, a row a seat, place, card and, from
+/// format version 6, the card's reading.
+fn render_sentry_fire(rows: &[SentryFire], format_version: u32) -> Json {
+    let with_reading = names_readings(format_version);
     Json::Array(
         rows.iter()
             .map(|fire| {
-                object(vec![
+                let mut members = vec![
                     ("seat", seat_json(fire.seat)),
                     (
                         "at",
                         Json::Array(fire.at.iter().map(|axis| signed(*axis)).collect()),
                     ),
                     ("card", unsigned(fire.card)),
-                    ("own", unsigned(fire.own)),
-                    ("other", unsigned(fire.other)),
-                ])
+                ];
+                if with_reading {
+                    members.push(("reading", unsigned(fire.reading)));
+                }
+                members.push(("own", unsigned(fire.own)));
+                members.push(("other", unsigned(fire.other)));
+                object(members)
             })
             .collect(),
     )
 }
 
+/// Whether a record of `format_version` names each Sentry fire row's
+/// reading: from version 6 (S4's slice 2). Before it every card read motion
+/// in the arc, the one reading those builds had.
+const fn names_readings(format_version: u32) -> bool {
+    format_version != crate::save::FIRST_ROUND_ABSENT
+        && format_version != crate::save::SENTRY_FIRE_ABSENT
+        && format_version != crate::save::LAST_PUSH_ABSENT
+}
+
 /// Read the record's count of Sentry fire: each row's shape. Its bounds are
 /// [`check_sentry_fire`]'s, against the match.
-fn parse_sentry_fire(listed: &[Json]) -> Result<Vec<SentryFire>, Error> {
+fn parse_sentry_fire(listed: &[Json], format_version: u32) -> Result<Vec<SentryFire>, Error> {
+    let with_reading = names_readings(format_version);
     let mut rows = Vec::new();
     for row in listed {
-        only_keys(row, &["seat", "at", "card", "own", "other"])?;
+        if with_reading {
+            only_keys(row, &["seat", "at", "card", "reading", "own", "other"])?;
+        } else {
+            only_keys(row, &["seat", "at", "card", "own", "other"])?;
+        }
         let [x, y, z] = array_at(row, "at")? else {
             return Err(damaged(
                 "its recap names a Sentry's place that is not three whole numbers",
@@ -942,6 +973,12 @@ fn parse_sentry_fire(listed: &[Json]) -> Result<Vec<SentryFire>, Error> {
             seat: seat_of(member(row, "seat")?)?,
             at: [i32_of(x, "at")?, i32_of(y, "at")?, i32_of(z, "at")?],
             card: fits(member(row, "card")?, "card")?,
+            // A version-5 row was written by the one reading that build had.
+            reading: if with_reading {
+                fits(member(row, "reading")?, "reading")?
+            } else {
+                pharmakos_sim::rote::Reading::MotionInArc.id()
+            },
             own: u32_of(member(row, "own")?, "own")?,
             other: u32_of(member(row, "other")?, "other")?,
         });
@@ -1032,7 +1069,10 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         ));
     }
     let sentry_fire = if counted && !matches!(member(value, "sentry_fire")?, Json::Null) {
-        Some(parse_sentry_fire(array_at(value, "sentry_fire")?)?)
+        Some(parse_sentry_fire(
+            array_at(value, "sentry_fire")?,
+            format_version,
+        )?)
     } else {
         None
     };
@@ -1257,6 +1297,7 @@ mod tests {
                 match_settings: MatchSettings {
                     segment_lengths_ms: vec![1_000],
                     round_limit: 1,
+                    first_round: None,
                 },
             },
             None,
@@ -1360,6 +1401,7 @@ mod tests {
             seat: SeatId::new(seat),
             at,
             card,
+            reading: pharmakos_sim::rote::Reading::MotionInArc.id(),
             own,
             other,
         }
@@ -1414,11 +1456,24 @@ mod tests {
         assert_eq!(
             listed.iter().map(compact).collect::<Vec<String>>(),
             vec![
-                r#"{"seat":0,"at":[-3,9,7],"card":1,"own":2,"other":0}"#,
-                r#"{"seat":0,"at":[20,5,7],"card":1,"own":1,"other":4}"#,
-                r#"{"seat":0,"at":[20,5,7],"card":2,"own":0,"other":1}"#,
-                r#"{"seat":1,"at":[3,9,7],"card":8,"own":1,"other":0}"#,
+                r#"{"seat":0,"at":[-3,9,7],"card":1,"reading":1,"own":2,"other":0}"#,
+                r#"{"seat":0,"at":[20,5,7],"card":1,"reading":1,"own":1,"other":4}"#,
+                r#"{"seat":0,"at":[20,5,7],"card":2,"reading":1,"own":0,"other":1}"#,
+                r#"{"seat":1,"at":[3,9,7],"card":8,"reading":1,"own":1,"other":0}"#,
             ]
+        );
+        // Version 5's rows name no reading (S4's slice 2's member), and
+        // read back as motion in the arc, the one reading that build had.
+        let fifth = crate::save::FIRST_ROUND_ABSENT;
+        let as_fifth = render_facts(&facts, fifth);
+        assert_eq!(parse_facts(&as_fifth, fifth).expect("it reads back"), facts);
+        let fifth_rows = match as_fifth.get("sentry_fire") {
+            Some(Json::Array(listed)) => listed.iter().map(compact).collect::<Vec<String>>(),
+            other => panic!("the count is a list: {other:?}"),
+        };
+        assert_eq!(
+            fifth_rows.first().map(String::as_str),
+            Some(r#"{"seat":0,"at":[-3,9,7],"card":1,"own":2,"other":0}"#)
         );
 
         let uncounted = super::RecapFacts {
@@ -1427,7 +1482,7 @@ mod tests {
         };
         // Version 4's shape: the same record with no such member, which is
         // what a record with no count is written as under a version-4 stamp.
-        let mut old = rendered.clone();
+        let mut old = as_fifth.clone();
         let Json::Object(members) = &mut old else {
             panic!("the facts are an object");
         };
@@ -1435,7 +1490,7 @@ mod tests {
         assert_eq!(render_facts(&uncounted, before), old);
         // A count is never left out: under a version-4 stamp it is written,
         // and the text is refused below as one version 4 never wrote.
-        assert_eq!(render_facts(&facts, before), rendered);
+        assert_eq!(render_facts(&facts, before), as_fifth);
         assert_eq!(
             parse_facts(&old, before).expect("version 4 reads"),
             uncounted

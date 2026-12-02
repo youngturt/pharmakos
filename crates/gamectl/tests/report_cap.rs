@@ -93,6 +93,7 @@ fn ringed_vent(rules: &str) -> (Surface, Vec<[i32; 2]>, [i32; 2]) {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 2,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )

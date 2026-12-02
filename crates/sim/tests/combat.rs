@@ -80,6 +80,7 @@ fn world_of(rules: RulesTable, seats: u32) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![600_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -328,6 +329,7 @@ fn a_gun_and_a_raider() -> (World, StructureId, UnitId, AssetId) {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![1_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"));

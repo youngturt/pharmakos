@@ -174,6 +174,9 @@ pub struct Settings {
     pub segment_lengths_ms: Vec<i32>,
     /// How many rounds the match runs at most.
     pub round_limit: u32,
+    /// The first round's match setting (S4's slice 2), or `None` for the
+    /// rules table's default (`match.first_round`).
+    pub first_round: Option<pharmakos_sim::holdfast::FirstRound>,
 }
 
 /// The match and the folder the templates are read from.
@@ -259,6 +262,7 @@ impl Host {
             match_settings: MatchSettings {
                 segment_lengths_ms: settings.segment_lengths_ms.clone(),
                 round_limit: settings.round_limit,
+                first_round: settings.first_round,
             },
         };
         Host::open(&config, library)
@@ -1053,6 +1057,7 @@ mod tests {
                 MatchSettings {
                     segment_lengths_ms: vec![180_000],
                     round_limit: 0,
+                    first_round: None,
                 },
                 "round limit is 0",
             ),
@@ -1060,6 +1065,7 @@ mod tests {
                 MatchSettings {
                     segment_lengths_ms: vec![180_000, 0],
                     round_limit: 3,
+                    first_round: None,
                 },
                 "segment length 1 is 0 ms",
             ),
@@ -1067,6 +1073,7 @@ mod tests {
                 MatchSettings {
                     segment_lengths_ms: vec![-5],
                     round_limit: 3,
+                    first_round: None,
                 },
                 "segment length 0 is -5 ms",
             ),
@@ -1074,6 +1081,7 @@ mod tests {
                 MatchSettings {
                     segment_lengths_ms: vec![10],
                     round_limit: 3,
+                    first_round: None,
                 },
                 "shorter than one tick",
             ),
@@ -1090,6 +1098,7 @@ mod tests {
             Host::check_settings(&MatchSettings {
                 segment_lengths_ms: Vec::new(),
                 round_limit: 3,
+                first_round: None,
             })
             .is_ok(),
             "item 40: an empty list means the ladder"
@@ -1103,6 +1112,7 @@ mod tests {
             &config(MatchSettings {
                 segment_lengths_ms: vec![1_000],
                 round_limit: 2,
+                first_round: None,
             }),
             None,
         )
@@ -1137,6 +1147,7 @@ mod tests {
             &config(MatchSettings {
                 segment_lengths_ms: vec![1_000],
                 round_limit: 2,
+                first_round: None,
             }),
             None,
         )
@@ -1178,6 +1189,7 @@ mod tests {
             &config(MatchSettings {
                 segment_lengths_ms: vec![1_000],
                 round_limit: 2,
+                first_round: None,
             }),
             None,
         )
@@ -1217,6 +1229,7 @@ mod tests {
             &config(MatchSettings {
                 segment_lengths_ms: vec![1_000],
                 round_limit: 2,
+                first_round: None,
             }),
             None,
         )
@@ -1271,6 +1284,7 @@ mod seams {
                 match_settings: MatchSettings {
                     segment_lengths_ms: vec![2_000],
                     round_limit: 1,
+                    first_round: None,
                 },
             },
             None,
@@ -1380,6 +1394,7 @@ mod seams {
         let settings = MatchSettings {
             segment_lengths_ms: vec![1_000; pharmakos_sim::rules::MAX_SEGMENT_LENGTHS + 1],
             round_limit: 1,
+            first_round: None,
         };
         assert_eq!(
             Host::check_settings(&settings).map_err(|error| error.code()),

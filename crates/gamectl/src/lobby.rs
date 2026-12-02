@@ -170,6 +170,9 @@ fn open(root: &Path, config: &Config) -> Result<Surface, Failure> {
         &Settings {
             segment_lengths_ms: config.segment_lengths_ms.clone(),
             round_limit: config.round_limit,
+            // The setting the lobby's own host plays (`serve`'s
+            // `open_surface`): Probation's is Home vouched.
+            first_round: config.first_round_in_play(),
         },
         None,
     )
@@ -368,6 +371,12 @@ mod tests {
         assert_eq!(config.seats, 2);
         assert_eq!(config.human_seat, Some(0));
         assert_eq!(config.preset.name(), "probation");
+        // The newcomers' match plays Home vouched (the owner's point 58,
+        // decisions-log item 229), as the lobby's own host opens it.
+        assert_eq!(
+            config.first_round_in_play(),
+            Some(pharmakos_sim::holdfast::FirstRound::HomeVouched)
+        );
     }
 
     #[test]

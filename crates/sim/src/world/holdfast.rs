@@ -1,0 +1,376 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The world's side of holdfast (S4's slice 2; [`crate::holdfast`];
+//! `docs/design/holdfast.md`): the press, the settlement's entry, the match
+//! setting's vouch on a founding Stake, and the challenge pass.
+
+use super::World;
+use crate::events::{Emission, EventKind};
+use crate::holdfast::{Grade, Press, VouchedBy};
+use crate::ids::Row;
+use crate::interpreter::StepFailure;
+use crate::knowledge::{AssetId, Position};
+use crate::math::fixed::{Fx, Sq};
+use crate::tables::{BeaconId, QuarterTurns, SeatId, StructureId, StructureKind, UnitId};
+
+/// A Sentry that challenges on this beat: one standing, finished and of a
+/// seat, whose Stake is live and Vouched, and whose rote holds a card that
+/// reads a challenge.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Challenger {
+    pub(super) id: StructureId,
+    pub(super) seat: u8,
+    pub(super) at: [Fx; 3],
+    pub(super) reach: Fx,
+    pub(super) facing: QuarterTurns,
+}
+
+impl World {
+    /// The holdfast table: each seat's entered mark, every challenge and
+    /// every told skip ([`crate::holdfast::HoldfastTable`]).
+    #[must_use]
+    pub const fn holdfast(&self) -> &crate::holdfast::HoldfastTable {
+        &self.holdfast
+    }
+
+    /// The grade in force at `beacon`, or `None` for a beacon with no live
+    /// row.
+    #[must_use]
+    pub fn grade_in_force(&self, beacon: BeaconId) -> Option<Grade> {
+        let row = self.beacons.row_of(beacon).ok()?;
+        let record = *self.beacons.pressed().get(row.index())?;
+        Some(crate::holdfast::grade_in_force(record))
+    }
+
+    /// The grade the pressed record at `beacon` holds on its own, or `None`
+    /// for a beacon with no live row.
+    #[must_use]
+    pub fn pressed_grade(&self, beacon: BeaconId) -> Option<Grade> {
+        let row = self.beacons.row_of(beacon).ok()?;
+        let record = *self.beacons.pressed().get(row.index())?;
+        Some(crate::holdfast::grade_of_record(record))
+    }
+
+    /// Whether the Ledger has entered `beacon`, so a vouch may be pressed
+    /// there ([`crate::holdfast::may_vouch`]), or `None` for a beacon with no
+    /// live row or of no seat of the match.
+    #[must_use]
+    pub fn is_entered(&self, beacon: BeaconId) -> Option<bool> {
+        let row = self.beacons.row_of(beacon).ok()?;
+        let seat = SeatId::new(*self.beacons.seats().get(row.index())?);
+        let ordinal = *self.beacons.ordinals().get(row.index())?;
+        let seat_index = self.seat_row(seat)?;
+        Some(crate::holdfast::may_vouch(
+            self.match_state.first_round(),
+            ordinal,
+            self.holdfast.entered_of(seat_index)?,
+        ))
+    }
+
+    /// Put `press` on `beacon`'s pressed record directly, telling no line:
+    /// `false` for a beacon with no live row.
+    ///
+    /// Fixture API: a playbook presses through a `press` row
+    /// ([`World::commit_press`]), which checks the Ledger's entry and tells
+    /// the rise.
+    pub fn press_directly(&mut self, beacon: BeaconId, press: Press) -> bool {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return false;
+        };
+        match self.beacons.pressed_mut().get_mut(row.index()) {
+            Some(slot) => {
+                *slot |= press.bit();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The match setting's vouch (`holdfast.md`, section 10): under Home
+    /// vouched and Warm start every seat's founding Stake, its ordinal 0,
+    /// starts with a hand vouch on its record. Run once, when the world is
+    /// built; told by no line, since no press made it.
+    pub(super) fn vouch_founding_stakes(&mut self) {
+        if !self.match_state.first_round().vouches_the_founding_stake() {
+            return;
+        }
+        let rows = self.beacons.len();
+        let mut index = 0_usize;
+        while index < crate::math::index::row(rows) {
+            let founding = self.beacons.ordinals().get(index) == Some(&0)
+                && self
+                    .beacons
+                    .seats()
+                    .get(index)
+                    .is_some_and(|seat| SeatId::new(*seat).is_some())
+                && self.beacons.frees().get(index) == Some(&false);
+            if founding && let Some(slot) = self.beacons.pressed_mut().get_mut(index) {
+                *slot |= Press::Vouch.bit();
+            }
+            index = index.saturating_add(1);
+        }
+    }
+
+    /// Commit a `press` row at `beacon` (S4's slice 2; `gp.v1.PressRow`):
+    /// put the press on the beacon's pressed record. Safe to repeat: a press
+    /// the record already holds commits and changes nothing, and tells no
+    /// line.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailure::NotEntered`] for a vouch at a beacon the Ledger has not
+    /// entered ([`crate::holdfast::may_vouch`]), and
+    /// [`StepFailure::BeaconGone`] for a beacon with no live row; both press
+    /// nothing.
+    pub(crate) fn commit_press(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        press: Press,
+        meter: &dyn crate::seams::Meter,
+    ) -> Result<(), StepFailure> {
+        meter.rows(1);
+        let row = self
+            .beacons
+            .row_of(beacon)
+            .map_err(|_| StepFailure::BeaconGone)?;
+        let index = row.index();
+        // A seat presses only its own Stake's key-core. The visit's own rule
+        // already walks the commander to its own beacons alone; this holds
+        // the press to it whoever calls, and another seat's beacon is gone
+        // as far as this seat's orders go.
+        if self.beacons.seats().get(index) != Some(&seat.raw()) {
+            return Err(StepFailure::BeaconGone);
+        }
+        match press {
+            Press::Vouch => {
+                if self.is_entered(beacon) != Some(true) {
+                    return Err(StepFailure::NotEntered);
+                }
+            }
+        }
+        let at = *self
+            .beacons
+            .positions()
+            .get(index)
+            .ok_or(StepFailure::BeaconGone)?;
+        let slot = self
+            .beacons
+            .pressed_mut()
+            .get_mut(index)
+            .ok_or(StepFailure::BeaconGone)?;
+        if *slot & press.bit() != 0 {
+            return Ok(());
+        }
+        *slot |= press.bit();
+        let mut emission = Emission::of(EventKind::StakeVouched)
+            .seat(seat)
+            .at(Position::from_array(at))
+            .value(i64::from(VouchedBy::Press.id()));
+        if let Ok(asset) = AssetId::of_beacon(beacon) {
+            emission = emission.subject(asset);
+        }
+        self.emit(self.tick, emission);
+        Ok(())
+    }
+
+    /// The Ledger's entry at the settlement, after the licence check
+    /// (`holdfast.md`, sections 5, 6 and 15): every Stake of every seat still
+    /// in the match that stands at the settlement is entered, lit or dark,
+    /// attacked or not, and each that no hand has vouched yet is told once by
+    /// a `stake_entered` line, in the beacon table's order: the line tells
+    /// the seat it may vouch there now, which a Stake the match setting
+    /// vouched has no use for. Under Warm start every Stake was entered when it was
+    /// driven, and nothing is done here.
+    pub(super) fn enter_stakes(&mut self) {
+        if self.match_state.first_round().enters_at_once() {
+            return;
+        }
+        let tick = self.tick;
+        let seats = crate::math::index::row(self.seats.len());
+        let mut seat_index = 0_usize;
+        while seat_index < seats {
+            let raw = self.seats.seats().get(seat_index).copied();
+            let placed = self.seats.placed().get(seat_index).copied();
+            let entered = self.holdfast.entered_of(seat_index);
+            if self.is_in_match(seat_index)
+                && let (Some(raw), Some(placed), Some(entered)) = (raw, placed, entered)
+                && placed > entered
+            {
+                let rows = crate::math::index::row(self.beacons.len());
+                let mut index = 0_usize;
+                while index < rows {
+                    let ours = self.beacons.seats().get(index) == Some(&raw)
+                        && self.beacons.frees().get(index) == Some(&false)
+                        && self
+                            .beacons
+                            .hit_points()
+                            .get(index)
+                            .is_some_and(|hp| hp.is_alive());
+                    let ordinal = self.beacons.ordinals().get(index).copied();
+                    let vouched = self
+                        .beacons
+                        .pressed()
+                        .get(index)
+                        .is_some_and(|record| record & Press::Vouch.bit() != 0);
+                    if ours
+                        && !vouched
+                        && let Some(ordinal) = ordinal
+                        && ordinal >= entered
+                        && ordinal < placed
+                        && let (Some(id), Some(at)) = (
+                            self.beacons.ids().get(index).copied(),
+                            self.beacons.positions().get(index).copied(),
+                        )
+                    {
+                        let mut emission = Emission::of(EventKind::StakeEntered)
+                            .seat(SeatId::new(raw))
+                            .at(Position::from_array(at));
+                        if let Ok(asset) = AssetId::of_beacon(BeaconId::new(id)) {
+                            emission = emission.subject(asset);
+                        }
+                        self.emit(tick, emission);
+                    }
+                    index = index.saturating_add(1);
+                }
+                self.holdfast.set_entered(seat_index, placed);
+            }
+            seat_index = seat_index.saturating_add(1);
+        }
+    }
+
+    /// The Sentry at structure row `index`, when it challenges on this beat
+    /// ([`Challenger`]).
+    pub(super) fn challenger(&self, index: usize) -> Option<Challenger> {
+        let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
+        if !crate::rote::runs_a_rote(kind)
+            || *self.structures.building().get(index)?
+            || !self.structures.hit_points().get(index)?.is_alive()
+        {
+            return None;
+        }
+        let seat = *self.structures.seats().get(index)?;
+        if !SeatId::new(seat).is_some() {
+            return None;
+        }
+        let home = *self.structures.homes().get(index)?;
+        if !crate::power::beacon_is_live(self, home) || self.grade_in_force(home)? < Grade::Vouched
+        {
+            return None;
+        }
+        let challenges = (0..crate::rote::MAX_ROTE_CARDS)
+            .map_while(|place| self.rotes.card(home, kind, place))
+            .any(|card| card.when.challenges());
+        if !challenges {
+            return None;
+        }
+        let weapon = self.rules.structure(kind)?.weapon?;
+        Some(Challenger {
+            id: StructureId::new(*self.structures.ids().get(index)?),
+            seat,
+            at: *self.structures.positions().get(index)?,
+            reach: weapon.range(),
+            facing: QuarterTurns::new(u32::from(*self.structures.rotations().get(index)?))?,
+        })
+    }
+
+    /// Whether the unit at `row` is a contact `challenger` may hold a
+    /// challenge on: alive and of a seat, inside its arc and reach, and seen
+    /// by its seat (the sight seam, radius-only).
+    pub(super) fn holds_contact(&self, challenger: &Challenger, row: Row) -> bool {
+        let index = row.index();
+        let (Some(seat), Some(hp), Some(at)) = (
+            self.units.seats().get(index),
+            self.units.hit_points().get(index),
+            self.units.positions().get(index),
+        ) else {
+            return false;
+        };
+        hp.is_alive()
+            && SeatId::new(*seat).is_some()
+            && crate::rote::in_quarter(challenger.facing, challenger.at, *at)
+            && Sq::between(challenger.at, *at) <= Sq::of_radius(challenger.reach)
+            && self.seen_by(challenger.seat, *at)
+    }
+
+    /// Whether the unit at `row` is the challenger's own seat's Keybearer
+    /// while `structures.sentry_fires_on_own_keybearer` is false: no contact
+    /// to any card (the birthright), so it takes no challenge slot.
+    fn is_spared_keybearer(&self, challenger: &Challenger, row: Row) -> bool {
+        !self.rules.sentry_fires_on_own_keybearer()
+            && self.units.seats().get(row.index()) == Some(&challenger.seat)
+            && self.units.kinds().get(row.index()) == Some(&crate::tables::UnitKind::Commander.id())
+    }
+
+    /// Whether a held challenge still stands on this beat: its Sentry still
+    /// challenges and its contact is still one it may hold.
+    fn challenge_stands(&self, row: &crate::holdfast::ChallengeRow) -> bool {
+        let Ok(sentry) = self.structures.row_of(StructureId::new(row.sentry)) else {
+            return false;
+        };
+        let Some(challenger) = self.challenger(sentry.index()) else {
+            return false;
+        };
+        let Ok(unit) = self.units.row_of(UnitId::new(row.unit)) else {
+            return false;
+        };
+        self.holds_contact(&challenger, unit)
+    }
+
+    /// The challenge pass, once a tick in a Push, before any gun fires
+    /// (`holdfast.md`, section 4): drop every challenge that no longer stands,
+    /// then let each challenging Sentry, in the structure table's order,
+    /// challenge each contact its motion sensor reads on this beat. A
+    /// challenge put now is read no sooner than the rules table's
+    /// `structures.sentry_challenge_ms` later, so it is read only from an
+    /// earlier beat.
+    pub(super) fn challenge_pass(&mut self) {
+        let tick = self.tick.raw();
+        let mut table = core::mem::take(&mut self.holdfast);
+        table.keep_challenges(|row| self.challenge_stands(row));
+        let mut rows = core::mem::take(&mut self.fire_rows);
+        let structures = crate::math::index::row(self.structures.len());
+        let mut index = 0_usize;
+        while index < structures {
+            if let Some(challenger) = self.challenger(index) {
+                self.units_within(challenger.at, challenger.reach, &mut rows);
+                for row in &rows {
+                    if self.holds_contact(&challenger, *row)
+                        && self.moved_this_beat(*row)
+                        && !self.is_spared_keybearer(&challenger, *row)
+                        && let Some(unit) = self.units.id_of(*row)
+                        && let Some(at) = self.units.positions().get(row.index())
+                    {
+                        let key = (Sq::between(challenger.at, *at), unit.raw());
+                        let key_of = |raw: u32| {
+                            let held = self.units.row_of(UnitId::new(raw)).ok()?;
+                            let at = self.units.positions().get(held.index())?;
+                            Some((Sq::between(challenger.at, *at), raw))
+                        };
+                        table.challenge_nearest((challenger.id, unit, tick), key, key_of);
+                    }
+                }
+            }
+            index = index.saturating_add(1);
+        }
+        rows.clear();
+        self.fire_rows = rows;
+        self.holdfast = table;
+    }
+
+    /// Forget the challenges and told skips of every Sentry that no longer
+    /// stands, so the table holds rows only for live Sentries and a reused
+    /// row never inherits one.
+    pub(super) fn forget_fallen_sentries(&mut self) {
+        let mut table = core::mem::take(&mut self.holdfast);
+        table.forget_sentries(|raw| {
+            self.structures
+                .row_of(StructureId::new(raw))
+                .ok()
+                .and_then(|row| self.structures.hit_points().get(row.index()))
+                .is_none_or(|hp| !hp.is_alive())
+        });
+        self.holdfast = table;
+    }
+}

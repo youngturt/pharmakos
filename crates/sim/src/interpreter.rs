@@ -363,6 +363,7 @@ pub struct InterfaceTimes {
     queue_structure: i32,
     install_rote: i32,
     recycle_structure: i32,
+    press_vouch: i32,
 }
 
 impl InterfaceTimes {
@@ -422,6 +423,7 @@ impl InterfaceTimes {
                 "interface_times.recycle_structure_ms",
                 times.recycle_structure_ms,
             )?,
+            press_vouch: rate("interface_times.press_vouch_ms", times.press_vouch_ms)?,
         })
     }
 
@@ -648,6 +650,14 @@ pub enum Row {
         /// installs.
         turn: Option<([i16; 3], QuarterTurns)>,
     },
+    /// Press the commander's key to the beacon's key-core -- the press's own
+    /// time, `interface_times.press_vouch_ms` for a vouch (S4's slice 2;
+    /// `gp.v1.PressRow`). Safe to repeat: a press the record already holds
+    /// commits and changes nothing ([`crate::world::World::commit_press`]).
+    Press {
+        /// Which press.
+        press: crate::holdfast::Press,
+    },
     /// Recycle one of the visited beacon's structures --
     /// `interface_times.recycle_structure_ms` (decisions-log item 249;
     /// `gp.v1.RecycleStructureRow`). It commits whole or not at all
@@ -689,6 +699,9 @@ impl Row {
             Row::QueueStructure { .. } => i64::from(times.queue_structure),
             Row::InstallRote { .. } => i64::from(times.install_rote),
             Row::RecycleStructure { .. } => i64::from(times.recycle_structure),
+            Row::Press { press } => match press {
+                crate::holdfast::Press::Vouch => i64::from(times.press_vouch),
+            },
             Row::Settings {
                 fields, targets, ..
             } => {
@@ -716,7 +729,8 @@ impl Row {
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
             | Row::InstallRote { .. }
-            | Row::RecycleStructure { .. } => true,
+            | Row::RecycleStructure { .. }
+            | Row::Press { .. } => true,
         }
     }
 
@@ -738,7 +752,8 @@ impl Row {
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
             | Row::InstallRote { .. }
-            | Row::RecycleStructure { .. } => 0,
+            | Row::RecycleStructure { .. }
+            | Row::Press { .. } => 0,
         }
     }
 }
@@ -1511,6 +1526,16 @@ fn compile_row(
             Ok(Row::QueueStructure { kind })
         }
         gp::v1::interface_row::Row::InstallRote(install) => compile_install(install, names),
+        gp::v1::interface_row::Row::Press(press) => {
+            match gp::v1::press_row::Kind::try_from(press.kind) {
+                Ok(gp::v1::press_row::Kind::Vouch) => Ok(Row::Press {
+                    press: crate::holdfast::Press::Vouch,
+                }),
+                Ok(gp::v1::press_row::Kind::Unspecified) | Err(_) => {
+                    Err(PlanError::UnsetEnum("press.kind"))
+                }
+            }
+        }
         gp::v1::interface_row::Row::RecycleStructure(recycle) => {
             let structure = recycle
                 .structure
@@ -1570,9 +1595,14 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
             cards.push(crate::rote::Card {
                 when: match when {
                     gp::v1::reading::Reading::MotionInArc(_) => crate::rote::Reading::MotionInArc,
+                    gp::v1::reading::Reading::Answered(_) => crate::rote::Reading::Answered,
+                    gp::v1::reading::Reading::UnansweredInArc(_) => {
+                        crate::rote::Reading::UnansweredInArc
+                    }
                 },
                 act: match act {
                     gp::v1::card_action::Action::Fire(_) => crate::rote::Act::Fire,
+                    gp::v1::card_action::Action::HoldFire(_) => crate::rote::Act::HoldFire,
                 },
             });
         }

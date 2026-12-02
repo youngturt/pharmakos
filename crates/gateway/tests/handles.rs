@@ -183,6 +183,7 @@ fn config_of(match_id: &str) -> Config {
         segment_lengths_ms: vec![SEGMENT_MS],
         round_limit: ROUNDS,
         preset: pharmakos_gateway::probation::Preset::Custom,
+        first_round: None,
     }
 }
 
@@ -214,6 +215,7 @@ fn pristine() -> Host {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: ROUNDS,
+            first_round: None,
         },
         None,
     )

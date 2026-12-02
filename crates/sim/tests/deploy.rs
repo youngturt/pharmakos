@@ -77,6 +77,7 @@ fn world(segment_ms: i32) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")

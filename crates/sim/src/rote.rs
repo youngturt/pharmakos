@@ -10,7 +10,11 @@
 //! machine with no true card rests, and a Sentry at rest holds its fire.
 //!
 //! S4's slice 1 has one kind of machine, the Sentry, one reading
-//! ([`Reading::MotionInArc`]) and one action ([`Act::Fire`]). A rote is data:
+//! ([`Reading::MotionInArc`]) and one action ([`Act::Fire`]); slice 2 adds the
+//! challenge's two readings ([`Reading::Answered`],
+//! [`Reading::UnansweredInArc`]) and [`Act::HoldFire`]. A card needs the grade
+//! of holdfast its words need ([`Card::needs`]): below it the card is skipped
+//! (`holdfast.md`, section 3, rule 3; [`crate::holdfast`]). A rote is data:
 //! two small ids a card, stored at the beacon whose commander installed it
 //! ([`RoteTable`]). The rote's name and its cards' labels are the player's and
 //! stay in the sealed playbook; the tick never reads a string.
@@ -49,6 +53,11 @@ pub const MAX_ROTE_CARDS: usize = 8;
 pub enum Reading {
     /// Something moved inside the machine's arc on this beat.
     MotionInArc,
+    /// A contact the machine is challenging has answered (needs Vouched).
+    Answered,
+    /// Something moved inside the arc on this beat and has run its
+    /// challenge's time without answering (needs Vouched).
+    UnansweredInArc,
 }
 
 impl Reading {
@@ -57,7 +66,25 @@ impl Reading {
     pub const fn id(self) -> u8 {
         match self {
             Reading::MotionInArc => 1,
+            Reading::Answered => 2,
+            Reading::UnansweredInArc => 3,
         }
+    }
+
+    /// The grade of holdfast the reading needs at the machine's Stake.
+    #[must_use]
+    pub const fn needs(self) -> crate::holdfast::Grade {
+        match self {
+            Reading::MotionInArc => crate::holdfast::Grade::Unkeyed,
+            Reading::Answered | Reading::UnansweredInArc => crate::holdfast::Grade::Vouched,
+        }
+    }
+
+    /// Whether the reading reads a challenge, which a machine puts only while
+    /// its rote holds such a card.
+    #[must_use]
+    pub const fn challenges(self) -> bool {
+        matches!(self, Reading::Answered | Reading::UnansweredInArc)
     }
 
     /// The reading an id names, or `None` for one this build does not define.
@@ -65,6 +92,8 @@ impl Reading {
     pub const fn from_id(id: u8) -> Option<Reading> {
         match id {
             1 => Some(Reading::MotionInArc),
+            2 => Some(Reading::Answered),
+            3 => Some(Reading::UnansweredInArc),
             _ => None,
         }
     }
@@ -75,6 +104,8 @@ impl Reading {
 pub enum Act {
     /// Fire the machine's weapon at the nearest contact the reading found.
     Fire,
+    /// Hold the machine's fire on this beat, reading no card below.
+    HoldFire,
 }
 
 impl Act {
@@ -83,6 +114,16 @@ impl Act {
     pub const fn id(self) -> u8 {
         match self {
             Act::Fire => 1,
+            Act::HoldFire => 2,
+        }
+    }
+
+    /// The grade of holdfast the action needs: none above Unkeyed in slice
+    /// 2, since firing and holding fire are a raw machine's own.
+    #[must_use]
+    pub const fn needs(self) -> crate::holdfast::Grade {
+        match self {
+            Act::Fire | Act::HoldFire => crate::holdfast::Grade::Unkeyed,
         }
     }
 
@@ -91,6 +132,7 @@ impl Act {
     pub const fn from_id(id: u8) -> Option<Act> {
         match id {
             1 => Some(Act::Fire),
+            2 => Some(Act::HoldFire),
             _ => None,
         }
     }
@@ -103,6 +145,16 @@ pub struct Card {
     pub when: Reading,
     /// What the machine does when the reading is true.
     pub act: Act,
+}
+
+impl Card {
+    /// The grade of holdfast the card needs: the higher of its reading's and
+    /// its action's (`holdfast.md`, section 2: "a card may use only the words
+    /// that the grade in force at its Stake allows").
+    #[must_use]
+    pub fn needs(self) -> crate::holdfast::Grade {
+        self.when.needs().max(self.act.needs())
+    }
 }
 
 /// The Sentry's basic rote, `sentry.basic`: one card, "when something moves

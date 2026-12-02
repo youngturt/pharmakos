@@ -61,6 +61,7 @@ fn world_with(rules: RulesTable, seats: u32, segment_ms: i32) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -1726,6 +1727,9 @@ fn collapse_credits_the_blast() {
     // Re-blessed by S3's `pred`: a seat sees the other's structure, so the
     // sighted-blueprint block (snapshot 16) is hashed; the hash moved and the
     // run did not (with the block written out, the old values hold).
+    // Re-blessed by S4's slice 2 (decisions-log item 259): the match's
+    // first-round setting is hashed with the match state; the hash moved and
+    // the run did not.
     let pinned: Vec<(u32, u64)> = first
         .iter()
         .copied()
@@ -1734,9 +1738,9 @@ fn collapse_credits_the_blast() {
     assert_eq!(
         pinned,
         vec![
-            (CUT_TICK - 1, 0x35f3_c4b4_07df_3317),
-            (CUT_TICK, 0xead2_26a3_5736_1ad5),
-            (CUT_TICK + 1, 0x5fc3_cb25_9325_5ff8),
+            (CUT_TICK - 1, 0xab8f_e020_968d_11f1),
+            (CUT_TICK, 0x3880_8ea8_5b10_081d),
+            (CUT_TICK + 1, 0x75bf_7a6e_2e9a_c214),
         ],
         "the staged blast's chain at the cut"
     );
@@ -1838,6 +1842,7 @@ fn a_collapse_row_no_search_can_use_is_refused_at_load() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![600_000],
                 round_limit: 3,
+                first_round: None,
             },
         });
         match refused {

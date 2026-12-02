@@ -1005,6 +1005,7 @@ fn resumed_edited_for(
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut host = pharmakos_gateway::host::Host::open(&config, None).expect("a match");

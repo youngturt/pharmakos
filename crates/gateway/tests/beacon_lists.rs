@@ -71,6 +71,7 @@ fn resumed_for(policy: FogPolicy, segment_ms: i32, edit: impl FnOnce(&mut World)
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut host = Host::open(&config, None).expect("a match");

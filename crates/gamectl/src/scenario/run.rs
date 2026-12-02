@@ -1022,6 +1022,7 @@ fn open(root: &Path, scenario: &Scenario, rules: RulesTable) -> Result<Surface, 
             match_settings: MatchSettings {
                 segment_lengths_ms: scenario.segment_lengths_ms.clone(),
                 round_limit: scenario.round_limit,
+                first_round: None,
             },
         },
         library,

@@ -60,7 +60,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-126 messages. A field's name is the one the canonical form writes, which is
+130 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -69,6 +69,8 @@ gp.v1.AddBuildTargetRow
 
 gp.v1.All
   items                        1   repeated gp.v1.Condition
+
+gp.v1.Answered
 
 gp.v1.Any
   items                        1   repeated gp.v1.Condition
@@ -199,6 +201,7 @@ gp.v1.Card
 gp.v1.CardAction
   oneof: action
   fire                         1   gp.v1.Fire
+  hold_fire                    2   gp.v1.HoldFire
 
 gp.v1.CmdrHpPct
   cmp                          1   gp.v1.CmdrHpPct.Cmp
@@ -328,6 +331,8 @@ gp.v1.Handler
   resume_at_label              7   string
   note                         8   string
 
+gp.v1.HoldFire
+
 gp.v1.HoldStep
   ms                           1   int32
 
@@ -357,6 +362,7 @@ gp.v1.InterfaceRow
   remove_build_target          6   gp.v1.RemoveBuildTargetRow
   queue_structure              7   gp.v1.QueueStructureRow
   install_rote                 8   gp.v1.InstallRoteRow
+  press                        9   gp.v1.PressRow
   recycle_structure            10  gp.v1.RecycleStructureRow
 
 gp.v1.InterfaceStep
@@ -472,6 +478,9 @@ gp.v1.Playbook
   reserved 6
   reserved dispatch, on_death
 
+gp.v1.PressRow
+  kind                         1   gp.v1.PressRow.Kind
+
 gp.v1.Program
   oneof: kind
   builtin                      1   gp.v1.BuiltinProgram
@@ -491,6 +500,8 @@ gp.v1.Rally
 gp.v1.Reading
   oneof: reading
   motion_in_arc                1   gp.v1.MotionInArc
+  answered                     2   gp.v1.Answered
+  unanswered_in_arc            3   gp.v1.UnansweredInArc
 
 gp.v1.RecycleRow
 
@@ -595,6 +606,7 @@ gp.v1.RulesTable.InterfaceTimes
   place_beacon_deploy_ms       10  int32
   install_rote_ms              11  int32
   recycle_structure_ms         12  int32
+  press_vouch_ms               13  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -637,6 +649,7 @@ gp.v1.RulesTable.Match
   lull_ms                      2   int32
   decision_tick_ms             3   int32
   first_lull_ms                4   int32
+  first_round                  5   gp.v1.RulesTable.Match.FirstRound
 
 gp.v1.RulesTable.Materials
   blast_levels                 1   gp.v1.RulesTable.Materials.BlastLevels
@@ -691,6 +704,7 @@ gp.v1.RulesTable.Structures
   resonance_spire_build_ms     11  uint32
   sentry                       12  gp.v1.RulesTable.StructureKind
   sentry_fires_on_own_keybearer 13  bool
+  sentry_challenge_ms          14  uint32
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -797,6 +811,8 @@ gp.v1.Toward
 gp.v1.Treasury
   dollars                      1   gp.v1.IntCompare
 
+gp.v1.UnansweredInArc
+
 gp.v1.VentPick
   rank                         1   gp.v1.FeatureRef.Rank
   coverage                     2   gp.v1.FeatureRef.Coverage
@@ -816,7 +832,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-22 of them. JSON spells an enum by value name.
+24 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -952,6 +968,16 @@ gp.v1.Playbook.Kind
   PLAYBOOK                         1
   TEMPLATE                         2
   SAMPLE                           3
+
+gp.v1.PressRow.Kind
+  KIND_UNSPECIFIED                 0
+  VOUCH                            1
+
+gp.v1.RulesTable.Match.FirstRound
+  FIRST_ROUND_UNSPECIFIED          0
+  COLD_START                       1
+  HOME_VOUCHED                     2
+  WARM_START                       3
 
 
 ## Diagnostics

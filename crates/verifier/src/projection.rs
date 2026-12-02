@@ -550,7 +550,9 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
                         // A structure's recycle buys nothing, and its refund
                         // is not projected, as a beacon's is not
                         // (decisions-log item 249).
-                        | interface_row::Row::RecycleStructure(_),
+                        | interface_row::Row::RecycleStructure(_)
+                        // A press buys nothing: it is the Keybearer's hand.
+                        | interface_row::Row::Press(_),
                     )
                     | None => {}
                 }

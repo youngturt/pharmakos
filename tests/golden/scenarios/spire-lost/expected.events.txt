@@ -36,6 +36,10 @@
 3600	recap_opened	-
 3600	settled	0
 3600	settled	1
+3600	stake_entered	0
+3600	stake_entered	0
+3600	stake_entered	1
+3600	stake_entered	1
 3600	lull_opened	-
 3600	plan_sealed	0
 3600	plan_sealed	1
@@ -63,6 +67,8 @@
 9600	settled	0
 9600	settled	1
 9600	licence_awarded	0
+9600	stake_entered	0
+9600	stake_entered	0
 9600	lull_opened	-
 9600	plan_sealed	0
 9600	plan_sealed	1

@@ -231,6 +231,7 @@ fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit: ROUNDS,
+                first_round: None,
             },
         },
         None,

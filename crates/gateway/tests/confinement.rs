@@ -2778,6 +2778,16 @@ fn surface_calls_no_save_seam(surface_text: &str, needles: &[(&str, &str)]) {
 /// for "none", nothing to see where no match is hosted -- and says so here.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
+        "save.rs",
+        "self.config.first_round.map_or(Json::Null, |setting| {",
+        "a save writes a config with no first-round setting as `null`, the preset's own, which is what `None` means and what the reader reads back (S4's slice 2)",
+    ),
+    (
+        "save.rs",
+        "setting.map_or_else(|| String::from(\"-\"), |setting| setting.name().to_owned())",
+        "a resume's refusal says a config with no first-round setting as `-`, the config line's own spelling of the preset's own (S4's slice 2)",
+    ),
+    (
         "surface.rs",
         ".map_or_else(LiveVision::default, |host| LiveVision::of(host.world()));",
         "with no match hosted there is no sensor at all, so nobody witnesses an event: the vision is blind, as `serve::vision_of`'s is",
@@ -2816,11 +2826,6 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
         "serve.rs",
         ".map_or_else(|| String::from(\"-\"), |seat| seat.to_string());",
         "the config line spells no human seat `-` (`ConfigLine`'s format)",
-    ),
-    (
-        "serve.rs",
-        "let eighth = trimmed.split('\\t').nth(7).unwrap_or(\"\");",
-        "a config line of seven fields is a new match: the eighth is absent, read as the empty field the format allows",
     ),
     (
         "serve.rs",

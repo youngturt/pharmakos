@@ -355,6 +355,8 @@ pub(crate) struct Times {
     pub(crate) install_rote: i64,
     /// `recycle_structure_ms` (decisions-log item 249).
     pub(crate) recycle_structure: i64,
+    /// `press_vouch_ms` (S4's slice 2).
+    pub(crate) press_vouch: i64,
     /// `switch_mandate_ms`.
     pub(crate) switch_mandate: i64,
     /// `recycle_ms`.
@@ -395,6 +397,7 @@ impl Times {
             install_rote: rate("install_rote_ms", times.install_rote_ms, true)?,
             // Easy writes no such row, and the sim loads a zero one.
             recycle_structure: rate("recycle_structure_ms", times.recycle_structure_ms, false)?,
+            press_vouch: rate("press_vouch_ms", times.press_vouch_ms, true)?,
             switch_mandate: rate("switch_mandate_ms", times.switch_mandate_ms, false)?,
             recycle: rate("recycle_ms", times.recycle_ms, false)?,
             place_beacon_deploy: rate(

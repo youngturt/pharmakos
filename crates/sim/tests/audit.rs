@@ -75,6 +75,7 @@ fn world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![2_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")
@@ -327,6 +328,7 @@ fn four_seat_world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![2_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")

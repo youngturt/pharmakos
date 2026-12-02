@@ -198,6 +198,7 @@ fn client_path(scenario: &Scenario) -> String {
                     .map(|segment| segment.length_ms)
                     .collect(),
                 round_limit: DEFAULT_ROUND_LIMIT,
+                first_round: None,
             },
         },
         None,

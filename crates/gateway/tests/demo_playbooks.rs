@@ -71,6 +71,7 @@ fn lobby_match() -> Surface {
             // Empty is the rules table's own ladder: the lobby's `-`.
             segment_lengths_ms: Vec::new(),
             round_limit: LOBBY_ROUND_LIMIT,
+            first_round: None,
         },
         Some(support::library_folder()),
     )

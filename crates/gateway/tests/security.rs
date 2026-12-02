@@ -609,6 +609,7 @@ fn the_private_match_cache_says_what_it_is() {
             segment_lengths_ms: Vec::new(),
             round_limit: 3,
             rules_hash: 0,
+            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
         },
     )
     .expect("opened");

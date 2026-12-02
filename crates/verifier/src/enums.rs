@@ -147,6 +147,16 @@ impl Visit for Enums<'_> {
                     *priority,
                 );
             }
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
+                && pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind).is_err()
+            {
+                self.raw::<pharmakos_proto::gp::v1::press_row::Kind>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["press", "kind"],
+                    "kind",
+                    press.kind,
+                );
+            }
         }
     }
 

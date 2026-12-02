@@ -83,6 +83,7 @@ fn world(segments: &[i32]) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: segments.to_vec(),
             round_limit: u32::try_from(segments.len()).expect("a few segments"),
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")
@@ -336,6 +337,7 @@ fn midpoint(choice: SeamChoice, carved: &[(&str, Option<usize>)]) -> (Runner, Be
         match_settings: MatchSettings {
             segment_lengths_ms: vec![180_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map");

@@ -157,6 +157,31 @@ message RulesTable {
     //
     // PLACEHOLDER: value is Tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     int32 first_lull_ms = 4;
+
+    // How the first round treats trust: the match setting's default, which
+    // the match's own settings override (S4's slice 2; docs/design/
+    // holdfast.md, section 10; decisions-log item 229, point 58, which ruled
+    // the setting and its three values). A standard match plays Cold start;
+    // the newcomers' Probation preset plays Home vouched, set by the preset
+    // and not by this row. Unset is refused.
+    FirstRound first_round = 5;
+
+    enum FirstRound {
+      FIRST_ROUND_UNSPECIFIED = 0;
+
+      // Every Stake starts Unkeyed, the founding Stake too; a Stake is
+      // entered at a settlement and may be vouched after.
+      COLD_START = 1;
+
+      // The founding Stake starts with a hand vouch on its record; other
+      // Stakes as under Cold start.
+      HOME_VOUCHED = 2;
+
+      // The founding Stake starts with a hand vouch, and every Stake is
+      // entered the moment it is driven, so it may be vouched on any later
+      // visit.
+      WARM_START = 3;
+    }
   }
 
   // Locomotion and pathing (item 59, item 69).
@@ -277,6 +302,13 @@ message RulesTable {
     // The `recycle_structure` row's time (decisions-log item 249): the
     // owner's 2.5 s of 2026-11-29.
     int32 recycle_structure_ms = 12;       // 2500
+
+    // A vouch press (`InterfaceRow.press` with `kind: VOUCH`; holdfast.md,
+    // section 6: "a vouch press on site takes a few seconds"). The sim, the
+    // verifier and the operator price the row by it.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    int32 press_vouch_ms = 13;             // 3000
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read
@@ -910,6 +942,15 @@ message RulesTable {
     // JSON omits the key, as it omits the Generator's zero draw. Nothing
     // reads it until slice 1's sim lane.
     bool sentry_fires_on_own_keybearer = 13;  // point 70: false
+
+    // How long a Sentry's challenge runs before its answer, or the lack of
+    // one, is read, in game milliseconds (S4's slice 2; holdfast.md,
+    // sections 4 and 6: "a challenge takes time to answer, so a fast mover can
+    // cross the arc before the answer is read"). The sim reads it at load,
+    // refused unless it is a positive whole number of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    uint32 sentry_challenge_ms = 14;          // 1000
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;

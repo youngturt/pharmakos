@@ -438,6 +438,15 @@ fn check_interface(
                     );
                 }
             }
+            // A press names its kind; the sim's compile refuses a press of
+            // none (S4's slice 2).
+            Some(interface_row::Row::Press(press)) => {
+                if press.kind == 0 {
+                    out.emit(
+                        Diag::new("E0111", pointer::child(&row_at, "press")).arg("field", "kind"),
+                    );
+                }
+            }
             Some(
                 interface_row::Row::SetMandate(_)
                 | interface_row::Row::SetMandateSettings(_)

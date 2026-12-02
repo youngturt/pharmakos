@@ -58,6 +58,7 @@ fn runner() -> Runner {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![600_000],
                 round_limit: 1,
+                first_round: None,
             },
         })
         .expect("the golden seed makes a world"),
