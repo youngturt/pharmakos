@@ -28,13 +28,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use pharmakos_operator::easy::SENTRY_CALLS;
 use pharmakos_operator::easy::{
     ARC_CALLS, CARRIED_DRAFT_ID, CORE_DIG_MAX_DEPTH, EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET,
     EASY_CANDIDATES, LAST_SEAL_CALLS, PAGES_MAX, RAID_FORCE_SIZE, RAID_TARGETS_MAX,
     SAFE_MAX_RAISED, STONE_CALLS, STONE_TARGETS_MAX, SURVEY_PROBE_CALLS, TAP_PROBE_LISTED_FLOOR,
     TAP_PROBE_VERIFIES,
 };
+use pharmakos_operator::easy::{KIN_CALLS, SENTRY_CALLS};
 use pharmakos_operator::{
     Easy, FailedStones, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, Submitted,
     TapsUnread,
@@ -281,6 +281,13 @@ struct Script {
     /// The core's Build list `get_beacon` answers (S4's slice 1: a destroyed
     /// Sentry's target stays on it).
     core_targets: Vec<Json>,
+    /// The core's holdfast as `get_view` tells its seat (S4's slice 2): its
+    /// grade's wire name and its entry, if told. `None` shows no beacon
+    /// entity, as the stub's view did before.
+    core_hold: Option<(&'static str, Option<bool>)>,
+    /// `get_vocabulary`'s rotes, each a name and its install row's text;
+    /// `None` refuses the method with `FORBIDDEN_SCOPE`.
+    rotes: Option<Vec<(&'static str, String)>>,
     /// FULL verifies of a plan whose composing patch writes the Sentry's
     /// step do not qualify, with this error, which no machine fix answers.
     sentry_fails: Option<&'static str>,
@@ -352,6 +359,8 @@ impl Script {
             sentry_ground: None,
             headings: BTreeMap::new(),
             core_targets: Vec::new(),
+            core_hold: None,
+            rotes: None,
             sentry_fails: None,
             refuse_patch: None,
             arc_warns: std::cell::RefCell::new(std::collections::VecDeque::new()),
@@ -549,6 +558,7 @@ impl Script {
                 "build_targets",
                 Json::Array(self.core_targets.clone()),
             )])),
+            "get_vocabulary" => self.get_vocabulary(),
             "save_draft" => {
                 let id = params
                     .get("draft_id")
@@ -734,10 +744,48 @@ impl Script {
         ]))
     }
 
+    /// `get_vocabulary`'s rotes, or its refusal when the script holds none.
+    fn get_vocabulary(&self) -> Json {
+        let Some(rotes) = &self.rotes else {
+            return Script::refuse("FORBIDDEN_SCOPE");
+        };
+        self.ok(obj(vec![(
+            "rotes",
+            Json::Array(
+                rotes
+                    .iter()
+                    .map(|(name, row)| {
+                        obj(vec![
+                            ("name", Json::String((*name).to_owned())),
+                            ("skeleton_json", Json::String(row.clone())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        )]))
+    }
+
     fn get_view(&self, cursor: &str) -> Json {
         let next = self.next_page(cursor);
         let last = next.is_empty() && self.paging != Paging::ViewNeverComplete;
         let entities: Vec<Json> = if last {
+            let core = self
+                .core_hold
+                .and_then(|hold| Some((hold, self.beacons.iter().find(|b| b.core)?)))
+                .map(|((grade, entered), core)| {
+                    let mut row = vec![
+                        ("id", Json::String(core.id.clone())),
+                        ("kind", Json::String(String::from("beacon"))),
+                        ("subtype", Json::String(String::new())),
+                        ("owner", Json::String(format!("seat.{}", core.owner))),
+                        ("at", voxel_json(core.at)),
+                        ("grade", Json::String(grade.to_owned())),
+                    ];
+                    if let Some(entered) = entered {
+                        row.push(("entered", Json::Bool(entered)));
+                    }
+                    obj(row)
+                });
             self.entities
                 .iter()
                 .map(|entity| {
@@ -753,6 +801,7 @@ impl Script {
                     }
                     obj(row)
                 })
+                .chain(core)
                 .collect()
         } else {
             Vec::new()
@@ -5456,7 +5505,7 @@ fn a_sentry_still_warned_or_with_no_fix_is_taken_out() {
 /// target, the Fix, the second verify and the removal.
 #[test]
 fn a_qualifying_round_spends_every_sentry_call() {
-    let world = guarded([-12, 0]);
+    let world = kin(guarded([-12, 0]), ("unkeyed", Some(true)));
     world
         .arc_warns
         .borrow_mut()
@@ -5482,8 +5531,187 @@ fn a_qualifying_round_spends_every_sentry_call() {
             .count(),
         1
     );
-    assert_eq!(SENTRY_CALLS, 2 + ARC_CALLS);
+    assert_eq!(
+        script
+            .transcript
+            .iter()
+            .filter(|line| line.starts_with("get_vocabulary"))
+            .count(),
+        1
+    );
+    assert_eq!(SENTRY_CALLS, 2 + KIN_CALLS + ARC_CALLS);
     assert!(played.calls <= EASY_CALL_BUDGET);
+}
+
+/// The kin-mark rote's install row, as `get_vocabulary` sends the library's.
+const KIN_ROW: &str = r#"{"install_rote":{"rote":{"id":"sentry.kin","machine":"sentry","cards":[{"label":"a friend answers","when":{"answered":{}},"act":{"hold_fire":{}}},{"label":"a stranger moves","when":{"unanswered_in_arc":{}},"act":{"fire":{}}}]}}}"#;
+
+/// `world` whose view tells its core's holdfast as `hold` (a grade's wire
+/// name and its entry) and whose library holds the basic and the kin-mark
+/// rotes (S4's slice 2; decisions-log item 261).
+fn kin(mut world: Script, hold: (&'static str, Option<bool>)) -> Script {
+    world.core_hold = Some(hold);
+    world.rotes = Some(vec![
+        (
+            "sentry.basic",
+            String::from(
+                r#"{"install_rote":{"rote":{"id":"sentry.basic","machine":"sentry","cards":[]}}}"#,
+            ),
+        ),
+        ("sentry.kin", String::from(KIN_ROW)),
+    ]);
+    world
+}
+
+/// The steps the composing patch writes under `label`.
+fn steps_labelled(transcript: &[String], label: &str) -> Vec<Json> {
+    composing_ops(transcript)
+        .iter()
+        .filter_map(|op| op.get("value"))
+        .flat_map(|value| match value {
+            Json::Array(steps) => steps.clone(),
+            other => vec![other.clone()],
+        })
+        .filter(|step| step.get("label").and_then(text) == Some(label))
+        .collect()
+}
+
+/// The first member name of each of a step's rows, in order.
+fn row_kinds(step: &Json) -> Vec<String> {
+    match step
+        .get("interface")
+        .and_then(|interface| interface.get("rows"))
+    {
+        Some(Json::Array(rows)) => rows
+            .iter()
+            .filter_map(|row| match row {
+                Json::Object(members) => members.first().map(|(name, _)| name.clone()),
+                _ => None,
+            })
+            .collect(),
+        other => panic!("a step with rows, not {other:?}"),
+    }
+}
+
+/// At a core the Ledger has entered and no hand has vouched, the raise
+/// starts with a vouch by hand and the kin-mark rote's install, ahead of the
+/// Build target, so a target that fails does not take them with it; at a
+/// vouched core, the install alone; at a core not yet entered, neither, and
+/// the vocabulary is not asked (decisions-log item 261).
+#[test]
+fn the_raise_starts_with_the_kin_mark_rows_the_cores_holdfast_allows() {
+    for (hold, rows, asked) in [
+        (
+            ("unkeyed", Some(true)),
+            vec!["press", "install_rote", "add_build_target"],
+            1,
+        ),
+        (
+            ("vouched", None),
+            vec!["install_rote", "add_build_target"],
+            1,
+        ),
+        (("unkeyed", Some(false)), vec!["add_build_target"], 0),
+    ] {
+        let (script, played) = play(kin(guarded([-12, 0]), hold));
+        assert_eq!(played.sentry, SentryRound::Raised { facing: 2 }, "{hold:?}");
+        assert_eq!(played.kin_unread, None);
+        let steps = steps_labelled(&script.transcript, "raise_sentry");
+        let step = steps.first().expect("the raise");
+        assert_eq!(row_kinds(step), rows, "{hold:?}");
+        let compacted = compact(step);
+        assert_eq!(
+            compacted.contains(r#""kind": "VOUCH""#),
+            rows.first() == Some(&"press"),
+            "{compacted}"
+        );
+        assert_eq!(compacted.contains(r#""id": "sentry.kin""#), asked == 1);
+        assert_eq!(
+            script
+                .transcript
+                .iter()
+                .filter(|line| line.starts_with("get_vocabulary"))
+                .count(),
+            asked,
+            "{hold:?}"
+        );
+        assert_eq!(
+            played.why.contains("sentry.kin"),
+            asked == 1,
+            "{}",
+            played.why
+        );
+    }
+}
+
+/// A Sentry that stands facing clear gets a step of the kin-mark rows alone,
+/// `kin_mark`, and the round says it kinned; a turn starts with them too.
+#[test]
+fn a_standing_sentry_gets_the_kin_mark_rows_in_a_step_of_their_own_or_its_turn() {
+    let (script, played) = play(kin(
+        standing_at(guarded([-12, 0]), [32, 28], 49_152),
+        ("unkeyed", Some(true)),
+    ));
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.sentry, SentryRound::Kinned { facing: 2 });
+    let steps = steps_labelled(&script.transcript, "kin_mark");
+    assert_eq!(steps.len(), 1);
+    let step = steps.first().unwrap();
+    assert_eq!(row_kinds(step), ["press", "install_rote"]);
+    assert!(
+        compact(step).contains(r#""beacon": { "beacon_id": "b_00" }"#),
+        "{}",
+        compact(step)
+    );
+    assert!(
+        played
+            .why
+            .contains("Vouch for the core b_00 by hand and install sentry.kin"),
+        "{}",
+        played.why
+    );
+
+    let (script, played) = play(kin(
+        standing_at(guarded([-12, 0]), [32, 28], 0),
+        ("vouched", None),
+    ));
+    assert_eq!(played.sentry, SentryRound::Faced { from: 1, facing: 2 });
+    let steps = steps_labelled(&script.transcript, "turn_sentry");
+    let step = steps.first().expect("the turn");
+    assert_eq!(row_kinds(step), ["install_rote", "install_rote"]);
+    let compacted = compact(step);
+    let rote = compacted.find(r#""id": "sentry.kin""#).expect("the rote");
+    let turn = compacted.find(r#""turn""#).expect("the turn");
+    assert!(rote < turn, "the rote first: {compacted}");
+    assert!(!compacted.contains("VOUCH"), "{compacted}");
+}
+
+/// A refused vocabulary read leaves the kin-mark rows out, says so in the
+/// round's report, and costs the round nothing else: the Sentry is raised.
+/// A library with no `sentry.kin` leaves them out with nothing to say.
+#[test]
+fn a_vocabulary_that_does_not_answer_leaves_the_kin_mark_rows_out_and_is_said() {
+    let mut world = kin(guarded([-12, 0]), ("unkeyed", Some(true)));
+    world.rotes = None;
+    let (script, played) = play(world);
+    assert_eq!(played.sentry, SentryRound::Raised { facing: 2 });
+    assert_eq!(
+        played
+            .kin_unread
+            .as_ref()
+            .map(|refused| refused.code.as_str()),
+        Some("FORBIDDEN_SCOPE")
+    );
+    let steps = steps_labelled(&script.transcript, "raise_sentry");
+    assert_eq!(row_kinds(steps.first().unwrap()), ["add_build_target"]);
+
+    let mut world = kin(guarded([-12, 0]), ("unkeyed", Some(true)));
+    world.rotes = Some(Vec::new());
+    let (script, played) = play(world);
+    assert_eq!(played.sentry, SentryRound::Raised { facing: 2 });
+    assert_eq!(played.kin_unread, None);
+    let steps = steps_labelled(&script.transcript, "raise_sentry");
+    assert_eq!(row_kinds(steps.first().unwrap()), ["add_build_target"]);
 }
 
 /// The repair of last resort still takes out the right step with the

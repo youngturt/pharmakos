@@ -274,6 +274,16 @@ pub fn operator_sentry_refused(method: &str, code: &str, message: &str) -> Strin
     )
 }
 
+/// A built-in seat's read of the kin-mark rote was refused, or did not
+/// read, so its Sentry's step went without it (decisions-log item 261).
+#[must_use]
+pub fn operator_kin_unread(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the kin-mark rote, so the \
+         Sentry's step neither vouched for the core nor installed it."
+    )
+}
+
 /// A built-in seat's Sentry was not composed: `why`, its own arithmetic or
 /// pricing.
 #[must_use]
