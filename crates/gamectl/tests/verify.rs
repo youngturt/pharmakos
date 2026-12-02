@@ -519,11 +519,12 @@ fn a_huge_file_is_refused_by_gamectl_under_the_preset() {
 }
 
 /// The lobby's line, which `gamectl` carries to open the preset's match, is
-/// the lobby's own: the lobby's Probation call is
-/// `HostLink.config_line(HostLink.match_id("local"), HostLink.LADDER)`
-/// (`godot/scripts/lobby.gd`), so its fields are `config_line`'s, in the
-/// order its `return` writes them, each the default `config_line` takes or
-/// the constant the lobby passes; the seed is also held to the sim's pin of
+/// the lobby's own: the lobby's Probation call is `HostLink.config_line` with the match id, the
+/// ladder, the seats, the seed and the preset as `HostLink`'s constants and
+/// the chooser's first round's setting (`godot/scripts/lobby.gd`), so its
+/// fields are `config_line`'s, in the order its `return` writes them, each the
+/// constant the lobby passes, the first round's setting being the chooser's
+/// first entry, `FIRST_ROUND` (`-`, the preset's own); the seed is also held to the sim's pin of
 /// the Probation seed (`crates/sim/tests/probation_seed.rs`). Read from the
 /// source, so a reorder of `config_line`'s fields is red here (fix pass 1 of
 /// #219, item 11).
@@ -545,7 +546,7 @@ fn the_preset_s_match_is_the_one_the_lobby_opens() {
     let lobby = read("godot/scripts/host_link.gd");
     assert!(
         read("godot/scripts/lobby.gd")
-            .contains("HostLink.config_line(HostLink.match_id(\"local\"), HostLink.LADDER)"),
+            .contains("HostLink.config_line(HostLink.match_id(\"local\"), HostLink.LADDER, HostLink.MATCH_SEATS, HostLink.MATCH_SEED, HostLink.PRESET, first_round_chosen())"),
         "the lobby's call is the one this test reads"
     );
     // `config_line`'s `return`: a format string, then `% [`, its fields in
@@ -565,8 +566,13 @@ fn the_preset_s_match_is_the_one_the_lobby_opens() {
         .expect("config_line's return names its fields");
     assert_eq!(
         order.len(),
-        7,
-        "the seven fields of a lobby's line: {order:?}"
+        8,
+        "the eight fields of a lobby's line: {order:?}"
+    );
+    let rounds = constant(&lobby, "FIRST_ROUNDS");
+    assert!(
+        rounds.starts_with(&format!("[\"{}\"", constant(&lobby, "FIRST_ROUND"))),
+        "the chooser's first entry is the first round's default: {rounds}"
     );
     let fields: Vec<&str> = pharmakos_gamectl::lobby::PROBATION_LINE
         .split('\t')
@@ -581,6 +587,7 @@ fn the_preset_s_match_is_the_one_the_lobby_opens() {
             "ladder" => constant(&lobby, "LADDER"),
             "round_limit()" => constant(&lobby, "ROUND_LIMIT"),
             "preset" => constant(&lobby, "PRESET"),
+            "first_round" => constant(&lobby, "FIRST_ROUND"),
             other => constant(&lobby, other),
         };
         assert_eq!(
