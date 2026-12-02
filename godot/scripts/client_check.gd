@@ -1139,6 +1139,7 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_the_dormant_box_through_the_rig(stage, editor, bridge, failures)
 	await _check_the_planning_wire(stage, editor, bridge, failures)
 	await _check_the_lists(editor, bridge, failures)
+	await _check_a_stakes_holdfast(editor, bridge, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
 	await _check_load_through_its_button(stage, editor, bridge, failures)
 	await _check_the_transport(bridge, failures)
@@ -1574,6 +1575,65 @@ func _check_a_sentrys_turn(editor: CanvasLayer, bridge: Node, sentry_at: Vector3
 	if vista.arc_of("s_own") != 0:
 		failures.append("the arc stayed drawn once the view sent no Sentry")
 	return true
+
+
+## A Stake's holdfast (S4's slice 2), drawn as the view sent it: the grade in force as a lit mark
+## on every beacon, the hollow mark where a pressed grade was sent, the pip where `entered` is
+## true; the heading says it in the string table's words; and Visit & change offers Vouch only
+## where the pip was sent, its click sending one visit whose one row is the press.
+func _check_a_stakes_holdfast(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	var beacon := func(id: String, owner: String, extra: Dictionary) -> Dictionary:
+		var entity := {"id": id, "kind": "beacon", "subtype": "", "owner": owner, "at": Vector3i(40, 40, 30), "title": "Beacon"}
+		entity.merge(extra)
+		return entity
+	vista.take_view({"entities": [
+		beacon.call("b_00", vista.my_seat, {"grade": "unkeyed", "entered": true}),
+		beacon.call("b_02", vista.my_seat, {"grade": "vouched"}),
+		beacon.call("b_03", vista.my_seat, {"grade": "unkeyed", "pressed": "vouched", "entered": false}),
+		beacon.call("e_09", "seat.9", {"grade": "vouched"}),
+	]})
+	vista.settle_markers()
+	for drawn in [["b_00", ["Grade", "Pip"]], ["b_02", ["Grade"]], ["b_03", ["Grade", "Pressed"]], ["e_09", ["Grade"]]]:
+		var marks: Node = vista.marker_node(String(drawn[0])).get_node_or_null("Holdfast")
+		var names: Array = []
+		if marks != null:
+			for child in marks.get_children():
+				names.append(String(child.name))
+		if names != drawn[1]:
+			failures.append("the holdfast: %s draws %s, not %s" % [drawn[0], names, drawn[1]])
+	var heading := EditorPanel.beacon_heading({"id": "b_03", "grade": "unkeyed", "pressed": "vouched", "entered": false})
+	var said := Strings.text("beacon_holdfast_not_entered", {"said": Strings.text("beacon_holdfast_pressed", {"said": Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_03"}), "grade": Strings.text("holdfast_grade_unkeyed")}), "pressed": Strings.text("holdfast_grade_vouched")})})
+	if heading != said:
+		failures.append("the holdfast: the heading says `%s`, not `%s`" % [heading, said])
+	if EditorPanel.beacon_heading({"id": "b_09"}) != Strings.text("beacon_heading", {"id": "b_09"}):
+		failures.append("the holdfast: a beacon sent no grade is headed with words of one")
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return state.get("rules_editable", false))
+	bridge.editor_describe_beacon("b_00")
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00"):
+		failures.append("the holdfast: b_00's detail never came")
+		vista.take_view({"entities": []})
+		return
+	for entered in [false, true]:
+		editor._visit_beacon = "b_00"
+		editor._visit_entered = entered
+		editor._visit_drawn = ""
+		editor._fill_visit_menu(bridge.editor_state())
+		if (editor._visit_menu.get_item_index(EditorPanel.ITEM_VOUCH) >= 0) != entered:
+			failures.append("the holdfast: Vouch is %s with the pip %s" % ["offered" if not entered else "not offered", "sent" if entered else "not sent"])
+	_patches.clear()
+	editor._on_menu(EditorPanel.ITEM_VOUCH)
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	vista.take_view({"entities": []})
+	var sent: Variant = JSON.parse_string(_patches[0]) if not _patches.is_empty() else null
+	var row: Variant = null
+	if sent is Array and sent.size() == 1:
+		var value: Dictionary = sent[0].get("value", {})
+		var rows: Array = value.get("interface", {}).get("rows", [])
+		if JSON.stringify(value.get("interface", {}).get("beacon", {})) == JSON.stringify({"beacon_id": "b_00"}):
+			row = rows[0] if rows.size() == 1 else null
+	if not (row is Dictionary and JSON.stringify(row) == JSON.stringify({"press": {"kind": "VOUCH"}})):
+		failures.append("the holdfast: Vouch sent %s, not one visit to b_00 whose one row is the press" % [_patches])
 
 
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the

@@ -1730,6 +1730,8 @@ impl PharmakosBridge {
                 (Ok(which), "queue") => editor.queue_structure(&beacon, which).is_ok(),
                 (Ok(which), "clear_list") => editor.clear_list(&beacon, which).is_ok(),
                 (Ok(which), "install_rote") => editor.install_rote(&beacon, which).is_ok(),
+                // One row, no entry to choose: `which` is read as nothing.
+                (Ok(_), "vouch") => editor.vouch(&beacon).is_ok(),
                 (Ok(_), _) => refused(editor, RuleEditRefusal::NotThisEditor),
             }
         })
@@ -2394,6 +2396,18 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
     dictionary.set(&"title".to_variant(), &entity.title.to_variant());
     if entity.building {
         dictionary.set(&"building".to_variant(), &true.to_variant());
+    }
+    // A beacon's holdfast as sent (S4's slice 2): `grade` on every beacon, `pressed` (the
+    // hollow mark) and `entered` (the pip) only where the view carried them, so an absent key
+    // is "draw no such mark", never one guessed.
+    if let Some(holdfast) = entity.holdfast {
+        dictionary.set(&"grade".to_variant(), &holdfast.grade.name().to_variant());
+        if let Some(pressed) = holdfast.pressed {
+            dictionary.set(&"pressed".to_variant(), &pressed.name().to_variant());
+        }
+        if let Some(entered) = holdfast.entered {
+            dictionary.set(&"entered".to_variant(), &entered.to_variant());
+        }
     }
     dictionary
 }

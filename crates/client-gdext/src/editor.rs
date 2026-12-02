@@ -3361,6 +3361,20 @@ impl Editor {
         self.ask_visit(beacon, outcome, None)
     }
 
+    /// Appends a visit to beacon `beacon` whose one row vouches for it by hand,
+    /// `{"press":{"kind":"VOUCH"}}` (S4's slice 2; decisions-log item 259): composed from the
+    /// click, as every Visit & change row is. Whether the Stake may be vouched is the Ledger's to
+    /// say (`E0517` refuses a vouch at a Stake it has not entered); the menu offers the row only
+    /// where the view's pip says it may (`entered`), and decides nothing of its own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Editor::queue_structure`].
+    pub fn vouch(&mut self, beacon: &str) -> Result<(), RuleEditRefusal> {
+        let outcome = self.visit_gate(beacon).map(|()| vocabulary::vouch_row());
+        self.ask_visit(beacon, outcome, None)
+    }
+
     /// Whether a Visit & change row for `beacon` can be composed now: the door is open, there is
     /// a text to append to, and the detail on hand is that beacon's.
     fn visit_gate(&self, beacon: &str) -> Result<(), RuleEditRefusal> {
@@ -6363,6 +6377,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         // The load itself owes a route estimate.
         let call = editor.next_call(false).expect("the estimate");
@@ -6813,6 +6828,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8430,6 +8446,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8698,6 +8715,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -9003,6 +9021,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let said = "waypoint 1 covers nothing: its step would fail `illegal_site`";
@@ -9042,6 +9061,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let settled = editor
@@ -9071,6 +9091,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
             let mut editor = loaded(EXPAND_EAST);
@@ -9531,6 +9552,7 @@ mod tests {
                 editor.remove_build_target("b_00", 0),
                 editor.queue_structure("b_00", 0),
                 editor.clear_list("b_00", 0),
+                editor.vouch("b_00"),
             ] {
                 assert_eq!(got, Err(RuleEditRefusal::Shut), "{door:?}");
                 assert_eq!(editor.status().key, format!("closed_{}", door.name()));
@@ -10429,6 +10451,22 @@ mod tests {
             editor.door = door;
             assert_eq!(editor.clear_list("b_00", 0), Err(RuleEditRefusal::Shut));
         }
+        assert!(!editor.has_pending_jobs(), "nothing was sent");
+    }
+
+    /// **S4's slice 2: Vouch is one exact step**, a visit to the beacon whose one row is the
+    /// press `{"press":{"kind":"VOUCH"}}`, and nothing else; a beacon whose detail is not on hand
+    /// is refused, and the door gates it (decisions-log item 262).
+    #[test]
+    fn a_vouch_is_one_press_row_at_its_beacon() {
+        let mut editor = lists_editor();
+        assert_eq!(editor.vouch("b_00"), Ok(()));
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"VOUCH"}}"#)
+        );
+        let mut editor = lists_editor();
+        assert_eq!(editor.vouch("b_01"), Err(RuleEditRefusal::NoDetail));
         assert!(!editor.has_pending_jobs(), "nothing was sent");
     }
 

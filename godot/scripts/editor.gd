@@ -221,6 +221,9 @@ const ITEM_LIST_ADD_TARGET := 32
 const ITEM_LIST_QUEUE := 33
 ## Install a rote: the library's rotes, as the vocabulary sends them (decisions-log item 255).
 const ITEM_LIST_ROTE := 34
+## Visit & change's Vouch (S4's slice 2): offered where the view's pip says the Ledger has
+## entered the Stake, a branch on what was sent; its one row is the bridge's.
+const ITEM_VOUCH := 35
 const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"], ITEM_LIST_ROTE: ["install_rote", "rotes", "menu_install_rote"]}
 ## A locked entry's sentence colour. PLACEHOLDER: the entry list's look — OWNER, at S6.
 const LOCKED_COLOUR := Color(0.65, 0.65, 0.65)
@@ -344,6 +347,9 @@ var _rule_slots: Array = []
 ## drawn from, the submenus built from it, and the setting a number field is open for.
 var _visit_beacon := ""
 var _visit_drawn := ""
+## The view's pip for the beacon the visit menu is open for (S4's slice 2): true only where the
+## view sent `entered` true.
+var _visit_entered := false
 var _visit_submenus: Array[PopupMenu] = []
 ## The entry list (S3's `fixp`, P6b finding 5): the vocabulary's mandates or blueprints, as the
 ## Visit & change row that opened it lists them, for the beacon the menu was open for.
@@ -903,7 +909,7 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	# The click maps onto get_beacon through the beacon's `b_NN` id (t16a notes section B,
 	# "T19" (4)); its description heads the panel while the menu is open.
 	bridge.editor_describe_beacon(id)
-	_beacon_label.text = Strings.text("beacon_heading", {"id": id})
+	_beacon_label.text = beacon_heading(beacon)
 	# The target choice is in the menu every time (the P6a finding): this beacon, or a
 	# selector chosen when the step starts. Alt held pre-selects the nearest own beacon.
 	_selector = SELECTORS[0] if alt else ""
@@ -919,6 +925,7 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 		_menu.set_item_checked(_menu.get_item_index(ITEM_SELECTOR + index), name == _selector)
 	_menu.add_separator()
 	_visit_beacon = id
+	_visit_entered = beacon.get("entered", false) == true
 	_visit_drawn = ""
 	_fill_visit_menu(bridge.editor_state())
 	_menu.add_submenu_node_item(Strings.text("menu_visit"), _visit_menu)
@@ -926,6 +933,22 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	_menu.add_item(Strings.text("menu_recycle"), ITEM_RECYCLE)
 	_menu.position = Vector2i(at)
 	_menu.popup()
+
+
+## A beacon's heading: its id, and its holdfast as the view sent it (S4's slice 2): the grade in
+## force, the pressed grade where the view sent one higher, and the pip's words where it sent
+## `entered`. Each word is the string table's for a grade the view named; nothing is worked out.
+static func beacon_heading(beacon: Dictionary) -> String:
+	var heading := Strings.text("beacon_heading", {"id": String(beacon.get("id", ""))})
+	if not beacon.has("grade"):
+		return heading
+	var grade := Strings.text("holdfast_grade_" + String(beacon["grade"]))
+	var said := Strings.text("beacon_holdfast", {"heading": heading, "grade": grade})
+	if beacon.has("pressed"):
+		said = Strings.text("beacon_holdfast_pressed", {"said": said, "pressed": Strings.text("holdfast_grade_" + String(beacon["pressed"]))})
+	if beacon.has("entered"):
+		said = Strings.text("beacon_holdfast_entered" if beacon["entered"] == true else "beacon_holdfast_not_entered", {"said": said})
+	return said
 
 
 func _on_ground_clicked(at: Vector3i, where: Vector2) -> void:
@@ -979,6 +1002,9 @@ func _on_menu(id: int) -> void:
 	if ENTRY_LISTS.has(id):
 		var vocabulary: Dictionary = bridge.editor_state().get("vocabulary", {})
 		open_entry_list(id, vocabulary.get(String(ENTRY_LISTS[id][1]), []), beside)
+		return
+	if id == ITEM_VOUCH:
+		bridge.editor_visit_row(_visit_beacon, "vouch", 0)
 		return
 	var target := _menu_target.duplicate()
 	if _selector != "":
@@ -1591,7 +1617,7 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		return
 	var detail: Dictionary = state.get("beacon_detail", {})
 	var vocabulary: Dictionary = state.get("vocabulary", {})
-	var drawn := var_to_str([_visit_beacon, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
+	var drawn := var_to_str([_visit_beacon, _visit_entered, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1633,6 +1659,8 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		_list_submenu(which, lists[which])
 	_visit_menu.add_item(Strings.text("menu_queue"), ITEM_LIST_QUEUE)
 	_visit_menu.add_item(Strings.text("menu_install_rote"), ITEM_LIST_ROTE)
+	if _visit_entered:
+		_visit_menu.add_item(Strings.text("menu_vouch"), ITEM_VOUCH)
 
 
 ## The id of a list submenu's clear item; its entry lines take the ids after it.

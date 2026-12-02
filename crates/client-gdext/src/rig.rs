@@ -3373,6 +3373,7 @@ mod tests {
                     look: None,
                     title: String::new(),
                     building: false,
+                    holdfast: None,
                 }]);
             }
         };
