@@ -1519,8 +1519,9 @@ jobs:
     # §16's tick p99 of at most 25 ms and at least 4x real time (a mean of at most 12.5 ms),
     # is certified by recorded runs on the owner's machine under Windows and WSL2 Linux, the
     # slower deciding, because a wall-clock budget is a property of the machine. This job
-    # runs the same load (crates/bench/tests/g3_real.rs's `g3_budget_segment`: the gate's
-    # layout under the bench rules for one 8-minute segment) on a hosted runner and fails
+    # runs the gate's load (crates/bench/tests/g3_real.rs's `g3_budget_segment`: the gate's
+    # layout under the bench rules for one 8-minute segment, from S4's slice 1 with 24
+    # Sentries standing round every core, decisions-log item 257) on a hosted runner and fails
     # only when its tick p99 exceeds the whole 50 ms tick or its mean exceeds 25 ms, the
     # gate's numbers doubled: a regression that doubles the tick reddens it, a shared
     # runner's noise does not. It also fails whenever it gives no verdict (the build or the

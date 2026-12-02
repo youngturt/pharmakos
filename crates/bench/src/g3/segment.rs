@@ -45,6 +45,8 @@ use super::layout::{self, GATE_SEATS, LAID_OUT_BEACONS, MOST_BEACONS_PER_SEAT, Q
 use super::sight::{self, SightProbe};
 use super::stream::{CraterStream, StreamCounts};
 use super::support::FootingQuery;
+use pharmakos_sim::runner::LayoutMachines;
+
 use super::variant::{self, Override, SeatLoad};
 use crate::decision::hosted_budget_playbook;
 use crate::error::Error;
@@ -77,8 +79,8 @@ impl Sealed {
     }
 }
 
-/// The gate's load beyond its layout: whether its Attack beacons launch, and
-/// what every seat seals.
+/// The gate's load beyond its layout: whether its Attack beacons launch, what
+/// every seat seals, and whether Sentries stand.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct GateLoad {
     /// Whether the layout's Attack beacons carry [`layout::raid_settings`]'
@@ -86,6 +88,9 @@ pub struct GateLoad {
     pub raids: bool,
     /// What every seat seals.
     pub sealed: Sealed,
+    /// Whether [`layout::sentry_machines`]' Sentries stand round every core
+    /// with their rotes installed (S4's plan, step 2).
+    pub sentries: bool,
 }
 
 impl GateLoad {
@@ -94,6 +99,14 @@ impl GateLoad {
     pub const S2: GateLoad = GateLoad {
         raids: false,
         sealed: Sealed::BudgetCase,
+        sentries: false,
+    };
+
+    /// S2's load with Sentries standing round every core (S4's plan, step 2):
+    /// what G3′-real's alarm plays from slice 1.
+    pub const S2_SENTRIES: GateLoad = GateLoad {
+        sentries: true,
+        ..GateLoad::S2
     };
 
     /// The load with raids (E13), `budget_128` sealed: what `cert3` re-runs
@@ -101,6 +114,14 @@ impl GateLoad {
     pub const RAIDS: GateLoad = GateLoad {
         raids: true,
         sealed: Sealed::BudgetCase,
+        sentries: false,
+    };
+
+    /// The load with raids and Sentries standing: the raiders launch into the
+    /// Sentries' arcs, and the certifying runs measure it beside the others.
+    pub const RAIDS_SENTRIES: GateLoad = GateLoad {
+        sentries: true,
+        ..GateLoad::RAIDS
     };
 
     /// The load with raids and every seat's playbook at the size budget,
@@ -109,6 +130,7 @@ impl GateLoad {
     pub const RAIDS_AT_B: GateLoad = GateLoad {
         raids: true,
         sealed: Sealed::Shape(Shape::FullEval),
+        sentries: false,
     };
 }
 
@@ -156,6 +178,15 @@ pub struct Provenance {
     pub load: GateLoad,
     /// The layout's mandate settings rows: one per raiding Attack beacon.
     pub settings_rows: usize,
+    /// The Sentries the layout stood, every seat's.
+    pub sentries: usize,
+    /// The rotes installed for them, one at each core.
+    pub rotes: usize,
+    /// The machines' fingerprint ([`layout::machines_digest`]): their columns,
+    /// facings and rotes, which the layout's own digest does not cover.
+    pub machines_digest: u64,
+    /// The cards those rotes hold, all together.
+    pub rote_cards: usize,
 }
 
 /// One phase's sample over the segment.
@@ -244,6 +275,16 @@ pub struct SegmentReport {
     pub deaths: u64,
     /// Attack launches over the segment (`attack_launched` events).
     pub attack_launches: u64,
+    /// The Sentries' fire over the segment: each `fired_on_card`, a card's
+    /// shot that opens on a new target.
+    pub cards_fired: u64,
+    /// Of those, the shots that opened on the Sentry's own seat's units: a
+    /// raw sensor cannot tell friend from foe.
+    pub cards_fired_on_own: u64,
+    /// Of those, the shots that opened on another seat's units.
+    pub cards_fired_on_enemy: u64,
+    /// The Sentries standing when the segment ended, every seat's.
+    pub sentries_at_end: u64,
     /// Kill credits booked over the segment.
     pub kill_credits: u64,
     /// The support rule: regions that fell, the most passes and visits one
@@ -282,6 +323,7 @@ pub fn gate_load(share: Quarters) -> Result<SeatLoad, Error> {
     Ok(SeatLoad {
         laid_out_units: layout::units_per_seat(share)?,
         laid_out_beacons: MOST_BEACONS_PER_SEAT,
+        standing_sentries: 0,
     })
 }
 
@@ -292,6 +334,9 @@ struct Counters {
     deaths: u64,
     launches: u64,
     credits: u64,
+    fired: u64,
+    fired_on_own: u64,
+    fired_on_enemy: u64,
     served: u32,
     backlog: u32,
     passes: u64,
@@ -324,6 +369,26 @@ pub struct TickMarks {
 
 fn counters(world: &World) -> Result<Counters, Error> {
     let events = world.events();
+    // Each card's shot, by whose unit it opened on: the target's seat is bits
+    // 16-23 of the value, the machine's its own (`EventKind::FiredOnCard`).
+    let mut fired_on_own: u64 = 0;
+    let mut fired_on_enemy: u64 = 0;
+    for event in events
+        .iter()
+        .filter(|event| event.kind == EventKind::FiredOnCard)
+    {
+        let seat = event.seat.ok_or_else(|| {
+            Error::Drift("a card's shot carries no seat, which the sim always gives it".to_owned())
+        })?;
+        let held = if (event.value >> 16) & 0xff == i64::from(seat.raw()) {
+            &mut fired_on_own
+        } else {
+            &mut fired_on_enemy
+        };
+        *held = held
+            .checked_add(1)
+            .ok_or(Error::Overflow("the cards fired"))?;
+    }
     let count = |kinds: &[EventKind]| -> Result<u64, Error> {
         u64::try_from(
             events
@@ -363,6 +428,9 @@ fn counters(world: &World) -> Result<Counters, Error> {
         ])?,
         launches: count(&[EventKind::AttackLaunched])?,
         credits: count(&[EventKind::KillCredited])?,
+        fired: count(&[EventKind::FiredOnCard])?,
+        fired_on_own,
+        fired_on_enemy,
         served: serve.served,
         backlog: serve.backlog,
         passes: collapse.last_passes,
@@ -383,6 +451,21 @@ fn counters(world: &World) -> Result<Counters, Error> {
             failed: count(&[EventKind::StepFailed])?,
         },
     })
+}
+
+/// The live Sentries `world` holds, every seat's.
+fn sentries_standing(world: &World) -> Result<u64, Error> {
+    let structures = world.structures();
+    let sentry = pharmakos_sim::tables::StructureKind::Sentry.id();
+    u64::try_from(
+        structures
+            .kinds()
+            .iter()
+            .zip(structures.hit_points())
+            .filter(|(kind, hp)| **kind == sentry && hp.is_alive())
+            .count(),
+    )
+    .map_err(|_| Error::Overflow("the Sentries standing"))
 }
 
 /// One tick as [`timed_tick`] took it.
@@ -520,6 +603,9 @@ struct Record {
     deaths: u64,
     launches: u64,
     credits: u64,
+    fired: u64,
+    fired_on_own: u64,
+    fired_on_enemy: u64,
     max_passes: u64,
     max_visits: usize,
     movers: u64,
@@ -566,6 +652,13 @@ impl Record {
         self.deaths = add(self.deaths, counters.deaths, "the deaths")?;
         self.launches = add(self.launches, counters.launches, "the launches")?;
         self.credits = add(self.credits, counters.credits, "the kill credits")?;
+        self.fired = add(self.fired, counters.fired, "the cards fired")?;
+        self.fired_on_own = add(self.fired_on_own, counters.fired_on_own, "the cards fired")?;
+        self.fired_on_enemy = add(
+            self.fired_on_enemy,
+            counters.fired_on_enemy,
+            "the cards fired",
+        )?;
         self.max_passes = self.max_passes.max(counters.passes);
         self.max_visits = self.max_visits.max(counters.visits);
         self.movers = add(self.movers, counters.movers, "the movers")?;
@@ -640,7 +733,14 @@ pub fn open_gate(
     share: Quarters,
     gate: GateLoad,
 ) -> Result<Gate, Error> {
-    let load = gate_load(share)?;
+    let load = SeatLoad {
+        standing_sentries: if gate.sentries {
+            layout::SENTRIES_PER_SEAT
+        } else {
+            0
+        },
+        ..gate_load(share)?
+    };
     let bench = variant::bench_rules(root, GATE_SEATS, load)?;
     let playbook = match gate.sealed {
         Sealed::BudgetCase => hosted_budget_playbook(root)?,
@@ -663,10 +763,15 @@ pub fn open_gate(
     } else {
         Vec::new()
     };
+    let machines = if gate.sentries {
+        layout::sentry_machines(host.world(), &layout)?
+    } else {
+        LayoutMachines::default()
+    };
     let Opened {
         surface,
         units_per_seat,
-    } = hosted::attach_with(host, Some(&layout), &settings, &opening)?;
+    } = hosted::attach_with_machines(host, Some(&layout), &settings, &machines, &opening)?;
     let beacon_count = hosted::world(&surface)?.beacons().len();
     let expected = LAID_OUT_BEACONS
         .checked_add(GATE_SEATS)
@@ -692,6 +797,10 @@ pub fn open_gate(
             laid_out_units_per_seat: load.laid_out_units,
             load: gate,
             settings_rows: settings.len(),
+            sentries: machines.structures.len(),
+            rotes: machines.rotes.len(),
+            machines_digest: layout::machines_digest(&machines)?,
+            rote_cards: machines.rotes.iter().map(|rote| rote.cards.len()).sum(),
         },
         repath_cap: bench.rules.repath_cap_per_tick(),
     })
@@ -780,6 +889,7 @@ pub fn measure(
             break;
         }
     }
+    let sentries_at_end = sentries_standing(hosted::world(&surface)?)?;
     let regions_fallen = hosted::world(&surface)?
         .collapse_counts()
         .regions
@@ -802,6 +912,7 @@ pub fn measure(
                 .and_then(|ticks| u64::try_from(ticks).ok())
                 .ok_or(Error::Overflow("the segment's ticks"))?,
             regions_fallen,
+            sentries_at_end,
             footing,
         },
     )
@@ -817,6 +928,7 @@ struct Tally {
     ticks: u64,
     segment_ticks: u64,
     regions_fallen: u64,
+    sentries_at_end: u64,
     footing: FootingQuery,
 }
 
@@ -830,6 +942,7 @@ fn finish(record: Record, tally: Tally) -> Result<SegmentReport, Error> {
         ticks,
         segment_ticks,
         regions_fallen,
+        sentries_at_end,
         footing,
     } = tally;
     if ticks == 0 {
@@ -902,6 +1015,10 @@ fn finish(record: Record, tally: Tally) -> Result<SegmentReport, Error> {
         peak_events: record.peak_events,
         deaths: record.deaths,
         attack_launches: record.launches,
+        cards_fired: record.fired,
+        cards_fired_on_own: record.fired_on_own,
+        cards_fired_on_enemy: record.fired_on_enemy,
+        sentries_at_end,
         kill_credits: record.credits,
         regions_fallen,
         max_fall_passes: record.max_passes,

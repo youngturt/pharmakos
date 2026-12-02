@@ -44,13 +44,34 @@
 //!
 //! [`layout_at`] lays out the same beacons with a share of the units, for the
 //! power sweep ([`super::sweep`]).
+//!
+//! # The Sentries standing (S4's plan, step 2)
+//!
+//! S4's slice 1 asks G3′-real's alarm to hold "with Sentries standing".
+//! [`sentry_machines`] raises, beside the layout, [`SENTRIES_PER_SEAT`]
+//! finished Sentries round each seat's core, homed to it, and installs at
+//! every core a rote of [`crate::rote`]'s most cards, each the basic card, so
+//! every Sentry reads the longest rote a playbook can install. They stand on
+//! a ring [`SENTRY_RING`] voxels out (a square ring, every column of it taken
+//! in a fixed stride, skipping a column with no ground or with a building),
+//! inside the Build beacons' ring, each facing away from the core, as Easy
+//! raises its own (decisions-log item 245). A raw Sentry fires on anything
+//! that moves in its arc, the seat's own drones included, so what they hit is
+//! the sim's; the report counts their fire. The count, the ring and the rote
+//! are the harness's inputs, as the rest of the layout's are, and the owner
+//! can veto them; the bench variant powers their draw
+//! ([`super::variant::SeatLoad::standing_sentries`]).
 
 use pharmakos_sim::attack::{Aim, AttackSettings};
 use pharmakos_sim::features::FeatureKind;
 use pharmakos_sim::math::fixed::Fx;
-use pharmakos_sim::runner::{Layout, LayoutBeacon, LayoutMandateSettings, LayoutSettings};
+use pharmakos_sim::rote::{Card, MAX_ROTE_CARDS, SENTRY_BASIC};
+use pharmakos_sim::runner::{
+    Layout, LayoutBeacon, LayoutHome, LayoutMachines, LayoutMandateSettings, LayoutRote,
+    LayoutSettings, LayoutStructure,
+};
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::tables::{BeaconId, SeatId, UnitKind};
+use pharmakos_sim::tables::{BeaconId, QuarterTurns, SeatId, StructureKind, UnitKind};
 use pharmakos_sim::world::World;
 
 use crate::error::Error;
@@ -80,6 +101,20 @@ pub const BUILD_RING: i32 = 8;
 /// The Survey beacons' distance from the core along each axis, on two
 /// diagonals.
 pub const SURVEY_RING: i32 = 11;
+
+/// The Sentries each seat stands round its core in the load with Sentries
+/// (S4's plan, step 2): 24 of a seat's 40 structure rows at three seats,
+/// leaving it room to build.
+pub const SENTRIES_PER_SEAT: u32 = 24;
+
+/// The Sentries' ring round the core, in voxels: a square ring this far out
+/// on either axis, inside the Build beacons' [`BUILD_RING`].
+pub const SENTRY_RING: i32 = 5;
+
+/// The stride the Sentries take round their ring: coprime with the ring's
+/// 40 columns, so the walk visits every column once and the first
+/// [`SENTRIES_PER_SEAT`] it keeps are spread round the core.
+const SENTRY_STRIDE: usize = 3;
 
 /// One seat's core column, as the generator placed it.
 fn cores(world: &World) -> Result<Vec<[i32; 2]>, Error> {
@@ -451,6 +486,160 @@ pub fn raid_settings(world: &World, layout: &Layout) -> Result<Vec<LayoutSetting
         });
     }
     Ok(rows)
+}
+
+/// The columns of the square ring `SENTRY_RING` voxels round the origin, as
+/// offsets, walked once round from north, clockwise.
+fn ring() -> Vec<[i32; 2]> {
+    let r = SENTRY_RING;
+    let mut columns: Vec<[i32; 2]> = Vec::new();
+    for dx in -r..r {
+        columns.push([dx, r]);
+    }
+    for dy in (-r + 1..=r).rev() {
+        columns.push([r, dy]);
+    }
+    for dx in (-r + 1..=r).rev() {
+        columns.push([dx, -r]);
+    }
+    for dy in -r..r {
+        columns.push([-r, dy]);
+    }
+    columns
+}
+
+/// The way a Sentry at `[dx, dy]` from its core faces: away from it, along
+/// the axis it is further out on (north is +y, east +x).
+fn facing_away(offset: [i32; 2]) -> Result<QuarterTurns, Error> {
+    let [dx, dy] = offset;
+    let quarters = if dy.abs() >= dx.abs() {
+        if dy > 0 { 0 } else { 2 }
+    } else if dx > 0 {
+        1
+    } else {
+        3
+    };
+    QuarterTurns::new(quarters).ok_or(Error::Overflow("a facing"))
+}
+
+/// The load's standing Sentries and their rotes (see the module docs), read on
+/// `world`, the freshly generated map `layout` was laid out on, before the
+/// layout is placed.
+///
+/// # Errors
+///
+/// [`Error::Layout`] for a map whose cores are not the gate's three, or a
+/// core whose ring holds too few columns with ground and no building.
+pub fn sentry_machines(world: &World, layout: &Layout) -> Result<LayoutMachines, Error> {
+    let wanted = usize::try_from(SENTRIES_PER_SEAT).map_err(|_| Error::Overflow("the Sentries"))?;
+    let ring = ring();
+    let card: Card = *SENTRY_BASIC
+        .first()
+        .ok_or_else(|| Error::Layout("the Sentry's basic rote holds no card".to_owned()))?;
+    let mut machines = LayoutMachines::default();
+    for (seat, _, core) in core_ids(world)? {
+        let seat = SeatId::new(seat);
+        let mut kept: usize = 0;
+        for step in 0..ring.len() {
+            if kept == wanted {
+                break;
+            }
+            let at = ring
+                .get(
+                    step.checked_mul(SENTRY_STRIDE)
+                        .ok_or(Error::Overflow("a stride"))?
+                        % ring.len(),
+                )
+                .copied()
+                .ok_or(Error::Overflow("a ring index"))?;
+            let column = offset(core, at[0], at[1])?;
+            let standing = world.ground().standing(column[0], column[1]).is_some();
+            let taken = layout.beacons.iter().any(|beacon| beacon.column == column)
+                || building_on(world, column);
+            if !standing || taken {
+                continue;
+            }
+            machines.structures.push(LayoutStructure {
+                home: LayoutHome::Core(seat),
+                kind: StructureKind::Sentry,
+                column,
+                facing: facing_away(at)?,
+            });
+            kept = kept.checked_add(1).ok_or(Error::Overflow("the Sentries"))?;
+        }
+        if kept < wanted {
+            return Err(Error::Layout(format!(
+                "seat {}'s ring of Sentries holds {kept} columns with ground and no building, not \
+                 the load's {wanted}",
+                seat.raw()
+            )));
+        }
+        machines.rotes.push(LayoutRote {
+            at: LayoutHome::Core(seat),
+            kind: StructureKind::Sentry,
+            cards: vec![card; MAX_ROTE_CARDS],
+        });
+    }
+    Ok(machines)
+}
+
+/// The machines' fingerprint with the sim's own digest, as [`digest`] is the
+/// layout's: each structure's home, kind, column and facing, then each rote's
+/// home, kind and cards, so two reports can say they stood the same Sentries.
+///
+/// # Errors
+///
+/// [`Error::Overflow`] for a layout index past `u64`, which no layout reaches.
+pub fn machines_digest(machines: &LayoutMachines) -> Result<u64, Error> {
+    let home = |bytes: &mut Vec<u8>, home: LayoutHome| -> Result<(), Error> {
+        match home {
+            LayoutHome::Laid(index) => {
+                bytes.push(0);
+                let index = u64::try_from(index).map_err(|_| Error::Overflow("a layout index"))?;
+                bytes.extend_from_slice(&index.to_le_bytes());
+            }
+            LayoutHome::Core(seat) => {
+                bytes.push(1);
+                bytes.push(seat.raw());
+            }
+        }
+        Ok(())
+    };
+    let mut bytes: Vec<u8> = Vec::new();
+    for structure in &machines.structures {
+        home(&mut bytes, structure.home)?;
+        bytes.push(structure.kind.id());
+        bytes.extend_from_slice(&structure.column[0].to_le_bytes());
+        bytes.extend_from_slice(&structure.column[1].to_le_bytes());
+        bytes.push(structure.facing.raw());
+    }
+    for rote in &machines.rotes {
+        home(&mut bytes, rote.at)?;
+        bytes.push(rote.kind.id());
+        for card in &rote.cards {
+            bytes.push(card.when.id());
+            bytes.push(card.act.id());
+        }
+    }
+    Ok(pharmakos_sim::digest(&bytes))
+}
+
+/// Whether a live beacon or structure of anyone's stands on `column` of the
+/// generated world.
+fn building_on(world: &World, column: [i32; 2]) -> bool {
+    let on = |at: &[Fx; 3]| [at[0].floor_voxels(), at[1].floor_voxels()] == column;
+    let beacons = world.beacons();
+    let structures = world.structures();
+    beacons
+        .positions()
+        .iter()
+        .zip(beacons.hit_points())
+        .any(|(at, hp)| hp.is_alive() && on(at))
+        || structures
+            .positions()
+            .iter()
+            .zip(structures.hit_points())
+            .any(|(at, hp)| hp.is_alive() && on(at))
 }
 
 /// How many beacons of each mandate the layout holds, in the order the report

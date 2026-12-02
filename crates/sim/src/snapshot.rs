@@ -928,8 +928,8 @@ pub(crate) struct Closed<'w>(&'w World);
 pub(crate) struct ClosedForLayout<'w>(&'w mut World);
 
 impl<'w> ClosedForLayout<'w> {
-    /// Place `layout` and its `settings` on the closed world, and hand it
-    /// back closed.
+    /// Place `layout`, its `settings` and its `machines` on the closed world,
+    /// and hand it back closed.
     ///
     /// # Errors
     ///
@@ -938,9 +938,15 @@ impl<'w> ClosedForLayout<'w> {
         self,
         layout: &crate::runner::Layout,
         settings: &[crate::runner::LayoutSettings],
+        machines: &crate::runner::LayoutMachines,
     ) -> Result<Closed<'w>, crate::runner::LayoutRefused> {
         let world = self.0;
-        crate::layout::place(crate::layout::Placement::new(&mut *world), layout, settings)?;
+        crate::layout::place(
+            crate::layout::Placement::new(&mut *world),
+            layout,
+            settings,
+            machines,
+        )?;
         Ok(Closed(world))
     }
 }

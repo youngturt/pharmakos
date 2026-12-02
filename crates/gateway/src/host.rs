@@ -66,8 +66,8 @@ use pharmakos_sim::math::quantity::MS_PER_TICK;
 use pharmakos_sim::pathing::Scratch;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::runner::{
-    Layout, LayoutRefused, LayoutSettings, MatchPhase, MatchSettings, PhasedTick, Runner,
-    TickReport,
+    Layout, LayoutMachines, LayoutRefused, LayoutSettings, MatchPhase, MatchSettings, PhasedTick,
+    Runner, TickReport,
 };
 use pharmakos_sim::sight::{Sensor, Sight};
 use pharmakos_sim::snapshot::Snapshot;
@@ -646,8 +646,28 @@ impl Host {
         layout: &Layout,
         settings: &[LayoutSettings],
     ) -> Result<(), Error> {
+        self.seed_layout_with_machines(layout, settings, &LayoutMachines::default())
+    }
+
+    /// [`Host::seed_layout_with_settings`], with finished machines raised
+    /// beside the layout's beacons and rotes installed at them (S4's plan,
+    /// step 2): G3′-real's load with Sentries standing. The walled harness's
+    /// seam as the layout is; no method of the wire reaches it
+    /// (`crates/gateway/tests/confinement.rs`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Host::seed_layout_with_settings`], and
+    /// [`crate::error::Code::InvalidArgument`] for a machine or a rote the
+    /// world refuses.
+    pub fn seed_layout_with_machines(
+        &mut self,
+        layout: &Layout,
+        settings: &[LayoutSettings],
+        machines: &LayoutMachines,
+    ) -> Result<(), Error> {
         self.runner
-            .seed_layout_with_settings(layout, settings)
+            .seed_layout_with_machines(layout, settings, machines)
             .map_err(|refused| match refused {
                 LayoutRefused::NotInTheLobby | LayoutRefused::AfterASeal => {
                     Error::phase_closed(said!(
@@ -662,7 +682,9 @@ impl Host {
                 | LayoutRefused::NoSuchLayoutBeacon { .. }
                 | LayoutRefused::WrongWrit { .. }
                 | LayoutRefused::SettingsTwice { .. }
-                | LayoutRefused::BadSetting { .. } => Error::invalid(said!(
+                | LayoutRefused::BadSetting { .. }
+                | LayoutRefused::Structure { .. }
+                | LayoutRefused::Rote { .. } => Error::invalid(said!(
                     "this match would not take the layout: {}",
                     crate::error::engine(&refused)
                 )),

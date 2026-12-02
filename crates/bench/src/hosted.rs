@@ -26,7 +26,7 @@ use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_proto::json::{self, Json};
 use pharmakos_sim::math::quantity::{Ms, Tick};
 use pharmakos_sim::rules::RulesTable;
-use pharmakos_sim::runner::{Layout, LayoutSettings, MatchSettings};
+use pharmakos_sim::runner::{Layout, LayoutMachines, LayoutSettings, MatchSettings};
 use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::world::{World, WorldConfig};
 
@@ -120,9 +120,26 @@ pub fn attach_with(
     settings: &[LayoutSettings],
     opening: &Opening<'_>,
 ) -> Result<Opened, Error> {
+    attach_with_machines(host, layout, settings, &LayoutMachines::default(), opening)
+}
+
+/// [`attach_with`], with finished machines raised beside the layout's beacons
+/// and rotes installed at them (S4's plan, step 2), placed through the host's
+/// lobby seam `Host::seed_layout_with_machines` as the layout is.
+///
+/// # Errors
+///
+/// As [`attach`].
+pub fn attach_with_machines(
+    host: Host,
+    layout: Option<&Layout>,
+    settings: &[LayoutSettings],
+    machines: &LayoutMachines,
+    opening: &Opening<'_>,
+) -> Result<Opened, Error> {
     let seats = usize::try_from(opening.seats).map_err(|_| Error::Overflow("the seat count"))?;
     let playbooks = vec![opening.playbook.to_owned(); seats];
-    attach_each(host, layout, settings, opening, &playbooks)
+    attach_placed(host, layout, settings, machines, opening, &playbooks)
 }
 
 /// [`attach_with`], with a playbook of its own for each seat, in seat order:
@@ -135,19 +152,41 @@ pub fn attach_with(
 /// As [`attach`], and [`Error::Submission`] when the playbooks are not one a
 /// seat.
 pub fn attach_each(
-    mut host: Host,
+    host: Host,
     layout: Option<&Layout>,
     settings: &[LayoutSettings],
     opening: &Opening<'_>,
     playbooks: &[String],
 ) -> Result<Opened, Error> {
+    attach_placed(
+        host,
+        layout,
+        settings,
+        &LayoutMachines::default(),
+        opening,
+        playbooks,
+    )
+}
+
+/// [`attach_each`] with the layout's machines: the one place a layout is
+/// placed.
+fn attach_placed(
+    mut host: Host,
+    layout: Option<&Layout>,
+    settings: &[LayoutSettings],
+    machines: &LayoutMachines,
+    opening: &Opening<'_>,
+    playbooks: &[String],
+) -> Result<Opened, Error> {
     if let Some(layout) = layout {
-        host.seed_layout_with_settings(layout, settings)
+        host.seed_layout_with_machines(layout, settings, machines)
             .map_err(|error| Error::gateway("placing the gate's layout", &error))?;
-    } else if !settings.is_empty() {
+    } else if !settings.is_empty() || !machines.is_empty() {
         return Err(Error::Layout(format!(
-            "{} mandate settings rows and no layout for them to name",
-            settings.len()
+            "{} mandate settings rows, {} structures and {} rotes and no layout for them to name",
+            settings.len(),
+            machines.structures.len(),
+            machines.rotes.len()
         )));
     }
     let mut surface = open_lull(host, opening, Some(Ms::new(lull_ms(opening.rules)?)))?;
