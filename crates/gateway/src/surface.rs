@@ -532,6 +532,10 @@ pub struct Surface {
     /// and on another seat's. Moved into the recap's record when the segment
     /// ends ([`Surface::note_for_the_recap`]). Ordered, so the record is.
     segment_sentry_fire: std::collections::BTreeMap<(u8, [i32; 3], u8), (u32, u32)>,
+    /// Every event the sim's bus reported since the host last took them,
+    /// whole, when the host asked for them to be kept
+    /// ([`Surface::keep_events`]); `None`, and nothing kept, otherwise.
+    kept_events: Option<Vec<pharmakos_sim::events::Event>>,
     /// How many events the sim's bus had dropped, ever, when the host loop
     /// last drained it (`EventBus::dropped`): the mark the next drain's loss
     /// is counted from.
@@ -832,6 +836,7 @@ impl Surface {
             recap: None,
             segment_failures: Vec::new(),
             segment_sentry_fire: std::collections::BTreeMap::new(),
+            kept_events: None,
             bus_dropped: 0,
             segment_dropped: 0,
             recap_lost: None,
@@ -1309,6 +1314,28 @@ impl Surface {
             .iter()
             .find(|(held, _)| *held == handle)
             .map(|(_, treatment)| *treatment)
+    }
+
+    /// Keep, from now on, every event the sim's bus reports, whole, for the
+    /// host to take with [`Surface::take_kept_events`] (decisions-log item
+    /// 258). The feed carries a line's kind, words and audience; a host that
+    /// counts what its lines' values say, `gamectl match tally`'s replay,
+    /// reads them here. Host-side: no handler reaches it, and nothing is kept
+    /// unless the host asks, so a match no host asked this of allocates
+    /// nothing for it. A host that asks takes what was kept as it goes, as
+    /// the tally's runner does after every tick, or the list grows with the
+    /// match.
+    pub fn keep_events(&mut self) {
+        self.kept_events.get_or_insert_with(Vec::new);
+    }
+
+    /// Move every event kept since the last take onto the end of `into`, in
+    /// the order the bus reported them; nothing when the host never asked for
+    /// them to be kept ([`Surface::keep_events`]).
+    pub fn take_kept_events(&mut self, into: &mut Vec<pharmakos_sim::events::Event>) {
+        if let Some(kept) = self.kept_events.as_mut() {
+            into.append(kept);
+        }
     }
 
     /// Start a new segment: a new feed, a new snapshot, and every cursor from
@@ -2397,6 +2424,9 @@ impl Surface {
             return Ok(());
         };
         let drained = host.drain_events();
+        if let Some(kept) = self.kept_events.as_mut() {
+            kept.extend(drained.iter().copied());
+        }
         let ended = drained
             .iter()
             .any(|event| event.kind == pharmakos_sim::events::EventKind::SegmentEnded);
@@ -2412,6 +2442,10 @@ impl Surface {
         // sight.
         let sight = WorldSight::of(host.world());
         let mut witnesses: Vec<Witnesses> = Vec::with_capacity(drained.len());
+        // What a killing shot's firer saw (item 258): its line names another
+        // seat's victim only where its seat sees the place it fell, as that
+        // victim's own world line is fogged there.
+        let mut shot_sights: Vec<crate::strings::ShotSight> = Vec::with_capacity(drained.len());
         for event in &drained {
             let stamp = match Self::audience_of(event) {
                 Ok(audience @ Audience::World { .. }) => {
@@ -2420,6 +2454,16 @@ impl Surface {
                 _ => Witnesses::NONE,
             };
             witnesses.push(stamp);
+            let seen = event.kind == pharmakos_sim::events::EventKind::KillingShot
+                && event
+                    .seat
+                    .zip(event.at.map(crate::view::voxel_of_position))
+                    .is_some_and(|(seat, at)| sight.sees(seat, &at));
+            shot_sights.push(if seen {
+                crate::strings::ShotSight::Seen
+            } else {
+                crate::strings::ShotSight::Unseen
+            });
         }
         let anchor = self.feed_anchor;
         self.count_drops(ended)?;
@@ -2432,7 +2476,7 @@ impl Surface {
             .filter(|event| event.kind == pharmakos_sim::events::EventKind::SeatEliminated)
             .filter_map(|event| event.seat)
             .collect();
-        for (event, stamp) in drained.into_iter().zip(witnesses) {
+        for ((event, stamp), shot_sight) in drained.into_iter().zip(witnesses).zip(shot_sights) {
             self.note_for_the_recap(&event)?;
             let kind = Kind::new(event.kind.name()).map_err(|error| {
                 Error::internal(said!(
@@ -2458,6 +2502,9 @@ impl Surface {
                         }
                         _ => crate::strings::event_text(&event),
                     }
+                }
+                (pharmakos_sim::events::EventKind::KillingShot, _) => {
+                    crate::strings::killing_shot_line(&event, shot_sight)
                 }
                 _ => crate::strings::event_text(&event),
             };
@@ -2897,6 +2944,11 @@ impl Surface {
             | EventKind::RoteInstalled
             | EventKind::SentryTurned
             | EventKind::FiredOnCard
+            // Item 258: a killing shot is told to the firer's seat, about its
+            // own machine's shot, as `fired_on_card` is; what the victim's
+            // seat sees is its loss, by `unit_destroyed`, `structure_destroyed`,
+            // `beacon_destroyed` or `commander_died`.
+            | EventKind::KillingShot
             // Item 246: a Build target's wait is its seat's own orders.
             | EventKind::BuildTargetBlocked => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
@@ -5238,7 +5290,10 @@ mod tests {
         // Plus S4's slice 1's three, `rote_installed`, `sentry_turned` and
         // `fired_on_card`: a seat's own machines and orders; and item 246's
         // `build_target_blocked`, a seat's own Build target waiting.
-        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1);
+        //
+        // Plus item 258's `killing_shot`: the firer's seat's own machine's
+        // shot, its words fogged by what that seat sees.
+        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1);
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
             Ok(Audience::World { .. })
@@ -5254,6 +5309,61 @@ mod tests {
     }
 
     /// A two-seat match on the golden seed, hosted and in its opening Lull.
+    /// Item 258: nothing is kept until the host asks; once it asks, every
+    /// event the bus reported is kept whole and in the bus's order, each kind
+    /// as often as the feed carries it (the feed's one merge, a seat's
+    /// sighting refreshes of one tick, apart), and a take empties the list.
+    #[test]
+    fn the_host_keeps_the_sim_events_whole_only_when_it_asks() {
+        use pharmakos_sim::events::EventKind;
+        let mut surface = hosted();
+        assert!(surface.begin_push().expect("the Push begins"));
+        for _ in 0..20 {
+            assert!(surface.step().expect("a tick").is_some());
+        }
+        let mut taken = Vec::new();
+        surface.take_kept_events(&mut taken);
+        assert!(taken.is_empty(), "nothing is kept unasked");
+
+        let mut surface = hosted();
+        surface.keep_events();
+        assert!(surface.begin_push().expect("the Push begins"));
+        for _ in 0..400 {
+            assert!(surface.step().expect("a tick").is_some());
+        }
+        surface.take_kept_events(&mut taken);
+        assert!(
+            taken
+                .iter()
+                .any(|event| event.kind == EventKind::PushStarted),
+            "the Push's own opening is kept"
+        );
+        assert!(
+            taken
+                .iter()
+                .zip(taken.iter().skip(1))
+                .all(|(a, b)| (a.tick, a.seq) < (b.tick, b.seq)),
+            "in the bus's order"
+        );
+        let counted = |names: &mut Vec<&'static str>| {
+            names.retain(|name| *name != EventKind::SightingRefreshed.name());
+            names.sort_unstable();
+        };
+        let mut kept: Vec<&'static str> = taken.iter().map(|event| event.kind.name()).collect();
+        let mut fed: Vec<&'static str> = surface
+            .feed()
+            .events()
+            .iter()
+            .filter_map(|event| EventKind::from_name(event.kind.name()).map(EventKind::name))
+            .collect();
+        counted(&mut kept);
+        counted(&mut fed);
+        assert_eq!(kept, fed, "each kind as often as the feed carries it");
+        let mut again = Vec::new();
+        surface.take_kept_events(&mut again);
+        assert!(again.is_empty(), "a take empties the list");
+    }
+
     fn hosted() -> Surface {
         use pharmakos_sim::runner::MatchSettings;
         use pharmakos_sim::world::WorldConfig;

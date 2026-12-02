@@ -3371,3 +3371,33 @@ Agenda:
     - **Stale words are fixed.** In the test's words, the module docs, the variant's table and the CI job's comment (`.github/workflows/ci.yml`).
 
     The AI review is not independent review.
+  - **(7) The CI figure.** PR #293's `g3 budget (ubuntu-24.04)` job read a tick p99 of 11.253 ms and a mean of 4.654 ms with the 72 Sentries standing, inside G3′-a's 25 ms and G3′-b's 12.5 ms. F3 (S4's plan, section 9) is not taken.
+- **Item 258, the play harness's slice 1 measures (2026-12-02; lane `kills`, `feat/sim-killing-shot`, the main session's own).** S4's plan, section 7, lists what the AI play harness measures before slice 1 closes. The sim told no death's shooter, so none of it could be counted: a seat's own damage credits nobody (item 17), and `unit_destroyed` names no killer. This item adds the fact to the sim and the counts to the tally. Each call below is the main session's, decided under the owner's standing instruction, and the owner may veto it.
+  - **(1) The killing shot, a new event.** `killing_shot` (id 65, at the end of the vocabulary, AGENTS.md section 5) is told when damage kills an asset or a commander.
+    - **The shot** is the order of the largest amount a seat's asset dealt on the tick the victim died, ties to the lowest seat and then the earliest filed: the attacker memory's rule (E12), with the victim's own seat's orders included.
+    - **The line** is the firer's seat's: `subject` is the firer, `at` where the victim fell, and the value (`events::KillingShot`) carries the victim, its seat and kind, the firer's kind, and two facts read from hashed state as it stands: whether the victim was **pursuing** (out with its Attack beacon's launched force, or a Defend guard while its guards have a quarry; a unit answering fire from where it stands is not), and whether its seat was **attacking** the firer's (a launched Attack force going after one of the firer's beacons, its commander, or a voxel inside one of its spheres).
+    - **No line:** a death to damage no asset dealt (a host's, terrain's, and a collapse's: a fallen region's damage carries no source, though it is credited). Setting a source on collapse damage would change the attacker memory, return fire and retreat, so it is not done; the gap is said in the event's and the tally's docs. A line the world's own tables cannot complete is counted (`CombatDrop::KillingShotUntold`), never written half-read.
+    - **Nothing hashed or saved moved:** events are not state. Every chain is unchanged. The event logs of `spire-lost` and `survey-keeps-a-core-fresh` gain their `killing_shot` lines (re-blessed for that reason only).
+  - **(2) What the seat is told.** The line is private to the firer's seat (`Surface::audience_of`), in the player's words: "Fire from seat 0's Sentry destroyed its own seat's Mining drone." It names another seat's victim only where the firer's seat sees the place it fell, as that victim's own world line is fogged there; otherwise it says "something of another seat's, out of its sight". The value's facts never reach the wire, which carries a line's words.
+  - **(3) The host keeps the events whole.** The feed carries no value, so `Surface::keep_events` and `Surface::take_kept_events` hand the host every event the bus reported, whole. They are host-side: `gamectl`'s replay is the one caller, nothing is kept unless asked, and `crates/gateway/tests/confinement.rs`'s `no_handler_takes_the_kept_events` holds the names to their own definitions and the drain, inside `surface.rs` as everywhere else.
+  - **(4) The tally's `shots`** (`gamectl match tally`, format `pharmakos.match-tally.v2`; `crates/gamectl/src/tally/shots.rs`; `docs/design/external-seat.md`). Per seat:
+    - Sentries built;
+    - losses to the seat's own fire by round, cause (`commander`, `repair`, `mining`, `pursuit`, `other`), victim and firer;
+    - commander deaths to its own fire;
+    - its first Sentry, and the seat's own drones that Sentry destroyed;
+    - kill credit its Sentries earned against seats that were not attacking it, matched to the killing shot of the same tick and victim.
+
+    The tally also says who played each seat (`seats_played`: `outside`, or `built_in`, which is Easy, the one difficulty built), for a count "per difficulty".
+  - **(5) Readings of the plan's words** (the main session's; the owner can veto). The plan's **newcomer** is a person in the Probation match, which the external seat never plays; the tally reads the seat played from outside as standing in for one. **Pursuit** is chasing (the launched raid, the Defend guard after its quarry), not answering fire in place. **Targeting their owner** is a launched Attack force aimed at the Sentry's seat; a force still gathering is not targeting.
+  - **(6) Reviews.** The lane touches `crates/sim/**` and the event vocabulary, so it took two reviews (AGENTS.md section 6): one with a sim-correctness, determinism and vocabulary lens, one with a measurement, fog and contract lens. Neither found hashed state or a chain that moved. Their findings were engineering calls, all applied:
+    - pursuit no longer reads a unit's return-fire mark, which stays set for the rest of a Push, and does read a Defend guard's quarry;
+    - a raid aimed at a voxel inside the firer's sphere is attacking it;
+    - the line is fogged as above;
+    - a line the tables cannot complete is counted by a combat drop of its own, and no kind of 0 is read as "none";
+    - the player's words have no fallback (`no_silent_fallback_is_left`);
+    - the confinement guard scans `surface.rs` too, and its doc and strings were repaired;
+    - tests for amount before seat, the earliest-filed tie, a structure and a beacon victim, a Sentry firer, a firer whose row had gone, a Defend guard and its picket, a raid on a voxel, the host's kept events, and a replay of `a-sentry-at-the-core` through the counts;
+    - the collapse gap is said, not hidden;
+    - `shots` and `seats_played` are documented.
+
+    The AI review is not independent review.

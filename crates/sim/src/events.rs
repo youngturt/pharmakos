@@ -64,6 +64,8 @@
 //! cannot desync a match, but it can silence an assertion, which is why the
 //! count is part of the public surface rather than an internal detail.
 
+use core::num::NonZeroU8;
+
 use crate::knowledge::{AssetId, Position};
 use crate::math::quantity::Tick;
 use crate::tables::SeatId;
@@ -382,11 +384,28 @@ pub enum EventKind {
     /// decisions-log item 247), which is not written. A
     /// target's purchase is `structure_queued`.
     BuildTargetBlocked,
+    /// An asset's shot destroyed an asset or killed a commander (S4's slice
+    /// 1, the AI play harness's measures; decisions-log item 258). `seat` is
+    /// the firer's seat, `subject` the firer, `at` where the victim fell, and
+    /// `value` a [`KillingShot`]: the victim, its seat and kind, whether it
+    /// was pursuing and whether its seat was attacking the firer's, and the
+    /// firer's kind. The victim's seat may be the firer's own: this is how a
+    /// friendly kill is told.
+    ///
+    /// **The killing shot** is the order of the largest amount among the
+    /// damage that landed on the victim on the tick it died, dealt by a seat's
+    /// asset, with ties to the lowest seat and then the earliest filed (the
+    /// rule the attacker memory uses, E12). A death to damage no asset dealt
+    /// (a host's, terrain's, a collapse's: a region's fall carries no source,
+    /// though it is credited to the seats that cut it) has no killing shot
+    /// and no line, so a count of these lines leaves out deaths under a
+    /// fallen region.
+    KillingShot,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 63] = [
+    pub const ALL: [EventKind; 64] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -450,6 +469,7 @@ impl EventKind {
         EventKind::SentryTurned,
         EventKind::FiredOnCard,
         EventKind::BuildTargetBlocked,
+        EventKind::KillingShot,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -521,6 +541,7 @@ impl EventKind {
             EventKind::SentryTurned => 62,
             EventKind::FiredOnCard => 63,
             EventKind::BuildTargetBlocked => 64,
+            EventKind::KillingShot => 65,
         }
     }
 
@@ -591,6 +612,7 @@ impl EventKind {
             62 => Some(EventKind::SentryTurned),
             63 => Some(EventKind::FiredOnCard),
             64 => Some(EventKind::BuildTargetBlocked),
+            65 => Some(EventKind::KillingShot),
             _ => None,
         }
     }
@@ -664,6 +686,7 @@ impl EventKind {
             EventKind::SentryTurned => "sentry_turned",
             EventKind::FiredOnCard => "fired_on_card",
             EventKind::BuildTargetBlocked => "build_target_blocked",
+            EventKind::KillingShot => "killing_shot",
         }
     }
 
@@ -674,6 +697,94 @@ impl EventKind {
     #[must_use]
     pub fn from_name(name: &str) -> Option<EventKind> {
         EventKind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+/// What a `killing_shot` line's value holds ([`EventKind::KillingShot`];
+/// decisions-log item 258).
+///
+/// The layout: the victim's [`AssetId`] raw value in bits 0-31, its seat in
+/// bits 32-39, its kind in bits 40-47 (a unit's [`crate::tables::UnitKind`]
+/// id, a structure's [`crate::tables::StructureKind`] id, 0 for a beacon;
+/// the victim's id says which table; no kind id is 0), the firer's kind in
+/// bits 48-55 (read the same way from the line's `subject`, 0 for a beacon
+/// or a firer gone before its shot landed), whether the victim was pursuing in bit 56, and
+/// whether the victim's seat was attacking the firer's in bit 57. Bits 58-63
+/// are zero, so the value is never negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KillingShot {
+    /// What was destroyed, or the commander killed.
+    pub victim: AssetId,
+    /// Its seat.
+    pub victim_seat: SeatId,
+    /// Its kind, read by its id's table, or `None` for a beacon, which has
+    /// none.
+    pub victim_kind: Option<NonZeroU8>,
+    /// The firer's kind, read by the firer's id's table, or `None` for a
+    /// beacon and for a firer whose row had gone when its shot landed.
+    pub firer_kind: Option<NonZeroU8>,
+    /// Whether the victim was pursuing: a unit out with its Attack beacon's
+    /// launched force, or a guard (any unit but a picket's scout) of a Defend
+    /// beacon whose guards had a quarry. A unit answering fire from where it
+    /// stands is not pursuing.
+    pub victim_pursuing: bool,
+    /// Whether the victim's seat had an Attack beacon whose launched force
+    /// was going after the firer's seat: one of its beacons or its commander,
+    /// or a voxel inside the sphere of one of its live beacons. A force still
+    /// gathering is not attacking.
+    pub victim_attacking: bool,
+}
+
+impl KillingShot {
+    const SEAT_SHIFT: u32 = 32;
+    const VICTIM_KIND_SHIFT: u32 = 40;
+    const FIRER_KIND_SHIFT: u32 = 48;
+    const PURSUING_BIT: i64 = 1 << 56;
+    const ATTACKING_BIT: i64 = 1 << 57;
+    /// The bits a value may hold.
+    const USED: i64 = (1 << 58) - 1;
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        let mut value = i64::from(self.victim.raw())
+            | (i64::from(self.victim_seat.raw()) << Self::SEAT_SHIFT)
+            | (Self::kind_byte(self.victim_kind) << Self::VICTIM_KIND_SHIFT)
+            | (Self::kind_byte(self.firer_kind) << Self::FIRER_KIND_SHIFT);
+        if self.victim_pursuing {
+            value |= Self::PURSUING_BIT;
+        }
+        if self.victim_attacking {
+            value |= Self::ATTACKING_BIT;
+        }
+        value
+    }
+
+    /// A kind's byte in the layout: its id, or 0 for none, which no kind id
+    /// is.
+    fn kind_byte(kind: Option<NonZeroU8>) -> i64 {
+        match kind {
+            Some(kind) => i64::from(kind.get()),
+            None => 0,
+        }
+    }
+
+    /// The fields a line's value holds, or `None` for a value with a bit set
+    /// that no field uses (a negative one among them).
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<KillingShot> {
+        if value & !Self::USED != 0 {
+            return None;
+        }
+        let byte = |shift: u32| u8::try_from((value >> shift) & 0xff).ok();
+        Some(KillingShot {
+            victim: AssetId::new(u32::try_from(value & 0xffff_ffff).ok()?),
+            victim_seat: SeatId::new(byte(Self::SEAT_SHIFT)?),
+            victim_kind: NonZeroU8::new(byte(Self::VICTIM_KIND_SHIFT)?),
+            firer_kind: NonZeroU8::new(byte(Self::FIRER_KIND_SHIFT)?),
+            victim_pursuing: value & Self::PURSUING_BIT != 0,
+            victim_attacking: value & Self::ATTACKING_BIT != 0,
+        })
     }
 }
 

@@ -167,6 +167,20 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
     );
     assert_eq!(number(&tally, "seats"), "2");
     assert_eq!(number(&tally, "outside_seat"), "0");
+    let Json::Array(played) = member(&tally, "seats_played") else {
+        panic!("`seats_played` is not a list");
+    };
+    let by: Vec<(String, Json)> = played
+        .iter()
+        .map(|line| (number(line, "seat"), member(line, "by").clone()))
+        .collect();
+    assert_eq!(
+        by,
+        [
+            (String::from("0"), Json::String(String::from("outside"))),
+            (String::from("1"), Json::String(String::from("built_in"))),
+        ]
+    );
     assert_eq!(number(&tally, "round_limit"), "2");
     assert_eq!(number(&tally, "rounds_replayed"), "2");
     assert_eq!(*member(&tally, "ended"), Json::Bool(true));
@@ -200,6 +214,61 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
         );
     }
     assert_eq!(count(&tally, "3", None, "push_started"), None);
+
+    shots_hold_together(&tally);
+}
+
+/// S4's slice 1's measures (decisions-log item 258) in a two-seat tally of
+/// two rounds: every per-seat list names both seats, a seat's own-fire losses
+/// are among its killing shots on the feed, and its commander deaths to its
+/// own fire are the commander lines of those losses.
+fn shots_hold_together(tally: &Json) {
+    let shots = member(tally, "shots");
+    for list in [
+        "sentries_built",
+        "own_commander_deaths",
+        "first_sentry",
+        "bystander_credit",
+    ] {
+        let Json::Array(lines) = member(shots, list) else {
+            panic!("`{list}` is not a list");
+        };
+        let seats: Vec<String> = lines.iter().map(|line| number(line, "seat")).collect();
+        assert_eq!(seats, ["0", "1"], "`{list}` lists every seat, in order");
+    }
+    let Json::Array(own) = member(shots, "own_fire") else {
+        panic!("`own_fire` is not a list");
+    };
+    for seat in ["0", "1"] {
+        let lost = |cause: Option<&str>| -> u64 {
+            own.iter()
+                .filter(|line| number(line, "seat") == seat)
+                .filter(|line| {
+                    cause.is_none_or(|cause| {
+                        *member(line, "cause") == Json::String(cause.to_owned())
+                    })
+                })
+                .map(|line| number(line, "count").parse::<u64>().expect("a count"))
+                .sum()
+        };
+        let told: u64 = ["1", "2"]
+            .iter()
+            .filter_map(|round| count(tally, round, Some(seat), "killing_shot"))
+            .map(|times| times.parse::<u64>().expect("a count"))
+            .sum();
+        assert!(
+            lost(None) <= told,
+            "seat {seat}: own-fire losses are killing shots"
+        );
+        let Json::Array(deaths) = member(shots, "own_commander_deaths") else {
+            panic!("`own_commander_deaths` is not a list");
+        };
+        let died = deaths
+            .iter()
+            .find(|line| number(line, "seat") == seat)
+            .map(|line| number(line, "count").parse::<u64>().expect("a count"));
+        assert_eq!(died, Some(lost(Some("commander"))), "seat {seat}");
+    }
 }
 
 /// A match still being played is tallied as far as it has got, says it has

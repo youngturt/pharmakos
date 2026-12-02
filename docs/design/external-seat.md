@@ -165,10 +165,27 @@ gamectl match tally --dir <dir>
 **This is not the seat's command.** It is for whoever keeps the match's folder. It seals every
 seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
 holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
-then does it count: one JSON object, `pharmakos.match-tally.v1`, with the match's values, the
-rounds replayed, how the match ended when it has, `events_dropped`, `eliminated`, and `counts`,
-one line for each round, seat and event kind that occurred
+then does it count: one JSON object, `pharmakos.match-tally.v2`, with the match's values, the
+rounds replayed, how the match ended when it has, `seats_played` (`outside` for the seat played
+from outside, `built_in` for each seat the built-in operator played at Easy), `events_dropped`,
+`eliminated`, `shots`, and `counts`, one line for each round, seat and event kind that occurred
 (`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).
+
+`shots` is what S4's plan (section 7) asks the play harness to measure before slice 1 closes
+(decisions-log item 258). The feed carries no event's value, so the replay keeps the sim's
+events whole beside the feed and `shots` counts from them; an event the bus dropped is in
+neither, and `events_dropped` covers both. It holds, per seat:
+
+- `sentries_built`: Sentries that stood.
+- `own_fire`: losses to the seat's own fire, from the sim's `killing_shot` lines whose victim is
+  the firer's own seat's, by round, cause (`commander`, `repair`, `mining`, `pursuit`, `other`),
+  victim and firer. A death under a fallen region has no killing shot and is not counted.
+- `own_commander_deaths`: the `commander` cause's count, every seat listed.
+- `first_sentry`: the seat's first Sentry to stand and how many of the seat's own drones it
+  destroyed. The seat played from outside stands in for the plan's newcomer.
+- `bystander_credit`: the kill credit the seat's Sentries earned by killing shots on another
+  seat's assets while that seat's launched Attack force was not going after the Sentry's seat,
+  with how many kills.
 
 What a count is:
 

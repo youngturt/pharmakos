@@ -2039,6 +2039,100 @@ fn stray_seams(text: &str, seams: &[(&str, &str)]) -> Vec<String> {
     stray
 }
 
+/// Decisions-log item 258: `Surface::keep_events` and
+/// `Surface::take_kept_events` hand the host every event the sim's bus
+/// reported, whole, values and subjects among them, with no fog. They are
+/// **host-side**: `gamectl`'s replay is their one caller. So in this crate
+/// no file but `surface.rs` names them or the `kept_events` field; and inside
+/// `surface.rs`, where every dispatch arm lives, each method is named only on
+/// its own definition line, and the field only in the struct, in
+/// `Surface::new`, in the two methods and in the drain that fills it
+/// (`absorb_events`): not in a dispatch arm, not in a handler.
+#[test]
+fn no_handler_takes_the_kept_events() {
+    const HOST_SIDE: &[(&str, &str)] = &[
+        (
+            "keep_events",
+            "the host keeps the sim's events whole; a handler that could would hand a client \
+             every seat's events with no fog",
+        ),
+        (
+            "take_kept_events",
+            "the host takes the kept events; a handler that could would hand a client every \
+             seat's events with no fog",
+        ),
+        (
+            "kept_events",
+            "the kept events are the surface's own field, read only by the host's take",
+        ),
+    ];
+    const DEFINER_PATH: &str = "src/surface.rs";
+    // Where the field may be named: the struct's own body, the constructor,
+    // the two methods and the drain.
+    const FIELD_IN: &[&str] = &[
+        "struct Surface",
+        "new",
+        "keep_events",
+        "take_kept_events",
+        "absorb_events",
+    ];
+    let findings = scan_except(HOST_SIDE, &[DEFINER_PATH]);
+    assert!(
+        findings.is_empty(),
+        "the kept events are named outside the surface:\n{}",
+        findings.join("\n")
+    );
+
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DEFINER_PATH);
+    let text = std::fs::read_to_string(&source).expect("the surface is where it always was");
+    let mut method = String::new();
+    let mut defined: Vec<String> = Vec::new();
+    let mut stray: Vec<String> = Vec::new();
+    for (number, line) in code_lines(&text) {
+        let definition = method_defined_on(&line);
+        if let Some(name) = definition.clone() {
+            method = name;
+        } else if line.starts_with("pub struct Surface ") {
+            method = String::from("struct Surface");
+        }
+        for (needle, why) in HOST_SIDE {
+            if !uses(&line, needle) {
+                continue;
+            }
+            let allowed = if *needle == "kept_events" {
+                FIELD_IN.contains(&method.as_str())
+            } else {
+                definition.as_deref() == Some(*needle)
+            };
+            if definition.as_deref() == Some(*needle) {
+                defined.push((*needle).to_owned());
+            }
+            if !allowed {
+                stray.push(format!(
+                    "{DEFINER_PATH}:{number}: `{needle}` in `{method}` -- {why}\n    {}",
+                    line.trim()
+                ));
+            }
+        }
+    }
+    assert!(
+        stray.is_empty(),
+        "the surface names the kept events outside their own methods:\n{}",
+        stray.join("\n")
+    );
+    // Each method is defined exactly once, so the guard cannot pass over
+    // nothing.
+    defined.sort();
+    assert_eq!(defined, ["keep_events", "take_kept_events"]);
+    // The needles are whole words, so the field is not either method.
+    assert!(uses("self.kept_events.as_mut()", "kept_events"));
+    assert!(!uses("self.kept_events.as_mut()", "keep_events"));
+    assert!(!uses(
+        "surface.take_kept_events(&mut taken);",
+        "kept_events"
+    ));
+}
+
 /// No method handler can file advice, or give a token a rate of its own
 /// (decisions-log item 111, decisions C5 and C6).
 ///

@@ -105,13 +105,16 @@
 21371	step_completed	0
 21371	fallback_engaged	0
 21376	structure_queued	0
+22324	killing_shot	1
 22324	kill_credited	1
 22324	structure_destroyed	0
 22324	wreck_left	-
+22501	killing_shot	1
 22501	kill_credited	1
 22501	beacon_destroyed	0
 22551	reflex_fired	0
 22561	reflex_fired	0
+22571	killing_shot	1
 22571	commander_died	0
 22571	beacon_destroyed	0
 22571	beacon_destroyed	0

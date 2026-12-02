@@ -100,6 +100,8 @@
 //! `the_combat_stream_is_drawn_from_nowhere_else` holds every other module
 //! away from it.
 
+use core::num::NonZeroU8;
+
 use super::{DamageDrop, DamageOrder, DamageTarget, World};
 use crate::arms::{Threat, WeaponRow};
 use crate::events::{Emission, EventKind};
@@ -171,11 +173,15 @@ pub enum CombatDrop {
     UnknownWeapon,
     /// A landing's blast named no voxel of the map.
     BlastOffTheMap,
+    /// A death's `killing_shot` line could not be written, because the
+    /// world's own tables disagreed about its order, its victim or an Attack
+    /// row (decisions-log item 258). The death stands; only the line is lost.
+    KillingShotUntold,
 }
 
 impl CombatDrop {
     /// Every reason.
-    pub const ALL: [CombatDrop; 7] = [
+    pub const ALL: [CombatDrop; 8] = [
         CombatDrop::DamageQueueFull,
         CombatDrop::ShellsFull,
         CombatDrop::EditQueueFull,
@@ -183,6 +189,7 @@ impl CombatDrop {
         CombatDrop::NoWreckRoom,
         CombatDrop::UnknownWeapon,
         CombatDrop::BlastOffTheMap,
+        CombatDrop::KillingShotUntold,
     ];
 
     /// The reason's name.
@@ -196,6 +203,7 @@ impl CombatDrop {
             CombatDrop::NoWreckRoom => "no_wreck_room",
             CombatDrop::UnknownWeapon => "unknown_weapon",
             CombatDrop::BlastOffTheMap => "blast_off_the_map",
+            CombatDrop::KillingShotUntold => "killing_shot_untold",
         }
     }
 
@@ -208,6 +216,7 @@ impl CombatDrop {
             CombatDrop::NoWreckRoom => 4,
             CombatDrop::UnknownWeapon => 5,
             CombatDrop::BlastOffTheMap => 6,
+            CombatDrop::KillingShotUntold => 7,
         }
     }
 }
@@ -221,7 +230,7 @@ pub struct CombatCounts {
     shots: u64,
     shells_fired: u64,
     shells_landed: u64,
-    drops: [u64; 7],
+    drops: [u64; 8],
 }
 
 impl CombatCounts {
@@ -1788,9 +1797,206 @@ impl World {
             }
         }
         if !left.is_alive() {
+            self.tell_killing_shot(target, group, owner, asset, index);
             self.deaths.push(target);
         } else if let DamageTarget::Unit(unit) = target {
             self.consider_retreat(unit, row);
+        }
+    }
+
+    /// Tell the shot that killed `victim` (`owner`'s, in row `index` of
+    /// `target`'s table): a `killing_shot` line for the firer's seat (S4's
+    /// slice 1, the AI play harness's measures; decisions-log item 258).
+    ///
+    /// The shot is the order of `group` of the largest amount that a seat's
+    /// asset dealt, ties to the lowest seat and then the earliest filed: the
+    /// group is in filing order, so a strictly larger amount or a lower seat
+    /// is what replaces the one held (E12's rule for the attacker memory).
+    /// A group no seat's asset dealt into tells nothing: that death had no
+    /// shot. A collapse's damage carries no source (`support.rs`), so a death
+    /// under a fallen region tells none either.
+    ///
+    /// A line this cannot write because the world's own tables disagree (a
+    /// filed order gone from the queue, a victim row with no kind or no
+    /// place, an Attack row whose beacon has no row) is counted
+    /// ([`CombatDrop::KillingShotUntold`]), never written half-read.
+    fn tell_killing_shot(
+        &mut self,
+        target: DamageTarget,
+        group: &[u32],
+        owner: u8,
+        victim: AssetId,
+        index: usize,
+    ) {
+        let mut shot: Option<(i64, u8, AssetId)> = None;
+        for at in group {
+            let Some(order) = self.damage.get(crate::math::index::row(*at)).copied() else {
+                self.combat.drop(CombatDrop::KillingShotUntold);
+                return;
+            };
+            let Some(source) = order.source else {
+                continue;
+            };
+            if !order.by.is_some() {
+                continue;
+            }
+            let amount = i64::from(order.amount.raw());
+            let better = shot.is_none_or(|(held, seat, _)| {
+                amount > held || (amount == held && order.by.raw() < seat)
+            });
+            if better {
+                shot = Some((amount, order.by.raw(), source));
+            }
+        }
+        let Some((_, firer_seat, firer)) = shot else {
+            return;
+        };
+        let read = match target {
+            DamageTarget::Unit(_) => self.units.kinds().get(index).copied().and_then(|kind| {
+                Some((
+                    Some(NonZeroU8::new(kind)?),
+                    self.units.positions().get(index).copied()?,
+                    self.is_pursuing(index, kind),
+                ))
+            }),
+            // A beacon has no kind.
+            DamageTarget::Beacon(_) => self
+                .beacons
+                .positions()
+                .get(index)
+                .copied()
+                .map(|at| (None, at, false)),
+            DamageTarget::Structure(_) => {
+                self.structures
+                    .kinds()
+                    .get(index)
+                    .copied()
+                    .and_then(|kind| {
+                        Some((
+                            Some(NonZeroU8::new(kind)?),
+                            self.structures.positions().get(index).copied()?,
+                            false,
+                        ))
+                    })
+            }
+        };
+        let (Some((victim_kind, at, pursuing)), Some(attacking)) =
+            (read, self.attacking(owner, firer_seat))
+        else {
+            self.combat.drop(CombatDrop::KillingShotUntold);
+            return;
+        };
+        let shot = crate::events::KillingShot {
+            victim,
+            victim_seat: SeatId::new(owner),
+            victim_kind,
+            firer_kind: self.kind_of_asset(firer),
+            victim_pursuing: pursuing,
+            victim_attacking: attacking,
+        };
+        self.emit(
+            self.tick,
+            Emission::of(EventKind::KillingShot)
+                .seat(SeatId::new(firer_seat))
+                .subject(firer)
+                .at(Position::from_array(at))
+                .value(shot.value()),
+        );
+    }
+
+    /// Whether the unit in row `index`, of kind id `kind`, is pursuing: out
+    /// with its Attack beacon's launched force, or a guard (any unit but a
+    /// picket's scout) of a Defend beacon whose guards have a quarry. A unit
+    /// that answers fire from where it stands is not pursuing.
+    fn is_pursuing(&self, index: usize, kind: u8) -> bool {
+        let Some(home) = self.units.homes().get(index).copied() else {
+            return false;
+        };
+        let raiding = self
+            .attack
+            .row_of(home)
+            .is_some_and(|row| row.phase == crate::attack::Phase::Launched);
+        let guarding = kind != UnitKind::Scout.id()
+            && self
+                .defend
+                .row_of(home)
+                .is_some_and(|row| row.quarry != crate::tables::NO_QUARRY);
+        raiding || guarding
+    }
+
+    /// An asset's kind, read by its id's table: a unit's or a structure's
+    /// kind id, and `None` for a beacon, a wreck and an asset whose row has
+    /// gone or been reused (a mortar's shell can land after its mortar fell).
+    fn kind_of_asset(&self, asset: AssetId) -> Option<NonZeroU8> {
+        let kind = match asset.tag() {
+            AssetId::TAG_UNIT => self
+                .units
+                .row_of(UnitId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.units.kinds().get(row.index()).copied()),
+            AssetId::TAG_STRUCTURE => self
+                .structures
+                .row_of(StructureId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.structures.kinds().get(row.index()).copied()),
+            _ => None,
+        };
+        kind.and_then(NonZeroU8::new)
+    }
+
+    /// Whether `seat` has an Attack beacon whose launched force is going
+    /// after `of`: one of its beacons or its commander, or a voxel inside the
+    /// sphere of one of its live beacons. A force still gathering, and a
+    /// unit answering fire, are not attacking. `None` for an Attack row whose
+    /// beacon has no row: the tables disagreeing.
+    fn attacking(&self, seat: u8, of: u8) -> Option<bool> {
+        for row in self.attack.rows() {
+            if row.phase != crate::attack::Phase::Launched {
+                continue;
+            }
+            let at = self.beacons.row_of(row.beacon).ok()?;
+            if self.beacons.seats().get(at.index()).copied() != Some(seat) {
+                continue;
+            }
+            let aimed = if row.target == crate::attack::NO_TARGET {
+                self.on_ground_of(of, row.aim_at)
+            } else {
+                self.owner_of_target(row.target) == Some(of)
+            };
+            if aimed {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether `at` lies inside the sphere of a live beacon of `seat`'s.
+    fn on_ground_of(&self, seat: u8, at: [Fx; 3]) -> bool {
+        self.beacons
+            .ids()
+            .iter()
+            .zip(self.beacons.seats())
+            .filter(|(_, owner)| **owner == seat)
+            .any(|(id, _)| crate::mandate::inside_sphere(self, BeaconId::new(*id), at))
+    }
+
+    /// The seat of what an Attack row goes after: a beacon's or a unit's
+    /// (a hunted commander), or `None` for a target that has gone, whose
+    /// seat a launched force can no longer be going after.
+    fn owner_of_target(&self, target: u32) -> Option<u8> {
+        let asset = AssetId::new(target);
+        match asset.tag() {
+            AssetId::TAG_BEACON => self
+                .beacons
+                .row_of(BeaconId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.beacons.seats().get(row.index()).copied()),
+            AssetId::TAG_UNIT => self
+                .units
+                .row_of(UnitId::new(asset.index()))
+                .ok()
+                .and_then(|row| self.units.seats().get(row.index()).copied()),
+            _ => None,
         }
     }
 

@@ -256,6 +256,7 @@ pub fn event_text(event: &Event) -> String {
                  {target}."
             )
         }
+        EventKind::KillingShot => killing_shot_line(event, ShotSight::Unseen),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -396,6 +397,101 @@ pub const VIEW_BEACON: &str = "Beacon";
 pub const VIEW_SHELL: &str = "Mortar shell";
 /// What a dead unit or structure leaves.
 pub const VIEW_WRECK: &str = "Wreck";
+
+/// Whether the firer's seat saw the place a killing shot's victim fell
+/// (decisions-log item 258): what its line may name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShotSight {
+    /// It saw the place, or the victim was its own.
+    Seen,
+    /// It did not: the line names no victim of another seat's.
+    Unseen,
+}
+
+/// A `killing_shot` line (decisions-log item 258): "Fire from seat 0's
+/// Sentry destroyed its own seat's Mining drone." A commander is killed, and
+/// anything else destroyed. A victim of another seat's in a place the firer's
+/// seat did not see is not named, as its world line is fogged; a firer whose
+/// row had gone is not named either. [`event_text`] says the line unseen,
+/// the safe reading; the feed says it as its seat saw it.
+#[must_use]
+pub fn killing_shot_line(event: &Event, sight: ShotSight) -> String {
+    // The sim tells a killing shot to its firer's seat, so a line with no
+    // seat is one this build cannot read.
+    let Some(seat) = event.seat.map(|id| format!("seat {}", id.raw())) else {
+        return String::from("Fire from no seat destroyed something this build cannot read.");
+    };
+    let unreadable = || format!("Fire from {seat} destroyed something this build cannot read.");
+    let Some(shot) = pharmakos_sim::events::KillingShot::of_value(event.value) else {
+        return unreadable();
+    };
+    let firer = match asset_title(event.subject, shot.firer_kind) {
+        Title::Named(title) => format!("{seat}'s {title}"),
+        Title::NoKind => seat.clone(),
+        Title::Unreadable => return unreadable(),
+    };
+    let Title::Named(victim) = asset_title(Some(shot.victim), shot.victim_kind) else {
+        return unreadable();
+    };
+    let own = event.seat == Some(shot.victim_seat);
+    if !own && sight == ShotSight::Unseen {
+        return format!(
+            "Fire from {firer} destroyed something of another seat's, out of its sight."
+        );
+    }
+    let whose = if own {
+        "its own seat's"
+    } else {
+        "another seat's"
+    };
+    let commander = shot.victim.tag() == pharmakos_sim::knowledge::AssetId::TAG_UNIT
+        && shot.victim_kind.map(core::num::NonZeroU8::get)
+            == Some(pharmakos_sim::tables::UnitKind::Commander.id());
+    let verb = if commander { "killed" } else { "destroyed" };
+    format!("Fire from {firer} {verb} {whose} {victim}.")
+}
+
+/// What an asset is called in a killing shot's line.
+enum Title {
+    /// Its name in the player's words.
+    Named(&'static str),
+    /// A unit or a structure the line gives no kind: a firer whose row had
+    /// gone.
+    NoKind,
+    /// A kind this build does not name, or a table no shot names.
+    Unreadable,
+}
+
+/// An asset's name in the player's words, by its id's table and its kind: a
+/// unit's ([`unit_title`]), a structure's (its blueprint's), a beacon's.
+fn asset_title(
+    asset: Option<pharmakos_sim::knowledge::AssetId>,
+    kind: Option<core::num::NonZeroU8>,
+) -> Title {
+    use pharmakos_sim::knowledge::AssetId;
+    use pharmakos_sim::tables::{StructureKind, UnitKind};
+    let Some(asset) = asset else {
+        return Title::Unreadable;
+    };
+    let Some(kind) = kind else {
+        return match asset.tag() {
+            AssetId::TAG_BEACON => Title::Named("beacon"),
+            AssetId::TAG_UNIT | AssetId::TAG_STRUCTURE => Title::NoKind,
+            _ => Title::Unreadable,
+        };
+    };
+    let named = match asset.tag() {
+        AssetId::TAG_UNIT => UnitKind::from_id(kind.get()).map(unit_title),
+        AssetId::TAG_STRUCTURE => {
+            StructureKind::from_id(kind.get()).map(pharmakos_plan_core::vocabulary::blueprint_title)
+        }
+        _ => None,
+    };
+    match named {
+        Some(title) => Title::Named(title),
+        None => Title::Unreadable,
+    }
+}
 
 /// A unit kind's name in the player's words, for the view. Exhaustive over
 /// the sim's kinds, so a new kind is a compile error here.
@@ -1344,9 +1440,9 @@ pub fn left_out_entry(
 #[cfg(test)]
 mod tests {
     use super::{
-        briefing, capitalise, clock, count, event_text, failure_reason, feed_lost, map_summary,
-        no_recap, recap, recap_step_failed, settlement, settlement_unbanded, shortfall, standing,
-        step_failed, target_wait, target_waits_line,
+        ShotSight, briefing, capitalise, clock, count, event_text, failure_reason, feed_lost,
+        killing_shot_line, map_summary, no_recap, recap, recap_step_failed, settlement,
+        settlement_unbanded, shortfall, standing, step_failed, target_wait, target_waits_line,
     };
     use pharmakos_sim::events::{Event, EventKind};
     use pharmakos_sim::math::quantity::{Ms, Tick};
@@ -1430,6 +1526,96 @@ mod tests {
         assert_eq!(
             text,
             "A Survey scout of seat 0 refreshed a sighting 61500 ms old."
+        );
+    }
+
+    /// Item 258: a killing shot names the firer by its kind, the victim by
+    /// its kind and whose it was, and kills a commander where it destroys
+    /// anything else; another seat's victim out of the firer's sight is not
+    /// named, a firer whose row had gone is not named, and a value this
+    /// build cannot read says so.
+    #[test]
+    fn a_killing_shot_names_the_firer_and_whose_the_victim_was() {
+        use core::num::NonZeroU8;
+        use pharmakos_sim::events::KillingShot;
+        use pharmakos_sim::knowledge::AssetId;
+        use pharmakos_sim::tables::{StructureId, StructureKind, UnitId, UnitKind};
+        let sentry = AssetId::of_structure(StructureId::new(4)).expect("an id");
+        let line = |victim: AssetId, victim_seat: u8, kind: Option<NonZeroU8>| {
+            let mut told = event(
+                EventKind::KillingShot,
+                Some(0),
+                KillingShot {
+                    victim,
+                    victim_seat: SeatId::new(victim_seat),
+                    victim_kind: kind,
+                    firer_kind: NonZeroU8::new(StructureKind::Sentry.id()),
+                    victim_pursuing: false,
+                    victim_attacking: false,
+                }
+                .value(),
+            );
+            told.subject = Some(sentry);
+            killing_shot_line(&told, ShotSight::Seen)
+        };
+        let drone = AssetId::of_unit(UnitId::new(9)).expect("an id");
+        assert_eq!(
+            line(drone, 0, NonZeroU8::new(UnitKind::MiningDrone.id())),
+            "Fire from seat 0's Sentry destroyed its own seat's Mining drone."
+        );
+        assert_eq!(
+            line(drone, 1, NonZeroU8::new(UnitKind::Commander.id())),
+            "Fire from seat 0's Sentry killed another seat's Commander."
+        );
+        let beacon = AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(2)).expect("an id");
+        assert_eq!(
+            line(beacon, 1, None),
+            "Fire from seat 0's Sentry destroyed another seat's beacon."
+        );
+        assert_eq!(
+            event_text(&event(EventKind::KillingShot, Some(0), -1)),
+            "Fire from seat 0 destroyed something this build cannot read."
+        );
+        // Unseen: another seat's victim is not named, its own still is; and
+        // `event_text` says every line unseen.
+        let unseen = |victim: AssetId, victim_seat: u8, firer_kind: Option<NonZeroU8>| {
+            let mut told = event(
+                EventKind::KillingShot,
+                Some(0),
+                KillingShot {
+                    victim,
+                    victim_seat: SeatId::new(victim_seat),
+                    victim_kind: NonZeroU8::new(UnitKind::Raider.id()),
+                    firer_kind,
+                    victim_pursuing: false,
+                    victim_attacking: false,
+                }
+                .value(),
+            );
+            told.subject = Some(sentry);
+            assert_eq!(
+                event_text(&told),
+                killing_shot_line(&told, ShotSight::Unseen)
+            );
+            killing_shot_line(&told, ShotSight::Unseen)
+        };
+        let sentry_kind = NonZeroU8::new(StructureKind::Sentry.id());
+        assert_eq!(
+            unseen(drone, 1, sentry_kind),
+            "Fire from seat 0's Sentry destroyed something of another seat's, out of its sight."
+        );
+        assert_eq!(
+            unseen(drone, 0, sentry_kind),
+            "Fire from seat 0's Sentry destroyed its own seat's Raider."
+        );
+        assert_eq!(
+            unseen(drone, 0, None),
+            "Fire from seat 0 destroyed its own seat's Raider.",
+            "a firer whose row had gone"
+        );
+        assert_eq!(
+            unseen(drone, 0, NonZeroU8::new(200)),
+            "Fire from seat 0 destroyed something this build cannot read."
         );
     }
 
