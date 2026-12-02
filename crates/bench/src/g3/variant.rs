@@ -12,7 +12,7 @@
 //!
 //! | Row | Shipped | Bench |
 //! |---|---|---|
-//! | `power.core_surplus_kw` | as committed | the gate's draw per seat plus `power.revive_margin_kw` |
+//! | `power.core_surplus_kw` | as committed | the gate's draw per seat (its Sentries' `structures.sentry.draw_kw` among it, in a load with Sentries) plus `power.revive_margin_kw` |
 //! | `power.map_ceiling_kw` | as committed | raised by the same amount per seat, so the generator's ceiling check (total supply at most the ceiling) still holds on the raised surplus |
 //!
 //! The fielding totals are world constants already at 300 units and 40
@@ -35,6 +35,9 @@ pub struct SeatLoad {
     pub laid_out_units: u32,
     /// Beacons the layout gives the seat, on top of its core.
     pub laid_out_beacons: u32,
+    /// Sentries the layout stands for the seat (S4's plan, step 2), each
+    /// drawing its rules row's `kW`.
+    pub standing_sentries: u32,
 }
 
 /// One named override, as the report prints it.
@@ -80,6 +83,13 @@ pub fn bench_rules(root: &Path, seats: u32, load: SeatLoad) -> Result<BenchRules
         .starting_build_drones
         .checked_add(units.starting_mining_drones)
         .ok_or(Error::Overflow("the starting force"))?;
+    // A Sentry draws its own row (`structures.sentry.draw_kw`).
+    let sentry_draw = message
+        .structures
+        .as_ref()
+        .and_then(|structures| structures.sentry.as_ref())
+        .map(|sentry| sentry.draw_kw)
+        .ok_or_else(|| Error::Rules("no `structures.sentry` row".to_owned()))?;
     let power = message
         .power
         .as_mut()
@@ -96,6 +106,10 @@ pub fn bench_rules(root: &Path, seats: u32, load: SeatLoad) -> Result<BenchRules
         .laid_out_beacons
         .checked_add(1)
         .ok_or(Error::Overflow("the beacons a seat holds"))?;
+    let sentries = load
+        .standing_sentries
+        .checked_mul(sentry_draw)
+        .ok_or(Error::Overflow("the Sentries' draw"))?;
     let draw = fielded
         .checked_mul(power.kw_per_unit)
         .and_then(|units| {
@@ -103,6 +117,7 @@ pub fn bench_rules(root: &Path, seats: u32, load: SeatLoad) -> Result<BenchRules
                 .checked_mul(power.beacon_base_draw_kw)
                 .and_then(|beacons| units.checked_add(beacons))
         })
+        .and_then(|draw| draw.checked_add(sentries))
         .and_then(|draw| draw.checked_add(power.revive_margin_kw))
         .ok_or(Error::Overflow("the gate's draw per seat"))?;
     // No raise when the shipped surplus already covers the draw: the floor at
@@ -143,6 +158,7 @@ mod tests {
         let load = SeatLoad {
             laid_out_units: 100,
             laid_out_beacons: 13,
+            standing_sentries: 0,
         };
         let bench = bench_rules(&root, 3, load).expect("the variant");
         let shipped = crate::quick::committed_rules(&root).expect("the committed rules");
@@ -165,6 +181,20 @@ mod tests {
         assert_eq!(
             again.bench_hash, bench.bench_hash,
             "a pure function of its inputs"
+        );
+        // The load with Sentries adds each Sentry's 2 kW and nothing else.
+        let standing = bench_rules(
+            &root,
+            3,
+            SeatLoad {
+                standing_sentries: 24,
+                ..load
+            },
+        )
+        .expect("the variant with Sentries");
+        assert_eq!(
+            standing.overrides.first().expect("the surplus").bench,
+            surplus + 24 * 2
         );
     }
 }

@@ -42,9 +42,13 @@
 //! (`runner::LayoutSettings`, E13), and the load with raids
 //! ([`segment::GateLoad::RAIDS`]) aims every Attack beacon at the enemy core
 //! it stands before, so its force launches and walks; [`segment::GateLoad::RAIDS_AT_B`]
-//! adds every seat's playbook at the size budget (E24's test (c)). `cert3`
-//! re-runs both on the owner's machine beside S2's certified figure; Build
-//! still builds nothing in any of them. The repath cap bounds what a launched
+//! adds every seat's playbook at the size budget (E24's test (c)). From S4's
+//! slice 1, [`segment::GateLoad::S2_SENTRIES`] and
+//! [`segment::GateLoad::RAIDS_SENTRIES`] stand 24 Sentries round every core
+//! with their rotes installed (S4's plan, step 2; decisions-log item 257): the
+//! alarm plays the first, and the certifying runs re-run the raids, the raids at
+//! the size budget and the raids with Sentries on the owner's machine beside
+//! S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
 //! force's walk adds to Pathing, and the footing query, which Build's
 //! structures lengthen, is also measured over full tables on a world of the
 //! bench's own ([`support::footing_at_room`]). Every notice names the seed,
@@ -135,7 +139,7 @@ pub fn provenance_notice(report: &SegmentReport, os: &str) -> String {
          beacons by mandate: {}), every seat sealed {} at {} size units; craters {} filed at 20 a \
          second ({} refused as the queue full, {} draws redrawn); hash chain digest {}. \
          Defend's guards fight the enemy Attack raiders beside them and the cores fire; {}; \
-         Build builds nothing",
+         {}; Build builds nothing",
         p.seed,
         hex(p.bench_rules_hash),
         hex(p.shipped_rules_hash),
@@ -149,7 +153,31 @@ pub fn provenance_notice(report: &SegmentReport, os: &str) -> String {
         report.craters.redrawn,
         hex(report.chain_digest),
         raids(report),
+        sentries(report),
     )
+}
+
+/// What the provenance says of the Sentries (S4's plan, step 2).
+fn sentries(report: &SegmentReport) -> String {
+    let p = &report.provenance;
+    if p.load.sentries {
+        format!(
+            "{} Sentries stand round the cores (machines {}), each facing away from its own, with \
+             {} rotes of {} cards in all installed at the cores; their cards opened fire on a new \
+             target {} times, {} of them on their own seat's units and {} on another seat's, and \
+             {} Sentries stood at the end",
+            p.sentries,
+            hex(p.machines_digest),
+            p.rotes,
+            p.rote_cards,
+            report.cards_fired,
+            report.cards_fired_on_own,
+            report.cards_fired_on_enemy,
+            report.sentries_at_end,
+        )
+    } else {
+        "no Sentry stands".to_owned()
+    }
 }
 
 /// What the provenance says of the raids.
@@ -160,6 +188,10 @@ fn raids(report: &SegmentReport) -> String {
              stands before, launching with its whole force gathered, and {} attacks launched",
             report.provenance.settings_rows, report.attack_launches
         )
+    } else if report.provenance.load.sentries {
+        "this load places no mandate settings (S2's, as certified, which it adds Sentries to), so \
+         Attack has no target and never launches"
+            .to_owned()
     } else {
         "this load places no mandate settings (S2's, as certified), so Attack has no target and \
          never launches"
@@ -213,10 +245,14 @@ pub fn tick_verdict(
         report.provenance.seed,
         hex(report.provenance.bench_rules_hash),
         report.provenance.load.sealed.name(),
-        if report.provenance.load.raids {
-            ", the raids launching"
-        } else {
-            ""
+        match (
+            report.provenance.load.raids,
+            report.provenance.load.sentries
+        ) {
+            (true, true) => ", the raids launching, Sentries standing",
+            (true, false) => ", the raids launching",
+            (false, true) => ", Sentries standing",
+            (false, false) => "",
         },
         ms(report.tick.p99_ns),
         ms(p99_bar_ns),

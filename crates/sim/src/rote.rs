@@ -222,6 +222,12 @@ impl RoteTable {
         }
     }
 
+    /// The most cards the table holds.
+    #[must_use]
+    pub const fn room(&self) -> usize {
+        self.room
+    }
+
     /// Install `cards` at `beacon` for `kind`, replacing whatever was there:
     /// nothing merges.
     ///

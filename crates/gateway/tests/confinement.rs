@@ -316,6 +316,11 @@ const STEPPING: &[(&str, &str)] = &[
         "the walled harness's layout seam with its mandate settings (S3's plan, E13) belongs to \
          the match host",
     ),
+    (
+        "seed_layout_with_machines",
+        "the walled harness's layout seam with its standing machines and their rotes (S4's plan, \
+         step 2) belongs to the match host",
+    ),
 ];
 
 /// The two modules every method handler lives in.
@@ -1938,6 +1943,10 @@ fn no_wire_method_reaches_the_phase_stepper_or_the_layout_seam() {
             "seed_layout_with_settings",
             "the host's layout seam with its mandate settings",
         ),
+        (
+            "seed_layout_with_machines",
+            "the host's layout seam with its standing machines",
+        ),
         ("phased_step", "the surface's entry to the phase stepper"),
         ("SurfaceTick", "the surface's phased tick"),
     ];
@@ -1962,6 +1971,9 @@ fn no_wire_method_reaches_the_phase_stepper_or_the_layout_seam() {
     let call = "self.host_mut()?.seed_layout_with_settings(&layout, &rows);";
     assert!(uses(call, "seed_layout_with_settings"));
     assert!(!uses(call, "seed_layout"));
+    let call = "self.host_mut()?.seed_layout_with_machines(&layout, &rows, &machines);";
+    assert!(uses(call, "seed_layout_with_machines"));
+    assert!(!uses(call, "seed_layout_with_settings"));
 
     // A positive control: the same scan over a planted copy reports a seam
     // named outside the two windows, and nothing inside them.

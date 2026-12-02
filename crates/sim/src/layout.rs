@@ -14,9 +14,12 @@ mod placement;
 pub(crate) use placement::Placement;
 
 use crate::math::fixed::Fx;
-use crate::runner::{Layout, LayoutMandateSettings, LayoutRefused, LayoutSetting, LayoutSettings};
+use crate::runner::{
+    Layout, LayoutHome, LayoutMachine, LayoutMachines, LayoutMandateSettings, LayoutRefused,
+    LayoutSetting, LayoutSettings,
+};
 use crate::seams::MandateKind;
-use crate::tables::{SeatId, UnitKind};
+use crate::tables::{BeaconId, SeatId, StructureKind, UnitKind};
 
 /// Place a lobby layout: every beacon of it, with its mandate, its settings
 /// rows (S3's plan, E13) and its starting units fabricated at it, or
@@ -32,12 +35,14 @@ use crate::tables::{SeatId, UnitKind};
 /// # Errors
 ///
 /// [`LayoutRefused`]'s world refusals: a seat this match has not got, a
-/// column with no ground to stand on, a share that cannot hold it, and a
-/// settings row it cannot take ([`check_layout_settings`]).
+/// column with no ground to stand on, a share that cannot hold it, a
+/// settings row it cannot take ([`check_layout_settings`]), and a machine or a
+/// rote it cannot take ([`check_layout_machines`]).
 pub(crate) fn place(
     mut view: Placement<'_>,
     layout: &Layout,
     settings: &[LayoutSettings],
+    machines: &LayoutMachines,
 ) -> Result<(), LayoutRefused> {
     check_layout_settings(&view, layout, settings)?;
     let seats = view.seat_count();
@@ -99,10 +104,14 @@ pub(crate) fn place(
     if beacons > view.beacon_limit() {
         return Err(no_room("beacon"));
     }
+    let cores = cores_of(&view);
+    let raised = check_layout_machines(&view, layout, machines, &cores)?;
+    let mut ids: Vec<BeaconId> = Vec::with_capacity(layout.beacons.len());
     for (index, (beacon, site)) in layout.beacons.iter().zip(sites).enumerate() {
         let id = view
             .place_beacon(beacon.seat, site, beacon.mandate)
             .map_err(|_| no_room("beacon"))?;
+        ids.push(id);
         if let Some(row) = settings.iter().find(|row| row.beacon == index) {
             let LayoutMandateSettings::Attack(attack) = row.settings;
             if !view.set_attack(id, attack) {
@@ -114,6 +123,219 @@ pub(crate) fn place(
                 view.fabricate(beacon.seat, id, *kind)
                     .ok_or(no_room("unit"))?;
             }
+        }
+    }
+    // The machines, every one checked above against the world and the
+    // layout, so neither can refuse here: a refusal would be a check that
+    // missed a case, said as the machine's own refusal.
+    for (index, (structure, site)) in machines.structures.iter().zip(raised).enumerate() {
+        let refused = |why| LayoutRefused::Structure { index, why };
+        let (seat, home) = resolve(layout, &ids, &cores, structure.home)
+            .ok_or(refused(LayoutMachine::NoSuchHome))?;
+        view.raise_structure(seat, home, structure.kind, site, structure.facing)
+            .ok_or(refused(LayoutMachine::NoRoom))?;
+    }
+    for (index, rote) in machines.rotes.iter().enumerate() {
+        let refused = |why| LayoutRefused::Rote { index, why };
+        let (_, beacon) = resolve(layout, &ids, &cores, rote.at)
+            .ok_or(refused(LayoutMachine::NoSuchRoteBeacon))?;
+        view.install_rote(beacon, rote.kind, &rote.cards)
+            .map_err(|refusal| {
+                refused(match refusal {
+                    crate::rote::RoteRefusal::CardCount => LayoutMachine::CardCount,
+                    crate::rote::RoteRefusal::NoRoom => LayoutMachine::RoteRoom,
+                })
+            })?;
+    }
+    Ok(())
+}
+
+/// Each seat's core, by seat, as the grid names it
+/// ([`crate::power::core_of`]: the seat's lowest beacon id).
+fn cores_of(view: &Placement<'_>) -> Vec<(SeatId, BeaconId)> {
+    let mut cores: Vec<(SeatId, BeaconId)> = Vec::new();
+    for owner in view.beacons().seats() {
+        let seat = SeatId::new(*owner);
+        if cores.iter().any(|(held, _)| *held == seat) {
+            continue;
+        }
+        if let Some(core) = view.core_of(seat) {
+            cores.push((seat, core));
+        }
+    }
+    cores
+}
+
+/// The seat and the beacon a [`LayoutHome`] names: a layout beacon once it is
+/// placed (`ids`, in the layout's order), or a seat's core.
+fn resolve(
+    layout: &Layout,
+    ids: &[BeaconId],
+    cores: &[(SeatId, BeaconId)],
+    home: LayoutHome,
+) -> Option<(SeatId, BeaconId)> {
+    match home {
+        LayoutHome::Laid(index) => Some((layout.beacons.get(index)?.seat, *ids.get(index)?)),
+        LayoutHome::Core(seat) => cores.iter().find(|(held, _)| *held == seat).copied(),
+    }
+}
+
+/// The seat a [`LayoutHome`] names, before the layout is placed.
+fn seat_of(layout: &Layout, cores: &[(SeatId, BeaconId)], home: LayoutHome) -> Option<SeatId> {
+    match home {
+        LayoutHome::Laid(index) => Some(layout.beacons.get(index)?.seat),
+        LayoutHome::Core(seat) => cores
+            .iter()
+            .find(|(held, _)| *held == seat)
+            .map(|(seat, _)| *seat),
+    }
+}
+
+/// Every machine and rote of a layout checked against the layout and this
+/// world, before anything is placed, answering where each structure stands.
+/// A structure stands on a column no building of the world's (a live beacon
+/// or structure of any seat's) and no beacon or earlier structure of the
+/// layout's stands on, one building to a column (decisions-log items 246 and
+/// 247), inside its home's seat's share of the world's structures, which the
+/// layout's structures are counted against together. A rote is one per beacon
+/// and kind, of a kind that runs one, of one to
+/// [`crate::rote::MAX_ROTE_CARDS`] cards, and the rote table's room holds them
+/// all.
+///
+/// # Errors
+///
+/// [`LayoutRefused::Structure`] and [`LayoutRefused::Rote`].
+fn check_layout_machines(
+    view: &Placement<'_>,
+    layout: &Layout,
+    machines: &LayoutMachines,
+    cores: &[(SeatId, BeaconId)],
+) -> Result<Vec<[Fx; 3]>, LayoutRefused> {
+    let mut sites: Vec<[Fx; 3]> = Vec::with_capacity(machines.structures.len());
+    let structure_share = view.structure_share();
+    for (index, structure) in machines.structures.iter().enumerate() {
+        let refused = |why| LayoutRefused::Structure { index, why };
+        let seat =
+            seat_of(layout, cores, structure.home).ok_or(refused(LayoutMachine::NoSuchHome))?;
+        if structure.kind == StructureKind::Wall {
+            return Err(refused(LayoutMachine::Wall));
+        }
+        // One Spire to a beacon, as play's Build refuses a second
+        // (`StepFailure::SpirePresent`): one the world holds, or an earlier
+        // row's.
+        if structure.kind == StructureKind::ResonanceSpire {
+            let held = match structure.home {
+                LayoutHome::Laid(_) => false,
+                LayoutHome::Core(seat) => cores
+                    .iter()
+                    .find(|(core_seat, _)| *core_seat == seat)
+                    .is_some_and(|(_, core)| view.spire_on(*core)),
+            };
+            let earlier = machines.structures.iter().take(index).any(|other| {
+                other.kind == StructureKind::ResonanceSpire && other.home == structure.home
+            });
+            if held || earlier {
+                return Err(refused(LayoutMachine::SpireTwice));
+            }
+        }
+        let [x, y] = structure.column;
+        let site = view
+            .standing(x, y)
+            .ok_or(refused(LayoutMachine::OffTheMap))?;
+        let taken = view.building_on(x, y)
+            || layout
+                .beacons
+                .iter()
+                .any(|beacon| beacon.column == structure.column)
+            || machines
+                .structures
+                .iter()
+                .take(index)
+                .any(|other| other.column == structure.column);
+        if taken {
+            return Err(refused(LayoutMachine::ColumnTaken));
+        }
+        let of_seat = machines
+            .structures
+            .iter()
+            .take(index.saturating_add(1))
+            .filter(|other| seat_of(layout, cores, other.home) == Some(seat))
+            .count();
+        let held = u32::try_from(of_seat)
+            .ok()
+            .and_then(|count| view.structures_held_by(seat).checked_add(count))
+            .ok_or(refused(LayoutMachine::NoRoom))?;
+        if held > structure_share {
+            return Err(refused(LayoutMachine::NoRoom));
+        }
+        sites.push(site);
+    }
+    check_layout_rotes(view, layout, machines, cores)?;
+    Ok(sites)
+}
+
+/// Every rote of a layout's machines checked against the layout and this
+/// world, before anything is placed ([`check_layout_machines`]' second half).
+///
+/// # Errors
+///
+/// [`LayoutRefused::Rote`].
+fn check_layout_rotes(
+    view: &Placement<'_>,
+    layout: &Layout,
+    machines: &LayoutMachines,
+    cores: &[(SeatId, BeaconId)],
+) -> Result<(), LayoutRefused> {
+    // The rote table after every install: what it holds, less what each
+    // install replaces (a core may hold a rote already; a layout beacon is
+    // new and holds none), plus what each installs.
+    let mut adding: usize = 0;
+    let mut freeing: usize = 0;
+    for (index, rote) in machines.rotes.iter().enumerate() {
+        let refused = |why| LayoutRefused::Rote { index, why };
+        if seat_of(layout, cores, rote.at).is_none() {
+            return Err(refused(LayoutMachine::NoSuchRoteBeacon));
+        }
+        if crate::rote::basic(rote.kind).is_empty() {
+            return Err(refused(LayoutMachine::NoRoteRun));
+        }
+        if rote.cards.is_empty() || rote.cards.len() > crate::rote::MAX_ROTE_CARDS {
+            return Err(refused(LayoutMachine::CardCount));
+        }
+        if machines
+            .rotes
+            .iter()
+            .take(index)
+            .any(|other| other.at == rote.at && other.kind == rote.kind)
+        {
+            return Err(refused(LayoutMachine::RoteTwice));
+        }
+        let freed = match rote.at {
+            LayoutHome::Laid(_) => 0,
+            LayoutHome::Core(seat) => {
+                let (_, core) = cores
+                    .iter()
+                    .find(|(held, _)| *held == seat)
+                    .ok_or(refused(LayoutMachine::NoSuchRoteBeacon))?;
+                view.rote_cards_at(*core, rote.kind)
+            }
+        };
+        adding = adding
+            .checked_add(rote.cards.len())
+            .ok_or(refused(LayoutMachine::RoteRoom))?;
+        freeing = freeing
+            .checked_add(freed)
+            .ok_or(refused(LayoutMachine::RoteRoom))?;
+        let after = view
+            .rotes_held()
+            .checked_sub(freeing)
+            .and_then(|kept| kept.checked_add(adding))
+            .ok_or(refused(LayoutMachine::RoteRoom))?;
+        // Defensive: the room is a rote of the most cards for every beacon
+        // the world may hold, and only one rote a beacon and kind is
+        // installed, so no layout reaches it today.
+        if after > view.rote_room() {
+            return Err(refused(LayoutMachine::RoteRoom));
         }
     }
     Ok(())
