@@ -61,6 +61,7 @@ fn world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![180_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")
@@ -1530,6 +1531,9 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// chain. Re-blessed by S3's `pred`: each seat sees the other's mortar, so
 /// the sighted-blueprint block (snapshot 16) is hashed; the hash moved and
 /// the duel did not (with the block written out, the old values hold).
+/// Re-blessed by S4's slice 2 (decisions-log item 259): the match's
+/// first-round setting is hashed with the match state; the hash moved and the
+/// duel did not.
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1585,12 +1589,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (104, 0x57b3_6cc3_564f_ea89),
-            (105, 0x9364_8693_05c0_6b6f),
-            (106, 0x8e2f_142c_d3da_c022),
-            (181, 0xd544_c4a3_b9d2_f0fe),
-            (182, 0x2379_d9c6_718e_5650),
-            (183, 0x5d50_d5e1_6d65_0509)
+            (104, 0x1ab0_b4a4_ad96_b09a),
+            (105, 0x6fda_0422_1e1b_0d30),
+            (106, 0x50c2_fe65_2b8a_20f6),
+            (181, 0x0961_c12e_616c_d240),
+            (182, 0xbf45_4743_9259_e5cf),
+            (183, 0x7f26_9f3a_ba18_c5e3)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1617,12 +1621,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (104, 0xf0d9_25d0_7eb4_c372),
-            (105, 0x618e_bd5f_9c7b_4599),
-            (106, 0xdb39_c520_a76f_3508),
-            (138, 0xdf9b_13a6_eb10_4dfa),
-            (139, 0x6a2b_b949_0a14_0786),
-            (140, 0xd28f_5b62_454a_6e1c)
+            (104, 0x4193_9635_a95b_c39d),
+            (105, 0xe179_f5d0_d64a_c406),
+            (106, 0x9a56_894e_e91f_e5b9),
+            (138, 0xe8ae_73b6_5190_5da2),
+            (139, 0x3595_de10_d40f_fe98),
+            (140, 0x6e0d_d0b8_58f6_7c75)
         ],
         "the duel's chain at its first shell and its first refill"
     );
@@ -1877,6 +1881,7 @@ fn world_of_rounds(rounds: u32, segment_ms: i32) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: rounds,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")

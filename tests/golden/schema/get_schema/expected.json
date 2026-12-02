@@ -28,6 +28,12 @@
         }
       }
     },
+    "Answered": {
+      "type": "object",
+      "description": "gp.v1.Answered",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "Any": {
       "type": "object",
       "description": "gp.v1.Any",
@@ -579,8 +585,21 @@
       "properties": {
         "fire": {
           "$ref": "#/$defs/Fire"
+        },
+        "hold_fire": {
+          "$ref": "#/$defs/HoldFire"
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "fire",
+              "hold_fire"
+            ]
+          }
+        }
+      ]
     },
     "CmdrHpPct": {
       "type": "object",
@@ -2748,6 +2767,12 @@
         "END_ROUTE"
       ]
     },
+    "HoldFire": {
+      "type": "object",
+      "description": "gp.v1.HoldFire",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "HoldStep": {
       "type": "object",
       "description": "gp.v1.HoldStep",
@@ -2852,6 +2877,9 @@
         "install_rote": {
           "$ref": "#/$defs/InstallRoteRow"
         },
+        "press": {
+          "$ref": "#/$defs/PressRow"
+        },
         "recycle_structure": {
           "$ref": "#/$defs/RecycleStructureRow"
         }
@@ -2917,6 +2945,14 @@
           "not": {
             "required": [
               "set_mandate",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_mandate",
               "recycle_structure"
             ]
           }
@@ -2973,6 +3009,14 @@
           "not": {
             "required": [
               "set_mandate_settings",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_mandate_settings",
               "recycle_structure"
             ]
           }
@@ -3021,6 +3065,14 @@
           "not": {
             "required": [
               "set_priority",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_priority",
               "recycle_structure"
             ]
           }
@@ -3061,6 +3113,14 @@
           "not": {
             "required": [
               "recycle",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recycle",
               "recycle_structure"
             ]
           }
@@ -3093,6 +3153,14 @@
           "not": {
             "required": [
               "add_build_target",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "add_build_target",
               "recycle_structure"
             ]
           }
@@ -3117,6 +3185,14 @@
           "not": {
             "required": [
               "remove_build_target",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "remove_build_target",
               "recycle_structure"
             ]
           }
@@ -3133,6 +3209,14 @@
           "not": {
             "required": [
               "queue_structure",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "queue_structure",
               "recycle_structure"
             ]
           }
@@ -3141,6 +3225,22 @@
           "not": {
             "required": [
               "install_rote",
+              "press"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "install_rote",
+              "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "press",
               "recycle_structure"
             ]
           }
@@ -3735,6 +3835,24 @@
         "SAMPLE"
       ]
     },
+    "PressRow": {
+      "type": "object",
+      "description": "gp.v1.PressRow",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PressRow.Kind"
+        }
+      }
+    },
+    "PressRow.Kind": {
+      "type": "string",
+      "description": "`gp.v1.PressRow.Kind`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "KIND_UNSPECIFIED",
+        "VOUCH"
+      ]
+    },
     "ProtectedAsset": {
       "type": "object",
       "description": "gp.v1.ProtectedAsset",
@@ -3785,8 +3903,40 @@
       "properties": {
         "motion_in_arc": {
           "$ref": "#/$defs/MotionInArc"
+        },
+        "answered": {
+          "$ref": "#/$defs/Answered"
+        },
+        "unanswered_in_arc": {
+          "$ref": "#/$defs/UnansweredInArc"
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "motion_in_arc",
+              "answered"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_arc",
+              "unanswered_in_arc"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "answered",
+              "unanswered_in_arc"
+            ]
+          }
+        }
+      ]
     },
     "RecycleRow": {
       "type": "object",
@@ -4118,6 +4268,12 @@
           "$ref": "#/$defs/IntCompare"
         }
       }
+    },
+    "UnansweredInArc": {
+      "type": "object",
+      "description": "gp.v1.UnansweredInArc",
+      "additionalProperties": false,
+      "properties": {}
     },
     "VentPick": {
       "type": "object",

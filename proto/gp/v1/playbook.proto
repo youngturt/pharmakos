@@ -433,13 +433,12 @@ message InterfaceStep {
 // per-row durations are rules-table data (gp.v1.RulesTable), not schema.
 //
 // Number 8 is the install row (S4's slice 1), which is holdfast's and not in
-// the spec's list. Number 9 is held for the press row, whose kind field names
-// the press (vouch, commission, underwrite, oath, strike), so every press
-// shares one row (docs/design/holdfast.md, section 15); it arrives with S4's
-// slice 2. It is held in this comment and not by a `reserved` line, since a
-// reservation would only buy an `ignore_only` block to lift it one pull
-// request later. Number 10 is the structure recycle (decisions-log item 249),
-// which came before the press row and so takes the number after the one held.
+// the spec's list. Number 9 is the press row (S4's slice 2), whose kind field
+// names the press (vouch, commission, underwrite, oath, strike), so every
+// press shares one row (docs/design/holdfast.md, section 15). It was held in
+// this comment, not by a `reserved` line, until slice 2 filled it. Number 10
+// is the structure recycle (decisions-log item 249), which came before the
+// press row and so took the number after the one held.
 message InterfaceRow {
   oneof row {
     // Switch mandate type — 8 s. Clears the old mandate's settings and
@@ -471,6 +470,11 @@ message InterfaceRow {
     // and 15). This is how a rote travels: inside the sealed playbook, to the
     // Stake, on the commander's legs.
     InstallRoteRow install_rote = 8;
+
+    // Press the commander's key to the beacon's key-core — the press's own
+    // time, by its kind (S4's slice 2; docs/design/holdfast.md, sections 3,
+    // 6 and 15). The one way a seat raises a Stake's holdfast.
+    PressRow press = 9;
 
     // Recycle one of the beacon's own structures — 2.5 s (decisions-log item
     // 249).
@@ -642,6 +646,37 @@ message InstallRoteRow {
   }
 }
 
+// The Keybearer presses its key to the visited beacon's key-core
+// (docs/design/holdfast.md, sections 3 to 6; S4's slice 2). A press adds to
+// the beacon's pressed record, which is never lost while the beacon stands;
+// the grade in force is worked out from that record.
+//
+// The row is safe to repeat: a visit interrupted and resumed pays again and
+// presses nothing twice, and a press the record already holds commits and
+// changes nothing.
+//
+// Every kind of press shares this row. Slice 2 builds the vouch; the
+// commission arrives with slice 3, and the underwrite, the oath and the
+// strike with later stages, each a value added at the end of `Kind`.
+message PressRow {
+  // Which press. Required.
+  Kind kind = 1;
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+
+    // The hand vouch: the Keybearer vouches for the place, which puts a
+    // vouch on the beacon's pressed record and makes Vouched its grade in
+    // force (holdfast.md, section 6). Only a beacon the Ledger has entered
+    // may be vouched: the Ledger enters every Stake standing at a
+    // settlement, and under the Warm start match setting a Stake the moment
+    // it is driven (holdfast.md, section 10). A vouch on a beacon not yet
+    // entered fails its step with the reason `not_entered` and presses
+    // nothing.
+    VOUCH = 1;
+  }
+}
+
 // A rote: a machine's program, as a short numbered list of cards
 // (docs/design/holdfast.md, section 2; the spec's term table maps "Program"
 // to "rote"). The machine reads the list from the top on every beat, and the
@@ -708,6 +743,16 @@ message Reading {
     // reading or to `Fire`, so a Keybearer alone in the arc leaves the card
     // false.
     MotionInArc motion_in_arc = 1;
+
+    // A contact in the arc has answered the machine's challenge (S4's slice
+    // 2; holdfast.md, sections 4 and 12). Needs Vouched in force at the
+    // machine's beacon: below it the card is skipped, and the machine reads
+    // on down its list.
+    Answered answered = 2;
+
+    // Something moved inside the arc on this beat and has not answered the
+    // machine's challenge. Needs Vouched, as `answered` does.
+    UnansweredInArc unanswered_in_arc = 3;
   }
 }
 
@@ -717,6 +762,27 @@ message Reading {
 // a card that reads a nearer distance is a field added here.
 message MotionInArc {}
 
+// The challenge (holdfast.md, section 4): a short sealed question and
+// answer between a machine and what its sensor sees, through the sim's sight
+// seam, which is radius-only. A machine at a Vouched beacon challenges each
+// contact its motion sensor reads (a unit or commander that moved in the arc,
+// of any seat), and holds the challenge while the contact stays inside the
+// arc and the reach, moving or not. Every unit of the machine's own seat, and
+// its Keybearer, answers; another seat's never does. An answer, or its
+// absence, is read only once the challenge has run the rules table's
+// `structures.sentry_challenge_ms`, and only from an earlier beat, so the
+// order machines act in changes nothing and a fast mover may cross the arc
+// before it is read.
+//
+// True while one contact the machine is challenging has answered.
+message Answered {}
+
+// True while a contact that moved in the arc on this beat has run its
+// challenge's time without answering; `fire` then takes the nearest such
+// contact. A contact still being challenged is neither answered nor
+// unanswered.
+message UnansweredInArc {}
+
 // What a card does: only what its machine has. One oneof, extended at the
 // end.
 message CardAction {
@@ -725,11 +791,19 @@ message CardAction {
     // (for `motion_in_arc`, the nearest that moved),
     // ties broken as every gun's are (the sim's combat rule).
     Fire fire = 1;
+
+    // Hold fire on this beat: the machine rests, as with no true card, and
+    // reads no card below this one (S4's slice 2; `sentry.kin`'s first card,
+    // "when a contact answers, hold fire"). Needs no grade.
+    HoldFire hold_fire = 2;
   }
 }
 
 // Fire the machine's own weapon.
 message Fire {}
+
+// Hold the machine's fire.
+message HoldFire {}
 
 // One entry in a Build mandate's target list: blueprint, anchor, rotation,
 // order (spec section 6, the Build row).

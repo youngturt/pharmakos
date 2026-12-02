@@ -140,6 +140,7 @@ fn open_under(
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: rounds,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -1259,6 +1260,7 @@ fn open_as_scenario(
         &Settings {
             segment_lengths_ms: vec![length],
             round_limit: 2,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -1540,6 +1542,7 @@ fn easy_reaches_past_its_first_sphere_with_a_stone_on_probations_seed() {
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: 3,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -1645,6 +1648,7 @@ fn survey_match(seed: u64, seats: u32, rounds: u32) -> Surveyed {
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: rounds,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -1807,6 +1811,7 @@ fn spire_match(rules: &str) -> SpireMatch {
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: 4,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -2064,6 +2069,7 @@ fn failed_stone_surface(name: &str, rules: &str) -> (Surface, InProcessSeats) {
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: 3,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -2371,6 +2377,7 @@ fn round_two_live_and_resumed(
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: 3,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -2471,6 +2478,7 @@ fn every_resumed_lull_seals_what_the_live_one_does() {
                 &Settings {
                     segment_lengths_ms: Vec::new(),
                     round_limit: 3,
+                    first_round: None,
                 },
                 Some(root().join(LIBRARY_PATH)),
             )
@@ -2562,6 +2570,7 @@ fn sentry_match(seed: u64) -> SentryMatch {
         &Settings {
             segment_lengths_ms: Vec::new(),
             round_limit: 3,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )

@@ -57,6 +57,7 @@ fn world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![600_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"));
@@ -309,6 +310,7 @@ fn mining(settings: MineSettings) -> (World, World, usize) {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![180_000, 180_000],
             round_limit: 2,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"));

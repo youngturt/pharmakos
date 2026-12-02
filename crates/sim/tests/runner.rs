@@ -88,6 +88,7 @@ fn world_on(rules: RulesTable, seats: u32, lengths: &[i32]) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: lengths.to_vec(),
             round_limit: DEFAULT_ROUND_LIMIT,
+            first_round: None,
         },
     })
     .expect("the committed rules table describes a world")
@@ -250,6 +251,7 @@ fn a_degenerate_ladder_is_refused_on_the_way_in_and_floored_on_the_way_back() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![0, -5_000, 1],
                 round_limit: DEFAULT_ROUND_LIMIT,
+                first_round: None,
             },
         }),
         Err(pharmakos_sim::MapError::Settings(
@@ -524,6 +526,7 @@ fn an_unplaced_seat_is_neither_eliminated_nor_counted() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![SHORT_MS],
                 round_limit: DEFAULT_ROUND_LIMIT,
+                first_round: None,
             },
         })
         .expect("four seats on the committed table"),
@@ -556,6 +559,7 @@ fn the_round_limit_is_decided_at_the_last_rounds_final_tick() {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![1_000],
             round_limit: 2,
+            first_round: None,
         },
     })
     .expect("a two-round match");
@@ -1044,6 +1048,7 @@ fn a_host_that_drains_never_meets_a_full_bus() {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![SHORT_MS],
             round_limit: DEFAULT_ROUND_LIMIT,
+            first_round: None,
         },
     })
     .expect("a three-seat world");
@@ -1189,6 +1194,7 @@ fn a_playbook_is_sealed_during_a_lull_and_refused_in_every_other_phase() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![SHORT_MS],
                 round_limit: 1,
+                first_round: None,
             },
         })
         .expect("a one-round match"),
@@ -1423,6 +1429,7 @@ fn a_ladder_past_its_bound_is_refused_on_the_way_in() {
     let settings = MatchSettings {
         segment_lengths_ms: vec![SHORT_MS; pharmakos_sim::rules::MAX_SEGMENT_LENGTHS + 1],
         round_limit: DEFAULT_ROUND_LIMIT,
+        first_round: None,
     };
     assert_eq!(
         settings.validate(&rules()),

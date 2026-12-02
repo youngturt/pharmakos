@@ -249,6 +249,7 @@ fn world_of(seed: u64, rules: &RulesTable) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: rules.segment_lengths_ms().to_vec(),
             round_limit: 4,
+            first_round: None,
         },
     })
     .expect("the committed rules table describes a world")

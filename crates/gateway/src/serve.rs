@@ -19,20 +19,26 @@
 //! **Config, in**, one line on the child's standard input, tab separated:
 //!
 //! ```text
-//! <match id>\t<seed>\t<seats>\t<human seat|->\t<segment lengths|->\t<round limit>\t<preset>[\tresume]
+//! <match id>\t<seed>\t<seats>\t<human seat|->\t<segment lengths|->\t<round limit>\t<preset>[\t<first round|->][\tresume]
 //! ```
 //!
 //! The seventh field is the match's **preset**, `probation` or `custom` (S3's
 //! plan, E6; [`crate::probation`]), and it is required: a line without it --
 //! one a lobby remembered before S3 -- is refused with a typed error naming
 //! it, and the lobby offers a fresh match rather than guessing (no silent
-//! default). The eighth field is optional and has one value, `resume`
-//! (decisions-log item 111, decision C9): go on with the match saved under
-//! this id rather than start a new one. A resume line repeats **all seven**
-//! of the saved match's values, the round limit and the preset included, and
-//! one that differs is refused as [`crate::error::Code::InvalidArgument`]
-//! (item 112 (8)); so is a rules table, verifier or snapshot format that is
-//! not the save's. [`ConfigLine`] reads it.
+//! default). The eighth field is optional: the **first round's match
+//! setting** (S4's slice 2; `docs/design/holdfast.md`, section 10),
+//! `cold_start`, `home_vouched` or `warm_start`, or `-` for the preset's own
+//! (Probation's is Home vouched; a custom match's is the rules table's
+//! `match.first_round`). The last field is optional and has one value,
+//! `resume` (decisions-log item 111, decision C9): go on with the match saved
+//! under this id rather than start a new one; it stands eighth on a line that
+//! names no setting, as a line written before slice 2 has it. A resume line
+//! repeats **all** of the saved match's values, the round limit, the preset
+//! and the setting included, and one that differs is refused as
+//! [`crate::error::Code::InvalidArgument`] (item 112 (8)); so is a rules
+//! table, verifier or snapshot format that is not the save's. [`ConfigLine`]
+//! reads it.
 //!
 //! **Announce, out**, one line on the child's standard output, tab separated:
 //!
@@ -500,6 +506,9 @@ pub struct Config {
     pub round_limit: u32,
     /// The preset the match is played under (S3's plan, E6).
     pub preset: Preset,
+    /// The first round's match setting the lobby chose (S4's slice 2), or
+    /// `None` for the preset's own ([`Config::first_round_in_play`]).
+    pub first_round: Option<pharmakos_sim::holdfast::FirstRound>,
 }
 
 impl Config {
@@ -584,6 +593,21 @@ impl Config {
             }
             Some(text) => Preset::parse(text)?,
         };
+        // S4's slice 2: the first round's setting, eighth when the line names
+        // one; `-`, nothing, or `resume` standing eighth name none (the
+        // preset's own), and anything else is refused, never dropped.
+        let first_round = match fields.get(7).copied() {
+            None | Some("" | "-" | "resume") => None,
+            Some(name) => Some(
+                pharmakos_sim::holdfast::FirstRound::of_name(name).ok_or_else(|| {
+                    Error::invalid(said!(
+                        "`{}` is not a first-round setting: it is `cold_start`, \
+                         `home_vouched` or `warm_start`, or `-` for the preset's own",
+                        pharmakos_proto::json::grammar::quoted(name)
+                    ))
+                })?,
+            ),
+        };
         // Decisions-log item 110 (5): v1 plays one to three seats, and a lobby
         // that asked for more is told so here, before a map is generated.
         Host::check_seats(seats)?;
@@ -604,7 +628,22 @@ impl Config {
             segment_lengths_ms,
             round_limit,
             preset,
+            first_round,
         })
+    }
+
+    /// The first round's match setting the match plays, or `None` for the
+    /// rules table's default (`match.first_round`): the lobby's choice, or
+    /// the preset's own, which is Home vouched for the newcomers' Probation
+    /// match and the rules table's for a custom one (the owner's point 58,
+    /// decisions-log item 229).
+    #[must_use]
+    pub const fn first_round_in_play(&self) -> Option<pharmakos_sim::holdfast::FirstRound> {
+        match (self.first_round, self.preset) {
+            (Some(setting), _) => Some(setting),
+            (None, Preset::Probation) => Some(pharmakos_sim::holdfast::FirstRound::HomeVouched),
+            (None, Preset::Custom) => None,
+        }
     }
 
     /// The line a lobby writes, which is also what the tests write.
@@ -622,8 +661,14 @@ impl Config {
                 .collect::<Vec<String>>()
                 .join(",")
         };
+        // No setting of its own writes no eighth field: the line a lobby
+        // wrote before S4's slice 2, read as the preset's own.
+        let setting = match self.first_round {
+            Some(setting) => format!("\t{}", setting.name()),
+            None => String::new(),
+        };
         format!(
-            "{}\t{}\t{}\t{human}\t{lengths}\t{}\t{}\n",
+            "{}\t{}\t{}\t{human}\t{lengths}\t{}\t{}{setting}\n",
             self.match_id,
             crate::view::seed_text(self.seed),
             self.seats,
@@ -659,25 +704,40 @@ impl ConfigLine {
     pub fn parse(line: &str) -> Result<ConfigLine, Error> {
         let config = Config::parse(line)?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
-        let fields = trimmed.split('\t').count();
-        if fields > 8 {
+        let fields: Vec<&str> = trimmed.split('\t').collect();
+        if fields.len() > 9 {
             return Err(Error::invalid(said!(
                 "the config line has {} tab-separated fields and this host reads at most \
-                 eight: the match's seven, and `resume`",
-                fields
+                 nine: the match's seven, the first round's setting, and `resume`",
+                fields.len()
             )));
         }
-        let eighth = trimmed.split('\t').nth(7).unwrap_or("");
-        let resume = match eighth {
-            "" | "-" => false,
-            "resume" => true,
-            other => {
-                return Err(Error::invalid(said!(
-                    "`{}` is not an eighth config field this host reads: it is `resume`, or \
-                     nothing for a new match",
+        // The ninth field, after a setting or its `-`: `resume`, or nothing.
+        let resume_word = |field: Option<&&str>| -> Result<bool, Error> {
+            match field.copied() {
+                None => Ok(false),
+                Some("resume") => Ok(true),
+                Some(other) => Err(Error::invalid(said!(
+                    "`{}` is not a ninth config field: this host reads at most nine, the \
+                     ninth `resume` or nothing for a new match",
                     pharmakos_proto::json::grammar::quoted(other)
-                )));
+                ))),
             }
+        };
+        let resume = if fields.get(7).copied() == Some("resume") {
+            // No setting, and a resume standing eighth, as a line written
+            // before S4's slice 2 has it: it ends the line.
+            if fields.len() > 8 {
+                return Err(Error::invalid(
+                    "the config line has a field after `resume`: this host reads at most \
+                     eight fields when the eighth is `resume`, which ends the line",
+                ));
+            }
+            true
+        } else {
+            // A setting `Config::parse` read, or `-` or nothing for the
+            // preset's own: a resume, when there is one, follows it.
+            resume_word(fields.get(8))?
         };
         Ok(ConfigLine { config, resume })
     }
@@ -1106,6 +1166,12 @@ fn open_match(
                 seats: config.seats,
                 segment_lengths_ms: config.segment_lengths_ms.clone(),
                 round_limit: config.round_limit,
+                // The setting the match plays, the rules table's default
+                // resolved, so `match.json` names it outright.
+                first_round: match config.first_round_in_play() {
+                    Some(setting) => setting,
+                    None => rules_hash.1,
+                },
                 rules_hash: rules_hash.0,
             },
         )?;
@@ -1198,12 +1264,15 @@ fn watch_the_control_pipe<C: Read + Send + 'static>(
 }
 
 /// The rules table's hash, read off the text the binary handed over.
-struct RulesHash(u64);
+///
+/// Beside it, the table's default first-round setting (S4's slice 2), which
+/// a match whose config line and preset name none plays.
+struct RulesHash(u64, pharmakos_sim::holdfast::FirstRound);
 
 impl RulesHash {
     fn of(rules_json: &str) -> Result<RulesHash, Error> {
         pharmakos_sim::rules::RulesTable::from_canonical_json(rules_json)
-            .map(|table| RulesHash(table.rules_hash()))
+            .map(|table| RulesHash(table.rules_hash(), table.first_round()))
             .map_err(|error| {
                 Error::invalid(said!(
                     "this is not a rules table this build reads: {}",
@@ -1248,6 +1317,7 @@ fn host_for(
         &Settings {
             segment_lengths_ms: config.segment_lengths_ms.clone(),
             round_limit: config.round_limit,
+            first_round: config.first_round_in_play(),
         },
         library,
     )?;
@@ -2778,6 +2848,50 @@ mod tests {
     use crate::error::Code;
     use crate::probation::Preset;
     use pharmakos_sim::math::quantity::Damage;
+
+    /// A config that names a first-round setting writes it eighth, and
+    /// `Config::parse` reads it back, as `ConfigLine::parse` does; one that
+    /// names none writes no eighth field and reads back as none.
+    #[test]
+    fn a_configs_first_round_setting_survives_its_own_line() {
+        let named = Config {
+            match_id: String::from("m-setting"),
+            seed: 20,
+            seats: 2,
+            human_seat: Some(0),
+            segment_lengths_ms: Vec::new(),
+            round_limit: 3,
+            preset: Preset::Custom,
+            first_round: Some(pharmakos_sim::holdfast::FirstRound::WarmStart),
+        };
+        let line = named.render();
+        assert!(line.ends_with("\tcustom\twarm_start\n"), "{line:?}");
+        assert_eq!(Config::parse(&line).expect("its own line"), named);
+        let line = super::ConfigLine {
+            config: named.clone(),
+            resume: true,
+        };
+        assert_eq!(
+            super::ConfigLine::parse(&line.render()).expect("its own line"),
+            line
+        );
+        let unnamed = Config {
+            first_round: None,
+            ..named
+        };
+        assert!(unnamed.render().ends_with("\tcustom\n"));
+        assert_eq!(
+            Config::parse(&unnamed.render()).expect("its own line"),
+            unnamed
+        );
+        let error =
+            Config::parse("m-x\t20\t2\t0\t-\t3\tcustom\thot_start\n").expect_err("no such setting");
+        assert!(
+            error.message().contains("warm_start"),
+            "{}",
+            error.message()
+        );
+    }
     use pharmakos_sim::tables::{SeatId, UnitId};
     use pharmakos_sim::world::{DamageOrder, DamageTarget};
     use std::sync::Arc;
@@ -2810,6 +2924,7 @@ mod tests {
             segment_lengths_ms: vec![1_000],
             round_limit: 2,
             preset: Preset::Custom,
+            first_round: None,
         };
         let cache = MatchCache::open(
             &root,
@@ -2820,6 +2935,7 @@ mod tests {
                 segment_lengths_ms: config.segment_lengths_ms.clone(),
                 round_limit: config.round_limit,
                 rules_hash: 0,
+                first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
             },
         )
         .expect("a cache");
@@ -2896,6 +3012,7 @@ mod tests {
             segment_lengths_ms: vec![1_000],
             round_limit: 2,
             preset: Preset::Custom,
+            first_round: None,
         };
         let setup = || Setup {
             rules_json: rules_json.clone(),

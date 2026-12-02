@@ -73,6 +73,7 @@ fn resume(match_id: &str, saved: &SavedMatch, last: Option<&LastPush>) -> Surfac
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: ROUNDS,
+            first_round: None,
         },
         None,
     )
@@ -647,6 +648,7 @@ fn an_ended_match_leaves_an_ended_save_that_does_not_resume() {
         segment_lengths_ms: vec![SEGMENT_MS],
         round_limit: ROUNDS,
         preset: pharmakos_gateway::probation::Preset::Custom,
+        first_round: None,
     };
     let hash = support::rules().rules_hash();
     let text = Save {
@@ -669,6 +671,7 @@ fn an_ended_match_leaves_an_ended_save_that_does_not_resume() {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: ROUNDS,
+            first_round: None,
         },
         None,
     )
@@ -1086,6 +1089,7 @@ fn every_end_is_reported_at_its_final_tick() {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: ROUNDS,
+            first_round: None,
         },
         None,
     )
@@ -1178,6 +1182,7 @@ fn resume_hunt(match_id: &str, saved: &SavedMatch) -> Surface {
         &Settings {
             segment_lengths_ms: vec![HUNT_MS],
             round_limit: 2,
+            first_round: None,
         },
         None,
     )

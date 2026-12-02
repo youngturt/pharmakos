@@ -126,6 +126,10 @@ pub struct Header {
     pub segment_lengths_ms: Vec<i32>,
     /// How many rounds at most.
     pub round_limit: u32,
+    /// The first round's match setting the match plays (S4's slice 2): the
+    /// lobby's, the preset's, or the rules table's default, resolved, so the
+    /// file names it outright.
+    pub first_round: pharmakos_sim::holdfast::FirstRound,
     /// The rules table's hash.
     pub rules_hash: u64,
 }
@@ -299,10 +303,12 @@ impl MatchCache {
             .map(i32::to_string)
             .collect::<Vec<String>>()
             .join(", ");
+        let first_round = header.first_round.name();
         let text = format!(
             "{{\n  \"match_id\": \"{}\",\n  \"match_seed\": \"0x{:016x}\",\n  \
              \"seats\": {},\n  \"segment_lengths_ms\": [{lengths}],\n  \
-             \"round_limit\": {},\n  \"rules_hash\": \"{}\",\n  \
+             \"round_limit\": {},\n  \"first_round\": \"{first_round}\",\n  \
+             \"rules_hash\": \"{}\",\n  \
              \"gateway_version\": {},\n  \"encrypted\": false\n}}\n",
             cache.match_id,
             header.match_seed,
@@ -781,6 +787,7 @@ mod tests {
             segment_lengths_ms: vec![1_000],
             round_limit: 2,
             rules_hash: 0x0123_4567_89ab_cdef,
+            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
         }
     }
 

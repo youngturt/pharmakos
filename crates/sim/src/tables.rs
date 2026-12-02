@@ -3447,6 +3447,8 @@ pub struct BeaconColumns {
     /// Whether a finished Resonance Spire has ever grown each beacon's sphere
     /// ([`BeaconTable::grown`]; S3's `lic`).
     pub grown: Vec<bool>,
+    /// Each beacon's pressed record ([`BeaconTable::pressed`]; S4's slice 2).
+    pub pressed: Vec<u8>,
 }
 
 /// Every column of a restored [`StructureTable`]. Same reasoning as
@@ -3508,6 +3510,7 @@ pub struct BeaconTable {
     site: Reserved<crate::site::BeaconSite>,
     free: Reserved<bool>,
     grown: Reserved<bool>,
+    pressed: Reserved<u8>,
 }
 
 impl BeaconTable {
@@ -3537,6 +3540,7 @@ impl BeaconTable {
             site: Reserved::with_capacity(n),
             free: Reserved::with_capacity(n),
             grown: Reserved::with_capacity(n),
+            pressed: Reserved::with_capacity(n),
         }
     }
 
@@ -3657,6 +3661,7 @@ impl BeaconTable {
         put(&mut self.site, row, crate::site::BeaconSite::DEFAULT);
         put(&mut self.free, row, false);
         put(&mut self.grown, row, false);
+        put(&mut self.pressed, row, 0);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -3715,6 +3720,9 @@ impl BeaconTable {
         }
         if let Some(slot) = self.grown.get_mut(index) {
             *slot = false;
+        }
+        if let Some(slot) = self.pressed.get_mut(index) {
+            *slot = 0;
         }
         self.id
             .get(index)
@@ -3828,6 +3836,7 @@ impl BeaconTable {
         self.arms.reserve(n);
         self.common.reserve(n);
         self.grown.reserve(n);
+        self.pressed.reserve(n);
         self.site.reserve(n);
         self.free.reserve(n);
     }
@@ -4086,6 +4095,23 @@ impl BeaconTable {
         &mut self.grown
     }
 
+    /// Each beacon's pressed record (S4's slice 2; `docs/design/holdfast.md`,
+    /// sections 3 and 5): what hands have pressed there, as the bits of
+    /// [`crate::holdfast::Pressed`]. Never lost while the beacon stands, and
+    /// cleared when its row is freed, so a beacon driven on a reused row
+    /// starts with nothing pressed. The grade in force is worked out from it
+    /// ([`crate::holdfast::grade_in_force`]) and never stored.
+    #[must_use]
+    pub fn pressed(&self) -> &[u8] {
+        &self.pressed
+    }
+
+    /// The pressed column, to write into: a press, and the match setting's
+    /// vouch on a founding Stake ([`crate::holdfast`]).
+    pub fn pressed_mut(&mut self) -> &mut [u8] {
+        &mut self.pressed
+    }
+
     /// The Common settings column, to write into: a committed settings row
     /// and a mandate switch.
     pub fn commons_mut(&mut self) -> &mut [Common] {
@@ -4125,6 +4151,7 @@ impl BeaconTable {
             || columns.arms.len() != n
             || columns.common.len() != n
             || columns.grown.len() != n
+            || columns.pressed.len() != n
             || columns.site.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
@@ -4137,6 +4164,14 @@ impl BeaconTable {
             .common
             .iter()
             .any(|common| common.roe > 3 || common.retreat_hp_pct > 100)
+        {
+            return false;
+        }
+        // A pressed record holds only the presses this build defines.
+        if columns
+            .pressed
+            .iter()
+            .any(|record| !crate::holdfast::Pressed::is_known(*record))
         {
             return false;
         }
@@ -4183,6 +4218,7 @@ impl BeaconTable {
         self.site = columns.site.into();
         self.free = columns.free.into();
         self.grown = columns.grown.into();
+        self.pressed = columns.pressed.into();
         true
     }
 }

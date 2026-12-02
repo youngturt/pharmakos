@@ -2857,6 +2857,32 @@ message ViewEntity {
   // diagonals, is part of this contract. Unset on everything else.
   optional uint32 arc_reach_voxels = 19;
 
+  // A beacon's holdfast grade in force (S4's slice 2; docs/design/
+  // holdfast.md, sections 6 and 13): the lit mark beside the seal. Every
+  // viewer that sees the beacon is told it, an enemy too, and an enemy is
+  // told nothing else of its trust. Unset on everything but a beacon.
+  Grade grade = 20;
+
+  // The grade the beacon's pressed record holds, when it is higher than the
+  // grade in force: the hollow mark. Told only to the beacon's own seat, and
+  // to a spectator with no fog, as the sphere is.
+  // Unset when the two agree, and on everything but a beacon. Slice 2 builds
+  // no link that lowers a grade, so it is always unset until slice 3.
+  Grade pressed = 21;
+
+  // Whether the Ledger has entered the beacon, so a vouch may be pressed
+  // there: the pip. Told only to the beacon's own seat, and to a spectator
+  // with no fog, and only while the beacon is not yet vouched by hand. Unset on everything but a beacon.
+  optional bool entered = 22;
+
+  // A grade of holdfast (holdfast.md, section 6). Values are added at the
+  // end as the ladder is built: Commissioned with S4's slice 3.
+  enum Grade {
+    GRADE_UNSPECIFIED = 0;
+    UNKEYED = 1;
+    VOUCHED = 2;
+  }
+
   // A primitive look (S3's `probw`; client-wire-rulings, `fixq` 2: presentation
   // of what the view already says, with no art asset).
   message Look {

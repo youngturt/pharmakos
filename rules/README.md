@@ -186,6 +186,19 @@ nightly result's with it; a chain moves only where a playbook writes the row
 or recycles a beacon that has structures, whose structures are now recycled
 with it rather than left as ruins.
 
+Revision 11 (S4's slice 2 rows; S4's plan, step 3; `docs/design/holdfast.md`,
+sections 4, 6, 10 and 15; decisions-log item 259) adds three rows and moves no
+other value: `match.first_round` `COLD_START`, the default of the first round's
+match setting, which a match's own settings override (a standard match plays
+Cold start and the Probation preset Home vouched: the owner's point 58, item
+229); `interface_times.press_vouch_ms` 3000, the time of a vouch press; and
+`structures.sentry_challenge_ms` 1000, how long a Sentry's challenge runs before
+its answer is read, which the sim loads only as a positive whole number of
+ticks. The rows move `rules_hash`, and every `report_hash` golden and the
+nightly result's with it. The slice moves every chain on its own account, since
+every match that reaches a settlement now enters its Stakes (holdfast.md,
+section 17).
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -271,6 +284,7 @@ so it is the first place the omission is visible.
 | `match.segment_lengths_ms` 3 / 5 / 8 min | item 68 | yes |
 | `match.lull_ms` 300 000 | item 127 (2), spec §3 | **PLACEHOLDER** — Tuning, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1). Every Lull after the first: the spec's five minutes, re-ruling D-01's 180 000 for S1. Round 1 is timed by `first_lull_ms` and every later Lull by this row (S1's `econ`, #92) |
 | `match.first_lull_ms` 600 000 | item 127 (2), spec §3 | **PLACEHOLDER** — Tuning, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1). The first Lull: the spec's ten minutes (revision 4) |
+| `match.first_round` `COLD_START` | item 229 point 58, the owner's ruling; `holdfast.md` §10 | Ruled, not a placeholder: a standard match plays Cold start, and the lobby can change it per match. The match's own setting overrides this default, and the Probation preset sets Home vouched (revision 11) |
 | `match.decision_tick_ms` 250 | item 90, spec §11 | **PLACEHOLDER** — tuning, owner, at S3's demo; kept by `tune3` (revision 8). Five sim ticks at 20 Hz |
 | `locomotion.step_cost_*`, `climb_surcharge`, `move_cost_per_tick` | item 59 | 10 / 14 / 3 yes; `climb_surcharge = 4` has **no gameplay evidence behind it** (item 59) — owner, at S3's demo. `move_cost_per_tick` is **superseded** by the per-kind rows below (item 90) and nothing reads it; it stays because deleting a field without reserving its number and name is a `buf breaking` failure |
 | `locomotion.commander_cost_per_second` 10 | item 90, spec §4 | **PLACEHOLDER** — tuning, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1); the balance report's spawn travel line reads this speed. 1.0 voxels/s, the low end of the spec's range. Decision 16's `expand_east` column of `tune`'s balance report found the spec's `expand_east` cannot reach its first site in its 120 s at any speed inside the range: on the `expand-east-segment` scenario's seed the walk from either seat's core is 290 s or more at this speed, so it would need 2.5 voxels/s or faster, and item 139 (1) ruling 3 kept the speed: `expand-east-segment` gets its own playbook with a nearer first site and `examples/playbooks/expand_east.jsonc` is unchanged (item 103 (3); S2's plan, E22 as amended by the main session; decisions-log item 145, to come) |
@@ -324,8 +338,10 @@ so it is the first place the omission is visible.
 | `licences.resonance_vents` 2 | spec §8, S3's plan decision 6, item 153 (3) | **PLACEHOLDER** — tuning, the spec's 2, owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22. Finished, powered Generators on this many different vents at a settlement earn the Spire's licence. Nothing reads it until `lic` |
 | `structures.resonance_spire_build_ms` 60000 | spec §8 ("A crystal lattice grows over about 60 s") | **PLACEHOLDER** — tuning, the spec's about 60 s, owner, at S3's demo, with `tune3`'s report. How long a Resonance Spire takes to go up while its beacon's fabricator works on it: the sim's `SPIRE_BUILD` given a row at its own value (revision 8), so no chain moves; the sim reads it at load (`RulesTable::spire_build_ticks`) and the constant is gone. The table loads only when it is a positive whole number of ticks, so it moves in steps of 50. The Spire's hit points are spread over the time by the tick, so the row prices time and `structures.resonance_spire`'s HP stays what the Spire withstands |
 | `interface_times.install_rote_ms` 4000 | `holdfast.md` §§12 and 15, S4's plan step 2 | **PLACEHOLDER** — tuning, owner, at the three towers' close. The time of `install_rote`, which installs a rote at a beacon or turns one of its standing Sentries; between adding a Build target (2.5 s) and queueing a structure (5 s). Nothing reads it until slice 1's sim lane |
+| `interface_times.press_vouch_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at the three towers' close. The time of a vouch press (`press` with `kind: VOUCH`): "a vouch press on site takes a few seconds" (revision 11) |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at the three towers' close. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
+| `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at the three towers' close. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
 | `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28 | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
 
 ## Editing it

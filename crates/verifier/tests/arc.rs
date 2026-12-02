@@ -559,6 +559,7 @@ fn a_world_with_a_second_beacon(second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) 
         match_settings: MatchSettings {
             segment_lengths_ms: vec![60_000],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut world = World::new(&config).expect("the world generates");
@@ -991,6 +992,7 @@ fn a_core_its_mining_drone_is_homed_to_is_read_as_mining() {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![60_000],
             round_limit: 3,
+            first_round: None,
         },
     };
     let world = World::new(&config).expect("the world generates");

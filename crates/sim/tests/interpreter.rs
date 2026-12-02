@@ -120,6 +120,7 @@ fn case_world(rules: RulesTable) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![60_000],
             round_limit: DEFAULT_ROUND_LIMIT,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map and a broadphase grid")

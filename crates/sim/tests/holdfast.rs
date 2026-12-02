@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Holdfast's slice 2 (S4's plan, step 3; `docs/design/holdfast.md`;
+//! decisions-log item 259): the Ledger's entry at the settlement, the vouch
+//! press through the playbook's own door, the first round's match setting,
+//! the challenge and the skipped card.
+
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
+)]
+
+use pharmakos_proto::gp;
+use pharmakos_proto::json;
+use pharmakos_sim::events::{CardSkipped, Event, EventKind};
+use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
+use pharmakos_sim::interpreter::{Plan, StepFailed, StepFailure};
+use pharmakos_sim::math::fixed::Fx;
+use pharmakos_sim::rote::{Act, Card, Reading};
+use pharmakos_sim::runner::{MatchSettings, Runner};
+use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::snapshot::Snapshot;
+use pharmakos_sim::tables::{
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
+};
+use pharmakos_sim::{RulesTable, World, WorldConfig};
+use std::path::PathBuf;
+
+/// The Sentry tests' seed (`tests/sentry.rs`).
+const SEED: u64 = 0x00F1_2E00_C0DE_0001;
+
+/// A beacon's rules of engagement that holds its fire, as `tests/sentry.rs`
+/// writes it: a Sentry homed to it fires all the same.
+const HOLD_FIRE: u8 = 1;
+
+const SEAT: SeatId = SeatId::new(0);
+
+fn rules() -> RulesTable {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    RulesTable::load(&root.join("rules").join("rules.v1.json"))
+        .expect("the committed rules table loads")
+}
+
+fn world_with(first_round: Option<FirstRound>, segment_ms: i32) -> World {
+    world_of(rules(), first_round, segment_ms)
+}
+
+fn world_of(rules: RulesTable, first_round: Option<FirstRound>, segment_ms: i32) -> World {
+    World::new(&WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules,
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![segment_ms],
+            round_limit: 3,
+            first_round,
+        },
+    })
+    .unwrap_or_else(|error| panic!("generating the world: {error}"))
+}
+
+fn core(world: &World, of: SeatId) -> BeaconId {
+    let row = world
+        .beacons()
+        .row_of_ordinal(of, 0)
+        .unwrap_or_else(|| panic!("seat {} has a core", of.raw()));
+    BeaconId::new(u32::try_from(row).expect("a beacon row"))
+}
+
+fn playbook(route: &str) -> gp::v1::Playbook {
+    let text = format!(
+        concat!(
+            "{{\"schema_version\":{{\"major\":1}},",
+            "\"meta\":{{\"title\":\"vouch\",\"author_kind\":\"HUMAN\"}},",
+            "\"declarative\":{{\"route\":[{route}]}},",
+            "\"fallback\":{{\"hold\":{{\"at\":{{\"safest\":{{}}}}}}}},",
+            "\"kind\":\"PLAYBOOK\"}}"
+        ),
+        route = route
+    );
+    json::decode(&text).unwrap_or_else(|error| panic!("the case decodes: {error}\n{text}"))
+}
+
+/// A visit to `b_00` pressing a vouch `times` times.
+fn vouch_visit(times: usize) -> String {
+    let rows = vec![r#"{"press":{"kind":"VOUCH"}}"#; times].join(",");
+    format!(
+        r#"{{"label":"vouch","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{rows}]}},"timeout_ms":120000,"on_fail":{{"action":"SKIP"}}}}"#
+    )
+}
+
+fn seal(runner: &mut Runner, route: &str) {
+    let plan = Plan::compile(&playbook(route), &rules()).expect("compiles");
+    runner
+        .seal_playbook(SEAT, plan)
+        .expect("a Lull takes a seal");
+    assert!(runner.begin_push().unwrap());
+}
+
+/// Step until the Push ends, keeping every event.
+fn play_out(runner: &mut Runner) -> Vec<Event> {
+    let mut seen = Vec::new();
+    while runner.step().unwrap().is_some() {
+        seen.extend_from_slice(runner.events());
+        runner.clear_events();
+    }
+    seen.extend_from_slice(runner.events());
+    runner.clear_events();
+    seen
+}
+
+fn of_kind(events: &[Event], kind: EventKind) -> Vec<Event> {
+    events
+        .iter()
+        .filter(|event| event.kind == kind)
+        .copied()
+        .collect()
+}
+
+fn failures(events: &[Event]) -> Vec<StepFailure> {
+    of_kind(events, EventKind::StepFailed)
+        .iter()
+        .filter(|event| event.seat == Some(SEAT))
+        .map(|event| StepFailed::decode(event.value).expect("decodes").reason)
+        .collect()
+}
+
+#[test]
+fn a_vouch_waits_for_the_ledgers_entry_and_then_holds() {
+    let world = world_with(None, 60_000);
+    let home = core(&world, SEAT);
+    assert_eq!(world.grade_in_force(home), Some(Grade::Unkeyed));
+    assert_eq!(
+        world.is_entered(home),
+        Some(false),
+        "Cold start enters nothing"
+    );
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+
+    // Round 1: the core was driven this match and the Ledger has not met it.
+    seal(&mut runner, &vouch_visit(1));
+    let first = play_out(&mut runner);
+    assert_eq!(
+        failures(&first),
+        vec![StepFailure::NotEntered],
+        "a vouch before the first settlement fails: {first:?}"
+    );
+    assert!(of_kind(&first, EventKind::StakeVouched).is_empty());
+    assert_eq!(
+        runner.world().grade_in_force(home),
+        Some(Grade::Unkeyed),
+        "the press presses nothing"
+    );
+    // The settlement that closed round 1 entered every standing Stake.
+    let entered = of_kind(&first, EventKind::StakeEntered);
+    assert_eq!(entered.len(), 2, "each seat's core, once: {entered:?}");
+    assert!(entered.iter().any(|event| event.seat == Some(SEAT)));
+    assert_eq!(runner.world().is_entered(home), Some(true));
+    assert_eq!(runner.world().holdfast().entered(), &[1, 1]);
+
+    // Round 2: the vouch holds, and the second press of the same visit
+    // presses nothing twice.
+    assert!(runner.end_recap().unwrap(), "the recap closes");
+    seal(&mut runner, &vouch_visit(2));
+    let second = play_out(&mut runner);
+    assert!(failures(&second).is_empty(), "both rows commit: {second:?}");
+    let vouched = of_kind(&second, EventKind::StakeVouched);
+    assert_eq!(vouched.len(), 1, "told once: {vouched:?}");
+    assert_eq!(vouched[0].value, 1, "by a press");
+    assert_eq!(vouched[0].seat, Some(SEAT));
+    assert_eq!(runner.world().grade_in_force(home), Some(Grade::Vouched));
+    assert!(
+        of_kind(&second, EventKind::StakeEntered).is_empty(),
+        "nothing new to enter at round 2's settlement"
+    );
+}
+
+#[test]
+fn home_vouched_starts_every_founding_stake_vouched_and_warm_start_enters_at_once() {
+    let cold = world_with(Some(FirstRound::ColdStart), 60_000);
+    let home = world_with(Some(FirstRound::HomeVouched), 60_000);
+    let warm = world_with(Some(FirstRound::WarmStart), 60_000);
+    for seat in [SeatId::new(0), SeatId::new(1)] {
+        assert_eq!(cold.grade_in_force(core(&cold, seat)), Some(Grade::Unkeyed));
+        assert_eq!(home.grade_in_force(core(&home, seat)), Some(Grade::Vouched));
+        assert_eq!(warm.grade_in_force(core(&warm, seat)), Some(Grade::Vouched));
+        assert_eq!(home.is_entered(core(&home, seat)), Some(false));
+        assert_eq!(warm.is_entered(core(&warm, seat)), Some(true));
+    }
+    assert_eq!(home.match_state().first_round(), FirstRound::HomeVouched);
+    // The setting is the match's: it is hashed, so two settings play two
+    // chains from the first tick.
+    assert_ne!(cold.state_hash(), home.state_hash());
+    assert_ne!(home.state_hash(), warm.state_hash());
+    // No setting names the default, the rules table's Cold start.
+    let unset = world_with(None, 60_000);
+    assert_eq!(unset.match_state().first_round(), FirstRound::ColdStart);
+    assert_eq!(unset.state_hash(), cold.state_hash());
+
+    // Under Warm start the settlement enters nothing and tells nothing.
+    let mut runner = Runner::new(warm).unwrap_or_else(|error| panic!("{error}"));
+    seal(&mut runner, &vouch_visit(1));
+    let first = play_out(&mut runner);
+    assert!(
+        failures(&first).is_empty(),
+        "a vouch on an entered Stake commits"
+    );
+    assert!(
+        of_kind(&first, EventKind::StakeVouched).is_empty(),
+        "the founding Stake's record already held the vouch"
+    );
+    assert!(of_kind(&first, EventKind::StakeEntered).is_empty());
+}
+
+fn column(point: [Fx; 3]) -> [i32; 2] {
+    [point[0].floor_voxels(), point[1].floor_voxels()]
+}
+
+fn ground(world: &World, from: [Fx; 3], dx: i32, dy: i32) -> [Fx; 3] {
+    let [x, y] = column(from);
+    world.standing_point([x + dx, y + dy, 0])
+}
+
+/// The midpoint of the two cores: far from both.
+fn field(world: &World) -> [Fx; 3] {
+    let at = |of: SeatId| {
+        let row = world.beacons().row_of(core(world, of)).expect("a core");
+        world.beacons().positions()[row.index()]
+    };
+    let [ax, ay] = column(at(SeatId::new(0)));
+    let [bx, by] = column(at(SeatId::new(1)));
+    world.standing_point([i32::midpoint(ax, bx), i32::midpoint(ay, by), 0])
+}
+
+fn beacon(world: &mut World, of: SeatId, at: [Fx; 3]) -> BeaconId {
+    let id = world
+        .place_beacon_directly(of, at, MandateKind::Build, PRIORITY_NORMAL)
+        .unwrap_or_else(|| panic!("a beacon for seat {}", of.raw()));
+    world.set_common(
+        id,
+        Common {
+            roe: HOLD_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    id
+}
+
+fn unit(world: &mut World, of: SeatId, home: BeaconId, kind: UnitKind, at: [Fx; 3]) -> UnitId {
+    world
+        .field_unit(of, home, kind, at)
+        .unwrap_or_else(|| panic!("a {kind:?} for seat {}", of.raw()))
+}
+
+fn unit_hp(world: &World, id: UnitId) -> i32 {
+    match world.units().row_of(id) {
+        Ok(row) => world.units().hit_points()[row.index()].raw(),
+        Err(_) => 0,
+    }
+}
+
+/// `sentry.kin`: "when a contact answers, hold fire; when something moves in
+/// the arc and has not answered, fire" (`holdfast.md`, section 12).
+const KIN: [Card; 2] = [
+    Card {
+        when: Reading::Answered,
+        act: Act::HoldFire,
+    },
+    Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire,
+    },
+];
+
+/// Seat 0's Sentry in the field, facing north, homed to a beacon six columns
+/// west of it, running `sentry.kin`, its Stake vouched when `vouched`: the
+/// world, where the Sentry stands, its home and its id.
+fn kin_sentry(vouched: bool) -> (World, [Fx; 3], BeaconId, StructureId) {
+    kin_sentry_in(world_with(None, 600_000), vouched)
+}
+
+/// [`kin_sentry`] in `world`.
+fn kin_sentry_in(mut world: World, vouched: bool) -> (World, [Fx; 3], BeaconId, StructureId) {
+    let here = field(&world);
+    let spot = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, SEAT, spot);
+    let sentry = world
+        .raise_structure(SEAT, home, StructureKind::Sentry, here)
+        .expect("a Sentry");
+    world
+        .install_rote(home, StructureKind::Sentry, &KIN)
+        .expect("the kin rote installs");
+    if vouched {
+        assert!(world.press_directly(home, Press::Vouch));
+    }
+    (world, here, home, sentry)
+}
+
+fn pushing(world: World) -> Runner {
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    runner
+}
+
+fn play(runner: &mut Runner, ticks: u32, feed: &mut Vec<Event>) {
+    for _ in 0..ticks {
+        let report = runner
+            .step()
+            .unwrap_or_else(|error| panic!("the tick runs: {error}"));
+        assert!(report.is_some(), "still in the Push");
+        feed.extend_from_slice(runner.events());
+        runner.clear_events();
+    }
+}
+
+/// An enemy raider of seat 1 walking across the Sentry's arc.
+fn enemy_walker(world: &mut World, here: [Fx; 3]) -> UnitId {
+    let far = ground(world, here, 0, 40);
+    let home = beacon(world, SeatId::new(1), far);
+    let at = ground(world, here, -4, 9);
+    let raider = unit(world, SeatId::new(1), home, UnitKind::Raider, at);
+    let to = ground(world, here, 4, 12);
+    world.send_unit_directly(raider.raw(), to);
+    raider
+}
+
+#[test]
+fn an_unkeyed_kin_sentry_skips_its_cards_holds_its_fire_and_says_so_once() {
+    let (mut world, here, home, _) = kin_sentry(false);
+    assert_eq!(world.grade_in_force(home), Some(Grade::Unkeyed));
+    let raider = enemy_walker(&mut world, here);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 80, &mut feed);
+    let world = runner.world();
+    assert_eq!(
+        unit_hp(world, raider),
+        world.unit_max_hp(UnitKind::Raider).raw(),
+        "both cards need Vouched: the Sentry stays quiet"
+    );
+    assert!(of_kind(&feed, EventKind::FiredOnCard).is_empty());
+    let skipped = of_kind(&feed, EventKind::CardSkipped);
+    assert_eq!(
+        skipped.len(),
+        1,
+        "told once while the skipping lasts: {skipped:?}"
+    );
+    let told = CardSkipped::of_value(skipped[0].value).expect("a value the layout reads");
+    assert_eq!(told.place, 1, "the first card that would have acted");
+    assert_eq!(told.needs, Grade::Vouched);
+    assert_eq!(told.in_force, Grade::Unkeyed);
+    assert_eq!(told.contact_kind, UnitKind::Raider.id());
+    assert_eq!(told.contact_seat, SeatId::new(1));
+    assert_eq!(skipped[0].seat, Some(SEAT));
+    assert!(
+        world.holdfast().challenges().is_empty(),
+        "no challenge below Vouched"
+    );
+}
+
+#[test]
+fn a_vouched_kin_sentry_spares_its_own_and_fires_on_the_unanswered_after_the_challenge() {
+    let (mut world, here, home, _) = kin_sentry(true);
+    assert_eq!(world.grade_in_force(home), Some(Grade::Vouched));
+    // Its own seat's scout walks through the arc: it answers.
+    let scout_at = ground(&world, here, -3, 7);
+    let scout = unit(&mut world, SEAT, home, UnitKind::Scout, scout_at);
+    let scout_to = ground(&world, here, 3, 10);
+    world.send_unit_directly(scout.raw(), scout_to);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 60, &mut feed);
+    assert_eq!(
+        unit_hp(runner.world(), scout),
+        runner.world().unit_max_hp(UnitKind::Scout).raw(),
+        "a unit of its own seat answers and is spared"
+    );
+    assert!(of_kind(&feed, EventKind::FiredOnCard).is_empty());
+    assert!(
+        of_kind(&feed, EventKind::CardSkipped).is_empty(),
+        "nothing is skipped at Vouched"
+    );
+
+    // An enemy raider: neither answered nor unanswered until its challenge
+    // has run, then fired on, by card 2's reading.
+    let (mut world, here, _, sentry_b) = kin_sentry(true);
+    let raider = enemy_walker(&mut world, here);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    let wait = rules().sentry_challenge_ticks().get();
+    let mut first_challenge: Option<u32> = None;
+    let mut first_fire: Option<u32> = None;
+    for _ in 0..80 {
+        play(&mut runner, 1, &mut feed);
+        let tick = runner.world().tick().raw();
+        if first_challenge.is_none()
+            && runner
+                .world()
+                .holdfast()
+                .challenges()
+                .iter()
+                .any(|row| row.sentry == sentry_b.raw() && row.unit == raider.raw())
+        {
+            first_challenge = Some(tick);
+        }
+        if first_fire.is_none() && !of_kind(&feed, EventKind::FiredOnCard).is_empty() {
+            first_fire = Some(tick);
+        }
+    }
+    let challenged = first_challenge.expect("the raider is challenged");
+    let fired = first_fire.expect("the raider is fired on");
+    assert!(
+        fired >= challenged + wait,
+        "no shot before the challenge has run: put {challenged}, fired {fired}, wait {wait}"
+    );
+    let opened = of_kind(&feed, EventKind::FiredOnCard);
+    assert_eq!(opened[0].value & 0xFF, 2, "card 2");
+    assert_eq!((opened[0].value >> 16) & 0xFF, 1, "the raider's seat");
+    assert_eq!(
+        (opened[0].value >> 24) & 0xFF,
+        i64::from(Reading::UnansweredInArc.id()),
+        "the card's reading is told"
+    );
+    assert!(unit_hp(runner.world(), raider) < runner.world().unit_max_hp(UnitKind::Raider).raw());
+}
+
+#[test]
+fn a_world_saved_mid_challenge_restores_to_the_same_chain() {
+    let (mut world, here, _, _) = kin_sentry(true);
+    let _ = enemy_walker(&mut world, here);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 12, &mut feed);
+    assert!(
+        !runner.world().holdfast().challenges().is_empty(),
+        "a challenge is held when the world is saved"
+    );
+    let bytes = Snapshot::capture(runner.world())
+        .expect("between ticks")
+        .to_bytes()
+        .expect("the save encodes");
+    let saved = Snapshot::from_bytes(&bytes).expect("the save decodes");
+    let mut resumed =
+        Runner::new(world_with(None, 600_000)).unwrap_or_else(|error| panic!("{error}"));
+    resumed.restore(&saved).expect("the save restores");
+    assert_eq!(resumed.world().holdfast(), runner.world().holdfast());
+    for tick in 0..40 {
+        let a = runner.step().expect("the tick runs");
+        let b = resumed.step().expect("the tick runs");
+        assert_eq!(a.is_some(), b.is_some());
+        assert_eq!(
+            runner.world().state_hash(),
+            resumed.world().state_hash(),
+            "tick {tick} after the restore"
+        );
+    }
+}
+
+#[test]
+fn a_crowd_of_its_own_seats_units_does_not_blind_a_vouched_sentry() {
+    // Nine of its own scouts walk across the far side of the arc, more than
+    // a Sentry challenges at once; a raider walks across near it. The Sentry
+    // holds the nearest contacts, so the raider is challenged all the same.
+    // (`sentry.kin`'s first card then holds fire while a scout of its own has
+    // answered: that is the rote's order, which a player may change.)
+    // A core with the supply to carry nine more units, so the Sentry's own
+    // Stake stays lit.
+    let mut message = rules().message().clone();
+    if let Some(power) = message.power.as_mut() {
+        power.core_surplus_kw = 30;
+        power.map_ceiling_kw = 400;
+    }
+    let rich = RulesTable::from_message(&message).expect("the edited table loads");
+    let (mut world, here, _, sentry) = kin_sentry_in(world_of(rich, None, 600_000), true);
+    let base = core(&world, SEAT);
+    for step in 0..9 {
+        let from = ground(&world, here, -6 + step, 13);
+        let scout = unit(&mut world, SEAT, base, UnitKind::Scout, from);
+        let to = ground(&world, here, 6 - step, 15);
+        world.send_unit_directly(scout.raw(), to);
+    }
+    let raider = enemy_walker(&mut world, here);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    let mut raider_challenged = false;
+    let mut most = 0_usize;
+    for _ in 0..80 {
+        play(&mut runner, 1, &mut feed);
+        let held: Vec<_> = runner
+            .world()
+            .holdfast()
+            .challenges()
+            .iter()
+            .filter(|row| row.sentry == sentry.raw())
+            .copied()
+            .collect();
+        most = most.max(held.len());
+        raider_challenged |= held.iter().any(|row| row.unit == raider.raw());
+    }
+    assert!(most <= pharmakos_sim::holdfast::MAX_CHALLENGES);
+    assert_eq!(
+        most,
+        pharmakos_sim::holdfast::MAX_CHALLENGES,
+        "the crowd fills the Sentry's room"
+    );
+    assert!(
+        raider_challenged,
+        "the near raider takes a slot from a far scout"
+    );
+    assert!(
+        of_kind(&feed, EventKind::FiredOnCard)
+            .iter()
+            .all(|event| (event.value >> 16) & 0xFF == 1),
+        "nothing of its own seat's is fired on"
+    );
+}
+
+#[test]
+fn a_skip_that_goes_on_is_told_again_in_the_next_push() {
+    let mut world = world_with(None, 5_000);
+    let here = field(&world);
+    let spot = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, SEAT, spot);
+    world
+        .raise_structure(SEAT, home, StructureKind::Sentry, here)
+        .expect("a Sentry");
+    world
+        .install_rote(home, StructureKind::Sentry, &KIN)
+        .expect("the kin rote installs");
+    let far = ground(&world, here, 0, 40);
+    let enemy = beacon(&mut world, SeatId::new(1), far);
+    let at = ground(&world, here, -5, 9);
+    let raider = unit(&mut world, SeatId::new(1), enemy, UnitKind::Raider, at);
+    let to = ground(&world, here, 5, 11);
+    world.send_unit_directly(raider.raw(), to);
+    let mut runner = pushing(world);
+    let first = play_out(&mut runner);
+    assert_eq!(
+        of_kind(&first, EventKind::CardSkipped).len(),
+        1,
+        "told once in the first Push"
+    );
+    assert!(runner.end_recap().unwrap(), "the recap closes");
+    let back = ground(runner.world(), here, -5, 10);
+    runner.world_mut().send_unit_directly(raider.raw(), back);
+    assert_eq!(runner.begin_push(), Ok(true), "the next Push begins");
+    assert!(
+        runner.world().holdfast().skips().is_empty(),
+        "no told skip carries over a Lull"
+    );
+    let second = play_out(&mut runner);
+    assert_eq!(
+        of_kind(&second, EventKind::CardSkipped).len(),
+        1,
+        "the skip that goes on is told in the round it goes on in"
+    );
+}
+
+#[test]
+fn a_restore_refuses_holdfast_values_no_run_writes() {
+    let (mut world, here, _, _) = kin_sentry(true);
+    let _ = enemy_walker(&mut world, here);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 12, &mut feed);
+    let good = Snapshot::capture(runner.world()).expect("between ticks");
+    assert!(!good.challenge_since.is_empty(), "a challenge is held");
+    let restores = |snapshot: &Snapshot| {
+        let mut fresh =
+            Runner::new(world_with(None, 600_000)).unwrap_or_else(|error| panic!("{error}"));
+        fresh.restore(snapshot).is_ok()
+    };
+    assert!(restores(&good), "the file as written restores");
+    let mut entered_past = good.clone();
+    entered_past.holdfast_entered[0] = entered_past.seat_placed[0] + 1;
+    assert!(
+        !restores(&entered_past),
+        "a seat entered past what it drove"
+    );
+    let mut from_the_future = good.clone();
+    from_the_future.challenge_since[0] = good.tick + 1;
+    assert!(
+        !restores(&from_the_future),
+        "a challenge put after the file's tick"
+    );
+    let mut pressed_free = good.clone();
+    if let Some(row) = pressed_free.beacon_free.iter().position(|free| *free != 0) {
+        pressed_free.beacon_pressed[row] = 1;
+        assert!(!restores(&pressed_free), "a record on a freed row");
+    }
+}

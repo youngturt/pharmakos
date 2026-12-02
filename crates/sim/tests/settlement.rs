@@ -57,6 +57,7 @@ fn world() -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![120_000, 120_000, 120_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .expect("the world generates")

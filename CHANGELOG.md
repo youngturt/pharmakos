@@ -19,6 +19,13 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Vouch for a Stake, and let a Sentry challenge.** A playbook can vouch for a Stake by hand
+  (the visit's new press row), once the Ledger has entered it at a settlement; a vouched Stake's
+  Sentries can run cards that challenge what they see, holding fire for their own seat's units
+  and firing on what does not answer. A card the Stake's grade does not allow is skipped, and the
+  feed says so once. The newcomers' Probation match starts its founding Stake vouched; a
+  standard match starts cold. The map's marks, the lobby's choice of the first round and the
+  editor's help for all of this come in later changes (decisions-log item 259).
 - **See a Sentry's arc, and turn it from the map.** A Sentry's arc, the ground it fires over,
   is drawn on the map during the Push and in the editor, where each planned Sentry's arc is
   drawn too. A click on one of your Sentries offers to turn it to face north, east, south or

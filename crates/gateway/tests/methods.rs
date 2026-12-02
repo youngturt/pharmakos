@@ -126,6 +126,7 @@ fn hosted_as(segment_ms: i32, fog: FogPolicy, library: Option<PathBuf>) -> Surfa
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![segment_ms],
                 round_limit: 3,
+                first_round: None,
             },
         },
         library,
@@ -3578,6 +3579,7 @@ fn resumed_with(
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit: 3,
+                first_round: None,
             },
         },
         None,

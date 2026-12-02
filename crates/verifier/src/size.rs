@@ -116,7 +116,8 @@ fn carried_units(row: &InterfaceRow) -> u32 {
             | interface_row::Row::Recycle(_)
             | interface_row::Row::RemoveBuildTarget(_)
             | interface_row::Row::QueueStructure(_)
-            | interface_row::Row::RecycleStructure(_),
+            | interface_row::Row::RecycleStructure(_)
+            | interface_row::Row::Press(_),
         )
         | None => 0,
     }

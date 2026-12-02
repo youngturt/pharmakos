@@ -2409,7 +2409,11 @@ fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
     for fire in own.by_ref().take(RECAP_LINES_OF_A_KIND) {
         prose.push(' ');
         prose.push_str(&strings::recap_sentry_fire(
-            fire.at, fire.card, fire.own, fire.other,
+            fire.at,
+            fire.card,
+            fire.reading,
+            fire.own,
+            fire.other,
         ));
     }
     if let Some(more) = NonZeroUsize::new(own.count()) {
@@ -3908,6 +3912,7 @@ mod tests {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![60_000],
                 round_limit: 3,
+                first_round: None,
             },
         })
         .expect("a world");
@@ -3968,6 +3973,7 @@ mod tests {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![60_000],
                 round_limit: 3,
+                first_round: None,
             },
         })
         .expect("a world");

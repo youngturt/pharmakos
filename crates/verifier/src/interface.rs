@@ -38,6 +38,7 @@
 //! | Queue a capability structure | `interface_times.queue_structure_ms` (plus the fabricator's own construction time, which is the mandate's and not counted here) |
 //! | Install a rote, or turn a Sentry | `interface_times.install_rote_ms` |
 //! | Recycle a structure | `interface_times.recycle_structure_ms` |
+//! | Press a vouch | `interface_times.press_vouch_ms` |
 //! | Switch mandate type | `interface_times.switch_mandate_ms` |
 //! | Recycle beacon | `interface_times.recycle_ms` |
 //! | `place_beacon` deploy | `interface_times.place_beacon_deploy_ms` |
@@ -163,6 +164,7 @@ pub struct Rates {
     queue_structure: Ms,
     install_rote: Ms,
     recycle_structure: Ms,
+    press_vouch: Ms,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -208,6 +210,7 @@ impl Rates {
                 times.queue_structure_ms,
             )?,
             install_rote: rate("interface_times.install_rote_ms", times.install_rote_ms)?,
+            press_vouch: rate("interface_times.press_vouch_ms", times.press_vouch_ms)?,
             recycle_structure: rate(
                 "interface_times.recycle_structure_ms",
                 times.recycle_structure_ms,
@@ -319,6 +322,12 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         // One rate, whether the row installs, turns or both.
         Some(interface_row::Row::InstallRote(_)) => WideMs::of(rates.install_rote),
         Some(interface_row::Row::RecycleStructure(_)) => WideMs::of(rates.recycle_structure),
+        // A press, at its kind's rate: the vouch is the one kind S4's slice 2
+        // builds, and a press of no kind is refused by the structure stage
+        // (`E0111`) and an unknown one by the enum check (`E0018`), so a kind
+        // the verifier cannot name is priced as the vouch it would be read
+        // as nowhere.
+        Some(interface_row::Row::Press(_)) => WideMs::of(rates.press_vouch),
         None => WideMs::ZERO,
     }
 }

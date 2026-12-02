@@ -348,6 +348,7 @@ fn check_match(table: Option<&pharmakos_sim::rules::RulesTable>, lines: &mut Vec
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![CHECK_SEGMENT_MS],
                 round_limit: pharmakos_sim::runner::DEFAULT_ROUND_LIMIT,
+                first_round: None,
             },
         },
         None,
@@ -539,6 +540,7 @@ mod tests {
                 match_settings: pharmakos_sim::runner::MatchSettings {
                     segment_lengths_ms: vec![super::CHECK_SEGMENT_MS],
                     round_limit: pharmakos_sim::runner::DEFAULT_ROUND_LIMIT,
+                    first_round: None,
                 },
             },
             None,

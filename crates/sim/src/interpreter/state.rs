@@ -970,6 +970,11 @@ pub enum StepFailure {
     /// beacon, or the column holds a wall, which is ground and no structure.
     /// The row recycles nothing and charges nothing.
     NoStructureThere,
+    /// A vouch press at a beacon the Ledger has not entered (S4's slice 2;
+    /// `docs/design/holdfast.md`, sections 6 and 13): a Stake driven since
+    /// the last settlement, under any match setting but Warm start. The row
+    /// presses nothing.
+    NotEntered,
 }
 
 impl StepFailure {
@@ -978,7 +983,7 @@ impl StepFailure {
     /// `tests/interpreter.rs`'s `every_step_failure_has_a_unique_id` walks it,
     /// which is what makes the ordering claim checked rather than asserted —
     /// the array was out of order when it was only a doc comment.
-    pub const ALL: [StepFailure; 21] = [
+    pub const ALL: [StepFailure; 22] = [
         StepFailure::Timeout,
         StepFailure::NoTarget,
         StepFailure::NoPath,
@@ -1000,6 +1005,7 @@ impl StepFailure {
         StepFailure::NoSuchMachine,
         StepFailure::RoteUnwritten,
         StepFailure::NoStructureThere,
+        StepFailure::NotEntered,
     ];
 
     /// The id `not_own` carried until S1: **retired, never reused**. It told a
@@ -1033,6 +1039,7 @@ impl StepFailure {
             StepFailure::NoSuchMachine => 20,
             StepFailure::RoteUnwritten => 21,
             StepFailure::NoStructureThere => 22,
+            StepFailure::NotEntered => 23,
         }
     }
 
@@ -1061,6 +1068,7 @@ impl StepFailure {
             StepFailure::NoSuchMachine => "no_such_machine",
             StepFailure::RoteUnwritten => "rote_unwritten",
             StepFailure::NoStructureThere => "no_structure_there",
+            StepFailure::NotEntered => "not_entered",
         }
     }
 

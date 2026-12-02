@@ -317,6 +317,7 @@ fn harness_runner() -> Runner {
             // `Runner::new` below.
             segment_lengths_ms: vec![600_000],
             round_limit: DEFAULT_ROUND_LIMIT,
+            first_round: None,
         },
     })
     .expect("the rules table describes a map and a broadphase grid");
@@ -1211,6 +1212,7 @@ mod tick {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![600_000],
                 round_limit: DEFAULT_ROUND_LIMIT,
+                first_round: None,
             },
         })
         .expect("the rules table describes a two-seat map")
@@ -2276,6 +2278,7 @@ mod tick {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![600_000],
                 round_limit: DEFAULT_ROUND_LIMIT,
+                first_round: None,
             },
         })
         .expect("the rules table describes a map");

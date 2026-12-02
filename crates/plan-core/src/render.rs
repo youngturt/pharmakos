@@ -1316,6 +1316,16 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
         Some(interface_row::Row::InstallRote(install)) => {
             install_words(install, &at(here, "install_rote"))
         }
+        // A press, by its kind (S4's slice 2). Plain words: the kind is the
+        // row.
+        Some(interface_row::Row::Press(press)) => {
+            match pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind) {
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Vouch) => cat!(s::ROW_PRESS_VOUCH),
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
+                    cat!(s::ROW_PRESS_NOTHING)
+                }
+            }
+        }
         // A structure is named by its column; the height is not read
         // (decisions-log item 249). Plain words, as the install row's are.
         Some(interface_row::Row::RecycleStructure(recycle)) => {
@@ -1491,6 +1501,18 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
                 Spec::Arms("gp.v1.Reading", "reading"),
                 Value::Reading(*when),
             ),
+            Some((when, Some(reading::Reading::Answered(_)))) => chip(
+                s::READING_ANSWERED,
+                when_at,
+                Spec::Arms("gp.v1.Reading", "reading"),
+                Value::Reading(*when),
+            ),
+            Some((when, Some(reading::Reading::UnansweredInArc(_)))) => chip(
+                s::READING_UNANSWERED_IN_ARC,
+                when_at,
+                Spec::Arms("gp.v1.Reading", "reading"),
+                Value::Reading(*when),
+            ),
             // No reading: the verifier refuses the card (E0101), and the
             // chip offers every reading in its place.
             Some((_, None)) | None => absent_arm_chip(
@@ -1507,6 +1529,12 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
         match card.act.as_ref().map(|act| (act, act.action.as_ref())) {
             Some((act, Some(card_action::Action::Fire(_)))) => chip(
                 s::ACT_FIRE,
+                act_at,
+                Spec::Arms("gp.v1.CardAction", "action"),
+                Value::Act(*act),
+            ),
+            Some((act, Some(card_action::Action::HoldFire(_)))) => chip(
+                s::ACT_HOLD_FIRE,
                 act_at,
                 Spec::Arms("gp.v1.CardAction", "action"),
                 Value::Act(*act),

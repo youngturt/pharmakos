@@ -155,7 +155,21 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// ([`SENTRY_FIRE_ABSENT`]) with the count absent, `None` in the record and
 /// never an empty count, and the recap it resumes says the count was not
 /// kept. A version-3 save still loads as before.
-pub const SAVE_FORMAT_VERSION: u32 = 5;
+///
+/// **6 is S4's slice 2** (decisions-log item 259): the config's first-round
+/// match setting (`first_round`, a setting's name, or `null` for the preset's
+/// own), required in a version-6 save, and each row of the last Push's count
+/// of Sentry fire names its card's reading (`reading`). Both are
+/// **additive**: a version-5 save, which holds neither, still loads
+/// ([`FIRST_ROUND_ABSENT`]) with the setting `None`, the preset's own, which
+/// is the setting every match played before it, and each row read as written
+/// by motion in the arc, the one reading version 5's build had. A version-4
+/// or version-3 save still loads as before.
+pub const SAVE_FORMAT_VERSION: u32 = 6;
+
+/// The last format version written before the config carried the first
+/// round's match setting: still read, with the setting the preset's own.
+pub const FIRST_ROUND_ABSENT: u32 = 5;
 
 /// The last format version written before the last Push's record counted
 /// Sentry fire: still read, with the record's count absent.
@@ -426,6 +440,20 @@ impl Save {
                 Json::String(String::from(self.config.preset.name())),
             ),
         ]);
+        // Version 6's member (S4's slice 2): written by a save of that
+        // version, and by no older one, as each version wrote it.
+        let config = match config {
+            Json::Object(mut members) if self.stamp.format_version == SAVE_FORMAT_VERSION => {
+                members.push((
+                    String::from("first_round"),
+                    self.config.first_round.map_or(Json::Null, |setting| {
+                        Json::String(String::from(setting.name()))
+                    }),
+                ));
+                Json::Object(members)
+            }
+            other => other,
+        };
         let seats: Vec<Json> = self.state.seats.iter().map(seat_json).collect();
         let mut entries = vec![
             ("format", Json::String(String::from(SAVE_FORMAT))),
@@ -480,6 +508,7 @@ impl Save {
             )));
         }
         if format_version != SAVE_FORMAT_VERSION
+            && format_version != FIRST_ROUND_ABSENT
             && format_version != SENTRY_FIRE_ABSENT
             && format_version != LAST_PUSH_ABSENT
         {
@@ -498,36 +527,7 @@ impl Save {
             snapshot_version: u32_at(stamp_json, "snapshot_version")?,
         };
 
-        let config_json = member(&root, "config")?;
-        let seed_text = string_at(config_json, "seed")?;
-        let seed = seed_text
-            .strip_prefix("0x")
-            .and_then(|digits| u64::from_str_radix(digits, 16).ok())
-            .ok_or_else(|| damaged("its seed is not a `0x` seed"))?;
-        let human_seat = match member(config_json, "human_seat")? {
-            Json::Null => None,
-            other => Some(
-                u8::try_from(integer(other, "human_seat")?)
-                    .map_err(|_| damaged("its human seat is not a seat"))?,
-            ),
-        };
-        let mut segment_lengths_ms: Vec<i32> = Vec::new();
-        for length in array_at(config_json, "segment_lengths_ms")? {
-            segment_lengths_ms.push(
-                i32::try_from(integer(length, "segment_lengths_ms")?)
-                    .map_err(|_| damaged("a segment length does not fit"))?,
-            );
-        }
-        let config = Config {
-            match_id: string_at(config_json, "match_id")?.to_owned(),
-            seed,
-            seats: u32_at(config_json, "seats")?,
-            human_seat,
-            segment_lengths_ms,
-            round_limit: u32_at(config_json, "round_limit")?,
-            preset: Preset::parse(string_at(config_json, "preset")?)
-                .map_err(|error| damaged(error.said()))?,
-        };
+        let config = parse_config(member(&root, "config")?, format_version)?;
 
         let boundary = Boundary::from_name(string_at(&root, "boundary")?)
             .ok_or_else(|| damaged("its boundary is not `sealed`, `lull` or `ended`"))?;
@@ -543,7 +543,7 @@ impl Save {
         // (version 4 without the count of Sentry fire).
         let last_push = match (format_version, root.get("last_push")) {
             (LAST_PUSH_ABSENT, None) => None,
-            (SAVE_FORMAT_VERSION | SENTRY_FIRE_ABSENT, Some(member)) => {
+            (SAVE_FORMAT_VERSION | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT, Some(member)) => {
                 Some(LastPush::parse_as(member, format_version)?)
             }
             (LAST_PUSH_ABSENT, Some(_)) => {
@@ -682,6 +682,16 @@ impl Save {
                 config.preset.name().to_owned(),
             ));
         }
+        if saved.first_round != config.first_round {
+            let show = |setting: Option<pharmakos_sim::holdfast::FirstRound>| {
+                setting.map_or_else(|| String::from("-"), |setting| setting.name().to_owned())
+            };
+            return Err(differs(
+                "first round",
+                show(saved.first_round),
+                show(config.first_round),
+            ));
+        }
         // The Ledger's memos go to the person's seat of a Probation match and
         // to nobody else (S3's plan, E5): a save holding one anywhere else is
         // not one this gateway wrote.
@@ -704,6 +714,73 @@ impl Save {
             }
         }
         Ok(())
+    }
+}
+
+/// A save's config: the match's values, as the config line spells them, and
+/// from version 6 the first round's match setting.
+fn parse_config(config_json: &Json, format_version: u32) -> Result<Config, Error> {
+    let seed_text = string_at(config_json, "seed")?;
+    let seed = seed_text
+        .strip_prefix("0x")
+        .and_then(|digits| u64::from_str_radix(digits, 16).ok())
+        .ok_or_else(|| damaged("its seed is not a `0x` seed"))?;
+    let human_seat = match member(config_json, "human_seat")? {
+        Json::Null => None,
+        other => Some(
+            u8::try_from(integer(other, "human_seat")?)
+                .map_err(|_| damaged("its human seat is not a seat"))?,
+        ),
+    };
+    let mut segment_lengths_ms: Vec<i32> = Vec::new();
+    for length in array_at(config_json, "segment_lengths_ms")? {
+        segment_lengths_ms.push(
+            i32::try_from(integer(length, "segment_lengths_ms")?)
+                .map_err(|_| damaged("a segment length does not fit"))?,
+        );
+    }
+    Ok(Config {
+        match_id: string_at(config_json, "match_id")?.to_owned(),
+        seed,
+        seats: u32_at(config_json, "seats")?,
+        human_seat,
+        segment_lengths_ms,
+        round_limit: u32_at(config_json, "round_limit")?,
+        preset: Preset::parse(string_at(config_json, "preset")?)
+            .map_err(|error| damaged(error.said()))?,
+        first_round: first_round_at(config_json, format_version)?,
+    })
+}
+
+/// The config's first-round match setting (S4's slice 2): required from
+/// version 6, a setting's name or `null` for the preset's own; absent before
+/// it, where every match played the preset's own.
+fn first_round_at(
+    config_json: &Json,
+    format_version: u32,
+) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
+    if format_version != SAVE_FORMAT_VERSION {
+        if config_json.get("first_round").is_some() {
+            return Err(damaged(said!(
+                "it is format version {} and names a first-round setting, which that version \
+                 never wrote",
+                format_version
+            )));
+        }
+        return Ok(None);
+    }
+    match member(config_json, "first_round")? {
+        Json::Null => Ok(None),
+        Json::String(name) => pharmakos_sim::holdfast::FirstRound::of_name(name)
+            .map(Some)
+            .ok_or_else(|| {
+                damaged(said!(
+                    "its first-round setting `{}` is not `cold_start`, `home_vouched` or \
+                     `warm_start`",
+                    pharmakos_proto::json::grammar::quoted(name)
+                ))
+            }),
+        _ => Err(damaged("its first-round setting is not a name or `null`")),
     }
 }
 
@@ -1158,6 +1235,7 @@ fn longest_segment_ticks(
     let settings = pharmakos_sim::runner::MatchSettings {
         segment_lengths_ms: config.segment_lengths_ms.clone(),
         round_limit: config.round_limit,
+        first_round: config.first_round_in_play(),
     };
     // The lobby's refusals first, in the host's own words; then the sim's, of
     // the ladder the rules table would give.
@@ -1196,6 +1274,7 @@ mod tests {
             segment_lengths_ms: vec![1_000, 2_000],
             round_limit: 3,
             preset: Preset::Probation,
+            first_round: None,
         }
     }
 
@@ -1267,17 +1346,17 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 5);
-        for other in [2_u32, 6] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 6);
+        for other in [2_u32, 7] {
             let text = save().render().replace(
-                "\"format_version\": 5",
+                "\"format_version\": 6",
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 5")
+                    && error.message().contains("reads version 6")
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1393,7 +1472,7 @@ mod tests {
     fn a_pre_s1_save_is_refused() {
         let text = save()
             .render()
-            .replace("\"format_version\": 5", "\"format_version\": 1");
+            .replace("\"format_version\": 6", "\"format_version\": 1");
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(

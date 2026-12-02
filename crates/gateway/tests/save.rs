@@ -57,6 +57,7 @@ fn config_of(match_id: &str) -> Config {
         segment_lengths_ms: vec![SEGMENT_MS],
         round_limit: ROUNDS,
         preset: pharmakos_gateway::probation::Preset::Custom,
+        first_round: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn pristine() -> Host {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: ROUNDS,
+            first_round: None,
         },
         None,
     )
@@ -818,6 +820,7 @@ fn a_fourth_seat_is_refused() {
             &Settings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit: 2,
+                first_round: None,
             },
             None,
         )
@@ -837,6 +840,7 @@ fn a_fourth_seat_is_refused() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit: 2,
+                first_round: None,
             },
         };
         let error = Host::open(&world, None).expect_err("refused by Host::open too");
@@ -858,6 +862,7 @@ fn a_fourth_seat_is_refused() {
             &Settings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit: 2,
+                first_round: None,
             },
             None,
         )
@@ -1267,9 +1272,11 @@ fn member_mut<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
 /// of Sentry fire. This build writes version 5's shape only, so the older
 /// text is made from its own, member by member.
 fn as_version_4(text: &str) -> String {
-    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
-    *member_mut(member_mut(&mut root, "stamp"), "format_version") =
-        Json::Number(pharmakos_gateway::save::SENTRY_FIRE_ABSENT.to_string());
+    let mut root = pharmakos_proto::json::read(&older_than_6(
+        text,
+        pharmakos_gateway::save::SENTRY_FIRE_ABSENT,
+    ))
+    .expect("the save is JSON");
     let facts = member_mut(
         member_mut(member_mut(&mut root, "last_push"), "recap"),
         "facts",
@@ -1283,6 +1290,25 @@ fn as_version_4(text: &str) -> String {
         members.len().saturating_add(1),
         before,
         "the count was there to leave out"
+    );
+    pharmakos_proto::json::write(&root)
+}
+
+/// `text`, a save this build wrote, stamped `version` and without version 6's
+/// config member (S4's slice 2), which no older version wrote.
+fn older_than_6(text: &str, version: u32) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    *member_mut(member_mut(&mut root, "stamp"), "format_version") =
+        Json::Number(version.to_string());
+    let Json::Object(config) = member_mut(&mut root, "config") else {
+        panic!("the config is an object");
+    };
+    let had = config.len();
+    config.retain(|(key, _)| key != "first_round");
+    assert_eq!(
+        config.len().saturating_add(1),
+        had,
+        "the first-round setting was there to leave out"
     );
     pharmakos_proto::json::write(&root)
 }
@@ -1404,17 +1430,17 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 5") && again.contains("\"sentry_fire\": null"),
-        "saved again as version 5, the count still not kept"
+        again.contains("\"format_version\": 6") && again.contains("\"sentry_fire\": null"),
+        "saved again as version 6, the count still not kept"
     );
     let reread = Save::parse(&again).expect("its own file");
-    assert_eq!(reread.stamp.format_version, 5);
+    assert_eq!(reread.stamp.format_version, 6);
 
     // A version-4 text that carries a count is not one version 4 wrote, and a
     // version-5 text without one is not one this build wrote.
     for (damaged, why) in [
         (
-            current.replacen("\"format_version\": 5", "\"format_version\": 4", 1),
+            older_than_6(&current, pharmakos_gateway::save::SENTRY_FIRE_ABSENT),
             "version 4 with a count",
         ),
         (

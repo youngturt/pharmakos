@@ -61,6 +61,9 @@ use crate::viewfeed::{ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
 /// (decisions-log item 80).
 const KIND_ENUM: &str = "gp.api.v1.ViewEntity.Kind";
 
+/// The grade enum's full name, for its wire spelling (S4's slice 2).
+const GRADE_ENUM: &str = "gp.api.v1.ViewEntity.Grade";
+
 impl Surface {
     /// `get_view`: terrain and entities, as this viewer may see them.
     ///
@@ -355,6 +358,28 @@ struct Condition {
     arc_reach: Option<u32>,
     /// How a structure or a wall is drawn.
     look: Option<Look>,
+    /// A beacon's holdfast, as this viewer is told it (S4's slice 2).
+    holdfast: Option<Holdfast>,
+}
+
+/// A beacon's holdfast on the view feed (S4's slice 2;
+/// `docs/design/holdfast.md`, section 13): the grade in force, which every
+/// viewer that sees the beacon is told; and, to the beacon's own seat alone,
+/// the pressed record's grade where it is higher (the hollow mark) and
+/// whether the Ledger has entered it while no hand has vouched it (the pip).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Holdfast {
+    in_force: pharmakos_sim::holdfast::Grade,
+    pressed: Option<pharmakos_sim::holdfast::Grade>,
+    entered: Option<bool>,
+}
+
+/// A grade's proto name, the wire spelling's source.
+const fn grade_proto_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
+    match grade {
+        pharmakos_sim::holdfast::Grade::Unkeyed => "UNKEYED",
+        pharmakos_sim::holdfast::Grade::Vouched => "VOUCHED",
+    }
 }
 
 /// One `gp.api.v1.ViewEntity.Look`.
@@ -489,8 +514,34 @@ fn visible_beacons<V: Vision>(
         } else {
             None
         };
+        let beacon = BeaconId::new(id);
+        let in_force = world
+            .grade_in_force(beacon)
+            .ok_or_else(|| Error::internal("a beacon the view lists has no grade in force"))?;
+        // The hollow mark and the pip are the beacon's own seat's alone; an
+        // enemy is told the grade in force and nothing else of its trust.
+        let (pressed, entered) = if private_to(viewer, Some(owner)) {
+            let record = world
+                .pressed_grade(beacon)
+                .ok_or_else(|| Error::internal("a beacon the view lists has no pressed record"))?;
+            let entered = if record >= pharmakos_sim::holdfast::Grade::Vouched {
+                None
+            } else {
+                Some(world.is_entered(beacon).ok_or_else(|| {
+                    Error::internal("a beacon the view lists names no seat of the match")
+                })?)
+            };
+            ((record > in_force).then_some(record), entered)
+        } else {
+            (None, None)
+        };
         let condition = Condition {
             hp: Some((view::hp_wire(hp)?, view::hp_wire(max)?)),
+            holdfast: Some(Holdfast {
+                in_force,
+                pressed,
+                entered,
+            }),
             ..Condition::default()
         };
         // The viewer's own name for it: a seat's own `b_NN`, anybody else's
@@ -691,6 +742,7 @@ fn visible_structures<V: Vision>(
                 shape: view::structure_shape(kind),
                 size: view::STRUCTURE_SIZE,
             }),
+            holdfast: None,
         };
         let listed = if ruined { "RUIN" } else { "STRUCTURE" };
         out.push(entity(
@@ -1228,6 +1280,27 @@ fn entity(
         ));
     }
     entries.push((String::from("title"), Json::String(title.to_owned())));
+    if let Some(holdfast) = condition.holdfast {
+        entries.push((
+            String::from("grade"),
+            Json::String(pharmakos_proto::scope::wire_name(
+                GRADE_ENUM,
+                grade_proto_name(holdfast.in_force),
+            )),
+        ));
+        if let Some(pressed) = holdfast.pressed {
+            entries.push((
+                String::from("pressed"),
+                Json::String(pharmakos_proto::scope::wire_name(
+                    GRADE_ENUM,
+                    grade_proto_name(pressed),
+                )),
+            ));
+        }
+        if let Some(entered) = holdfast.entered {
+            entries.push((String::from("entered"), Json::Bool(entered)));
+        }
+    }
     Json::Object(entries)
 }
 

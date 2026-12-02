@@ -1232,6 +1232,7 @@ fn covering_beacon_reads_a_spires_grown_sphere() {
         match_settings: pharmakos_sim::MatchSettings {
             segment_lengths_ms: vec![180_000],
             round_limit: 1,
+            first_round: None,
         },
     })
     .expect("a world");
@@ -1609,6 +1610,7 @@ fn a_walk_in_two_routes_reads_one_figure_everywhere() {
         match_settings: pharmakos_sim::runner::MatchSettings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut world = pharmakos_sim::world::World::new(&config).expect("the world generates");
@@ -1701,6 +1703,7 @@ fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![SHORT_SEGMENT_MS],
                 round_limit: SHORT_ROUNDS,
+                first_round: None,
             },
         },
         None,
@@ -1960,6 +1963,7 @@ fn host_one_round(surface: &mut Surface) {
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![support::SEGMENT_MS],
                 round_limit: 1,
+                first_round: None,
             },
         },
         None,

@@ -48,6 +48,7 @@ fn world_of(rules: RulesTable) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![600_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))
@@ -578,6 +579,7 @@ fn a_sentry_opens_again_in_the_next_push_on_the_unit_it_was_firing_on() {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![1_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"));

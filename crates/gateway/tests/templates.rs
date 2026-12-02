@@ -171,6 +171,7 @@ fn the_gateways_fallback_is_the_safe_template_with_nothing_raised() {
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![1000],
                 round_limit: 1,
+                first_round: None,
             },
         },
         None,

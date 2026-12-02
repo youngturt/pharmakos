@@ -884,9 +884,15 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // 249): the new `interface_times.recycle_structure_ms` row, the
     // structure recycle's 2.5 s, and the note. This file's golden match
     // writes no such row and recycles no beacon, so its chain did not move.
+    // It moved from d0a358c8fa92f3e2 with revision 11 (decisions-log item
+    // 259): S4's slice 2 rows, `match.first_round`,
+    // `interface_times.press_vouch_ms` and `structures.sentry_challenge_ms`,
+    // and the note. This file's chain moved with the slice, for the slice's
+    // own reasons: the match's first-round setting is hashed, and every
+    // settlement enters its seats' Stakes.
     assert_eq!(
         hex(rules().rules_hash()),
-        "d0a358c8fa92f3e2",
+        "5f144cbaad870bfa",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1881,6 +1887,7 @@ fn a_zero_round_limit_is_refused() {
         World::new(&config(MatchSettings {
             segment_lengths_ms: Vec::new(),
             round_limit: 0,
+            first_round: None,
         })),
         Err(pharmakos_sim::MapError::Settings(
             pharmakos_sim::runner::SettingsError::ZeroRoundLimit
@@ -1890,6 +1897,7 @@ fn a_zero_round_limit_is_refused() {
         World::new(&config(MatchSettings {
             segment_lengths_ms: vec![180_000, 10],
             round_limit: 3,
+            first_round: None,
         })),
         Err(pharmakos_sim::MapError::Settings(
             pharmakos_sim::runner::SettingsError::ShortSegment { index: 1, ms: 10 }

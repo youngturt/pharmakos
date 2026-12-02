@@ -24,6 +24,8 @@
 2400	recap_opened	-
 2400	settled	0
 2400	settled	1
+2400	stake_entered	0
+2400	stake_entered	1
 2400	final_audit	-
 2400	final_audit	-
 2400	match_ended	-

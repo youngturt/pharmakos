@@ -76,6 +76,7 @@ fn world_at(seed: u64, seats: u32, segments: &[i32]) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: segments.to_vec(),
             round_limit: u32::try_from(segments.len()).expect("a few segments"),
+            first_round: None,
         },
     })
     .expect("the rules table describes a map")

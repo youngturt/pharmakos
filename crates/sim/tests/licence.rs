@@ -52,6 +52,7 @@ fn world(seats: u32) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![10_000, 10_000, 10_000],
             round_limit: 3,
+            first_round: None,
         },
     })
     .expect("the world generates")

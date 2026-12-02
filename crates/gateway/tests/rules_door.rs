@@ -133,6 +133,7 @@ fn a_rules_table_past_the_row_bound_hosts_no_match() {
     let settings = Settings {
         segment_lengths_ms: vec![3_000],
         round_limit: 3,
+        first_round: None,
     };
     let json = pharmakos_proto::json::encode(&at_the_row_bound(1)).expect("the table encodes");
     let Err(refused) = Host::open_from(&json, support::SEED, 2, &settings, None) else {
@@ -152,6 +153,7 @@ fn a_rules_table_the_verifier_refuses_hosts_no_match() {
     let settings = Settings {
         segment_lengths_ms: vec![3_000],
         round_limit: 3,
+        first_round: None,
     };
     let Err(refused) =
         Host::open_from(gapped().canonical_json(), support::SEED, 2, &settings, None)
@@ -194,6 +196,7 @@ fn a_refused_start_writes_nothing() {
             segment_lengths_ms: vec![1_000],
             round_limit: 2,
             preset: pharmakos_gateway::probation::Preset::Custom,
+            first_round: None,
         },
         resume: false,
     };

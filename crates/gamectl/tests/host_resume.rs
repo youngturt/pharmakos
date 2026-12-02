@@ -74,6 +74,7 @@ fn ended_save(rules: &str) -> (pharmakos_gateway::save::SavedMatch, u64) {
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 1,
+            first_round: None,
         },
         None,
     )
@@ -127,6 +128,7 @@ fn the_host_refuses_to_resume_an_ended_match_and_announces_nothing() {
         segment_lengths_ms: vec![SEGMENT_MS],
         round_limit: 1,
         preset: Preset::Custom,
+        first_round: None,
     };
     let (saved, rules_hash) = ended_save(&rules);
 
@@ -155,6 +157,7 @@ fn the_host_refuses_to_resume_an_ended_match_and_announces_nothing() {
             seats: 2,
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 1,
+            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
             rules_hash,
         },
     )
@@ -216,6 +219,7 @@ fn opening_lull_save(rules: &str) -> (pharmakos_gateway::save::SavedMatch, u64) 
         &Settings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 1,
+            first_round: None,
         },
         None,
     )
@@ -259,6 +263,7 @@ fn the_host_exits_at_once_when_a_write_fails_and_says_why() {
         segment_lengths_ms: vec![SEGMENT_MS],
         round_limit: 1,
         preset: Preset::Custom,
+        first_round: None,
     };
     let (saved, rules_hash) = opening_lull_save(&rules);
     let home = scratch("stopped-host");
@@ -271,6 +276,7 @@ fn the_host_exits_at_once_when_a_write_fails_and_says_why() {
             seats: 2,
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 1,
+            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
             rules_hash,
         },
     )
@@ -390,6 +396,7 @@ fn a_host_that_stops_after_its_announce_says_the_match_stopped() {
         segment_lengths_ms: vec![SEGMENT_MS],
         round_limit: 1,
         preset: Preset::Custom,
+        first_round: None,
     };
     let home = scratch("stopped-after");
     let (variable, data_root) = private_cache(&home);

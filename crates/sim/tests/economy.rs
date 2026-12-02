@@ -68,6 +68,7 @@ fn world_with(rules: RulesTable, segments: &[i32]) -> World {
         match_settings: MatchSettings {
             segment_lengths_ms: segments.to_vec(),
             round_limit: 3,
+            first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"))

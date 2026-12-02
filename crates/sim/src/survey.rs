@@ -2618,6 +2618,7 @@ mod tests {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![600_000],
                 round_limit: 1,
+                first_round: None,
             },
         })
         .unwrap_or_else(|error| panic!("the world: {error}"));
@@ -3150,6 +3151,7 @@ mod tests {
                 match_settings: MatchSettings {
                     segment_lengths_ms: vec![600_000],
                     round_limit: 1,
+                    first_round: None,
                 },
             })
             .unwrap_or_else(|error| panic!("the world: {error}"));
@@ -4853,6 +4855,7 @@ mod tests {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![60_000, 60_000],
                 round_limit: 2,
+                first_round: None,
             },
         })
         .unwrap_or_else(|error| panic!("the world: {error}"));

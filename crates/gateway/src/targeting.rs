@@ -1087,7 +1087,9 @@ fn row_anchors<'a>(row: &'a InterfaceRow, at: &str) -> Vec<(String, &'a FeatureR
             | Row::Recycle(_)
             | Row::QueueStructure(_)
             | Row::InstallRote(_)
-            | Row::RecycleStructure(_),
+            | Row::RecycleStructure(_)
+            // A press names nothing but the visited beacon.
+            | Row::Press(_),
         )
         | None => Vec::new(),
     }

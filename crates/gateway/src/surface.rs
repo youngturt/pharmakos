@@ -531,7 +531,7 @@ pub struct Surface {
     /// voxels) and card, how often the gun opened on a unit of its own seat
     /// and on another seat's. Moved into the recap's record when the segment
     /// ends ([`Surface::note_for_the_recap`]). Ordered, so the record is.
-    segment_sentry_fire: std::collections::BTreeMap<(u8, [i32; 3], u8), (u32, u32)>,
+    segment_sentry_fire: std::collections::BTreeMap<SentryFireKey, (u32, u32)>,
     /// Every event the sim's bus reported since the host last took them,
     /// whole, when the host asked for them to be kept
     /// ([`Surface::keep_events`]); `None`, and nothing kept, otherwise.
@@ -628,11 +628,20 @@ pub(crate) struct SentryFire {
     pub(crate) at: [i32; 3],
     /// The card that fired: its place in the rote, from 1.
     pub(crate) card: u8,
+    /// The card's reading, `pharmakos_sim::rote::Reading::id` (S4's slice 2):
+    /// a card of one rote is told apart from the same place of another
+    /// installed later.
+    pub(crate) reading: u8,
     /// How many times it opened on a unit of its own seat.
     pub(crate) own: u32,
     /// How many times it opened on another seat's unit.
     pub(crate) other: u32,
 }
+
+/// What one count of the recap's Sentry fire is kept by, as it arrives: the
+/// Sentry's seat, where it stands in whole voxels, the card's place and the
+/// card's reading (`pharmakos_sim::rote::Reading::id`).
+type SentryFireKey = (u8, [i32; 3], u8, u8);
 
 /// Why [`RecapFacts::band`] tells no band.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -2636,10 +2645,11 @@ impl Surface {
                     sentry_fire: Some(
                         std::mem::take(&mut self.segment_sentry_fire)
                             .into_iter()
-                            .map(|((seat, at, card), (own, other))| SentryFire {
+                            .map(|((seat, at, card, reading), (own, other))| SentryFire {
                                 seat: SeatId::new(seat),
                                 at,
                                 card,
+                                reading,
                                 own,
                                 other,
                             })
@@ -2655,45 +2665,7 @@ impl Surface {
                 })?;
                 self.segment_failures.push((seat, event.value));
             }
-            EventKind::FiredOnCard => {
-                let seat = event.seat.ok_or_else(|| {
-                    Error::internal("a Sentry fired on a card and the sim named no seat for it")
-                })?;
-                let at = event.at.ok_or_else(|| {
-                    Error::internal("a Sentry fired on a card and the sim named no place for it")
-                })?;
-                let at = crate::view::voxel_of_position(at);
-                let fire = crate::strings::CardFire::of(event.value);
-                // A card's place in a rote, from 1: the bound the save holds a
-                // record to (`last_push`'s `check_sentry_fire`), held here too,
-                // so the gateway never writes a save it would refuse.
-                let card = match u8::try_from(fire.card) {
-                    Ok(card)
-                        if card >= 1
-                            && usize::from(card) <= pharmakos_sim::rote::MAX_ROTE_CARDS =>
-                    {
-                        card
-                    }
-                    _ => {
-                        return Err(Error::internal(said!(
-                            "a Sentry fired on card {}, which is not a card's place in a rote",
-                            fire.card
-                        )));
-                    }
-                };
-                let (own, other) = self
-                    .segment_sentry_fire
-                    .entry((seat.raw(), [at.x, at.y, at.z], card))
-                    .or_insert((0, 0));
-                let count = if fire.target_seat == i64::from(seat.raw()) {
-                    own
-                } else {
-                    other
-                };
-                *count = count.checked_add(1).ok_or_else(|| {
-                    Error::internal("a Sentry opened fire more times than a count holds")
-                })?;
-            }
+            EventKind::FiredOnCard => self.count_sentry_fire(event)?,
             EventKind::Settled => {
                 let seat = event.seat.ok_or_else(|| {
                     Error::internal("the Ledger settled a credit and named no seat for it")
@@ -2705,6 +2677,65 @@ impl Surface {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Count one `fired_on_card` for the recap's record: the Sentry's seat,
+    /// place, card and reading, and whether the unit it opened on was its
+    /// own seat's (S4's slice 1; the reading from slice 2).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for an event the sim never writes:
+    /// no seat or place, a card past a rote's places, a reading this build
+    /// does not name, or a count past a `u32`.
+    fn count_sentry_fire(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+        let seat = event.seat.ok_or_else(|| {
+            Error::internal("a Sentry fired on a card and the sim named no seat for it")
+        })?;
+        let at = event.at.ok_or_else(|| {
+            Error::internal("a Sentry fired on a card and the sim named no place for it")
+        })?;
+        let at = crate::view::voxel_of_position(at);
+        let fire = crate::strings::CardFire::of(event.value);
+        // A card's place in a rote, from 1: the bound the save holds a
+        // record to (`last_push`'s `check_sentry_fire`), held here too,
+        // so the gateway never writes a save it would refuse.
+        let card = match u8::try_from(fire.card) {
+            Ok(card) if card >= 1 && usize::from(card) <= pharmakos_sim::rote::MAX_ROTE_CARDS => {
+                card
+            }
+            _ => {
+                return Err(Error::internal(said!(
+                    "a Sentry fired on card {}, which is not a card's place in a rote",
+                    fire.card
+                )));
+            }
+        };
+        // The card's reading (S4's slice 2), one this build names: the
+        // bound the save holds a record to, held here too. The sim writes
+        // one on every line, so none (0) is a line this build never wrote.
+        let reading = u8::try_from(fire.reading)
+            .ok()
+            .and_then(pharmakos_sim::rote::Reading::from_id)
+            .ok_or_else(|| {
+                Error::internal(said!(
+                    "a Sentry fired on a card whose reading {} this build does not name",
+                    fire.reading
+                ))
+            })?;
+        let (own, other) = self
+            .segment_sentry_fire
+            .entry((seat.raw(), [at.x, at.y, at.z], card, reading.id()))
+            .or_insert((0, 0));
+        let count = if fire.target_seat == i64::from(seat.raw()) {
+            own
+        } else {
+            other
+        };
+        *count = count
+            .checked_add(1)
+            .ok_or_else(|| Error::internal("a Sentry opened fire more times than a count holds"))?;
         Ok(())
     }
 
@@ -2950,7 +2981,13 @@ impl Surface {
             // `beacon_destroyed` or `commander_died`.
             | EventKind::KillingShot
             // Item 246: a Build target's wait is its seat's own orders.
-            | EventKind::BuildTargetBlocked => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::BuildTargetBlocked
+            // S4's slice 2: grade events and a skipped card are private to
+            // their owner (`holdfast.md`, section 13). What an enemy sees of
+            // a Stake's trust is its grade in force, on the view feed.
+            | EventKind::StakeEntered
+            | EventKind::StakeVouched
+            | EventKind::CardSkipped => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -5293,7 +5330,11 @@ mod tests {
         //
         // Plus item 258's `killing_shot`: the firer's seat's own machine's
         // shot, its words fogged by what that seat sees.
-        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1);
+        //
+        // Plus S4's slice 2's three, `stake_entered`, `stake_vouched` and
+        // `card_skipped`: a seat's own Stakes' trust and its own machines'
+        // skipped cards (`holdfast.md`, section 13).
+        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3);
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
             Ok(Audience::World { .. })
@@ -5384,6 +5425,7 @@ mod tests {
                 match_settings: MatchSettings {
                     segment_lengths_ms: vec![60_000],
                     round_limit: 3,
+                    first_round: None,
                 },
             },
             None,
@@ -5472,6 +5514,7 @@ mod tests {
             match_settings: pharmakos_sim::runner::MatchSettings {
                 segment_lengths_ms: vec![1_000],
                 round_limit: 3,
+                first_round: None,
             },
         }
     }
@@ -7059,6 +7102,7 @@ mod tests {
                 match_settings: MatchSettings {
                     segment_lengths_ms: vec![60_000],
                     round_limit: 3,
+                    first_round: None,
                 },
             },
             None,
@@ -7260,6 +7304,7 @@ mod tests {
                     match_settings: MatchSettings {
                         segment_lengths_ms: vec![1_000],
                         round_limit: 1,
+                        first_round: None,
                     },
                 },
                 None,
@@ -7516,7 +7561,7 @@ mod tests {
                 seat: Some(SeatId::new(seat)),
                 subject: None,
                 at: place,
-                value: card | (6 << 8) | (target_seat << 16),
+                value: card | (6 << 8) | (target_seat << 16) | (1 << 24),
             }
         };
         let mut surface = surface().with_preset(Preset::Probation, Some(SeatId::new(0)));
@@ -7536,7 +7581,7 @@ mod tests {
         let counted: Vec<(u8, [i32; 3], u8, u32, u32)> = surface
             .segment_sentry_fire
             .iter()
-            .map(|((seat, at, card), (own, other))| (*seat, *at, *card, *own, *other))
+            .map(|((seat, at, card, _reading), (own, other))| (*seat, *at, *card, *own, *other))
             .collect();
         assert_eq!(
             counted,
@@ -7610,7 +7655,7 @@ mod tests {
             .note_for_the_recap(&of(EventKind::StepFailed, 1))
             .expect("counted");
         surface
-            .note_for_the_recap(&of(EventKind::FiredOnCard, 1 | (6 << 8)))
+            .note_for_the_recap(&of(EventKind::FiredOnCard, 1 | (6 << 8) | (1 << 24)))
             .expect("counted");
         assert_eq!(surface.segment_failures.len(), 1);
         assert_eq!(surface.segment_sentry_fire.len(), 1);
@@ -7625,7 +7670,7 @@ mod tests {
             .note_for_the_recap(&of(EventKind::StepFailed, 1))
             .expect("counted");
         surface
-            .note_for_the_recap(&of(EventKind::FiredOnCard, 2 | (6 << 8)))
+            .note_for_the_recap(&of(EventKind::FiredOnCard, 2 | (6 << 8) | (1 << 24)))
             .expect("counted");
         assert_eq!(surface.segment_failures.len(), 2);
         assert_eq!(surface.segment_sentry_fire.len(), 2);

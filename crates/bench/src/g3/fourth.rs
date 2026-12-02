@@ -136,6 +136,7 @@ fn play(
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
             round_limit: 1,
+            first_round: None,
         },
     })
     .map_err(|error| Error::Sim {

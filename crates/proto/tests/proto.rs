@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 10,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, and revision 10 the structure recycle's time"
+        table.revision, 11,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, and revision 11 S4's slice 2 rows"
     );
 
     let pathing = table.pathing.expect("the pathing block");
@@ -1309,6 +1309,33 @@ fn the_rules_table_carries_slice_ones_rows() {
     assert!(
         !structures.sentry_fires_on_own_keybearer,
         "item 229, point 70, the owner's answer: a Sentry never fires on its own seat's Keybearer"
+    );
+}
+
+#[test]
+fn the_rules_table_carries_slice_twos_rows() {
+    // S4's plan, step 3 (decisions-log item 259): the vouch press's time, the
+    // Sentry's challenge, and the first round's default match setting, which
+    // the owner ruled for a standard match (item 229, point 58).
+    let table = committed_rules_table();
+    let times = table.interface_times.expect("the interface times block");
+    assert_eq!(times.press_vouch_ms, 3_000, "holdfast.md: a few seconds");
+    assert!(
+        times.press_vouch_ms < times.install_rote_ms,
+        "a press is quicker than handing over a rote"
+    );
+    let structures = table.structures.expect("the structures block");
+    assert_eq!(structures.sentry_challenge_ms, 1_000);
+    assert_eq!(
+        structures.sentry_challenge_ms % 50,
+        0,
+        "a whole number of ticks, as the sim loads it"
+    );
+    let first_round = table.r#match.expect("the match block").first_round;
+    assert_eq!(
+        first_round,
+        i32::from(pharmakos_proto::gp::v1::rules_table::r#match::FirstRound::ColdStart),
+        "point 58: a standard match plays Cold start"
     );
 }
 

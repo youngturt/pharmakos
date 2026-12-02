@@ -384,8 +384,11 @@ fn the_view_shows_what_decision_5_rules() {
                 assert!((0..65_536).contains(&number("heading")));
             }
             "beacon" => {
+                // S4's slice 2: its grade in force, which every viewer that
+                // sees the beacon is told (`holdfast.md`, section 13).
                 let expected: BTreeSet<String> = [
                     "id", "kind", "subtype", "owner", "at", "x", "y", "z", "hp", "max_hp", "title",
+                    "grade",
                 ]
                 .iter()
                 .map(|key| (*key).to_owned())
@@ -502,6 +505,13 @@ fn no_view_ever_carries_a_destination_a_step_a_mandate_or_a_power_state() {
         "shape",
         "sphere_radius_voxels",
         "building",
+        // S4's slice 2: a beacon's grade in force, to every viewer that sees
+        // it; and, to its own seat alone, the pressed record's grade where it
+        // is higher and whether the Ledger has entered it (`holdfast.md`,
+        // section 13).
+        "grade",
+        "pressed",
+        "entered",
         // A voxel.
         "x",
         "y",
@@ -1232,6 +1242,7 @@ fn the_entity_list_at_the_gate_load_is_measured_and_reported() {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![SEGMENT_MS],
                 round_limit: 3,
+                first_round: None,
             },
         },
         None,
@@ -1781,6 +1792,7 @@ fn spire_at_the_core(policy: FogPolicy) -> (Surface, pharmakos_sim::tables::Stru
         match_settings: pharmakos_sim::runner::MatchSettings {
             segment_lengths_ms: vec![SEGMENT_MS],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut world = pharmakos_sim::world::World::new(&config).expect("the world generates");
@@ -2164,6 +2176,7 @@ fn built_world() -> Surface {
         match_settings: pharmakos_sim::runner::MatchSettings {
             segment_lengths_ms: vec![KIT_SEGMENT_MS],
             round_limit: 2,
+            first_round: None,
         },
     };
     let mut world = pharmakos_sim::world::World::new(&config).expect("the world generates");
@@ -2583,6 +2596,7 @@ fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
         &Settings {
             segment_lengths_ms: vec![KIT_SEGMENT_MS],
             round_limit: 2,
+            first_round: None,
         },
         Some(support::library_folder()),
     )

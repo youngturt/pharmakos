@@ -66,6 +66,7 @@ fn hosted_under(
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![segment_ms],
                 round_limit,
+                first_round: None,
             },
         },
         Some(library_folder()),
@@ -225,6 +226,7 @@ fn config(preset: Preset) -> Config {
         segment_lengths_ms: Vec::new(),
         round_limit: 3,
         preset,
+        first_round: None,
     }
 }
 
@@ -762,6 +764,7 @@ fn resume(
         segment_lengths_ms: vec![segment_ms],
         round_limit,
         preset,
+        first_round: None,
     };
     let hash = rules().rules_hash();
     let text = Save {
@@ -780,6 +783,7 @@ fn resume(
         &Settings {
             segment_lengths_ms: vec![segment_ms],
             round_limit,
+            first_round: None,
         },
         Some(library_folder()),
     )
@@ -1287,6 +1291,7 @@ fn a_licence_earned_at_a_settlement_reaches_the_recap_the_feed_the_briefing_and_
         match_settings: MatchSettings {
             segment_lengths_ms: vec![10_000],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut world = pharmakos_sim::world::World::new(&config).expect("the world generates");
@@ -1505,6 +1510,7 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
         match_settings: MatchSettings {
             segment_lengths_ms: vec![10_000],
             round_limit: 3,
+            first_round: None,
         },
     };
     let mut world = World::new(&config).expect("the world generates");

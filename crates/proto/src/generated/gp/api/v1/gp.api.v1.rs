@@ -3360,6 +3360,24 @@ pub struct ViewEntity {
     /// diagonals, is part of this contract. Unset on everything else.
     #[prost(uint32, optional, tag="19")]
     pub arc_reach_voxels: ::core::option::Option<u32>,
+    /// A beacon's holdfast grade in force (S4's slice 2; docs/design/
+    /// holdfast.md, sections 6 and 13): the lit mark beside the seal. Every
+    /// viewer that sees the beacon is told it, an enemy too, and an enemy is
+    /// told nothing else of its trust. Unset on everything but a beacon.
+    #[prost(enumeration="view_entity::Grade", tag="20")]
+    pub grade: i32,
+    /// The grade the beacon's pressed record holds, when it is higher than the
+    /// grade in force: the hollow mark. Told only to the beacon's own seat, and
+    /// to a spectator with no fog, as the sphere is.
+    /// Unset when the two agree, and on everything but a beacon. Slice 2 builds
+    /// no link that lowers a grade, so it is always unset until slice 3.
+    #[prost(enumeration="view_entity::Grade", tag="21")]
+    pub pressed: i32,
+    /// Whether the Ledger has entered the beacon, so a vouch may be pressed
+    /// there: the pip. Told only to the beacon's own seat, and to a spectator
+    /// with no fog, and only while the beacon is not yet vouched by hand. Unset on everything but a beacon.
+    #[prost(bool, optional, tag="22")]
+    pub entered: ::core::option::Option<bool>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -3432,6 +3450,37 @@ impl ::prost::Name for Look {
 const NAME: &'static str = "Look";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ViewEntity.Look".into() }}
+    /// A grade of holdfast (holdfast.md, section 6). Values are added at the
+    /// end as the ladder is built: Commissioned with S4's slice 3.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Grade {
+        Unspecified = 0,
+        Unkeyed = 1,
+        Vouched = 2,
+    }
+    impl Grade {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "GRADE_UNSPECIFIED",
+                Self::Unkeyed => "UNKEYED",
+                Self::Vouched => "VOUCHED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "GRADE_UNSPECIFIED" => Some(Self::Unspecified),
+                "UNKEYED" => Some(Self::Unkeyed),
+                "VOUCHED" => Some(Self::Vouched),
+                _ => None,
+            }
+        }
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Kind {

@@ -82,6 +82,11 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
         // Easy composes no structure recycle (decisions-log item 249); the
         // price is the verifier's, one rate for the row.
         Some(interface_row::Row::RecycleStructure(_)) => Some(tuning.times.recycle_structure),
+        // A press, at the vouch's rate: the vouch is the one kind S4's
+        // slice 2 builds, and the verifier prices every press the same, its
+        // structure stage refusing a press of no kind (E0111) and its enum
+        // check an unknown one (E0018).
+        Some(interface_row::Row::Press(_)) => Some(tuning.times.press_vouch),
         None => Some(0),
     }
 }

@@ -89,6 +89,7 @@ pub fn open_host(opening: &Opening<'_>) -> Result<Host, Error> {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![opening.segment_ms],
                 round_limit: 1,
+                first_round: None,
             },
         },
         None,

@@ -372,6 +372,7 @@ fn open(
         &Settings {
             segment_lengths_ms: ladder,
             round_limit: rounds,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )
@@ -2715,6 +2716,7 @@ fn the_combat_readers_count_a_staged_fight() {
         &Settings {
             segment_lengths_ms: vec![SMOKE_PUSH_MS],
             round_limit: 1,
+            first_round: None,
         },
         Some(root().join(LIBRARY_PATH)),
     )

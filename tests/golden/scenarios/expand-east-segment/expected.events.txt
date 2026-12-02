@@ -29,3 +29,6 @@
 3600	1	recap_opened	-	-	1
 3600	2	settled	0	-	95
 3600	3	settled	1	-	110
+3600	4	stake_entered	0	268435456	0
+3600	5	stake_entered	0	268435458	0
+3600	6	stake_entered	1	268435457	0

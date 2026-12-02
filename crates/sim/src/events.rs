@@ -366,9 +366,13 @@ pub enum EventKind {
     /// shot that opens on a new target, once a target, as `returned_fire` is
     /// once an engagement. `seat` is the machine's seat, `subject` the
     /// machine, and `value` the card's place in its rote from 1 in bits 0-7,
-    /// the target unit's kind ([`crate::tables::UnitKind::id`]) in bits 8-15
-    /// and the target's seat in bits 16-23, which may be the machine's own: a
-    /// raw sensor cannot tell friend from foe.
+    /// the target unit's kind ([`crate::tables::UnitKind::id`]) in bits 8-15,
+    /// the target's seat in bits 16-23, which may be the machine's own: a
+    /// raw sensor cannot tell friend from foe, and, from S4's slice 2, the
+    /// card's reading ([`crate::rote::Reading::id`], never 0) in bits 24-31,
+    /// which no line written before slice 2 holds, since a line is not
+    /// stored: a save keeps the recap's counts, by reading from its format
+    /// version 6.
     FiredOnCard,
     /// A Build target began to wait, or was not written, for a reason
     /// ([`crate::mandate::TargetBlocked`]; decisions-log item 246: nothing
@@ -401,11 +405,36 @@ pub enum EventKind {
     /// and no line, so a count of these lines leaves out deaths under a
     /// fallen region.
     KillingShot,
+    /// The Ledger entered a Stake at the settlement (S4's slice 2;
+    /// `docs/design/holdfast.md`, sections 5 and 6): it may be vouched from
+    /// now on. `seat` is the beacon's seat, `subject` the beacon, `at` its
+    /// place. Emitted in the tick that opens the recap, after the licence
+    /// check's lines, once a Stake, in the beacon table's order. Under the
+    /// Warm start match setting every Stake is entered the moment it is
+    /// driven, and none is told.
+    StakeEntered,
+    /// A vouch came onto a Stake's pressed record (S4's slice 2;
+    /// `holdfast.md`, section 3, rule 5: every rise is on the record).
+    /// `seat` is the beacon's seat, `subject` the beacon, `at` its place, and
+    /// `value` how it came ([`crate::holdfast::VouchedBy::id`]: 1 a
+    /// Keybearer's press). Emitted when the press row commits, before its
+    /// `row_committed` line; a press the record already holds emits none.
+    /// The match setting's vouch on a founding Stake is written before the
+    /// first tick and told by no line.
+    StakeVouched,
+    /// A machine skipped a card that would otherwise have acted, because the
+    /// card needs a grade above the one in force at its Stake (S4's slice 2;
+    /// `holdfast.md`, section 3, rule 3, and section 13). `seat` is the
+    /// machine's seat, `subject` the machine, `at` its place, and `value` a
+    /// [`CardSkipped`]. Told once when the skipping begins: again only once
+    /// the machine has run a beat with no such skip, or skips another card
+    /// first.
+    CardSkipped,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 64] = [
+    pub const ALL: [EventKind; 67] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -470,6 +499,9 @@ impl EventKind {
         EventKind::FiredOnCard,
         EventKind::BuildTargetBlocked,
         EventKind::KillingShot,
+        EventKind::StakeEntered,
+        EventKind::StakeVouched,
+        EventKind::CardSkipped,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -542,6 +574,9 @@ impl EventKind {
             EventKind::FiredOnCard => 63,
             EventKind::BuildTargetBlocked => 64,
             EventKind::KillingShot => 65,
+            EventKind::StakeEntered => 66,
+            EventKind::StakeVouched => 67,
+            EventKind::CardSkipped => 68,
         }
     }
 
@@ -613,6 +648,9 @@ impl EventKind {
             63 => Some(EventKind::FiredOnCard),
             64 => Some(EventKind::BuildTargetBlocked),
             65 => Some(EventKind::KillingShot),
+            66 => Some(EventKind::StakeEntered),
+            67 => Some(EventKind::StakeVouched),
+            68 => Some(EventKind::CardSkipped),
             _ => None,
         }
     }
@@ -687,6 +725,9 @@ impl EventKind {
             EventKind::FiredOnCard => "fired_on_card",
             EventKind::BuildTargetBlocked => "build_target_blocked",
             EventKind::KillingShot => "killing_shot",
+            EventKind::StakeEntered => "stake_entered",
+            EventKind::StakeVouched => "stake_vouched",
+            EventKind::CardSkipped => "card_skipped",
         }
     }
 
@@ -1020,6 +1061,62 @@ impl EventBus {
     }
 }
 
+/// What a `card_skipped` line's value holds ([`EventKind::CardSkipped`];
+/// S4's slice 2, decisions-log item 259).
+///
+/// The layout: the card's place in its rote from 1 in bits 0-7, the grade the
+/// card needs ([`crate::holdfast::Grade::id`]) in bits 8-15, the grade in
+/// force at the machine's Stake in bits 16-23, the kind of the contact the
+/// card would have acted on ([`crate::tables::UnitKind::id`]) in bits 24-31
+/// and that contact's seat in bits 32-39. Bits 40-63 are zero, so the value is
+/// never negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CardSkipped {
+    /// The card's place in its rote, from 1.
+    pub place: u8,
+    /// The grade the card needs.
+    pub needs: crate::holdfast::Grade,
+    /// The grade in force at the machine's Stake.
+    pub in_force: crate::holdfast::Grade,
+    /// The kind of the contact the card would have acted on.
+    pub contact_kind: u8,
+    /// That contact's seat.
+    pub contact_seat: SeatId,
+}
+
+impl CardSkipped {
+    /// The bits a value may hold.
+    const USED: i64 = (1 << 40) - 1;
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        i64::from(self.place)
+            | (i64::from(self.needs.id()) << 8)
+            | (i64::from(self.in_force.id()) << 16)
+            | (i64::from(self.contact_kind) << 24)
+            | (i64::from(self.contact_seat.raw()) << 32)
+    }
+
+    /// The value a line carries, read back; `None` when it holds bits the
+    /// layout does not use, place 0 or a grade this build does not define.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<CardSkipped> {
+        if value & !Self::USED != 0 {
+            return None;
+        }
+        let byte = |shift: u32| u8::try_from((value >> shift) & 0xFF).ok();
+        let place = byte(0).filter(|place| *place != 0)?;
+        Some(CardSkipped {
+            place,
+            needs: crate::holdfast::Grade::from_id(byte(8)?)?,
+            in_force: crate::holdfast::Grade::from_id(byte(16)?)?,
+            contact_kind: byte(24)?,
+            contact_seat: SeatId::new(byte(32)?),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Emission, EventBus, EventKind};
@@ -1104,5 +1201,27 @@ mod tests {
         assert_eq!(event.subject, AssetId::of_unit(UnitId::new(5)).ok());
         assert_eq!(event.at, None, "no place was given, so none is claimed");
         assert_eq!(event.value, 3);
+    }
+
+    #[test]
+    fn a_card_skipped_value_reads_back_and_refuses_bits_it_does_not_use() {
+        let skipped = super::CardSkipped {
+            place: 2,
+            needs: crate::holdfast::Grade::Vouched,
+            in_force: crate::holdfast::Grade::Unkeyed,
+            contact_kind: 3,
+            contact_seat: crate::tables::SeatId::new(1),
+        };
+        assert_eq!(super::CardSkipped::of_value(skipped.value()), Some(skipped));
+        assert!(skipped.value() > 0);
+        assert_eq!(
+            super::CardSkipped::of_value(skipped.value() | (1 << 40)),
+            None
+        );
+        assert_eq!(super::CardSkipped::of_value(skipped.value() & !0xFF), None);
+        assert_eq!(
+            super::CardSkipped::of_value(skipped.value() | (7 << 8)),
+            None
+        );
     }
 }
