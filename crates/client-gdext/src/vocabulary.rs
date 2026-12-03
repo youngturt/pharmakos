@@ -414,6 +414,9 @@ pub struct HeldTarget {
     /// Its anchor, a `gp.v1.Location` in the playbook's canonical spelling: what a removal
     /// names.
     pub anchor: Json,
+    /// A cable's far end, a `gp.v1.BeaconRef` as sent (S4's slice 3): what a removal names
+    /// beside the anchor. `None` on every other target.
+    pub cable_to: Option<Json>,
     /// The target in the player's words, the gateway's (`GetBeaconResponse.build_target_lines`,
     /// S3's `fixq`): what the Remove list draws, never an anchor's JSON.
     pub line: String,
@@ -530,6 +533,7 @@ pub fn beacon_detail_of(id: &str, result: &Json) -> Result<(String, BeaconDetail
             targets.push(HeldTarget {
                 blueprint_id,
                 anchor,
+                cable_to: target.get("cable_to").cloned(),
                 line: line.clone(),
             });
         }
@@ -664,13 +668,42 @@ pub fn add_target_row(blueprint: &Entry, anchor: Json) -> Result<Json, PickError
     )]))
 }
 
-/// The interface row that removes the Build target anchored at `target`'s anchor, as sent.
+/// The interface row that adds a cable of blueprint `blueprint` between the Stakes `from` and
+/// `to` (S4's slice 3): one `add_build_target` whose anchor is `from`'s `beacon_anchor` and
+/// whose `cable_to` is `to`, each by the id the map click named. Whether both are the seat's own
+/// Stakes is the verifier's.
+#[must_use]
+pub fn cable_row(blueprint: &str, from: &str, to: &str) -> Json {
+    let stake =
+        |id: &str| Json::Object(vec![("beacon_id".to_owned(), Json::String(id.to_owned()))]);
+    Json::Object(vec![(
+        "add_build_target".to_owned(),
+        Json::Object(vec![(
+            "target".to_owned(),
+            Json::Object(vec![
+                (
+                    "blueprint_id".to_owned(),
+                    Json::String(blueprint.to_owned()),
+                ),
+                (
+                    "anchor".to_owned(),
+                    Json::Object(vec![("beacon_anchor".to_owned(), stake(from))]),
+                ),
+                ("cable_to".to_owned(), stake(to)),
+            ]),
+        )]),
+    )])
+}
+
+/// The interface row that removes the Build target anchored at `target`'s anchor, as sent, and
+/// a cable's by its far end too (`cable_to`, S4's slice 3), as the detail sent it.
 #[must_use]
 pub fn remove_target_row(target: &HeldTarget) -> Json {
-    Json::Object(vec![(
-        "remove_build_target".to_owned(),
-        Json::Object(vec![("anchor".to_owned(), target.anchor.clone())]),
-    )])
+    let mut row = vec![("anchor".to_owned(), target.anchor.clone())];
+    if let Some(far) = &target.cable_to {
+        row.push(("cable_to".to_owned(), far.clone()));
+    }
+    Json::Object(vec![("remove_build_target".to_owned(), Json::Object(row))])
 }
 
 /// The interface row that empties `list`: one `set_mandate_settings` row writing its clear
@@ -691,9 +724,20 @@ pub fn clear_row(list: &HeldList) -> Result<Json, PickError> {
 /// Whether the Stake may be vouched is the verifier's.
 #[must_use]
 pub fn vouch_row() -> Json {
+    press_row(crate::targeting::PressKind::Vouch)
+}
+
+/// The interface row that presses `kind` at a Stake by hand, `{"press":{"kind":"<KIND>"}}`
+/// (S4's slices 2 and 3): a vouch, a commission (on the roll) or a strike (off it), composed
+/// from a click. Whether the press may be made is the verifier's.
+#[must_use]
+pub fn press_row(kind: crate::targeting::PressKind) -> Json {
     Json::Object(vec![(
         "press".to_owned(),
-        Json::Object(vec![("kind".to_owned(), Json::String("VOUCH".to_owned()))]),
+        Json::Object(vec![(
+            "kind".to_owned(),
+            Json::String(kind.name().to_owned()),
+        )]),
     )])
 }
 
@@ -1214,9 +1258,24 @@ mod tests {
             compact(&remove_target_row(&HeldTarget {
                 blueprint_id: "generator".to_owned(),
                 anchor: json::read(r#"{"on":{"feature_id":"vent_120_88"}}"#).expect("json"),
+                cable_to: None,
                 line: String::new(),
             })),
             r#"{"remove_build_target":{"anchor":{"on":{"feature_id":"vent_120_88"}}}}"#
+        );
+        // A cable is removed by both its Stakes, as the detail sent them (S4's slice 3).
+        assert_eq!(
+            compact(&remove_target_row(&HeldTarget {
+                blueprint_id: "cable".to_owned(),
+                anchor: json::read(r#"{"beacon_anchor":{"beacon_id":"b_00"}}"#).expect("json"),
+                cable_to: Some(json::read(r#"{"beacon_id":"b_02"}"#).expect("json")),
+                line: String::new(),
+            })),
+            r#"{"remove_build_target":{"anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_02"}}}"#
+        );
+        assert_eq!(
+            compact(&cable_row("cable", "b_00", "b_02")),
+            r#"{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_02"}}}}"#
         );
         assert_eq!(
             compact(&queue_row(&entry("resonance_spire", "", None)).expect("a row")),

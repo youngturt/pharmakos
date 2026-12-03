@@ -224,6 +224,10 @@ const ITEM_LIST_ROTE := 34
 ## Visit & change's Vouch (S4's slice 2): offered where the view's pip says the Ledger has
 ## entered the Stake, a branch on what was sent; its one row is the bridge's.
 const ITEM_VOUCH := 35
+## Visit & change's commission and strike (S4's slice 3): offered by the grades the view sent for
+## the Stake, a branch on what was sent; each one row is the bridge's.
+const ITEM_COMMISSION := 36
+const ITEM_STRIKE := 37
 const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"], ITEM_LIST_ROTE: ["install_rote", "rotes", "menu_install_rote"]}
 ## A locked entry's sentence colour. PLACEHOLDER: the entry list's look — OWNER, at S6.
 const LOCKED_COLOUR := Color(0.65, 0.65, 0.65)
@@ -356,6 +360,10 @@ var _visit_drawn := ""
 ## The view's pip for the beacon the visit menu is open for (S4's slice 2): true only where the
 ## view sent `entered` true. Vouch is offered on it unless the text already vouches there.
 var _visit_entered := false
+## The Stake's pressed record as the view sent it (S4's slice 3): its `pressed` grade where the
+## view sent one, its grade in force otherwise. Commission is offered on a record that holds a
+## vouch and no commission, Strike on one that holds a commission.
+var _visit_record := ""
 var _visit_submenus: Array[PopupMenu] = []
 ## The entry list (S3's `fixp`, P6b finding 5): the vocabulary's mandates or blueprints, as the
 ## Visit & change row that opened it lists them, for the beacon the menu was open for.
@@ -932,6 +940,7 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	_menu.add_separator()
 	_visit_beacon = id
 	_visit_entered = beacon.get("entered", false) == true
+	_visit_record = String(beacon.get("pressed", beacon.get("grade", "")))
 	_visit_drawn = ""
 	_fill_visit_menu(bridge.editor_state())
 	_menu.add_submenu_node_item(Strings.text("menu_visit"), _visit_menu)
@@ -1011,6 +1020,12 @@ func _on_menu(id: int) -> void:
 		return
 	if id == ITEM_VOUCH:
 		bridge.editor_visit_row(_visit_beacon, "vouch", 0)
+		return
+	if id == ITEM_COMMISSION:
+		bridge.editor_visit_row(_visit_beacon, "commission", 0)
+		return
+	if id == ITEM_STRIKE:
+		bridge.editor_visit_row(_visit_beacon, "strike", 0)
 		return
 	var target := _menu_target.duplicate()
 	if _selector != "":
@@ -1626,7 +1641,18 @@ func _fill_visit_menu(state: Dictionary) -> void:
 	# Vouch is offered where the view's pip is set and the text holds no vouch at this beacon
 	# yet (the bridge's `planned_vouches`, a lax read of the player's file).
 	var vouch := _visit_entered and not (state.get("planned_vouches", []) as Array).has(_visit_beacon)
-	var drawn := var_to_str([_visit_beacon, vouch, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
+	# The ladder's order restated for the offer only (holdfast.md, sections 6 and 8): Commission
+	# where the record holds a vouch, or the text vouches here, unless the Stake is on the roll and
+	# the text does not strike it, or the text commissions it already; Strike where the record or
+	# the text puts it on the roll and the text does not strike it yet. The Ledger rules each press.
+	var planned_vouch := (state.get("planned_vouches", []) as Array).has(_visit_beacon)
+	var planned_commission := (state.get("planned_commissions", []) as Array).has(_visit_beacon)
+	var planned_strike := (state.get("planned_strikes", []) as Array).has(_visit_beacon)
+	var on_roll := _visit_record == "commissioned"
+	var vouched := _visit_record == "vouched" or on_roll or planned_vouch
+	var commission := vouched and (not on_roll or planned_strike) and not planned_commission
+	var strike := (on_roll or planned_commission) and not planned_strike
+	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1670,6 +1696,10 @@ func _fill_visit_menu(state: Dictionary) -> void:
 	_visit_menu.add_item(Strings.text("menu_install_rote"), ITEM_LIST_ROTE)
 	if vouch:
 		_visit_menu.add_item(Strings.text("menu_vouch"), ITEM_VOUCH)
+	if commission:
+		_visit_menu.add_item(Strings.text("menu_commission"), ITEM_COMMISSION)
+	if strike:
+		_visit_menu.add_item(Strings.text("menu_strike"), ITEM_STRIKE)
 
 
 ## The id of a list submenu's clear item; its entry lines take the ids after it.
@@ -2182,6 +2212,11 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 			lines.append(Strings.text("build_on", words.merged({"feature": target.get("feature", "")})))
 		elif anchor == "on":
 			lines.append(Strings.text("build_on_unlisted", words.merged({"feature": target.get("feature", "")})))
+		elif anchor == "cable":
+			# A planned cable: a dashed line between the two beacons the file names, where the
+			# view draws both (S4's slice 3).
+			lines.append(Strings.text("build_cable", words.merged({"from": target.get("from", ""), "to": target.get("to", "")})))
+			vista.planned_cable(boxes, String(target.get("from", "")), String(target.get("to", "")), BUILD_COLOUR)
 		else:
 			lines.append(Strings.text("build_unknown", words))
 		if at != null:

@@ -19,6 +19,12 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Your network on the map.** Your cables are drawn as lines between their Stakes, solid while
+  whole and dashed with a cross where they are cut or not yet laid, and each mark your Sentries
+  hold is a line from the marking Stake to the stranger. Nobody else ever sees your cables, even
+  once their fog lifts. In the editor, a cable is two clicks on Stakes, and a Stake's visit menu
+  offers to put it on the roll by hand where its grade shows a vouch, or to strike it where it
+  shows a commission; the Ledger decides each (decisions-log item 269).
 - **The Ledger checks your network.** Before the Push it refuses a cable whose run leaves the
   holding of the Build Stake that lays it, and a commission at a Stake your commander cannot
   have vouched for by hand first. It warns when a Stake on your roll is joined to nothing, when

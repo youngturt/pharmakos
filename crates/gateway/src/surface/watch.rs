@@ -442,7 +442,8 @@ impl Titles {
 ///
 /// Row by row through the existing [`FogFilter`], in one fixed order --
 /// beacons, then units, then structures, then wrecks, each ascending by table
-/// row, which is ascending by id, then shells in firing order. The first three
+/// row, which is ascending by id, then shells in firing order, then the
+/// viewer's own cables in the order the sim named them (S4's slice 3). The first three
 /// are
 /// ascending by id. Built by inclusion: a row the filter refuses is simply not
 /// here, and nothing counts what was refused.
@@ -477,6 +478,7 @@ fn visible_entities<V: Vision>(
     visible_walls(views, world, &filter, viewer, &titles, &mut out)?;
     visible_wrecks(views, world, &filter, viewer, &mut out)?;
     visible_shells(views, world, &filter, viewer, &mut out)?;
+    visible_cables(views, world, viewer, &titles, &mut out)?;
     Ok(out)
 }
 
@@ -618,14 +620,168 @@ fn visible_units<V: Vision>(
             ..Condition::default()
         };
         let handle = views.unit_handle(viewer, id)?;
-        out.push(entity(
+        let mut listed = entity(
             &handle,
             "UNIT",
             (view::unit_subtype(kind), strings::unit_title(kind)),
             Some(owner),
             at,
             condition,
-        ));
+        );
+        let marked_by = marks_of(views, world, viewer, id)?;
+        if !marked_by.is_empty() {
+            extend(
+                &mut listed,
+                vec![(
+                    String::from("marked_by"),
+                    Json::Array(marked_by.into_iter().map(Json::String).collect()),
+                )],
+            )?;
+        }
+        out.push(listed);
+    }
+    Ok(())
+}
+
+/// `fields` written after what [`entity`] wrote, in field order.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when `listed` is not the object
+/// [`entity`] writes, so no field is dropped unsaid.
+fn extend(listed: &mut Json, fields: Vec<(String, Json)>) -> Result<(), Error> {
+    let Json::Object(entries) = listed else {
+        return Err(Error::internal("a view entity was written as no object"));
+    };
+    entries.extend(fields);
+    Ok(())
+}
+
+/// The Stakes, by this viewer's names, whose machines hold a mark of the
+/// unit `unit` now, in the order the marks were posted, each once: told only
+/// to the seat whose marks they are, and to a spectator with no fog (S4's
+/// slice 3; `ViewEntity.marked_by`). A mark whose Stake is gone names
+/// nothing: the sim drops it at its next beat.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn marks_of(
+    views: &mut ViewFeed,
+    world: &World,
+    viewer: Viewer,
+    unit: u32,
+) -> Result<Vec<String>, Error> {
+    let mut names: Vec<String> = Vec::new();
+    for mark in world.marks().rows() {
+        if mark.unit != unit || !private_to(viewer, Some(mark.seat)) {
+            continue;
+        }
+        // A mark whose Stake is gone names nothing: the sim drops it at its
+        // next beat. A live poster is always the mark's own seat's.
+        let Ok(row) = world.beacons().row_of(mark.poster) else {
+            continue;
+        };
+        if world.beacons().seats().get(row.index()) != Some(&mark.seat) {
+            return Err(Error::internal(said!(
+                "seat {}'s mark names beacon {} of another seat as its Stake",
+                mark.seat,
+                mark.poster.raw()
+            )));
+        }
+        let name = views.beacon_name(viewer, world, row.index())?;
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// The cables of [`visible_entities`] (S4's slice 3): the viewer's own, or
+/// every one for a spectator with no fog, in the order the sim named them,
+/// each with its two Stakes in walk order, whether it is whole, and where it
+/// is first cut. A cable is the seat's own knowledge, as its wall targets
+/// are: it is listed wherever its Stakes stand, as the seat's own voxels
+/// draw it.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn visible_cables(
+    views: &mut ViewFeed,
+    world: &World,
+    viewer: Viewer,
+    titles: &Titles,
+    out: &mut Vec<Json>,
+) -> Result<(), Error> {
+    let kind = pharmakos_sim::tables::StructureKind::Cable;
+    for (at, cable) in world.cables().rows().iter().enumerate() {
+        if !private_to(viewer, Some(cable.seat)) {
+            continue;
+        }
+        let mut names: Vec<String> = Vec::with_capacity(2);
+        let mut places: Vec<[pharmakos_sim::math::fixed::Fx; 3]> = Vec::with_capacity(2);
+        for end in cable.ends {
+            let Ok(row) = world.beacons().row_of(end) else {
+                break;
+            };
+            places.push(column(
+                world.beacons().positions().get(row.index()),
+                "beacon",
+                "position",
+            )?);
+            names.push(views.beacon_name(viewer, world, row.index())?);
+        }
+        // A cable one of whose ends is gone joins nothing, and the sim
+        // forgets it at the tick's end.
+        let ([from, to], 2) = (places.as_slice(), names.len()) else {
+            continue;
+        };
+        let whole = world.is_cable_whole(at);
+        let column_of = pharmakos_sim::targeting::column_of;
+        let gap = pharmakos_sim::cable::first_gap(
+            world.voxels(),
+            SeatId::new(cable.seat),
+            column_of(*from),
+            column_of(*to),
+        );
+        // The column is what is told, at the first end's height: the ground's
+        // height there may lie under the seat's fog, which no answer tells.
+        // The network is read from the voxels at a tick's end, and nothing
+        // edits them between ticks, so the two always agree.
+        let first = view::voxel_of(*from);
+        let cut_at = match (whole, gap) {
+            (true, None) => None,
+            (false, Some([x, y])) => Some(Voxel { x, y, z: first.z }),
+            (true, Some(_)) | (false, None) => {
+                return Err(Error::internal(said!(
+                    "the network reads cable {} as {} and its run says otherwise",
+                    at,
+                    if whole { "whole" } else { "cut" }
+                )));
+            }
+        };
+        let handle = views.cable_handle(viewer, cable.ends)?;
+        let mut listed = entity(
+            &handle,
+            "CABLE",
+            (view::structure_subtype(kind), titles.structure(kind)?),
+            Some(cable.seat),
+            first,
+            Condition::default(),
+        );
+        let mut fields = vec![
+            (
+                String::from("cable_ends"),
+                Json::Array(names.iter().cloned().map(Json::String).collect()),
+            ),
+            (String::from("whole"), Json::Bool(whole)),
+        ];
+        if let Some(cut) = cut_at {
+            fields.push((String::from("cut_at"), voxel(cut)));
+        }
+        extend(&mut listed, fields)?;
+        out.push(listed);
     }
     Ok(())
 }

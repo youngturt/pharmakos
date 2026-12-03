@@ -1713,7 +1713,8 @@ impl PharmakosBridge {
     /// click anchors the vocabulary's blueprint `which`), `remove_target` (the detail's target
     /// `which`), `queue` (queue the vocabulary's blueprint `which`), `clear_list` (empty the
     /// detail's list `which`, S3's `edlists`) or `install_rote` (install the vocabulary's rote
-    /// `which`, decisions-log item 255).
+    /// `which`, decisions-log item 255); and with no entry, `vouch`, `commission` and `strike`
+    /// (a press by hand, S4's slices 2 and 3).
     #[func]
     fn editor_visit_row(&mut self, beacon: GString, row: GString, which: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1732,6 +1733,12 @@ impl PharmakosBridge {
                 (Ok(which), "install_rote") => editor.install_rote(&beacon, which).is_ok(),
                 // One row, no entry to choose: `which` is read as nothing.
                 (Ok(_), "vouch") => editor.vouch(&beacon).is_ok(),
+                (Ok(_), "commission") => editor
+                    .press(&beacon, crate::targeting::PressKind::Commission)
+                    .is_ok(),
+                (Ok(_), "strike") => editor
+                    .press(&beacon, crate::targeting::PressKind::Strike)
+                    .is_ok(),
                 (Ok(_), _) => refused(editor, RuleEditRefusal::NotThisEditor),
             }
         })
@@ -2427,6 +2434,27 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
         if let Some(entered) = holdfast.entered {
             dictionary.set(&"entered".to_variant(), &entered.to_variant());
         }
+    }
+    // A cable's line as sent (S4's slice 3): its two Stakes' ids, whether it is whole, and its
+    // first gap where it is not, so `vista.gd` draws a line between two beacons it lists.
+    if let Some(cable) = &entity.cable {
+        let mut ends = VarArray::new();
+        for end in &cable.ends {
+            ends.push(&end.to_variant());
+        }
+        dictionary.set(&"cable_ends".to_variant(), &ends.to_variant());
+        dictionary.set(&"whole".to_variant(), &cable.whole.to_variant());
+        if let Some([x, y, z]) = cable.cut_at {
+            dictionary.set(&"cut_at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        }
+    }
+    // The Stakes whose marks name a unit, as sent: an absent key is "draw no mark line".
+    if !entity.marked_by.is_empty() {
+        let mut marked_by = VarArray::new();
+        for stake in &entity.marked_by {
+            marked_by.push(&stake.to_variant());
+        }
+        dictionary.set(&"marked_by".to_variant(), &marked_by.to_variant());
     }
     dictionary
 }

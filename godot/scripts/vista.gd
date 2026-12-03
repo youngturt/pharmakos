@@ -132,6 +132,20 @@ const TOWER_SHARE := 0.5
 const DISH_FOOT := 0.4
 const DISH_HEIGHT := 0.5
 const GOING_UP_ALPHA := 0.45
+## A cable's line between its two Stakes (S4's slice 3): drawn a little over the ground between
+## the two beacons' feet, solid while the view says it is whole and in dashes while it is not,
+## with a cross where the view says it is first missing.
+const CABLE_LIFT := 0.3
+const CABLE_COLOUR := Color(0.35, 0.80, 1.0, 0.9)
+const CABLE_BROKEN_COLOUR := Color(0.35, 0.80, 1.0, 0.45)
+const CUT_COLOUR := Color(1.0, 0.35, 0.25)
+const CUT_ARM := 0.8
+const DASH := 1.2
+## A mark's line, from the top of the Stake whose machine marked a unit to the unit (S4's slice
+## 3): one line per Stake the view names, in dashes, redrawn every frame as the unit moves.
+const MARK_LINE_COLOUR := Color(1.0, 0.30, 0.85, 0.85)
+const MARK_FROM_LIFT := 9.0
+const MARK_TO_LIFT := 2.0
 
 ## The seat this client plays, as the gateway spells a seat: `seat.0`. Empty for a
 ## spectator. Own against other is `owner == my_seat` and nothing more.
@@ -146,6 +160,18 @@ var pending := -1
 ## "ring": int (the radius drawn, voxels; 0 for none), "look": Dictionary (as the bridge sent it,
 ## empty for none), "title": String, "building": bool}
 var _markers := {}
+
+## The cables the view sent (S4's slice 3), drawn as lines between two beacon markers and never
+## as markers of their own: id -> {"ends": Array of two beacon ids, "whole": bool, "cut_at":
+## Vector3i, or null where the view sent none}.
+var _cables := {}
+
+## The one node the cables' and the marks' lines are drawn into, made on first need.
+var _links: MeshInstance3D = null
+
+## How many points the last `_draw_links` drew, for the checks: a headless renderer keeps no
+## mesh data to read back.
+var link_points := 0
 
 @onready var bridge: Node = $Bridge
 @onready var rig: Node3D = $CameraRig
@@ -292,13 +318,148 @@ func _process(delta: float) -> void:
 		elif Vector2(step.x, step.z).length() > TURN_AFTER:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(step.x, step.z), weight)
 		node.position = node.position.lerp(goal, weight)
+	_draw_links()
+
+
+## The cables the view sent (S4's slice 3): `id`, `ends` (the two beacon ids), `whole`, and
+## `cut_at` where the view sent one, for the checks to read what is drawn.
+func cables() -> Array:
+	var out := []
+	for id in _cables:
+		var cable: Dictionary = _cables[id]
+		var row := {"id": id, "ends": cable["ends"], "whole": cable["whole"]}
+		if cable["cut_at"] != null:
+			row["cut_at"] = cable["cut_at"]
+		out.append(row)
+	return out
+
+
+## The Stakes the view says hold a mark of the unit the view calls `id`, as sent; empty for none.
+func marked_by(id: String) -> Array:
+	if not _markers.has(id):
+		return []
+	return _markers[id]["marked_by"]
+
+
+## Redraws every cable's line and every mark's line from the markers as they stand this frame:
+## a cable between its two beacons' feet, a mark from its Stake's top to its unit. A line whose
+## end is not drawn as the kind it names (a beacon, a unit) is not drawn either. The cross of a
+## cut stands on the cable's line over the column the view sent: the view tells no height there.
+func _draw_links() -> void:
+	if _links == null:
+		_links = MeshInstance3D.new()
+		_links.name = "Links"
+		_links.mesh = ImmediateMesh.new()
+		var paint := StandardMaterial3D.new()
+		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paint.vertex_color_use_as_albedo = true
+		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_links.material_override = paint
+		_holder.add_child(_links)
+	var points := PackedVector3Array()
+	var colours := PackedColorArray()
+	var lift := Vector3(0.0, CABLE_LIFT, 0.0)
+	for id in _cables:
+		var cable: Dictionary = _cables[id]
+		var ends: Array = cable["ends"]
+		if ends.size() != 2 or not _is_kind(String(ends[0]), "beacon") or not _is_kind(String(ends[1]), "beacon"):
+			continue
+		var from: Vector3 = (_markers[String(ends[0])]["node"] as Node3D).position + lift
+		var to: Vector3 = (_markers[String(ends[1])]["node"] as Node3D).position + lift
+		if cable["whole"]:
+			_line(points, colours, from, to, CABLE_COLOUR)
+		else:
+			_dashes(points, colours, from, to, CABLE_BROKEN_COLOUR)
+		if cable["cut_at"] is Vector3i:
+			var cut: Vector3i = cable["cut_at"]
+			var flat := Vector2(to.x - from.x, to.z - from.z)
+			var along := 0.0
+			if flat.length() > 0.0:
+				along = clampf(Vector2(cut.x + 0.5 - from.x, cut.y + 0.5 - from.z).length() / flat.length(), 0.0, 1.0)
+			var centre := from.lerp(to, along)
+			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, CUT_ARM), centre + Vector3(CUT_ARM, 0.0, CUT_ARM), CUT_COLOUR)
+			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, -CUT_ARM), centre + Vector3(CUT_ARM, 0.0, -CUT_ARM), CUT_COLOUR)
+	for id in _markers:
+		var marker: Dictionary = _markers[id]
+		if (marker["marked_by"] as Array).is_empty() or marker["kind"] != "unit":
+			continue
+		var unit: Vector3 = (marker["node"] as Node3D).position + Vector3(0.0, MARK_TO_LIFT, 0.0)
+		for stake in marker["marked_by"]:
+			if not _is_kind(String(stake), "beacon"):
+				continue
+			var top: Vector3 = (_markers[String(stake)]["node"] as Node3D).position + Vector3(0.0, MARK_FROM_LIFT, 0.0)
+			_dashes(points, colours, top, unit, MARK_LINE_COLOUR)
+	var mesh: ImmediateMesh = _links.mesh
+	mesh.clear_surfaces()
+	link_points = points.size()
+	if points.is_empty():
+		return
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	for index in points.size():
+		mesh.surface_set_color(colours[index])
+		mesh.surface_add_vertex(points[index])
+	mesh.surface_end()
+
+
+## A planned cable's line into `mesh` (S4's slice 3): dashes in `colour` between the beacons
+## the view calls `from` and `to`, where both are drawn; nothing where either is not, or where
+## the view already sends a cable between the two, which `_draw_links` draws as it stands.
+func planned_cable(mesh: ImmediateMesh, from: String, to: String, colour: Color) -> void:
+	if not _is_kind(from, "beacon") or not _is_kind(to, "beacon"):
+		return
+	for id in _cables:
+		var ends: Array = _cables[id]["ends"]
+		if ends.size() == 2 and ((String(ends[0]) == from and String(ends[1]) == to) or (String(ends[0]) == to and String(ends[1]) == from)):
+			return
+	var lift := Vector3(0.0, CABLE_LIFT * 2.0, 0.0)
+	var points := PackedVector3Array()
+	var colours := PackedColorArray()
+	_dashes(points, colours, (_markers[from]["node"] as Node3D).position + lift, (_markers[to]["node"] as Node3D).position + lift, colour)
+	if points.is_empty():
+		return
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	for index in points.size():
+		mesh.surface_set_color(colours[index])
+		mesh.surface_add_vertex(points[index])
+	mesh.surface_end()
+
+
+## Whether the view draws a marker it calls `id` of kind `kind`.
+func _is_kind(id: String, kind: String) -> bool:
+	return _markers.has(id) and _markers[id]["kind"] == kind
+
+
+## One line from `from` to `to` in `colour`, as two points of a line list.
+static func _line(points: PackedVector3Array, colours: PackedColorArray, from: Vector3, to: Vector3, colour: Color) -> void:
+	points.append(from)
+	points.append(to)
+	colours.append(colour)
+	colours.append(colour)
+
+
+## A dashed line from `from` to `to` in `colour`: dashes of `DASH` with gaps of `DASH`.
+static func _dashes(points: PackedVector3Array, colours: PackedColorArray, from: Vector3, to: Vector3, colour: Color) -> void:
+	var length := from.distance_to(to)
+	if length <= 0.0:
+		return
+	var along := (to - from) / length
+	var start := 0.0
+	while start < length:
+		var end := minf(start + DASH, length)
+		_line(points, colours, from + along * start, from + along * end, colour)
+		start += DASH * 2.0
 
 
 func _show(entities: Array, snap: bool) -> void:
 	var seen := {}
+	_cables = {}
 	for entity in entities:
 		var id := String(entity["id"])
 		var at: Vector3i = entity["at"]
+		# A cable is a line between two beacons, drawn by `_draw_links` (S4's slice 3).
+		if String(entity["kind"]) == "cable":
+			_cables[id] = {"ends": entity.get("cable_ends", []), "whole": entity.get("whole", false), "cut_at": entity.get("cut_at", null)}
+			continue
 		# The sim's axes are x east, y north, z up; the world's are x, y up, z north. A
 		# marker stands on the voxel it names, centred in it.
 		var goal := Vector3(at.x + 0.5, at.z, at.y + 0.5)
@@ -331,10 +492,12 @@ func _show(entities: Array, snap: bool) -> void:
 				"title": String(entity.get("title", "")),
 				"building": entity.get("building", false),
 				"holdfast": {},
+				"marked_by": [],
 			}
 		var marker: Dictionary = _markers[id]
 		marker["target"] = goal
 		marker["at"] = at
+		marker["marked_by"] = entity.get("marked_by", [])
 		marker["yaw"] = float(entity["yaw"]) if entity.has("yaw") else null
 		_set_bar(marker, entity)
 		_set_ring(marker, entity)

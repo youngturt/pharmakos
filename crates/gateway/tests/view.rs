@@ -173,8 +173,20 @@ fn an_edit_a_seat_can_see_arrives_with_its_current_bytes() {
 /// sections 8 and 13). The seat's own cable, on the same voxel, arrives.
 #[test]
 fn another_seats_cable_is_never_drawn_and_a_seats_own_is() {
-    for (layer, drawn) in [(1_u8, false), (0_u8, true)] {
-        let mut surface = pushed();
+    // A seat whose fog has lifted, as every seat's is in a casual match, is
+    // still never shown another seat's cable (decisions-log item 269 (1)).
+    for (casual, layer, drawn) in [
+        (false, 1_u8, false),
+        (false, 0_u8, true),
+        (true, 1_u8, false),
+    ] {
+        let mut surface = if casual {
+            let mut surface = hosted_casual(2, SEGMENT_MS, 3);
+            assert!(surface.begin_push().expect("a hosted match"), "the Push");
+            surface
+        } else {
+            pushed()
+        };
         let token = seat_token(&mut surface, 0);
         let (seen, _) = seen_and_unseen_in_one_chunk(&surface, 0);
         let before = surface

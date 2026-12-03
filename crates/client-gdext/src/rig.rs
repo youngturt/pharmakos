@@ -3374,6 +3374,8 @@ mod tests {
                     title: String::new(),
                     building: false,
                     holdfast: None,
+                    cable: None,
+                    marked_by: Vec::new(),
                 }]);
             }
         };

@@ -333,7 +333,25 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `editor.gd`'s name popup (`_on_save_rote`, `_send_rote_name`), and `wizard.rs`'s
    `RefusedReason::RoteIdTaken` and `OverTheCount` with their `library_refused_*` words, while
    whether the text holds a rote there, whether the name is one and whether the library takes
-   it are the gateway's. The client may compose a JSON Patch from a click; a verdict, a
+   it are the gateway's; and, from S4's `cab4` (decisions-log item 269), the network drawn and
+   written, each drawing what the gateway sent or composing one row from a click: `view.rs`'s
+   `EntityKind::Cable`, `CableLine` and `cable_of`, with their refusals (a cable's fields on
+   anything but a cable, a cable without two different ends or without whether it is whole, a
+   cut on a whole cable), and `Entity.marked_by` with its refusal on anything but a unit; the
+   bridge's `cable_ends`, `whole`, `cut_at` and `marked_by` keys; `vista.gd`'s `_cables`,
+   `_links`, `_draw_links`, `_line`, `_dashes`, `_is_kind`, `cables`, `marked_by` and
+   `planned_cable`, which draw a cable's line between two beacon markers the view lists, a
+   cut's cross on that line and a mark's line from a beacon marker to a unit marker, and decide
+   nothing, with `editor.gd`'s `_draw_build` cable branch (its `build_cable` line);
+   `targeting.rs`'s `BuildAnchor::Cable`, `PressKind` and `planned_presses`, lax readers of the
+   player's file, with `Editor::planned_commissions`, `planned_strikes` and `editor_view.rs`'s
+   `planned_commissions`, `planned_strikes`, `from` and `to` keys; `editor.rs`'s `PickOn::Cable`
+   and `pick_stake` (two clicks on beacons, refused as `RuleEditRefusal::OneStakeTwice` on the
+   first Stake again) and `Editor::press`, with `vocabulary.rs`'s `cable_row`, `press_row` and
+   `HeldTarget.cable_to`, and the bridge's `editor_visit_row` `commission` and `strike` rows;
+   and `editor.gd`'s `ITEM_COMMISSION` and `ITEM_STRIKE`, offered by the grades the view sent
+   (`_visit_record`), with whether the press or the cable may be made the verifier's; and the
+   check `client_check.gd`'s `_check_the_roll_and_the_network`. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,

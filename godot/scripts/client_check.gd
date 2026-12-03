@@ -1140,6 +1140,7 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_the_planning_wire(stage, editor, bridge, failures)
 	await _check_the_lists(editor, bridge, failures)
 	await _check_a_stakes_holdfast(editor, bridge, failures)
+	await _check_the_roll_and_the_network(editor, bridge, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
 	await _check_load_through_its_button(stage, editor, bridge, failures)
 	await _check_the_transport(bridge, failures)
@@ -1660,6 +1661,99 @@ func _check_a_stakes_holdfast(editor: CanvasLayer, bridge: Node, failures: Array
 	vista.take_view({"entities": []})
 
 
+## The roll and the network as drawn (S4's slice 3, cab4): a cable is a line between the two
+## beacons it names, never a marker of its own, its first gap drawn where the view sent one; a
+## unit's marks are carried as sent; Commission is offered on a Stake whose record holds a vouch
+## and Strike on one whose record holds a commission, each by the grades the view sent; and
+## Commission's click sends one visit to that Stake whose one row is the press.
+func _check_the_roll_and_the_network(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	var beacon := func(id: String, x: int, extra: Dictionary) -> Dictionary:
+		var entity := {"id": id, "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(x, 40, 30), "title": "Beacon"}
+		entity.merge(extra)
+		return entity
+	vista.take_view({"entities": [
+		beacon.call("b_00", 40, {"grade": "vouched"}),
+		beacon.call("b_02", 50, {"grade": "commissioned"}),
+		{"id": "u_1", "kind": "unit", "subtype": "drone", "owner": "seat.9", "at": Vector3i(45, 44, 30), "title": "Drone", "marked_by": ["b_02"]},
+		{"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": false, "cut_at": Vector3i(44, 40, 29)},
+	]})
+	vista.settle_markers()
+	if vista.marker_node("c_1") != null:
+		failures.append("the network: a cable was drawn as a marker of its own")
+	var cables: Array = vista.cables()
+	if cables.size() != 1 or JSON.stringify(cables[0].get("ends", [])) != JSON.stringify(["b_00", "b_02"]) or cables[0].get("whole", true) != false or cables[0].get("cut_at") != Vector3i(44, 40, 29):
+		failures.append("the network: the cables drawn are %s" % [cables])
+	if JSON.stringify(vista.marked_by("u_1")) != JSON.stringify(["b_02"]):
+		failures.append("the network: u_1 is marked by %s" % [vista.marked_by("u_1")])
+	# Each line on its own: the cut cable's dashes with its cross, then the mark's dashes alone,
+	# then a whole cable's one solid line (two points).
+	var ends := [beacon.call("b_00", 40, {"grade": "vouched"}), beacon.call("b_02", 50, {"grade": "commissioned"})]
+	var drawn_points := func(extra: Dictionary) -> int:
+		var entities: Array = ends.duplicate()
+		entities.append(extra)
+		vista.take_view({"entities": entities})
+		vista.settle_markers()
+		vista._draw_links()
+		return vista.link_points
+	var cut: int = drawn_points.call({"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": false, "cut_at": Vector3i(44, 40, 30)})
+	var marked: int = drawn_points.call({"id": "u_1", "kind": "unit", "subtype": "drone", "owner": "seat.9", "at": Vector3i(45, 44, 30), "title": "Drone", "marked_by": ["b_02"]})
+	var solid: int = drawn_points.call({"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": true})
+	if cut <= 4 or marked < 2 or solid != 2:
+		failures.append("the network: the lines drawn hold %d points for a cut cable, %d for a mark and %d for a whole one" % [cut, marked, solid])
+	vista.take_view({"entities": ends})
+	vista.settle_markers()
+	var listed := {}
+	for one in vista.beacons():
+		listed[String(one["id"])] = one
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return state.get("rules_editable", false))
+	for row in [["b_00", true, false], ["b_02", false, true]]:
+		var id := String(row[0])
+		editor._on_beacon_clicked(listed[id], false, Vector2(10, 10))
+		if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == id):
+			failures.append("the network: %s's detail never came" % id)
+			editor.close_menu()
+			vista.take_view({"entities": []})
+			return
+		editor._visit_drawn = ""
+		editor._fill_visit_menu(bridge.editor_state())
+		var commission: bool = editor._visit_menu.get_item_index(EditorPanel.ITEM_COMMISSION) >= 0
+		var strike: bool = editor._visit_menu.get_item_index(EditorPanel.ITEM_STRIKE) >= 0
+		if commission != bool(row[1]) or strike != bool(row[2]):
+			failures.append("the network: on %s Commission is %s and Strike %s" % [id, commission, strike])
+	editor._on_beacon_clicked(listed["b_00"], false, Vector2(10, 10))
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00")
+	_patches.clear()
+	editor._on_menu(EditorPanel.ITEM_COMMISSION)
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	var sent: Variant = JSON.parse_string(_patches[0]) if not _patches.is_empty() else null
+	var press: Variant = null
+	if sent is Array and sent.size() == 1:
+		var value: Dictionary = sent[0].get("value", {})
+		var rows: Array = value.get("interface", {}).get("rows", [])
+		if JSON.stringify(value.get("interface", {}).get("beacon", {})) == JSON.stringify({"beacon_id": "b_00"}):
+			press = rows[0] if rows.size() == 1 else null
+	if not (press is Dictionary and JSON.stringify(press) == JSON.stringify({"press": {"kind": "COMMISSION"}})):
+		failures.append("the network: Commission sent %s, not one visit to b_00 whose one row is the press" % [_patches])
+	# Once the text commissions b_00, Commission is not offered again there and Strike is. This
+	# rig's gateway answers a patch with the text unpatched, so the text is loaded here.
+	bridge.editor_load(COMMISSIONED_TEXT.to_utf8_buffer())
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return (state.get("planned_commissions", []) as Array).has("b_00") and not state.get("busy", true)):
+		failures.append("the network: the text's commission at b_00 was never read back")
+	editor._on_beacon_clicked(listed["b_00"], false, Vector2(10, 10))
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00" and not state.get("busy", true)):
+		failures.append("the network: b_00's detail never came after the reload")
+	editor._visit_drawn = ""
+	editor._fill_visit_menu(bridge.editor_state())
+	if editor._visit_menu.get_item_index(EditorPanel.ITEM_COMMISSION) >= 0 or editor._visit_menu.get_item_index(EditorPanel.ITEM_STRIKE) < 0:
+		failures.append("the network: once the text commissions b_00, its menu offers Commission %s and Strike %s" % [editor._visit_menu.get_item_index(EditorPanel.ITEM_COMMISSION) >= 0, editor._visit_menu.get_item_index(EditorPanel.ITEM_STRIKE) >= 0])
+	editor.close_menu()
+	bridge.editor_load(RIG_TEXT.to_utf8_buffer())
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true))
+	vista.take_view({"entities": []})
+	vista._draw_links()
+
+
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the
 ## gateway's word for an empty list and offer no clear; `b_02`'s two areas draw each line as sent
 ## and the clear in the gateway's words, and the clear's click sends one visit whose row writes the
@@ -1805,6 +1899,7 @@ var _held: Array = []
 var _diagnostics := ""
 ## Every `patch_plan` the stand-in answered, its `json_patch` as sent.
 ## A text whose one step vouches at b_00, as the gateway would answer the Vouch click's patch.
+const COMMISSIONED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"COMMISSION\"}}]}}]}}\n"
 const VOUCHED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"VOUCH\"}}]}}]}}\n"
 var _patches: Array[String] = []
 ## Whether the stand-in accepted a submission: its `get_status` then says this seat is sealed.

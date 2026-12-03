@@ -52,16 +52,9 @@ enum Order {
     SeatFirst,
 }
 
-/// Runs a burst of `edits` map actions, a submission and Ready through the rig against the
-/// stand-in, answering after `latency` frames. Returns the gateway and the rig.
-fn burst(edits: usize, order: Order, latency: usize) -> (Gateway, Rig) {
-    let mut gateway = Gateway::new("lull");
-    let mut rig = Rig::new();
-    rig.set_lull_length(LullLengths::default());
-    rig.opened(ADMIN);
-    rig.opened(SEAT);
-    rig.editor_mut().set_seat("seat.0");
-    rig.editor_mut().set_entities(&[Entity {
+/// The seat's own commander, the one entity the burst's editor is shown.
+fn own_commander() -> Entity {
+    Entity {
         id: "u_1".to_owned(),
         kind: EntityKind::Unit,
         subtype: "commander".to_owned(),
@@ -75,7 +68,21 @@ fn burst(edits: usize, order: Order, latency: usize) -> (Gateway, Rig) {
         title: String::new(),
         building: false,
         holdfast: None,
-    }]);
+        cable: None,
+        marked_by: Vec::new(),
+    }
+}
+
+/// Runs a burst of `edits` map actions, a submission and Ready through the rig against the
+/// stand-in, answering after `latency` frames. Returns the gateway and the rig.
+fn burst(edits: usize, order: Order, latency: usize) -> (Gateway, Rig) {
+    let mut gateway = Gateway::new("lull");
+    let mut rig = Rig::new();
+    rig.set_lull_length(LullLengths::default());
+    rig.opened(ADMIN);
+    rig.opened(SEAT);
+    rig.editor_mut().set_seat("seat.0");
+    rig.editor_mut().set_entities(&[own_commander()]);
 
     let mut in_transit: Vec<(usize, usize, String)> = Vec::new();
     let mut now = 0_u64;

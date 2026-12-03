@@ -147,6 +147,17 @@ impl World {
             .map(|_| ())
     }
 
+    /// Post a mark of the unit `unit` (its raw id) for `seat`, as if the
+    /// machine of the Stake `poster` had marked it on this tick
+    /// ([`crate::marks::MarkTable::post`]): `false` when `poster` is no live
+    /// Stake of the seat, or the seat holds its room of marks.
+    ///
+    /// Fixture API: a machine posts a mark through a rote's `mark` card.
+    pub fn post_mark_directly(&mut self, seat: SeatId, unit: u32, poster: BeaconId) -> bool {
+        self.is_seats_beacon(seat, poster)
+            && self.marks.post(seat, unit, poster, self.tick.raw()) != crate::marks::Posted::Full
+    }
+
     /// Write a `cable` Build target on `beacon` between the two Stakes of
     /// its seat its ordinals name (S4's slice 3), naming the cable in the
     /// [`crate::cable::CableTable`]. The same cable written again on the
