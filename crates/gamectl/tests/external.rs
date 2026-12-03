@@ -242,6 +242,7 @@ fn open_door(root: &Path, rules_json: &str, dir: &Path, resume: bool) -> Externa
     .expect("a config line");
     line.resume = resume;
     let setup = Setup {
+        player_library: false,
         rules_json: rules_json.to_owned(),
         library: Some(root.join(pharmakos_gamectl::host::LIBRARY_PATH)),
         operators: Box::new(EasyOperators::new(rules_json).expect("Easy reads the rules")),
@@ -866,6 +867,7 @@ fn only_the_match_these_commands_started_is_taken_up() {
     let foreign = "m-lobby-match\t7\t2\t0\t-\t3\tcustom\n";
     let line = ConfigLine::parse(foreign).expect("a config line");
     let setup = Setup {
+        player_library: false,
         rules_json: rules_json.clone(),
         library: Some(root.join(pharmakos_gamectl::host::LIBRARY_PATH)),
         operators: Box::new(EasyOperators::new(&rules_json).expect("Easy reads the rules")),
@@ -1257,4 +1259,75 @@ fn a_line_too_long_is_refused_though_its_byte_past_the_cap_is_a_carriage_return(
     let whole = answers.get(1).expect("the second answer");
     assert_eq!(whole.get("id"), Some(&Json::String(String::from("p"))));
     assert!(whole.get("result").is_some(), "{whole:?}");
+}
+
+/// The external seat keeps no player's library (decisions-log item 263): the
+/// lobby's `host::setup` keeps one, and the external seat's `match` commands
+/// open their match through that same setup, so the door holds it twice, in
+/// `External::open`, which keeps none, and in the gateway, which never reads
+/// or writes the player's library for a token the host minted for itself.
+/// `save_rote` is refused, `get_vocabulary` lists the shipped rotes alone, and
+/// nothing is written under the match's folder or beside it.
+#[test]
+fn the_external_seat_keeps_no_players_library() {
+    let dir = fresh_dir("rotes");
+    let at = dir_arg(&dir);
+    let new = gamectl(&["match", "new", "--dir", &at, "--seed", "0x14"]);
+    assert_eq!(new.code, Exit::Ok, "{}", new.err);
+
+    let params = dir.join("rote.json");
+    let text = r#"{"declarative": {"route": [{"interface": {"beacon": {"beacon_id": "b_00"}, "rows": [{"install_rote": {"rote": {"id": "sentry.kin", "machine": "sentry", "cards": [{"label": "anything", "when": {"motion_in_arc": {}}, "act": {"fire": {}}}]}}}]}}]}}"#;
+    let quoted = json::write(&Json::String(text.to_owned()));
+    std::fs::write(
+        &params,
+        format!(
+            "{{\"playbook_jsonc\": {}, \"pointer\": \"/declarative/route/0/interface/rows/0/install_rote/rote\", \"rote_id\": \"outside\"}}",
+            quoted.trim_end()
+        ),
+    )
+    .expect("the params file");
+    let saved = gamectl(&[
+        "match",
+        "call",
+        "save_rote",
+        "--dir",
+        &at,
+        "--params",
+        &params.display().to_string(),
+    ]);
+    assert_eq!(saved.code, Exit::Failed, "{}{}", saved.out, saved.err);
+    assert_eq!(
+        code_of(&json::read(&saved.out).expect("the refusal is JSON")),
+        "FORBIDDEN_SCOPE"
+    );
+
+    let words = gamectl(&["match", "call", "get_vocabulary", "--dir", &at]);
+    assert_eq!(words.code, Exit::Ok, "{}", words.err);
+    let answer = json::read(&words.out).expect("the vocabulary is JSON");
+    let names: Vec<String> = match answer.get("result").and_then(|result| result.get("rotes")) {
+        Some(Json::Array(rotes)) => rotes
+            .iter()
+            .map(|rote| match rote.get("name") {
+                Some(Json::String(name)) => name.clone(),
+                other => panic!("a rote's name is {other:?}"),
+            })
+            .collect(),
+        other => panic!("`rotes` is {other:?}"),
+    };
+    assert_eq!(
+        names,
+        ["sentry.basic", "sentry.kin"],
+        "the shipped rotes alone"
+    );
+    assert!(
+        !dir.join("library").exists(),
+        "no player's library in the folder"
+    );
+    assert!(
+        !dir.parent()
+            .expect("a parent folder")
+            .join("library")
+            .exists(),
+        "nor beside it"
+    );
 }

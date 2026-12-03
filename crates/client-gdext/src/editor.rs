@@ -70,7 +70,7 @@ use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::api::v1::{
     ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeTurnSentryResponse,
     ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse, ListDraftsResponse,
-    NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SetValueTextResponse,
+    NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SaveRoteResponse, SetValueTextResponse,
     SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
 };
 use pharmakos_proto::json::{self, Json};
@@ -780,6 +780,10 @@ pub struct DraftRow {
     pub round: u32,
 }
 
+/// What a write whose answer was lost reads back, each said as `status_lost_<what>_read` once
+/// read ([`Editor::lost_resolved`]).
+pub const LOST_WRITES: [&str; 4] = ["notes", "drafts", "rotes", "submit"];
+
 /// Why the rule list took no edit: each said on the status line by its own words
 /// (`rule_refused_<name>` in `godot/scripts/strings.gd`), never a silent `false`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -860,6 +864,9 @@ pub enum RuleEditRefusal {
     AtTheEnd,
     /// The card at that index is not the one the control was drawn for: the list was redrawn.
     CardChanged,
+    /// The list a Save to library names is not a rote's cards: no `/cards` ends it
+    /// (decisions-log item 263).
+    NotARote,
 }
 
 impl RuleEditRefusal {
@@ -901,6 +908,7 @@ impl RuleEditRefusal {
             Self::NoSuchCard => "no_such_card",
             Self::AtTheEnd => "at_the_end",
             Self::CardChanged => "card_changed",
+            Self::NotARote => "not_a_rote",
         }
     }
 
@@ -1179,6 +1187,12 @@ enum Job {
     SaveDraft {
         label: String,
     },
+    /// `save_rote`: the rote at `pointer` in the text on screen, saved to the player's
+    /// library as `name` (decisions-log item 263).
+    SaveRote {
+        pointer: String,
+        name: String,
+    },
     Beacon {
         id: String,
     },
@@ -1421,6 +1435,10 @@ enum Sent {
         notes: String,
     },
     SaveDraft,
+    /// `save_rote`, saving a rote as `name`.
+    SaveRote {
+        name: String,
+    },
     Beacon {
         id: String,
     },
@@ -1894,6 +1912,60 @@ impl Editor {
             notes: notes.to_owned(),
         });
         self.touch();
+    }
+
+    /// Save the rote whose cards are the list `list` of the rule list `rendering` (a rote
+    /// member's `list`, as the rule list sent it) to the player's own library as `name`,
+    /// through `save_rote` (decisions-log item 263). The pointer sent is the list's rote:
+    /// `list` less its last `/cards`, composed from what was sent; whether it is a rote,
+    /// whether `name` is a name, and whether the library takes it are the gateway's. The list
+    /// is held to the text on screen as a card's controls are, so a save never names a rote of
+    /// another text.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line, asking nothing: the list takes no edit
+    /// now ([`Editor::rules_blocked`]: the door, no text, a list of an older text, an edit on
+    /// its way) or was redrawn since, no member of it has that list, or the list is not a
+    /// rote's cards.
+    pub fn save_rote(
+        &mut self,
+        list: &str,
+        rendering: u64,
+        name: &str,
+    ) -> Result<(), RuleEditRefusal> {
+        match self.rote_pointer(list, rendering) {
+            Ok(pointer) => {
+                self.rule_refusal = None;
+                self.queue.push_back(Job::SaveRote {
+                    pointer,
+                    name: name.to_owned(),
+                });
+                self.say("saving_rote", name);
+                Ok(())
+            }
+            Err(refusal) => self.refuse_on(refusal, ""),
+        }
+    }
+
+    fn rote_pointer(&self, list: &str, rendering: u64) -> Result<String, RuleEditRefusal> {
+        if let Some(blocked) = self.rules_blocked() {
+            return Err(blocked);
+        }
+        if self.rules_rendering != Some(rendering) {
+            return Err(RuleEditRefusal::CardChanged);
+        }
+        if !self
+            .rule_list
+            .members
+            .iter()
+            .any(|member| member.list == list)
+        {
+            return Err(RuleEditRefusal::NoSuchCard);
+        }
+        list.strip_suffix("/cards")
+            .map(str::to_owned)
+            .ok_or(RuleEditRefusal::NotARote)
     }
 
     /// Keep the text on screen as the seat's editor draft, through `save_draft`.
@@ -3885,6 +3957,15 @@ impl Editor {
             Sent::Submit { .. } => self.queue.push_front(Job::Submit),
             Sent::Briefing => self.queue.push_front(Job::Briefing),
             Sent::Drafts | Sent::SaveDraft => self.queue.push_front(Job::Drafts),
+            // Never sent again: the rote may be saved. The vocabulary says whether it is, and
+            // the status line says so until it has.
+            Sent::SaveRote { name } => {
+                self.say("rote_maybe_saved", &name);
+                self.lost_pending = Some("rotes");
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_front(Job::Vocabulary);
+                }
+            }
             Sent::Preview { at, .. } => {
                 if self.ghost.as_ref().is_some_and(|ghost| ghost.at == at) {
                     self.queue.push_front(Job::Preview { at });
@@ -4202,6 +4283,19 @@ impl Editor {
     /// One queued job as the call it becomes, against the text as it is now. `None` for a
     /// job with nothing to act on any more (an Undo with an empty stack, a preview whose
     /// patch never came back).
+    /// `save_rote`'s call: the text on screen, the rote's pointer and its name as typed.
+    fn save_rote_call(&mut self, playbook: String, pointer: String, name: String) -> Call {
+        self.send(
+            Sent::SaveRote { name: name.clone() },
+            "save_rote",
+            object(vec![
+                ("playbook_jsonc", Json::String(playbook)),
+                ("pointer", Json::String(pointer)),
+                ("rote_id", Json::String(name)),
+            ]),
+        )
+    }
+
     fn render(&mut self, job: Job) -> Option<Call> {
         let current = self.text.clone();
         let revision = self.revision;
@@ -4278,6 +4372,7 @@ impl Editor {
                 let params = object(vec![("notes", Json::String(notes.clone()))]);
                 self.send(Sent::Notes { notes }, "save_notes", params)
             }
+            Job::SaveRote { pointer, name } => self.save_rote_call(current?, pointer, name),
             Job::SaveDraft { label } => {
                 let playbook = current?;
                 self.send(
@@ -4817,6 +4912,15 @@ impl Editor {
                 self.queue.push_back(Job::Drafts);
                 self.say("draft_saved", "");
             }
+            Sent::SaveRote { .. } => {
+                let response: SaveRoteResponse =
+                    json::decode_json(&body(result, "gp.api.v1.SaveRoteResponse"))?;
+                // The vocabulary again, so "Install a rote" lists it.
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_back(Job::Vocabulary);
+                }
+                self.say("rote_saved", &response.rote_id);
+            }
             sent @ (Sent::Render { .. }
             | Sent::Beacon { .. }
             | Sent::Vocabulary { .. }
@@ -4933,6 +5037,8 @@ impl Editor {
                         self.vocabulary = Some(words);
                         self.vocabulary_failed = None;
                     }
+                    // A lost `save_rote` is read back here: the rote is listed or it is not.
+                    self.lost_resolved("rotes");
                 }
                 Err(error) => {
                     if round == self.round {
@@ -5436,15 +5542,17 @@ impl Editor {
     }
 
     /// A write's answer was lost: said as possibly taken, and what it would have changed read
-    /// again (the notebook and the briefing, the drafts; a submission's seal by the rig).
+    /// again (the notebook and the briefing, the drafts, the player's rotes; a submission's
+    /// seal by the rig). `what` is one of [`LOST_WRITES`].
     fn write_lost(&mut self, sent: &Sent, detail: &str) {
         self.say("call_maybe_taken", detail);
         self.lost_writes = self.lost_writes.saturating_add(1);
-        // What reads the write's effect back: the draft list for a draft, the briefing (which
-        // carries the notebook) for the notes, the seat's status (its seal, read by the rig) for
-        // a submission.
+        // What reads the write's effect back: the draft list for a draft, the vocabulary (which
+        // lists the player's rotes) for a saved rote, the briefing (which carries the notebook)
+        // for the notes, the seat's status (its seal, read by the rig) for a submission.
         let (reread, what) = match sent {
             Sent::SaveDraft => (Job::Drafts, "drafts"),
+            Sent::SaveRote { .. } => (Job::Vocabulary, "rotes"),
             Sent::Submit { .. } => (Job::Briefing, "submit"),
             _ => (Job::Briefing, "notes"),
         };
@@ -5454,8 +5562,8 @@ impl Editor {
         }
     }
 
-    /// The read that returns a lost write's effect answered (`what`: `notes`, `drafts` or
-    /// `submit`): the "may have been taken" line gives way to what the gateway has now.
+    /// The read that returns a lost write's effect answered (`what`, one of [`LOST_WRITES`]):
+    /// the "may have been taken" line gives way to what the gateway has now.
     pub fn lost_resolved(&mut self, what: &str) {
         if self.lost_pending == Some(what) {
             self.lost_pending = None;
@@ -5669,7 +5777,7 @@ pub struct UnfinishedCalls {
 const fn writes(sent: &Sent) -> bool {
     matches!(
         sent,
-        Sent::Submit { .. } | Sent::Notes { .. } | Sent::SaveDraft
+        Sent::Submit { .. } | Sent::Notes { .. } | Sent::SaveDraft | Sent::SaveRote { .. }
     )
 }
 
@@ -7197,7 +7305,8 @@ mod tests {
             | RuleEditRefusal::NoClearOffered
             | RuleEditRefusal::NoSuchCard
             | RuleEditRefusal::AtTheEnd
-            | RuleEditRefusal::CardChanged => refusal,
+            | RuleEditRefusal::CardChanged
+            | RuleEditRefusal::NotARote => refusal,
         };
         for refusal in [
             RuleEditRefusal::Shut,
@@ -7234,10 +7343,17 @@ mod tests {
             RuleEditRefusal::NoSuchCard,
             RuleEditRefusal::AtTheEnd,
             RuleEditRefusal::CardChanged,
+            RuleEditRefusal::NotARote,
         ] {
             let key = format!("\"status_rule_refused_{}\":", listed(refusal).name());
             assert!(STRINGS.contains(&key), "strings.gd has no {key}");
         }
+        // The words a lost write's read-back says (`lost_resolved`), and a dropped save's.
+        for what in LOST_WRITES {
+            let key = format!("\"status_lost_{what}_read\":");
+            assert!(STRINGS.contains(&key), "strings.gd has no {key}");
+        }
+        assert!(STRINGS.contains("\"status_rote_maybe_saved\":"));
     }
 
     /// **Setting a number to 0** writes the 0, as any other value (M1's second test).
@@ -8230,6 +8346,87 @@ mod tests {
         let again = editor.next_call(false).expect("the notes, again");
         assert_eq!(again.method, "save_notes");
         assert!(json::write(&again.params).contains("remember the vent"));
+    }
+
+    /// A rendering whose one route step installs a rote of one card, as the gateway sends a
+    /// rote's members: their list is the rote's `cards`.
+    fn with_a_rote() -> Editor {
+        rendered_as(
+            r#"{"prose":"Route\n  1. a visit\n","rules":[{"pointer":"/declarative/route/0","line":1,"line_count":1,"members":[{"pointer":"/r/cards/0","list":"/r/cards","line":1,"place":1,"title":"card 1 of the rote r"}]}]}"#,
+        )
+    }
+
+    /// **Save to library** (decisions-log item 263): the rote's pointer is its sent list less
+    /// `/cards`, held to the rendering on screen as a card's controls are; once answered the
+    /// vocabulary is read again, and a save whose answer is lost is never sent again and is
+    /// said as possibly saved until the vocabulary is read.
+    #[test]
+    fn a_rote_is_saved_by_its_list_and_the_vocabulary_read_again() {
+        let mut cards = with_cards();
+        let rendering = cards.rules_rendering().expect("a rendering");
+        assert_eq!(
+            cards.save_rote("/c", rendering, "mine"),
+            Err(RuleEditRefusal::NotARote)
+        );
+        assert_eq!(cards.status().key, "rule_refused_not_a_rote");
+        assert!(cards.next_call(false).is_none(), "nothing asked");
+
+        let mut editor = with_a_rote();
+        let rendering = editor.rules_rendering().expect("a rendering");
+        for (list, drawn, refusal) in [
+            ("/c", rendering, RuleEditRefusal::NoSuchCard),
+            (
+                "/r/cards",
+                rendering.wrapping_add(1),
+                RuleEditRefusal::CardChanged,
+            ),
+        ] {
+            assert_eq!(
+                editor.save_rote(list, drawn, "mine"),
+                Err(refusal),
+                "{list}"
+            );
+        }
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(editor.save_rote("/r/cards", rendering, "my.kin"), Ok(()));
+        assert_eq!(editor.status().key, "saving_rote");
+        let call = editor.next_call(false).expect("the save");
+        assert_eq!(call.method, "save_rote");
+        let sent = json::write(&call.params);
+        assert!(sent.contains(r#""pointer": "/r""#), "{sent}");
+        assert!(sent.contains(r#""rote_id": "my.kin""#), "{sent}");
+        editor
+            .answered(Ok(
+                &json::read(r#"{"rote_id":"my.kin","title":"a rote"}"#).expect("json")
+            ))
+            .expect("reads");
+        assert_eq!(editor.status().key, "rote_saved");
+        assert_eq!(
+            method_of(editor.next_call(false)),
+            "get_vocabulary",
+            "the vocabulary again, so the new rote is listed"
+        );
+        editor
+            .answered(Ok(&read(r#"{"families":[]}"#)))
+            .expect("reads");
+        assert_eq!(
+            editor.status().key,
+            "rote_saved",
+            "no lost write to resolve"
+        );
+
+        // A save whose answer is lost is never sent again: it is said as possibly saved, and
+        // the vocabulary read says what the library holds.
+        assert_eq!(editor.save_rote("/r/cards", rendering, "my.other"), Ok(()));
+        assert_eq!(method_of(editor.next_call(false)), "save_rote");
+        editor.dropped();
+        assert_eq!(editor.status().key, "rote_maybe_saved");
+        assert_eq!(editor.status().detail, "my.other");
+        assert_eq!(method_of(editor.next_call(false)), "get_vocabulary");
+        editor
+            .answered(Ok(&read(r#"{"families":[]}"#)))
+            .expect("reads");
+        assert_eq!(editor.status().key, "lost_rotes_read");
     }
 
     #[test]

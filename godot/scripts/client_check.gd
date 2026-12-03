@@ -2034,16 +2034,29 @@ func _check_a_cards_controls(failures: Array[String]) -> void:
 	var box := VBoxContainer.new()
 	add_child(box)
 	var pressed: Array = []
+	var saved: Array = []
 	var list := {
 		"lines": [{"segments": [{"text": "1. a visit", "chip": -1}], "rule": 0, "in_rule": 0}],
 		"rules": [{"pointer": "/declarative/route/0", "parent": "/declarative/route", "line": 0, "line_count": 1}],
 		"chips": [],
 		"members": [
-			{"pointer": "/c/0", "line": 0, "place": 1, "rule": 0, "title": "card 1 of the rote r", "has_before": false, "has_after": true},
-			{"pointer": "/c/1", "line": 0, "place": 2, "rule": 0, "title": "card 2 of the rote r", "has_before": true, "has_after": false},
+			{"pointer": "/r/cards/0", "list": "/r/cards", "line": 0, "place": 1, "rule": 0, "title": "card 1 of the rote r", "has_before": false, "has_after": true},
+			{"pointer": "/r/cards/1", "list": "/r/cards", "line": 0, "place": 2, "rule": 0, "title": "card 2 of the rote r", "has_before": true, "has_after": false},
 		],
 	}
-	RuleList.fill(box, list, 7, true, -1, [], {}, func(_chip: int) -> void: pass, func(_from: int, _from_at: String, _to: int, _to_at: String, _rendering: int) -> void: pass, Callable(), Callable(), Callable(), false, "", func(member: int, pointer: String, rendering: int, edit: String) -> void: pressed.append([member, pointer, rendering, edit]))
+	RuleList.fill(box, list, 7, true, -1, [], {}, func(_chip: int) -> void: pass, func(_from: int, _from_at: String, _to: int, _to_at: String, _rendering: int) -> void: pass, Callable(), Callable(), Callable(), false, "", func(member: int, pointer: String, rendering: int, edit: String) -> void: pressed.append([member, pointer, rendering, edit]), func(list_at: String, rendering: int) -> void: saved.append([list_at, rendering]))
+	# One Save to library, after the rote's last card, naming its list as sent and the rendering
+	# it was drawn from (decisions-log item 263).
+	var saves: Array = []
+	for child in box.get_children():
+		if child.has_meta("rote_save"):
+			saves.append(child)
+	if saves.size() != 1:
+		failures.append("the rote drew %d Save buttons, not one after its last card" % saves.size())
+	else:
+		(saves[0] as Button).pressed.emit()
+		if saved != [["/r/cards", 7]]:
+			failures.append("Save to library called back with %s" % [saved])
 	var rows: Array = []
 	for child in box.get_children():
 		if child.has_meta("card"):
@@ -2064,7 +2077,7 @@ func _check_a_cards_controls(failures: Array[String]) -> void:
 		if (buttons["earlier"] as Button).disabled != (index == 0) or (buttons["later"] as Button).disabled != (index == 1):
 			failures.append("card %d's Up and Down take clicks where the gateway sent no card" % (index + 1))
 		(buttons["copy"] as Button).pressed.emit()
-	if pressed != [[0, "/c/0", 7, "copy"], [1, "/c/1", 7, "copy"]]:
+	if pressed != [[0, "/r/cards/0", 7, "copy"], [1, "/r/cards/1", 7, "copy"]]:
 		failures.append("the cards' Copy called back with %s" % [pressed])
 	box.queue_free()
 

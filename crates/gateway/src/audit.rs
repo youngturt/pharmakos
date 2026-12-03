@@ -203,6 +203,8 @@ pub struct AuditLog {
     library_not_a_playbook: u64,
     library_not_a_rote: u64,
     library_rote_named_otherwise: u64,
+    library_rote_id_taken: u64,
+    library_over_the_count: u64,
 }
 
 impl AuditLog {
@@ -219,6 +221,8 @@ impl AuditLog {
             library_not_a_playbook: 0,
             library_not_a_rote: 0,
             library_rote_named_otherwise: 0,
+            library_rote_id_taken: 0,
+            library_over_the_count: 0,
         }
     }
 
@@ -231,6 +235,8 @@ impl AuditLog {
             Refusal::NotAPlaybook => &mut self.library_not_a_playbook,
             Refusal::NotARote => &mut self.library_not_a_rote,
             Refusal::RoteNamedOtherwise => &mut self.library_rote_named_otherwise,
+            Refusal::RoteIdTaken => &mut self.library_rote_id_taken,
+            Refusal::OverTheCount => &mut self.library_over_the_count,
         };
         *count = count.saturating_add(1);
     }
@@ -248,6 +254,8 @@ impl AuditLog {
             Refusal::NotAPlaybook => self.library_not_a_playbook,
             Refusal::NotARote => self.library_not_a_rote,
             Refusal::RoteNamedOtherwise => self.library_rote_named_otherwise,
+            Refusal::RoteIdTaken => self.library_rote_id_taken,
+            Refusal::OverTheCount => self.library_over_the_count,
         }
     }
 

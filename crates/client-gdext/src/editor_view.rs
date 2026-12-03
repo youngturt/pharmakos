@@ -444,6 +444,9 @@ pub(crate) fn rule_list_dictionary(list: &RuleList) -> VarDictionary {
         one.set(&"line".to_variant(), &int_variant(member.line));
         one.set(&"place".to_variant(), &i64::from(member.place).to_variant());
         one.set(&"title".to_variant(), &member.title.to_variant());
+        // Its list's pointer as sent, which the rote's Save to library names (decisions-log
+        // item 263).
+        one.set(&"list".to_variant(), &member.list.to_variant());
         one.set(
             &"has_before".to_variant(),
             &(!member.before.is_empty()).to_variant(),

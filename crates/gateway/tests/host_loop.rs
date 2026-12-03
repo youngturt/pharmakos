@@ -152,6 +152,7 @@ fn start_in(root: &Path, line: &ConfigLine, operators: Box<dyn Operators>) -> Ru
     let written = Arc::new(Mutex::new(Vec::new()));
     let sink = Sink(Arc::clone(&written));
     let setup = Setup {
+        player_library: false,
         rules_json: rules_json(),
         library: Some(support::library_folder()),
         operators,
@@ -998,6 +999,7 @@ fn walk(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// way to a `lull` save. Returns what `run_in` returned.
 fn host_and_quit(root: &Path, line: &ConfigLine) -> Result<(), pharmakos_gateway::Error> {
     let setup = Setup {
+        player_library: false,
         rules_json: rules_json(),
         library: Some(support::library_folder()),
         operators: Box::new(NoOperators),
@@ -1851,6 +1853,7 @@ impl Stoppable {
         let written = Arc::new(Mutex::new(Vec::new()));
         let sink = Sink(Arc::clone(&written));
         let setup = Setup {
+            player_library: false,
             rules_json: rules_json(),
             library: Some(support::library_folder()),
             operators: Box::new(NoOperators),
@@ -1999,6 +2002,7 @@ fn resumed(root: &Path, config: Config) -> Result<(String, u32), pharmakos_gatew
     let written = Arc::new(Mutex::new(Vec::new()));
     let sink = Sink(Arc::clone(&written));
     let setup = Setup {
+        player_library: false,
         rules_json: rules_json(),
         library: Some(support::library_folder()),
         operators: Box::new(NoOperators),
@@ -2634,6 +2638,7 @@ fn a_host_whose_first_write_fails_does_not_announce() {
     let written = Arc::new(Mutex::new(Vec::new()));
     let error = serve::run_in(
         Setup {
+            player_library: false,
             rules_json: rules_json(),
             library: Some(support::library_folder()),
             operators: Box::new(NoOperators),
@@ -2708,6 +2713,7 @@ fn a_control_pipe_that_fails_stops_the_host_and_says_so() {
     let written = Arc::new(Mutex::new(Vec::new()));
     let sink = Sink(Arc::clone(&written));
     let setup = Setup {
+        player_library: false,
         rules_json: rules_json(),
         library: Some(support::library_folder()),
         operators: Box::new(NoOperators),

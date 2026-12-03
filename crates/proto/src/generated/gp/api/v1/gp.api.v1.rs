@@ -468,6 +468,49 @@ impl ::prost::Name for SaveNotesResponse {
 const NAME: &'static str = "SaveNotesResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveNotesResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveNotesResponse".into() }}
+/// One rote from the caller's text, saved to the player's library (S4's slice
+/// 2, decisions-log item 263).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveRoteRequest {
+    /// The caller's playbook text, as the editor holds it: JSONC, read with the
+    /// same reader and cap as `verify_plan`'s. Nothing in it but the rote at
+    /// `pointer` is read, and nothing is verified: the rote is saved as written.
+    #[prost(string, tag="1")]
+    pub playbook_jsonc: ::prost::alloc::string::String,
+    /// An RFC 6901 JSON Pointer into that text at one `gp.v1.Rote` object, as an
+    /// `install_rote` row carries it (`.../install_rote/rote`). Anything else
+    /// there is INVALID_ARGUMENT.
+    #[prost(string, tag="2")]
+    pub pointer: ::prost::alloc::string::String,
+    /// The name the rote is saved under, which becomes its `id` and its file's
+    /// name: 1 to 48 of the characters `a`-`z`, `0`-`9`, `.`, `_` and `-`,
+    /// starting with a letter or a digit, not ending in `.`, and whose part
+    /// before its first `.` is not a Windows device name (`con`, `nul`, `com1`
+    /// and the rest), so it names a file on every system. A name off that
+    /// grammar, a name a shipped rote or a saved one already holds, a rote past
+    /// a saved rote's size, and a library already holding as many rotes as it
+    /// lists are each INVALID_ARGUMENT, with words that say which.
+    #[prost(string, tag="3")]
+    pub rote_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SaveRoteRequest {
+const NAME: &'static str = "SaveRoteRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveRoteRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveRoteRequest".into() }}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveRoteResponse {
+    /// The name the rote was saved under, as the request gave it.
+    #[prost(string, tag="1")]
+    pub rote_id: ::prost::alloc::string::String,
+    /// The rote in the player's words, as `get_vocabulary`'s `rotes` will title
+    /// it.
+    #[prost(string, tag="2")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SaveRoteResponse {
+const NAME: &'static str = "SaveRoteResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveRoteResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveRoteResponse".into() }}
 // =============================================================================
 // Knowledge
 // =============================================================================
@@ -1388,6 +1431,13 @@ pub mod refused_templates {
         NotARote = 4,
         /// A rote whose `id` is not its file's name (decisions-log item 255).
         RoteNamedOtherwise = 5,
+        /// A rote of the player's own library whose `id` a shipped rote already
+        /// holds: the shipped one is listed and this one is not, so a name never
+        /// means two rotes (decisions-log item 263).
+        RoteIdTaken = 6,
+        /// A rote file past the most rotes `get_vocabulary` lists, counted in
+        /// file-name order, the shipped library first (decisions-log item 263).
+        OverTheCount = 7,
     }
     impl Reason {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1402,6 +1452,8 @@ pub mod refused_templates {
                 Self::NotAPlaybook => "NOT_A_PLAYBOOK",
                 Self::NotARote => "NOT_A_ROTE",
                 Self::RoteNamedOtherwise => "ROTE_NAMED_OTHERWISE",
+                Self::RoteIdTaken => "ROTE_ID_TAKEN",
+                Self::OverTheCount => "OVER_THE_COUNT",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1413,6 +1465,8 @@ pub mod refused_templates {
                 "NOT_A_PLAYBOOK" => Some(Self::NotAPlaybook),
                 "NOT_A_ROTE" => Some(Self::NotARote),
                 "ROTE_NAMED_OTHERWISE" => Some(Self::RoteNamedOtherwise),
+                "ROTE_ID_TAKEN" => Some(Self::RoteIdTaken),
+                "OVER_THE_COUNT" => Some(Self::OverTheCount),
                 _ => None,
             }
         }
@@ -1493,8 +1547,12 @@ pub struct GetVocabularyResponse {
     /// (decisions-log item 255): `name` is the rote's id, `title` the machine it
     /// is for and its cards in the player's words, and `skeleton_json` the whole
     /// interface row that installs it, `{"install_rote":{"rote":{...}}}`, which a
-    /// client appends to a visit as it is and never reads. Static for a library,
-    /// the same for every seat.
+    /// client appends to a visit as it is and never reads. The shipped library's
+    /// rotes are static and listed to every seat. Then, for the seat played at
+    /// this machine only, and only to its own client's token (never an advisor's),
+    /// the rotes of the player's own library (`save_rote`), in file-name order
+    /// (decisions-log item 263). A rote file past a library rote's size is
+    /// TOO_LARGE, and the files past the most rotes listed are OVER_THE_COUNT.
     #[prost(message, repeated, tag="7")]
     pub rotes: ::prost::alloc::vec::Vec<VocabularyEntry>,
     /// The rote files `rotes` left out, by reason and count, one entry per
@@ -3741,6 +3799,16 @@ pub enum Method {
     /// reaches it like any other editor feature. Never leaves the gateway for
     /// another seat.
     SaveNotes = 10,
+    /// "save_rote" — one rote from the caller's text, written to the player's
+    /// own library under a name the player gives, for a later match's "Install
+    /// a rote" to offer (S4's slice 2, decisions-log item 263). The player's
+    /// library is a folder beside the private match cache, never the shipped
+    /// `library/`, and only the lobby's host keeps one; there, only the seat
+    /// played at this machine may save to it. The rote is read from the text at
+    /// a pointer and written as one `gp.v1.Rote` under the new name, never over
+    /// a file that exists. Like `save_notes`, it changes nothing in the match.
+    /// PHASE_CLOSED outside a Lull, as the planning methods are.
+    SaveRote = 11,
     // --- Knowledge -----------------------------------------------------------
 
     /// "get_briefing" — the main one. Carries the notebook, the seat's displayed
@@ -3925,6 +3993,7 @@ impl Method {
             Self::GetStatus => "METHOD_GET_STATUS",
             Self::WaitFor => "METHOD_WAIT_FOR",
             Self::SaveNotes => "METHOD_SAVE_NOTES",
+            Self::SaveRote => "METHOD_SAVE_ROTE",
             Self::GetBriefing => "METHOD_GET_BRIEFING",
             Self::GetRecap => "METHOD_GET_RECAP",
             Self::ListBeacons => "METHOD_LIST_BEACONS",
@@ -3971,6 +4040,7 @@ impl Method {
             "METHOD_GET_STATUS" => Some(Self::GetStatus),
             "METHOD_WAIT_FOR" => Some(Self::WaitFor),
             "METHOD_SAVE_NOTES" => Some(Self::SaveNotes),
+            "METHOD_SAVE_ROTE" => Some(Self::SaveRote),
             "METHOD_GET_BRIEFING" => Some(Self::GetBriefing),
             "METHOD_GET_RECAP" => Some(Self::GetRecap),
             "METHOD_LIST_BEACONS" => Some(Self::ListBeacons),

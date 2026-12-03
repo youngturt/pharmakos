@@ -60,7 +60,7 @@ const DRAWN := "drawn"
 ## the other. `on_card` is called with a card's index in the list's `members`, its pointer, the
 ## rendering and the edit's name (`earlier`, `later`, `copy`, `remove`) when one of a card's
 ## controls is pressed (decisions-log item 255).
-static func fill(container: Container, list: Dictionary, revision: int, editable: bool, picking: int, conflicts: Array, refusal: Dictionary, on_chip: Callable, on_move: Callable, on_slot: Callable = Callable(), on_remove: Callable = Callable(), on_add: Callable = Callable(), has_text: bool = false, conflicts_more: String = "", on_card: Callable = Callable()) -> bool:
+static func fill(container: Container, list: Dictionary, revision: int, editable: bool, picking: int, conflicts: Array, refusal: Dictionary, on_chip: Callable, on_move: Callable, on_slot: Callable = Callable(), on_remove: Callable = Callable(), on_add: Callable = Callable(), has_text: bool = false, conflicts_more: String = "", on_card: Callable = Callable(), on_save_rote: Callable = Callable()) -> bool:
 	var drawn := var_to_str([list, revision, editable, picking, conflicts, refusal, has_text, conflicts_more])
 	if container.has_meta(DRAWN) and String(container.get_meta(DRAWN)) == drawn:
 		return false
@@ -90,7 +90,7 @@ static func fill(container: Container, list: Dictionary, revision: int, editable
 			_draggable(row, rule, String(rules[rule].get("pointer", "")), String(rules[rule].get("parent", "")), revision, editable, on_move)
 		container.add_child(row)
 		if on_card.is_valid():
-			_cards(container, list.get("members", []), number, revision, editable, on_card, unread)
+			_cards(container, list.get("members", []), number, revision, editable, on_card, unread, on_save_rote)
 		if rule >= 0 and on_slot.is_valid():
 			_slots(container, list.get("slots", []), rule, editable, on_slot, unread)
 		if rule >= 0 and rule < rules.size() and on_remove.is_valid():
@@ -120,7 +120,7 @@ static func fill(container: Container, list: Dictionary, revision: int, editable
 ## it ("card 2 of the rote twice") and its four controls; Up and Down take no click where the
 ## gateway sent no member on that side. Nothing is composed here: the bridge names the patch from
 ## the pointers the gateway sent.
-static func _cards(container: Container, members: Array, line: int, revision: int, editable: bool, on_card: Callable, unread: Array) -> void:
+static func _cards(container: Container, members: Array, line: int, revision: int, editable: bool, on_card: Callable, unread: Array, on_save_rote: Callable = Callable()) -> void:
 	for index in members.size():
 		var member: Dictionary = members[index]
 		if _index(member.get("line", -1), unread) != line:
@@ -146,6 +146,15 @@ static func _cards(container: Container, members: Array, line: int, revision: in
 			button.pressed.connect(func() -> void: on_card.call(index, pointer, revision, edit))
 			row.add_child(button)
 		container.add_child(row)
+		# After a rote's last card, as the gateway sent it (no member after it): Save to
+		# library, naming the cards' list as sent and the rendering it was drawn from
+		# (decisions-log item 263).
+		if not member.get("has_after", false) and on_save_rote.is_valid():
+			var list := String(member.get("list", ""))
+			var save := _flat_button(Strings.text("rule_rote_save"), editable)
+			save.set_meta("rote_save", list)
+			save.pressed.connect(func() -> void: on_save_rote.call(list, revision))
+			container.add_child(save)
 
 
 ## Remove under rule `rule`'s sentence: the bridge's one `remove` at its pointer.

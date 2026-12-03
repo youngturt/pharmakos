@@ -318,6 +318,12 @@ var _rules_blocked := ""
 ## named as the bridge checks it: its index, the rendering and its pointer (M1). Its last line
 ## says what became of the value it sent, the bridge's `field`.
 var _number_popup: PopupPanel
+## The rote "Save this rote to your library" names, by its cards' list as sent, and the popup
+## that asks its name (decisions-log item 263).
+var _rote_list := ""
+var _rote_rendering := -1
+var _rote_popup: PopupPanel
+var _rote_name: LineEdit
 var _number_heading: Label
 var _number_note: Label
 var _number_said: Label
@@ -1496,7 +1502,7 @@ func _draw_rules(state: Dictionary, unchecked: String) -> void:
 	_rule_slots = list.get("slots", [])
 	# An unreadable picking index highlights no chip; the map click still goes to the bridge.
 	var picking: Variant = Values.int_of(state.get("picking", -1))
-	var redrawn: bool = RuleList.fill(_rules_box, list, _rules_rendering, state.get("rules_editable", false), picking if picking is int else -1, state.get("conflicts", []), state.get("rule_refusal", {}), Callable(self, "_on_rule_chip"), Callable(self, "_on_rule_move"), Callable(self, "open_condition_picker"), Callable(self, "_on_rule_remove"), Callable(self, "_on_rule_add"), state.get("has_text", false), String(state.get("conflicts_more", "")), Callable(self, "_on_rule_card"))
+	var redrawn: bool = RuleList.fill(_rules_box, list, _rules_rendering, state.get("rules_editable", false), picking if picking is int else -1, state.get("conflicts", []), state.get("rule_refusal", {}), Callable(self, "_on_rule_chip"), Callable(self, "_on_rule_move"), Callable(self, "open_condition_picker"), Callable(self, "_on_rule_remove"), Callable(self, "_on_rule_add"), state.get("has_text", false), String(state.get("conflicts_more", "")), Callable(self, "_on_rule_card"), Callable(self, "_on_save_rote"))
 	# An editor opened on the rendering drawn before names chips that may not be there any more
 	# (M1): it closes with that rendering, and the bridge would refuse its edit anyway. A redraw
 	# of the same rendering (an edit on its way, a refusal on a rule) keeps it, so its popup can
@@ -1975,6 +1981,40 @@ func _on_rule_remove(rule: int, pointer: String) -> void:
 ## with `pointer`, and the edit it names. The bridge composes the patch from the gateway's pointers.
 func _on_rule_card(member: int, pointer: String, rendering: int, edit: String) -> void:
 	bridge.editor_edit_card(member, pointer, rendering, edit)
+
+
+## Save this rote to your library (decisions-log item 263): the name is asked here, and whether
+## it is a name, and whether the library takes the rote, are the gateway's.
+func _on_save_rote(list: String, rendering: int) -> void:
+	_rote_list = list
+	_rote_rendering = rendering
+	if _rote_popup == null:
+		_rote_popup = PopupPanel.new()
+		opaque(_rote_popup)
+		var box := VBoxContainer.new()
+		var heading := Label.new()
+		heading.text = Strings.text("rote_name_title")
+		box.add_child(heading)
+		_rote_name = LineEdit.new()
+		_rote_name.custom_minimum_size = Vector2(240, 0)
+		_rote_name.text_submitted.connect(func(_typed: String) -> void: _send_rote_name())
+		box.add_child(_rote_name)
+		var save := Button.new()
+		save.text = Strings.text("rote_name_save")
+		save.pressed.connect(_send_rote_name)
+		box.add_child(save)
+		_rote_popup.add_child(box)
+		add_child(_rote_popup)
+	_rote_name.text = ""
+	_rote_popup.position = Vector2i(get_viewport().get_mouse_position())
+	_rote_popup.popup()
+	_rote_name.grab_focus()
+
+
+## The name typed, sent as typed with the rote's list.
+func _send_rote_name() -> void:
+	_rote_popup.hide()
+	bridge.editor_save_rote(_rote_list, _rote_rendering, _rote_name.text)
 
 
 ## Add a rule: the gateway writes an empty one with a fresh id, whose condition the picker fills.

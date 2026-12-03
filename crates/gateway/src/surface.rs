@@ -553,6 +553,10 @@ pub struct Surface {
     /// The seat the person at this machine plays, whom a Probation match's
     /// memos and guided pick are for. `None` with no human seat.
     human_seat: Option<SeatId>,
+    /// The player's own library (decisions-log item 263), which only the
+    /// lobby's host keeps ([`Surface::keep_player_library`]); `None` for every
+    /// other host.
+    player_library: Option<std::path::PathBuf>,
     /// The human seat's beacons recycled in the segment being played: the
     /// sim reports a recycled beacon's death as `beacon_destroyed` too, and a
     /// beacon its own seat recycled is no dark Stake (decision 4's reading).
@@ -851,6 +855,7 @@ impl Surface {
             recap_lost: None,
             preset: Preset::Custom,
             human_seat: None,
+            player_library: None,
             recycled: Vec::new(),
             end_saved: false,
         })
@@ -888,6 +893,34 @@ impl Surface {
     #[must_use]
     pub const fn human_seat(&self) -> Option<SeatId> {
         self.human_seat
+    }
+
+    /// Keep the player's own library at `folder` (decisions-log item 263):
+    /// `save_rote` writes there, and `get_vocabulary` lists its rotes, for the
+    /// human seat only. **Host-side**, as [`Surface::with_preset`] is: only
+    /// the lobby's host loop calls it ([`crate::serve`]), before the surface
+    /// serves anything.
+    pub fn keep_player_library(&mut self, folder: std::path::PathBuf) {
+        self.player_library = Some(folder);
+    }
+
+    /// The player's own library, for a call made by `subject`: the folder
+    /// when this host keeps one, `subject` is the human seat and the token is
+    /// the player's own client's, not one the host minted for itself (an
+    /// advisor calls as the seat it advises), `None` otherwise (decisions-log
+    /// item 263).
+    pub(crate) fn player_library_for(
+        &self,
+        subject: crate::token::Subject,
+        host_minted: bool,
+    ) -> Option<&std::path::Path> {
+        if host_minted {
+            return None;
+        }
+        let seat = subject.seat()?;
+        (Some(seat) == self.human_seat)
+            .then_some(self.player_library.as_deref())
+            .flatten()
     }
 
     /// A surface over a **saved** match: the save's planning snapshot put
@@ -3869,20 +3902,24 @@ impl Surface {
             && self
                 .in_process_of(handle)
                 .is_some_and(|treatment| treatment.scratch_view);
+        // A token the host minted for itself (a built-in seat, an advisor):
+        // the player's own library is never its to read (decisions-log item
+        // 263 (4)).
+        let host_minted = self.in_process_of(handle).is_some();
         let mut result = if scratch {
             // See [`InProcess::scratch_view`]. The view feed is derived,
             // unhashed state, so a copy answers exactly what the real one
             // would, and putting the real one back leaves every viewer's state
             // and the feed's stamp as they were.
             let mut kept = self.views.clone();
-            let answered = self.dispatch(method, subject, held, request, vision);
+            let answered = self.dispatch(method, subject, held, request, vision, host_minted);
             // Keep the entity lists the scratch call holds for its listings
             // (S3's `outcap`), so an advisor pages its entities as a socket does.
             kept.keep_held_of(&mut self.views);
             self.views = kept;
             answered?
         } else {
-            self.dispatch(method, subject, held, request, vision)?
+            self.dispatch(method, subject, held, request, vision, host_minted)?
         };
         if let Json::Object(entries) = &mut result {
             entries.push((String::from("_status"), self.time.footer()));
@@ -3902,12 +3939,14 @@ impl Surface {
         held: scopes::ScopeSet,
         request: &Request,
         vision: &V,
+        host_minted: bool,
     ) -> Result<Json, Error> {
         match method {
             Method::GetStatus => Ok(self.get_status(subject)),
             Method::WaitFor => self.wait_for(subject, held, request),
             Method::GetSegmentFeed => self.segment_feed(subject, held, request),
             Method::SaveNotes => self.save_notes(subject, request),
+            Method::SaveRote => self.save_rote(subject, host_minted, request),
             Method::SetReady => self.set_ready(subject, request),
 
             // Knowledge.
@@ -3922,7 +3961,7 @@ impl Surface {
             // Docs and planning.
             Method::GetSchema => Surface::get_schema(request),
             Method::ListTemplates => self.list_templates(subject, request),
-            Method::GetVocabulary => self.get_vocabulary(subject),
+            Method::GetVocabulary => self.get_vocabulary(subject, host_minted),
             Method::InstantiateTemplate => self.instantiate_template(subject, request),
             Method::VerifyPlan => self.verify_plan(subject, request),
             Method::RenderPlan => self.render_plan(subject, request),

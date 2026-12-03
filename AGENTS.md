@@ -322,7 +322,18 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    vouched being the verifier's; `host_link.gd`'s `FIRST_ROUND` and `FIRST_ROUNDS`, the config
    line's eighth field's words, and `lobby.gd`'s `_first_round` chooser and
    `first_round_chosen`, a choice written as chosen, what it does being the gateway's; and the
-   check `client_check.gd`'s `_check_a_stakes_holdfast`. The client may compose a JSON Patch from a click; a verdict, a
+   check `client_check.gd`'s `_check_a_stakes_holdfast`; and, from S4's `hold5` (decisions-log
+   item 263), Save to library: `Editor::save_rote`, which sends `save_rote` with the text on
+   screen, the rote's pointer (a rote member's sent `list` less its last `/cards`, composed from
+   what was sent, held to the rendering on screen as a card's controls are, and refused as
+   `RuleEditRefusal::NotARote` when no `/cards` ends it) and the name as typed, and asks
+   `get_vocabulary` again once it is answered or lost (a lost one said as possibly saved,
+   `status_rote_maybe_saved` and `status_lost_rotes_read`), `editor_view.rs`'s member `list`
+   key, the bridge's `editor_save_rote`, `rule_list.gd`'s Save button after a rote's last card,
+   `editor.gd`'s name popup (`_on_save_rote`, `_send_rote_name`), and `wizard.rs`'s
+   `RefusedReason::RoteIdTaken` and `OverTheCount` with their `library_refused_*` words, while
+   whether the text holds a rote there, whether the name is one and whether the library takes
+   it are the gateway's. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,
@@ -815,7 +826,14 @@ share of that premise.
   rotes.** A playbook is data with a closed vocabulary, and so are a rule card and a rote (§2,
   decisions-log items 227 and 229). There is no verb that reads a path, opens a socket, shells out
   or loads code, in any of them, and none may be added. The template/sample library is a local
-  folder the gateway *reads* to list and instantiate; nothing in it executes.
+  folder the gateway *reads* to list and instantiate; nothing in it executes. The one folder the
+  gateway writes a player's text into outside the match cache is the player's own library, beside
+  that cache (`<data root>/library/rotes/`), through `save_rote` and `cache.rs`'s
+  `write_new_rote` alone: a new file under a checked name, never over one, kept only by the
+  lobby's host and read and written only for the seat played at this machine through its own
+  client's token, so the gateway lets no program outside, and no advisor, leave text there or
+  read it. The folder is an ordinary user folder: a rote read from it is data, checked by the
+  Ledger where a playbook installs it, as any rote is (decisions-log item 263).
 - **A player's text is quoted wherever a person is shown it.** Where a person is shown a sentence
   built by `proto`, `plan-core`, the verifier or the gateway, a player's text in it is quoted:
   `Quoted` is the text escaped and capped, and `Said` is built from a `&'static str`, a number, a

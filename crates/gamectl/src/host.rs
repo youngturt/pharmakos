@@ -634,6 +634,9 @@ pub fn setup(root: &Path) -> Result<(Setup, std::sync::Arc<Unsaid>), Failure> {
         // `list_templates` and says so when it cannot, and a checkout always
         // has one.
         library: Some(root.join(LIBRARY_PATH)),
+        // The lobby's host keeps the player's own library, under the data
+        // root beside the match cache (decisions-log item 263).
+        player_library: true,
         // Easy for every seat: it plays the seats nobody at this machine
         // plays and advises the human's (T18).
         operators: Box::new(operators),

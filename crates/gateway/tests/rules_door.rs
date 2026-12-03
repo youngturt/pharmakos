@@ -201,6 +201,7 @@ fn a_refused_start_writes_nothing() {
         resume: false,
     };
     let setup = Setup {
+        player_library: false,
         rules_json: gapped().canonical_json().to_owned(),
         library: None,
         operators: Box::new(NoOperators),

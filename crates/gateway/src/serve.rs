@@ -473,6 +473,11 @@ pub struct Setup {
     pub rules_json: String,
     /// The template library folder, when the binary was given one.
     pub library: Option<PathBuf>,
+    /// Whether the match keeps the player's own library, under the data
+    /// root ([`crate::cache`], decisions-log item 263): true only
+    /// from `gamectl host`, the lobby's host. The external seat's host never
+    /// keeps one, whatever this says.
+    pub player_library: bool,
     /// The factory the seats this process plays or advises come from, asked
     /// once the config line has been read ([`NoOperators`] in the skeleton).
     pub operators: Box<dyn Operators>,
@@ -484,6 +489,7 @@ impl std::fmt::Debug for Setup {
             .debug_struct("Setup")
             .field("rules_json", &self.rules_json.len())
             .field("library", &self.library)
+            .field("player_library", &self.player_library)
             .finish_non_exhaustive()
     }
 }
@@ -1011,6 +1017,9 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
         rules_hash,
         largest,
     } = open_match(&setup.rules_json, setup.library, data_root, &line)?;
+    if setup.player_library {
+        surface.keep_player_library(data_root.join(crate::cache::PLAYER_LIBRARY_DIR));
+    }
 
     let listener = Listener::bind(0)?;
     let port = listener.port();
@@ -3015,6 +3024,7 @@ mod tests {
             first_round: None,
         };
         let setup = || Setup {
+            player_library: false,
             rules_json: rules_json.clone(),
             library: None,
             operators: Box::new(NoOperators),

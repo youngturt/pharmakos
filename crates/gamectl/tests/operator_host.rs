@@ -211,6 +211,7 @@ fn start(config: &Config) -> Running {
         }),
         rules_json: rules,
         library: Some(root().join(LIBRARY_PATH)),
+        player_library: false,
     };
     let thread = std::thread::spawn(move || {
         let pipe = ControlPipe {

@@ -85,16 +85,25 @@ pub enum Refusal {
     NotARote,
     /// In [`ROTES_FOLDER`]: a rote whose `id` is not its file's name.
     RoteNamedOtherwise,
+    /// In the player's [`ROTES_FOLDER`]: a rote whose `id` a file of the
+    /// shipped library's holds (decisions-log item 263).
+    RoteIdTaken,
+    /// In either [`ROTES_FOLDER`]: a rote past the [`MAX_LISTED_ROTES`]
+    /// listed, in file-name order, the shipped library's first
+    /// (decisions-log item 263).
+    OverTheCount,
 }
 
 impl Refusal {
     /// Every reason, in declared order.
-    pub const ALL: [Refusal; 5] = [
+    pub const ALL: [Refusal; 7] = [
         Refusal::Unreadable,
         Refusal::TooLarge,
         Refusal::NotAPlaybook,
         Refusal::NotARote,
         Refusal::RoteNamedOtherwise,
+        Refusal::RoteIdTaken,
+        Refusal::OverTheCount,
     ];
 }
 
@@ -211,35 +220,245 @@ pub struct LibraryRote {
 /// ([`rotes`]).
 pub type RoteListing = (Vec<LibraryRote>, Vec<(String, Refusal)>);
 
+/// The most bytes a rote file may hold, in the shipped library or the
+/// player's (decisions-log item 263): a rote has at most
+/// `pharmakos_sim::rote::MAX_ROTE_CARDS` cards, and a card's label is the
+/// only text in it, so this is room for every card with a long label. It
+/// bounds, with [`MAX_LISTED_ROTES`], what `get_vocabulary` sends: see
+/// `crates/gateway/tests/player_library.rs`, which holds the worst listing
+/// under the answer's cap.
+pub const MAX_ROTE_FILE_BYTES: usize = 8 * 1024;
+
+/// The most rotes `get_vocabulary` lists, the shipped library's and the
+/// player's together (decisions-log item 263). A folder is a place anyone can
+/// drop files in, and the vocabulary is sent whole; past this the files are
+/// refused as [`Refusal::OverTheCount`], counted and said, never dropped
+/// unsaid.
+pub const MAX_LISTED_ROTES: usize = 64;
+
+/// The longest name a rote may be saved under (decisions-log item 263).
+pub const MAX_ROTE_ID_BYTES: usize = 48;
+
 /// The library's rotes, in file-name order, and each file it could not
-/// read, by name and reason. A library with no [`ROTES_FOLDER`] holds no
-/// rote; that is not a refusal.
+/// read, by name and reason: [`rotes_in`] with no player's library.
 ///
 /// # Errors
 ///
-/// When the folder exists and cannot be read at all, as [`listing`].
+/// As [`rotes_in`].
 pub fn rotes(folder: &Path) -> Result<RoteListing, Error> {
-    let folder = folder.join(ROTES_FOLDER);
-    if !folder.is_dir() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let ids = file_stems(&folder)?;
+    rotes_in(Some(folder), None)
+}
+
+/// The rotes of the shipped library's [`ROTES_FOLDER`], then the player's,
+/// each in file-name order, and each file refused, by name and reason
+/// (decisions-log item 263). A library with no [`ROTES_FOLDER`] holds no rote;
+/// that is not a refusal. A rote file past [`MAX_ROTE_FILE_BYTES`] is
+/// [`Refusal::TooLarge`]; a player's rote named as a shipped file is
+/// [`Refusal::RoteIdTaken`], so a name never means two rotes; and the files
+/// past [`MAX_LISTED_ROTES`] are [`Refusal::OverTheCount`]. A player's folder
+/// that cannot be read at all is one [`Refusal::Unreadable`], and the shipped
+/// rotes stand.
+///
+/// # Errors
+///
+/// When the shipped folder exists and cannot be read at all, as [`listing`].
+pub fn rotes_in(shipped: Option<&Path>, player: Option<&Path>) -> Result<RoteListing, Error> {
     let mut found = Vec::new();
     let mut refused = Vec::new();
-    for id in ids {
-        let text = match read_classified(&folder, &id) {
-            Ok(text) => text,
-            Err((_, reason)) => {
-                refused.push((id, reason));
-                continue;
+    let mut shipped_ids: Vec<String> = Vec::new();
+    if let Some(library) = shipped {
+        let folder = library.join(ROTES_FOLDER);
+        if folder.is_dir() {
+            shipped_ids = file_stems(&folder)?;
+            for id in &shipped_ids {
+                list_rote(&folder, id, &mut found, &mut refused);
             }
-        };
-        match library_rote(&id, &text) {
-            Ok(rote) => found.push(rote),
-            Err(reason) => refused.push((id, reason)),
+        }
+    }
+    if let Some(library) = player {
+        let folder = library.join(ROTES_FOLDER);
+        if folder.is_dir() {
+            match file_stems(&folder) {
+                Ok(ids) => {
+                    for id in ids {
+                        if shipped_ids.binary_search(&id).is_ok() {
+                            refused.push((id, Refusal::RoteIdTaken));
+                        } else {
+                            list_rote(&folder, &id, &mut found, &mut refused);
+                        }
+                    }
+                }
+                Err(_) => refused.push((String::new(), Refusal::Unreadable)),
+            }
         }
     }
     Ok((found, refused))
+}
+
+/// One rote file of a listing: listed while fewer than [`MAX_LISTED_ROTES`]
+/// are, refused by its reason otherwise.
+fn list_rote(
+    folder: &Path,
+    id: &str,
+    found: &mut Vec<LibraryRote>,
+    refused: &mut Vec<(String, Refusal)>,
+) {
+    let rote = read_rote_file(folder, id).and_then(|text| library_rote(id, &text));
+    match rote {
+        Ok(_) if found.len() >= MAX_LISTED_ROTES => {
+            refused.push((id.to_owned(), Refusal::OverTheCount));
+        }
+        Ok(rote) => found.push(rote),
+        Err(reason) => refused.push((id.to_owned(), reason)),
+    }
+}
+
+/// One rote file's text, within [`MAX_ROTE_FILE_BYTES`]: refused before it is
+/// read whole when it says it is longer, and when it grew past the cap while
+/// it was read.
+fn read_rote_file(folder: &Path, id: &str) -> Result<String, Refusal> {
+    use std::io::Read as _;
+    let path = resolve(folder, id).map_err(|_| Refusal::Unreadable)?;
+    let file = std::fs::File::open(&path).map_err(|_| Refusal::Unreadable)?;
+    let declared = file.metadata().map_err(|_| Refusal::Unreadable)?.len();
+    let cap = u64::try_from(MAX_ROTE_FILE_BYTES).map_err(|_| Refusal::TooLarge)?;
+    if declared > cap {
+        return Err(Refusal::TooLarge);
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| Refusal::Unreadable)?;
+    if bytes.len() > MAX_ROTE_FILE_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    String::from_utf8(bytes).map_err(|_| Refusal::NotARote)
+}
+
+/// Why `id` is not a name a rote may be saved under, or `None` when it is one
+/// (decisions-log item 263): 1 to [`MAX_ROTE_ID_BYTES`] of `a`-`z`, `0`-`9`,
+/// `.`, `_` and `-`, starting with a letter or a digit, not ending in `.`, and
+/// not a Win32 device name. A file stem on all three systems, the same answer
+/// on each, as [`read`]'s path rule gives.
+#[must_use]
+pub fn rote_id_refusal(id: &str) -> Option<pharmakos_proto::json::grammar::Said> {
+    let quoted = pharmakos_proto::json::grammar::quoted(id);
+    if id.is_empty() || id.len() > MAX_ROTE_ID_BYTES {
+        return Some(pharmakos_proto::said!(
+            "`{}` is not a rote's name: a name is 1 to {} characters",
+            quoted,
+            MAX_ROTE_ID_BYTES
+        ));
+    }
+    let allowed = |byte: u8| {
+        byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
+    };
+    if !id.bytes().all(allowed) {
+        return Some(pharmakos_proto::said!(
+            "`{}` is not a rote's name: a name is made of the letters a to z, the digits, \
+             `.`, `_` and `-`",
+            quoted
+        ));
+    }
+    let starts_well = id
+        .bytes()
+        .next()
+        .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
+    if !starts_well || id.ends_with('.') {
+        return Some(pharmakos_proto::said!(
+            "`{}` is not a rote's name: a name starts with a letter or a digit and does not \
+             end in `.`",
+            quoted
+        ));
+    }
+    let stem = match id.split_once('.') {
+        Some((stem, _)) => stem,
+        None => id,
+    };
+    if DEVICE_NAMES
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+    {
+        return Some(pharmakos_proto::said!(
+            "`{}` is not a rote's name: it names a device on Windows",
+            quoted
+        ));
+    }
+    None
+}
+
+/// A saved rote file (decisions-log item 263): the rote at `pointer` in the
+/// player's `text`, renamed `id`, as the file the player's library keeps and
+/// the rote that file lists as. The file is a header comment and the rote's
+/// canonical JSON, read back through the library's own reader before it is
+/// handed over, so what is written is what a later listing reads.
+///
+/// # Errors
+///
+/// When `id` is not a rote's name ([`rote_id_refusal`]); the text is not
+/// JSONC; the pointer is malformed or reaches nothing; what it reaches is not
+/// one `gp.v1.Rote`; the rote has no card or more than
+/// `pharmakos_sim::rote::MAX_ROTE_CARDS`; or its file would be past
+/// [`MAX_ROTE_FILE_BYTES`].
+pub fn rote_file(text: &str, pointer: &str, id: &str) -> Result<(String, LibraryRote), Error> {
+    if let Some(refused) = rote_id_refusal(id) {
+        return Err(Error::at("", refused));
+    }
+    let json = Document::parse(text)?.to_json();
+    let at = value_at(&json, pointer)?.ok_or_else(|| {
+        Error::at(
+            pointer,
+            pharmakos_proto::said!(
+                "nothing in the text is at {}",
+                pharmakos_proto::json::grammar::quoted_pointer(pointer)
+            ),
+        )
+    })?;
+    let mut rote: pharmakos_proto::gp::v1::Rote =
+        pharmakos_proto::json::decode_json(at).map_err(|_| {
+            Error::at(
+                pointer,
+                pharmakos_proto::said!(
+                    "what is at {} is not one rote: a rote is an id, a machine and its cards",
+                    pharmakos_proto::json::grammar::quoted_pointer(pointer)
+                ),
+            )
+        })?;
+    let most = pharmakos_sim::rote::MAX_ROTE_CARDS;
+    if rote.cards.is_empty() || rote.cards.len() > most {
+        return Err(Error::at(
+            pointer,
+            pharmakos_proto::said!(
+                "a rote holds 1 to {} cards and this one holds {}",
+                most,
+                rote.cards.len()
+            ),
+        ));
+    }
+    id.clone_into(&mut rote.id);
+    let encoded = pharmakos_proto::json::encode_json(&rote)
+        .map_err(|_| Error::at(pointer, "this rote could not be written as JSON"))?;
+    let file = format!(
+        "// {id}.{EXTENSION}: a rote saved from the editor (decisions-log item 263).\n\
+         //\n\
+         // One rote, saved under the name it was given: its `id` and this file's\n\
+         // name are the same.\n{}",
+        pharmakos_proto::json::write(&encoded)
+    );
+    if file.len() > MAX_ROTE_FILE_BYTES {
+        return Err(Error::at(
+            pointer,
+            pharmakos_proto::said!(
+                "this rote's file would be {} bytes, past the {} a saved rote may hold: shorten \
+                 its cards' labels",
+                file.len(),
+                MAX_ROTE_FILE_BYTES
+            ),
+        ));
+    }
+    let listed = library_rote(id, &file)
+        .map_err(|_| Error::at(pointer, "this rote does not read back as the rote it was"))?;
+    Ok((file, listed))
 }
 
 /// The rote file `id` holds, when it is one `gp.v1.Rote` whose `id` is the
@@ -386,9 +605,9 @@ fn read_within_classified(
 /// id that spells one is refused **on every platform**: the three operating
 /// systems have to answer a malformed id identically or the gateway's behaviour is
 /// host-dependent, which is the same argument the listing order makes above.
-const DEVICE_NAMES: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+const DEVICE_NAMES: [&str; 24] = [
+    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+    "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
 /// Turns a `template_id` into a path inside the folder, refusing anything that
