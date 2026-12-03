@@ -540,3 +540,15 @@ Build Stakes on the core's row and two Stakes' holdfast) and five on `net_scope`
 `net_snapshot` (three Stakes joined on the roll and the seat's cables, beside a snapshot
 holding them, a cable target and a structure of the seat's, and another seat's cable and
 structure, which no warning names). `crates/bench/src/quick.rs` restates both fixtures.
+
+**A cable is priced (`VERIFIER_VERSION` 0.1.0-s4.7; decisions-log item 270).** Every
+`report_hash` moved, by the verifier's version (input 4), because a `cable` target's `$` now
+counts in the estimate stage's checks at `structures.cable_cost_per_voxel` times the longest run
+one holding can lay, `4r + 1` columns for the grown sphere's radius: $ 145 a target at the
+committed rules (1 a voxel, 36 being the 24-voxel sphere and a Spire's 12). Two cases gained a
+`W0602` row: `two_build_stakes_lay_one_cable` ($ 290, one cable written at both its Stakes, each
+target priced at its own holding's bound) and `e0519_a_cable_joining_one_stake` ($ 205, a
+placed beacon's $ 60 and one cable), each against the fixture's $ 200. No other row moved; the
+gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five
+reports moved by the version and the hash alone. `REPORT_HASH_DOMAIN` did not move. A save
+stamped by `0.1.0-s4.6` does not resume, its verifier stamp refused.

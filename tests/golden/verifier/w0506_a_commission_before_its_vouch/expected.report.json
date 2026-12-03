@@ -55,10 +55,10 @@
       "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
     }
   ],
-  "report_hash": "sF1IUsDsGds=",
+  "report_hash": "+7PGtA0ci6E=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "L9ayVKoqPws=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_units": 4,
   "size_budget": 128
 }

@@ -70,12 +70,19 @@
       "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/cable_to/beacon_id",
       "message": "`b_00` is not a beacon this seat's snapshot holds.",
       "beginner": "The seat does not know a beacon by that name."
+    },
+    {
+      "code": "W0602",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "message": "committed spending of $ 205 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook spends more than the seat is likely to have."
     }
   ],
-  "report_hash": "MEgRftZv3RQ=",
+  "report_hash": "e/hvD5H+p7Q=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "48Mbjc6HBv8=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_units": 2,
   "size_budget": 128
 }

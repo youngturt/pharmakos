@@ -27,6 +27,7 @@
 //! | A queued capability structure | its blueprint's `cost_dollars` | its draw, as above |
 //! | A Survey mandate's `scout_count` | that many `units.scout.cost_dollars` | that many `power.kw_per_unit` |
 //! | A `wall` target (S2) | its box's voxels, at most, at `structures.wall_cost_per_voxel` | none |
+//! | A `cable` target (S4's slice 3) | the most columns a run is laid on inside one holding, at `structures.cable_cost_per_voxel` ([`Prices::cable_run_most`]) | none |
 //! | A Defend mandate's `picket_scouts` (S2) | as Survey's scouts | as Survey's scouts |
 //! | An Attack mandate with `breach_allowed` (S2) | one `structures.demolition_charge_cost_dollars` a launch, as a possible order only | none |
 //!
@@ -82,6 +83,10 @@
 //!   over the file, so a Generator the route builds adds no supply here, and a
 //!   recycle refunds nothing (its refund follows the beacon's HP at the
 //!   time).
+//! * **Voxels laid again after they are destroyed.** A wall's box and a
+//!   cable's run are priced once; a length cut or broken in the Push is laid
+//!   again (until the work has been whole once, and after that only under
+//!   `rebuild_destroyed`) and paid again, which depends on what happens.
 //! * **Handler bodies and the fallback.** A handler fires at most
 //!   `max_fires` times and may not fire at all; counting it would be the same
 //!   claim about the future.
@@ -124,6 +129,11 @@ const BLUEPRINTS: [(&str, StructureKind); 6] = [
 /// The one blueprint priced per voxel rather than per structure: a `wall`
 /// target fills its `wall_box` (S2's plan, decisions 10 and 40).
 const WALL: &str = "wall";
+
+/// The other blueprint priced per voxel: a `cable` target lays one voxel of
+/// cable in each column of its run that lies in its laying Stake's holding
+/// (S4's slice 3; decisions-log item 270).
+const CABLE: &str = "cable";
 
 /// What one order costs: `$` out of the treasury and `kW` onto the grid.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -330,6 +340,8 @@ pub struct Prices {
     scout: Cost,
     structures: [Cost; 6],
     wall_voxel: Money,
+    cable_voxel: Money,
+    cable_run_most: i64,
     charge: Money,
 }
 
@@ -416,6 +428,24 @@ impl Prices {
                 row(StructureKind::Sentry)?,
             ],
             wall_voxel: Money::new(i64::from(structures.wall_cost_per_voxel)),
+            cable_voxel: Money::new(i64::from(structures.cable_cost_per_voxel)),
+            // A run is laid only in the columns of the laying Stake's holding
+            // (`holdfast.md`, section 8), a disc no wider than the grown
+            // sphere's radius `r` from its middle: a 4-connected run between
+            // two columns of it is at most `2r` across on each axis, so it
+            // takes at most `4r + 1` columns. The sim's own reading of the
+            // radius rows, so the bound grows with a Spire's bonus as the
+            // holding does. The grown radius is the sim's sum of the base row
+            // and the bonus row, an `i16` the sim's loader checked, so the
+            // bound cannot leave an `i64`; the refusal names the bonus row as
+            // the sim's own check of that sum does.
+            cable_run_most: i64::from(rules.grown_sphere_radius_voxels())
+                .checked_mul(4)
+                .and_then(|across| across.checked_add(1))
+                .ok_or(RulesGap::OutOfRange {
+                    field: "structures.resonance_spire_sphere_bonus_voxels",
+                    value: structures.resonance_spire_sphere_bonus_voxels,
+                })?,
             charge: Money::new(i64::from(structures.demolition_charge_cost_dollars)),
         })
     }
@@ -436,6 +466,20 @@ impl Prices {
     #[must_use]
     pub const fn wall_voxel(&self) -> Money {
         self.wall_voxel
+    }
+
+    /// One cable voxel (`structures.cable_cost_per_voxel`; S4's slice 3).
+    #[must_use]
+    pub const fn cable_voxel(&self) -> Money {
+        self.cable_voxel
+    }
+
+    /// The most columns one cable run is laid on: `4r + 1` for the grown
+    /// sphere's radius `r`, the widest holding a Stake can have (module docs'
+    /// table). The bound a cable target commits a seat to, as a wall's box is.
+    #[must_use]
+    pub const fn cable_run_most(&self) -> i64 {
+        self.cable_run_most
     }
 
     /// One demolition charge (`structures.demolition_charge_cost_dollars`;
@@ -665,6 +709,15 @@ fn target_tally(target: &BuildTarget, prices: &Prices) -> Result<Tally, Projecti
         // `i128`, which is past every treasury and is said as such.
         let spend = i128::from(prices.wall_voxel().raw())
             .checked_mul(voxels)
+            .ok_or(ProjectionError::Overflow)?;
+        return Ok(Tally { spend, draw: 0 });
+    }
+    // A cable is priced by the most columns a run is laid on (S4's slice 3),
+    // whichever two Stakes it names, which the view may not place yet: at
+    // most what the playbook commits the seat to, as a wall's box is.
+    if target.blueprint_id == CABLE {
+        let spend = i128::from(prices.cable_voxel().raw())
+            .checked_mul(i128::from(prices.cable_run_most()))
             .ok_or(ProjectionError::Overflow)?;
         return Ok(Tally { spend, draw: 0 });
     }
@@ -960,6 +1013,39 @@ mod tests {
         let tally = Tally::times(prices().scout(), u32::MAX);
         assert_eq!(tally.draw, i128::from(u32::MAX));
         assert_eq!(tally.spend, 10 * i128::from(u32::MAX));
+    }
+
+    /// A `cable` target is priced (S4's slice 3; decisions-log item 270): at
+    /// the most columns one run is laid on inside the widest holding, at the
+    /// cable's price per voxel, and no draw. Before, it was a blueprint the
+    /// table did not price, and `submit_plan` refused every playbook that
+    /// wrote one.
+    #[test]
+    fn a_cable_target_is_priced_at_its_longest_run() {
+        let cable = BuildTarget {
+            blueprint_id: String::from("cable"),
+            ..BuildTarget::default()
+        };
+        let build = mandate_settings::Mandate::Build(BuildSettings {
+            targets: vec![cable],
+            ..BuildSettings::default()
+        });
+        let projection =
+            project(&playbook(vec![place(Some(build))]), economy(), &prices()).expect("priced");
+        let rules = rules();
+        let cost = rules
+            .message()
+            .structures
+            .as_ref()
+            .map(|structures| i64::from(structures.cable_cost_per_voxel))
+            .expect("a structures block");
+        let most = i64::from(rules.grown_sphere_radius_voxels()) * 4 + 1;
+        assert_eq!(prices().cable_run_most(), most);
+        assert_eq!(
+            projection.spend,
+            Money::new(prices().beacon().spend.raw() + cost * most)
+        );
+        assert_eq!(projection.draw_added, Kw::new(0), "a cable draws nothing");
     }
 
     #[test]

@@ -44,7 +44,9 @@ to that tag's version.
   a blast, a charge or an enemy's dig that reaches it, and you are told once; the Stakes beyond
   the cut work as Vouched until drones lay it again, if the Build Stake rebuilds what is
   destroyed. Your own digs leave your cable alone, and no enemy sees your cables (decisions-log
-  item 266).
+  item 266). The Ledger prices each cable at the most its Stake's holding can lay, so a playbook
+  that lays one can be sealed, and it may warn that you spend more than you are likely to have
+  (item 270).
 - **A Sentry says when it reads a challenge.** Your feed tells you when one of your Sentries'
   challenges has run its time, and whether the contact answered: "A Sentry of seat 0 challenged
   another seat's Raider, and no answer came." (decisions-log item 264).

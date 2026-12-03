@@ -505,3 +505,33 @@ fn a_run_that_leaves_the_holding_waits_outside_the_sphere_at_its_first_gap() {
 /// How long the route above holds between its two visits: long enough for
 /// the drones to lay everything inside the holding.
 const HOLD_MS: u32 = 120_000;
+
+/// A cable target is priced by the cable voxel, not the wall voxel (decisions-log
+/// item 270): the Build mandate's choice of the highest-order affordable target
+/// reads `World::structure_cost`, which a cable, with no structure row as a wall
+/// has none, once answered at a wall voxel's price. Held on a table where the two
+/// differ.
+#[test]
+fn a_cable_target_is_priced_at_a_cable_voxel() {
+    let mut message = rules().message().clone();
+    let structures = message.structures.as_mut().expect("the structures block");
+    structures.wall_cost_per_voxel = 1;
+    structures.cable_cost_per_voxel = 3;
+    let world = World::new(&WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: RulesTable::from_message(&message).expect("the varied table loads"),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![180_000],
+            round_limit: 3,
+            first_round: None,
+        },
+    })
+    .expect("the rules table describes a map");
+    let cable = pharmakos_sim::tables::StructureKind::Cable;
+    assert_eq!(world.structure_cost(cable), Money::new(3));
+    assert_eq!(
+        world.structure_cost(pharmakos_sim::tables::StructureKind::Wall),
+        Money::new(1)
+    );
+}

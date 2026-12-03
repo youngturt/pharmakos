@@ -23,10 +23,10 @@
       "beginner": "The seat does not know a vent or seam by that name."
     }
   ],
-  "report_hash": "83CpgbRo1Qw=",
+  "report_hash": "5GVWt9w2T84=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "vsU+SAnq/Hg=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_units": 1,
   "size_budget": 128
 }

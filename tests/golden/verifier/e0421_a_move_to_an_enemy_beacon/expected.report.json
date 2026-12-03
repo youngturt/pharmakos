@@ -23,10 +23,10 @@
       "beginner": "Only an Attack beacon's target can be an enemy beacon. Everywhere else, name one of your own beacons."
     }
   ],
-  "report_hash": "O/TiE3UGGMs=",
+  "report_hash": "RF6gGMqxRh0=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "Ux1bPR2VKrY=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_units": 1,
   "size_budget": 128
 }

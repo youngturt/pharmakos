@@ -29,10 +29,10 @@
       "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
     }
   ],
-  "report_hash": "BE/XCcB0+wU=",
+  "report_hash": "1l3UwsNO8t8=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "O75ZZTEEJII=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_units": 2,
   "size_budget": 128
 }

@@ -6104,6 +6104,29 @@ mod tests {
         }
     }
 
+    /// A playbook that writes a cable target is sealed (decisions-log item
+    /// 270): before, the Ledger did not price a cable, so `submit_plan`'s
+    /// price door refused every such playbook though it qualified.
+    #[test]
+    fn a_playbook_that_lays_a_cable_is_sealed() {
+        let (mut surface, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), false);
+        let ours = seat_token(&mut surface, 0);
+        let playbook = r#"{"schema_version":{"major":1,"minor":0},"meta":{"title":"Lay","author_kind":"HUMAN"},"kind":"PLAYBOOK","declarative":{"route":[{"label":"lay","interface":{"beacon":{"beacon_id":"b_00"},"rows":[{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_01"}}}}]}}]},"fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#;
+        let text = pharmakos_proto::json::write(&Json::String(playbook.to_owned()))
+            .trim_end()
+            .to_owned();
+        let sealed = surface.call(
+            Some(&ours),
+            &request("submit_plan", &format!(r#"{{"playbook_jsonc":{text}}}"#)),
+            &Blind,
+        );
+        assert_eq!(
+            result(&sealed).get("accepted"),
+            Some(&Json::Bool(true)),
+            "{sealed:?}"
+        );
+    }
+
     /// S4's slice 3, cab4: a cable target in `get_beacon`'s detail is named
     /// as it is written, its anchor the near Stake and `cable_to` the far
     /// one, so a removal composed from the detail names it.

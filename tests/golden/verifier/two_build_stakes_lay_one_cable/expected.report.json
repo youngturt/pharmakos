@@ -31,6 +31,13 @@
       ]
     },
     {
+      "code": "W0602",
+      "severity": "WARNING",
+      "path": "/declarative/route/1",
+      "message": "committed spending of $ 290 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook spends more than the seat is likely to have."
+    },
+    {
       "code": "I0001",
       "severity": "INFO",
       "path": "/declarative/route",
@@ -50,10 +57,10 @@
       "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
     }
   ],
-  "report_hash": "XMHjTBqYqt4=",
+  "report_hash": "bOugupXVauk=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "sec/6rHKhyM=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_units": 4,
   "size_budget": 128
 }
