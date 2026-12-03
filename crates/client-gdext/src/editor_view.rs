@@ -281,6 +281,17 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         vouches.push(&beacon.to_variant());
     }
     state.set(&"planned_vouches".to_variant(), &vouches.to_variant());
+    // The beacons the text puts on the roll, and strikes from it, by hand (S4's slice 3).
+    for (key, beacons) in [
+        ("planned_commissions", editor.planned_commissions()),
+        ("planned_strikes", editor.planned_strikes()),
+    ] {
+        let mut list = VarArray::new();
+        for beacon in beacons {
+            list.push(&beacon.to_variant());
+        }
+        state.set(&key.to_variant(), &list.to_variant());
+    }
 }
 
 /// The E0601 checkbox as the panel draws it: `shown`, `checked`, `enabled` (only the door
@@ -961,6 +972,10 @@ fn build_array(marks: &[BuildMark]) -> VarArray {
                 one.set(&"at".to_variant(), &Vector3i::new(*x, *y, *z).to_variant());
             }
             BuildAnchor::On(id) => one.set(&"feature".to_variant(), &id.to_variant()),
+            BuildAnchor::Cable([from, to]) => {
+                one.set(&"from".to_variant(), &from.to_variant());
+                one.set(&"to".to_variant(), &to.to_variant());
+            }
             BuildAnchor::Unknown => {}
         }
         one.set(

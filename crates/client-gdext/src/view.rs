@@ -159,6 +159,9 @@ pub enum EntityKind {
     /// A structure on a destroyed beacon, turned neutral (S2). Owned by nobody: the wire
     /// spells its owner `""`.
     Ruin,
+    /// A buried cable between two of this seat's Stakes (S4's slice 3): this seat's own, or
+    /// any for a no-fog spectator. Drawn as a line between the two beacons it names.
+    Cable,
     /// A kind the schema declares and this build has no marker for (today only
     /// `KIND_UNSPECIFIED`, or a number with no name). Drawn as a generic marker rather than
     /// dropped: the server decided the viewer may see it.
@@ -181,6 +184,7 @@ impl EntityKind {
             Self::Shell => "shell",
             Self::Wreck => "wreck",
             Self::Ruin => "ruin",
+            Self::Cable => "cable",
             Self::Unknown => "unknown",
         }
     }
@@ -196,6 +200,7 @@ impl EntityKind {
             Ok(view_entity::Kind::Shell) => Self::Shell,
             Ok(view_entity::Kind::Wreck) => Self::Wreck,
             Ok(view_entity::Kind::Ruin) => Self::Ruin,
+            Ok(view_entity::Kind::Cable) => Self::Cable,
             Ok(view_entity::Kind::Unspecified) | Err(_) => Self::Unknown,
         }
     }
@@ -249,6 +254,23 @@ pub struct Entity {
     pub building: bool,
     /// A beacon's holdfast, as sent (S4's slice 2); `None` on everything else.
     pub holdfast: Option<Holdfast>,
+    /// A cable's line, as sent (S4's slice 3); `None` on everything else.
+    pub cable: Option<CableLine>,
+    /// On a unit, the Stakes whose marks name it, by this viewer's names, as sent (S4's slice
+    /// 3; `ViewEntity.marked_by`). Empty on a unit no mark names, and on everything else.
+    pub marked_by: Vec<String>,
+}
+
+/// A cable as the view sends it (`ViewEntity.cable_ends`, `whole`, `cut_at`; S4's slice 3):
+/// what is drawn, never what it carries.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct CableLine {
+    /// Its two Stakes, by this viewer's names, in the order the sim walks its run.
+    pub ends: [String; 2],
+    /// Whether it is whole now, as the sim's network read it.
+    pub whole: bool,
+    /// Where it is first missing, in the SIM's axes, on a cable that is not whole.
+    pub cut_at: Option<[i32; 3]>,
 }
 
 /// A look's primitive, as `ViewEntity.Look.Shape` names it.
@@ -564,6 +586,11 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         Some(building) => building,
     };
     let holdfast = holdfast_of(entity, kind).map_err(refused)?;
+    let cable = cable_of(entity, kind).map_err(refused)?;
+    // A mark names a unit: one on anything else is drawn nowhere the gateway said.
+    if !entity.marked_by.is_empty() && kind != EntityKind::Unit {
+        return Err(refused("is said to be marked and is no unit"));
+    }
     Ok(Entity {
         id: entity.id.clone(),
         kind,
@@ -578,7 +605,49 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         title: entity.title.clone(),
         building,
         holdfast,
+        cable,
+        marked_by: entity.marked_by.clone(),
     })
+}
+
+/// A view entity's cable (S4's slice 3): the schema sets two ends and whether it is whole on
+/// every cable and on nothing else, and a cut only on a cable that is not whole.
+///
+/// # Errors
+///
+/// Why the cable is drawn nowhere the gateway said: a cable's fields on anything but a cable;
+/// a cable without its two ends, or with one end twice, or without whether it is whole; a cut
+/// on a whole cable.
+fn cable_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<CableLine>, &'static str> {
+    if kind != EntityKind::Cable {
+        return if entity.cable_ends.is_empty() && entity.whole.is_none() && entity.cut_at.is_none()
+        {
+            Ok(None)
+        } else {
+            Err("carries a cable's line and is no cable")
+        };
+    }
+    let [from, to] = entity.cable_ends.as_slice() else {
+        return Err("is a cable without its two ends");
+    };
+    if from == to {
+        return Err("is a cable with one Stake at both ends");
+    }
+    let whole = entity
+        .whole
+        .ok_or("is a cable that says nothing of being whole")?;
+    let cut_at = entity
+        .cut_at
+        .as_ref()
+        .map(|voxel| [voxel.x, voxel.y, voxel.z]);
+    if whole && cut_at.is_some() {
+        return Err("is a whole cable with a cut");
+    }
+    Ok(Some(CableLine {
+        ends: [from.clone(), to.clone()],
+        whole,
+        cut_at,
+    }))
 }
 
 /// A view entity's holdfast (S4's slice 2): the schema sets a grade on every beacon and on
@@ -1742,6 +1811,69 @@ mod tests {
             unnamed,
             level,
             pip_when_vouched,
+        ] {
+            let id = refused.id.clone();
+            let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
+            assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
+        }
+    }
+
+    /// A cable and a mark are carried as sent (S4's slice 3): a cable's two ends, whether it
+    /// is whole and its first gap where it is not; a unit's marking Stakes. A cable's fields on
+    /// anything but a cable, a cable without two different ends or without whether it is whole,
+    /// a cut on a whole cable, and a mark on anything but a unit refuse the page rather than
+    /// drawing a line nobody sent.
+    #[test]
+    fn a_cable_and_a_mark_are_carried_as_sent_and_misplaced_ones_are_refused() {
+        let cable = |id: &str, ends: &[&str], whole: Option<bool>, cut: Option<[i32; 3]>| {
+            let mut one = entity(id, view_entity::Kind::Cable, "seat.0");
+            one.cable_ends = ends.iter().map(|end| (*end).to_owned()).collect();
+            one.whole = whole;
+            one.cut_at = cut.map(|[x, y, z]| Voxel { x, y, z });
+            one
+        };
+        let mut marked = entity("u_1", view_entity::Kind::Unit, "seat.1");
+        marked.marked_by = vec!["b_00".to_owned(), "b_02".to_owned()];
+        let page = decode_page(&with_entities(vec![
+            cable("c_1", &["b_00", "b_02"], Some(true), None),
+            cable("c_2", &["b_02", "b_03"], Some(false), Some([4, 5, 6])),
+            marked,
+        ]))
+        .expect("decodes");
+        let lines: Vec<Option<CableLine>> =
+            page.entities.iter().map(|one| one.cable.clone()).collect();
+        assert_eq!(
+            lines,
+            [
+                Some(CableLine {
+                    ends: ["b_00".to_owned(), "b_02".to_owned()],
+                    whole: true,
+                    cut_at: None,
+                }),
+                Some(CableLine {
+                    ends: ["b_02".to_owned(), "b_03".to_owned()],
+                    whole: false,
+                    cut_at: Some([4, 5, 6]),
+                }),
+                None,
+            ]
+        );
+        assert_eq!(
+            page.entities.last().map(|one| one.marked_by.clone()),
+            Some(vec!["b_00".to_owned(), "b_02".to_owned()])
+        );
+
+        let mut ends_on_a_beacon = entity("b_09", view_entity::Kind::Beacon, "seat.0");
+        ends_on_a_beacon.cable_ends = vec!["b_00".to_owned(), "b_02".to_owned()];
+        let mut mark_on_a_beacon = entity("b_08", view_entity::Kind::Beacon, "seat.0");
+        mark_on_a_beacon.marked_by = vec!["b_00".to_owned()];
+        for refused in [
+            cable("c_3", &["b_00"], Some(true), None),
+            cable("c_4", &["b_00", "b_00"], Some(true), None),
+            cable("c_5", &["b_00", "b_02"], None, None),
+            cable("c_6", &["b_00", "b_02"], Some(true), Some([1, 1, 1])),
+            ends_on_a_beacon,
+            mark_on_a_beacon,
         ] {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);

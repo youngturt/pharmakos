@@ -3178,8 +3178,15 @@ fn build_targets(
             .get(row)
             .copied()
             .ok_or_else(|| missing("description", row))?;
-        let anchor = target_anchor(table, row, description, &features)?;
         let wait = target_wait_of(table, row)?;
+        // A cable is written between two of the seat's Stakes, so it is
+        // named as it was written, by its two ends' `b_NN`s, and a removal
+        // composed from this answer names it the same way (S4's slice 3).
+        let cable = cable_names(world, table, row, blueprint)?;
+        let anchor = match &cable {
+            Some([near, _]) => beacon_ref(near),
+            None => target_anchor(table, row, description, &features)?,
+        };
         let mut entries = vec![
             (
                 String::from("blueprint_id"),
@@ -3199,6 +3206,9 @@ fn build_targets(
         if blueprint == pharmakos_sim::tables::StructureKind::Wall {
             entries.push((String::from("wall_box"), wall_box(table, row)?));
         }
+        if let Some([_, far]) = &cable {
+            entries.push((String::from("cable_to"), beacon_ref_body(far)));
+        }
         found.push((order, row, Json::Object(entries), wait));
     }
     found.sort_by_key(|(order, row, _, _)| (*order, *row));
@@ -3206,6 +3216,72 @@ fn build_targets(
         .into_iter()
         .map(|(_, _, target, wait)| (target, wait))
         .collect())
+}
+
+/// A cable target's two Stakes by `b_NN`, near end first as it was written,
+/// or `None` for any other blueprint.
+///
+/// # Errors
+///
+/// As [`own_stake_name`], and [`crate::error::Code::Internal`] when the
+/// table's cable column lacks the row.
+fn cable_names(
+    world: &pharmakos_sim::world::World,
+    table: &pharmakos_sim::tables::TargetTable,
+    row: usize,
+    blueprint: pharmakos_sim::tables::StructureKind,
+) -> Result<Option<[String; 2]>, Error> {
+    if blueprint != pharmakos_sim::tables::StructureKind::Cable {
+        return Ok(None);
+    }
+    let ends = table.cable_ends().get(row).copied().ok_or_else(|| {
+        Error::internal(said!(
+            "the target table has no {} in row {}",
+            pharmakos_proto::json::grammar::quoted("cable ends"),
+            row
+        ))
+    })?;
+    Ok(Some([
+        own_stake_name(world, ends[0])?,
+        own_stake_name(world, ends[1])?,
+    ]))
+}
+
+/// A live own Stake's `b_NN`, from its ordinal.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a beacon with no live row, which a
+/// cable target never names: the sim forgets a cable's targets with its end.
+fn own_stake_name(
+    world: &pharmakos_sim::world::World,
+    beacon: pharmakos_sim::tables::BeaconId,
+) -> Result<String, Error> {
+    let beacons = world.beacons();
+    let ordinal = beacons
+        .row_of(beacon)
+        .ok()
+        .and_then(|row| beacons.ordinals().get(row.index()).copied())
+        .ok_or_else(|| {
+            Error::internal(said!(
+                "a cable target names beacon {}, which has no live row",
+                beacon.raw()
+            ))
+        })?;
+    Ok(pharmakos_sim::tables::own_beacon_name(ordinal))
+}
+
+/// `{"beacon_id": "<name>"}`, a `gp.v1.BeaconRef` by name.
+fn beacon_ref_body(name: &str) -> Json {
+    Json::Object(vec![(
+        String::from("beacon_id"),
+        Json::String(name.to_owned()),
+    )])
+}
+
+/// A `gp.v1.Location` anchored on the beacon `name`.
+fn beacon_ref(name: &str) -> Json {
+    Json::Object(vec![(String::from("beacon_anchor"), beacon_ref_body(name))])
 }
 
 /// Why the Build target at `row` waits, from the target table's wait column

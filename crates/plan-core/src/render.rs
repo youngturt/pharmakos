@@ -1750,8 +1750,14 @@ pub fn target_line(target: &pharmakos_proto::gp::v1::BuildTarget) -> String {
             ),
         }
     };
+    // A cable's far end (S4's slice 3), so two cables from one Stake read
+    // apart (decisions-log item 269 (2)).
+    let far = match target.cable_to.as_ref() {
+        Some(far) => format!(" {} {}", s::CABLE_TO, beacon(Some(far))),
+        None => String::new(),
+    };
     format!(
-        "{name} at {}{}{}",
+        "{name} at {}{far}{}{}",
         location(target.anchor.as_ref()),
         box_words(target),
         point_clause(target)

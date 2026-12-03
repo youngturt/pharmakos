@@ -249,6 +249,9 @@ struct ViewerState {
     structures: Vec<(u64, String)>,
     /// The wrecks this viewer has been shown, by wreck id.
     wrecks: Vec<(u64, String)>,
+    /// The cables this viewer has been shown (S4's slice 3), by their two
+    /// ends' beacon ids ([`cable_key`]).
+    cables: Vec<(u64, String)>,
     /// The walls this viewer has been shown by an own wall target's key
     /// (S3's `probw`): the viewer's own walls, or any for a no-fog spectator.
     walls: Vec<(WallKey, String)>,
@@ -285,6 +288,7 @@ impl ViewerState {
             units: Vec::new(),
             structures: Vec::new(),
             wrecks: Vec::new(),
+            cables: Vec::new(),
             walls: Vec::new(),
             wall_groups: Vec::new(),
             walls_minted: 0,
@@ -958,6 +962,22 @@ impl ViewFeed {
         ViewFeed::handle(&mut self.viewers, viewer, u64::from(id), Space::Wreck)
     }
 
+    /// This viewer's opaque handle for a cable, `c_N`, minted on first sight
+    /// by its two ends (S4's slice 3). As [`ViewFeed::unit_handle`]: a cable
+    /// is named by the Stakes it joins, which stay its ends for as long as it
+    /// is listed.
+    ///
+    /// # Errors
+    ///
+    /// As [`ViewFeed::unit_handle`].
+    pub fn cable_handle(
+        &mut self,
+        viewer: Viewer,
+        ends: [pharmakos_sim::tables::BeaconId; 2],
+    ) -> Result<String, Error> {
+        ViewFeed::handle(&mut self.viewers, viewer, cable_key(ends), Space::Cable)
+    }
+
     /// This viewer's opaque handle for a shell in flight, `p_N`, minted on
     /// first sight. A shell has no id of its own in the sim's table (its rows
     /// compact as shells land), so it is keyed by what makes it one shell
@@ -1389,6 +1409,7 @@ impl ViewFeed {
             Space::Unit => ("u_", &mut state.units),
             Space::Structure => ("s_", &mut state.structures),
             Space::Wreck => ("w_", &mut state.wrecks),
+            Space::Cable => ("c_", &mut state.cables),
         };
         if let Some((_, handle)) = table.iter().find(|(held, _)| *held == id) {
             return Ok(handle.clone());
@@ -1413,6 +1434,14 @@ enum Space {
     Structure,
     /// A wreck, `w_N`.
     Wreck,
+    /// A cable, `c_N` (S4's slice 3).
+    Cable,
+}
+
+/// A cable's key among a viewer's handles: its two ends' beacon ids, the
+/// lower first as the sim names it, packed into one number.
+fn cable_key(ends: [pharmakos_sim::tables::BeaconId; 2]) -> u64 {
+    (u64::from(ends[0].raw()) << 32) | u64::from(ends[1].raw())
 }
 
 /// What makes one shell in flight one shell: its firer, with the id's
@@ -1550,13 +1579,15 @@ fn entitled_bytes<V: Vision>(
     vision: &V,
 ) -> Result<Vec<u8>, Error> {
     let world = voxels.chunk_bytes(chunk).ok_or_else(|| unmapped(chunk))?;
-    if unfogged {
-        return Ok(chunk_rle::encode(world.as_slice()));
-    }
     let Some(seat) = seat else {
-        // No seat, no sight, and the policy has not lifted: the generated map
-        // and nothing of what happened to it.
-        return Ok(generated.to_vec());
+        // A spectator with no fog sees the world whole; one with fog, no
+        // sight, and the policy has not lifted: the generated map and nothing
+        // of what happened to it.
+        return Ok(if unfogged {
+            chunk_rle::encode(world.as_slice())
+        } else {
+            generated.to_vec()
+        });
     };
     let base = chunk_rle::decode(generated).map_err(|error| {
         Error::internal(said!(
@@ -1582,11 +1613,18 @@ fn entitled_bytes<V: Vision>(
         // cannot be seen by an enemy"): the voxel is drawn as the map made
         // it. The generated map holds no cable, so a cable voxel is always a
         // change from it.
+        // A seat whose fog has lifted (a casual match, a seat out of the
+        // match, a match that has ended) still never sees it (decisions-log
+        // item 269 (1)).
         if pharmakos_sim::voxels::Material::from_raw(current)
             .cable_of()
             .is_some_and(|owner| owner != seat)
         {
             out.push(pristine);
+            continue;
+        }
+        if unfogged {
+            out.push(current);
             continue;
         }
         // The voxel order inside a chunk is x + 32y + 1024z (item 92), so the

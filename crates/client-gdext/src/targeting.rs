@@ -466,6 +466,9 @@ pub enum BuildAnchor {
     Voxel([i32; 3]),
     /// `on` a feature by its name, as written.
     On(String),
+    /// A cable between two beacons, by the ids written as its anchor's `beacon_anchor` and its
+    /// `cable_to` (S4's slice 3).
+    Cable([String; 2]),
     /// An anchor this lax walk cannot read (a description, a shape it does not know): not drawn.
     Unknown,
 }
@@ -477,6 +480,7 @@ impl BuildAnchor {
         match self {
             Self::Voxel(_) => "voxel",
             Self::On(_) => "on",
+            Self::Cable(_) => "cable",
             Self::Unknown => "unknown",
         }
     }
@@ -565,8 +569,23 @@ fn build_mark(pointer: String, target: &Json) -> BuildMark {
         Some(Json::String(id)) => id.clone(),
         Some(_) | None => String::new(),
     };
-    let anchor = match target.get("anchor") {
-        Some(anchor) => match anchor.get("voxel") {
+    let beacon_id = |reference: Option<&Json>| match reference.and_then(|reference| {
+        reference
+            .get("beacon_id")
+            .or_else(|| reference.get("beaconId"))
+    }) {
+        Some(Json::String(id)) => Some(id.clone()),
+        Some(_) | None => None,
+    };
+    let near = beacon_id(target.get("anchor").and_then(|anchor| {
+        anchor
+            .get("beacon_anchor")
+            .or_else(|| anchor.get("beaconAnchor"))
+    }));
+    let far = beacon_id(target.get("cable_to").or_else(|| target.get("cableTo")));
+    let anchor = match (near, far, target.get("anchor")) {
+        (Some(near), Some(far), _) => BuildAnchor::Cable([near, far]),
+        (_, _, Some(anchor)) => match anchor.get("voxel") {
             Some(voxel) => match voxel_axes(voxel) {
                 Some(at) => BuildAnchor::Voxel(at),
                 None => BuildAnchor::Unknown,
@@ -579,7 +598,7 @@ fn build_mark(pointer: String, target: &Json) -> BuildMark {
                 Some(_) | None => BuildAnchor::Unknown,
             },
         },
-        None => BuildAnchor::Unknown,
+        (_, _, None) => BuildAnchor::Unknown,
     };
     let wall_box = target
         .get("wall_box")
@@ -684,39 +703,80 @@ pub fn planned_turns(text: &str) -> Vec<TurnMark> {
 /// is not JSON once its comments are gone names none.
 #[must_use]
 pub fn planned_vouches(text: &str) -> Vec<String> {
-    fn vouches(rows: &Json) -> bool {
+    planned_presses(text, PressKind::Vouch)
+}
+
+/// A press row's kind, as `gp.v1.PressRow.Kind` names it (S4's slices 2 and 3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PressKind {
+    /// `VOUCH`, 1.
+    Vouch,
+    /// `COMMISSION`, 2: on the roll by hand.
+    Commission,
+    /// `STRIKE`, 3: struck from the roll by hand.
+    Strike,
+}
+
+impl PressKind {
+    /// Its name in proto JSON.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Vouch => "VOUCH",
+            Self::Commission => "COMMISSION",
+            Self::Strike => "STRIKE",
+        }
+    }
+
+    /// Its number in proto JSON.
+    const fn number(self) -> &'static str {
+        match self {
+            Self::Vouch => "1",
+            Self::Commission => "2",
+            Self::Strike => "3",
+        }
+    }
+}
+
+/// Every beacon the playbook `text` presses `kind` at, by its `b_NN`, in the file's order and
+/// once each: the beacon an interface names (`beacon.beacon_id`, in either of proto JSON's
+/// spellings) whose rows hold a `press` of that kind (by name or by its number). Read laxly,
+/// like [`planned_turns`], so the visit menu offers no second press of a kind where the text
+/// already holds one (S4's slices 2 and 3): whether the press can work is the verifier's. A text
+/// that is not JSON once its comments are gone names none.
+#[must_use]
+pub fn planned_presses(text: &str, kind: PressKind) -> Vec<String> {
+    fn presses(rows: &Json, kind: PressKind) -> bool {
         let Json::Array(rows) = rows else {
             return false;
         };
-        rows.iter().any(|row| {
-            matches!(
-                row.get("press").and_then(|press| press.get("kind")),
-                Some(Json::String(kind)) if kind == "VOUCH"
-            ) || matches!(
-                row.get("press").and_then(|press| press.get("kind")),
-                Some(Json::Number(kind)) if kind == "1"
-            )
-        })
+        rows.iter().any(
+            |row| match row.get("press").and_then(|press| press.get("kind")) {
+                Some(Json::String(named)) => named == kind.name(),
+                Some(Json::Number(number)) => number == kind.number(),
+                _ => false,
+            },
+        )
     }
-    fn walk(value: &Json, out: &mut Vec<String>) {
+    fn walk(value: &Json, kind: PressKind, out: &mut Vec<String>) {
         match value {
             Json::Object(entries) => {
                 let beacon = value
                     .get("beacon")
                     .and_then(|beacon| beacon.get("beacon_id").or_else(|| beacon.get("beaconId")));
                 if let (Some(Json::String(id)), Some(rows)) = (beacon, value.get("rows"))
-                    && vouches(rows)
+                    && presses(rows, kind)
                     && !out.contains(id)
                 {
                     out.push(id.clone());
                 }
                 for (_, child) in entries {
-                    walk(child, out);
+                    walk(child, kind, out);
                 }
             }
             Json::Array(items) => {
                 for item in items {
-                    walk(item, out);
+                    walk(item, kind, out);
                 }
             }
             _ => {}
@@ -726,7 +786,7 @@ pub fn planned_vouches(text: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    walk(&document, &mut out);
+    walk(&document, kind, &mut out);
     out
 }
 
@@ -807,10 +867,42 @@ pub(crate) fn at_pointer<'a>(document: &'a Json, pointer: &str) -> Option<&'a Js
 mod tests {
     use super::*;
 
-    /// **The planned turns are read as written** (decisions-log item 256): each `install_rote`
-    /// row's turn, in either spelling, with its tower and facing; north when the facing is left
-    /// out; a facing that is no `u32` names none; a turn with no readable tower and a row with no
-    /// turn are not listed.
+    /// **A planned cable is read by its two Stakes** (S4's slice 3): a Build target whose anchor
+    /// is a `beacon_anchor` and which names a `cable_to` is a cable between the two, and a
+    /// commission press names its beacon.
+    #[test]
+    fn a_planned_cable_is_read_by_its_two_stakes() {
+        let text = r#"{"route":[{"interface":{"beacon":{"beacon_id":"b_00"},"rows":[
+            {"add_build_target":{"target":{"blueprint_id":"cable",
+              "anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_02"}}}},
+            {"press":{"kind":"COMMISSION"}}]}}]}"#;
+        let marks = build_targets(text);
+        assert_eq!(marks.len(), 1, "{marks:?}");
+        assert_eq!(
+            marks.first().map(|mark| &mark.anchor),
+            Some(&BuildAnchor::Cable(["b_00".to_owned(), "b_02".to_owned()]))
+        );
+        assert_eq!(planned_presses(text, PressKind::Commission), ["b_00"]);
+        // Each kind by name and by number, and no kind read as another.
+        let pressed = r#"{"route":[
+            {"interface":{"beacon":{"beacon_id":"b_01"},"rows":[{"press":{"kind":"VOUCH"}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_02"},"rows":[{"press":{"kind":2}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_03"},"rows":[{"press":{"kind":"STRIKE"}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_04"},"rows":[{"press":{"kind":3}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_05"},"rows":[{"press":{"kind":"COMMISSION"}}]}}]}"#;
+        assert_eq!(planned_presses(pressed, PressKind::Vouch), ["b_01"]);
+        assert_eq!(
+            planned_presses(pressed, PressKind::Commission),
+            ["b_02", "b_05"]
+        );
+        assert_eq!(
+            planned_presses(pressed, PressKind::Strike),
+            ["b_03", "b_04"]
+        );
+    }
+
+    /// **The planned vouches are read as written** (S4's slice 2): a vouch press by name or by
+    /// number, once per beacon, in the file's order; no strike where none is written.
     #[test]
     fn the_planned_vouches_are_read_as_written() {
         let text = r#"// a vouch, a number-spelt vouch, a turn and a repeat
@@ -822,8 +914,13 @@ mod tests {
             ]}}"#;
         assert_eq!(planned_vouches(text), ["b_00", "b_02"]);
         assert!(planned_vouches("not json").is_empty());
+        assert!(planned_presses(text, PressKind::Strike).is_empty());
     }
 
+    /// **The planned turns are read as written** (decisions-log item 256): each `install_rote`
+    /// row's turn, in either spelling, with its tower and facing; north when the facing is left
+    /// out; a facing that is no `u32` names none; a turn with no readable tower and a row with no
+    /// turn are not listed.
     #[test]
     fn the_planned_turns_are_read_as_written() {
         let text = r#"{"declarative":{"route":[{"interface":{"rows":[

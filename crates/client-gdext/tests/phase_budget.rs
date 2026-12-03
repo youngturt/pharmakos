@@ -70,6 +70,8 @@ fn recap_then_burst(continue_after: usize, latency: usize, seat_first: bool) -> 
         title: String::new(),
         building: false,
         holdfast: None,
+        cable: None,
+        marked_by: Vec::new(),
     }]);
 
     let mut in_transit: Vec<(usize, usize, String)> = Vec::new();

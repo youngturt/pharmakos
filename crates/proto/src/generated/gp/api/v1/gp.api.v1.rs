@@ -3449,6 +3449,32 @@ pub struct ViewEntity {
     /// with no fog, and only while the beacon is not yet vouched by hand. Unset on everything but a beacon.
     #[prost(bool, optional, tag="22")]
     pub entered: ::core::option::Option<bool>,
+    /// A cable's two Stakes, by this viewer's names for them, in the order the
+    /// sim walks its run (from the lower beacon id), so a client draws the line
+    /// between the two beacons it lists (S4's slice 3). Set exactly on a CABLE.
+    #[prost(string, repeated, tag="23")]
+    pub cable_ends: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Whether every column of a cable's run holds its cable now, as the
+    /// sim's network read it at the last tick's end: a cut cable joins
+    /// nothing, and a whole one joins two Stakes that are both on the roll.
+    /// Set exactly on a CABLE.
+    #[prost(bool, optional, tag="24")]
+    pub whole: ::core::option::Option<bool>,
+    /// The first column of a cable's run, walked from its first end, that holds
+    /// none of its cable: where it is cut, or where it is yet to be laid. Its
+    /// `z` is the first end's beacon's, so a client draws it on the cable's
+    /// line; the height of the ground there is not told, since it may lie under
+    /// the seat's fog. Set on a CABLE that is not whole, and on nothing else.
+    #[prost(message, optional, tag="25")]
+    pub cut_at: ::core::option::Option<super::super::v1::Voxel>,
+    /// On a unit: the Stakes, by this viewer's names, whose machines hold a mark
+    /// of it now (S4's slice 3; holdfast.md, section 4): a mark is a report the
+    /// seat's network carries, which the client draws as a line from each Stake
+    /// to the unit. Told only to the seat whose marks they are, and to a
+    /// spectator with no fog. Empty on a unit nobody's marks name, and on
+    /// everything else.
+    #[prost(string, repeated, tag="26")]
+    pub marked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {
@@ -3575,6 +3601,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".i
         /// A structure on a destroyed beacon, turned neutral: inert, unrepairable,
         /// salvageable by anyone (spec section 2).
         Ruin = 6,
+        /// A buried cable between two of a seat's Stakes (S4's slice 3). OWN
+        /// CABLES ONLY, and every cable for a spectator with no fog: another
+        /// seat's cable is never listed to a seat, as its voxels are never drawn
+        /// for one, even once its fog has lifted. Its `at`
+        /// is its first end's beacon's place, and its id is `c_N`, a handle this
+        /// viewer was given in the order it first saw the cable.
+        Cable = 7,
     }
     impl Kind {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3590,6 +3623,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".i
                 Self::Shell => "SHELL",
                 Self::Wreck => "WRECK",
                 Self::Ruin => "RUIN",
+                Self::Cable => "CABLE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3602,6 +3636,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".i
                 "SHELL" => Some(Self::Shell),
                 "WRECK" => Some(Self::Wreck),
                 "RUIN" => Some(Self::Ruin),
+                "CABLE" => Some(Self::Cable),
                 _ => None,
             }
         }

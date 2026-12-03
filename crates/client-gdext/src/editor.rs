@@ -829,9 +829,9 @@ pub enum RuleEditRefusal {
     /// The blueprint names no anchor shape this build knows (`VocabularyEntry.anchor_shape`
     /// unset or unknown): no anchor pick is guessed for it.
     NoAnchorShape,
-    /// The blueprint is a cable, laid between two Stakes (`AnchorShape::Stakes`; S4's slice 3),
-    /// and this editor has no pick for two Stakes: the file is where it is written.
-    NoStakesPick,
+    /// A cable's second click named the Stake its first did (S4's slice 3): a cable joins two
+    /// Stakes, so the pick stays on for another.
+    OneStakeTwice,
     /// The route of the text an edit is made against could not be read, so the step a Visit
     /// & change number row appends cannot be named for the gateway to write its value into.
     RouteUnread,
@@ -896,7 +896,7 @@ impl RuleEditRefusal {
             Self::NotThisKind(_) => "not_this_kind",
             Self::ArmNotHere(_) => "arm_not_here",
             Self::NoAnchorShape => "no_anchor_shape",
-            Self::NoStakesPick => "no_stakes_pick",
+            Self::OneStakeTwice => "one_stake_twice",
             Self::RouteUnread => "route_unread",
             Self::NoVocabulary => "no_vocabulary",
             Self::NotInRule => "not_in_rule",
@@ -974,6 +974,13 @@ enum PickOn {
         beacon: String,
         blueprint: String,
         first: Option<[i32; 3]>,
+    },
+    /// A cable's two Stakes (S4's slice 3): two map clicks on beacons, its ends; `first` is the
+    /// first click's beacon once it came.
+    Cable {
+        beacon: String,
+        blueprint: String,
+        first: Option<String>,
     },
 }
 
@@ -1614,6 +1621,10 @@ pub struct Editor {
     /// The beacons the text on screen vouches for by hand (S4's slice 2), so Visit & change
     /// offers no second vouch there.
     vouch_marks: Vec<String>,
+    /// The beacons the text on screen puts on the roll, and strikes from it, by hand (S4's
+    /// slice 3), so Visit & change offers no second press of either there.
+    commission_marks: Vec<String>,
+    strike_marks: Vec<String>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -2228,6 +2239,20 @@ impl Editor {
         &self.vouch_marks
     }
 
+    /// The beacons the text on screen puts on the roll by hand, in the file's order
+    /// ([`targeting::planned_presses`]; S4's slice 3).
+    #[must_use]
+    pub fn planned_commissions(&self) -> &[String] {
+        &self.commission_marks
+    }
+
+    /// The beacons the text on screen strikes from the roll by hand, in the file's order
+    /// ([`targeting::planned_presses`]; S4's slice 3).
+    #[must_use]
+    pub fn planned_strikes(&self) -> &[String] {
+        &self.strike_marks
+    }
+
     /// The chips: what each feature reference in the text reads now, in the file's order.
     #[must_use]
     pub fn chips(&self) -> &[Chip] {
@@ -2467,17 +2492,20 @@ impl Editor {
     pub fn picking(&self) -> Option<usize> {
         match self.picking.as_ref() {
             Some(PickOn::Chip { chip, .. }) => Some(*chip),
-            Some(PickOn::Anchor { .. } | PickOn::WallBox { .. }) | None => None,
+            Some(PickOn::Anchor { .. } | PickOn::WallBox { .. } | PickOn::Cable { .. }) | None => {
+                None
+            }
         }
     }
 
-    /// Whether the next map click is a Build target's anchor, or one of a wall box's two corners
-    /// (Visit & change's "Add a build target", decisions-log item 160 (4); S3's `fixq`).
+    /// Whether the next map click is a Build target's anchor, one of a wall box's two corners, or
+    /// one of a cable's two Stakes (Visit & change's "Add a build target", decisions-log item 160
+    /// (4); S3's `fixq`; S4's slice 3).
     #[must_use]
     pub const fn anchoring(&self) -> bool {
         matches!(
             self.picking,
-            Some(PickOn::Anchor { .. } | PickOn::WallBox { .. })
+            Some(PickOn::Anchor { .. } | PickOn::WallBox { .. } | PickOn::Cable { .. })
         )
     }
 
@@ -2504,13 +2532,23 @@ impl Editor {
         {
             return self.pick_corner(&beacon, &blueprint, first, target);
         }
+        if let Some(PickOn::Cable {
+            beacon,
+            blueprint,
+            first,
+        }) = self.picking.clone()
+        {
+            return self.pick_stake(&beacon, &blueprint, first, target);
+        }
         if let Some(asked) = self.compose_for_chip(target) {
             return asked;
         }
         let outcome = self.pick_patch(target);
         let on = match self.picking.as_ref() {
             Some(PickOn::Chip { pointer, .. }) => pointer.clone(),
-            Some(PickOn::Anchor { .. } | PickOn::WallBox { .. }) | None => String::new(),
+            Some(PickOn::Anchor { .. } | PickOn::WallBox { .. } | PickOn::Cable { .. }) | None => {
+                String::new()
+            }
         };
         if !matches!(
             outcome,
@@ -2658,6 +2696,46 @@ impl Editor {
             }
         }
         Ok(())
+    }
+
+    /// A cable's Stake click (S4's slice 3): a beacon only. The first is kept and the pick stays
+    /// on for the second; the second, another beacon, makes the Visit & change row, one
+    /// `add_build_target` whose anchor is the first Stake and whose `cable_to` is the second. A
+    /// click on anything but a beacon, or on the first Stake again, is refused with its words and
+    /// the pick stays on. Whether both are the seat's own Stakes is the verifier's (`E0519`).
+    fn pick_stake(
+        &mut self,
+        beacon: &str,
+        blueprint: &str,
+        first: Option<String>,
+        target: &Target,
+    ) -> Result<(), RuleEditRefusal> {
+        let Target::Beacon(stake) = target else {
+            return Err(self.refuse_rule_edit(RuleEditRefusal::NotThisKind("beacon")));
+        };
+        if let Err(refusal) = self.visit_gate(beacon) {
+            self.picking = None;
+            return Err(self.refuse_rule_edit(refusal));
+        }
+        match first {
+            None => {
+                self.picking = Some(PickOn::Cable {
+                    beacon: beacon.to_owned(),
+                    blueprint: blueprint.to_owned(),
+                    first: Some(stake.clone()),
+                });
+                self.say("cable_second", "");
+                Ok(())
+            }
+            Some(first) if first == *stake => {
+                Err(self.refuse_rule_edit(RuleEditRefusal::OneStakeTwice))
+            }
+            Some(first) => {
+                self.picking = None;
+                let row = vocabulary::cable_row(blueprint, &first, stake);
+                self.ask_visit(beacon, Ok(row), None)
+            }
+        }
     }
 
     /// Remove the rule (or route step) `named` of the rendering it was drawn in: one `remove`
@@ -3256,7 +3334,8 @@ impl Editor {
     /// Add a Build target of blueprint `which` (as `get_vocabulary` sent it) at beacon
     /// `beacon`, by the anchor shape the gateway names for it: for a point, the next map click on
     /// ground or a vent is its anchor; for a box (a wall), the next two clicks on ground are its
-    /// corners, and the gateway composes the box (`compose_wall_box`; S3's `fixq`). Offered on
+    /// corners, and the gateway composes the box (`compose_wall_box`; S3's `fixq`); for Stakes (a
+    /// cable, S4's slice 3), the next two clicks on beacons are its two ends. Offered on
     /// every own beacon: whether the beacon carries a mandate that takes a target is the
     /// verifier's to say.
     ///
@@ -3300,10 +3379,15 @@ impl Editor {
             Ok((_, vocabulary::AnchorShape::Unnamed)) => {
                 Err(self.refuse_rule_edit(RuleEditRefusal::NoAnchorShape))
             }
-            // A cable is written in the file until the editor picks two
-            // Stakes (decisions-log item 266 (8)).
-            Ok((_, vocabulary::AnchorShape::Stakes)) => {
-                Err(self.refuse_rule_edit(RuleEditRefusal::NoStakesPick))
+            // A cable: the next two clicks on beacons are its Stakes (S4's slice 3).
+            Ok((name, vocabulary::AnchorShape::Stakes)) => {
+                self.picking = Some(PickOn::Cable {
+                    beacon: beacon.to_owned(),
+                    blueprint: name,
+                    first: None,
+                });
+                self.say("cable_first", "");
+                Ok(())
             }
             Err(refusal) => Err(self.refuse_rule_edit(refusal)),
         }
@@ -3463,6 +3547,26 @@ impl Editor {
     /// As [`Editor::queue_structure`].
     pub fn vouch(&mut self, beacon: &str) -> Result<(), RuleEditRefusal> {
         let outcome = self.visit_gate(beacon).map(|()| vocabulary::vouch_row());
+        self.ask_visit(beacon, outcome, None)
+    }
+
+    /// Appends a visit to beacon `beacon` whose one row puts it on the roll by hand
+    /// (`{"press":{"kind":"COMMISSION"}}`) or strikes it from the roll (`STRIKE`), S4's slice 3:
+    /// composed from the click. Whether the press may be made is the Ledger's (`E0521` refuses
+    /// a commission no hand vouch can precede); the menu offers each row only where the view's
+    /// grades say the record holds a vouch, or a commission, and decides nothing of its own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Editor::queue_structure`].
+    pub fn press(
+        &mut self,
+        beacon: &str,
+        kind: targeting::PressKind,
+    ) -> Result<(), RuleEditRefusal> {
+        let outcome = self
+            .visit_gate(beacon)
+            .map(|()| vocabulary::press_row(kind));
         self.ask_visit(beacon, outcome, None)
     }
 
@@ -5378,6 +5482,8 @@ impl Editor {
         self.build_marks.clear();
         self.turn_marks.clear();
         self.vouch_marks.clear();
+        self.commission_marks.clear();
+        self.strike_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5418,6 +5524,8 @@ impl Editor {
         self.build_marks = targeting::build_targets(&text);
         self.turn_marks = targeting::planned_turns(&text);
         self.vouch_marks = targeting::planned_vouches(&text);
+        self.commission_marks = targeting::planned_presses(&text, targeting::PressKind::Commission);
+        self.strike_marks = targeting::planned_presses(&text, targeting::PressKind::Strike);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;
@@ -6507,6 +6615,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         }]);
         // The load itself owes a route estimate.
         let call = editor.next_call(false).expect("the estimate");
@@ -6958,6 +7068,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -7300,7 +7412,7 @@ mod tests {
             | RuleEditRefusal::NotThisKind(_)
             | RuleEditRefusal::ArmNotHere(_)
             | RuleEditRefusal::NoAnchorShape
-            | RuleEditRefusal::NoStakesPick
+            | RuleEditRefusal::OneStakeTwice
             | RuleEditRefusal::RouteUnread
             | RuleEditRefusal::NoVocabulary
             | RuleEditRefusal::NotInRule
@@ -7338,7 +7450,7 @@ mod tests {
             RuleEditRefusal::NotThisKind(""),
             RuleEditRefusal::ArmNotHere(""),
             RuleEditRefusal::NoAnchorShape,
-            RuleEditRefusal::NoStakesPick,
+            RuleEditRefusal::OneStakeTwice,
             RuleEditRefusal::RouteUnread,
             RuleEditRefusal::NoVocabulary,
             RuleEditRefusal::NotInRule,
@@ -8667,6 +8779,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8936,6 +9050,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -9242,6 +9358,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let said = "waypoint 1 covers nothing: its step would fail `illegal_site`";
@@ -9282,6 +9400,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let settled = editor
@@ -9312,6 +9432,8 @@ mod tests {
             title: String::new(),
             building: false,
             holdfast: None,
+            cable: None,
+            marked_by: Vec::new(),
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
             let mut editor = loaded(EXPAND_EAST);
@@ -10102,6 +10224,107 @@ mod tests {
         assert_eq!(editor.undo_depth(), 0);
     }
 
+    /// **A cable's Build target is two clicks on Stakes** (S4's slice 3, cab4): the blueprint
+    /// the vocabulary anchors by STAKES asks for two beacons, a click on anything but a beacon or
+    /// on the first Stake again keeps the pick on, and the second Stake makes the Visit & change
+    /// row, its anchor the first Stake and its `cable_to` the second.
+    #[test]
+    fn a_cables_target_is_two_clicks_on_stakes() {
+        let mut editor = visit_editor();
+        let cable = editor
+            .vocabulary()
+            .and_then(|words| {
+                words
+                    .blueprints
+                    .iter()
+                    .position(|entry| entry.anchor_shape == vocabulary::AnchorShape::Stakes)
+            })
+            .expect("the cable");
+        if let Some(words) = editor.vocabulary.as_mut()
+            && let Some(entry) = words.blueprints.get_mut(cable)
+        {
+            entry.locked = None;
+        }
+        assert_eq!(editor.begin_build_target("b_00", cable), Ok(()));
+        assert_eq!(editor.status().key, "cable_first");
+        assert!(editor.anchoring());
+        assert_eq!(
+            editor.pick(&Target::Voxel([10, 20, 4])),
+            Err(RuleEditRefusal::NotThisKind("beacon")),
+            "an end is a Stake"
+        );
+        assert!(editor.anchoring(), "the pick stays on");
+        assert_eq!(editor.pick(&Target::Beacon("b_00".to_owned())), Ok(()));
+        assert_eq!(editor.status().key, "cable_second");
+        assert!(!editor.has_pending_jobs(), "one end asks nothing");
+        assert_eq!(
+            editor.pick(&Target::Beacon("b_00".to_owned())),
+            Err(RuleEditRefusal::OneStakeTwice)
+        );
+        assert!(editor.anchoring(), "the pick stays on for another Stake");
+        assert_eq!(
+            editor.pick(&Target::Voxel([10, 20, 4])),
+            Err(RuleEditRefusal::NotThisKind("beacon")),
+            "the second end is a Stake too"
+        );
+        assert!(editor.anchoring(), "the pick stays on");
+        assert_eq!(editor.pick(&Target::Beacon("b_02".to_owned())), Ok(()));
+        assert!(!editor.anchoring());
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(
+                r#"{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_02"}}}}"#
+            )
+        );
+    }
+
+    /// **A cable's pick is called off by Escape** (S4's slice 3, cab4): after the first Stake, a
+    /// cancel ends the pick and asks nothing.
+    #[test]
+    fn a_cables_pick_is_called_off_by_escape() {
+        let mut editor = visit_editor();
+        let cable = editor
+            .vocabulary()
+            .and_then(|words| {
+                words
+                    .blueprints
+                    .iter()
+                    .position(|entry| entry.anchor_shape == vocabulary::AnchorShape::Stakes)
+            })
+            .expect("the cable");
+        if let Some(words) = editor.vocabulary.as_mut()
+            && let Some(entry) = words.blueprints.get_mut(cable)
+        {
+            entry.locked = None;
+        }
+        assert_eq!(editor.begin_build_target("b_00", cable), Ok(()));
+        assert_eq!(editor.pick(&Target::Beacon("b_00".to_owned())), Ok(()));
+        editor.cancel_pick();
+        assert!(!editor.anchoring());
+        assert!(!editor.has_pending_jobs(), "a called-off pick asks nothing");
+    }
+
+    /// **A Stake's roll rows are one press each** (S4's slice 3, cab4): Commission and Strike
+    /// append a visit whose one row presses that kind.
+    #[test]
+    fn a_stakes_roll_rows_are_one_press_each() {
+        let mut editor = visit_editor();
+        assert_eq!(
+            editor.press("b_00", targeting::PressKind::Commission),
+            Ok(())
+        );
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"COMMISSION"}}"#)
+        );
+        let mut editor = visit_editor();
+        assert_eq!(editor.press("b_00", targeting::PressKind::Strike), Ok(()));
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"STRIKE"}}"#)
+        );
+    }
+
     /// **A wall's Build target is two ground clicks and the gateway's box** (S3's `fixq-c`, item
     /// 4): the blueprint the vocabulary anchors by a BOX asks for two corners, a click on anything
     /// but ground keeps the pick on, the second corner asks `compose_wall_box` with both corners
@@ -10483,6 +10706,7 @@ mod tests {
             detail.targets.push(vocabulary::HeldTarget {
                 blueprint_id: "generator".to_owned(),
                 anchor: read(r#"{"on":{"feature_id":"vent_120_88"}}"#),
+                cable_to: None,
                 line: "Generator on Heat vent (120, 88)".to_owned(),
             });
         }

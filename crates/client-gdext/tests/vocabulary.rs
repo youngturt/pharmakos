@@ -40,6 +40,36 @@ use pharmakos_proto::json::{self, Json};
 /// function scope, because the scan reads code with no parser: a count needs none.
 const OTHER_MEANINGS: &[(&str, &str, usize, &str)] = &[
     (
+        "bridge.rs",
+        "cable",
+        5,
+        "the view's CABLE entity kind and the line it carries (`cable_ends`, `whole`, `cut_at`), drawn as sent (decisions-log item 269), not the blueprint pick",
+    ),
+    (
+        "view.rs",
+        "cable",
+        4,
+        "the view's CABLE entity kind and the line it carries (`cable_ends`, `whole`, `cut_at`), drawn as sent (decisions-log item 269), not the blueprint pick",
+    ),
+    (
+        "vista.gd",
+        "cable",
+        11,
+        "the view's CABLE entity kind and the line it carries (`cable_ends`, `whole`, `cut_at`), drawn as sent (decisions-log item 269), not the blueprint pick",
+    ),
+    (
+        "targeting.rs",
+        "cable",
+        1,
+        "`BuildAnchor::Cable`'s name, the lax reader's word for a target anchored on two Stakes (decisions-log item 269)",
+    ),
+    (
+        "editor.gd",
+        "cable",
+        1,
+        "the build list's branch on that anchor name, which draws the planned line between two beacons (decisions-log item 269)",
+    ),
+    (
         "editor.rs",
         "attack",
         4,

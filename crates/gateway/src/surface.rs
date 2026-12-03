@@ -6036,14 +6036,19 @@ mod tests {
         );
     }
 
-    /// S4's slice 3 (decisions-log item 268 (1)): the verifier scope carries
-    /// the seat's own cables, each between two of its living Stakes, its run's
-    /// ends in the order the sim walks it (from the lower id end), with the
-    /// Stakes whose Build list lays it, and no other seat's.
-    #[test]
-    fn the_verifier_scope_carries_the_seats_own_cables_in_the_order_they_are_walked() {
+    /// A match whose seat 0 has a Stake six voxels east of its core and a
+    /// whole cable between the two, which the core's Build list lays (S4's
+    /// slice 3); the core's and the Stake's beacon ids.
+    fn cable_from_seat_zeros_core(
+        policy: FogPolicy,
+        lay: bool,
+    ) -> (
+        Surface,
+        pharmakos_sim::tables::BeaconId,
+        pharmakos_sim::tables::BeaconId,
+    ) {
         let ids = std::cell::Cell::new(None);
-        let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+        let surface = resumed_with(policy, |snapshot, world| {
             let mut world = world.clone();
             let seat = SeatId::new(0);
             let row = (0..world.beacons().ids().len())
@@ -6066,10 +6071,12 @@ mod tests {
             let stake = world
                 .place_beacon_directly(seat, east, pharmakos_sim::seams::MandateKind::Build, 1)
                 .expect("room for a Stake");
-            assert!(
-                world.lay_cable_directly(seat, core, stake),
-                "the cable is named"
-            );
+            if lay {
+                assert!(
+                    world.lay_cable_directly(seat, core, stake),
+                    "the cable is named"
+                );
+            }
             // The core's Build list names it too.
             world
                 .add_cable_target_directly(core, [0, 1])
@@ -6083,6 +6090,76 @@ mod tests {
                 pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
         });
         let (core, stake) = ids.get().expect("the fixture ran");
+        (surface, core, stake)
+    }
+
+    /// The first array named `key` anywhere in `value`.
+    fn array_named<'a>(value: &'a Json, key: &str) -> Option<&'a Vec<Json>> {
+        match value {
+            Json::Object(entries) => entries.iter().find_map(|(name, value)| match value {
+                Json::Array(list) if name == key => Some(list),
+                _ => array_named(value, key),
+            }),
+            _ => None,
+        }
+    }
+
+    /// S4's slice 3, cab4: a cable target in `get_beacon`'s detail is named
+    /// as it is written, its anchor the near Stake and `cable_to` the far
+    /// one, so a removal composed from the detail names it.
+    #[test]
+    fn a_cable_target_in_a_beacons_detail_names_its_two_stakes() {
+        let (mut surface, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), true);
+        let ours = seat_token(&mut surface, 0);
+        let core = result(&surface.call(
+            Some(&ours),
+            &request("get_beacon", r#"{"beacon_id":"b_00"}"#),
+            &Blind,
+        ));
+        let list = array_named(&core, "build_targets").expect("the core's Build targets");
+        assert_eq!(list.len(), 1, "{list:?}");
+        let target = list.first().expect("one target");
+        let named = |key: &str, inner: Option<&str>| {
+            let value = target.get(key)?;
+            let value = match inner {
+                Some(inner) => value.get(inner)?,
+                None => value,
+            };
+            match value.get("beacon_id") {
+                Some(Json::String(id)) => Some(id.clone()),
+                _ => None,
+            }
+        };
+        assert_eq!(
+            target.get("blueprint_id"),
+            Some(&Json::String(String::from("cable")))
+        );
+        assert_eq!(
+            named("anchor", Some("beacon_anchor")).as_deref(),
+            Some("b_00"),
+            "{target:?}"
+        );
+        assert_eq!(
+            named("cable_to", None).as_deref(),
+            Some("b_01"),
+            "{target:?}"
+        );
+        let said = array_named(&core, "build_target_lines")
+            .and_then(|list| list.first())
+            .cloned();
+        assert!(
+            matches!(&said, Some(Json::String(line)) if line.contains(r#"to beacon "b_01""#)),
+            "the line names the far end, so two cables from one Stake read apart: {said:?}"
+        );
+    }
+
+    /// S4's slice 3 (decisions-log item 268 (1)): the verifier scope carries
+    /// the seat's own cables, each between two of its living Stakes, its run's
+    /// ends in the order the sim walks it (from the lower id end), with the
+    /// Stakes whose Build list lays it, and no other seat's.
+    #[test]
+    fn the_verifier_scope_carries_the_seats_own_cables_in_the_order_they_are_walked() {
+        let (surface, core, stake) = cable_from_seat_zeros_core(FogPolicy::fogged(), true);
         let ours = surface.verifier_scope(SeatId::new(0)).expect("a scope");
         let [from, to] = if core.raw() <= stake.raw() {
             ["b_00", "b_01"]
@@ -6469,6 +6546,160 @@ mod tests {
                 .collect(),
             other => panic!("entities: {other:?}"),
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // CABLE and marks on the view (S4's slice 3, cab4)
+    // -----------------------------------------------------------------------
+
+    /// A seat's own cable is listed to it, its two Stakes in the order the
+    /// sim walks the run, whole, with no cut; another seat is never shown
+    /// it, even where it sees both Stakes.
+    #[test]
+    fn a_cable_is_listed_to_its_own_seat_alone() {
+        let (mut surface, core, stake) = cable_from_seat_zeros_core(FogPolicy::casual(), true);
+        let ours = seen_of(&mut surface, 0, "cable");
+        assert_eq!(ours.len(), 1, "{ours:?}");
+        let cable = ours.first().expect("one cable");
+        let ends = if core.raw() <= stake.raw() {
+            ["b_00", "b_01"]
+        } else {
+            ["b_01", "b_00"]
+        };
+        assert_eq!(
+            cable.get("cable_ends"),
+            Some(&Json::Array(
+                ends.iter()
+                    .map(|end| Json::String((*end).to_owned()))
+                    .collect()
+            )),
+            "{cable:?}"
+        );
+        assert_eq!(cable.get("whole"), Some(&Json::Bool(true)));
+        assert_eq!(cable.get("cut_at"), None, "a whole cable has no cut");
+        assert_eq!(
+            cable.get("owner"),
+            Some(&Json::String(String::from("seat.0")))
+        );
+        assert_eq!(cable.get("id"), Some(&Json::String(String::from("c_1"))));
+        assert_eq!(
+            cable.get("title"),
+            Some(&Json::String(String::from("Cable")))
+        );
+        assert!(
+            seen_of(&mut surface, 1, "cable").is_empty(),
+            "seat 0's cable is never seat 1's to see"
+        );
+        assert_eq!(
+            spectated_of(&mut surface, true, "cable").len(),
+            1,
+            "a spectator with no fog sees every cable"
+        );
+        assert!(
+            spectated_of(&mut surface, false, "cable").is_empty(),
+            "a spectator with fog sees none"
+        );
+    }
+
+    /// Every entity a spectator's keyframe lists of `kind`, with or without
+    /// `spectate.nofog`.
+    fn spectated_of(surface: &mut Surface, nofog: bool, kind: &str) -> Vec<Json> {
+        let mut scopes = ScopeSet::of(&[Scope::Observe, Scope::Docs]);
+        if nofog {
+            scopes = scopes.with(Scope::SpectateNofog);
+        }
+        let (token, _) = surface
+            .tokens()
+            .mint(Subject::Spectator, "m-0001", scopes, Tick::ZERO)
+            .expect("minted");
+        let vision = crate::host::LiveVision::of(surface.host().expect("hosted").world());
+        let page = result(&surface.call(Some(&token), &request("get_view", "{}"), &vision));
+        match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .filter(|entity| entity.get("kind") == Some(&Json::String(kind.to_owned())))
+                .cloned()
+                .collect(),
+            other => panic!("entities: {other:?}"),
+        }
+    }
+
+    /// A cable that is not whole says where its run is first missing it, on
+    /// a column of the run between the two Stakes.
+    #[test]
+    fn a_cable_not_yet_laid_says_where_it_is_first_missing() {
+        let (mut surface, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), false);
+        let ours = seen_of(&mut surface, 0, "cable");
+        let cable = ours.first().expect("the named cable");
+        assert_eq!(cable.get("whole"), Some(&Json::Bool(false)), "{cable:?}");
+        let world = surface.host().expect("hosted").world();
+        let core = core_at(world, 0);
+        let column = |field: &str| match cable.get("cut_at").and_then(|at| at.get(field)) {
+            Some(Json::Number(n)) => n.parse::<i32>().expect("a whole number"),
+            other => panic!("cut_at.{field}: {other:?}"),
+        };
+        let core_x = core[0] >> 16;
+        assert_eq!(column("y"), core[1] >> 16, "the run lies east of the core");
+        assert_eq!(
+            column("z"),
+            core[2] >> 16,
+            "at the first end's height, which tells nothing of the ground"
+        );
+        assert!(
+            column("x") > core_x && column("x") < core_x + 6,
+            "between the two Stakes: {cable:?}"
+        );
+    }
+
+    /// A unit a seat's machine marked names that Stake to the seat, and to
+    /// nobody else.
+    #[test]
+    fn a_marked_unit_names_its_marking_stake_to_that_seat_alone() {
+        let surface = resumed_with(FogPolicy::casual(), |snapshot, world| {
+            let mut world = world.clone();
+            let theirs = world
+                .commander_of(SeatId::new(1))
+                .expect("seat 1's commander");
+            let row = (0..world.beacons().ids().len())
+                .find(|row| world.beacons().seats().get(*row) == Some(&0))
+                .expect("seat 0's core");
+            let core = pharmakos_sim::tables::BeaconId::new(
+                world.beacons().ids().get(row).copied().expect("a core id"),
+            );
+            assert!(world.post_mark_directly(SeatId::new(0), theirs.raw(), core));
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+        });
+        let mut surface = surface;
+        let marked = |surface: &mut Surface, seat: u8| -> Vec<Json> {
+            seen_of(surface, seat, "unit")
+                .into_iter()
+                .filter(|unit| unit.get("marked_by").is_some())
+                .collect()
+        };
+        let ours = marked(&mut surface, 0);
+        assert_eq!(ours.len(), 1, "{ours:?}");
+        let unit = ours.first().expect("the marked commander");
+        assert_eq!(
+            unit.get("owner"),
+            Some(&Json::String(String::from("seat.1")))
+        );
+        assert_eq!(
+            unit.get("marked_by"),
+            Some(&Json::Array(vec![Json::String(String::from("b_00"))]))
+        );
+        assert!(
+            marked(&mut surface, 1).is_empty(),
+            "seat 0's marks are never seat 1's to see"
+        );
+        let spectated = |surface: &mut Surface, nofog: bool| -> usize {
+            spectated_of(surface, nofog, "unit")
+                .iter()
+                .filter(|unit| unit.get("marked_by").is_some())
+                .count()
+        };
+        assert_eq!(spectated(&mut surface, true), 1, "no fog: every mark");
+        assert_eq!(spectated(&mut surface, false), 0, "fog: none");
     }
 
     /// The core of `seat` in `world`: its place, raw.
