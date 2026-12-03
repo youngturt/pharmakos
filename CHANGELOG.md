@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Keep a rote you wrote.** Each rote in the rule list has "Save this rote to your library":
+  name it, and from then on "Install a rote" offers it in every match you start from the lobby,
+  beside the rotes the game ships. Your library is a folder beside your saved matches, not the
+  game's own (decisions-log item 263).
 - **See and press a Stake's holdfast.** Each beacon on the map carries its holdfast mark: the
   grade in force, lit (an enemy's too, where you see it), a hollow mark when its pressed grade is
   higher, and a pip on your own Stakes the Ledger has entered and no hand has vouched. A

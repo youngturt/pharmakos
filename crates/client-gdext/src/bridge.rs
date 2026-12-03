@@ -1827,6 +1827,25 @@ impl PharmakosBridge {
         })
     }
 
+    /// Save the rote whose cards are the list `list` of the rule list `rendering` (a rote
+    /// member's `list` as the rule list sent it) to the player's own library as `name`, through
+    /// `save_rote` (decisions-log item 263). `false` when nothing was asked: the refusal is on
+    /// the status line.
+    #[func]
+    fn editor_save_rote(&mut self, list: GString, rendering: i64, name: GString) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let (list, name) = (list.to_string(), name.to_string());
+        self.panics.guard_or("editor_save_rote", false, || {
+            let editor = rig.editor_mut();
+            match u64::try_from(rendering) {
+                Ok(rendering) => editor.save_rote(&list, rendering, &name).is_ok(),
+                Err(_) => refused(editor, RuleEditRefusal::RenderingOutOfRange),
+            }
+        })
+    }
+
     /// Ask the gateway about the beacon `id` (`b_NN`), for the map menu's heading.
     #[func]
     fn editor_describe_beacon(&mut self, id: GString) {

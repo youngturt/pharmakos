@@ -732,14 +732,149 @@ impl MatchCache {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The player's own library (S4's slice 2, decisions-log item 263)
+// ---------------------------------------------------------------------------
+//
+// `save_rote` writes a rote into it and `get_vocabulary` lists the player's
+// rotes from it, through plan-core's library reader. It is `<data root>/library/`,
+// beside `matches/` ([`locate`]): never the shipped `library/` beside the binary,
+// which an install may hold read-only and which every machine's copy of the game
+// shares. Only the lobby's host keeps one (`crate::serve::Setup`'s
+// `player_library`), and there only the seat played at this machine reads or
+// writes it: a scenario, an arena, a seat doctor and the external seat's matches
+// have none, so no program outside leaves text a later match at this machine
+// reads.
+//
+// [`write_new_rote`] is the one place the gateway writes into it. It writes one
+// new file and never replaces one: the text goes to a temporary file beside it
+// that the save makes new (a name no file holds, never one opened over a
+// leftover, which a link would still tie to a saved rote), and which is then
+// linked into place under its own name; a link refuses a name that exists, so
+// two saves, in one host or in two, can never leave one file half of each.
+
+/// The player's library's folder name under the data root.
+pub const PLAYER_LIBRARY_DIR: &str = "library";
+
+/// How many temporary names a save tries before it says the folder is full of
+/// leftovers: `.<id>.0.partial` to `.<id>.63.partial`, each made new. A name a
+/// leftover holds is skipped, never opened, so a temporary copy left linked to
+/// a saved rote (a remove the disk refused, a host that stopped between the
+/// link and the remove) is never written through.
+const ROTE_TEMPORARY_TRIES: u32 = 64;
+
+/// What happened to a save that wrote nothing.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum NotWritten {
+    /// A file of that name is already in the folder.
+    Taken,
+    /// The filesystem refused: what was refused, and why.
+    Failed(Error),
+}
+
+/// Writes `text` as the new rote file `<id>.jsonc` of `library`'s rote folder,
+/// making the folder when it is missing. `id` is a name
+/// [`pharmakos_plan_core::library::rote_id_refusal`] accepts: the caller has
+/// checked it, and this function joins it to a path as it is.
+///
+/// # Errors
+///
+/// [`NotWritten::Taken`] when the folder already holds a file of that name,
+/// and [`NotWritten::Failed`] with an `INTERNAL` error saying what the
+/// filesystem refused; in either case no rote file was written. A rote that
+/// was written and whose temporary copy could not then be removed is
+/// `Failed` too, and its words say the rote was saved.
+pub fn write_new_rote(library: &Path, id: &str, text: &str) -> Result<(), NotWritten> {
+    let folder = library.join(pharmakos_plan_core::library::ROTES_FOLDER);
+    fs::create_dir_all(&folder).map_err(|error| failed("making", &folder, &error))?;
+    let extension = pharmakos_plan_core::library::EXTENSION;
+    let path = folder.join(format!("{id}.{extension}"));
+    // The link refuses a name that exists; this only spares the temporary write.
+    match path.try_exists() {
+        Ok(true) => return Err(NotWritten::Taken),
+        Ok(false) => {}
+        Err(error) => return Err(failed("reading", &path, &error)),
+    }
+    let temporary = new_temporary(&folder, id, text)?;
+    let linked = fs::hard_link(&temporary, &path);
+    let removed = fs::remove_file(&temporary);
+    match (linked, removed) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Ok(()), Err(error)) => Err(NotWritten::Failed(Error::internal(said!(
+            "the rote was saved as {}, and its temporary copy {} could not be removed: {}",
+            crate::error::shown_path(&path),
+            crate::error::shown_path(&temporary),
+            crate::error::engine(&error)
+        )))),
+        (Err(error), _) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(NotWritten::Taken)
+        }
+        (Err(error), _) => Err(failed("saving the rote as", &path, &error)),
+    }
+}
+
+/// Writes `text` to a temporary file of `folder` that this call makes new, and
+/// answers its path. A leading dot and no `.jsonc` ending: a listing never reads
+/// it.
+fn new_temporary(folder: &Path, id: &str, text: &str) -> Result<PathBuf, NotWritten> {
+    for attempt in 0..ROTE_TEMPORARY_TRIES {
+        let temporary = folder.join(format!(".{id}.{attempt}.partial"));
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary);
+        let mut file = match file {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(failed("making", &temporary, &error)),
+        };
+        let written = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all());
+        drop(file);
+        return match written {
+            Ok(()) => Ok(temporary),
+            // What was written is no rote. A remove the disk refuses too leaves
+            // a leftover the next save skips, and the words say so.
+            Err(error) => Err(match fs::remove_file(&temporary) {
+                Ok(()) => failed("writing", &temporary, &error),
+                Err(left) => NotWritten::Failed(Error::internal(said!(
+                    "writing {}: {}; and it could not be removed: {}",
+                    crate::error::shown_path(&temporary),
+                    crate::error::engine(&error),
+                    crate::error::engine(&left)
+                ))),
+            }),
+        };
+    }
+    Err(NotWritten::Failed(Error::internal(said!(
+        "the rote was not saved: {} temporary copies of it are already in {}, left by earlier saves; remove them",
+        ROTE_TEMPORARY_TRIES,
+        crate::error::shown_path(folder)
+    ))))
+}
+
+/// A write the filesystem refused: `what` was being done to `path`.
+fn failed(what: &'static str, path: &Path, error: &std::io::Error) -> NotWritten {
+    NotWritten::Failed(Error::internal(said!(
+        "{} {}: {}",
+        what,
+        crate::error::shown_path(path),
+        crate::error::engine(error)
+    )))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{APP_DIR, APP_DIR_LOWER, Header, MatchCache, Os, data_root};
+    use super::{
+        APP_DIR, APP_DIR_LOWER, Header, MatchCache, NotWritten, Os, data_root, write_new_rote,
+    };
     use crate::audit::{AuditLog, Outcome};
     use crate::error::Code;
     use crate::token::Subject;
     use pharmakos_sim::math::quantity::Tick;
     use pharmakos_sim::tables::SeatId;
+    use std::fs;
     use std::path::PathBuf;
 
     /// A scratch directory of this test's own.
@@ -1130,5 +1265,103 @@ mod tests {
                 .code(),
             Code::Internal
         );
+    }
+
+    fn player_folder(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!(
+            "pharmakos-player-library-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        folder
+    }
+
+    #[test]
+    fn a_rote_is_written_once_and_never_over_a_file() {
+        let library = player_folder("once");
+        assert_eq!(write_new_rote(&library, "mine.kin", "{}\n"), Ok(()));
+        let path = library.join("rotes").join("mine.kin.jsonc");
+        assert_eq!(fs::read_to_string(&path).ok().as_deref(), Some("{}\n"));
+        assert_eq!(
+            write_new_rote(&library, "mine.kin", "{\"other\":1}\n"),
+            Err(NotWritten::Taken)
+        );
+        assert_eq!(
+            fs::read_to_string(&path).ok().as_deref(),
+            Some("{}\n"),
+            "the first file stands"
+        );
+        assert!(
+            !library.join("rotes").join(".mine.kin.0.partial").exists(),
+            "no temporary copy is left"
+        );
+        let _ = fs::remove_dir_all(&library);
+    }
+
+    #[test]
+    fn a_temporary_copy_left_linked_to_a_rote_is_never_written_through() {
+        let library = player_folder("leftover");
+        assert_eq!(
+            write_new_rote(
+                &library, "mine.kin", "{}
+"
+            ),
+            Ok(())
+        );
+        let rotes = library.join("rotes");
+        let path = rotes.join("mine.kin.jsonc");
+        // A remove the disk refused, or a host that stopped between the link and
+        // the remove: the temporary copy is the saved file under a second name.
+        let leftover = rotes.join(".mine.kin.0.partial");
+        fs::hard_link(&path, &leftover).expect("linked");
+        // The same name again, and a new name whose first temporary name the
+        // leftover of another save holds.
+        assert_eq!(
+            write_new_rote(
+                &library,
+                "mine.kin",
+                "{\"other\":1}
+"
+            ),
+            Err(NotWritten::Taken)
+        );
+        assert_eq!(
+            fs::read_to_string(&path).ok().as_deref(),
+            Some(
+                "{}
+"
+            ),
+            "the saved rote stands"
+        );
+        let shared = rotes.join(".theirs.0.partial");
+        fs::hard_link(&path, &shared).expect("linked");
+        assert_eq!(
+            write_new_rote(
+                &library,
+                "theirs",
+                "{\"x\":2}
+"
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            fs::read_to_string(rotes.join("theirs.jsonc"))
+                .ok()
+                .as_deref(),
+            Some(
+                "{\"x\":2}
+"
+            )
+        );
+        assert_eq!(
+            fs::read_to_string(&path).ok().as_deref(),
+            Some(
+                "{}
+"
+            ),
+            "a leftover is skipped, never opened"
+        );
+        assert!(!rotes.join(".theirs.1.partial").exists(), "removed");
+        let _ = fs::remove_dir_all(&library);
     }
 }

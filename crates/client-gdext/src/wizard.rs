@@ -71,6 +71,10 @@ pub enum RefusedReason {
     NotARote,
     /// A rote whose id is not its file's name.
     RoteNamedOtherwise,
+    /// A rote of the player's library named as a shipped rote (decisions-log item 263).
+    RoteIdTaken,
+    /// A rote file past the most rotes listed (decisions-log item 263).
+    OverTheCount,
 }
 
 impl RefusedReason {
@@ -83,6 +87,8 @@ impl RefusedReason {
             Self::NotAPlaybook => "not_a_playbook",
             Self::NotARote => "not_a_rote",
             Self::RoteNamedOtherwise => "rote_named_otherwise",
+            Self::RoteIdTaken => "rote_id_taken",
+            Self::OverTheCount => "over_the_count",
         }
     }
 }
@@ -339,6 +345,8 @@ pub(crate) fn refused_of(
                 Ok(Reason::NotAPlaybook) => RefusedReason::NotAPlaybook,
                 Ok(Reason::NotARote) => RefusedReason::NotARote,
                 Ok(Reason::RoteNamedOtherwise) => RefusedReason::RoteNamedOtherwise,
+                Ok(Reason::RoteIdTaken) => RefusedReason::RoteIdTaken,
+                Ok(Reason::OverTheCount) => RefusedReason::OverTheCount,
                 Ok(Reason::Unspecified) | Err(_) => {
                     return Err(unreadable_list(
                         &format!("/refused/{index}/reason"),

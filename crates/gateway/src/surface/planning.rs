@@ -231,7 +231,11 @@ impl Surface {
     ///
     /// [`crate::error::Code::Internal`] when the licence table holds a licence
     /// this build does not define or the vocabulary disagrees with the schema.
-    pub(super) fn get_vocabulary(&mut self, subject: crate::token::Subject) -> Result<Json, Error> {
+    pub(super) fn get_vocabulary(
+        &mut self,
+        subject: crate::token::Subject,
+        host_minted: bool,
+    ) -> Result<Json, Error> {
         let held: Vec<pharmakos_proto::gp::v1::Licence> = match subject.seat() {
             Some(seat) => self
                 .host()?
@@ -259,7 +263,10 @@ impl Surface {
                 pharmakos_proto::json::grammar::Said::engine_error(&error)
             ))
         })?;
-        let (rotes, rotes_refused) = self.library_rotes()?;
+        let player = self
+            .player_library_for(subject, host_minted)
+            .map(std::path::Path::to_path_buf);
+        let (rotes, rotes_refused) = self.library_rotes(player.as_deref())?;
         let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
             Json::Array(entries.iter().map(vocabulary_entry).collect())
         };
@@ -335,6 +342,7 @@ impl Surface {
     /// past a `uint32`.
     fn library_rotes(
         &mut self,
+        player: Option<&std::path::Path>,
     ) -> Result<(Vec<pharmakos_plan_core::library::LibraryRote>, Vec<Json>), Error> {
         // The library's rotes (decisions-log item 255), read and never
         // stored, as the templates are; each file the read refused is counted
@@ -342,24 +350,108 @@ impl Surface {
         // A folder that cannot be read at all leaves the rotes out as one
         // unreadable file, said and counted, and the rest of the vocabulary
         // stands: one folder's fault takes no picker away.
-        let (rotes, rotes_refused) = match self.host()?.library() {
-            Some(folder) => match pharmakos_plan_core::library::rotes(folder) {
-                Ok(listed) => listed,
-                Err(_) => (
-                    Vec::new(),
-                    vec![(
-                        String::new(),
-                        pharmakos_plan_core::library::Refusal::Unreadable,
-                    )],
-                ),
-            },
-            None => (Vec::new(), Vec::new()),
+        // Then the player's own library's, for the human seat only
+        // (decisions-log item 263): its own folder's fault is one unreadable
+        // file and the shipped rotes stand.
+        let shipped = self.host()?.library();
+        let (rotes, rotes_refused) = match pharmakos_plan_core::library::rotes_in(shipped, player) {
+            Ok(listed) => listed,
+            Err(_) => (
+                Vec::new(),
+                vec![(
+                    String::new(),
+                    pharmakos_plan_core::library::Refusal::Unreadable,
+                )],
+            ),
         };
         for (_, reason) in &rotes_refused {
             self.audit.library_refused(*reason);
         }
         let rotes_refused = refused_counts(rotes_refused.iter().map(|(_, reason)| *reason))?;
         Ok((rotes, rotes_refused))
+    }
+
+    /// `save_rote`: one rote from the caller's text, written to the player's
+    /// own library under the name the player gave (decisions-log item 263).
+    /// The planning door has already refused it outside a Lull, as for every
+    /// `plan`-scoped method. Only the seat played at this machine may save, and
+    /// only where the host keeps a player's library. The rote is read from the
+    /// text at the pointer and saved as written, never verified: the Ledger
+    /// checks it where a later playbook installs it. Nothing in the match
+    /// changes.
+    pub(super) fn save_rote(
+        &mut self,
+        subject: crate::token::Subject,
+        host_minted: bool,
+        request: &Request,
+    ) -> Result<Json, Error> {
+        let seat = Surface::seat_of(subject, "a rote to save")?;
+        if host_minted || Some(seat) != self.human_seat() {
+            return Err(Error::forbidden(
+                "only the seat played at this machine saves rotes to the player's library",
+            ));
+        }
+        let Some(library) = self
+            .player_library_for(subject, host_minted)
+            .map(std::path::Path::to_path_buf)
+        else {
+            return Err(Error::invalid(
+                "this match keeps no player's library: rotes are saved from a match the lobby \
+                 started",
+            ));
+        };
+        let playbook = playbook_param(request)?;
+        let pointer = request.string_param("pointer")?.ok_or_else(|| {
+            Error::invalid("`pointer` names the rote: the pointer of an `install_rote` row's rote")
+        })?;
+        let rote_id = request
+            .string_param("rote_id")?
+            .ok_or_else(|| Error::invalid("`rote_id` is the name the rote is saved under"))?;
+        let (file, listed) = pharmakos_plan_core::library::rote_file(playbook, pointer, rote_id)
+            .map_err(|error| Error::invalid(error.shown()))?;
+        // A name a shipped rote file holds, or a library already listing as
+        // many rotes as the vocabulary lists, is refused before anything is
+        // written; a name a saved rote holds is refused by the write itself.
+        let (listed_now, _) =
+            pharmakos_plan_core::library::rotes_in(self.host()?.library(), Some(library.as_path()))
+                .map_err(|error| {
+                    Error::internal(said!(
+                        "the shipped rotes could not be read: {}",
+                        error.said()
+                    ))
+                })?;
+        let shipped = self.host()?.library().map(|folder| {
+            folder
+                .join(pharmakos_plan_core::library::ROTES_FOLDER)
+                .join(format!(
+                    "{rote_id}.{}",
+                    pharmakos_plan_core::library::EXTENSION
+                ))
+        });
+        if shipped.is_some_and(|path| path.exists()) {
+            return Err(Error::invalid(said!(
+                "`{}` is a shipped rote's name: save this one under a name of its own",
+                pharmakos_proto::json::grammar::quoted(rote_id)
+            )));
+        }
+        if listed_now.len() >= pharmakos_plan_core::library::MAX_LISTED_ROTES {
+            return Err(Error::invalid(said!(
+                "the library already lists {} rotes, the most \"Install a rote\" offers: \
+                 remove one of your saved rotes' files first",
+                pharmakos_plan_core::library::MAX_LISTED_ROTES
+            )));
+        }
+        match crate::cache::write_new_rote(&library, rote_id, &file) {
+            Ok(()) => Ok(Json::Object(vec![
+                (String::from("rote_id"), Json::String(rote_id.to_owned())),
+                (String::from("title"), Json::String(listed.title)),
+            ])),
+            Err(crate::cache::NotWritten::Taken) => Err(Error::invalid(said!(
+                "a rote is already saved as `{}`: save this one under another name",
+                pharmakos_proto::json::grammar::quoted(rote_id)
+            ))),
+            Err(crate::cache::NotWritten::Failed(error)) => Err(error),
+        }
     }
 
     /// `list_templates`: the local library, read and never stored.
@@ -2192,6 +2284,8 @@ const fn refused_reason(
         Refusal::NotAPlaybook => Reason::NotAPlaybook,
         Refusal::NotARote => Reason::NotARote,
         Refusal::RoteNamedOtherwise => Reason::RoteNamedOtherwise,
+        Refusal::RoteIdTaken => Reason::RoteIdTaken,
+        Refusal::OverTheCount => Reason::OverTheCount,
     }
 }
 

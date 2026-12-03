@@ -48,6 +48,7 @@ fn config(match_id: &str) -> Config {
 
 fn setup() -> Setup {
     Setup {
+        player_library: false,
         rules_json: rules_json(),
         library: None,
         operators: Box::new(NoOperators),

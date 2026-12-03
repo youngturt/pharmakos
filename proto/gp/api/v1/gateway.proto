@@ -159,6 +159,17 @@ enum Method {
   // another seat.
   METHOD_SAVE_NOTES = 10 [(required_scope) = SCOPE_PLAN];
 
+  // "save_rote" — one rote from the caller's text, written to the player's
+  // own library under a name the player gives, for a later match's "Install
+  // a rote" to offer (S4's slice 2, decisions-log item 263). The player's
+  // library is a folder beside the private match cache, never the shipped
+  // `library/`, and only the lobby's host keeps one; there, only the seat
+  // played at this machine may save to it. The rote is read from the text at
+  // a pointer and written as one `gp.v1.Rote` under the new name, never over
+  // a file that exists. Like `save_notes`, it changes nothing in the match.
+  // PHASE_CLOSED outside a Lull, as the planning methods are.
+  METHOD_SAVE_ROTE = 11 [(required_scope) = SCOPE_PLAN];
+
   // --- Knowledge -----------------------------------------------------------
 
   // "get_briefing" — the main one. Carries the notebook, the seat's displayed
@@ -679,6 +690,39 @@ message SaveNotesResponse {
   // Characters stored, so the editor's counter reads the gateway's number
   // rather than counting for itself.
   uint32 characters = 1;
+}
+
+// One rote from the caller's text, saved to the player's library (S4's slice
+// 2, decisions-log item 263).
+message SaveRoteRequest {
+  // The caller's playbook text, as the editor holds it: JSONC, read with the
+  // same reader and cap as `verify_plan`'s. Nothing in it but the rote at
+  // `pointer` is read, and nothing is verified: the rote is saved as written.
+  string playbook_jsonc = 1;
+
+  // An RFC 6901 JSON Pointer into that text at one `gp.v1.Rote` object, as an
+  // `install_rote` row carries it (`.../install_rote/rote`). Anything else
+  // there is INVALID_ARGUMENT.
+  string pointer = 2;
+
+  // The name the rote is saved under, which becomes its `id` and its file's
+  // name: 1 to 48 of the characters `a`-`z`, `0`-`9`, `.`, `_` and `-`,
+  // starting with a letter or a digit, not ending in `.`, and whose part
+  // before its first `.` is not a Windows device name (`con`, `nul`, `com1`
+  // and the rest), so it names a file on every system. A name off that
+  // grammar, a name a shipped rote or a saved one already holds, a rote past
+  // a saved rote's size, and a library already holding as many rotes as it
+  // lists are each INVALID_ARGUMENT, with words that say which.
+  string rote_id = 3;
+}
+
+message SaveRoteResponse {
+  // The name the rote was saved under, as the request gave it.
+  string rote_id = 1;
+
+  // The rote in the player's words, as `get_vocabulary`'s `rotes` will title
+  // it.
+  string title = 2;
 }
 
 // =============================================================================
@@ -1420,6 +1464,15 @@ message RefusedTemplates {
 
     // A rote whose `id` is not its file's name (decisions-log item 255).
     ROTE_NAMED_OTHERWISE = 5;
+
+    // A rote of the player's own library whose `id` a shipped rote already
+    // holds: the shipped one is listed and this one is not, so a name never
+    // means two rotes (decisions-log item 263).
+    ROTE_ID_TAKEN = 6;
+
+    // A rote file past the most rotes `get_vocabulary` lists, counted in
+    // file-name order, the shipped library first (decisions-log item 263).
+    OVER_THE_COUNT = 7;
   }
 }
 
@@ -1481,8 +1534,12 @@ message GetVocabularyResponse {
   // (decisions-log item 255): `name` is the rote's id, `title` the machine it
   // is for and its cards in the player's words, and `skeleton_json` the whole
   // interface row that installs it, `{"install_rote":{"rote":{...}}}`, which a
-  // client appends to a visit as it is and never reads. Static for a library,
-  // the same for every seat.
+  // client appends to a visit as it is and never reads. The shipped library's
+  // rotes are static and listed to every seat. Then, for the seat played at
+  // this machine only, and only to its own client's token (never an advisor's),
+  // the rotes of the player's own library (`save_rote`), in file-name order
+  // (decisions-log item 263). A rote file past a library rote's size is
+  // TOO_LARGE, and the files past the most rotes listed are OVER_THE_COUNT.
   repeated VocabularyEntry rotes = 7;
 
   // The rote files `rotes` left out, by reason and count, one entry per
