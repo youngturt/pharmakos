@@ -217,7 +217,10 @@ pub const fn structure_shape(kind: StructureKind) -> Shape {
         | StructureKind::ResonanceSpire
         | StructureKind::Sentry => Shape::Tower,
         StructureKind::Mortar => Shape::Dish,
-        StructureKind::Wall => Shape::Slab,
+        // A cable is buried voxels and never a structure row (S4's slice 3),
+        // so no entity is drawn for it; its kind still takes a shape here,
+        // a wall's, so the table stays one row a kind.
+        StructureKind::Wall | StructureKind::Cable => Shape::Slab,
     }
 }
 

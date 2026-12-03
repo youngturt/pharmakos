@@ -731,6 +731,7 @@ fn entry_dictionary(entry: &Entry) -> VarDictionary {
     let anchor = match entry.anchor_shape {
         AnchorShape::Point => "point",
         AnchorShape::Box => "box",
+        AnchorShape::Stakes => "stakes",
         AnchorShape::Unnamed => "",
     };
     one.set(&"anchor_shape".to_variant(), &anchor.to_variant());

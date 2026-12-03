@@ -195,8 +195,9 @@ pub(super) enum Qualified {
     Sealable {
         /// The FULL report.
         report: VerifyReport,
-        /// The seal, ready to file.
-        unfiled: Unfiled,
+        /// The seal, ready to file, boxed: a compiled plan is large beside
+        /// the refusal's report alone.
+        unfiled: Box<Unfiled>,
     },
     /// It does not qualify, or has no canonical form: the report.
     Refused {
@@ -288,7 +289,10 @@ impl Surface {
             plan_fingerprint,
             committed_dollars,
         };
-        Ok(Qualified::Sealable { report, unfiled })
+        Ok(Qualified::Sealable {
+            report,
+            unfiled: Box::new(unfiled),
+        })
     }
 
     /// The gateway's fallback, priced for `seat`.

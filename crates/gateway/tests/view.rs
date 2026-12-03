@@ -168,6 +168,53 @@ fn an_edit_a_seat_can_see_arrives_with_its_current_bytes() {
     );
 }
 
+/// Another seat's buried cable is never drawn, even on a voxel the seat sees:
+/// it reaches the seat as the map made it (S4's slice 3; `holdfast.md`,
+/// sections 8 and 13). The seat's own cable, on the same voxel, arrives.
+#[test]
+fn another_seats_cable_is_never_drawn_and_a_seats_own_is() {
+    for (layer, drawn) in [(1_u8, false), (0_u8, true)] {
+        let mut surface = pushed();
+        let token = seat_token(&mut surface, 0);
+        let (seen, _) = seen_and_unseen_in_one_chunk(&surface, 0);
+        let before = surface
+            .host()
+            .expect("a match")
+            .world()
+            .voxels()
+            .get(seen)
+            .expect("on the map");
+        step(&mut surface, 1);
+        let (_, cursor) = view(&mut surface, &token, "");
+        let cable = Material::cable(pharmakos_sim::tables::SeatId::new(layer)).expect("a seat");
+        let host = surface.host_mut().expect("a hosted match");
+        assert!(
+            host.file_voxel_edit(pharmakos_sim::voxels::VoxelEdit::Set {
+                at: seen,
+                material: cable,
+                by: None,
+            })
+            .is_ok()
+        );
+        step(&mut surface, 1);
+        let pages = view_pages(&mut surface, &token, &cursor);
+        let shown = material_at(&pages, seen);
+        if drawn {
+            assert_eq!(shown, Some(cable), "a seat sees its own cable");
+        } else {
+            assert_ne!(
+                shown,
+                Some(cable),
+                "seat {layer}'s cable is hidden from seat 0"
+            );
+            assert!(
+                shown.is_none() || shown == Some(before),
+                "it is drawn as the map made it: {shown:?}"
+            );
+        }
+    }
+}
+
 /// The live view reads every sensor the sim's one interface walks (S2's plan,
 /// E10; S1-34's gateway half), and the boundary is pinned with the answer
 /// written out: the core's own sphere is one of the seat's sensors at the
@@ -936,6 +983,10 @@ fn the_wire_material_table_is_the_sims() {
             Material::VENT_RICH_CRACKED_TWICE,
         ),
         (33, "bedrock", Material::BEDROCK),
+        (34, "cable, seat 0", Material::CABLE_SEAT_0),
+        (35, "cable, seat 1", Material::CABLE_SEAT_1),
+        (36, "cable, seat 2", Material::CABLE_SEAT_2),
+        (37, "cable, seat 3", Material::CABLE_SEAT_3),
     ];
     assert_eq!(TABLE.len(), Material::ALL.len(), "every material v1 has");
 

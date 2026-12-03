@@ -76,6 +76,7 @@ pub mod arms;
 pub mod attack;
 pub mod audit;
 pub mod bore;
+pub mod cable;
 pub mod chunks;
 pub mod credit;
 pub mod defend;

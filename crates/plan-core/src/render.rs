@@ -134,8 +134,8 @@ use crate::context::PlanContext;
 use crate::error::{Error, push_pointer};
 use crate::interface::{self, Rates};
 use crate::shape::{
-    ATTACK_TARGET_ARMS, BEACON_ARMS, NEAR_ARMS, ReferenceKind, Shape, UNIT_COUNT, UNIT_DOLLARS,
-    UNIT_KW, UNIT_VOXELS, WALL_ANCHOR_ARMS,
+    ATTACK_TARGET_ARMS, BEACON_ARMS, CABLE_ANCHOR_ARMS, CABLE_END_ARMS, NEAR_ARMS, ReferenceKind,
+    Shape, UNIT_COUNT, UNIT_DOLLARS, UNIT_KW, UNIT_VOXELS, WALL_ANCHOR_ARMS,
 };
 use crate::strings as s;
 
@@ -1295,15 +1295,36 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
         ),
         Some(interface_row::Row::Recycle(_)) => cat!(s::ROW_RECYCLE),
         Some(interface_row::Row::AddBuildTarget(add)) => add_target_words(add, here),
-        Some(interface_row::Row::RemoveBuildTarget(remove)) => cat!(
-            s::ROW_REMOVE_TARGET,
-            " ",
-            location_chip(
-                remove.anchor.as_ref(),
-                at(&at(here, "remove_build_target"), "anchor"),
-                &crate::shape::anchor_arms()
-            )
-        ),
+        Some(interface_row::Row::RemoveBuildTarget(remove)) => {
+            let row_at = at(here, "remove_build_target");
+            // A cable to remove is named by its two Stakes (S4's slice 3):
+            // its anchor's legal arm is the Stake's, and its far end a chip.
+            if let Some(far) = remove.cable_to.as_ref() {
+                cat!(
+                    s::ROW_REMOVE_TARGET,
+                    " ",
+                    location_chip(
+                        remove.anchor.as_ref(),
+                        at(&row_at, "anchor"),
+                        &CABLE_ANCHOR_ARMS
+                    ),
+                    ", ",
+                    s::CABLE_TO,
+                    " ",
+                    beacon_chip(Some(far), at(&row_at, "cable_to"), &CABLE_END_ARMS)
+                )
+            } else {
+                cat!(
+                    s::ROW_REMOVE_TARGET,
+                    " ",
+                    location_chip(
+                        remove.anchor.as_ref(),
+                        at(&row_at, "anchor"),
+                        &crate::shape::anchor_arms()
+                    )
+                )
+            }
+        }
         Some(interface_row::Row::QueueStructure(queue)) => cat!(
             s::ROW_QUEUE,
             " ",
@@ -1321,6 +1342,10 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
         Some(interface_row::Row::Press(press)) => {
             match pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind) {
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Vouch) => cat!(s::ROW_PRESS_VOUCH),
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Commission) => {
+                    cat!(s::ROW_PRESS_COMMISSION)
+                }
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Strike) => cat!(s::ROW_PRESS_STRIKE),
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     cat!(s::ROW_PRESS_NOTHING)
                 }
@@ -1362,6 +1387,8 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
     // is a voxel or `on` a feature.
     let arms = if target.is_some_and(|target| target.blueprint_id == "wall") {
         WALL_ANCHOR_ARMS.to_vec()
+    } else if target.is_some_and(|target| target.blueprint_id == "cable") {
+        CABLE_ANCHOR_ARMS.to_vec()
     } else {
         crate::shape::anchor_arms()
     };
@@ -1373,6 +1400,17 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
     let wall_box = match target {
         Some(target) => box_words(target),
         None => String::new(),
+    };
+    // A cable's far end (S4's slice 3), as a chip, wherever the file writes
+    // one; whether it may stand there is the verifier's (`E0518`).
+    let cable_to = match target.and_then(|target| target.cable_to.as_ref()) {
+        Some(far) => cat!(
+            ", ",
+            s::CABLE_TO,
+            " ",
+            beacon_chip(Some(far), at(&target_at, "cable_to"), &CABLE_END_ARMS)
+        ),
+        None => Text::default(),
     };
     let stands = match target {
         Some(target) => point_clause(target),
@@ -1406,6 +1444,7 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
         blueprint,
         " at ",
         anchor,
+        cable_to,
         wall_box,
         stands,
         facing
@@ -3803,5 +3842,33 @@ mod tests {
             super::corner(area.max.as_ref()),
             format!("{} 1, 2, 3", s::PLACE_VOXEL)
         );
+    }
+
+    /// S4's slice 3: a `cable` target and a cable's removal each name both
+    /// their Stakes, the far end after "to".
+    #[test]
+    fn a_cable_names_both_its_stakes_when_it_is_added_and_removed() {
+        let cable = concat!(
+            "{\"schema_version\":{\"major\":1},",
+            "\"meta\":{\"title\":\"Cable\",\"author_kind\":\"HUMAN\"},",
+            "\"declarative\":{\"route\":[",
+            "{\"label\":\"cable\",\"interface\":{\"beacon\":{\"beacon_id\":\"b_00\"},\"rows\":[",
+            "{\"add_build_target\":{\"target\":{\"blueprint_id\":\"cable\",",
+            "\"anchor\":{\"beacon_anchor\":{\"beacon_id\":\"b_00\"}},",
+            "\"cable_to\":{\"beacon_id\":\"b_01\"}}}},",
+            "{\"remove_build_target\":{\"anchor\":{\"beacon_anchor\":{\"beacon_id\":\"b_00\"}},",
+            "\"cable_to\":{\"beacon_id\":\"b_01\"}}}]}}]},",
+            "\"fallback\":{\"hold\":{\"at\":{\"beacon_anchor\":{\"safest\":{}}}}},",
+            "\"kind\":\"PLAYBOOK\"}"
+        );
+        let text = prose(cable);
+        let far = format!(", {} ", s::CABLE_TO);
+        assert_eq!(
+            text.matches(&far).count(),
+            2,
+            "both rows name the far end:
+{text}"
+        );
+        assert!(text.contains("b_01"), "{text}");
     }
 }

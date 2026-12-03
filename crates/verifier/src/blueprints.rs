@@ -37,6 +37,11 @@ pub enum Anchor {
     /// carry: `E0417` refuses any other anchor. Only a wall fills a box, and
     /// `E0509` refuses a box on any other blueprint.
     VoxelInsideBox,
+    /// Between two of the seat's own Stakes (S4's slice 3): a `beacon_anchor`
+    /// and a `cable_to`, each naming one by `b_NN`, and two different ones;
+    /// `E0519` refuses any other. Only a cable has a far end, and `E0518`
+    /// refuses a `cable_to` on any other blueprint.
+    TwoStakes,
 }
 
 /// Where a playbook may name one blueprint, as this build's checks judge it.
@@ -67,7 +72,7 @@ pub struct BlueprintSlots {
 /// Build target that needs no licence. A queue may name the Resonance
 /// Spire, since S3's `lic` gave it an effect; its licence and its one per
 /// beacon are the semantic stage's (`E0507`, `E0513`).
-pub const BLUEPRINT_SLOTS: [BlueprintSlots; 7] = [
+pub const BLUEPRINT_SLOTS: [BlueprintSlots; 8] = [
     BlueprintSlots {
         kind: StructureKind::Generator,
         id: "generator",
@@ -117,6 +122,13 @@ pub const BLUEPRINT_SLOTS: [BlueprintSlots; 7] = [
         queued: false,
         anchor: Anchor::VoxelOrFeature,
     },
+    BlueprintSlots {
+        kind: StructureKind::Cable,
+        id: "cable",
+        build_target: true,
+        queued: false,
+        anchor: Anchor::TwoStakes,
+    },
 ];
 
 impl BlueprintSlots {
@@ -127,7 +139,8 @@ impl BlueprintSlots {
     /// says the same, and a test holds the two together.
     #[must_use]
     pub const fn stands_as_a_structure(&self) -> bool {
-        (self.build_target || self.queued) && !matches!(self.anchor, Anchor::VoxelInsideBox)
+        (self.build_target || self.queued)
+            && !matches!(self.anchor, Anchor::VoxelInsideBox | Anchor::TwoStakes)
     }
 }
 
@@ -143,6 +156,7 @@ pub const fn slots_for(kind: StructureKind) -> &'static BlueprintSlots {
         StructureKind::ResonanceSpire => &BLUEPRINT_SLOTS[4],
         StructureKind::Wall => &BLUEPRINT_SLOTS[5],
         StructureKind::Sentry => &BLUEPRINT_SLOTS[6],
+        StructureKind::Cable => &BLUEPRINT_SLOTS[7],
     }
 }
 
@@ -168,6 +182,11 @@ pub(crate) fn takes_queue(id: &str) -> bool {
 #[must_use]
 pub(crate) fn fills_a_box(id: &str) -> bool {
     slots_of(id).is_some_and(|row| row.anchor == Anchor::VoxelInsideBox)
+}
+
+/// Whether `id` names the blueprint laid between two Stakes (S4's slice 3).
+pub(crate) fn joins_two_stakes(id: &str) -> bool {
+    slots_of(id).is_some_and(|row| row.anchor == Anchor::TwoStakes)
 }
 
 #[cfg(test)]

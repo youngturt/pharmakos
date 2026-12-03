@@ -59,6 +59,10 @@ pub(crate) enum Slot<'a> {
     },
     /// `RemoveBuildTargetRow.anchor`, where `on` is legal as a name only.
     RemoveAnchor,
+    /// A cable's near end (S4's slice 3): a `cable` target's anchor, or a
+    /// removal's that names a `cable_to`. A `beacon_anchor` by `b_NN` is the
+    /// one shape legal here (`E0519`).
+    CableEnd,
     /// Anywhere else the sim compiles: a move's destination, the fallback's
     /// hold or patrol. Neither arm is legal here.
     Elsewhere,
@@ -376,7 +380,19 @@ fn walk_row(
         Some(interface_row::Row::RemoveBuildTarget(remove)) => {
             if let Some(anchor) = remove.anchor.as_ref() {
                 let at = here.push_path(&["remove_build_target", "anchor"]);
-                walk_location(anchor, here, Slot::RemoveAnchor, visitor);
+                let slot = if remove.cable_to.is_some() {
+                    Slot::CableEnd
+                } else {
+                    Slot::RemoveAnchor
+                };
+                walk_location(anchor, here, slot, visitor);
+                here.pop(at);
+            }
+            // A cable's far end names one of the seat's own Stakes, checked
+            // as any own beacon's name is (S4's slice 3).
+            if let Some(far) = remove.cable_to.as_ref() {
+                let at = here.push_path(&["remove_build_target", "cable_to"]);
+                walk_beacon(far, here, BeaconSlot::Own("a cable's far end"), visitor);
                 here.pop(at);
             }
         }
@@ -511,7 +527,18 @@ fn walk_build_target(
     visitor.held_target(here.as_str(), target, holder);
     if let Some(anchor) = target.anchor.as_ref() {
         let at = here.push("anchor");
-        walk_location(anchor, here, Slot::BuildAnchor { deploy }, visitor);
+        let slot = if crate::blueprints::joins_two_stakes(&target.blueprint_id) {
+            Slot::CableEnd
+        } else {
+            Slot::BuildAnchor { deploy }
+        };
+        walk_location(anchor, here, slot, visitor);
+        here.pop(at);
+    }
+    // A cable's far end (S4's slice 3), as the removal's.
+    if let Some(far) = target.cable_to.as_ref() {
+        let at = here.push("cable_to");
+        walk_beacon(far, here, BeaconSlot::Own("a cable's far end"), visitor);
         here.pop(at);
     }
     // A `wall` target's box (S2's plan, task `con4`), an area like any other.

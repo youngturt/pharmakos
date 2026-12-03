@@ -1265,6 +1265,10 @@ pub struct MatchColumns<'a> {
 /// below every voxel, so no comparison with a height can read it as one.
 pub const NO_WALL: i16 = i16::MIN;
 
+/// A target row's cable ends when the row is no cable
+/// ([`TargetTable::cable_ends`]): no beacon at either end.
+pub const NO_CABLE: [BeaconId; 2] = [BeaconId::NONE, BeaconId::NONE];
+
 /// What one row of a [`TargetTable`] is.
 ///
 /// The ids are written out and additive only, for the reason every other wire
@@ -1492,6 +1496,7 @@ pub struct TargetTable {
     wall_top: Reserved<i16>,
     wall_done: Reserved<bool>,
     blocked: Reserved<u8>,
+    cable: Reserved<[BeaconId; 2]>,
     capacity: u32,
 }
 
@@ -1515,6 +1520,7 @@ impl TargetTable {
         self.wall_top.reserve_total(n);
         self.wall_done.reserve_total(n);
         self.blocked.reserve_total(n);
+        self.cable.reserve_total(n);
     }
 
     /// How many rows the table holds, as a column index: the length of its
@@ -1544,6 +1550,7 @@ impl TargetTable {
             wall_top: Reserved::with_capacity(n),
             wall_done: Reserved::with_capacity(n),
             blocked: Reserved::with_capacity(n),
+            cable: Reserved::with_capacity(n),
             capacity,
         }
     }
@@ -1735,6 +1742,27 @@ impl TargetTable {
         }
     }
 
+    /// Each cable target's two ends as written, its anchor's Stake first and
+    /// its `cable_to` second (S4's slice 3), or [`NO_CABLE`] on every other
+    /// row. Hashed, as a block that writes nothing while no row is a cable.
+    #[must_use]
+    pub fn cable_ends(&self) -> &[[BeaconId; 2]] {
+        &self.cable
+    }
+
+    /// Write row `slot` as a cable between `ends`. The row was added by
+    /// [`TargetTable::add_bound`] a moment before, so it is a Build row;
+    /// `false` for a slot the table does not hold.
+    pub fn make_cable(&mut self, slot: usize, ends: [BeaconId; 2]) -> bool {
+        match self.cable.get_mut(slot) {
+            Some(held) => {
+                *held = ends;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Append one Build target written as a fixed voxel, keeping the table in
     /// `(beacon, kind)` order, at order 0 with no turn ([`BuildOrder::NONE`]).
     ///
@@ -1887,6 +1915,7 @@ impl TargetTable {
         self.wall_top.insert(slot, NO_WALL);
         self.wall_done.insert(slot, false);
         self.blocked.insert(slot, 0);
+        self.cable.insert(slot, NO_CABLE);
         self.count = self.count.saturating_add(1);
         Ok(slot)
     }
@@ -1909,6 +1938,7 @@ impl TargetTable {
         self.wall_top.remove(slot);
         self.wall_done.remove(slot);
         self.blocked.remove(slot);
+        self.cable.remove(slot);
         self.count = self.count.saturating_sub(1);
     }
 
@@ -1957,7 +1987,11 @@ impl TargetTable {
             || columns.wall_top.len() != n
             || columns.wall_done.len() != n
             || columns.blocked.len() != n
+            || columns.cable.len() != n
         {
+            return false;
+        }
+        if !cables_agree(&columns) {
             return false;
         }
         if !columns
@@ -2044,9 +2078,33 @@ impl TargetTable {
         self.rotation = columns.rotation.into();
         self.wall_top = columns.wall_top.into();
         self.wall_done = columns.wall_done.into();
+        self.cable = columns.cable.into();
         self.blocked = columns.blocked.into();
         true
     }
+}
+
+/// Whether a restored target table's cable ends stand on a cable's Build
+/// row and on no other, two different beacons each, with no structure built
+/// for it (S4's slice 3): a file pairing them otherwise describes no table
+/// this sim builds.
+fn cables_agree(columns: &TargetColumns) -> bool {
+    columns
+        .kind
+        .iter()
+        .zip(&columns.blueprint)
+        .zip(columns.cable.iter().zip(&columns.built))
+        .all(|((kind, blueprint), (ends, built))| {
+            let cable = *kind == TargetKind::Build.id() && *blueprint == StructureKind::Cable.id();
+            if cable {
+                ends[0] != BeaconId::NONE
+                    && ends[1] != BeaconId::NONE
+                    && ends[0] != ends[1]
+                    && !built.is_some()
+            } else {
+                *ends == NO_CABLE
+            }
+        })
 }
 
 /// Every column of a restored [`TargetTable`]. Same reasoning as
@@ -2079,6 +2137,8 @@ pub struct TargetColumns {
     pub wall_done: Vec<bool>,
     /// Why each unbought Build target waits, or zero.
     pub blocked: Vec<u8>,
+    /// Each cable target's two ends as written, or [`NO_CABLE`].
+    pub cable: Vec<[BeaconId; 2]>,
 }
 
 /// What [`SightingTable::see`] did with one sighting.
@@ -3138,11 +3198,16 @@ pub enum StructureKind {
     /// a motion sensor that covers a quarter-circle in front of it. It runs a
     /// rote and has no behaviour of its own.
     Sentry,
+    /// A buried cable (S4's slice 3; docs/design/holdfast.md, section 8),
+    /// priced per voxel of its run as a wall is, and never a structure row:
+    /// its voxels are [`crate::voxels::Material::cable`], and the run is
+    /// [`crate::cable::CableTable`]'s.
+    Cable,
 }
 
 impl StructureKind {
     /// Every kind, in ascending id order.
-    pub const ALL: [StructureKind; 7] = [
+    pub const ALL: [StructureKind; 8] = [
         StructureKind::Generator,
         StructureKind::Autocannon,
         StructureKind::Mortar,
@@ -3150,6 +3215,7 @@ impl StructureKind {
         StructureKind::ResonanceSpire,
         StructureKind::Wall,
         StructureKind::Sentry,
+        StructureKind::Cable,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -3163,6 +3229,7 @@ impl StructureKind {
             StructureKind::ResonanceSpire => 5,
             StructureKind::Wall => 6,
             StructureKind::Sentry => 7,
+            StructureKind::Cable => 8,
         }
     }
 
@@ -3192,6 +3259,7 @@ impl StructureKind {
             5 => Some(StructureKind::ResonanceSpire),
             6 => Some(StructureKind::Wall),
             7 => Some(StructureKind::Sentry),
+            8 => Some(StructureKind::Cable),
             _ => None,
         }
     }
@@ -3209,14 +3277,15 @@ impl StructureKind {
             StructureKind::ResonanceSpire => "resonance_spire",
             StructureKind::Wall => "wall",
             StructureKind::Sentry => "sentry",
+            StructureKind::Cable => "cable",
         }
     }
 
     /// Whether a structure row of this kind can stand in this build, so a
     /// predicate asking about one can ever be true (S3's `pred`, fix pass 1):
     /// a Generator, the base kit and the Sentry, which Build targets raise,
-    /// and the Resonance Spire, which a queue raises. A wall is voxels and never a
-    /// structure row, and nothing in this build raises a Survey post, so a
+    /// and the Resonance Spire, which a queue raises. A wall and a cable are
+    /// voxels and never a structure row, and nothing in this build raises a Survey post, so a
     /// predicate naming either is refused rather than false for ever. The
     /// verifier's `BlueprintSlots::stands_as_a_structure` and the vocabulary's
     /// pickers say the same, and a test holds the three together.
@@ -3228,8 +3297,23 @@ impl StructureKind {
             | StructureKind::Mortar
             | StructureKind::ResonanceSpire
             | StructureKind::Sentry => true,
-            StructureKind::SurveyPost | StructureKind::Wall => false,
+            StructureKind::SurveyPost | StructureKind::Wall | StructureKind::Cable => false,
         }
+    }
+
+    /// Whether a Build target of this kind is paid for one voxel at a time
+    /// rather than bought whole: a wall and a cable (S4's slice 3). Neither
+    /// is a structure row, levelled, or a point target that claims a column.
+    #[must_use]
+    pub const fn is_by_the_voxel(self) -> bool {
+        matches!(self, StructureKind::Wall | StructureKind::Cable)
+    }
+
+    /// Whether the blueprint id `id` names a kind paid for by the voxel
+    /// ([`StructureKind::is_by_the_voxel`]).
+    #[must_use]
+    pub const fn id_is_by_the_voxel(id: u8) -> bool {
+        id == StructureKind::Wall.id() || id == StructureKind::Cable.id()
     }
 
     /// The kind a playbook's blueprint id names, or `None` for an id that

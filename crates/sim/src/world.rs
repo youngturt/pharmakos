@@ -41,6 +41,7 @@
 //! with a dirty flag on every write site in the sim, forever, on the
 //! determinism artefact itself.
 
+mod cable;
 mod combat;
 mod holdfast;
 pub mod site;
@@ -142,6 +143,10 @@ const TARGET_WAIT_HASH_TAG: u8 = 11;
 /// waits' 11 (S4's slice 2); the holdfast table's block follows it with 13
 /// ([`crate::holdfast::HoldfastTable::HASH_TAG`]).
 const PRESSED_HASH_TAG: u8 = 12;
+
+/// The Build targets' cable-ends block's tag in the state hash, after the
+/// cable table's 14 ([`crate::cable::CableTable::HASH_TAG`]; S4's slice 3).
+const TARGET_CABLE_HASH_TAG: u8 = 15;
 
 /// The tick, in order. Determinism code: see the module docs.
 pub const PHASE_ORDER: [Phase; 12] = [
@@ -250,6 +255,10 @@ pub(crate) struct BuildEntry {
     pub(crate) build: BuildOrder,
     /// A wall's box, or `None` for a structure target.
     pub(crate) wall: Option<crate::site::WallBox>,
+    /// A cable's two ends by the seat's own ordinals (S4's slice 3), or
+    /// `None` for any other target. Checked before the list is written
+    /// ([`World::check_cable_entries`]).
+    pub(crate) cable: Option<[u32; 2]>,
 }
 
 /// Whether a Build target of `held`'s blueprint stored at `stored` holds the
@@ -258,6 +267,11 @@ pub(crate) struct BuildEntry {
 /// their exact anchor, and a point target and a wall never, since a wall
 /// passes over a point target's column.
 fn same_site((held, stored): (u8, [Fx; 3]), (blueprint, at): (u8, [Fx; 3])) -> bool {
+    // A cable claims no site: it is named by its two Stakes (S4's slice 3;
+    // [`World::add_cable_target`]).
+    if held == StructureKind::Cable.id() || blueprint == StructureKind::Cable.id() {
+        return false;
+    }
     let wall = StructureKind::Wall.id();
     match (held == wall, blueprint == wall) {
         (true, true) => stored == at,
@@ -394,6 +408,22 @@ const AVOID_AREAS_PER_BEACON: u32 = 16;
 /// it is never passed. [`beacon_limit_of`] is this times the seat count.
 pub(crate) const fn seat_beacon_limit_of(seats: u32) -> u32 {
     room_per_seat(BEACON_TABLE_ROOM, seats).saturating_add(1)
+}
+
+/// How many cables one seat may name in all in a match of `seats` seats (S4's
+/// slice 3): [`seat_beacon_limit_of`] times
+/// [`crate::cable::CABLES_PER_BEACON`], so one seat's cables never fill
+/// another's.
+#[must_use]
+pub const fn seat_cable_room_of(seats: u32) -> u32 {
+    crate::cable::seat_cable_room_of(seat_beacon_limit_of(seats))
+}
+
+/// How many cables the cable table may ever hold in a match of `seats` seats:
+/// every seat's room ([`seat_cable_room_of`]).
+#[must_use]
+pub const fn cable_room_of(seats: u32) -> u32 {
+    seat_cable_room_of(seats).saturating_mul(seats)
 }
 
 /// How many list-settings rows (Build targets, protected areas and Survey
@@ -675,6 +705,15 @@ pub struct World {
     /// 2). Hashed state, as a block after the pressed records, and carried by
     /// the snapshot.
     holdfast: crate::holdfast::HoldfastTable,
+    /// Every named cable ([`crate::cable::CableTable`]; S4's slice 3). Hashed
+    /// state, as a block after the holdfast table, and carried by the
+    /// snapshot.
+    cables: crate::cable::CableTable,
+    /// The network as the last tick's end worked it out: each cable's
+    /// wholeness and each beacon's join ([`crate::cable::Network`]). Derived
+    /// from the voxels, the cables and the pressed records, so never hashed
+    /// or saved; a restore works it out again.
+    network: crate::cable::Network,
     /// Where each unit row stood when this tick opened, with the unit's id:
     /// what a motion sensor compares a unit's place with
     /// ([`World::moved_this_beat`]). Filled by the Broadphase phase from the
@@ -1380,6 +1419,7 @@ pub(crate) struct RestoredTables {
     pub(crate) licences: crate::licence::LicenceTable,
     pub(crate) rotes: crate::rote::RoteTable,
     pub(crate) holdfast: crate::holdfast::HoldfastTable,
+    pub(crate) cables: Vec<crate::cable::Cable>,
     pub(crate) voxels: VoxelStore,
     pub(crate) chunks: ChunkDigests,
     /// The map's feature table, regenerated with the pristine map rather than
@@ -1658,6 +1698,8 @@ impl World {
                 crate::math::index::row(config.seats),
                 crate::math::index::row(STRUCTURE_TABLE_ROOM),
             ),
+            cables: crate::cable::CableTable::with_capacity(cable_room_of(config.seats)),
+            network: crate::cable::Network::default(),
             stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
@@ -1949,6 +1991,9 @@ impl World {
                 self.seats.len(),
             )));
         self.licences.reserve_for(self.seats.len());
+        let cables = cable_room_of(self.seats.len());
+        self.cables.reserve_rows(cables);
+        self.network.reserve(self.beacon_limit, cables);
         self.reserve_route_zones();
     }
 
@@ -3315,7 +3360,8 @@ impl World {
             | StructureKind::Mortar
             | StructureKind::SurveyPost
             | StructureKind::Wall
-            | StructureKind::Sentry => return Err(StepFailure::NotLicensed),
+            | StructureKind::Sentry
+            | StructureKind::Cable => return Err(StepFailure::NotLicensed),
         };
         if !self.licences.holds(seat, licence) {
             return Err(StepFailure::NotLicensed);
@@ -4352,6 +4398,20 @@ impl World {
         for entry in list {
             // One unit an entry of the list written.
             meter.rows(1);
+            // A cable is named by its two Stakes and claims no column, and
+            // the list was checked whole before it was written
+            // ([`World::check_cable_entries`]).
+            if let Some(ordinals) = entry.cable {
+                if self
+                    .add_cable_target(beacon, ordinals, entry.build, meter)
+                    .is_err()
+                {
+                    return Err(TargetsFull {
+                        capacity: self.targets.capacity(),
+                    });
+                }
+                continue;
+            }
             let anchor = entry.anchor;
             // A target outside the sphere as it stands now is written and
             // waits for it (S3's plan, decision 6; `crate::mandate::buildable`).
@@ -4778,7 +4838,7 @@ impl World {
                     return Some(row);
                 }
                 if on_column.is_none()
-                    && held != StructureKind::Wall.id()
+                    && !StructureKind::id_is_by_the_voxel(held)
                     && crate::targeting::column_of(anchor) == column
                 {
                     on_column = Some(row);
@@ -6274,6 +6334,11 @@ impl World {
         let edits = core::mem::take(&mut self.edits);
         let mut touched = core::mem::take(&mut self.touched);
         let mut support = core::mem::take(&mut self.support);
+        // Any edit may have reached a cable, or a collapse moved one: the
+        // tick's cable pass reads every run again (S4's slice 3).
+        if !edits.is_empty() {
+            self.network.mark_dirty();
+        }
         for edit in &edits {
             match *edit {
                 // A set that changes nothing is an edit that marks nothing
@@ -6404,16 +6469,18 @@ impl World {
     /// playing a segment (see [`crate::runner`]).
     fn phase_match(&mut self) {
         self.report_sealed_units();
-        if self.match_state.phase() != MatchPhase::Push {
-            return;
+        if self.match_state.phase() == MatchPhase::Push {
+            self.settle_keybearer_deaths();
+            self.settle_beacon_deaths();
+            self.settle_eliminations();
+            if !self.check_match_end() {
+                self.close_segment_if_over();
+            }
+            self.free_settled_rows();
         }
-        self.settle_keybearer_deaths();
-        self.settle_beacon_deaths();
-        self.settle_eliminations();
-        if !self.check_match_end() {
-            self.close_segment_if_over();
-        }
-        self.free_settled_rows();
+        // Last, after the rows the tick freed are gone, in every phase a tick
+        // runs: the joins hold until the next tick's end.
+        self.cable_pass();
     }
 
     /// Free every row whose asset is dead and whose death has settled (S2's
@@ -7512,6 +7579,34 @@ impl World {
         // it holds something (item 136's block rule).
         self.encode_pressed(enc);
         self.encode_holdfast(enc);
+        self.cables.encode(enc);
+        self.encode_target_cables(enc);
+    }
+
+    /// Each cable target's ends (S4's slice 3;
+    /// [`crate::tables::TargetTable::cable_ends`]), as a block after the
+    /// cable table that **writes nothing while no target is a cable** and
+    /// otherwise writes its tag, how many rows are cables, and for each in
+    /// the table's order its row and its two ends.
+    fn encode_target_cables(&self, enc: &mut Enc) {
+        let cables = self
+            .targets
+            .cable_ends()
+            .iter()
+            .filter(|ends| **ends != crate::tables::NO_CABLE)
+            .count();
+        if cables == 0 {
+            return;
+        }
+        enc.u8(TARGET_CABLE_HASH_TAG);
+        enc.len(table_len(cables));
+        for (row, ends) in self.targets.cable_ends().iter().enumerate() {
+            if *ends != crate::tables::NO_CABLE {
+                enc.u32(table_len(row));
+                enc.u32(ends[0].raw());
+                enc.u32(ends[1].raw());
+            }
+        }
     }
 
     /// The beacons' pressed records (S4's slice 2;
@@ -8169,6 +8264,7 @@ impl World {
         self.licences = restored.licences;
         self.rotes = restored.rotes;
         self.holdfast = restored.holdfast;
+        self.cables.restore(&restored.cables);
         // Every table's room, from the one statement of it
         // ([`World::reserve_table_rooms`]): a table assigned from the file
         // above holds its rows and no room for more.
@@ -8243,6 +8339,9 @@ impl World {
         self.requests = Reserved::with_capacity(crate::math::index::row(self.beacon_limit));
         self.power_order = Reserved::with_capacity(crate::math::index::row(self.beacon_limit));
         self.settlement = Reserved::with_capacity(crate::math::index::row(self.seats.len()));
+        // The network is derived: worked out again from the restored voxels,
+        // cables and pressed records, telling nothing.
+        self.rework_network();
         true
     }
 }
@@ -10460,7 +10559,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "5f144cbaad870bfa",
+            "6066f51c7f115a09",
             "the committed table's rules hash is the one every golden names"
         );
     }
@@ -11043,6 +11142,7 @@ mod decision_visits {
             desc: crate::targeting::DESCRIPTION_VOXEL,
             build: BuildOrder::NONE,
             wall: None,
+            cable: None,
         };
         let first = beside(&world, at, 8);
         let list = [entry(first), entry(nowhere)];

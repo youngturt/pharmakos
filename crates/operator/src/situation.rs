@@ -195,6 +195,9 @@ pub(crate) enum StructureKind {
     Wall,
     /// `sentry` (S4's slice 1).
     Sentry,
+    /// `cable` (S4's slice 3): never drawn as an entity, since a cable is
+    /// buried voxels, but a subtype the view's table names.
+    Cable,
 }
 
 /// What an asset of another seat is, as the view names it.
@@ -248,6 +251,7 @@ impl Asset {
                 "resonance_spire" => StructureKind::ResonanceSpire,
                 "wall" => StructureKind::Wall,
                 "sentry" => StructureKind::Sentry,
+                "cable" => StructureKind::Cable,
                 _ => return Err(unknown()),
             }),
             Some("BEACON") => Asset::Beacon,

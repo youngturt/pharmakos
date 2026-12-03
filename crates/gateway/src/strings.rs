@@ -263,6 +263,14 @@ pub fn event_text(event: &Event) -> String {
         EventKind::StakeVouched => format!("A Stake of {seat} was vouched by hand."),
         EventKind::CardSkipped => card_skipped_line(event),
         EventKind::ChallengeRead => challenge_read_line(event),
+        EventKind::StakeCommissioned => {
+            format!("A Stake of {seat} was put on the roll by hand.")
+        }
+        EventKind::StakeStruck => format!("A Stake of {seat} was struck from the roll by hand."),
+        EventKind::CableCut => format!("A cable of {seat} was cut."),
+        EventKind::CableWhole => {
+            format!("A cable of {seat} is whole: it joins its two Stakes.")
+        }
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -353,6 +361,7 @@ pub const fn grade_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
     match grade {
         pharmakos_sim::holdfast::Grade::Unkeyed => "Unkeyed",
         pharmakos_sim::holdfast::Grade::Vouched => "Vouched",
+        pharmakos_sim::holdfast::Grade::Commissioned => "Commissioned",
     }
 }
 
@@ -770,6 +779,10 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
         StepFailure::NotEntered => {
             "the Ledger has not entered that Stake yet, and a Stake may be vouched only once it \
              is entered, at the next settlement"
+        }
+        StepFailure::NotVouchedByHand => {
+            "that Stake holds no hand vouch, and only a Stake vouched by hand may be put on the \
+             roll"
         }
         StepFailure::NoPath => "the commander could not reach its target",
         StepFailure::OutOfRange => "the commander left the beacon's range mid-visit",

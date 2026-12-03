@@ -177,6 +177,7 @@ gp.v1.BuildTarget
   rotation_quarter_turns       3   uint32
   order                        4   uint32
   wall_box                     5   gp.v1.Area
+  cable_to                     6   gp.v1.BeaconRef
 
 gp.v1.BuiltinMandate
   builtin_id                   1   string
@@ -510,6 +511,7 @@ gp.v1.RecycleStructureRow
 
 gp.v1.RemoveBuildTargetRow
   anchor                       1   gp.v1.Location
+  cable_to                     2   gp.v1.BeaconRef
 
 gp.v1.Rote
   id                           1   string
@@ -607,6 +609,8 @@ gp.v1.RulesTable.InterfaceTimes
   install_rote_ms              11  int32
   recycle_structure_ms         12  int32
   press_vouch_ms               13  int32
+  press_commission_ms          14  int32
+  press_strike_ms              15  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -655,6 +659,7 @@ gp.v1.RulesTable.Materials
   blast_levels                 1   gp.v1.RulesTable.Materials.BlastLevels
   wall_min_height_voxels       2   uint32
   bedrock_layers_voxels        3   uint32
+  cable_depth_voxels           4   uint32
 
 gp.v1.RulesTable.Materials.BlastLevels
   dirt                         1   uint32
@@ -705,6 +710,8 @@ gp.v1.RulesTable.Structures
   sentry                       12  gp.v1.RulesTable.StructureKind
   sentry_fires_on_own_keybearer 13  bool
   sentry_challenge_ms          14  uint32
+  cable_cost_per_voxel         15  uint32
+  cable_ms_per_voxel           16  uint32
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -972,6 +979,8 @@ gp.v1.Playbook.Kind
 gp.v1.PressRow.Kind
   KIND_UNSPECIFIED                 0
   VOUCH                            1
+  COMMISSION                       2
+  STRIKE                           3
 
 gp.v1.RulesTable.Match.FirstRound
   FIRST_ROUND_UNSPECIFIED          0
@@ -982,7 +991,7 @@ gp.v1.RulesTable.Match.FirstRound
 
 ## Diagnostics
 
-132 codes. A code is language-neutral, append-only and never
+134 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1386,6 +1395,14 @@ E0516  ERROR  settings and recycle  raised at: structure
 E0517  ERROR  settings and recycle  raised at: semantics
   `{id}` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.
   A Stake can be vouched for only once the Ledger has entered it, at the end of a round. Vouch for this one in a later round.
+
+E0518  ERROR  settings and recycle  raised at: structure
+  a `{id}` target carries a `cable_to`; only a `cable` target has a far end.
+  Only a cable joins two Stakes. Leave `cable_to` out, or make this target a cable.
+
+E0519  ERROR  settings and recycle  raised at: structure
+  {why}.
+  A cable runs between two of your own Stakes, named by their names (b_00, b_01 and so on), and it is never turned.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

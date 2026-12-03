@@ -3650,6 +3650,10 @@ fn four_targets(
             snapshot.target_wall_top.push(top);
             snapshot.target_wall_done.push(0);
             snapshot.target_blocked.push(0);
+            // No cable: both ends are no beacon (snapshot version 21).
+            let none = pharmakos_sim::tables::BeaconId::NONE.raw();
+            snapshot.target_cable_near.push(none);
+            snapshot.target_cable_far.push(none);
         };
     let none = pharmakos_sim::targeting::NO_FEATURE;
     let no_wall = pharmakos_sim::tables::NO_WALL;

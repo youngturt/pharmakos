@@ -309,6 +309,17 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at the three towers' close.
     int32 press_vouch_ms = 13;             // 3000
+
+    // A commission press (`kind: COMMISSION`; S4's slice 3, holdfast.md,
+    // section 6), priced as the vouch is.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    int32 press_commission_ms = 14;        // 3000
+
+    // A strike press (`kind: STRIKE`; holdfast.md, section 8).
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    int32 press_strike_ms = 15;            // 3000
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read
@@ -951,6 +962,20 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at the three towers' close.
     uint32 sentry_challenge_ms = 14;          // 1000
+
+    // A `cable` target's price per voxel of its run (S4's slice 3;
+    // holdfast.md, section 8: "at a price and a time per voxel of length"),
+    // paid as each voxel is laid.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    uint32 cable_cost_per_voxel = 15;         // 1
+
+    // A `cable` target's time per voxel of its run: the drone digs the
+    // trench, lays the cable and covers it. The sim reads it at load,
+    // refused unless it is a positive whole number of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    uint32 cable_ms_per_voxel = 16;           // 1000
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;
@@ -1096,6 +1121,15 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning, E14's proposal — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 bedrock_layers_voxels = 3;              // E14: 1
+
+    // How deep a cable lies (S4's slice 3; holdfast.md, section 8): each
+    // column's cable voxel is this many voxels below the ground's top as it
+    // lies when the column is laid, so only removing the ground to that
+    // depth cuts it (a charge, a deep enough crater, another seat's dig). 0 is refused at
+    // load: a cable on the surface is not buried.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    uint32 cable_depth_voxels = 4;                 // 2
 
     // One terrain kind's blast levels each.
     //

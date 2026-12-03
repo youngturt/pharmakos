@@ -46,7 +46,7 @@ use crate::tables::{StructureId, UnitId};
 
 /// A grade of holdfast (`holdfast.md`, section 6). Ordered: a higher grade
 /// unlocks every word a lower one does. Additive only: an id is never reused
-/// or renumbered; Commissioned arrives with slice 3.
+/// or renumbered.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Grade {
     /// Raw words only: motion in the arc, range. Every Stake's grade from
@@ -54,6 +54,9 @@ pub enum Grade {
     Unkeyed,
     /// Challenge: a hand vouch on an entered Stake.
     Vouched,
+    /// Mark (S4's slice 3): a Stake on the seat's roll, joined by whole cable
+    /// to another such Stake ([`grade_in_force`]).
+    Commissioned,
 }
 
 impl Grade {
@@ -63,6 +66,7 @@ impl Grade {
         match self {
             Grade::Unkeyed => 1,
             Grade::Vouched => 2,
+            Grade::Commissioned => 3,
         }
     }
 
@@ -72,6 +76,7 @@ impl Grade {
         match id {
             1 => Some(Grade::Unkeyed),
             2 => Some(Grade::Vouched),
+            3 => Some(Grade::Commissioned),
             _ => None,
         }
     }
@@ -86,21 +91,31 @@ impl Pressed {
     /// founding Stake (`holdfast.md`, section 10).
     pub const VOUCHED: u8 = 1;
 
-    /// Every bit this build defines.
-    pub const KNOWN: u8 = Pressed::VOUCHED;
+    /// On the seat's roll (S4's slice 3): a commission press, at a Stake
+    /// vouched by hand (`holdfast.md`, section 8, the speaking rules). A
+    /// strike takes it off.
+    pub const COMMISSIONED: u8 = 2;
 
-    /// Whether `record` holds only bits this build defines.
+    /// Every bit this build defines.
+    pub const KNOWN: u8 = Pressed::VOUCHED | Pressed::COMMISSIONED;
+
+    /// Whether `record` holds only bits this build defines, and no
+    /// commission without the hand vouch it rests on: a record no press
+    /// could have written is refused wherever one is read back.
     #[must_use]
     pub const fn is_known(record: u8) -> bool {
         record & !Pressed::KNOWN == 0
+            && (record & Pressed::COMMISSIONED == 0 || record & Pressed::VOUCHED != 0)
     }
 }
 
-/// The grade a Stake's pressed record supports on its own: Vouched with a
-/// hand vouch on it, otherwise Unkeyed.
+/// The grade a Stake's pressed record supports on its own: Commissioned on
+/// the roll, Vouched with a hand vouch on it, otherwise Unkeyed.
 #[must_use]
 pub const fn grade_of_record(record: u8) -> Grade {
-    if record & Pressed::VOUCHED != 0 {
+    if record & Pressed::COMMISSIONED != 0 && record & Pressed::VOUCHED != 0 {
+        Grade::Commissioned
+    } else if record & Pressed::VOUCHED != 0 {
         Grade::Vouched
     } else {
         Grade::Unkeyed
@@ -109,11 +124,33 @@ pub const fn grade_of_record(record: u8) -> Grade {
 
 /// The grade in force at a Stake whose pressed record is `record`: the one
 /// function the sim and the Ledger's inspection share (`holdfast.md`,
-/// section 15). Slice 2 builds no link that can raise or lower it, so it is
-/// the record's own grade.
+/// section 15). `joined` is whether the seat's network joins the Stake to
+/// another, worked out once a tick from the whole cables
+/// ([`crate::cable::Network`]): Commissioned is in force only at a Stake on
+/// the roll that is joined; one that is not is set apart and works as
+/// Vouched (the speaking rules).
 #[must_use]
-pub const fn grade_in_force(record: u8) -> Grade {
-    grade_of_record(record)
+pub const fn grade_in_force(record: u8, joined: bool) -> Grade {
+    match grade_of_record(record) {
+        Grade::Commissioned if !joined => Grade::Vouched,
+        grade => grade,
+    }
+}
+
+/// Whether a Stake whose pressed record is `record` may join the seat's
+/// network: on the roll, and Vouched in force there (slice 3 builds no
+/// surety, so Vouched in force is the hand vouch on the record).
+#[must_use]
+pub const fn may_join(record: u8) -> bool {
+    record & Pressed::COMMISSIONED != 0 && record & Pressed::VOUCHED != 0
+}
+
+/// Whether a commission may be pressed at a Stake whose pressed record is
+/// `record`: only at one vouched by hand (`holdfast.md`, section 8: inherited
+/// trust never admits). The run-time twin of the Ledger's refusal.
+#[must_use]
+pub const fn may_commission(record: u8) -> bool {
+    record & Pressed::VOUCHED != 0
 }
 
 /// How the first round treats trust: the match setting (`holdfast.md`,
@@ -211,23 +248,59 @@ pub const fn may_vouch(first_round: FirstRound, ordinal: u32, entered: u32) -> b
 pub enum Press {
     /// The hand vouch.
     Vouch,
+    /// The commission: onto the seat's roll (S4's slice 3).
+    Commission,
+    /// The strike: off the seat's roll (S4's slice 3).
+    Strike,
 }
 
 impl Press {
+    /// Every kind, in ascending id order.
+    pub const ALL: [Press; 3] = [Press::Vouch, Press::Commission, Press::Strike];
+
     /// The `gp.v1.PressRow.Kind` wire value.
     #[must_use]
     pub const fn id(self) -> u8 {
         match self {
             Press::Vouch => 1,
+            Press::Commission => 2,
+            Press::Strike => 3,
         }
     }
 
-    /// The bit of the pressed record the press sets.
+    /// The kind a wire value names, or `None` for the unspecified zero and
+    /// any value this build does not define.
+    #[must_use]
+    pub fn of_wire(value: i32) -> Option<Press> {
+        Press::ALL
+            .into_iter()
+            .find(|press| i32::from(press.id()) == value)
+    }
+
+    /// The bit of the pressed record the press writes: sets for a vouch and a
+    /// commission, clears for a strike.
     #[must_use]
     pub const fn bit(self) -> u8 {
         match self {
             Press::Vouch => Pressed::VOUCHED,
+            Press::Commission | Press::Strike => Pressed::COMMISSIONED,
         }
+    }
+
+    /// `record` with the press applied.
+    #[must_use]
+    pub const fn applied(self, record: u8) -> u8 {
+        match self {
+            Press::Vouch | Press::Commission => record | self.bit(),
+            Press::Strike => record & !self.bit(),
+        }
+    }
+
+    /// Whether `record` already holds what the press would write, so the
+    /// press commits and changes nothing.
+    #[must_use]
+    pub const fn holds(self, record: u8) -> bool {
+        self.applied(record) == record
     }
 }
 
@@ -636,11 +709,49 @@ mod tests {
 
     #[test]
     fn a_record_with_a_vouch_is_vouched_and_one_without_is_unkeyed() {
-        assert_eq!(grade_in_force(0), Grade::Unkeyed);
-        assert_eq!(grade_in_force(Pressed::VOUCHED), Grade::Vouched);
+        assert_eq!(grade_in_force(0, false), Grade::Unkeyed);
+        assert_eq!(grade_in_force(Pressed::VOUCHED, false), Grade::Vouched);
         assert!(Grade::Vouched > Grade::Unkeyed);
         assert!(Pressed::is_known(Pressed::VOUCHED));
-        assert!(!Pressed::is_known(2));
+        assert!(!Pressed::is_known(4), "a bit this build does not define");
+        assert!(
+            !Pressed::is_known(Pressed::COMMISSIONED),
+            "a commission with no hand vouch under it is no record a press writes"
+        );
+    }
+
+    #[test]
+    fn a_commission_is_in_force_only_while_the_network_joins_the_stake() {
+        let record = Pressed::VOUCHED | Pressed::COMMISSIONED;
+        assert!(Pressed::is_known(record));
+        assert_eq!(grade_of_record(record), Grade::Commissioned);
+        assert_eq!(grade_in_force(record, true), Grade::Commissioned);
+        assert_eq!(
+            grade_in_force(record, false),
+            Grade::Vouched,
+            "set apart, it works as Vouched"
+        );
+        assert_eq!(grade_in_force(Pressed::VOUCHED, true), Grade::Vouched);
+        assert!(may_join(record));
+        assert!(!may_join(Pressed::VOUCHED));
+        assert!(may_commission(Pressed::VOUCHED));
+        assert!(!may_commission(0), "inherited trust never admits");
+    }
+
+    #[test]
+    fn a_strike_takes_the_commission_off_and_keeps_the_vouch() {
+        let record = Press::Commission.applied(Pressed::VOUCHED);
+        assert_eq!(record, Pressed::VOUCHED | Pressed::COMMISSIONED);
+        assert!(Press::Commission.holds(record));
+        assert_eq!(Press::Strike.applied(record), Pressed::VOUCHED);
+        assert!(
+            Press::Strike.holds(Pressed::VOUCHED),
+            "a strike off the roll changes nothing"
+        );
+        for press in Press::ALL {
+            assert_eq!(Press::of_wire(i32::from(press.id())), Some(press));
+        }
+        assert_eq!(Press::of_wire(0), None);
     }
 
     #[test]

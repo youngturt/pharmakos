@@ -179,6 +179,7 @@ impl Richness {
 /// | 9 to 16 | [`Material::wall`] | a wall voxel: the seat that built it (0 to 3) and its level, whole or cracked |
 /// | 17 to 32 | [`Material::cracked`] | a terrain voxel a blast has stepped down one or two levels |
 /// | 33 | [`Material::BEDROCK`] | the bottom `materials.bedrock_layers_voxels` layers of every column |
+/// | 34 to 37 | [`Material::cable`] | a buried cable voxel: the seat that laid it (0 to 3) |
 ///
 /// Richness is three materials rather than one material and a side table
 /// because a side table would be a second source of truth for something the
@@ -206,6 +207,16 @@ impl Richness {
 ///
 /// [`Material::BEDROCK`] never cracks and is never removed, mined or levelled;
 /// generation writes it and nothing else does.
+///
+/// # S4's slice 3's ids, 34 to 37
+///
+/// A **cable** voxel names the seat that laid it, as a wall voxel names its
+/// builder, so a seat's own cable is told apart from another's in the bytes
+/// the chunk digests already hash (`docs/design/holdfast.md`, section 8). It
+/// is solid, has one level, so any blast removes it, and is not terrain: no
+/// mining drone takes it, and a seat's own Build dig passes over its own
+/// ([`Material::cable_of`]). Only the seat that laid it reads it as cable:
+/// the gateway's view feed draws another seat's as the ground above it.
 ///
 /// The wire's table, `ViewChunk`'s comment in `gateway.proto`, lists every id
 /// here, and `crates/gateway/tests/view.rs`' `the_wire_material_table_is_the_sims`
@@ -390,11 +401,20 @@ impl Material {
     /// The floor: never cracked, removed, mined or levelled.
     pub const BEDROCK: Material = Material(33);
 
+    /// Seat 0's cable (S4's slice 3).
+    pub const CABLE_SEAT_0: Material = Material(34);
+    /// Seat 1's cable.
+    pub const CABLE_SEAT_1: Material = Material(35);
+    /// Seat 2's cable.
+    pub const CABLE_SEAT_2: Material = Material(36);
+    /// Seat 3's cable.
+    pub const CABLE_SEAT_3: Material = Material(37);
+
     /// How many seats a wall id can name (S2's plan, E19: the sim runs four).
     pub const WALL_SEATS: u8 = 4;
 
     /// Every material v1 defines, in ascending id order.
-    pub const ALL: [Material; 34] = [
+    pub const ALL: [Material; 38] = [
         Material::AIR,
         Material::DIRT,
         Material::STONE,
@@ -429,10 +449,38 @@ impl Material {
         Material::VENT_RICH_CRACKED_ONCE,
         Material::VENT_RICH_CRACKED_TWICE,
         Material::BEDROCK,
+        Material::CABLE_SEAT_0,
+        Material::CABLE_SEAT_1,
+        Material::CABLE_SEAT_2,
+        Material::CABLE_SEAT_3,
     ];
 
     /// The first wall id.
     const WALL_FIRST: u8 = 9;
+    /// The first cable id.
+    const CABLE_FIRST: u8 = 34;
+
+    /// A cable voxel `seat` laid, or `None` for a seat past the four a cable
+    /// id names (as [`Material::WALL_SEATS`]).
+    #[must_use]
+    pub const fn cable(seat: SeatId) -> Option<Material> {
+        let seat = seat.raw();
+        if seat >= Material::WALL_SEATS {
+            return None;
+        }
+        // `seat < 4`, so `34 + seat` is at most 37.
+        Some(Material(Material::CABLE_FIRST + seat))
+    }
+
+    /// The seat that laid a cable voxel, or `None` when this is not one.
+    #[must_use]
+    pub const fn cable_of(self) -> Option<SeatId> {
+        if self.0 < Material::CABLE_FIRST || self.0 >= Material::CABLE_FIRST + Material::WALL_SEATS
+        {
+            return None;
+        }
+        Some(SeatId::new(self.0 - Material::CABLE_FIRST))
+    }
     /// The first cracked terrain id.
     const CRACKED_FIRST: u8 = 17;
 
@@ -534,6 +582,9 @@ impl Material {
     /// removed: its next blast is past its last level.
     #[must_use]
     pub const fn after_blast(self, levels: BlastLevels) -> Blasted {
+        if self.cable_of().is_some() {
+            return Blasted::Into(Material::AIR);
+        }
         if let Some((seat, cracked)) = self.wall_of() {
             if cracked {
                 return Blasted::Into(Material::AIR);
@@ -641,6 +692,10 @@ impl Material {
             31 => "vent_rich_cracked_once",
             32 => "vent_rich_cracked_twice",
             33 => "bedrock",
+            34 => "cable_seat_0",
+            35 => "cable_seat_1",
+            36 => "cable_seat_2",
+            37 => "cable_seat_3",
             _ => "unknown",
         }
     }

@@ -755,6 +755,14 @@ pub fn anchor_arms() -> Vec<&'static str> {
 /// sim's `compile_wall_box`, the verifier's `E0417`).
 pub const WALL_ANCHOR_ARMS: [&str; 1] = ["voxel"];
 
+/// The arm legal in a `cable` target's anchor, and in its `cable_to`'s
+/// place: one of the seat's own Stakes by name (S4's slice 3; the sim's
+/// `compile_cable_target`, the verifier's `E0519`).
+pub const CABLE_ANCHOR_ARMS: [&str; 1] = ["beacon_anchor"];
+
+/// The arm legal in a `cable` target's `cable_to`: a Stake's name.
+pub const CABLE_END_ARMS: [&str; 1] = ["beacon_id"];
+
 /// The arms legal in an Attack target's `beacon`: a handle, or `nearest`
 /// with `side: ENEMY_KNOWN`; the verifier refuses every other selector there
 /// (`E0015`, `E0415`).

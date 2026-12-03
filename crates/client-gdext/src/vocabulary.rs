@@ -129,6 +129,9 @@ pub enum AnchorShape {
     /// A box a wall fills: two map clicks, its corners, composed by the gateway
     /// (`compose_wall_box`).
     Box,
+    /// A cable between two of the seat's own Stakes (S4's slice 3): a
+    /// `beacon_anchor` and a `cable_to`, each a Stake's name.
+    Stakes,
     /// Unset (every entry that is no blueprint) or a value this build has no name for: no
     /// anchor pick is guessed for it.
     Unnamed,
@@ -272,6 +275,7 @@ fn entry_of(entry: VocabularyEntry, reach: Reach) -> Result<Entry, BridgeError> 
         anchor_shape: match WireAnchorShape::try_from(entry.anchor_shape) {
             Ok(WireAnchorShape::Point) => AnchorShape::Point,
             Ok(WireAnchorShape::Box) => AnchorShape::Box,
+            Ok(WireAnchorShape::Stakes) => AnchorShape::Stakes,
             Ok(WireAnchorShape::Unspecified) | Err(_) => AnchorShape::Unnamed,
         },
         arc_reach,

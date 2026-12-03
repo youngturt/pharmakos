@@ -176,7 +176,8 @@ pub const fn basic(kind: StructureKind) -> &'static [Card] {
         | StructureKind::Mortar
         | StructureKind::SurveyPost
         | StructureKind::ResonanceSpire
-        | StructureKind::Wall => &[],
+        | StructureKind::Wall
+        | StructureKind::Cable => &[],
     }
 }
 

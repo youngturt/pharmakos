@@ -1577,6 +1577,18 @@ fn entitled_bytes<V: Vision>(
             out.push(current);
             continue;
         }
+        // Another seat's buried cable is never this seat's to see, wherever
+        // it looks (S4's slice 3; `holdfast.md`, sections 8 and 13: "It
+        // cannot be seen by an enemy"): the voxel is drawn as the map made
+        // it. The generated map holds no cable, so a cable voxel is always a
+        // change from it.
+        if pharmakos_sim::voxels::Material::from_raw(current)
+            .cable_of()
+            .is_some_and(|owner| owner != seat)
+        {
+            out.push(pristine);
+            continue;
+        }
         // The voxel order inside a chunk is x + 32y + 1024z (item 92), so the
         // address splits by a shift and a mask and never by a division. A
         // chunk's index is under 32 768, and a chunk's origin plus 31 is a

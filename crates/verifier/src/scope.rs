@@ -357,16 +357,34 @@ impl core::fmt::Display for ScopeError {
 impl std::error::Error for ScopeError {}
 
 /// What the frozen snapshot holds of one of the seat's own Stakes' holdfast
-/// (S4's slice 2; `docs/design/holdfast.md`, sections 5, 6 and 13): whether
-/// its pressed record holds a hand vouch, and whether the Ledger has entered
-/// it, so a vouch may be pressed there. A Stake the view sets nothing for is
-/// neither: the state every Stake is driven in under Cold start.
+/// (S4's slices 2 and 3; `docs/design/holdfast.md`, sections 5, 6, 8 and 13):
+/// whether its pressed record holds a hand vouch and the commission, whether
+/// the Ledger has entered it, so a vouch may be pressed there, and whether
+/// the seat's network joined it at the frozen tick. A Stake the view sets
+/// nothing for is none of these: the state every Stake is driven in under
+/// Cold start.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct StakeHoldfast {
     /// Its pressed record holds a hand vouch, so Vouched is in force there.
     pub vouched: bool,
     /// The Ledger has entered it ([`pharmakos_sim::holdfast::may_vouch`]).
     pub entered: bool,
+    /// Where it stands on the seat's roll (S4's slice 3).
+    pub roll: Roll,
+}
+
+/// Where one of the seat's own Stakes stands on its roll at the frozen tick
+/// (S4's slice 3; `docs/design/holdfast.md`, section 8, the speaking rules).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Roll {
+    /// Not on the roll: its record holds no commission.
+    #[default]
+    Off,
+    /// On the roll and set apart: the network joins it to no other Stake on
+    /// the roll ([`pharmakos_sim::cable::Network`]), so it works as Vouched.
+    SetApart,
+    /// On the roll and joined, so Commissioned is in force there.
+    Joined,
 }
 
 impl StakeHoldfast {
@@ -374,12 +392,29 @@ impl StakeHoldfast {
     /// ([`pharmakos_sim::holdfast::grade_in_force`]).
     #[must_use]
     pub const fn grade(self) -> pharmakos_sim::holdfast::Grade {
-        let record = if self.vouched {
+        pharmakos_sim::holdfast::grade_in_force(self.record(), self.joined())
+    }
+
+    /// Whether the network joined it to another Stake on the roll.
+    #[must_use]
+    pub const fn joined(self) -> bool {
+        matches!(self.roll, Roll::Joined)
+    }
+
+    /// The pressed record the facts give, by the sim's own bits.
+    #[must_use]
+    pub const fn record(self) -> u8 {
+        let vouched = if self.vouched {
             pharmakos_sim::holdfast::Pressed::VOUCHED
         } else {
             0
         };
-        pharmakos_sim::holdfast::grade_in_force(record)
+        let commissioned = if matches!(self.roll, Roll::SetApart | Roll::Joined) {
+            pharmakos_sim::holdfast::Pressed::COMMISSIONED
+        } else {
+            0
+        };
+        vouched | commissioned
     }
 }
 

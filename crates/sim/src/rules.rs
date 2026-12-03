@@ -83,6 +83,7 @@
 //! | [`spire_build_ticks`](RulesTable::spire_build_ticks) | `structures.resonance_spire_build_ms` (S3's `tune3`) |
 //! | [`sentry_challenge_ticks`](RulesTable::sentry_challenge_ticks) | `structures.sentry_challenge_ms` (S4's slice 2) |
 //! | [`first_round`](RulesTable::first_round) | `match.first_round` (S4's slice 2) |
+//! | [`cable`](RulesTable::cable) | `structures.cable_cost_per_voxel`, `structures.cable_ms_per_voxel` and `materials.cable_depth_voxels` (S4's slice 3) |
 //!
 //! The map generator ([`crate::mapgen`]) reads a dozen more rows — the whole of
 //! `map`, `beacon`, `power`, `economy` and `units` — and reads them from
@@ -262,6 +263,8 @@ pub struct RulesTable {
     /// Build's S2 rows: repair, terraform and the wall's height, typed at
     /// load ([`crate::site::SiteRows`]; S2's `site`).
     site: crate::site::SiteRows,
+    /// The buried cable's rows (S4's slice 3; [`crate::cable::CableRows`]).
+    cable: crate::cable::CableRows,
     /// The Attack mandate's rows, typed at load ([`crate::attack::AttackRows`];
     /// S2's `atk`).
     attack: crate::attack::AttackRows,
@@ -783,8 +786,8 @@ impl RulesTable {
     }
 
     /// One structure kind's row, `structures.<kind>`, or `None` for the
-    /// wall, which has **no** structure row by design: it is priced by the
-    /// voxel ([`RulesTable::wall_cost_per_voxel`]) and no structure row ever
+    /// wall and the cable, which have **no** structure row by design: each is
+    /// priced by the voxel ([`RulesTable::wall_cost_per_voxel`]) and no structure row ever
     /// holds one (`crate::world::World::raise_structure` and the snapshot's
     /// restore refuse it, and the compile's one blueprint is the Generator).
     #[must_use]
@@ -796,7 +799,7 @@ impl RulesTable {
             StructureKind::SurveyPost => Some(self.kinds.survey_post),
             StructureKind::ResonanceSpire => Some(self.kinds.resonance_spire),
             StructureKind::Sentry => Some(self.kinds.sentry),
-            StructureKind::Wall => None,
+            StructureKind::Wall | StructureKind::Cable => None,
         }
     }
 
@@ -839,6 +842,14 @@ impl RulesTable {
     #[must_use]
     pub const fn site(&self) -> crate::site::SiteRows {
         self.site
+    }
+
+    /// The buried cable's price and time per voxel and its depth
+    /// (`structures.cable_cost_per_voxel`, `structures.cable_ms_per_voxel`,
+    /// `materials.cable_depth_voxels`; S4's slice 3).
+    #[must_use]
+    pub const fn cable(&self) -> crate::cable::CableRows {
+        self.cable
     }
 
     /// The Attack mandate's rows: the route surcharge, the charge's cut,
@@ -1032,6 +1043,7 @@ impl RulesTable {
         let kinds = KindRows::read(message)?;
         let combat = crate::arms::CombatRows::read(message)?;
         let site = crate::site::SiteRows::read(message)?;
+        let cable = crate::cable::CableRows::read(message)?;
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
@@ -1122,6 +1134,7 @@ impl RulesTable {
             kinds,
             combat,
             site,
+            cable,
             attack,
             picket_radius_voxels,
             resonance_vents,

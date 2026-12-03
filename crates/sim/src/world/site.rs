@@ -468,6 +468,8 @@ pub enum VoxelWork {
     LevelDig,
     /// Fill a wall's box.
     Wall,
+    /// Lay a cable voxel (S4's slice 3): dig the trench, lay it, cover it.
+    Cable,
     /// Refill a crater or a trench back to the generated surface.
     Refill,
     /// Restore a cracked own wall voxel to whole (a repair drone's).
@@ -644,7 +646,8 @@ pub(crate) fn destination(
         .get(row)
         .map(|[_, _, height]| height.floor_voxels());
     let levelled = targets.blueprints().get(row).is_some_and(|blueprint| {
-        *blueprint != StructureKind::Generator.id() && *blueprint != StructureKind::Wall.id()
+        *blueprint != StructureKind::Generator.id()
+            && !StructureKind::id_is_by_the_voxel(*blueprint)
     });
     let terraform = settings_of(world, beacon).map(|site| site.settings.terraform);
     match (level, terraform) {
@@ -736,7 +739,7 @@ fn own_point_target_on(world: &World, seat: SeatId, x: i32, y: i32) -> bool {
         .enumerate()
         .any(|(row, (((beacon, kind), (blueprint, anchor)), built))| {
             *kind == TargetKind::Build.id()
-                && *blueprint != StructureKind::Wall.id()
+                && !StructureKind::id_is_by_the_voxel(*blueprint)
                 && crate::targeting::column_of(*anchor) == [x, y]
                 && seat_of(world, *beacon) == Some(seat)
                 && crate::mandate::needs_buying(world, *beacon, row, *built)
@@ -950,13 +953,30 @@ fn level_fillable(world: &World, at: [i32; 3]) -> bool {
 /// Whether the voxel `at` may be dug by a footprint's levelling: terrain, not
 /// bedrock, not the core's bore and no footing's (a footing ignores every
 /// edit, so a dig there would be paid for and refused).
-fn diggable(world: &World, at: [i32; 3]) -> bool {
+fn diggable(world: &World, seat: Option<SeatId>, at: [i32; 3]) -> bool {
     let [x, y, _] = at;
-    world
-        .voxels()
-        .get(at)
-        .is_some_and(|material| material.terrain().is_some() && !material.is_bedrock())
-        && !world.bore().contains(at)
+    // Another seat's buried cable is ground a dig takes, and so cuts
+    // (`holdfast.md`, section 8: "the ground is removed down to its depth:
+    // ... or digging"); a seat's own is left alone (S4's slice 3).
+    let foreign_cable = |material: Material| {
+        material
+            .cable_of()
+            .is_some_and(|owner| seat.is_none_or(|digger| digger != owner))
+    };
+    world.voxels().get(at).is_some_and(|material| {
+        (material.terrain().is_some() && !material.is_bedrock()) || foreign_cable(material)
+    }) && !world.bore().contains(at)
+        && !world.footings().column(x, y)
+}
+
+/// Whether a cable may be laid at `at` (S4's slice 3): terrain a dig may
+/// take, or the air a cut left in a trench, never bedrock, the core's bore or
+/// a footing.
+fn layable(world: &World, at: [i32; 3]) -> bool {
+    let [x, y, _] = at;
+    world.voxels().get(at).is_some_and(|material| {
+        material.is_air() || (material.terrain().is_some() && !material.is_bedrock())
+    }) && !world.bore().contains(at)
         && !world.footings().column(x, y)
 }
 
@@ -982,7 +1002,12 @@ fn seat_of(world: &World, beacon: BeaconId) -> Option<SeatId> {
 /// The levelling voxel a structure target at `anchor` needs next under
 /// `terraform`, or `None` when its footprint is level (or cannot be levelled
 /// further: a voxel that cannot be dug stays).
-fn levelling(world: &World, terraform: Terraform, anchor: [Fx; 3]) -> Option<VoxelJob> {
+fn levelling(
+    world: &World,
+    seat: Option<SeatId>,
+    terraform: Terraform,
+    anchor: [Fx; 3],
+) -> Option<VoxelJob> {
     let [x, y] = crate::targeting::column_of(anchor);
     let height = anchor.get(2)?.floor_voxels();
     let top = ground_top(world, x, y)?;
@@ -1002,7 +1027,7 @@ fn levelling(world: &World, terraform: Terraform, anchor: [Fx; 3]) -> Option<Vox
     }
     if terraform.digs() && top >= height {
         let at = [x, y, top];
-        if diggable(world, at) {
+        if diggable(world, seat, at) {
             return Some(VoxelJob {
                 at,
                 material: Material::AIR,
@@ -1064,6 +1089,76 @@ fn wall_voxel(
                 work: VoxelWork::Wall,
             });
         }
+    }
+    None
+}
+
+/// The next voxel of the cable target at `row` of `beacon`, a beacon of
+/// `seat`, in the class `class` (any class when `None`), or `None` when none
+/// is due (S4's slice 3; `holdfast.md`, section 8): the first column of the
+/// run from the target's near end that holds none of the seat's cable, its
+/// voxel `materials.cable_depth_voxels` below the ground's top as it lies
+/// now. A column is passed over where that voxel lies outside the beacon's
+/// sphere or a protected area, or is not terrain a dig may take or the air
+/// a cut left ([`layable`]), or the drone cannot reach it. Once the cable
+/// has been whole, a cut length is laid again only under
+/// `rebuild_destroyed`, as a wall's.
+fn cable_voxel(
+    world: &World,
+    beacon: BeaconId,
+    seat: SeatId,
+    row: usize,
+    settings: BuildSettings,
+    class: Option<Drone>,
+) -> Option<VoxelJob> {
+    let ends = world.targets().cable_ends().get(row).copied()?;
+    let named = world
+        .cables()
+        .find(seat, crate::cable::ends_of(ends[0], ends[1]))?;
+    let cable = world.cables().rows().get(named).copied()?;
+    if cable.ever_whole && !settings.rebuild_destroyed {
+        return None;
+    }
+    let material = Material::cable(seat)?;
+    let sphere = crate::mandate::Sphere::of(world, beacon)?;
+    // The run is the named cable's, from its lower id end, whichever end the
+    // target wrote first: a diagonal run is not the same columns walked the
+    // other way, and wholeness reads this one.
+    let near = world.beacon_column(cable.ends[0])?;
+    let far = world.beacon_column(cable.ends[1])?;
+    let depth = world.rules().cable().depth_voxels;
+    for [x, y] in crate::cable::laid_columns(near, far) {
+        if class.is_some_and(|drone| class_of(x, y, drone.count) != drone.rank) {
+            continue;
+        }
+        if crate::cable::column_holds(world.voxels(), seat, [x, y]) {
+            continue;
+        }
+        let Some(z) = world
+            .voxels()
+            .top_solid_z(x, y)
+            .and_then(|top| top.checked_sub(depth))
+        else {
+            continue;
+        };
+        let at = [x, y, z];
+        let Some(point) = voxel_point(at) else {
+            continue;
+        };
+        if crate::mandate::protected(world, beacon, point)
+            || !sphere.holds_point(point)
+            || !layable(world, at)
+        {
+            continue;
+        }
+        if class.is_some_and(|drone| !drone.reaches(world, x, y)) {
+            continue;
+        }
+        return Some(VoxelJob {
+            at,
+            material,
+            work: VoxelWork::Cable,
+        });
     }
     None
 }
@@ -1156,10 +1251,23 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
         .zip(targets.areas().iter().zip(targets.wall_tops()))
         .enumerate();
     for (row, (((owner, kind), (anchor, built)), (columns, top))) in rows {
-        if *owner != home
-            || *kind != TargetKind::Build.id()
-            || crate::mandate::protected(world, home, *anchor)
+        if *owner != home || *kind != TargetKind::Build.id() {
+            continue;
+        }
+        // A cable is laid column by column along its run, each voxel judged
+        // where it lies, so its anchor (its near Stake's place) is no site
+        // a protected area keeps (S4's slice 3).
+        if targets
+            .cable_ends()
+            .get(row)
+            .is_some_and(|ends| *ends != crate::tables::NO_CABLE)
         {
+            if let Some(job) = cable_voxel(world, home, seat, row, site.settings, Some(drone)) {
+                return Some(BuildJob::Voxel(job));
+            }
+            continue;
+        }
+        if crate::mandate::protected(world, home, *anchor) {
             continue;
         }
         if *top != NO_WALL {
@@ -1216,7 +1324,8 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
 }
 
 /// How much voxel work `beacon` has for build drones, as fabrication counts
-/// it (item 22): each wall target with a voxel left to fill, and the refill as
+/// it (item 22): each wall target with a voxel left to fill, each cable target
+/// with a voxel left to lay (S4's slice 3), and the refill as
 /// one item when there is any. A structure's levelling is counted with its
 /// structure, which the mandate already counts while it goes up.
 #[must_use]
@@ -1240,6 +1349,17 @@ pub fn voxel_work(world: &World, beacon: BeaconId) -> u32 {
             && !wall_rebuild_barred(world, row, site.settings)
             && !crate::mandate::protected(world, beacon, *anchor)
             && wall_voxel(world, beacon, seat, *columns, *top, None).is_some()
+        {
+            work = work.saturating_add(1);
+        }
+        // Each cable target with a voxel left to lay (S4's slice 3).
+        if *owner == beacon
+            && *kind == TargetKind::Build.id()
+            && targets
+                .cable_ends()
+                .get(row)
+                .is_some_and(|ends| *ends != crate::tables::NO_CABLE)
+            && cable_voxel(world, beacon, seat, row, site.settings, None).is_some()
         {
             work = work.saturating_add(1);
         }
@@ -2043,8 +2163,11 @@ impl World {
         meter.rows(crate::math::index::row(self.targets.len()));
         let mut row: usize = 0;
         while row < crate::math::index::row(self.targets.len()) {
-            let point_on_column = self.targets.blueprints().get(row).copied()
-                != Some(StructureKind::Wall.id())
+            let point_on_column = self
+                .targets
+                .blueprints()
+                .get(row)
+                .is_some_and(|blueprint| !StructureKind::id_is_by_the_voxel(*blueprint))
                 && self
                     .targets
                     .anchors()
@@ -2254,7 +2377,13 @@ fn work_voxel(
     let busy = held.unwrap_or(NO_WORK);
     if busy == NO_WORK {
         world.park_unit(unit);
-        let due = tick.saturating_add(world.rules().site().ticks_per_voxel);
+        // A cable voxel takes the cable's own time (S4's slice 3).
+        let ticks = if job.work == VoxelWork::Cable {
+            world.rules().cable().ticks_per_voxel.get()
+        } else {
+            world.rules().site().ticks_per_voxel
+        };
+        let due = tick.saturating_add(ticks);
         if let Some(slot) = world.units_mut().busy_until_mut().get_mut(row) {
             *slot = due;
         }
@@ -2281,7 +2410,11 @@ fn work_voxel(
         clear_busy(world, row);
         return;
     }
-    let price = world.rules().wall_cost_per_voxel();
+    let price = if job.work == VoxelWork::Cable {
+        world.rules().cable().cost_per_voxel
+    } else {
+        world.rules().wall_cost_per_voxel()
+    };
     if !world.draw_fund(home, fund, price) {
         // Waiting on the Quartermaster: the voxel is done the tick its price
         // is paid (decision 43's "the drone waiting while it is unfilled").
@@ -2664,11 +2797,15 @@ pub(crate) fn levelling_due(world: &World, row: usize, terraform: Terraform) -> 
     }
     let targets = world.targets();
     let blueprint = targets.blueprints().get(row).copied()?;
-    if blueprint == StructureKind::Generator.id() || blueprint == StructureKind::Wall.id() {
+    if blueprint == StructureKind::Generator.id() || StructureKind::id_is_by_the_voxel(blueprint) {
         return None;
     }
     let anchor = targets.anchors().get(row).copied()?;
-    levelling(world, terraform, anchor)
+    let seat = targets
+        .beacons()
+        .get(row)
+        .and_then(|beacon| seat_of(world, *beacon));
+    levelling(world, seat, terraform, anchor)
 }
 
 impl World {
@@ -2943,7 +3080,7 @@ mod tests {
         let over = [x, y, ground.saturating_add(1)];
         let anchor = [x, y, ground.saturating_add(3)]
             .map(|axis| Fx::from_voxels(i16::try_from(axis).unwrap_or_else(|_| panic!("axis"))));
-        let job = super::levelling(&world, Terraform::Fill, anchor)
+        let job = super::levelling(&world, None, Terraform::Fill, anchor)
             .unwrap_or_else(|| panic!("a fill is offered over the bore"));
         assert_eq!(job.at, over);
         assert!(!world.footings().contains(over), "the voxel phase takes it");
@@ -3075,6 +3212,7 @@ mod tests {
             desc: crate::targeting::DESCRIPTION_NAME,
             build: crate::tables::BuildOrder::NONE,
             wall: None,
+            cable: None,
         };
         assert!(
             world

@@ -136,7 +136,8 @@ pub const fn palette_of(wire: u8) -> u8 {
         27 | 29 | 31 => palette::ORE_B_CRACKED_ONCE, // a heat vent of any grade
         28 | 30 | 32 => palette::ORE_B_CRACKED_TWICE,
         33 => palette::BEDROCK,
-        _ => AIR, // air, and every value the wire's table does not name
+        34..=37 => palette::CABLE, // a buried cable, seats 0 to 3
+        _ => AIR,                  // air, and every value the wire's table does not name
     }
 }
 
@@ -299,6 +300,8 @@ pub enum Grade {
     Unkeyed,
     /// `VOUCHED`.
     Vouched,
+    /// `COMMISSIONED` (S4's slice 3).
+    Commissioned,
 }
 
 impl Grade {
@@ -309,6 +312,7 @@ impl Grade {
         match view_entity::Grade::try_from(grade) {
             Ok(view_entity::Grade::Unkeyed) => Some(Self::Unkeyed),
             Ok(view_entity::Grade::Vouched) => Some(Self::Vouched),
+            Ok(view_entity::Grade::Commissioned) => Some(Self::Commissioned),
             Ok(view_entity::Grade::Unspecified) | Err(_) => None,
         }
     }
@@ -319,6 +323,7 @@ impl Grade {
         match self {
             Self::Unkeyed => "unkeyed",
             Self::Vouched => "vouched",
+            Self::Commissioned => "commissioned",
         }
     }
 }
@@ -1279,7 +1284,7 @@ mod tests {
     #[test]
     fn every_wire_material_draws() {
         let table = wire_table();
-        let expected: Vec<u8> = (0..=33).collect();
+        let expected: Vec<u8> = (0..=37).collect();
         assert_eq!(
             table, expected,
             "the wire's table as gateway.proto names it"

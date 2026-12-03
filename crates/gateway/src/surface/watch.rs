@@ -379,6 +379,7 @@ const fn grade_proto_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str
     match grade {
         pharmakos_sim::holdfast::Grade::Unkeyed => "UNKEYED",
         pharmakos_sim::holdfast::Grade::Vouched => "VOUCHED",
+        pharmakos_sim::holdfast::Grade::Commissioned => "COMMISSIONED",
     }
 }
 
