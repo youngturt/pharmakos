@@ -188,7 +188,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
     let (found, refused) = rotes(&root().join("library")).expect("the committed library reads");
     assert!(refused.is_empty(), "{refused:?}");
     let ids: Vec<&str> = found.iter().map(|rote| rote.id.as_str()).collect();
-    assert_eq!(ids, ["sentry.basic", "sentry.kin"]);
+    assert_eq!(ids, ["sentry.basic", "sentry.kin", "sentry.mark"]);
     let basic = found.first().expect("one rote");
     assert!(
         basic

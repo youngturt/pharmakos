@@ -781,3 +781,139 @@ fn a_rote_reading_its_answered_card_first_stays_quiet_and_kin_now_fires() {
         }
     }
 }
+
+/// `sentry.mark` (S4's slice 3; decisions-log item 267): a mark card and a
+/// fire card read the same contact, a marked one, and the hold.
+const MARK: [Card; 4] = [
+    Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Mark,
+    },
+    Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire,
+    },
+    Card {
+        when: Reading::MarkedInRange,
+        act: Act::Fire,
+    },
+    Card {
+        when: Reading::Answered,
+        act: Act::HoldFire,
+    },
+];
+
+/// Two Sentries of seat 0 running [`MARK`], each at its own Stake, both
+/// vouched and commissioned: `a` faces north across the raider's walk, and
+/// `b` stands east of it, facing north, so the raider walks outside `b`'s
+/// arc but inside its reach. When `cabled`, a whole cable joins the two
+/// Stakes. Answers the runner, the raider and the two Sentries.
+fn marking_pair(cabled: bool) -> (Runner, UnitId, StructureId, StructureId) {
+    let mut world = world_with(None, 600_000);
+    let here = field(&world);
+    // The run between the two Stakes passes south of both Sentries: a
+    // footing holds no cable.
+    let spot_a = ground(&world, here, -6, -6);
+    let home_a = beacon(&mut world, SEAT, spot_a);
+    let a = world
+        .raise_structure(SEAT, home_a, StructureKind::Sentry, here)
+        .expect("Sentry a");
+    let b_at = ground(&world, here, 10, 6);
+    let spot_b = ground(&world, here, 16, -6);
+    let home_b = beacon(&mut world, SEAT, spot_b);
+    let b = world
+        .raise_structure(SEAT, home_b, StructureKind::Sentry, b_at)
+        .expect("Sentry b");
+    for home in [home_a, home_b] {
+        world
+            .install_rote(home, StructureKind::Sentry, &MARK)
+            .expect("the marking rote installs");
+        assert!(world.press_directly(home, Press::Vouch));
+        assert!(world.press_directly(home, Press::Commission));
+    }
+    if cabled {
+        assert!(world.lay_cable_directly(SEAT, home_a, home_b));
+    }
+    let raider = enemy_walker(&mut world, here);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 2, &mut feed);
+    let joined = if cabled {
+        Some(Grade::Commissioned)
+    } else {
+        Some(Grade::Vouched)
+    };
+    assert_eq!(runner.world().grade_in_force(home_a), joined, "a's Stake");
+    assert_eq!(runner.world().grade_in_force(home_b), joined, "b's Stake");
+    (runner, raider, a, b)
+}
+
+#[test]
+fn a_marked_raider_is_fired_on_outside_the_arc_by_a_sentry_on_the_network() {
+    let (mut runner, raider, a, b) = marking_pair(true);
+    let mut feed = Vec::new();
+    play(&mut runner, 120, &mut feed);
+    let world = runner.world();
+    let posted = of_kind(&feed, EventKind::MarkPosted);
+    assert_eq!(posted.len(), 1, "the raider is marked once: {posted:?}");
+    assert_eq!(posted[0].subject, AssetId::of_structure(a).ok());
+    let from_b: Vec<Event> = of_kind(&feed, EventKind::FiredOnCard)
+        .into_iter()
+        .filter(|event| event.subject == AssetId::of_structure(b).ok())
+        .collect();
+    assert!(!from_b.is_empty(), "b fires outside its arc: {feed:?}");
+    assert_eq!(from_b[0].value & 0xFF, 3, "card 3");
+    assert_eq!(
+        (from_b[0].value >> 24) & 0xFF,
+        i64::from(Reading::MarkedInRange.id()),
+        "the card's reading is told"
+    );
+    let first_mark = posted[0].tick;
+    assert!(
+        from_b[0].tick > first_mark,
+        "a mark is read only from a later beat"
+    );
+    assert!(unit_hp(world, raider) < world.unit_max_hp(UnitKind::Raider).raw());
+}
+
+#[test]
+fn with_no_cable_a_mark_reaches_no_other_stake() {
+    let (mut runner, _, _, b) = marking_pair(false);
+    let mut feed = Vec::new();
+    play(&mut runner, 120, &mut feed);
+    assert!(
+        of_kind(&feed, EventKind::MarkPosted).is_empty(),
+        "a Stake set apart works as Vouched: its mark card is skipped"
+    );
+    assert!(
+        of_kind(&feed, EventKind::FiredOnCard)
+            .iter()
+            .all(|event| event.subject != AssetId::of_structure(b).ok()),
+        "b never fires outside its arc"
+    );
+}
+
+#[test]
+fn a_world_saved_with_marks_restores_to_the_same_chain() {
+    let (mut runner, _, _, _) = marking_pair(true);
+    let mut feed = Vec::new();
+    play(&mut runner, 40, &mut feed);
+    assert!(
+        !runner.world().marks().is_empty(),
+        "a mark is held when saved"
+    );
+    let bytes = Snapshot::capture(runner.world())
+        .expect("between ticks")
+        .to_bytes()
+        .expect("the save encodes");
+    let saved = Snapshot::from_bytes(&bytes).expect("the save decodes");
+    let mut resumed =
+        Runner::new(world_with(None, 600_000)).unwrap_or_else(|error| panic!("{error}"));
+    resumed.restore(&saved).expect("the save restores");
+    assert_eq!(resumed.world().marks(), runner.world().marks());
+    for tick in 0..40 {
+        let a = runner.step().expect("the tick runs");
+        let b = resumed.step().expect("the tick runs");
+        assert_eq!(a, b, "tick {tick} after the restore");
+    }
+}

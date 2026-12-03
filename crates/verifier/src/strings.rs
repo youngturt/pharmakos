@@ -699,6 +699,16 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    Add a vouch to a visit before this one, or put a card that needs no vouch \
                    where the Sentry reads it.",
     },
+    Text {
+        code: "W0505",
+        message: "this rote's cards from card {first} on that need `{id}` to be Commissioned \
+                  ({count} in all) are skipped by the Sentries there while it is not on the \
+                  roll and joined by whole cable to another Stake on the roll, and it may not \
+                  be when this row runs; they read on down the list.",
+        beginner: "Cards that mark, or fire on a mark, work only at a Stake on your roll that a \
+                   whole cable joins to another. Commission the Stake and cable it, or leave \
+                   those cards to Stakes that are.",
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
         code: "E0601",

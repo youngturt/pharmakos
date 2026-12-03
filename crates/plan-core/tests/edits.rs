@@ -135,6 +135,10 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
                     r#"{"unanswered_in_arc":{}}"#,
                     "something moves in its arc that has not answered its challenge"
                 ),
+                Choice::new(
+                    r#"{"marked_in_range":{}}"#,
+                    "a contact the network marked is within its reach, in any direction"
+                ),
             ]
         }
     );
@@ -146,6 +150,7 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
             options: vec![
                 Choice::new(r#"{"fire":{}}"#, "fire"),
                 Choice::new(r#"{"hold_fire":{}}"#, "hold fire"),
+                Choice::new(r#"{"mark":{}}"#, "mark it for the network"),
             ]
         }
     );

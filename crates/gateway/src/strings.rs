@@ -263,6 +263,7 @@ pub fn event_text(event: &Event) -> String {
         EventKind::StakeVouched => format!("A Stake of {seat} was vouched by hand."),
         EventKind::CardSkipped => card_skipped_line(event),
         EventKind::ChallengeRead => challenge_read_line(event),
+        EventKind::MarkPosted => mark_posted_line(event),
         EventKind::StakeCommissioned => {
             format!("A Stake of {seat} was put on the roll by hand.")
         }
@@ -335,6 +336,8 @@ pub const READING_ANSWERED: &str = "a contact answered";
 
 /// The reading `unanswered_in_arc`, in the player's words (S4's slice 2).
 pub const READING_UNANSWERED_IN_ARC: &str = "unanswered motion in arc";
+/// A card's reading `marked_in_range` (S4's slice 3), as the recap names it.
+pub const READING_MARKED_IN_RANGE: &str = "a marked contact in range";
 
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
@@ -351,6 +354,7 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::MotionInArc) => String::from(READING_MOTION_IN_ARC),
         Some(Reading::Answered) => String::from(READING_ANSWERED),
         Some(Reading::UnansweredInArc) => String::from(READING_UNANSWERED_IN_ARC),
+        Some(Reading::MarkedInRange) => String::from(READING_MARKED_IN_RANGE),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }
@@ -430,6 +434,33 @@ fn challenge_read_line(event: &Event) -> String {
         "and no answer came"
     };
     format!("A Sentry of {seat} challenged {whose} {contact}, {answer}.")
+}
+
+/// A `mark_posted` line (S4's slice 3): "A Sentry of seat 0 marked another
+/// seat's Raider for its network." The contact was seen by the Sentry's
+/// seat, as every contact it marks is, so its kind is told.
+fn mark_posted_line(event: &Event) -> String {
+    let seat = match event.seat {
+        Some(id) => format!("seat {}", id.raw()),
+        // A machine is always a seat's; a line naming none says so.
+        None => String::from("no seat"),
+    };
+    let Some(read) = pharmakos_sim::events::ChallengeRead::of_value(event.value) else {
+        return format!(
+            "A Sentry of {seat} posted a mark, told in a form this build does not read (code {}).",
+            event.value
+        );
+    };
+    let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
+        Some(kind) => unit_title(kind).to_owned(),
+        None => String::from("a unit this build does not name"),
+    };
+    let whose = if event.seat == Some(read.contact_seat) {
+        "its own seat's"
+    } else {
+        "another seat's"
+    };
+    format!("A Sentry of {seat} marked {whose} {contact} for its network.")
 }
 
 /// What a `fired_on_card` event's value holds, by the sim's layout

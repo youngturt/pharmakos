@@ -389,7 +389,11 @@ owner as its own batch:
 - **Its marking rote**, `sentry.mark`, needs Commissioned: it posts unanswered contacts as marks,
   and may fire on a marked contact inside its gun's range but outside its own arc. Two or more
   cards may then act on the same beat (mark it and shoot it), so the rule "the first true card
-  wins each of fire and signal" arrives with Mark, not before.
+  wins each of fire and signal" arrives with Mark, not before. As built (decisions-log item 267):
+  its cards are "mark a stranger", "a stranger moves: fire", "a marked stranger: fire" and "a
+  friend answers: hold fire". A Sentry signals on every beat, its gun ready or not; a mark is read
+  only from a later beat, reaches every Stake the network joins to the one that posted it, and
+  lapses once its contact has gone unmarked for `structures.mark_ms`.
 - **Install.** The player opens a rote in the editor's rule list, edits or reorders its cards, and
   the commander installs it at the Stake by hand, as an interface row. A rote the player wrote can
   be saved to the player's local library and loaded in a later match.

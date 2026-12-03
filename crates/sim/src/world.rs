@@ -714,6 +714,10 @@ pub struct World {
     /// from the voxels, the cables and the pressed records, so never hashed
     /// or saved; a restore works it out again.
     network: crate::cable::Network,
+    /// Every mark a seat's machines have posted ([`crate::marks::MarkTable`];
+    /// S4's slice 3). Hashed state, as a block after the targets' cable
+    /// ends, and carried by the snapshot.
+    marks: crate::marks::MarkTable,
     /// Where each unit row stood when this tick opened, with the unit's id:
     /// what a motion sensor compares a unit's place with
     /// ([`World::moved_this_beat`]). Filled by the Broadphase phase from the
@@ -1420,6 +1424,7 @@ pub(crate) struct RestoredTables {
     pub(crate) rotes: crate::rote::RoteTable,
     pub(crate) holdfast: crate::holdfast::HoldfastTable,
     pub(crate) cables: Vec<crate::cable::Cable>,
+    pub(crate) marks: Vec<crate::marks::MarkRow>,
     pub(crate) voxels: VoxelStore,
     pub(crate) chunks: ChunkDigests,
     /// The map's feature table, regenerated with the pristine map rather than
@@ -1700,6 +1705,7 @@ impl World {
             ),
             cables: crate::cable::CableTable::with_capacity(cable_room_of(config.seats)),
             network: crate::cable::Network::default(),
+            marks: crate::marks::MarkTable::with_room(config.seats),
             stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
@@ -1994,6 +2000,7 @@ impl World {
         let cables = cable_room_of(self.seats.len());
         self.cables.reserve_rows(cables);
         self.network.reserve(self.beacon_limit, cables);
+        self.marks.reserve_for(self.seats.len());
         self.reserve_route_zones();
     }
 
@@ -5304,6 +5311,9 @@ impl World {
         // through the Lull is challenged afresh, and a skip that goes on is
         // told in the round it goes on in, so each recap tells its own.
         self.holdfast.open_push();
+        // S4's slice 3: marks are the Push's own too, as the challenges
+        // they come from are.
+        self.marks.clear();
     }
 
     /// Close the recap at `tick`. `false` when that ended the match.
@@ -7581,6 +7591,7 @@ impl World {
         self.encode_holdfast(enc);
         self.cables.encode(enc);
         self.encode_target_cables(enc);
+        self.marks.encode(enc);
     }
 
     /// Each cable target's ends (S4's slice 3;
@@ -8265,6 +8276,7 @@ impl World {
         self.rotes = restored.rotes;
         self.holdfast = restored.holdfast;
         self.cables.restore(&restored.cables);
+        self.marks.restore(&restored.marks);
         // Every table's room, from the one statement of it
         // ([`World::reserve_table_rooms`]): a table assigned from the file
         // above holds its rows and no room for more.
@@ -10559,7 +10571,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "6066f51c7f115a09",
+            "a606cec758681481",
             "the committed table's rules hash is the one every golden names"
         );
     }

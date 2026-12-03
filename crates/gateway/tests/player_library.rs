@@ -156,13 +156,13 @@ fn a_rote_saved_by_the_human_seat_is_listed_to_it_and_to_no_other_seat() {
     let (mine, _) = rote_names(&mut surface, 0);
     assert_eq!(
         mine,
-        ["sentry.basic", "sentry.kin", "my.kin"],
+        ["sentry.basic", "sentry.kin", "sentry.mark", "my.kin"],
         "shipped first, then the player's"
     );
     let (theirs, _) = rote_names(&mut surface, 1);
     assert_eq!(
         theirs,
-        ["sentry.basic", "sentry.kin"],
+        ["sentry.basic", "sentry.kin", "sentry.mark"],
         "never another seat's"
     );
 }
@@ -233,7 +233,7 @@ fn every_refusal_is_typed_and_writes_nothing() {
     let (names, _) = rote_names(&mut elsewhere, 0);
     assert_eq!(
         names,
-        ["sentry.basic", "sentry.kin"],
+        ["sentry.basic", "sentry.kin", "sentry.mark"],
         "no player's library here"
     );
 }
@@ -263,7 +263,7 @@ fn a_player_file_under_a_shipped_name_and_files_past_the_count_are_refused_said(
         [
             (String::from("too_large"), String::from("1")),
             (String::from("rote_id_taken"), String::from("1")),
-            (String::from("over_the_count"), String::from("2")),
+            (String::from("over_the_count"), String::from("3")),
         ]
     );
     assert_eq!(
@@ -387,14 +387,19 @@ fn the_advisor_sees_the_shipped_rotes_alone_and_saves_nothing() {
     let told = told.lock().expect("told").clone();
     assert_eq!(
         told,
-        ["sentry.basic", "sentry.kin", "save_rote: FORBIDDEN_SCOPE"],
+        [
+            "sentry.basic",
+            "sentry.kin",
+            "sentry.mark",
+            "save_rote: FORBIDDEN_SCOPE"
+        ],
         "the shipped rotes alone"
     );
     assert!(!folder.join("rotes").join("advised.jsonc").exists());
     let (mine, _) = rote_names(&mut surface, 0);
     assert_eq!(
         mine,
-        ["sentry.basic", "sentry.kin", "my.kin"],
+        ["sentry.basic", "sentry.kin", "sentry.mark", "my.kin"],
         "the client's own"
     );
 }

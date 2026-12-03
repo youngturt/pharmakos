@@ -191,6 +191,7 @@ impl Semantics<'_> {
             return;
         };
         let facts = self.scope.holdfast(id);
+        self.rote_above_commissioned(id, rows_base, index, rote, at, facts);
         // A vouch of an earlier route step reaches a route install only where
         // nothing steps over it on the way (`Flow::bypassed`); a rule's
         // response may run before any route step, so it counts the
@@ -230,6 +231,46 @@ impl Semantics<'_> {
             );
         }
         self.out.emit(diag);
+    }
+
+    /// `W0505` (S4's slice 3): a rote installed at a Stake where Commissioned
+    /// is not in force at the frozen snapshot holds cards that need it (a
+    /// card that marks or reads a mark). The Sentries there skip them while
+    /// the Stake is not on the roll and joined by whole cable to another
+    /// Stake on it, and read on down the list. The Ledger reads no ground and
+    /// no cable, so it says "may": a commission or a cable laid in this Push
+    /// may join the Stake before the row runs. No Fix: a join is a cable's
+    /// and a press's, not one row's.
+    fn rote_above_commissioned(
+        &mut self,
+        id: &str,
+        rows_base: &str,
+        index: usize,
+        rote: &pharmakos_proto::gp::v1::Rote,
+        at: &str,
+        facts: crate::StakeHoldfast,
+    ) {
+        if facts.grade() >= pharmakos_sim::holdfast::Grade::Commissioned {
+            return;
+        }
+        let above: Vec<u32> = rote
+            .cards
+            .iter()
+            .zip(1_u32..)
+            .filter(|(card, _)| card_needs_commissioned(card))
+            .map(|(_, place)| place)
+            .collect();
+        let Some(first) = above.first().copied() else {
+            return;
+        };
+        let row_at = pointer::at(rows_base, index);
+        self.out.emit(
+            Diag::new("W0505", pointer::child(&row_at, "install_rote"))
+                .arg_text("id", id)
+                .arg("first", first)
+                .arg("count", above.len())
+                .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id")),
+        );
     }
 
     /// `I0005` (S2's plan, decision 12): a move paced `AVOID_KNOWN_THREATS`
@@ -280,7 +321,14 @@ const LICENSED: [(&str, Licence, &str); 1] = [(
 /// reading or no action) needs nothing here.
 fn card_needs_vouched(card: &pharmakos_proto::gp::v1::Card) -> bool {
     wire_card::sim_card(card)
-        .is_some_and(|card| card.needs() >= pharmakos_sim::holdfast::Grade::Vouched)
+        .is_some_and(|card| card.needs() == pharmakos_sim::holdfast::Grade::Vouched)
+}
+
+/// Whether the sim's card for `card` needs Commissioned (S4's slice 3): a
+/// card that marks, or reads a mark.
+fn card_needs_commissioned(card: &pharmakos_proto::gp::v1::Card) -> bool {
+    wire_card::sim_card(card)
+        .is_some_and(|card| card.needs() == pharmakos_sim::holdfast::Grade::Commissioned)
 }
 
 /// The sim's card for a playbook's card, as the compile reads it.
@@ -296,10 +344,12 @@ mod wire_card {
             Wire::MotionInArc(_) => Reading::MotionInArc,
             Wire::Answered(_) => Reading::Answered,
             Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
+            Wire::MarkedInRange(_) => Reading::MarkedInRange,
         };
         let act = match card.act.as_ref()?.action.as_ref()? {
             WireAct::Fire(_) => Act::Fire,
             WireAct::HoldFire(_) => Act::HoldFire,
+            WireAct::Mark(_) => Act::Mark,
         };
         Some(pharmakos_sim::rote::Card { when, act })
     }

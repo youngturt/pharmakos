@@ -21,6 +21,7 @@ Pharmakos/library/raid_an_enemy_beacon.jsonc
 Pharmakos/library/rotes/
 Pharmakos/library/rotes/sentry.basic.jsonc
 Pharmakos/library/rotes/sentry.kin.jsonc
+Pharmakos/library/rotes/sentry.mark.jsonc
 Pharmakos/library/safe_playbook.jsonc
 Pharmakos/pharmakos_client_gdext.dll
 Pharmakos/rules/

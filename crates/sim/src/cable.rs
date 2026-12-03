@@ -58,6 +58,9 @@ pub struct CableRows {
     pub ticks_per_voxel: NonZeroU32,
     /// How deep a cable lies below the ground's top, in voxels: at least one.
     pub depth_voxels: i32,
+    /// How many ticks a mark lasts once its contact goes unmarked
+    /// (`structures.mark_ms`; [`crate::marks`]): at least one.
+    pub mark_ticks: NonZeroU32,
 }
 
 impl CableRows {
@@ -101,10 +104,22 @@ impl CableRows {
                 field: "materials.cable_depth_voxels".to_owned(),
                 value: format!("{depth}; a cable lies at least one voxel below the ground"),
             })?;
+        let mark_ms = structures.mark_ms;
+        let mark_ticks = (mark_ms.checked_rem(tick_ms) == Some(0))
+            .then(|| mark_ms.checked_div(tick_ms).and_then(NonZeroU32::new))
+            .flatten()
+            .ok_or_else(|| RulesError::OutOfRange {
+                field: "structures.mark_ms".to_owned(),
+                value: format!(
+                    "{mark_ms}; a mark lasts a positive whole number of ticks, or the tick it \
+                     lapses on would need a rounding rule"
+                ),
+            })?;
         Ok(CableRows {
             cost_per_voxel: Money::new(i64::from(structures.cable_cost_per_voxel)),
             ticks_per_voxel,
             depth_voxels,
+            mark_ticks,
         })
     }
 }
@@ -366,6 +381,9 @@ pub fn first_gap(
     laid_columns(from, to).find(|column| !column_holds(voxels, seat, *column))
 }
 
+/// A beacon row the network joins to no other ([`Network::component`]).
+pub const NO_COMPONENT: u32 = u32::MAX;
+
 /// The network as the last tick's end worked it out: whether each cable is
 /// whole, and whether each beacon row is joined. Derived, never hashed or
 /// saved: a restore works it out again from the voxels, the cables and the
@@ -380,6 +398,10 @@ pub struct Network {
     parent: Reserved<u32>,
     /// The union-find scratch: how many joinable rows each root holds.
     members: Reserved<u32>,
+    /// Each beacon row's network: its component's root row when joined,
+    /// [`NO_COMPONENT`] otherwise. Two joined Stakes share a network when
+    /// their components are equal ([`Network::component`]).
+    component: Reserved<u32>,
     /// Whether the voxels may have changed under a cable since its wholeness
     /// was last read, so the next pass reads every cable's run again.
     dirty: bool,
@@ -393,6 +415,7 @@ impl Network {
         self.joined.reserve_total(rows);
         self.parent.reserve_total(rows);
         self.members.reserve_total(rows);
+        self.component.reserve_total(rows);
         self.whole.reserve_total(crate::math::index::row(cables));
         self.dirty = true;
     }
@@ -401,6 +424,17 @@ impl Network {
     #[must_use]
     pub fn is_joined(&self, index: usize) -> bool {
         self.joined.get(index) == Some(&true)
+    }
+
+    /// The network the beacon at row `index` was joined into at the last
+    /// tick's end, or `None` when it was not joined: a mark posted at one
+    /// Stake reaches another while both name the same network.
+    #[must_use]
+    pub fn component(&self, index: usize) -> Option<u32> {
+        self.component
+            .get(index)
+            .copied()
+            .filter(|component| *component != NO_COMPONENT)
     }
 
     /// Whether the cable at `at` in the [`CableTable`] was whole at the last
@@ -444,12 +478,14 @@ impl Network {
         self.parent.clear();
         self.members.clear();
         self.joined.clear();
+        self.component.clear();
         for row in 0..rows {
             // E7: rule: the beacon table's room is far below `u32::MAX` rows,
             // and a parent past it is a root no `get` finds
             self.parent.push(u32::try_from(row).unwrap_or(u32::MAX));
             self.members.push(0);
             self.joined.push(false);
+            self.component.push(NO_COMPONENT);
         }
         for (cable, [a, b]) in edges {
             if !self.is_whole(cable) || !joinable(a) || !joinable(b) {
@@ -481,6 +517,13 @@ impl Network {
                     .is_some_and(|count| *count >= 2);
             if let Some(slot) = self.joined.get_mut(row) {
                 *slot = joined;
+            }
+            if joined
+                && let Some(root) = self.root(row)
+                && let Ok(root) = u32::try_from(root)
+                && let Some(slot) = self.component.get_mut(row)
+            {
+                *slot = root;
             }
         }
     }

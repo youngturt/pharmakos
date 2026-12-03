@@ -94,6 +94,7 @@ mod layout;
 pub mod licence;
 pub mod mandate;
 pub mod mapgen;
+pub mod marks;
 pub mod math;
 pub mod mining;
 pub mod pathing;

@@ -1529,11 +1529,13 @@ fn per_grade_words(cards: &[pharmakos_proto::gp::v1::Card]) -> Option<String> {
                 Some(Wire::MotionInArc(_)) => Reading::MotionInArc,
                 Some(Wire::Answered(_)) => Reading::Answered,
                 Some(Wire::UnansweredInArc(_)) => Reading::UnansweredInArc,
+                Some(Wire::MarkedInRange(_)) => Reading::MarkedInRange,
                 None => return Grade::Unkeyed,
             };
             let act = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
                 Some(WireAct::Fire(_)) => Act::Fire,
                 Some(WireAct::HoldFire(_)) => Act::HoldFire,
+                Some(WireAct::Mark(_)) => Act::Mark,
                 None => return Grade::Unkeyed,
             };
             Card { when, act }.needs()
@@ -1555,8 +1557,19 @@ fn per_grade_words(cards: &[pharmakos_proto::gp::v1::Card]) -> Option<String> {
             [rest @ .., last] => format!("{}s {} and {last}", s::ROTE_CARD, rest.join(", ")),
         }
     };
+    // Commissioned is said only for a rote with a card that needs it (S4's
+    // slice 3), so a rote that reads no mark reads as it did.
+    let commissioned = if needs.contains(&Grade::Commissioned) {
+        format!(
+            "{}: {}; ",
+            s::GRADE_AT_COMMISSIONED,
+            at(Grade::Commissioned)
+        )
+    } else {
+        String::new()
+    };
     Some(format!(
-        "{}: {}; {}: {}",
+        "{commissioned}{}: {}; {}: {}",
         s::GRADE_AT_VOUCHED,
         at(Grade::Vouched),
         s::GRADE_AT_UNKEYED,
@@ -1612,6 +1625,12 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
                 Spec::Arms("gp.v1.Reading", "reading"),
                 Value::Reading(*when),
             ),
+            Some((when, Some(reading::Reading::MarkedInRange(_)))) => chip(
+                s::READING_MARKED_IN_RANGE,
+                when_at,
+                Spec::Arms("gp.v1.Reading", "reading"),
+                Value::Reading(*when),
+            ),
             // No reading: the verifier refuses the card (E0101), and the
             // chip offers every reading in its place.
             Some((_, None)) | None => absent_arm_chip(
@@ -1634,6 +1653,12 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
             ),
             Some((act, Some(card_action::Action::HoldFire(_)))) => chip(
                 s::ACT_HOLD_FIRE,
+                act_at,
+                Spec::Arms("gp.v1.CardAction", "action"),
+                Value::Act(*act),
+            ),
+            Some((act, Some(card_action::Action::Mark(_)))) => chip(
+                s::ACT_MARK,
                 act_at,
                 Spec::Arms("gp.v1.CardAction", "action"),
                 Value::Act(*act),

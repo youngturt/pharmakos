@@ -976,6 +976,13 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at the three towers' close.
     uint32 cable_ms_per_voxel = 16;           // 1000
+
+    // How long a mark lasts once its contact goes unmarked, in game
+    // milliseconds (S4's slice 3; `gp.v1.MarkedInRange`). The sim reads it
+    // at load, refused unless it is a positive whole number of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    uint32 mark_ms = 17;                      // 5000
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;

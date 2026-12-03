@@ -892,7 +892,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // settlement enters its seats' Stakes.
     assert_eq!(
         hex(rules().rules_hash()),
-        "6066f51c7f115a09",
+        "a606cec758681481",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
