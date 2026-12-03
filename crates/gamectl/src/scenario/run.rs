@@ -818,7 +818,7 @@ fn seal_all(
             SeatKind::Sealed(folder) => {
                 (sealed_file(folder, round(surface)?), Refused::BrokenReplay)
             }
-            SeatKind::Safe | SeatKind::Builtin => continue,
+            SeatKind::Safe | SeatKind::Builtin(_) => continue,
         };
         let relative = relative.as_str();
         let Door::Harness(codes) = seal(root, surface, token, seat.seat, relative, refused)? else {
@@ -953,7 +953,7 @@ fn builtin_seats(scenario: &Scenario) -> Vec<SeatId> {
     scenario
         .seats
         .iter()
-        .filter(|seat| seat.kind == SeatKind::Builtin)
+        .filter(|seat| matches!(seat.kind, SeatKind::Builtin(_)))
         .map(|seat| SeatId::new(seat.seat))
         .collect()
 }
@@ -986,15 +986,22 @@ fn easy_for_builtin(root: &Path, scenario: &Scenario) -> Result<Option<EasyOpera
     let index = scenario
         .seats
         .iter()
-        .position(|seat| seat.kind == SeatKind::Builtin)
+        .position(|seat| matches!(seat.kind, SeatKind::Builtin(_)))
         .ok_or_else(|| Failure::internal("a scenario with a builtin seat has none"))?;
-    let factory = EasyOperators::new(&text).map_err(|error| {
+    let mut factory = EasyOperators::new(&text).map_err(|error| {
         Failure::input(strings::scenario_builtin_unseated(
             &format!("/seats/{index}/kind"),
             &scenario.rules,
             &error.to_string(),
         ))
     })?;
+    // Each `builtin` seat plays the arm its file names (decisions-log item
+    // 264), Easy itself by default.
+    for seat in &scenario.seats {
+        if let SeatKind::Builtin(arm) = seat.kind {
+            factory.set_arm(seat.seat, arm);
+        }
+    }
     Ok(Some(factory))
 }
 

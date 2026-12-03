@@ -426,7 +426,7 @@ fn named_ticks_fire(
                 (1..=loaded.segments.len())
                     .map(|round| scenario::sealed_file(folder, u32::try_from(round).unwrap())),
             ),
-            scenario::SeatKind::Safe | scenario::SeatKind::Builtin => {}
+            scenario::SeatKind::Safe | scenario::SeatKind::Builtin(_) => {}
         }
     }
     let mut met = Vec::new();
@@ -963,6 +963,64 @@ fn a_sealed_seat_and_a_segment_length_list_are_held_to_their_rules() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A `builtin` seat may name an arm of Easy's (decisions-log item 264); an
+/// arm nobody built is refused, and so is an arm on a seat that is not the
+/// built-in operator.
+#[test]
+fn an_arm_is_a_builtin_seats_and_one_the_operator_has() {
+    let path = scratch("malformed-arm");
+    std::fs::write(
+        &path,
+        concat!(
+            "{
+",
+            "  \"format\": \"pharmakos.scenario.v1\",
+",
+            "  \"name\": \"malformed-arm\",
+",
+            "  \"map\": { \"seed\": \"0x0000000000000232\", \"generator\": \"skeleton\" },
+",
+            "  \"seats\": [
+",
+            "    { \"seat\": 0, \"kind\": \"builtin\", \"arm\": \"hard\" },
+",
+            "    { \"seat\": 1, \"kind\": \"safe\", \"arm\": \"easy\" }
+",
+            "  ],
+",
+            "  \"segments\": [ { \"index\": 0, \"length_ms\": 60000 } ],
+",
+            "  \"assertions\": [
+",
+            "    { \"assert\": \"event_fired\", \"event\": \"push_started\", \"by_tick\": 1 }
+",
+            "  ]
+",
+            "}
+",
+        )
+        .as_bytes(),
+    )
+    .expect("the scratch file");
+    let named = path.to_string_lossy().into_owned();
+    let outcome = gamectl(&["scenario", "run", &named]);
+    assert_eq!(outcome.code, Exit::Input, "{}", outcome.err);
+    for wanted in [
+        "/seats/0/arm",
+        "must be one of easy, never_vouch",
+        "/seats/1/arm",
+        "takes no `arm`",
+    ] {
+        assert!(
+            outcome.err.contains(wanted),
+            "`{wanted}` is missing:
+{}",
+            outcome.err
+        );
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
 /// A `sealed` seat's folder follows the path rule every path in the file
 /// follows, a `sealed` that is no string names no folder, and a segment plays
 /// at least a tick (decisions-log item 232 (7)).
@@ -1421,5 +1479,27 @@ fn the_survey_scenario_pins_its_beats() {
         ticks_of("unit_destroyed", 1),
         Vec::<u32>::new(),
         "seat 1 loses no unit"
+    );
+}
+
+/// The arms `xtask`'s scenario check accepts are the operator's arms, in
+/// the operator's order, so the two readers never disagree on a file
+/// (decisions-log item 264).
+#[test]
+fn xtasks_list_of_arms_is_the_operators() {
+    let source = std::fs::read_to_string(root().join("xtask/src/scenario.rs"))
+        .expect("xtask's scenario check");
+    let line = source
+        .lines()
+        .find(|line| line.starts_with("const SEAT_ARMS: &[&str] = &["))
+        .expect("xtask names its arms on one line");
+    let written: Vec<String> = pharmakos_operator::Arm::ALL
+        .iter()
+        .map(|arm| format!("\"{}\"", arm.name()))
+        .collect();
+    assert_eq!(
+        line,
+        format!("const SEAT_ARMS: &[&str] = &[{}];", written.join(", ")),
+        "xtask's SEAT_ARMS and pharmakos_operator::Arm::ALL"
     );
 }

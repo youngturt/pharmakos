@@ -42,7 +42,10 @@
 //! harness to measure ([`shots`]: Sentries built, losses to a seat's own fire
 //! by cause, commander deaths to it, each seat's first Sentry and the seat's
 //! own drones it destroyed, and Sentry credit against seats that were not
-//! attacking), and `counts`, one line for each round, seat and kind that
+//! attacking), `holdfast`, what S4's slice 2 asks it to measure
+//! ([`holdfast`]: the Sentries that ran a Challenge card, the walks and time
+//! on site of visits that pressed a vouch, and the rounds each Stake driven
+//! stood Unkeyed), and `counts`, one line for each round, seat and kind that
 //! occurred, with how often.
 //!
 //! * **`shots` reads the events whole.** The feed carries no value, so the
@@ -99,10 +102,11 @@ use crate::scenario::run::{self, Eliminated, Ending, Fired};
 use crate::scenario::{Home, MAX_SEGMENT_MS, Scenario, Seat, SeatKind, seeds, ticks_of};
 use crate::strings;
 
+pub mod holdfast;
 pub mod shots;
 
-/// The tally's format name.
-pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v2";
+/// The tally's format name: v3 adds `holdfast` (decisions-log item 264).
+pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v3";
 
 /// The folder of a match's cache that holds its rounds' chains, and a
 /// chain's file name after its round: the gateway's own layout
@@ -165,6 +169,8 @@ pub struct Tally {
     pub eliminated: Vec<Eliminated>,
     /// What S4's slice 1 measures ([`shots`]).
     pub shots: shots::Shots,
+    /// What S4's slice 2 measures ([`holdfast`]).
+    pub holdfast: holdfast::Holdfast,
     /// The counts, by round, then seat (everybody's last), then kind.
     pub counts: Vec<Count>,
 }
@@ -253,6 +259,7 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
         events_dropped: played.dropped,
         eliminated: played.eliminated.clone(),
         shots: shots::shots_of(&played.kept, config.seats)?,
+        holdfast: holdfast::holdfast_of(&played.kept, config.seats, rounds.get(), played.dropped)?,
         counts: counts_of(&played.events)?,
     })
 }
@@ -505,6 +512,11 @@ pub fn render(tally: &Tally) -> String {
         "  \"shots\": {},",
         compact(&shots::render(&tally.shots))
     );
+    let _ = writeln!(
+        out,
+        "  \"holdfast\": {},",
+        compact(&holdfast::render(&tally.holdfast))
+    );
     let lines: Vec<String> = tally
         .counts
         .iter()
@@ -582,6 +594,12 @@ mod tests {
                 own_commander_deaths: vec![(0, 0)],
                 first_sentry: Vec::new(),
                 bystander_credit: Vec::new(),
+            },
+            holdfast: super::holdfast::Holdfast {
+                complete: true,
+                challenge: Vec::new(),
+                vouching: Vec::new(),
+                stakes: Vec::new(),
             },
             counts: vec![Count {
                 round: 1,

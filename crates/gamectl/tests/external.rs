@@ -145,11 +145,11 @@ fn easy_through_the_external_door_plays_the_match_easy_plays_in_process() {
         seats: vec![
             Seat {
                 seat: 0,
-                kind: SeatKind::Builtin,
+                kind: SeatKind::Builtin(pharmakos_operator::Arm::Easy),
             },
             Seat {
                 seat: 1,
-                kind: SeatKind::Builtin,
+                kind: SeatKind::Builtin(pharmakos_operator::Arm::Easy),
             },
         ],
         segments,

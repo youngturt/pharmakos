@@ -336,6 +336,10 @@ impl World {
     /// challenge put now is read no sooner than the rules table's
     /// `structures.sentry_challenge_ms` later, so it is read only from an
     /// earlier beat.
+    ///
+    /// A challenge that still stands, after the puts, on the tick it has run
+    /// that time is told by `challenge_read` ([`World::tell_read`];
+    /// decisions-log item 264), once, since only one tick is that tick.
     pub(super) fn challenge_pass(&mut self) {
         let tick = self.tick.raw();
         let mut table = core::mem::take(&mut self.holdfast);
@@ -367,7 +371,56 @@ impl World {
         }
         rows.clear();
         self.fire_rows = rows;
+        // Told after the puts, so a challenge a nearer contact took the slot
+        // of on this tick is not told read: no card will read it. A challenge
+        // put now has `since` this tick and the wait is at least a tick, so
+        // none of them is told.
+        let wait = self.rules.sentry_challenge_ticks().get();
+        for row in table.challenges() {
+            if row.since.saturating_add(wait) == tick {
+                self.tell_read(row);
+            }
+        }
         self.holdfast = table;
+    }
+
+    /// Tell that the challenge `row` has run its time (`challenge_read`):
+    /// whether its contact answered, which is whether the contact is of the
+    /// Sentry's own seat, as a card reads it. A row whose Sentry or contact
+    /// the tables no longer hold tells nothing, and nor does one whose
+    /// Sentry's id names no asset: [`World::challenge_stands`] kept it only
+    /// because both stand, so neither is reached, and a line is never told
+    /// without its Sentry.
+    fn tell_read(&mut self, row: &crate::holdfast::ChallengeRow) {
+        let (Ok(sentry), Ok(unit)) = (
+            self.structures.row_of(StructureId::new(row.sentry)),
+            self.units.row_of(UnitId::new(row.unit)),
+        ) else {
+            return;
+        };
+        let (Some(seat), Some(at), Some(contact_seat), Some(contact_kind)) = (
+            self.structures.seats().get(sentry.index()).copied(),
+            self.structures.positions().get(sentry.index()).copied(),
+            self.units.seats().get(unit.index()).copied(),
+            self.units.kinds().get(unit.index()).copied(),
+        ) else {
+            return;
+        };
+        let Ok(asset) = AssetId::of_structure(StructureId::new(row.sentry)) else {
+            return;
+        };
+        let value = crate::events::ChallengeRead {
+            answered: contact_seat == seat,
+            contact_kind,
+            contact_seat: SeatId::new(contact_seat),
+        }
+        .value();
+        let emission = Emission::of(EventKind::ChallengeRead)
+            .seat(SeatId::new(seat))
+            .subject(asset)
+            .at(Position::from_array(at))
+            .value(value);
+        self.emit(self.tick, emission);
     }
 
     /// Forget the challenges and told skips of every Sentry that no longer

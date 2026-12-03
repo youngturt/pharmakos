@@ -86,8 +86,9 @@ pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v1";
 pub enum Contestant {
     /// The named playbook file, sealed through `submit_plan` every round.
     Playbook(String),
-    /// The built-in operator.
-    Builtin,
+    /// The built-in operator, playing the arm its seat names
+    /// ([`pharmakos_operator::Arm`]; decisions-log item 264).
+    Builtin(pharmakos_operator::Arm),
     /// Nothing: the gateway files its safe playbook.
     Safe,
 }
@@ -98,7 +99,7 @@ impl Contestant {
     pub const fn kind(&self) -> &'static str {
         match self {
             Contestant::Playbook(_) => "playbook",
-            Contestant::Builtin => "builtin",
+            Contestant::Builtin(_) => "builtin",
             Contestant::Safe => "safe",
         }
     }
@@ -106,7 +107,7 @@ impl Contestant {
     fn seat_kind(&self) -> SeatKind {
         match self {
             Contestant::Playbook(path) => SeatKind::Playbook(path.clone()),
-            Contestant::Builtin => SeatKind::Builtin,
+            Contestant::Builtin(arm) => SeatKind::Builtin(*arm),
             Contestant::Safe => SeatKind::Safe,
         }
     }
@@ -213,7 +214,11 @@ pub fn run(root: &Path, source: &Path, options: &RunOptions) -> Result<String, F
     };
     let scenario = crate::scenario::load(root, source)?;
     let contestants = contestants_of(&scenario)?;
-    if options.operator.is_some() && !contestants.contains(&Contestant::Builtin) {
+    if options.operator.is_some()
+        && !contestants
+            .iter()
+            .any(|contestant| matches!(contestant, Contestant::Builtin(_)))
+    {
         return Err(Failure::input(strings::operator_unused(
             "arena",
             &scenario.source,
@@ -251,7 +256,7 @@ pub fn contestants_of(scenario: &Scenario) -> Result<Vec<Contestant>, Failure> {
         .iter()
         .map(|seat| match &seat.kind {
             SeatKind::Playbook(path) => Ok(Contestant::Playbook(path.clone())),
-            SeatKind::Builtin => Ok(Contestant::Builtin),
+            SeatKind::Builtin(arm) => Ok(Contestant::Builtin(*arm)),
             SeatKind::Safe => Ok(Contestant::Safe),
             SeatKind::Sealed(_) => Err(refused()),
         })
@@ -566,9 +571,13 @@ pub fn render_json(result: &ArenaResult) -> Result<String, Failure> {
                         ));
                     }
                 }
-                // The operator is said where one played, and nowhere else.
-                Contestant::Builtin => {
+                // The operator is said where one played, and nowhere else;
+                // its arm where it is not Easy itself (item 264).
+                Contestant::Builtin(arm) => {
                     members.push((String::from("operator"), text(result.operator.name())));
+                    if *arm != pharmakos_operator::Arm::Easy {
+                        members.push((String::from("arm"), text(arm.name())));
+                    }
                 }
                 Contestant::Safe => {}
             }
@@ -634,6 +643,28 @@ fn listed_of<T: std::fmt::Display>(values: &[T]) -> String {
     spelled.join("/")
 }
 
+/// What a contestant is, in the text result's words.
+fn contestant_text(result: &ArenaResult, index: usize, contestant: &Contestant) -> String {
+    match contestant {
+        Contestant::Playbook(path) => match result.fingerprints.get(index).copied().flatten() {
+            Some(fingerprint) => format!(
+                "the playbook {path} (plan fingerprint {})",
+                crate::verify::hex(&fingerprint.to_be_bytes())
+            ),
+            None => format!("the playbook {path}"),
+        },
+        Contestant::Builtin(pharmakos_operator::Arm::Easy) => {
+            format!("the built-in operator ({})", result.operator.name())
+        }
+        Contestant::Builtin(arm) => format!(
+            "the built-in operator ({}), arm {}",
+            result.operator.name(),
+            arm.name()
+        ),
+        Contestant::Safe => String::from("the safe playbook"),
+    }
+}
+
 /// The result for a person: the contestants, a line per match and a line per
 /// standing.
 #[must_use]
@@ -649,24 +680,12 @@ pub fn render_text(result: &ArenaResult) -> String {
         result.rules_hash
     );
     for (index, contestant) in result.contestants.iter().enumerate() {
-        let _ = match contestant {
-            Contestant::Playbook(path) => match result.fingerprints.get(index).copied().flatten() {
-                Some(fingerprint) => writeln!(
-                    out,
-                    "  {}: the playbook {path} (plan fingerprint {})",
-                    named(index),
-                    crate::verify::hex(&fingerprint.to_be_bytes())
-                ),
-                None => writeln!(out, "  {}: the playbook {path}", named(index)),
-            },
-            Contestant::Builtin => writeln!(
-                out,
-                "  {}: the built-in operator ({})",
-                named(index),
-                result.operator.name()
-            ),
-            Contestant::Safe => writeln!(out, "  {}: the safe playbook", named(index)),
-        };
+        let _ = writeln!(
+            out,
+            "  {}: {}",
+            named(index),
+            contestant_text(result, index, contestant)
+        );
     }
     for played in &result.matches {
         let winners: Vec<String> = played
@@ -846,21 +865,21 @@ mod tests {
         };
         let fine = scenario(vec![
             SeatKind::Playbook(String::from("a.jsonc")),
-            SeatKind::Builtin,
+            SeatKind::Builtin(pharmakos_operator::Arm::Easy),
             SeatKind::Safe,
         ]);
         assert_eq!(
             contestants_of(&fine).expect("three contestants"),
             vec![
                 Contestant::Playbook(String::from("a.jsonc")),
-                Contestant::Builtin,
+                Contestant::Builtin(pharmakos_operator::Arm::Easy),
                 Contestant::Safe
             ]
         );
         for refused in [
-            scenario(vec![SeatKind::Builtin]),
+            scenario(vec![SeatKind::Builtin(pharmakos_operator::Arm::Easy)]),
             scenario(vec![
-                SeatKind::Builtin,
+                SeatKind::Builtin(pharmakos_operator::Arm::Easy),
                 SeatKind::Sealed(String::from("folder")),
             ]),
         ] {
@@ -945,7 +964,10 @@ mod tests {
         assert!(!text.contains("operator"), "{text}");
 
         let with_easy = ArenaResult {
-            contestants: vec![Contestant::Builtin, Contestant::Safe],
+            contestants: vec![
+                Contestant::Builtin(pharmakos_operator::Arm::Easy),
+                Contestant::Safe,
+            ],
             fingerprints: vec![None, None],
             ..result
         };

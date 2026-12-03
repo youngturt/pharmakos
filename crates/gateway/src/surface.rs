@@ -3020,7 +3020,9 @@ impl Surface {
             // a Stake's trust is its grade in force, on the view feed.
             | EventKind::StakeEntered
             | EventKind::StakeVouched
-            | EventKind::CardSkipped => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::CardSkipped
+            // Item 264: a seat's own Sentry's challenge, read.
+            | EventKind::ChallengeRead => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -5389,7 +5391,9 @@ mod tests {
         // Plus S4's slice 2's three, `stake_entered`, `stake_vouched` and
         // `card_skipped`: a seat's own Stakes' trust and its own machines'
         // skipped cards (`holdfast.md`, section 13).
-        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3);
+        //
+        // Plus item 264's `challenge_read`: a seat's own Sentry's challenge.
+        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1);
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
             Ok(Audience::World { .. })

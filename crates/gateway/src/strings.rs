@@ -262,6 +262,7 @@ pub fn event_text(event: &Event) -> String {
         }
         EventKind::StakeVouched => format!("A Stake of {seat} was vouched by hand."),
         EventKind::CardSkipped => card_skipped_line(event),
+        EventKind::ChallengeRead => challenge_read_line(event),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -387,6 +388,39 @@ fn card_skipped_line(event: &Event) -> String {
         grade_name(skipped.needs),
         grade_name(skipped.in_force)
     )
+}
+
+/// A `challenge_read` line (decisions-log item 264; `holdfast.md`, section
+/// 4): a Sentry's challenge ran its time, and the contact answered or did
+/// not. The contact was seen by the Sentry's seat, as every contact it
+/// challenges is, so its kind is told.
+fn challenge_read_line(event: &Event) -> String {
+    let seat = match event.seat {
+        Some(id) => format!("seat {}", id.raw()),
+        // A machine is always a seat's; a line naming none says so.
+        None => String::from("no seat"),
+    };
+    let Some(read) = pharmakos_sim::events::ChallengeRead::of_value(event.value) else {
+        return format!(
+            "A Sentry of {seat} read a challenge, told in a form this build does not read (code {}).",
+            event.value
+        );
+    };
+    let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
+        Some(kind) => unit_title(kind).to_owned(),
+        None => String::from("a unit this build does not name"),
+    };
+    let whose = if event.seat == Some(read.contact_seat) {
+        "its own seat's"
+    } else {
+        "another seat's"
+    };
+    let answer = if read.answered {
+        "and it answered"
+    } else {
+        "and no answer came"
+    };
+    format!("A Sentry of {seat} challenged {whose} {contact}, {answer}.")
 }
 
 /// What a `fired_on_card` event's value holds, by the sim's layout

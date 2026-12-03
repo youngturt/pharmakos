@@ -165,10 +165,10 @@ gamectl match tally --dir <dir>
 **This is not the seat's command.** It is for whoever keeps the match's folder. It seals every
 seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
 holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
-then does it count: one JSON object, `pharmakos.match-tally.v2`, with the match's values, the
+then does it count: one JSON object, `pharmakos.match-tally.v3`, with the match's values, the
 rounds replayed, how the match ended when it has, `seats_played` (`outside` for the seat played
 from outside, `built_in` for each seat the built-in operator played at Easy), `events_dropped`,
-`eliminated`, `shots`, and `counts`, one line for each round, seat and event kind that occurred
+`eliminated`, `shots`, `holdfast`, and `counts`, one line for each round, seat and event kind that occurred
 (`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).
 
 `shots` is what S4's plan (section 7) asks the play harness to measure before slice 1 closes
@@ -186,6 +186,29 @@ neither, and `events_dropped` covers both. It holds, per seat:
 - `bystander_credit`: the kill credit the seat's Sentries earned by killing shots on another
   seat's assets while that seat's launched Attack force was not going after the Sentry's seat,
   with how many kills.
+
+`holdfast` is what the plan asks the play harness to measure before slice 2 closes
+(decisions-log item 264), counted the same way. `complete` is false when the bus dropped any
+event, since a lost line can move every count in it. It holds:
+
+- `challenge`, per seat: the Sentries that stood (`sentries`), how many of them ever had a
+  challenge read (`ran_challenge`, from the sim's `challenge_read` lines: a Sentry puts a
+  challenge only while its rote holds a card that reads one and Vouched is in force, so these
+  are the Sentries whose Challenge card had an answer to act on), the challenges read
+  `answered` and `unanswered`, and the shots opened by a card reading `unanswered_in_arc`
+  (`fired_on_challenge`).
+- `vouching`, per seat: the vouches pressed, the visits that pressed one, their walks
+  (`walk_ms`, from the seat's last `step_started`, `visit_ended` or `reflex_cleared` to the
+  visit's start, in practice the visit's own step's start) and time on site (`on_site_ms`), in
+  game milliseconds; `cut_visits`, those the sim ended with no `visit_ended` (a failed step, a
+  rule taking the seat's decision, the Push's end), each closed there; and the visits whose
+  every row was a vouch with their walks (`vouch_only_visits`, `vouch_only_walk_ms`). A press
+  the record already held tells no line and is not counted.
+- `stakes`: every Stake a seat drove (the founding one is not driven by a step), the round it
+  was driven, vouched and fell in (`null` when it was not), the rounds it stood Unkeyed
+  (`rounds_unkeyed`: up to the round it was vouched in, that round left out; never vouched, up
+  to the round it fell in or the last round replayed, both counted), and whether the seat had
+  lost a Stake on its column earlier (`redriven`).
 
 What a count is:
 

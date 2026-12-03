@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// An arena match-up (decisions-log item 264; scenarios/README.md): S4's plan,
+// section 7, asks the play harness for the win rate of a "never vouch" arm
+// before slice 2 closes. Seat 0 is Easy, which vouches for its core once the
+// Ledger has entered it and installs the kin-mark rote there; seat 1 is
+// Easy's `never_vouch` arm, which plays every other choice as Easy does and
+// never presses a vouch, so its Sentry keeps the basic rote.
+// `gamectl arena` plays them over a seed file, each seed with each arm on
+// each seat; the result is development evidence, never proof, and nothing is
+// tuned on it (item 227, point 35).
+//
+// What a result depends on: Easy (crates/operator), the template library
+// (library/), the rules table and the seed file.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "never-vouch",
+  "summary": "Easy against its never-vouch arm, under the rules table's own 3 / 5 / 8 ladder to the default round limit: the win rate S4's slice 2 asks of a seat that never vouches.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+
+  "seats": [
+    { "seat": 0, "kind": "builtin" },
+    { "seat": 1, "kind": "builtin", "arm": "never_vouch" }
+  ],
+
+  // The rules table's own 3 / 5 / 8 ladder: rounds past the third play the
+  // last length, and the match ends at the default round limit of six. A run
+  // on the file's own seed plays the three rounds listed.
+  "segments": [
+    { "index": 0, "length_ms": 180000, "note": "Round 1: 3 600 ticks." },
+    { "index": 1, "length_ms": 300000, "note": "Round 2: 6 000 ticks." },
+    { "index": 2, "length_ms": 480000, "note": "Round 3 and every round after it: 9 600 ticks." }
+  ],
+
+  // Checked on the file's own seed: the arm seals, and Easy vouches for its
+  // core in round 2, the Ledger having entered it at round 1's settlement
+  // (round 2's Push ends at tick 9 600). That the arm presses no vouch is
+  // crates/gamectl/tests/arena.rs' check, since an assertion says only what
+  // fired.
+  "assertions": [
+    { "assert": "event_fired", "event": "plan_sealed", "seat": 1, "by_tick": 1,
+      "note": "The arm sealed its own playbook." },
+    { "assert": "event_fired", "event": "stake_vouched", "seat": 0, "by_tick": 9600,
+      "note": "Easy vouched for its core." }
+  ]
+}

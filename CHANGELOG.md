@@ -19,6 +19,9 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **A Sentry says when it reads a challenge.** Your feed tells you when one of your Sentries'
+  challenges has run its time, and whether the contact answered: "A Sentry of seat 0 challenged
+  another seat's Raider, and no answer came." (decisions-log item 264).
 - **Keep a rote you wrote.** Each rote in the rule list has "Save this rote to your library":
   name it, and from then on "Install a rote" offers it in every match you start from the lobby,
   beside the rotes the game ships. Your library is a folder beside your saved matches, not the

@@ -117,6 +117,9 @@ use crate::{rules, strings};
 pub struct EasyOperators {
     easy: Easy,
     unsaid: std::sync::Arc<Unsaid>,
+    /// The arm each seat plays where it is not Easy itself
+    /// ([`pharmakos_operator::Arm`]): only a scenario's seat names one.
+    arms: std::collections::BTreeMap<u8, pharmakos_operator::Arm>,
 }
 
 /// Why a built-in seat's line was not written to standard error.
@@ -323,7 +326,14 @@ impl EasyOperators {
         Ok(EasyOperators {
             easy: Easy::new(rules_json)?,
             unsaid: std::sync::Arc::default(),
+            arms: std::collections::BTreeMap::new(),
         })
+    }
+
+    /// Seat `seat`'s built-in operator plays `arm` (decisions-log item 264).
+    /// Its advisor, which no scenario seats, is Easy.
+    pub fn set_arm(&mut self, seat: u8, arm: pharmakos_operator::Arm) {
+        self.arms.insert(seat, arm);
     }
 
     /// The lines this host's built-in seats could not write, by reason, not
@@ -340,9 +350,15 @@ impl Operators for EasyOperators {
     // `Option` is the gateway's trait (`serve::Operators`); this factory
     // always answers, because the one way it could fail, a rules text Easy
     // cannot read, was refused when it was made.
-    fn built_in(&mut self, _seat: u8) -> Option<Box<dyn BuiltInSeat>> {
+    fn built_in(&mut self, seat: u8) -> Option<Box<dyn BuiltInSeat>> {
+        // A seat no scenario named an arm for plays Easy itself: the lobby's
+        // seats, and every `builtin` seat whose file names none.
+        let arm = match self.arms.get(&seat) {
+            Some(arm) => *arm,
+            None => pharmakos_operator::Arm::Easy,
+        };
         Some(Box::new(EasySeat {
-            easy: self.easy.clone(),
+            easy: self.easy.clone().with_arm(arm),
             said: Box::new(std::io::stderr()),
             unsaid: std::sync::Arc::clone(&self.unsaid),
         }))
