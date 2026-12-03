@@ -528,3 +528,15 @@ are new, each on the plain fixture: `e0003_a_retired_on_death_block` and
 reserved member is named and nothing beneath it is), with a Fix that deletes it.
 `i0003_no_death_limit` is deleted with its field. A save written under `0.1.0-s3.9` does not
 resume: its stamp is refused, on the rules hash first.
+
+**S4's slice 3, the network checks (`VERIFIER_VERSION` 0.1.0-s4.6, `REPORT_HASH_DOMAIN`
+`/6`; decisions-log item 268).** Every `report_hash` moved, by two of its inputs: the
+verifier's version (input 4), because `E0520` and `E0521` now refuse what `0.1.0-s4.5`
+passed, and the view's encoding (input 2), which gained each own Stake's place on the roll
+and the seat's own cables, each its two ends in the order the sim walks its run, whether it
+is whole and the Stakes that lay it (`Scope::encode`). No existing case's rows moved for
+either. Fourteen cases are new: nine on `cable_scope` (the plain fixture with three more
+Build Stakes on the core's row and two Stakes' holdfast) and five on `net_scope` with
+`net_snapshot` (three Stakes joined on the roll and the seat's cables, beside a snapshot
+holding them, a cable target and a structure of the seat's, and another seat's cable and
+structure, which no warning names). `crates/bench/src/quick.rs` restates both fixtures.

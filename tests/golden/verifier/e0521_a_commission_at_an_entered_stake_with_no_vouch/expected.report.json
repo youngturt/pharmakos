@@ -1,0 +1,50 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0521",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "`b_01` holds no hand vouch, and no row of this playbook vouches for it, so a commission there fails; a Stake goes on the roll only once the commander has vouched for it by hand.",
+      "beginner": "Your commander has to vouch for a Stake by hand before commissioning it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the commission, or commission it in a later round.",
+      "suggestions": [
+        {
+          "title": "Vouch for the Stake first, in this visit",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0\",\"value\":{\"press\":{\"kind\":\"VOUCH\"}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "message": "`b_01` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    }
+  ],
+  "report_hash": "5j4W64fhHcM=",
+  "rules_hash": "pgbOx1hoFIE=",
+  "plan_fingerprint": "QWsp1rDM3/A=",
+  "verifier_version": "0.1.0-s4.6",
+  "size_units": 2,
+  "size_budget": 128
+}
+

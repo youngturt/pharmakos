@@ -300,6 +300,8 @@ pub enum ScopeError {
         /// The radius, in voxels.
         radius: u32,
     },
+    /// A cable whose two ends are one Stake, which the sim never names.
+    CableToItself(String),
     /// A sphere radius at or below the rules table's base radius: only a
     /// Spire grows a sphere, and the base is said by setting nothing.
     RadiusNotGrown {
@@ -340,6 +342,10 @@ impl core::fmt::Display for ScopeError {
                 formatter,
                 "`{beacon}`'s sphere radius of {radius} voxels is past the {} the sim loads",
                 i16::MAX
+            ),
+            ScopeError::CableToItself(id) => write!(
+                formatter,
+                "a cable from `{id}` to itself, which the sim never names"
             ),
             ScopeError::RadiusNotGrown {
                 beacon,
@@ -432,6 +438,31 @@ pub struct Scope {
     spires: Vec<String>,
     holdfast: Vec<(String, StakeHoldfast)>,
     enters_at_once: bool,
+    cables: Vec<KnownCable>,
+}
+
+/// One of the seat's own cables as the frozen world names it (S4's slice 3):
+/// its run's two Stakes in the order the sim walks it, whether it was whole
+/// when last reported, and the seat's own Stakes whose Build list lays it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct KnownCable {
+    /// The Stake the run is walked from: the lower id end
+    /// (`pharmakos_sim::cable::ends_of`).
+    pub from: String,
+    /// The Stake the run is walked to.
+    pub to: String,
+    /// Whole when last reported.
+    pub whole: bool,
+    /// The seat's own Stakes whose Build list names it, ascending.
+    pub laid_by: Vec<String>,
+}
+
+impl KnownCable {
+    /// Whether it joins these two Stakes, in either order.
+    #[must_use]
+    pub fn joins(&self, one: &str, other: &str) -> bool {
+        (self.from == one && self.to == other) || (self.from == other && self.to == one)
+    }
 }
 
 impl Scope {
@@ -451,6 +482,7 @@ impl Scope {
             spires: Vec::new(),
             holdfast: Vec::new(),
             enters_at_once: false,
+            cables: Vec::new(),
         }
     }
 
@@ -869,6 +901,68 @@ impl Scope {
         self.enters_at_once
     }
 
+    /// Record one of the seat's own cables (S4's slice 3), kept in ascending
+    /// order of its two ends; a cable already held between the same two
+    /// Stakes is replaced.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownBeacon`] or [`ScopeError::NotOwnBeacon`] for an
+    /// end or a Stake that lays it that the view does not hold as the seat's
+    /// own, and [`ScopeError::CableToItself`] for a cable whose two ends are
+    /// one Stake.
+    pub fn set_cable(&mut self, mut cable: KnownCable) -> Result<(), ScopeError> {
+        if cable.from == cable.to {
+            return Err(ScopeError::CableToItself(cable.from));
+        }
+        self.own(&cable.from)?;
+        self.own(&cable.to)?;
+        for stake in &cable.laid_by {
+            self.own(stake)?;
+        }
+        cable.laid_by.sort_unstable();
+        cable.laid_by.dedup();
+        let found = {
+            let wanted = sorted_pair(&cable.from, &cable.to);
+            // item 62: the key is the pair of ends, unique in the list.
+            self.cables
+                .binary_search_by(|held| sorted_pair(&held.from, &held.to).cmp(&wanted))
+        };
+        match found {
+            Ok(index) => {
+                if let Some(slot) = self.cables.get_mut(index) {
+                    *slot = cable;
+                }
+            }
+            Err(index) => self.cables.insert(index, cable),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_cable`].
+    pub fn with_cable(mut self, cable: KnownCable) -> Result<Scope, ScopeError> {
+        self.set_cable(cable)?;
+        Ok(self)
+    }
+
+    /// The seat's own cables the view holds, in ascending order of their
+    /// ends.
+    #[must_use]
+    pub fn cables(&self) -> &[KnownCable] {
+        &self.cables
+    }
+
+    /// The seat's own cable between these two Stakes, when the view holds
+    /// one.
+    #[must_use]
+    pub fn cable(&self, one: &str, other: &str) -> Option<&KnownCable> {
+        self.cables.iter().find(|known| known.joins(one, other))
+    }
+
     /// Whether the view's per-beacon facts still hold against the rules
     /// table's base radius: every radius is above `base_radius_voxels`, and
     /// every radius and Spire is about a beacon the view still holds as the
@@ -897,6 +991,13 @@ impl Scope {
         for (beacon_id, _) in &self.holdfast {
             self.own(beacon_id)?;
         }
+        for cable in &self.cables {
+            self.own(&cable.from)?;
+            self.own(&cable.to)?;
+            for stake in &cable.laid_by {
+                self.own(stake)?;
+            }
+        }
         Ok(())
     }
 
@@ -918,7 +1019,9 @@ impl Scope {
     /// with its neighbour, and no `usize` reaches the bytes.
     ///
     /// The beacons, then the features, then the commander, then the
-    /// sightings, then the licences, the sphere radii and the Spires. An
+    /// sightings, then the licences, the sphere radii and the Spires, then
+    /// each own Stake's holdfast and place on the roll, whether the match
+    /// enters a Stake at once, and the seat's own cables. An
     /// absent `covered_by` or commander is a `false` presence
     /// byte; a present one is `true` followed by the value, so "none" and "the
     /// empty string" or "the origin" never share bytes. A sighting is a tag
@@ -927,9 +1030,10 @@ impl Scope {
     /// its beacon's id and its voxels, and a Spire its beacon's id, each list
     /// length-prefixed. The features and the commander widened this
     /// encoding in S1, the sightings in S2 (task `vfy2`), and the licences,
-    /// radii and Spires in S3 (task `vfy5`), and `REPORT_HASH_DOMAIN` moved
-    /// each time, so every `report_hash` moved once each time, the view's
-    /// content otherwise unchanged.
+    /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
+    /// and the roll and the cables in its slice 3, and `REPORT_HASH_DOMAIN`
+    /// moved each time, so every `report_hash` moved once each time, the
+    /// view's content otherwise unchanged.
     ///
     /// # Errors
     ///
@@ -1012,9 +1116,37 @@ impl Scope {
             encode_str(enc, "a Stake's id", beacon_id)?;
             enc.bool(facts.vouched);
             enc.bool(facts.entered);
+            // S4's slice 3: its place on the roll.
+            enc.u8(match facts.roll {
+                Roll::Off => 0,
+                Roll::SetApart => 1,
+                Roll::Joined => 2,
+            });
         }
         enc.bool(self.enters_at_once);
+        // S4's slice 3: the seat's own cables, each its two ends in the
+        // order the sim walks its run, whether it is whole and the Stakes
+        // that lay it.
+        enc.len(length("the view's cables", self.cables.len())?);
+        for cable in &self.cables {
+            encode_str(enc, "a cable's first end", &cable.from)?;
+            encode_str(enc, "a cable's second end", &cable.to)?;
+            enc.bool(cable.whole);
+            enc.len(length("a cable's laying Stakes", cable.laid_by.len())?);
+            for stake in &cable.laid_by {
+                encode_str(enc, "a cable's laying Stake", stake)?;
+            }
+        }
         Ok(())
+    }
+}
+
+/// Two handles in ascending order, by reference.
+fn sorted_pair<'a>(one: &'a str, other: &'a str) -> (&'a str, &'a str) {
+    if one <= other {
+        (one, other)
+    } else {
+        (other, one)
     }
 }
 

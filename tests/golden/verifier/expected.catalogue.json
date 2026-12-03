@@ -816,6 +816,22 @@
     "beginner": "A cable runs between two of your own Stakes, named by their names (b_00, b_01 and so on), and it is never turned."
   },
   {
+    "code": "E0520",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "the cable from `{from}` to `{to}` runs through column ({x}, {y}), outside the holding of every Build Stake that lays it, so it is never laid there and the cable is never whole.",
+    "beginner": "A cable is laid only inside the holding of the Build Stake that lays it. Have a Build Stake whose holding takes the whole run lay it, or drive a Stake in between and lay two shorter cables."
+  },
+  {
+    "code": "E0521",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "`{id}` holds no hand vouch, and {why}, so a commission there fails; a Stake goes on the roll only once the commander has vouched for it by hand.",
+    "beginner": "Your commander has to vouch for a Stake by hand before commissioning it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the commission, or commission it in a later round."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",
@@ -854,6 +870,14 @@
     "emitter": "semantics",
     "message": "this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
     "beginner": "Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
+  },
+  {
+    "code": "W0506",
+    "family": "settings and recycle",
+    "severity": "WARNING",
+    "emitter": "semantics",
+    "message": "`{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and a commission there then fails.",
+    "beginner": "Put the vouch before the commission, in the same visit, so it is sure to come first."
   },
   {
     "code": "E0601",
@@ -1022,6 +1046,38 @@
     "emitter": "lint",
     "message": "this Build target names column {x}, {y}, as an earlier Build target of this step does; a seat holds one Build target other than a wall on a column, so this one is not written.",
     "beginner": "Two buildings cannot share a column. Move one of them to a column of its own."
+  },
+  {
+    "code": "W0715",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "{sentry}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it.",
+    "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry."
+  },
+  {
+    "code": "W0716",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "`{id}` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+    "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+  },
+  {
+    "code": "W0717",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "{resting} on the network by the one cable from `{from}` to `{to}`: a cut there {after} as Vouched until the cable is whole again.",
+    "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
+  },
+  {
+    "code": "W0718",
+    "family": "schedule, conflicts and staleness",
+    "severity": "WARNING",
+    "emitter": "lint",
+    "message": "the cable from `{from}` to `{to}` runs under {what} at column ({x}, {y}), whose footing no edit reaches, so the cable is never whole while it stands.",
+    "beginner": "Nothing can be dug or laid under a building. Run the cable between two Stakes whose straight line passes no building of yours."
   },
   {
     "code": "I0001",

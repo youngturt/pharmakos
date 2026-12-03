@@ -1,0 +1,34 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0718",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target/cable_to",
+      "message": "the cable from `b_01` to `b_03` runs under your Stake `b_04` at column (90, 11), whose footing no edit reaches, so the cable is never whole while it stands.",
+      "beginner": "Nothing can be dug or laid under a building. Run the cable between two Stakes whose straight line passes no building of yours."
+    }
+  ],
+  "report_hash": "WBEACEOb+oA=",
+  "rules_hash": "pgbOx1hoFIE=",
+  "plan_fingerprint": "o8wPsjXPd+o=",
+  "verifier_version": "0.1.0-s4.6",
+  "size_units": 2,
+  "size_budget": 128
+}
+

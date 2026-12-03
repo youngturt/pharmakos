@@ -210,6 +210,16 @@ pub(crate) fn run(
     let ground = Ground {
         hauls: hauls(scope, &mining_homes(snapshot, scope), limits),
         sites: written.sites,
+        cables: crate::network::runs(playbook, scope, limits, snapshot)
+            .into_iter()
+            .map(|(from, to, near, far)| {
+                let leg = Leg {
+                    from: (near[0], near[1]),
+                    to: (far[0], far[1]),
+                };
+                (from, to, leg)
+            })
+            .collect(),
         legs: if limits.sentry_fires_on_own_keybearer() {
             legs(playbook, scope, limits)
         } else {
@@ -1115,6 +1125,9 @@ fn facings_a_leg_crosses(at: Column, range: i64, leg: Leg) -> Facings {
 struct Ground<'a> {
     hauls: Vec<Haul<'a>>,
     sites: Vec<Site>,
+    /// Cable runs the seat's Build drones may lay (S4's slice 3): each
+    /// cable's two Stakes and the straight line between their columns.
+    cables: Vec<(String, String, Leg)>,
     /// The route's legs, each with the step it walks to; empty unless a
     /// Sentry fires on its own seat's Keybearer.
     legs: Vec<(usize, Leg)>,
@@ -1132,6 +1145,8 @@ struct Hazards<'a> {
     sites: Vec<(Column, bool, Facings)>,
     /// Route legs, by the step each walks to.
     legs: Vec<(usize, Facings)>,
+    /// Cable runs, by their two Stakes.
+    cables: Vec<(String, String, Facings)>,
 }
 
 impl<'a> Hazards<'a> {
@@ -1142,6 +1157,7 @@ impl<'a> Hazards<'a> {
             hauls: Vec::new(),
             sites: Vec::new(),
             legs: Vec::new(),
+            cables: Vec::new(),
         };
         for own in scope.own_beacons() {
             let facings = facings_that_cover(at, range, (own.at.x, own.at.y));
@@ -1184,6 +1200,12 @@ impl<'a> Hazards<'a> {
                 hazards.legs.push((*step, facings));
             }
         }
+        for (from, to, leg) in &ground.cables {
+            let facings = facings_a_leg_crosses(at, range, *leg);
+            if facings != 0 {
+                hazards.cables.push((from.clone(), to.clone(), facings));
+            }
+        }
         hazards
     }
 
@@ -1193,10 +1215,12 @@ impl<'a> Hazards<'a> {
         let hauls = self.hauls.iter().map(|(_, _, facings)| *facings);
         let sites = self.sites.iter().map(|(_, _, facings)| *facings);
         let legs = self.legs.iter().map(|(_, facings)| *facings);
+        let cables = self.cables.iter().map(|(_, _, facings)| *facings);
         beacons
             .chain(hauls)
             .chain(sites)
             .chain(legs)
+            .chain(cables)
             .fold(0, |held, facings| held | facings)
     }
 
@@ -1299,6 +1323,13 @@ impl<'a> Hazards<'a> {
             .map(|(site, way, _)| (*site, *way));
         if let Some((site, way)) = sites.next() {
             warn("W0713", strings::arc_sites(site, way, sites.count()), out);
+        }
+        let mut cables = self
+            .cables
+            .iter()
+            .filter(|(_, _, facings)| facings & bit != 0);
+        if let Some((from, to, _)) = cables.next() {
+            warn("W0715", strings::arc_cables(from, to, cables.count()), out);
         }
     }
 }

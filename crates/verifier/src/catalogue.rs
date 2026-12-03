@@ -1004,6 +1004,21 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // S4's slice 3 (`holdfast.md`, section 13): a cable whose run leaves the
+    // holding of the Build Stake that lays it, and a commission where no hand
+    // vouch can come first; each fails in the Push with its own reason.
+    Entry {
+        code: "E0520",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    Entry {
+        code: "E0521",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until
@@ -1048,6 +1063,13 @@ pub const CATALOGUE: &[Entry] = &[
     // mark); the Sentries there skip them while it is not.
     Entry {
         code: "W0505",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // S4's slice 3: a commission whose hand vouch may not come first.
+    Entry {
+        code: "W0506",
         family: Family::SettingsAndRecycle,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
@@ -1223,6 +1245,34 @@ pub const CATALOGUE: &[Entry] = &[
     // written (`column_claimed`).
     Entry {
         code: "W0714",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    // S4's slice 3 (`holdfast.md`, section 13): an arc over a cable run, a
+    // Stake on the roll joined to nothing, a Stake resting on one cable, and a
+    // cable run under one of the seat's own buildings. Map geometry over the
+    // frozen snapshot; each says "may".
+    Entry {
+        code: "W0715",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0716",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0717",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0718",
         family: Family::ScheduleConflictsAndStaleness,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),

@@ -1,0 +1,73 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "press": {
+                "kind": "VOUCH"
+              }
+            },
+            {
+              "press": {
+                "kind": "COMMISSION"
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "cable",
+                  "anchor": {
+                    "beacon_anchor": {
+                      "beacon_id": "b_01"
+                    }
+                  },
+                  "cable_to": {
+                    "beacon_id": "b_02"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s2",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_02"
+          },
+          "rows": [
+            {
+              "press": {
+                "kind": "COMMISSION"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

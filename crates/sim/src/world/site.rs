@@ -1163,6 +1163,132 @@ fn cable_voxel(
     None
 }
 
+/// A cable target's wait: its reason, and the voxel at its first gap where
+/// that is a point ([`cable_blocked`]).
+pub(crate) type CableWait = (crate::mandate::TargetBlocked, Option<[Fx; 3]>);
+
+/// Why the cable target at `row` of `beacon` waits (S4's slice 3; decisions-log
+/// item 246: nothing waits silently), and where: `Ok(None)` while its drones
+/// have a voxel to lay ([`cable_voxel`]), while its cable is whole, and once
+/// it was whole and the writ does not rebuild. Otherwise every column left to
+/// lay was refused, and the reason told is the run's first gap's, from the
+/// near end ([`cable_gap`]).
+///
+/// The run is judged without its drones' reach, as a wall's box and a
+/// structure's levelling are: a column no stand of whose class's drone can
+/// reach is passed over by that drone ([`Drone::reaches`]) and is no wait.
+///
+/// # Errors
+///
+/// [`crate::ids::StaleRef::TargetBeacon`] for a row, a beacon, a named cable
+/// or an end Stake the tables no longer hold, which the caller counts.
+pub(crate) fn cable_blocked(
+    world: &World,
+    beacon: BeaconId,
+    row: usize,
+) -> Result<Option<CableWait>, crate::ids::StaleRef> {
+    let stale = crate::ids::StaleRef::TargetBeacon;
+    let seat = seat_of(world, beacon).ok_or(stale)?;
+    let site = settings_of(world, beacon).ok_or(stale)?;
+    if cable_voxel(world, beacon, seat, row, site.settings, None).is_some() {
+        return Ok(None);
+    }
+    let ends = world
+        .targets()
+        .cable_ends()
+        .get(row)
+        .copied()
+        .ok_or(stale)?;
+    let named = world
+        .cables()
+        .find(seat, crate::cable::ends_of(ends[0], ends[1]))
+        .ok_or(stale)?;
+    let cable = world.cables().rows().get(named).copied().ok_or(stale)?;
+    if cable.ever_whole && !site.settings.rebuild_destroyed {
+        return Ok(None);
+    }
+    let near = world.beacon_column(cable.ends[0]).ok_or(stale)?;
+    let far = world.beacon_column(cable.ends[1]).ok_or(stale)?;
+    let Some(gap) = crate::cable::first_gap(world.voxels(), seat, near, far) else {
+        return Ok(None);
+    };
+    let sphere = crate::mandate::Sphere::of(world, beacon).ok_or(stale)?;
+    Ok(Some(cable_gap(world, (beacon, seat), &sphere, gap)))
+}
+
+/// Why [`cable_voxel`] refused the unlaid column `gap`, and the voxel the
+/// cable would lie in there, judged in [`cable_voxel`]'s own order with each
+/// refusal its own word:
+///
+/// - nowhere to lay: no ground at all, or the cable's depth below the map's
+///   floor ([`crate::mandate::TargetBlocked::NoGround`], told at the column's
+///   floor);
+/// - one of the beacon's protected areas (`Protected`);
+/// - outside its sphere (`OutsideSphere`, told at the column's floor), so a
+///   seat is told of a building, or the height of anything, only on a column
+///   inside its own holding;
+/// - a footing, or a core's bore: the seat's own (`OwnBuildingOnColumn`) or
+///   another seat's, never said whose (`OtherBuildingOnColumn`);
+/// - a wall's voxel at the cable's depth (`Walled`);
+/// - anything else no cable is laid in: bedrock, or another seat's cable,
+///   which is told as no ground so the wait never names an enemy's run
+///   (`NoGround`).
+fn cable_gap(
+    world: &World,
+    (beacon, seat): (BeaconId, SeatId),
+    sphere: &crate::mandate::Sphere,
+    gap: [i32; 2],
+) -> CableWait {
+    use crate::mandate::TargetBlocked;
+    let [x, y] = gap;
+    let Some(top) = world.voxels().top_solid_z(x, y) else {
+        return (TargetBlocked::NoGround, voxel_point([x, y, 0]));
+    };
+    let at = top
+        .checked_sub(world.rules().cable().depth_voxels)
+        .map(|z| [x, y, z])
+        .filter(|at| world.voxels().get(*at).is_some());
+    // A wait told of a column outside the holding is told at its floor, so
+    // it tells nothing of what stands there.
+    let floor = voxel_point([x, y, 0]);
+    let Some((at, point)) = at.and_then(|at| Some((at, voxel_point(at)?))) else {
+        return (TargetBlocked::NoGround, floor);
+    };
+    if crate::mandate::protected(world, beacon, point) {
+        return (TargetBlocked::Protected, Some(point));
+    }
+    if !sphere.holds_point(point) {
+        return (TargetBlocked::OutsideSphere, floor);
+    }
+    let bore = world
+        .bore()
+        .columns()
+        .iter()
+        .find(|column| column.x == x && column.y == y && at[2] >= 0 && at[2] <= column.top);
+    if world.footings().column(x, y) || bore.is_some() {
+        let own = bore.map_or_else(
+            || own_building_on(world, seat, x, y),
+            |column| column.seat == seat,
+        );
+        let reason = if own {
+            TargetBlocked::OwnBuildingOnColumn
+        } else {
+            TargetBlocked::OtherBuildingOnColumn
+        };
+        return (reason, Some(point));
+    }
+    let walled = world
+        .voxels()
+        .get(at)
+        .is_some_and(|material| material.wall_of().is_some());
+    let reason = if walled {
+        TargetBlocked::Walled
+    } else {
+        TargetBlocked::NoGround
+    };
+    (reason, Some(point))
+}
+
 /// The next refill voxel inside `beacon`'s sphere in the class `class` (any
 /// class when `None`): a column below the generated surface gets its lowest
 /// air voxel filled, columns in `(y, x)` order over the sphere's square.

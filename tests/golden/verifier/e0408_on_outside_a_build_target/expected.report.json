@@ -23,10 +23,10 @@
       "beginner": "\"On a vent\" says where a building goes, so it belongs in a Build target."
     }
   ],
-  "report_hash": "xvN229mBxSk=",
+  "report_hash": "YBIOnrlb+HM=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "53CDaj9cs3U=",
-  "verifier_version": "0.1.0-s4.5",
+  "verifier_version": "0.1.0-s4.6",
   "size_units": 1,
   "size_budget": 128
 }

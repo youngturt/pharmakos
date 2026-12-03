@@ -144,6 +144,10 @@ fn visit(rows: &str) -> String {
 /// The row that names the cable from `b_00` to `b_01`.
 const LAY: &str = r#"{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_01"}}}}"#;
 
+/// A settings row that rewrites `b_00`'s whole Build list as the one cable
+/// from `b_00` to `b_01`.
+const REWRITE: &str = r#"{"set_mandate_settings":{"build":{"targets":[{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_01"}}]}}}"#;
+
 fn push(world: World, route: &str) -> Runner {
     let plan = Plan::compile(&playbook(route), &rules()).expect("compiles");
     let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
@@ -425,3 +429,79 @@ fn a_diagonal_cable_written_from_its_far_end_becomes_whole() {
     assert!(whole(runner.world()), "laid whole: {events:?}");
     assert_eq!(of_kind(&events, EventKind::CableWhole).len(), 1);
 }
+
+/// A cable whose run leaves the Build Stake's holding (S4's slice 3): the
+/// drones lay what lies inside and the target waits `outside_sphere`, told
+/// once at its first gap, and told no second time while it still waits, nor
+/// when a later visit writes the same cable again (decisions-log item 246:
+/// the same target written again keeps its wait).
+#[test]
+fn a_run_that_leaves_the_holding_waits_outside_the_sphere_at_its_first_gap() {
+    let mut world = world(None);
+    world.set_treasury(SEAT, Money::new(RICH));
+    let near = core(&world);
+    world.set_build_settings_directly(
+        near,
+        BuildSettings {
+            repair_threshold_pct: 0,
+            rebuild_destroyed: false,
+            terraform: Terraform::None,
+        },
+    );
+    let [x, y] = column_of(&world, near);
+    let stand = point([x + 1, y + 1, top(&world, [x + 1, y + 1]) + 1]);
+    world
+        .field_unit(SEAT, near, UnitKind::BuildDrone, stand)
+        .expect("room for a drone");
+    let radius = i32::from(rules().sphere_radius_voxels());
+    let far_column = [x + radius + 4, y];
+    world
+        .place_beacon_directly(
+            SEAT,
+            point([far_column[0], far_column[1], top(&world, far_column) + 1]),
+            MandateKind::Build,
+            PRIORITY_NORMAL,
+        )
+        .expect("room for a Stake");
+    // The cable written, then the Build list rewritten whole with the same
+    // cable by a second visit once the first wait has been told.
+    let route = format!(
+        r#"{},{{"label":"wait","hold":{{"ms":{HOLD_MS}}}}},{}"#,
+        visit(LAY),
+        visit(REWRITE)
+    );
+    let mut runner = push(world, &route);
+    let events = run_until(&mut runner, 6_000, |_| false);
+    let waits = of_kind(&events, EventKind::BuildTargetBlocked);
+    assert_eq!(waits.len(), 1, "told once: {waits:?}");
+    let outside = i64::from(pharmakos_sim::mandate::TargetBlocked::OutsideSphere.id());
+    let cable = i64::from(pharmakos_sim::tables::StructureKind::Cable.id());
+    assert_eq!(waits[0].value, outside | (cable << 8));
+    assert_eq!(waits[0].seat, Some(SEAT));
+    let visits = of_kind(&events, EventKind::VisitEnded);
+    assert_eq!(visits.len(), 2, "both visits ran: {visits:?}");
+    assert!(
+        visits[1].tick > waits[0].tick,
+        "the second visit came after the wait was told: {visits:?} {waits:?}"
+    );
+    let world = runner.world();
+    assert!(
+        world.targets().blocked().iter().any(|reason| *reason != 0),
+        "and the target still waits"
+    );
+    assert!(!whole(world), "the run is never whole");
+    // The drones laid every column up to the first gap, and the wait, whose
+    // reason is the sphere's, is told there.
+    let gap = (1..radius + 4)
+        .find(|dx| !pharmakos_sim::cable::column_holds(world.voxels(), SEAT, [x + dx, y]))
+        .expect("a gap");
+    assert_eq!(
+        waits[0].at.map(|at| at.x),
+        Some(Fx::from_voxels(i16::try_from(x + gap).expect("on the map"))),
+        "told at the first gap"
+    );
+}
+
+/// How long the route above holds between its two visits: long enough for
+/// the drones to lay everything inside the holding.
+const HOLD_MS: u32 = 120_000;

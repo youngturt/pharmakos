@@ -44,12 +44,14 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_sim::knowledge::SeatEconomy;
+use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Kw, Money};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{NOT_RUINED, SeatId};
 use pharmakos_verifier::{
-    FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Scope, Sighted, Sighting, verify,
+    FeatureKind, Input, KnownBeacon, KnownCable, KnownFeature, Ownership, Roll, Scope, Sighted,
+    Sighting, StakeHoldfast, verify,
 };
 
 use crate::error::Error;
@@ -418,6 +420,168 @@ pub fn sight_scope() -> Scope {
         })
 }
 
+/// [`fixture_scope`], as `crates/verifier/tests/verifier.rs` writes it in
+/// `cable_scope`, with three more Build Stakes of the seat's own on
+/// `b_01`'s row and two Stakes' holdfast, for S4's slice 3's cable and
+/// roll cases:
+///
+/// | Stake | At | Holdfast |
+/// | --- | --- | --- |
+/// | `b_01` | 80, 11, 55 | entered |
+/// | `b_02` | 100, 20, 58 | vouched by hand, entered |
+/// | `b_03` | 100, 11, 55 | none |
+/// | `b_04` | 90, 11, 55, on the run from `b_01` to `b_03` | none |
+/// | `b_05` | 140, 11, 55, past `b_01`'s holding | none |
+///
+/// # Errors
+///
+/// [`Error::Drift`] when the view refuses a Stake's holdfast, which it does
+/// only if [`fixture_scope`] no longer holds `b_01` or `b_02` as the seat's
+/// own.
+pub fn cable_scope() -> Result<Scope, Error> {
+    let entered = StakeHoldfast {
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    let vouched = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    fixture_scope()
+        .with_beacon(beacon(
+            "b_03",
+            Ownership::Own,
+            MandateKind::Build,
+            (100, 11, 55),
+            false,
+            &[],
+        ))
+        .with_beacon(beacon(
+            "b_04",
+            Ownership::Own,
+            MandateKind::Build,
+            (90, 11, 55),
+            false,
+            &[],
+        ))
+        .with_beacon(beacon(
+            "b_05",
+            Ownership::Own,
+            MandateKind::Build,
+            (140, 11, 55),
+            false,
+            &[],
+        ))
+        .with_holdfast("b_01", entered)
+        .and_then(|scope| scope.with_holdfast("b_02", vouched))
+        .map_err(|error| Error::Drift(format!("the cable fixture's holdfast: {error}")))
+}
+
+/// The cases checked against [`cable_scope`], as
+/// `crates/verifier/tests/verifier.rs` lists them in `CABLE_CASES`.
+pub const CABLE_CASES: &[&str] = &[
+    "e0520_a_cable_run_leaving_the_holding",
+    "e0521_a_commission_with_no_vouch",
+    "w0506_a_commission_before_its_vouch",
+    "w0715_a_sentrys_arc_over_a_cable_run",
+    "w0716_a_commissioned_stake_joined_to_nothing",
+    "w0717_two_stakes_resting_on_one_cable",
+    "w0718_a_cable_run_under_a_stake",
+    "w0506_a_vouch_at_a_selector",
+    "e0521_a_commission_at_an_entered_stake_with_no_vouch",
+];
+
+/// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
+/// and joined on the roll, and the seat's cables as [`net_snapshot`] holds
+/// them, as `crates/verifier/tests/verifier.rs` writes it in `net_scope`.
+///
+/// # Errors
+///
+/// As [`cable_scope`].
+pub fn net_scope() -> Result<Scope, Error> {
+    let joined = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::Joined,
+    };
+    cable_scope()?
+        .with_holdfast("b_01", joined)
+        .and_then(|scope| scope.with_holdfast("b_02", joined))
+        .and_then(|scope| scope.with_holdfast("b_03", joined))
+        .and_then(|scope| scope.with_cable(known_cable("b_02", "b_01", true, &[])))
+        .and_then(|scope| scope.with_cable(known_cable("b_05", "b_01", true, &[])))
+        .and_then(|scope| scope.with_cable(known_cable("b_01", "b_03", false, &["b_01"])))
+        .map_err(|error| Error::Drift(format!("the network fixture's holdfast: {error}")))
+}
+
+/// One of the seat's own cables as the view holds it, its run walked from
+/// `from`.
+fn known_cable(from: &str, to: &str, whole: bool, laid_by: &[&str]) -> KnownCable {
+    KnownCable {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        whole,
+        laid_by: laid_by.iter().map(|stake| (*stake).to_owned()).collect(),
+    }
+}
+
+/// The seat's frozen snapshot with its network in it, as
+/// `crates/verifier/tests/verifier.rs` writes it in `net_snapshot`: five
+/// Stakes of the seat's own and two of another seat's, three cables, one
+/// cable target and two structures.
+///
+/// # Errors
+///
+/// [`Error::Codec`] when the snapshot does not encode.
+pub fn net_snapshot() -> Result<Vec<u8>, Error> {
+    let at = |x: i16, y: i16, z: i16| {
+        [
+            Fx::from_voxels(x).raw(),
+            Fx::from_voxels(y).raw(),
+            Fx::from_voxels(z).raw(),
+        ]
+    };
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7, 3, 9, 4, 5, 11, 12],
+        beacon_seat: vec![0, 0, 0, 0, 0, 1, 1],
+        beacon_hp: vec![100; 7],
+        beacon_free: vec![0; 7],
+        beacon_ordinal: vec![1, 2, 3, 4, 5, 1, 2],
+        cable_seat: vec![0, 0, 1],
+        cable_near: vec![3, 5, 11],
+        cable_far: vec![7, 7, 12],
+        cable_bits: vec![3, 3, 3],
+        target_beacon: vec![7],
+        target_cable_near: vec![7],
+        target_cable_far: vec![9],
+        structure_seat: vec![0, 1],
+        structure_free: vec![0, 0],
+        structure_hp: vec![100, 100],
+        structure_ruined_at: vec![NOT_RUINED, NOT_RUINED],
+        structure_pos: [at(100, 15, 58), at(100, 17, 58)].concat(),
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .map_err(|error| Error::Codec {
+        what: "encoding the network snapshot".to_owned(),
+        reason: error.to_string(),
+    })
+}
+
+/// The cases checked against [`net_scope`] and [`net_snapshot`], as
+/// `crates/verifier/tests/verifier.rs` lists them in `NET_CASES`.
+pub const NET_CASES: &[&str] = &[
+    "a_cable_whole_in_the_snapshot_written_again",
+    "two_build_stakes_lay_one_cable",
+    "w0718_a_cable_run_under_a_structure",
+    "w0717_a_strike_leaves_two_stakes_on_one_cable",
+    "a_commission_at_a_selector_turns_the_roll_warnings_off",
+];
+
 /// Everything one QUICK call is a function of, apart from the playbook.
 #[derive(Debug)]
 pub struct Fixture {
@@ -426,17 +590,22 @@ pub struct Fixture {
     map_scope: Scope,
     short_scope: Scope,
     sight_scope: Scope,
+    cable_scope: Scope,
+    net_scope: Scope,
     snapshot: Vec<u8>,
     segment_snapshot: Vec<u8>,
+    net_snapshot: Vec<u8>,
 }
 
 impl Fixture {
     /// The committed rules table, [`fixture_scope`], [`map_scope`],
-    /// [`short_scope`], [`fixture_snapshot`] and [`segment_snapshot`].
+    /// [`short_scope`], [`sight_scope`], [`cable_scope`], [`net_scope`],
+    /// [`fixture_snapshot`], [`segment_snapshot`] and [`net_snapshot`].
     ///
     /// # Errors
     ///
-    /// As [`committed_rules`], [`fixture_snapshot`] and [`segment_snapshot`].
+    /// As [`committed_rules`], [`cable_scope`], [`net_scope`],
+    /// [`fixture_snapshot`], [`segment_snapshot`] and [`net_snapshot`].
     pub fn committed(root: &Path) -> Result<Fixture, Error> {
         Ok(Fixture {
             rules: committed_rules(root)?,
@@ -444,20 +613,28 @@ impl Fixture {
             map_scope: map_scope(),
             short_scope: short_scope(),
             sight_scope: sight_scope(),
+            cable_scope: cable_scope()?,
+            net_scope: net_scope()?,
             snapshot: fixture_snapshot()?,
             segment_snapshot: segment_snapshot()?,
+            net_snapshot: net_snapshot()?,
         })
     }
 
     /// The view a case is checked against: [`map_scope`] for the cases
-    /// [`MAP_CASES`] names, [`short_scope`] for the cases [`SHORT_CASES`]
-    /// names, [`fixture_scope`] for every other.
+    /// [`MAP_CASES`] names, [`net_scope`] for [`NET_CASES`], [`sight_scope`]
+    /// for [`SIGHT_CASES`], [`cable_scope`] for [`CABLE_CASES`],
+    /// [`short_scope`] for [`SHORT_CASES`], [`fixture_scope`] for every other.
     #[must_use]
     pub fn scope_for(&self, case: &Case) -> &Scope {
         if MAP_CASES.contains(&case.name.as_str()) {
             &self.map_scope
+        } else if NET_CASES.contains(&case.name.as_str()) {
+            &self.net_scope
         } else if SIGHT_CASES.contains(&case.name.as_str()) {
             &self.sight_scope
+        } else if CABLE_CASES.contains(&case.name.as_str()) {
+            &self.cable_scope
         } else if SHORT_CASES.contains(&case.name.as_str()) {
             &self.short_scope
         } else {
@@ -466,11 +643,14 @@ impl Fixture {
     }
 
     /// The snapshot a case is checked against: [`segment_snapshot`] for the
-    /// cases [`SEGMENT_CASES`] names, [`fixture_snapshot`] for every other.
+    /// cases [`SEGMENT_CASES`] names, [`net_snapshot`] for [`NET_CASES`],
+    /// [`fixture_snapshot`] for every other.
     #[must_use]
     pub fn snapshot_for(&self, case: &Case) -> &[u8] {
         if SEGMENT_CASES.contains(&case.name.as_str()) {
             &self.segment_snapshot
+        } else if NET_CASES.contains(&case.name.as_str()) {
+            &self.net_snapshot
         } else {
             &self.snapshot
         }

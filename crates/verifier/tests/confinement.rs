@@ -416,6 +416,12 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
          so, E0603 is still raised, at the route",
     ),
     (
+        "network.rs",
+        "row.unwrap_or_else(|| pointer::ROOT.to_owned())",
+        "only a pointer: a warning of a fact the view or the frozen snapshot holds, which no \
+         row writes, points at the file's root, as the arc pass's standing Sentry does",
+    ),
+    (
         "interface.rs",
         ".unwrap_or_default(),",
         "an absent `initial` is proto3's empty message: it writes no row, which is what an \

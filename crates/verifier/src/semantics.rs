@@ -136,8 +136,14 @@ pub(crate) fn run(
     out: &mut Builder,
 ) {
     let mut recycles = Recycles {
+        scope,
+        limits,
         step: None,
         found: Vec::new(),
+        vouches: std::collections::BTreeSet::new(),
+        vouch_unnamed: false,
+        cable_holders: BTreeMap::new(),
+        queues_spire: false,
     };
     walk::walk(playbook, &mut recycles);
     let mut visitor = Semantics {
@@ -148,6 +154,11 @@ pub(crate) fn run(
         step: None,
         spires: BTreeMap::new(),
         recycles: recycles.found,
+        vouches: recycles.vouches,
+        vouch_unnamed: recycles.vouch_unnamed,
+        cable_holders: recycles.cable_holders,
+        queues_spire: recycles.queues_spire,
+        cables_told: std::collections::BTreeSet::new(),
         flow: Flow::of(playbook, symbols),
         sites: Vec::new(),
         route_vouches: Vec::new(),
@@ -192,19 +203,7 @@ impl Semantics<'_> {
         };
         let facts = self.scope.holdfast(id);
         self.rote_above_commissioned(id, rows_base, index, rote, at, facts);
-        // A vouch of an earlier route step reaches a route install only where
-        // nothing steps over it on the way (`Flow::bypassed`); a rule's
-        // response may run before any route step, so it counts the
-        // snapshot's record and its own visit alone.
-        let by_the_route = self.step.is_some_and(|here| {
-            here.list == List::Route
-                && self.route_vouches.iter().any(|(stake, step)| {
-                    stake == id
-                        && *step < here.index
-                        && !self.flow.bypassed(List::Route, *step, here.index)
-                })
-        });
-        if facts.vouched || self.visit_vouched.contains(id) || by_the_route {
+        if self.vouched_first(id) {
             return;
         }
         let above: Vec<u32> = rote
@@ -224,6 +223,65 @@ impl Semantics<'_> {
             .arg("count", above.len())
             .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
         if facts.entered || self.scope.enters_at_once() {
+            diag = diag.fix(
+                "Vouch for the Stake first, in this visit",
+                patch_add(&row_at, &vouch_row()),
+                Applicability::MaybeIncorrect,
+            );
+        }
+        self.out.emit(diag);
+    }
+
+    /// Whether `id` is sure to be vouched by hand before the row being walked
+    /// runs: the frozen snapshot's record holds the vouch, an earlier row of
+    /// this visit pressed it, or a vouch of an earlier route step reaches a
+    /// route row with nothing stepping over it on the way
+    /// (`Flow::bypassed`). A rule's response may run before any route step,
+    /// so it counts the snapshot's record and its own visit alone.
+    fn vouched_first(&self, id: &str) -> bool {
+        let by_the_route = self.step.is_some_and(|here| {
+            here.list == List::Route
+                && self.route_vouches.iter().any(|(stake, step)| {
+                    stake == id
+                        && *step < here.index
+                        && !self.flow.bypassed(List::Route, *step, here.index)
+                })
+        });
+        self.scope.holdfast(id).vouched || self.visit_vouched.contains(id) || by_the_route
+    }
+
+    /// `E0521` and `W0506` (S4's slice 3; `holdfast.md`, section 13): a
+    /// commission at a Stake where no hand vouch can come first fails in the
+    /// Push (`not_vouched_by_hand`), since inherited trust never admits.
+    /// Refused when the record holds no vouch and either no vouch can hold
+    /// there this round (the Ledger has not entered the Stake) or no row of
+    /// this playbook vouches there; warned ("may") when a vouch row is
+    /// written but is not sure to run first (it sits behind a `skip_if`, in a
+    /// rule's response, or later), or one stands at a beacon the file does
+    /// not name (a selector), which may be this Stake. Either carries a Fix
+    /// that vouches first, in this visit, where a vouch can hold.
+    fn commission(&mut self, id: &str, rows_base: &str, index: usize, at: &str) {
+        if self.vouched_first(id) {
+            return;
+        }
+        let vouchable = self.scope.holdfast(id).entered || self.scope.enters_at_once();
+        let written = self.vouches.contains(id) || self.vouch_unnamed;
+        let (code, why) = match (vouchable, written) {
+            (true, true) => ("W0506", ""),
+            (true, false) => ("E0521", "no row of this playbook vouches for it"),
+            (false, _) => (
+                "E0521",
+                "no vouch can hold there this round, since the Ledger has not entered it",
+            ),
+        };
+        let row_at = pointer::at(rows_base, index);
+        let mut diag = Diag::new(code, pointer::child(&row_at, "press"))
+            .arg_text("id", id)
+            .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
+        if code == "E0521" {
+            diag = diag.arg_word("why", why);
+        }
+        if vouchable {
             diag = diag.fix(
                 "Vouch for the Stake first, in this visit",
                 patch_add(&row_at, &vouch_row()),
@@ -355,6 +413,22 @@ mod wire_card {
     }
 }
 
+/// The press kinds the Ledger reads.
+#[derive(Clone, Copy)]
+enum PressKind {
+    Vouch,
+    Commission,
+}
+
+/// Whether `press` is a row of `kind`.
+fn is_press(press: pharmakos_proto::gp::v1::PressRow, kind: PressKind) -> bool {
+    let wanted = match kind {
+        PressKind::Vouch => pharmakos_proto::gp::v1::press_row::Kind::Vouch,
+        PressKind::Commission => pharmakos_proto::gp::v1::press_row::Kind::Commission,
+    };
+    press.kind == i32::from(wanted)
+}
+
 /// The press row a Fix adds: a vouch.
 fn vouch_row() -> pharmakos_proto::json::Json {
     use pharmakos_proto::json::Json;
@@ -398,34 +472,75 @@ struct Recycle {
 
 /// The pass that finds every [`Recycle`] before the stage's own walk, since a
 /// handler's may run before a route step the walk meets first.
-struct Recycles {
+struct Recycles<'a> {
+    scope: &'a Scope,
+    limits: &'a Limits,
     step: Option<(List, usize)>,
     found: Vec<Recycle>,
+    /// Every Stake a vouch row of the playbook names by its handle, in any
+    /// list, for `E0521` (S4's slice 3).
+    vouches: std::collections::BTreeSet<String>,
+    /// Whether a vouch row stands in a visit whose beacon the file does not
+    /// name (a selector), which may vouch for any Stake.
+    vouch_unnamed: bool,
+    /// The holding of each Build target the playbook writes for a cable, by
+    /// the cable's two ends' handles in ascending order, for `E0520`;
+    /// `None` for one whose holder the view does not place.
+    cable_holders: BTreeMap<[String; 2], Vec<Option<Holding>>>,
+    /// Whether any row of the playbook queues a Resonance Spire, for
+    /// `E0520`.
+    queues_spire: bool,
 }
 
-impl Visit for Recycles {
+impl Visit for Recycles<'_> {
+    fn held_target(&mut self, _at: &str, target: &BuildTarget, holder: Holder<'_>) {
+        if let Some((near, far)) = crate::network::cable_handles(target) {
+            self.cable_holders
+                .entry(ends_key(near, far))
+                .or_default()
+                .push(holding(self.scope, self.limits, holder));
+        }
+    }
+
     fn entry(&mut self, _at: &str, _entry: &Step, list: List, index: usize) {
         self.step = Some((list, index));
     }
 
     fn interface(&mut self, _at: &str, interface: &InterfaceStep) {
-        let (Some((list, step)), Some(beacon_ref::Ref::BeaconId(id))) = (
-            self.step,
-            interface
-                .beacon
-                .as_ref()
-                .and_then(|beacon| beacon.r#ref.as_ref()),
-        ) else {
-            return;
+        let named = match interface
+            .beacon
+            .as_ref()
+            .and_then(|beacon| beacon.r#ref.as_ref())
+        {
+            Some(beacon_ref::Ref::BeaconId(id)) => Some(id),
+            _ => None,
         };
         for (row, held) in interface.rows.iter().enumerate() {
-            if matches!(held.row, Some(interface_row::Row::RecycleStructure(_))) {
-                self.found.push(Recycle {
-                    beacon: id.clone(),
-                    list,
-                    step,
-                    row,
-                });
+            match (held.row.as_ref(), named, self.step) {
+                (Some(interface_row::Row::RecycleStructure(_)), Some(id), Some((list, step))) => {
+                    self.found.push(Recycle {
+                        beacon: id.clone(),
+                        list,
+                        step,
+                        row,
+                    });
+                }
+                (Some(interface_row::Row::QueueStructure(queue)), _, _)
+                    if queue.blueprint_id == SPIRE =>
+                {
+                    self.queues_spire = true;
+                }
+                (Some(interface_row::Row::Press(press)), named, _)
+                    if is_press(*press, PressKind::Vouch) =>
+                {
+                    match named {
+                        Some(id) => {
+                            self.vouches.insert(id.clone());
+                        }
+                        None => self.vouch_unnamed = true,
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -547,6 +662,18 @@ struct Semantics<'a> {
     /// Every `recycle_structure` row at a beacon named by its handle, for
     /// `E0513`.
     recycles: Vec<Recycle>,
+    /// Every Stake a vouch row of the playbook names, from the pre-walk.
+    vouches: std::collections::BTreeSet<String>,
+    /// Whether a vouch row stands at a beacon the file does not name
+    /// ([`Recycles::vouch_unnamed`]).
+    vouch_unnamed: bool,
+    /// The holdings of the playbook's cable targets, from the pre-walk.
+    cable_holders: BTreeMap<[String; 2], Vec<Option<Holding>>>,
+    /// Whether the playbook queues a Resonance Spire, from the pre-walk.
+    queues_spire: bool,
+    /// The cables `E0520` has judged, so each is judged once, at the first
+    /// target that writes it.
+    cables_told: std::collections::BTreeSet<[String; 2]>,
     /// Where each list's steps can be stepped over, for `E0513`.
     flow: Flow,
     /// The columns of the `place_beacon` voxel sites met so far, in file
@@ -649,7 +776,7 @@ impl Visit for Semantics<'_> {
                 // enters only at a settlement; the sim fails it with
                 // `not_entered` (`holdfast.md`, section 13).
                 Some(interface_row::Row::Press(press))
-                    if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch)
+                    if is_press(*press, PressKind::Vouch)
                         && !self.scope.enters_at_once()
                         && !self.scope.holdfast(id).entered
                         // A vouch the record already holds commits and changes
@@ -663,8 +790,11 @@ impl Visit for Semantics<'_> {
                     );
                 }
                 Some(interface_row::Row::Press(press))
-                    if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch) =>
+                    if is_press(*press, PressKind::Commission) =>
                 {
+                    self.commission(id, &rows_base, index, at);
+                }
+                Some(interface_row::Row::Press(press)) if is_press(*press, PressKind::Vouch) => {
                     // Entered, so the vouch holds once the row commits.
                     self.visit_vouched.insert(id.clone());
                     if let Some(here) = self.step
@@ -855,6 +985,7 @@ impl Visit for Semantics<'_> {
 
     fn held_target(&mut self, at: &str, target: &BuildTarget, holder: Holder<'_>) {
         self.anchor_sphere(at, target, holder);
+        self.cable_holding(at, target);
         self.wall_sphere(at, target, holder);
         if let Some(Location {
             place: Some(location::Place::Voxel(voxel)),
@@ -1224,25 +1355,118 @@ impl Semantics<'_> {
         }
     }
 
+    /// `E0520` (S4's slice 3; `holdfast.md`, section 13): a cable the
+    /// playbook writes whose run leaves the holding of every Build Stake that
+    /// lays it. A column whose own ground lies outside all of their spheres,
+    /// at any height, is never laid, so the cable is never whole. Refused only
+    /// where that is certain:
+    ///
+    /// - the view does not hold the cable whole;
+    /// - every Build target that names it (the view's and this playbook's) is
+    ///   held by a Stake the view places;
+    /// - no Spire may grow a sphere in the Push: the playbook queues none, and
+    ///   none of the seat's stands going up;
+    /// - the run, as the sim walks it (from its lower id end, which the view
+    ///   gives for a cable the sim has named, and otherwise both ways must
+    ///   do), meets a column outside all their holdings that no run of the
+    ///   seat's other cables crosses, since the sim counts a column holding
+    ///   the seat's cable from any run as laid.
+    ///
+    /// Judged once a cable, at the first target that writes it, and named at
+    /// a column every way of walking it meets where there is one. A run that
+    /// dips out where the ground falls away is the Push's
+    /// (`build_target_blocked`, `outside_sphere`).
+    fn cable_holding(&mut self, at: &str, target: &BuildTarget) {
+        let Some((near, far)) = crate::network::cable_handles(target) else {
+            return;
+        };
+        let own = |id: &str| {
+            self.scope
+                .beacon(id)
+                .filter(|known| known.side == Ownership::Own)
+        };
+        let (Some(near_known), Some(far_known)) = (own(near), own(far)) else {
+            return;
+        };
+        let near_at = [near_known.at.x, near_known.at.y];
+        let far_at = [far_known.at.x, far_known.at.y];
+        let key = ends_key(near, far);
+        if near == far || !self.cables_told.insert(key.clone()) || self.spire_may_grow() {
+            return;
+        }
+        let known = self.scope.cable(near, far);
+        let mut holders: Vec<Option<Holding>> = match self.cable_holders.get(&key) {
+            Some(written) => written.clone(),
+            None => Vec::new(),
+        };
+        let ways: Vec<crate::network::Way> = match known {
+            Some(cable) if cable.whole => return,
+            Some(cable) => {
+                for stake in &cable.laid_by {
+                    holders.push(own(stake).map(|held| Holding::of(self.scope, self.limits, held)));
+                }
+                if cable.from == near {
+                    vec![(near_at, far_at)]
+                } else {
+                    vec![(far_at, near_at)]
+                }
+            }
+            None => vec![(near_at, far_at), (far_at, near_at)],
+        };
+        let Some(holders) = holders.into_iter().collect::<Option<Vec<Holding>>>() else {
+            return;
+        };
+        let laid_elsewhere = self.other_runs(&key);
+        let Some([x, y]) = crate::network::certain(&ways, |[x, y]| {
+            holders.iter().all(|held| !held.takes_column(x, y)) && !laid_elsewhere.contains(&[x, y])
+        }) else {
+            return;
+        };
+        self.out.emit(
+            Diag::new("E0520", pointer::child(at, "cable_to"))
+                .arg_text("from", near)
+                .arg_text("to", far)
+                .arg("x", x)
+                .arg("y", y),
+        );
+    }
+
+    /// Whether a Resonance Spire may finish in the Push and grow a sphere:
+    /// the playbook queues one, or one of the seat's stands going up (the
+    /// view holds a Spire at a Stake whose sphere it does not hold grown).
+    fn spire_may_grow(&self) -> bool {
+        self.queues_spire
+            || self.scope.own_beacons().any(|known| {
+                self.scope.spire_at(&known.beacon_id)
+                    && self.scope.sphere_radius(&known.beacon_id).is_none()
+            })
+    }
+
+    /// Every column of the runs of the seat's other cables in the view, each
+    /// walked as the sim walks it: a column there may already hold the seat's
+    /// cable, which the sim counts as laid for any run through it.
+    fn other_runs(&self, key: &[String; 2]) -> std::collections::BTreeSet<[i32; 2]> {
+        let column = |id: &str| {
+            self.scope
+                .beacon(id)
+                .filter(|known| known.side == Ownership::Own)
+                .map(|known| [known.at.x, known.at.y])
+        };
+        self.scope
+            .cables()
+            .iter()
+            .filter(|cable| ends_key(&cable.from, &cable.to) != *key)
+            .filter_map(|cable| Some((column(&cable.from)?, column(&cable.to)?)))
+            .flat_map(|(from, to)| pharmakos_sim::cable::laid_columns(from, to))
+            .collect()
+    }
+
     /// Where the beacon holding a target stands, and its sphere's radius, when
     /// the file names it: a deploy's voxel site, at the base radius, or one of
     /// the seat's own beacons visited by its handle, at the radius the view
     /// holds for it. Anything else is not known before the Push.
     fn holder_sphere(&self, holder: Holder<'_>) -> Option<(Voxel, Radius)> {
-        match holder {
-            Holder::Site(voxel) => Some((*voxel, self.radius_of(None))),
-            Holder::Visited(beacon) => {
-                let Some(beacon_ref::Ref::BeaconId(id)) = beacon.r#ref.as_ref() else {
-                    return None;
-                };
-                // Unknown is `E0401`'s, and an enemy beacon is `E0405`'s.
-                self.scope
-                    .beacon(id)
-                    .filter(|known| known.side == Ownership::Own)
-                    .map(|known| (known.at, self.radius_of(Some(known))))
-            }
-            Holder::Unnamed => None,
-        }
+        holding(self.scope, self.limits, holder).map(|held| (held.centre, held.radius))
     }
 
     /// A sphere's radius in whole voxels: the one the view holds for `beacon`,
@@ -1252,10 +1476,7 @@ impl Semantics<'_> {
     /// view's one spelling of the base: [`crate::Input::new`] refuses a
     /// radius at or below it, and one past the sim's `i16` bound.
     fn radius_of(&self, beacon: Option<&KnownBeacon>) -> Radius {
-        match beacon.and_then(|known| self.scope.sphere_radius(&known.beacon_id)) {
-            Some(grown) => Radius::Grown(grown.get()),
-            None => Radius::Base(self.limits.beacon_sphere_radius_voxels()),
-        }
+        radius_for(self.scope, self.limits, beacon)
     }
 
     /// `E0507`: a `queue_structure` row for a licensed blueprint the seat
@@ -1577,6 +1798,73 @@ fn squared(radius: Radius) -> i128 {
     // A radius is at most a `u32` (2^32), so its square is under 2^64:
     // exact in `i128` by the type (fix pass 4, item 1).
     radius.wrapping_mul(radius)
+}
+
+/// A cable's two ends' handles in ascending order: the key its targets are
+/// gathered by.
+fn ends_key(one: &str, other: &str) -> [String; 2] {
+    if one <= other {
+        [one.to_owned(), other.to_owned()]
+    } else {
+        [other.to_owned(), one.to_owned()]
+    }
+}
+
+/// A sphere's radius in whole voxels ([`Semantics::radius_of`]).
+fn radius_for(scope: &Scope, limits: &Limits, beacon: Option<&KnownBeacon>) -> Radius {
+    match beacon.and_then(|known| scope.sphere_radius(&known.beacon_id)) {
+        Some(grown) => Radius::Grown(grown.get()),
+        None => Radius::Base(limits.beacon_sphere_radius_voxels()),
+    }
+}
+
+/// The holding of a beacon that holds a Build target, as the view knows it:
+/// where the beacon stands and its sphere's radius.
+#[derive(Clone, Copy)]
+pub(crate) struct Holding {
+    centre: Voxel,
+    radius: Radius,
+}
+
+impl Holding {
+    /// The holding of one of the seat's own beacons in the view, at the
+    /// radius the view holds for it.
+    pub(crate) fn of(scope: &Scope, limits: &Limits, known: &KnownBeacon) -> Holding {
+        Holding {
+            centre: known.at,
+            radius: radius_for(scope, limits, Some(known)),
+        }
+    }
+
+    /// Whether some voxel of the column `(x, y)` lies inside the holding:
+    /// its distance in x and y alone is within the radius.
+    pub(crate) fn takes_column(&self, x: i32, y: i32) -> bool {
+        !column_outside(&self.centre, self.radius, x, y)
+    }
+}
+
+/// Where the beacon holding a target stands, and its sphere's radius, when
+/// the file names it: a deploy's voxel site, at the base radius, or one of
+/// the seat's own beacons visited by its handle, at the radius the view
+/// holds for it. Anything else is not known before the Push.
+pub(crate) fn holding(scope: &Scope, limits: &Limits, holder: Holder<'_>) -> Option<Holding> {
+    match holder {
+        Holder::Site(voxel) => Some(Holding {
+            centre: *voxel,
+            radius: radius_for(scope, limits, None),
+        }),
+        Holder::Visited(beacon) => {
+            let Some(beacon_ref::Ref::BeaconId(id)) = beacon.r#ref.as_ref() else {
+                return None;
+            };
+            // Unknown is `E0401`'s, and an enemy beacon is `E0405`'s.
+            scope
+                .beacon(id)
+                .filter(|known| known.side == Ownership::Own)
+                .map(|known| Holding::of(scope, limits, known))
+        }
+        Holder::Unnamed => None,
+    }
 }
 
 /// Whether a column lies wholly outside the sphere of `radius` about

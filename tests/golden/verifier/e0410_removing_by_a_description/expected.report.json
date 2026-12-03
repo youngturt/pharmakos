@@ -23,10 +23,10 @@
       "beginner": "To take a building off the list, name the vent it stands on."
     }
   ],
-  "report_hash": "OBabTDE0gEE=",
+  "report_hash": "P3RfGuPMt4M=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "B/e/6lqjpLg=",
-  "verifier_version": "0.1.0-s4.5",
+  "verifier_version": "0.1.0-s4.6",
   "size_units": 2,
   "size_budget": 128
 }

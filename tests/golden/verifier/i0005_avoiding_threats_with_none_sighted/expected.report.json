@@ -24,10 +24,10 @@
       "beginner": "Avoiding threats needs an enemy your side can see. None is in sight now, so unless one is when the walk starts, it goes straight."
     }
   ],
-  "report_hash": "c4gOVwp6ox0=",
+  "report_hash": "AYl5HzjQjMk=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "77KTk5TgPXw=",
-  "verifier_version": "0.1.0-s4.5",
+  "verifier_version": "0.1.0-s4.6",
   "size_units": 1,
   "size_budget": 128
 }
