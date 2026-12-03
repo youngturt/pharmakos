@@ -793,7 +793,7 @@ message CardAction {
     Fire fire = 1;
 
     // Hold fire on this beat: the machine rests, as with no true card, and
-    // reads no card below this one (S4's slice 2; `sentry.kin`'s first card,
+    // reads no card below this one (S4's slice 2; `sentry.kin`'s second card,
     // "when a contact answers, hold fire"). Needs no grade.
     HoldFire hold_fire = 2;
   }

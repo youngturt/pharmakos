@@ -279,16 +279,17 @@ fn unit_hp(world: &World, id: UnitId) -> i32 {
     }
 }
 
-/// `sentry.kin`: "when a contact answers, hold fire; when something moves in
-/// the arc and has not answered, fire" (`holdfast.md`, section 12).
+/// `sentry.kin`: "when something moves in the arc and has not answered,
+/// fire; when a contact answers, hold fire" (`holdfast.md`, section 12;
+/// that order since decisions-log item 265).
 const KIN: [Card; 2] = [
-    Card {
-        when: Reading::Answered,
-        act: Act::HoldFire,
-    },
     Card {
         when: Reading::UnansweredInArc,
         act: Act::Fire,
+    },
+    Card {
+        when: Reading::Answered,
+        act: Act::HoldFire,
     },
 ];
 
@@ -402,7 +403,7 @@ fn a_vouched_kin_sentry_spares_its_own_and_fires_on_the_unanswered_after_the_cha
     );
 
     // An enemy raider: neither answered nor unanswered until its challenge
-    // has run, then fired on, by card 2's reading.
+    // has run, then fired on, by card 1's reading.
     let (mut world, here, _, sentry_b) = kin_sentry(true);
     let raider = enemy_walker(&mut world, here);
     let mut runner = pushing(world);
@@ -434,7 +435,7 @@ fn a_vouched_kin_sentry_spares_its_own_and_fires_on_the_unanswered_after_the_cha
         "no shot before the challenge has run: put {challenged}, fired {fired}, wait {wait}"
     );
     let opened = of_kind(&feed, EventKind::FiredOnCard);
-    assert_eq!(opened[0].value & 0xFF, 2, "card 2");
+    assert_eq!(opened[0].value & 0xFF, 1, "card 1");
     assert_eq!((opened[0].value >> 16) & 0xFF, 1, "the raider's seat");
     assert_eq!(
         (opened[0].value >> 24) & 0xFF,
@@ -481,8 +482,8 @@ fn a_crowd_of_its_own_seats_units_does_not_blind_a_vouched_sentry() {
     // Nine of its own scouts walk across the far side of the arc, more than
     // a Sentry challenges at once; a raider walks across near it. The Sentry
     // holds the nearest contacts, so the raider is challenged all the same.
-    // (`sentry.kin`'s first card then holds fire while a scout of its own has
-    // answered: that is the rote's order, which a player may change.)
+    // (`sentry.kin`'s first card then fires on the raider, scouts of its own
+    // answering or not: decisions-log item 265's order.)
     // A core with the supply to carry nine more units, so the Sentry's own
     // Stake stays lit.
     let mut message = rules().message().clone();
@@ -703,22 +704,23 @@ fn a_challenge_is_told_read_once_on_the_tick_it_has_run_its_time() {
 }
 
 /// The dominant rote, looked for before slice 2 closes (S4's plan, section
-/// 7; `holdfast.md`, section 19, weak point 3; decisions-log item 264).
-/// `sentry.kin` reads its answered card first, so while one of its own
-/// stands answered in the arc it stays quiet on an enemy walking across it;
-/// the same two cards the other way round, or the unanswered card alone,
-/// fire on the enemy then and spare their own. Each is read only on the
-/// ticks the Sentry's own raider's challenge stands read.
+/// 7; `holdfast.md`, section 19, weak point 3; decisions-log item 264). A
+/// rote that reads its answered card first stays quiet on an enemy walking
+/// across the arc while one of its own stands answered there, as
+/// `sentry.kin` did until item 265 put its unanswered card first; that
+/// order, as shipped now, or the unanswered card alone, fires on the enemy
+/// then and spares its own. Each is read only on the ticks the Sentry's own
+/// raider's challenge stands read.
 #[test]
-fn kin_stays_quiet_while_one_of_its_own_stands_answered_and_the_unanswered_card_first_does_not() {
-    let fire_first = [
-        Card {
-            when: Reading::UnansweredInArc,
-            act: Act::Fire,
-        },
+fn a_rote_reading_its_answered_card_first_stays_quiet_and_kin_now_fires() {
+    let answer_first = [
         Card {
             when: Reading::Answered,
             act: Act::HoldFire,
+        },
+        Card {
+            when: Reading::UnansweredInArc,
+            act: Act::Fire,
         },
     ];
     let alone = [Card {
@@ -727,8 +729,8 @@ fn kin_stays_quiet_while_one_of_its_own_stands_answered_and_the_unanswered_card_
     }];
     let wait = rules().sentry_challenge_ticks().get();
     for (rote, fires) in [
-        (&KIN[..], false),
-        (&fire_first[..], true),
+        (&answer_first[..], false),
+        (&KIN[..], true),
         (&alone[..], true),
     ] {
         let (world, sentry, own, raider) = own_and_enemy(rote);

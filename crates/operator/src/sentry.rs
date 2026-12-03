@@ -78,9 +78,9 @@
 //! vouch), Easy's Sentry step at the core starts with the rows a player
 //! writes: a vouch by hand when the record does not yet hold one, then the
 //! install of the library's `sentry.kin` (read from `get_vocabulary`'s rotes,
-//! the same file a player opens), so its Sentry holds its fire while one of
-//! the seat's own units that has answered its challenge stands in its arc,
-//! and fires on what moves there and has not answered. They come first in
+//! the same file a player opens), so its Sentry fires on what moves in its
+//! arc and has not answered, and spares the seat's own units, which answer
+//! its challenge. They come first in
 //! the step, so a later row that fails (a claimed column, a Sentry that fell)
 //! does not take them with it. A Sentry that stands facing clear, which needs
 //! no turn, gets a step of these rows alone. No read tells a seat which rote
@@ -922,8 +922,8 @@ fn kin_why(core: &str, kin: Kin) -> String {
         Kin::Install => format!("Install {KIN_ROTE} at the core {core}, which is vouched"),
     };
     format!(
-        "{first}, so the Sentry holds its fire while one of your own units that has answered \
-         its challenge stands in its arc, and fires on what moves there and has not answered."
+        "{first}, so the Sentry fires on what moves in its arc and has not answered its \
+         challenge, and spares your own units, which answer it."
     )
 }
 

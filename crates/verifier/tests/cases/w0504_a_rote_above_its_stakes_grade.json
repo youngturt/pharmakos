@@ -23,21 +23,21 @@
                   "machine": "sentry",
                   "cards": [
                     {
-                      "label": "a friend answers",
-                      "when": {
-                        "answered": {}
-                      },
-                      "act": {
-                        "hold_fire": {}
-                      }
-                    },
-                    {
                       "label": "a stranger moves",
                       "when": {
                         "unanswered_in_arc": {}
                       },
                       "act": {
                         "fire": {}
+                      }
+                    },
+                    {
+                      "label": "a friend answers",
+                      "when": {
+                        "answered": {}
+                      },
+                      "act": {
+                        "hold_fire": {}
                       }
                     }
                   ]

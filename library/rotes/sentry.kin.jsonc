@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // sentry.kin.jsonc: the Sentry's kin-mark rote (S4's slice 2; decisions-log
-// items 259 and 261; docs/design/holdfast.md, section 12).
+// items 259, 261 and 265; docs/design/holdfast.md, section 12).
 //
 // It challenges what moves in the quarter the Sentry faces, out to its gun's
 // range, and tells friend from foe by the answer: every unit of your own
@@ -12,13 +12,15 @@
 // own Keybearer, and your Keybearer does not hold its fire for a stranger
 // either.
 //
-// Card 1 holds the Sentry's fire while one of your own units that has
-// answered its challenge stands in its arc, in range. Card 2 fires on what
-// moves in the arc and has not answered. Read from the top, the first card
-// whose reading is true acts: with your own unit answering in the arc the
-// Sentry holds its fire, even on a stranger beside it. Put card 2 first if
-// you would rather it fired then; or keep a card that fires on any motion
-// below them both, for the beats nothing has been challenged yet.
+// Card 1 fires on what moves in the arc and has not answered. Card 2 holds
+// the Sentry's fire while one of your own units that has answered its
+// challenge stands in its arc, in range. Read from the top, the first card
+// whose reading is true acts: a stranger moving in the arc is fired on even
+// with your own unit answering beside it, since your Sentry's shot strikes
+// only what it aims at. Card 2 changes nothing on its own, since a Sentry
+// with no true card holds its fire anyway: it guards your own units from a
+// card you add below it. Add one that fires on any motion there, if you want
+// the Sentry to fire on the beats nothing has been challenged yet.
 //
 // Both cards need Vouched in force at the Sentry's Stake: have your
 // Keybearer vouch for the Stake by hand first, once the Ledger has entered
@@ -31,7 +33,7 @@
   "id": "sentry.kin",
   "machine": "sentry",
   "cards": [
-    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}},
-    {"label": "a stranger moves", "when": {"unanswered_in_arc": {}}, "act": {"fire": {}}}
+    {"label": "a stranger moves", "when": {"unanswered_in_arc": {}}, "act": {"fire": {}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
   ]
 }

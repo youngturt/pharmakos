@@ -372,9 +372,14 @@ owner as its own batch:
 - **Its basic rote**, `sentry.basic`, is one card: "when something moves in the arc, fire". A
   Sentry's rest state is to hold its fire, so this one card is the simple behaviour, in plain
   sight, and no hidden default ever hands "fire" back.
-- **Its kin-mark rote**, `sentry.kin`, needs Vouched: "when a contact answers, hold fire;
-  when something moves in the arc and has not answered, fire". A raw Sentry fires at once and hits
-  anything; a challenging Sentry is safe for friends and slower. Neither is simply better.
+- **Its kin-mark rote**, `sentry.kin`, needs Vouched: "when something moves in the arc and has
+  not answered, fire; when a contact answers, hold fire". The unanswered card is read first, so a
+  stranger is fired on even with a friend answering beside it (the owner's ruling, decisions-log
+  item 265: the play harness found the other order silenced by its own units). The hold card
+  changes nothing alone, since a Sentry with no true card rests; it guards the seat's own units
+  from a card added below it, such as one that fires on any motion. A raw Sentry fires
+  at once and hits anything; a challenging Sentry is safe for friends and slower. Neither is
+  simply better.
 - **Its marking rote**, `sentry.mark`, needs Commissioned: it posts unanswered contacts as marks,
   and may fire on a marked contact inside its gun's range but outside its own arc. Two or more
   cards may then act on the same beat (mark it and shoot it), so the rule "the first true card

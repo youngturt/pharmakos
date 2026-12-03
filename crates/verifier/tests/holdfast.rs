@@ -101,8 +101,8 @@ fn visit(label: &str, beacon: &str, rows: &str) -> String {
 
 const VOUCH: &str = r#"{"press":{"kind":"VOUCH"}}"#;
 
-/// `sentry.kin`: hold fire on an answer, fire on what moves unanswered.
-const KIN: &str = r#"{"install_rote":{"rote":{"id":"sentry.kin","machine":"sentry","cards":[{"when":{"answered":{}},"act":{"hold_fire":{}}},{"when":{"unanswered_in_arc":{}},"act":{"fire":{}}}]}}}"#;
+/// `sentry.kin`: fire on what moves unanswered, hold fire on an answer.
+const KIN: &str = r#"{"install_rote":{"rote":{"id":"sentry.kin","machine":"sentry","cards":[{"when":{"unanswered_in_arc":{}},"act":{"fire":{}}},{"when":{"answered":{}},"act":{"hold_fire":{}}}]}}}"#;
 
 /// A raw card above a challenge: only card 2 needs Vouched.
 const MIXED: &str = r#"{"install_rote":{"rote":{"id":"mixed","machine":"sentry","cards":[{"when":{"motion_in_arc":{}},"act":{"fire":{}}},{"when":{"unanswered_in_arc":{}},"act":{"fire":{}}}]}}}"#;

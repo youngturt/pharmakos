@@ -5544,7 +5544,7 @@ fn a_qualifying_round_spends_every_sentry_call() {
 }
 
 /// The kin-mark rote's install row, as `get_vocabulary` sends the library's.
-const KIN_ROW: &str = r#"{"install_rote":{"rote":{"id":"sentry.kin","machine":"sentry","cards":[{"label":"a friend answers","when":{"answered":{}},"act":{"hold_fire":{}}},{"label":"a stranger moves","when":{"unanswered_in_arc":{}},"act":{"fire":{}}}]}}}"#;
+const KIN_ROW: &str = r#"{"install_rote":{"rote":{"id":"sentry.kin","machine":"sentry","cards":[{"label":"a stranger moves","when":{"unanswered_in_arc":{}},"act":{"fire":{}}},{"label":"a friend answers","when":{"answered":{}},"act":{"hold_fire":{}}}]}}}"#;
 
 /// `world` whose view tells its core's holdfast as `hold` (a grade's wire
 /// name and its entry) and whose library holds the basic and the kin-mark

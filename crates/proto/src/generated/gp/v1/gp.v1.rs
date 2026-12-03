@@ -913,7 +913,7 @@ pub mod card_action {
         #[prost(message, tag="1")]
         Fire(super::Fire),
         /// Hold fire on this beat: the machine rests, as with no true card, and
-        /// reads no card below this one (S4's slice 2; `sentry.kin`'s first card,
+        /// reads no card below this one (S4's slice 2; `sentry.kin`'s second card,
         /// "when a contact answers, hold fire"). Needs no grade.
         #[prost(message, tag="2")]
         HoldFire(super::HoldFire),

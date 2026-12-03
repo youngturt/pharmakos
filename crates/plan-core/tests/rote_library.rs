@@ -206,7 +206,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
     .expect("a gp.v1.Rote");
     assert_eq!(rote.id, "sentry.basic");
     // S4's slice 2's kin-mark rote (decisions-log item 261): its two cards,
-    // a challenge's answer that holds fire and an unanswered mover fired on.
+    // an unanswered mover fired on and a challenge's answer that holds fire.
     let kin = found.get(1).expect("the kin-mark rote");
     let row = json::read(&kin.row_json).expect("the row is JSON");
     let rote: Rote = json::decode_json(

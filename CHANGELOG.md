@@ -31,9 +31,10 @@ to that tag's version.
   higher, and a pip on your own Stakes the Ledger has entered and no hand has vouched. A
   beacon's heading says it in words, Visit & change offers "Vouch for this Stake by hand" where
   the pip shows, and New match lets you pick the first round's setting (decisions-log item 262).
-- **A Sentry that knows its own.** The library gains `sentry.kin`, a Sentry rote that holds
-  fire while one of your own units answers its challenge and fires on what moves and does not
-  answer; install it at a vouched Stake from the editor's "Install a rote". Once its core may be
+- **A Sentry that knows its own.** The library gains `sentry.kin`, a Sentry rote that fires on
+  what moves and does not answer, and otherwise holds fire while one of your own units answers
+  its challenge (that order since decisions-log item 265, so a friend in the arc no longer
+  silences it against a stranger); install it at a vouched Stake from the editor's "Install a rote". Once its core may be
   vouched, the built-in opponent vouches for it and runs the rote there (decisions-log item 261).
 - **The Ledger checks a vouch before the Push.** It refuses a vouch at a Stake it has not yet
   entered, warns when a rote's cards need a grade their Stake may not have when the rote is
