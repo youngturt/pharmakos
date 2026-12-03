@@ -2804,12 +2804,15 @@ impl World {
     /// **A wall is priced by the voxel**, `structures.wall_cost_per_voxel`,
     /// and has no structure row by design (`rules.proto`), so its answer is the
     /// price of one wall voxel and never reaches a row: a wall target's price
-    /// is that times its voxels (decision 40, `site`).
+    /// is that times its voxels (decision 40, `site`). **So is a cable**, by
+    /// `structures.cable_cost_per_voxel` (S4's slice 3; decisions-log item
+    /// 270): its answer is the price of one cable voxel.
     #[must_use]
     pub const fn structure_cost(&self, kind: StructureKind) -> Money {
-        match self.rules.structure(kind) {
-            Some(row) => row.cost,
-            None => self.rules.wall_cost_per_voxel(),
+        match (self.rules.structure(kind), kind) {
+            (Some(row), _) => row.cost,
+            (None, StructureKind::Cable) => self.rules.cable().cost_per_voxel,
+            (None, _) => self.rules.wall_cost_per_voxel(),
         }
     }
 

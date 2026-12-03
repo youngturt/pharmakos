@@ -9,10 +9,10 @@
       "beginner": "A playbook needs at least one step for the commander to walk."
     }
   ],
-  "report_hash": "LOP8xK/XwPs=",
+  "report_hash": "tpPtQAPPBxw=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "AL6DSWqRHtM=",
-  "verifier_version": "0.1.0-s4.6",
+  "verifier_version": "0.1.0-s4.7",
   "size_budget": 128
 }
 

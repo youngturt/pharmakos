@@ -456,8 +456,10 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// item 268): a commission no hand vouch can precede (`E0521`) and a cable
 /// run that leaves every laying Stake's holding (`E0520`) are refused where
 /// `0.1.0-s4.5` passed them, and the network is warned of. Its reports are
-/// not comparable with `0.1.0-s4.5`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.6";
+/// not comparable with `0.1.0-s4.5`'s. `0.1.0-s4.7` prices a `cable` target
+/// (decisions-log item 270), which `0.1.0-s4.6` left unpriced, so a cable's
+/// `$` now counts in the estimate's checks.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.7";
 
 /// Everything one verification is a function of, apart from the depth.
 ///
