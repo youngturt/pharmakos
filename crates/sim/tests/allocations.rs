@@ -1891,6 +1891,11 @@ mod tick {
         // credit row and a dead one leaves a wreck, rows of tables sized at
         // construction, so the encoding grows by design while nothing allocates.
         let lanes = crowd(runner.world_mut());
+        // A vouched Sentry on `sentry.kin` beside seat 0's lane (decisions-log
+        // item 264), facing the crowds' way across, so the challenge pass, its
+        // reads and the cards that read them run inside the counted window too.
+        let sentry_home = lanes[0];
+        kin_sentry_beside(runner.world_mut(), sentry_home);
         for _ in 0..20 {
             runner
                 .step()
@@ -1901,15 +1906,28 @@ mod tick {
         }
         let before_crowd = allocations();
         let shots_before = runner.world().combat_counts().shots();
+        let mut reads = 0_u32;
         for _ in 0..CROWD_TICKS {
             runner
                 .step()
                 .unwrap()
                 .expect("the segment outlasts this test");
+            reads += u32::try_from(
+                runner
+                    .events()
+                    .iter()
+                    .filter(|event| event.kind == pharmakos_sim::events::EventKind::ChallengeRead)
+                    .count(),
+            )
+            .expect("a count");
             runner.clear_events();
             runner.world().encode(enc);
         }
         let crowded = allocations() - before_crowd;
+        assert!(
+            reads > 0,
+            "the Sentry read challenges inside the counted window"
+        );
         let launched = lanes.iter().all(|beacon| {
             runner
                 .world()
@@ -1925,6 +1943,39 @@ mod tick {
         assert_eq!(
             crowded, 0,
             "{CROWD_TICKS} ticks of two attacking crowds allocated {crowded} times"
+        );
+    }
+
+    /// A Sentry of `home`'s seat raised eight columns east and six south of
+    /// it, facing north across the crowds' lane, running `sentry.kin` at a
+    /// vouched Stake: laid out between ticks, where a placement may allocate.
+    fn kin_sentry_beside(world: &mut World, home: pharmakos_sim::tables::BeaconId) {
+        use pharmakos_sim::holdfast::Press;
+        use pharmakos_sim::rote::{Act, Card, Reading};
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        let size = world.voxels().size();
+        let mid_x = i32::try_from(size[0].div_euclid(2)).expect("a column");
+        let mid_y = i32::try_from(size[1].div_euclid(2)).expect("a column");
+        let at = world.standing_point([mid_x - 4, mid_y - 6, 0]);
+        world
+            .raise_structure(SeatId::new(0), home, StructureKind::Sentry, at)
+            .expect("a Sentry");
+        let kin = [
+            Card {
+                when: Reading::Answered,
+                act: Act::HoldFire,
+            },
+            Card {
+                when: Reading::UnansweredInArc,
+                act: Act::Fire,
+            },
+        ];
+        world
+            .install_rote(home, StructureKind::Sentry, &kin)
+            .expect("the kin rote installs");
+        assert!(
+            world.press_directly(home, Press::Vouch),
+            "the Stake is vouched"
         );
     }
 

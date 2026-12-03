@@ -15,9 +15,10 @@
 
 use pharmakos_proto::gp;
 use pharmakos_proto::json;
-use pharmakos_sim::events::{CardSkipped, Event, EventKind};
+use pharmakos_sim::events::{CardSkipped, ChallengeRead, Event, EventKind};
 use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
 use pharmakos_sim::interpreter::{Plan, StepFailed, StepFailure};
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::rote::{Act, Card, Reading};
 use pharmakos_sim::runner::{MatchSettings, Runner};
@@ -606,5 +607,175 @@ fn a_restore_refuses_holdfast_values_no_run_writes() {
     if let Some(row) = pressed_free.beacon_free.iter().position(|free| *free != 0) {
         pressed_free.beacon_pressed[row] = 1;
         assert!(!restores(&pressed_free), "a record on a freed row");
+    }
+}
+
+/// Seat 0's vouched Sentry as [`kin_sentry_in`] stands it, running `rote`,
+/// with one of its own raiders walked a little way into its arc to stand
+/// there, and an enemy raider walking into it from outside its reach, so
+/// its own has answered before the raider is read: the world and the ids.
+fn own_and_enemy(rote: &[Card]) -> (World, StructureId, UnitId, UnitId) {
+    let mut world = world_with(None, 600_000);
+    let here = field(&world);
+    let spot = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, SEAT, spot);
+    let sentry = world
+        .raise_structure(SEAT, home, StructureKind::Sentry, here)
+        .expect("a Sentry");
+    world
+        .install_rote(home, StructureKind::Sentry, rote)
+        .expect("the rote installs");
+    assert!(world.press_directly(home, Press::Vouch));
+    let own_at = ground(&world, here, -2, 5);
+    let own = unit(&mut world, SEAT, home, UnitKind::Raider, own_at);
+    let own_to = ground(&world, here, 0, 6);
+    world.send_unit_directly(own.raw(), own_to);
+    let far = ground(&world, here, 0, 40);
+    let enemy_home = beacon(&mut world, SeatId::new(1), far);
+    let raider_at = ground(&world, here, -8, 6);
+    let raider = unit(
+        &mut world,
+        SeatId::new(1),
+        enemy_home,
+        UnitKind::Raider,
+        raider_at,
+    );
+    let raider_to = ground(&world, here, 6, 12);
+    world.send_unit_directly(raider.raw(), raider_to);
+    (world, sentry, own, raider)
+}
+
+/// Decisions-log item 264: a challenge is told read once, on the tick it has
+/// run the rules table's time, whether its contact answered or not.
+#[test]
+fn a_challenge_is_told_read_once_on_the_tick_it_has_run_its_time() {
+    let (world, sentry, own, raider) = own_and_enemy(&KIN);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    let wait = rules().sentry_challenge_ticks().get();
+    let mut put: Vec<(u32, u32)> = Vec::new();
+    for _ in 0..160 {
+        play(&mut runner, 1, &mut feed);
+        let tick = runner.world().tick().raw();
+        for row in runner.world().holdfast().challenges() {
+            if row.sentry == sentry.raw() && !put.iter().any(|(unit, _)| *unit == row.unit) {
+                assert_eq!(
+                    row.since, tick,
+                    "a challenge is put on the tick it is first held"
+                );
+                put.push((row.unit, tick));
+            }
+        }
+    }
+    let reads = of_kind(&feed, EventKind::ChallengeRead);
+    assert_eq!(reads.len(), 2, "one read a challenge: {reads:?}");
+    for (unit, answered, kind, seat) in [
+        (own, true, UnitKind::Raider, SEAT),
+        (raider, false, UnitKind::Raider, SeatId::new(1)),
+    ] {
+        let since = put
+            .iter()
+            .find(|(held, _)| *held == unit.raw())
+            .map(|(_, since)| *since)
+            .expect("the contact was challenged");
+        let wanted = ChallengeRead {
+            answered,
+            contact_kind: kind.id(),
+            contact_seat: seat,
+        };
+        let told: Vec<&Event> = reads
+            .iter()
+            .filter(|event| ChallengeRead::of_value(event.value) == Some(wanted))
+            .collect();
+        assert_eq!(told.len(), 1, "{kind:?}'s challenge is told read once");
+        assert_eq!(
+            told[0].tick.raw(),
+            since + wait,
+            "on the tick it has run its time"
+        );
+        assert_eq!(told[0].seat, Some(SEAT), "the Sentry's seat's line");
+        assert_eq!(
+            told[0].subject.map(AssetId::raw),
+            AssetId::of_structure(sentry).ok().map(AssetId::raw),
+            "about the Sentry"
+        );
+    }
+}
+
+/// The dominant rote, looked for before slice 2 closes (S4's plan, section
+/// 7; `holdfast.md`, section 19, weak point 3; decisions-log item 264).
+/// `sentry.kin` reads its answered card first, so while one of its own
+/// stands answered in the arc it stays quiet on an enemy walking across it;
+/// the same two cards the other way round, or the unanswered card alone,
+/// fire on the enemy then and spare their own. Each is read only on the
+/// ticks the Sentry's own raider's challenge stands read.
+#[test]
+fn kin_stays_quiet_while_one_of_its_own_stands_answered_and_the_unanswered_card_first_does_not() {
+    let fire_first = [
+        Card {
+            when: Reading::UnansweredInArc,
+            act: Act::Fire,
+        },
+        Card {
+            when: Reading::Answered,
+            act: Act::HoldFire,
+        },
+    ];
+    let alone = [Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire,
+    }];
+    let wait = rules().sentry_challenge_ticks().get();
+    for (rote, fires) in [
+        (&KIN[..], false),
+        (&fire_first[..], true),
+        (&alone[..], true),
+    ] {
+        let (world, sentry, own, raider) = own_and_enemy(rote);
+        let mut runner = pushing(world);
+        let mut answered_ticks = 0_u32;
+        let mut fired_while_answered = false;
+        let mut enemy_read_while_answered = false;
+        for _ in 0..160 {
+            let mut feed = Vec::new();
+            play(&mut runner, 1, &mut feed);
+            let tick = runner.world().tick().raw();
+            let answered = runner.world().holdfast().challenges().iter().any(|row| {
+                row.sentry == sentry.raw() && row.unit == own.raw() && row.since + wait <= tick
+            });
+            if answered {
+                answered_ticks += 1;
+                fired_while_answered |= feed.iter().any(|event| {
+                    event.kind == EventKind::FiredOnCard && (event.value >> 16) & 0xFF == 1
+                });
+                enemy_read_while_answered |= feed.iter().any(|event| {
+                    event.kind == EventKind::ChallengeRead
+                        && ChallengeRead::of_value(event.value).is_some_and(|read| !read.answered)
+                });
+            }
+        }
+        assert!(
+            answered_ticks > 0,
+            "{rote:?}: its own raider stands answered a while"
+        );
+        assert!(
+            enemy_read_while_answered,
+            "{rote:?}: the enemy's challenge is read while its own stands answered"
+        );
+        assert_eq!(
+            fired_while_answered, fires,
+            "{rote:?}: fires on the enemy while its own stands answered: {fires}"
+        );
+        let world = runner.world();
+        // A sanity check, not the finding: none of the three can fire on its
+        // own, whose contacts answer.
+        assert_eq!(
+            unit_hp(world, own),
+            world.unit_max_hp(UnitKind::Raider).raw(),
+            "{rote:?}: its own raider is spared"
+        );
+        if fires {
+            assert!(unit_hp(world, raider) < world.unit_max_hp(UnitKind::Raider).raw());
+        }
     }
 }

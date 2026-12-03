@@ -31,11 +31,14 @@ use pharmakos_gamectl::scenario::{self, Home};
 /// Every match-up under `scenarios/arena/`. Written out, as the nightly's
 /// arms are; `the_match_ups_are_the_whole_set` checks the directory against
 /// it.
-const MATCH_UPS: &[&str] = &[THREE_WAY];
+const MATCH_UPS: &[&str] = &[NEVER_VOUCH, THREE_WAY];
 
 /// The three kinds of contestant: Easy, the placeholder playbook and the safe
 /// playbook, two one-minute rounds. The result golden's match-up.
 const THREE_WAY: &str = "scenarios/arena/three-way.scenario.jsonc";
+
+/// Easy against its never-vouch arm (decisions-log item 264).
+const NEVER_VOUCH: &str = "scenarios/arena/never-vouch.scenario.jsonc";
 
 /// A nightly arm, which seats two contestants: Easy and the placeholder
 /// playbook.
@@ -374,7 +377,7 @@ fn a_refused_playbook_fails_the_run_and_names_the_seating() {
     std::fs::write(&broken, "{ \"format\": \"nothing\" }\n").expect("the broken playbook");
     let loaded = scenario::load(&root(), Path::new(ARM)).expect("the arm");
     let contestants = [
-        Contestant::Builtin,
+        Contestant::Builtin(pharmakos_operator::Arm::Easy),
         Contestant::Playbook(broken.to_string_lossy().into_owned()),
     ];
     let seeds = [Listed {
@@ -452,4 +455,28 @@ fn a_refused_seed_file_is_an_input_error() {
         &dir.join("none.txt").to_string_lossy(),
     ]);
     assert_eq!(missing.code, Exit::Input, "{}", missing.err);
+}
+
+/// The never-vouch arm presses no vouch, and Easy across the table does
+/// (decisions-log item 264): played on the file's own seed, its three rounds.
+#[test]
+fn the_never_vouch_arm_presses_no_vouch_and_easy_does() {
+    let loaded = scenario::load(&root(), Path::new(NEVER_VOUCH)).expect("a valid match-up");
+    assert_eq!(
+        arena::contestants_of(&loaded).expect("two contestants"),
+        vec![
+            Contestant::Builtin(pharmakos_operator::Arm::Easy),
+            Contestant::Builtin(pharmakos_operator::Arm::NeverVouch),
+        ]
+    );
+    let played = scenario::run::play(&root(), &loaded).expect("the match-up plays");
+    let vouched = |seat: u8| {
+        played
+            .events
+            .iter()
+            .filter(|fired| fired.kind == "stake_vouched" && fired.seat == Some(seat))
+            .count()
+    };
+    assert!(vouched(0) > 0, "Easy vouches for its core");
+    assert_eq!(vouched(1), 0, "the arm presses no vouch");
 }

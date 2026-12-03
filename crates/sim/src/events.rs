@@ -76,7 +76,12 @@ use crate::tables::SeatId;
 /// per tick and paging at the gateway's ceiling never meets a full bus at the
 /// skeleton's event rate. The tick that produces the most events is a seat's
 /// elimination, which emits one line per beacon of that seat plus one per
-/// structure homed to it.
+/// structure homed to it, unless many Sentries read their challenges at
+/// once: from S4's slice 2 each Sentry can tell up to
+/// [`crate::holdfast::MAX_CHALLENGES`] `challenge_read` lines on one tick,
+/// so a world of Sentries facing a crowd can pass the bus's room on that
+/// tick (decisions-log item 264). The sim is unaffected; the lines past the
+/// room are dropped and counted, as every drop is.
 ///
 /// PLACEHOLDER: the event bus's 512 slots — owner, at hardening, with the read-method detail budgets.
 /// 512 is a working number against a world total of 300 units and
@@ -432,11 +437,23 @@ pub enum EventKind {
     /// the machine has run a beat with no such skip, or skips another card
     /// first.
     CardSkipped,
+    /// A Sentry's challenge ran its time, so a card may read its answer from
+    /// now on (S4's slice 2, the AI play harness's measures; decisions-log
+    /// item 264; `holdfast.md`, section 4). `seat` is the Sentry's seat,
+    /// `subject` the Sentry, `at` its place, and `value` a [`ChallengeRead`]:
+    /// whether the contact answered, and its kind and seat. Told once a
+    /// challenge, on the tick it has run the rules table's
+    /// `structures.sentry_challenge_ms` and still stands, which is the first
+    /// beat any card can read it. A Sentry puts a challenge only while its
+    /// rote holds a card that reads one and Vouched is in force at its
+    /// Stake, so this is how a Challenge card is seen to run, whether it then
+    /// fires (`fired_on_card`) or stays quiet (which no other line tells).
+    ChallengeRead,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 67] = [
+    pub const ALL: [EventKind; 68] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -504,6 +521,7 @@ impl EventKind {
         EventKind::StakeEntered,
         EventKind::StakeVouched,
         EventKind::CardSkipped,
+        EventKind::ChallengeRead,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -579,6 +597,7 @@ impl EventKind {
             EventKind::StakeEntered => 66,
             EventKind::StakeVouched => 67,
             EventKind::CardSkipped => 68,
+            EventKind::ChallengeRead => 69,
         }
     }
 
@@ -653,6 +672,7 @@ impl EventKind {
             66 => Some(EventKind::StakeEntered),
             67 => Some(EventKind::StakeVouched),
             68 => Some(EventKind::CardSkipped),
+            69 => Some(EventKind::ChallengeRead),
             _ => None,
         }
     }
@@ -730,6 +750,7 @@ impl EventKind {
             EventKind::StakeEntered => "stake_entered",
             EventKind::StakeVouched => "stake_vouched",
             EventKind::CardSkipped => "card_skipped",
+            EventKind::ChallengeRead => "challenge_read",
         }
     }
 
@@ -1119,6 +1140,51 @@ impl CardSkipped {
     }
 }
 
+/// What a `challenge_read` line's value holds ([`EventKind::ChallengeRead`];
+/// decisions-log item 264).
+///
+/// The layout: 1 in bit 0 when the contact answered (it is of the Sentry's
+/// own seat) and 0 when it did not, the contact's kind
+/// ([`crate::tables::UnitKind::id`]) in bits 8-15 and its seat in bits
+/// 16-23. Bits 1-7 and 24-63 are zero, so the value is never negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ChallengeRead {
+    /// Whether the contact answered.
+    pub answered: bool,
+    /// The contact's kind.
+    pub contact_kind: u8,
+    /// The contact's seat.
+    pub contact_seat: SeatId,
+}
+
+impl ChallengeRead {
+    /// The bits a value may hold.
+    const USED: i64 = 1 | (0xFFFF << 8);
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        i64::from(self.answered)
+            | (i64::from(self.contact_kind) << 8)
+            | (i64::from(self.contact_seat.raw()) << 16)
+    }
+
+    /// The value a line carries, read back; `None` when it holds bits the
+    /// layout does not use.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<ChallengeRead> {
+        if value & !Self::USED != 0 {
+            return None;
+        }
+        let byte = |shift: u32| u8::try_from((value >> shift) & 0xFF).ok();
+        Some(ChallengeRead {
+            answered: value & 1 == 1,
+            contact_kind: byte(8)?,
+            contact_seat: SeatId::new(byte(16)?),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Emission, EventBus, EventKind};
@@ -1203,6 +1269,24 @@ mod tests {
         assert_eq!(event.subject, AssetId::of_unit(UnitId::new(5)).ok());
         assert_eq!(event.at, None, "no place was given, so none is claimed");
         assert_eq!(event.value, 3);
+    }
+
+    #[test]
+    fn a_challenge_read_value_reads_back_and_refuses_bits_it_does_not_use() {
+        for answered in [false, true] {
+            let read = super::ChallengeRead {
+                answered,
+                contact_kind: 3,
+                contact_seat: crate::tables::SeatId::new(2),
+            };
+            assert_eq!(super::ChallengeRead::of_value(read.value()), Some(read));
+            assert_eq!(super::ChallengeRead::of_value(read.value() | 2), None);
+            assert_eq!(
+                super::ChallengeRead::of_value(read.value() | (1 << 24)),
+                None
+            );
+            assert!(read.value() >= 0);
+        }
     }
 
     #[test]

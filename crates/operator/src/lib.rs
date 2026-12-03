@@ -140,7 +140,7 @@ pub mod steps {
 }
 pub use candidates::TapsUnread;
 pub use easy::{
-    Advice, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
+    Advice, Arm, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,
 };
 pub use sentry::{

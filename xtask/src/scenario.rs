@@ -182,7 +182,14 @@ const MAP_KEYS: &[&str] = &["seed", "generator"];
 /// A `builtin` seat plays Easy, and the key that would name another difficulty
 /// waits for one: owner, at S5 (decisions-log item 113 (8)). Adding a key is
 /// additive, so that is not a format break.
-const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed"];
+///
+/// A `builtin` seat's `arm` is not that key: it names one of the ways of Easy
+/// the play harness measures it against, Easy with one choice changed
+/// ([`SEAT_ARMS`]; decisions-log item 264), and is checked here.
+const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed", "arm"];
+/// The arms a `builtin` seat may name (`pharmakos_operator::Arm::of_name`;
+/// `crates/gamectl/src/scenario.rs` holds the same list).
+const SEAT_ARMS: &[&str] = &["easy", "never_vouch"];
 const SEGMENT_KEYS: &[&str] = &["index", "length_ms", "note"];
 const SEAT_KINDS: &[&str] = &["playbook", "sealed", "safe", "builtin"];
 
@@ -523,6 +530,21 @@ fn check_seats(root: &Path, json: &Json, problems: &mut Vec<Problem>) -> usize {
                 format!("a `{kind}` seat {why}, so it takes no `{key}`"),
             ));
         }
+        match seat.get("arm") {
+            None => {}
+            Some(_) if kind != "builtin" => problems.push(Problem::new(
+                &format!("{base}/arm"),
+                format!("a `{kind}` seat is not the built-in operator, so it takes no `arm`"),
+            )),
+            Some(arm) if arm.as_str().is_some_and(|arm| SEAT_ARMS.contains(&arm)) => {}
+            Some(_) => problems.push(Problem::new(
+                &format!("{base}/arm"),
+                format!(
+                    "must be one of {}: the way of Easy the seat plays",
+                    SEAT_ARMS.join(", ")
+                ),
+            )),
+        }
         if kind == "sealed" {
             match seat.get("sealed").and_then(Json::as_str) {
                 Some(relative) => {
@@ -784,6 +806,19 @@ fn check_arm_seats(json: &Json, problems: &mut Vec<Problem>) {
              `builtin` seat, Easy, which a run over a seed file alternates between seat 0 and \
              seat 1 (S2's plan, decision 29)",
         ));
+    }
+    // The nightly measures its arm against Easy itself, and its bands are
+    // Easy's (decisions-log item 264).
+    for (index, seat) in seats.iter().enumerate() {
+        if seat
+            .get("arm")
+            .is_some_and(|arm| arm.as_str() != Some("easy"))
+        {
+            problems.push(Problem::new(
+                &format!("/seats/{index}/arm"),
+                "a nightly arm's `builtin` seat is Easy itself, so it names no other arm",
+            ));
+        }
     }
 }
 
@@ -1389,6 +1424,43 @@ mod tests {
         let report = validate(&dir, &path).expect_err("rejected");
         assert!(report.contains("/seats/1/operator"), "{report}");
         assert!(report.contains("unknown key"), "{report}");
+    }
+
+    /// A `builtin` seat may name an arm the operator has (decisions-log item
+    /// 264); another seat may not, and an arm nobody built is refused.
+    #[test]
+    fn only_a_builtin_seat_names_an_arm_and_only_one_that_exists() {
+        let dir = scratch("arm");
+        let seat = "{ \"seat\": 1, \"kind\": \"safe\" }";
+        for arm in SEAT_ARMS {
+            let path = write(
+                &dir,
+                &GOOD.replace(
+                    seat,
+                    &format!("{{ \"seat\": 1, \"kind\": \"builtin\", \"arm\": \"{arm}\" }}"),
+                ),
+            );
+            validate(&dir, &path).unwrap_or_else(|report| panic!("{arm}: {report}"));
+        }
+        for (written, why) in [
+            (
+                "{ \"seat\": 1, \"kind\": \"builtin\", \"arm\": \"hard\" }",
+                "must be one of easy, never_vouch",
+            ),
+            (
+                "{ \"seat\": 1, \"kind\": \"builtin\", \"arm\": 1 }",
+                "must be one of easy, never_vouch",
+            ),
+            (
+                "{ \"seat\": 1, \"kind\": \"safe\", \"arm\": \"easy\" }",
+                "takes no `arm`",
+            ),
+        ] {
+            let path = write(&dir, &GOOD.replace(seat, written));
+            let report = validate(&dir, &path).expect_err("refused");
+            assert!(report.contains("/seats/1/arm"), "{report}");
+            assert!(report.contains(why), "{report}");
+        }
     }
 
     #[test]

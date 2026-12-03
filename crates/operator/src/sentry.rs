@@ -338,6 +338,7 @@ pub(crate) fn sentry(
     situation: &Situation,
     tuning: &Tuning,
     sites: &[[i32; 2]],
+    arm: crate::easy::Arm,
     kin_unread: &mut Option<Refused>,
 ) -> Result<Sentry, SentryRound> {
     let arithmetic = SentryRound::NotComposed(SentryFault::Arithmetic);
@@ -365,7 +366,7 @@ pub(crate) fn sentry(
     if let Some(standing) = situation.own_sentry_standing() {
         let [x, y, _] = standing.at;
         let clear = clear_from([x, y]).ok_or_else(|| arithmetic.clone())?;
-        let kin = kin_rows(wire, situation, kin_unread);
+        let kin = kin_rows(wire, situation, arm, kin_unread);
         return match turned(&core.id, standing, clear, order, tuning, kin.as_ref())? {
             Some(turn) => Ok(turn),
             None => recycled(wire, &core.id, standing, clear, tuning),
@@ -394,7 +395,7 @@ pub(crate) fn sentry(
         }
     }
     let (facing, column, clear) = chosen.ok_or(SentryRound::NoClearFacing)?;
-    let kin = kin_rows(wire, situation, kin_unread);
+    let kin = kin_rows(wire, situation, arm, kin_unread);
     let stale = sentry_targets(wire, &core.id).map_err(SentryRound::Refused)?;
     let answer = wire
         .call(
@@ -439,16 +440,19 @@ pub(crate) fn sentry(
 /// not yet entered (a vouch there would be refused, and the rote's cards
 /// would be skipped at an Unkeyed Stake), when the library holds no
 /// [`KIN_ROTE`], and when the vocabulary read is refused or does not read,
-/// which is put in `unread`.
+/// which is put in `unread`. An arm that never vouches
+/// ([`crate::easy::Arm::NeverVouch`]) has rows only at a core vouched
+/// already.
 fn kin_rows(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
+    arm: crate::easy::Arm,
     unread: &mut Option<Refused>,
 ) -> Option<KinRows> {
     let kin = match situation.core_hold()? {
         Hold::Vouched => Kin::Install,
-        Hold::Entered => Kin::VouchAndInstall,
-        Hold::NotEntered => return None,
+        Hold::Entered if arm.vouches() => Kin::VouchAndInstall,
+        Hold::Entered | Hold::NotEntered => return None,
     };
     let install = match kin_rote_row(wire) {
         Ok(row) => row?,

@@ -656,6 +656,50 @@ pub struct Advice {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Easy {
     tuning: Tuning,
+    arm: Arm,
+}
+
+/// Which way of Easy's an instance plays: Easy itself, or one of the arms
+/// the AI play harness measures it against (decisions-log item 264). An arm
+/// differs from Easy in one named choice and plays the rest as Easy does.
+/// Only a scenario's seat names an arm; the lobby seats Easy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Arm {
+    /// Easy as built.
+    #[default]
+    Easy,
+    /// Easy that never presses a vouch (S4's plan, section 7, slice 2's
+    /// "never vouch" arm): its Sentry step installs the kin-mark rote only at
+    /// a core already vouched (by the match's first-round setting), and
+    /// otherwise keeps the basic rote.
+    NeverVouch,
+}
+
+impl Arm {
+    /// Every arm, in the order a refusal names them. `xtask`'s scenario check
+    /// holds its own copy (`SEAT_ARMS`), which `gamectl`'s tests hold to this.
+    pub const ALL: [Arm; 2] = [Arm::Easy, Arm::NeverVouch];
+
+    /// The arm a scenario names, by [`Arm::name`].
+    #[must_use]
+    pub fn of_name(name: &str) -> Option<Arm> {
+        Arm::ALL.into_iter().find(|arm| arm.name() == name)
+    }
+
+    /// The arm's name, as a scenario writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Arm::Easy => "easy",
+            Arm::NeverVouch => "never_vouch",
+        }
+    }
+
+    /// Whether the arm presses a vouch where Easy would.
+    #[must_use]
+    pub const fn vouches(self) -> bool {
+        matches!(self, Arm::Easy)
+    }
 }
 
 impl Easy {
@@ -668,7 +712,21 @@ impl Easy {
     pub fn new(rules_json: &str) -> Result<Easy, RulesError> {
         Ok(Easy {
             tuning: Tuning::read(rules_json)?,
+            arm: Arm::Easy,
         })
+    }
+
+    /// The same operator playing `arm` ([`Arm`]).
+    #[must_use]
+    pub const fn with_arm(mut self, arm: Arm) -> Easy {
+        self.arm = arm;
+        self
+    }
+
+    /// The arm this instance plays.
+    #[must_use]
+    pub const fn arm(&self) -> Arm {
+        self.arm
     }
 
     /// What a route step costs on site, game milliseconds, as Easy prices
@@ -762,6 +820,7 @@ impl Easy {
             situation,
             &self.tuning,
             &sites,
+            self.arm,
             &mut round.kin_unread,
         ) {
             Ok(sentry) => Some(sentry),

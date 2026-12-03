@@ -141,7 +141,7 @@ fn rounds(arm: &str, arm_seat: u8, count: usize) -> scenario::Scenario {
             kind: if seat == arm_seat {
                 SeatKind::Playbook(playbook.clone())
             } else {
-                SeatKind::Builtin
+                SeatKind::Builtin(pharmakos_operator::Arm::Easy)
             },
         })
         .collect();

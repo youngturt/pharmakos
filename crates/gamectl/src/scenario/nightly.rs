@@ -308,8 +308,8 @@ fn arm_of(scenario: &Scenario) -> Result<String, Failure> {
     // matched on the whole list, so nothing is counted.
     match scenario.seats.as_slice() {
         [first, second] => match (&first.kind, &second.kind) {
-            (SeatKind::Playbook(arm), SeatKind::Builtin)
-            | (SeatKind::Builtin, SeatKind::Playbook(arm)) => Ok(arm.clone()),
+            (SeatKind::Playbook(arm), SeatKind::Builtin(_))
+            | (SeatKind::Builtin(_), SeatKind::Playbook(arm)) => Ok(arm.clone()),
             _ => Err(Failure::input(strings::nightly_layout(&scenario.source))),
         },
         _ => Err(Failure::input(strings::nightly_layout(&scenario.source))),
@@ -343,7 +343,7 @@ pub fn play_seeds(
                 kind: if seat == arm_seat {
                     SeatKind::Playbook(arm.clone())
                 } else {
-                    SeatKind::Builtin
+                    SeatKind::Builtin(pharmakos_operator::Arm::Easy)
                 },
             })
             .collect();
@@ -817,7 +817,7 @@ mod tests {
         };
         let builtin = |seat| Seat {
             seat,
-            kind: SeatKind::Builtin,
+            kind: SeatKind::Builtin(pharmakos_operator::Arm::Easy),
         };
         for (seats, wanted) in [
             (vec![playbook(0), builtin(1)], true),

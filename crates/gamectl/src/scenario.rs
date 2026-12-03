@@ -156,7 +156,7 @@ const MAP_KEYS: &[&str] = &["seed", "generator"];
 /// `xtask/src/scenario.rs`'s `MAX_SEGMENT_MS` holds the same number, so the two
 /// readers refuse the same files.
 pub const MAX_SEGMENT_MS: i32 = 480_000;
-const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed"];
+const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed", "arm"];
 const SEGMENT_KEYS: &[&str] = &["index", "length_ms", "note"];
 const EVENT_FIRED_KEYS: &[&str] = &["assert", "event", "seat", "by_tick", "note"];
 const HASH_CHAIN_KEYS: &[&str] = &["assert", "golden", "note"];
@@ -196,7 +196,12 @@ pub enum SeatKind {
     /// difficulty. Easy is the one difficulty the skeleton ships, and the
     /// scenario format has no `operator` key to name another; the key waits
     /// for one.
-    Builtin,
+    ///
+    /// Its optional `arm` key names one of the ways of Easy the play harness
+    /// measures it against ([`pharmakos_operator::Arm`]; decisions-log item
+    /// 264): `easy`, the default, or `never_vouch`. An arm is Easy with one
+    /// choice changed, not another difficulty.
+    Builtin(pharmakos_operator::Arm),
 }
 
 /// One seat of the match.
@@ -598,7 +603,7 @@ fn check_arm_seats(seats: &[Seat], problems: &mut Problems) {
         .count();
     let builtin = seats
         .iter()
-        .filter(|seat| seat.kind == SeatKind::Builtin)
+        .filter(|seat| matches!(seat.kind, SeatKind::Builtin(_)))
         .count();
     if seats.len() != 2 || playbooks != 1 || builtin != 1 {
         problems.at(
@@ -607,6 +612,16 @@ fn check_arm_seats(seats: &[Seat], problems: &mut Problems) {
              `builtin` seat, Easy, which a run over a seed file alternates between seat 0 and \
              seat 1 (S2's plan, decision 29)",
         );
+    }
+    // The nightly measures its arm against Easy itself, and its bands are
+    // Easy's (decisions-log item 264).
+    for (index, seat) in seats.iter().enumerate() {
+        if matches!(seat.kind, SeatKind::Builtin(arm) if arm != pharmakos_operator::Arm::Easy) {
+            problems.at(
+                &format!("/seats/{index}/arm"),
+                "a nightly arm's `builtin` seat is Easy itself, so it names no other arm",
+            );
+        }
     }
 }
 
@@ -806,6 +821,12 @@ fn read_kind(root: &Path, base: &str, seat: &Json, problems: &mut Problems) -> O
             format!("a `{kind}` seat {why}, so it takes no `{key}`"),
         );
     }
+    if kind != "builtin" && seat.get("arm").is_some() {
+        problems.at(
+            &format!("{base}/arm"),
+            format!("a `{kind}` seat is not the built-in operator, so it takes no `arm`"),
+        );
+    }
     match kind {
         "sealed" => {
             let Some(Json::String(relative)) = seat.get("sealed") else {
@@ -832,7 +853,26 @@ fn read_kind(root: &Path, base: &str, seat: &Json, problems: &mut Problems) -> O
             Some(SeatKind::Playbook(relative.clone()))
         }
         "safe" => Some(SeatKind::Safe),
-        _ => Some(SeatKind::Builtin),
+        _ => match seat.get("arm") {
+            None => Some(SeatKind::Builtin(pharmakos_operator::Arm::Easy)),
+            Some(Json::String(name)) if pharmakos_operator::Arm::of_name(name).is_some() => {
+                pharmakos_operator::Arm::of_name(name).map(SeatKind::Builtin)
+            }
+            Some(_) => {
+                let names: Vec<&str> = pharmakos_operator::Arm::ALL
+                    .iter()
+                    .map(|arm| arm.name())
+                    .collect();
+                problems.at(
+                    &format!("{base}/arm"),
+                    format!(
+                        "must be one of {}: the way of Easy the seat plays",
+                        names.join(", ")
+                    ),
+                );
+                None
+            }
+        },
     }
 }
 
