@@ -19,6 +19,15 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Lay buried cable and put Stakes on the roll.** A Build Stake can lay a cable between two of
+  your own Stakes inside its holding: name the two Stakes, and its build drones dig the run,
+  lay the cable two voxels under the ground and cover it, a voxel at a time. Your Keybearer can
+  commission a Stake it has vouched for by hand, putting it on your roll, and strike it off
+  again. Two Stakes on the roll joined by whole cable are Commissioned. A cable is cut only by
+  a blast, a charge or an enemy's dig that reaches it, and you are told once; the Stakes beyond
+  the cut work as Vouched until drones lay it again, if the Build Stake rebuilds what is
+  destroyed. Your own digs leave your cable alone, and no enemy sees your cables (decisions-log
+  item 266).
 - **A Sentry says when it reads a challenge.** Your feed tells you when one of your Sentries'
   challenges has run its time, and whether the contact answered: "A Sentry of seat 0 challenged
   another seat's Raider, and no answer came." (decisions-log item 264).

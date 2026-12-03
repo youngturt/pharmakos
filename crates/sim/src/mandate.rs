@@ -876,15 +876,19 @@ fn work_request(
     }
 }
 
-/// Whether the Build target at `row` is a wall, whose voxels are paid for one
-/// at a time rather than bought whole (S2's `site`).
+/// Whether the Build target at `row` is a wall or a cable, whose voxels are
+/// paid for one at a time rather than bought whole (S2's `site`; S4's slice
+/// 3).
 pub(crate) fn is_wall(world: &World, row: usize) -> bool {
     let targets = world.targets();
     targets
         .wall_tops()
         .get(row)
         .is_some_and(|top| *top != crate::tables::NO_WALL)
-        || targets.blueprints().get(row).copied() == Some(StructureKind::Wall.id())
+        || targets
+            .blueprints()
+            .get(row)
+            .is_some_and(|blueprint| StructureKind::id_is_by_the_voxel(*blueprint))
 }
 
 /// Whether the Build target at `row` of `beacon` is to be bought: nothing has

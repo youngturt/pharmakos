@@ -35,12 +35,26 @@ impl World {
     }
 
     /// The grade in force at `beacon`, or `None` for a beacon with no live
-    /// row.
+    /// row: its pressed record, read with whether the seat's network joined
+    /// it at the last tick's end ([`crate::cable::Network`]).
     #[must_use]
     pub fn grade_in_force(&self, beacon: BeaconId) -> Option<Grade> {
         let row = self.beacons.row_of(beacon).ok()?;
         let record = *self.beacons.pressed().get(row.index())?;
-        Some(crate::holdfast::grade_in_force(record))
+        Some(crate::holdfast::grade_in_force(
+            record,
+            self.network.is_joined(row.index()),
+        ))
+    }
+
+    /// Whether the seat's network joins `beacon` to another Stake on the
+    /// roll, as the last tick's end worked it out: `false` for a beacon with
+    /// no live row.
+    #[must_use]
+    pub fn is_joined(&self, beacon: BeaconId) -> bool {
+        self.beacons
+            .row_of(beacon)
+            .is_ok_and(|row| self.network.is_joined(row.index()))
     }
 
     /// The grade the pressed record at `beacon` holds on its own, or `None`
@@ -68,8 +82,9 @@ impl World {
         ))
     }
 
-    /// Put `press` on `beacon`'s pressed record directly, telling no line:
-    /// `false` for a beacon with no live row.
+    /// Apply `press` to `beacon`'s pressed record directly, telling no line
+    /// and checking nothing: `false` for a beacon with no live row, or a
+    /// record the press would leave unreadable (a commission with no vouch).
     ///
     /// Fixture API: a playbook presses through a `press` row
     /// ([`World::commit_press`]), which checks the Ledger's entry and tells
@@ -79,11 +94,11 @@ impl World {
             return false;
         };
         match self.beacons.pressed_mut().get_mut(row.index()) {
-            Some(slot) => {
-                *slot |= press.bit();
+            Some(slot) if crate::holdfast::Pressed::is_known(press.applied(*slot)) => {
+                *slot = press.applied(*slot);
                 true
             }
-            None => false,
+            _ => false,
         }
     }
 
@@ -120,9 +135,11 @@ impl World {
     /// # Errors
     ///
     /// [`StepFailure::NotEntered`] for a vouch at a beacon the Ledger has not
-    /// entered ([`crate::holdfast::may_vouch`]), and
-    /// [`StepFailure::BeaconGone`] for a beacon with no live row; both press
-    /// nothing.
+    /// entered ([`crate::holdfast::may_vouch`]),
+    /// [`StepFailure::NotVouchedByHand`] for a commission at a beacon whose
+    /// record holds no hand vouch ([`crate::holdfast::may_commission`]), and
+    /// [`StepFailure::BeaconGone`] for a beacon with no live row; each
+    /// presses nothing.
     pub(crate) fn commit_press(
         &mut self,
         seat: SeatId,
@@ -146,12 +163,12 @@ impl World {
         // A press the record already holds commits and changes nothing,
         // entered or not: a founding Stake the match setting vouched may be
         // vouched again before the Ledger has entered it.
-        if self
+        let record = *self
             .beacons
             .pressed()
             .get(index)
-            .is_some_and(|record| record & press.bit() != 0)
-        {
+            .ok_or(StepFailure::BeaconGone)?;
+        if press.holds(record) {
             return Ok(());
         }
         match press {
@@ -160,6 +177,12 @@ impl World {
                     return Err(StepFailure::NotEntered);
                 }
             }
+            Press::Commission => {
+                if !crate::holdfast::may_commission(record) {
+                    return Err(StepFailure::NotVouchedByHand);
+                }
+            }
+            Press::Strike => {}
         }
         let at = *self
             .beacons
@@ -171,14 +194,16 @@ impl World {
             .pressed_mut()
             .get_mut(index)
             .ok_or(StepFailure::BeaconGone)?;
-        if *slot & press.bit() != 0 {
-            return Ok(());
-        }
-        *slot |= press.bit();
-        let mut emission = Emission::of(EventKind::StakeVouched)
+        *slot = press.applied(*slot);
+        let (kind, value) = match press {
+            Press::Vouch => (EventKind::StakeVouched, i64::from(VouchedBy::Press.id())),
+            Press::Commission => (EventKind::StakeCommissioned, 0),
+            Press::Strike => (EventKind::StakeStruck, 0),
+        };
+        let mut emission = Emission::of(kind)
             .seat(seat)
             .at(Position::from_array(at))
-            .value(i64::from(VouchedBy::Press.id()));
+            .value(value);
         if let Ok(asset) = AssetId::of_beacon(beacon) {
             emission = emission.subject(asset);
         }

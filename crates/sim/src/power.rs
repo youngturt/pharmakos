@@ -444,7 +444,10 @@ impl PowerRules {
     #[must_use]
     pub const fn structure_draw(&self, kind: StructureKind) -> i32 {
         match kind {
-            StructureKind::Generator | StructureKind::Autocannon | StructureKind::Wall => 0,
+            StructureKind::Generator
+            | StructureKind::Autocannon
+            | StructureKind::Wall
+            | StructureKind::Cable => 0,
             StructureKind::Mortar => self.mortar_draw,
             StructureKind::SurveyPost => self.survey_post_draw,
             StructureKind::ResonanceSpire => self.spire_draw,

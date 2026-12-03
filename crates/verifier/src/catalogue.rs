@@ -988,6 +988,22 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // S4's slice 3: a `cable_to` on a target that is not a `cable`, and a
+    // cable's ends that are not two different Stakes of the seat's own
+    // named by `b_NN` (or a turned cable). Questions about the file alone,
+    // so the structure stage's.
+    Entry {
+        code: "E0518",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    Entry {
+        code: "E0519",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until

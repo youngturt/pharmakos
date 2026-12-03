@@ -892,7 +892,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // settlement enters its seats' Stakes.
     assert_eq!(
         hex(rules().rules_hash()),
-        "5f144cbaad870bfa",
+        "6066f51c7f115a09",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1618,7 +1618,7 @@ fn the_wire_ids_of_the_new_enums_are_dense_and_unique() {
     let materials: Vec<u8> = Material::ALL.iter().map(|m| m.raw()).collect();
     assert_eq!(
         materials,
-        (0..34).collect::<Vec<u8>>(),
+        (0..38).collect::<Vec<u8>>(),
         "material ids are dense from air at zero"
     );
     assert!(Material::AIR.is_air() && !Material::AIR.is_solid());
@@ -1643,7 +1643,7 @@ fn the_wire_ids_of_the_new_enums_are_dense_and_unique() {
         assert_eq!(UnitKind::from_id(kind.id()), Some(kind));
     }
     let structures: Vec<u8> = StructureKind::ALL.iter().map(|k| k.id()).collect();
-    assert_eq!(structures, (1..=7).collect::<Vec<u8>>());
+    assert_eq!(structures, (1..=8).collect::<Vec<u8>>());
     for kind in StructureKind::ALL {
         assert_eq!(StructureKind::from_id(kind.id()), Some(kind));
     }

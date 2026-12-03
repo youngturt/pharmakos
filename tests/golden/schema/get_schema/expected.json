@@ -559,6 +559,9 @@
         },
         "wall_box": {
           "$ref": "#/$defs/Area"
+        },
+        "cable_to": {
+          "$ref": "#/$defs/BeaconRef"
         }
       }
     },
@@ -3850,7 +3853,9 @@
       "description": "`gp.v1.PressRow.Kind`. A playbook on disk carries the value name verbatim.",
       "enum": [
         "KIND_UNSPECIFIED",
-        "VOUCH"
+        "VOUCH",
+        "COMMISSION",
+        "STRIKE"
       ]
     },
     "ProtectedAsset": {
@@ -3961,6 +3966,9 @@
       "properties": {
         "anchor": {
           "$ref": "#/$defs/Location"
+        },
+        "cable_to": {
+          "$ref": "#/$defs/BeaconRef"
         }
       }
     },

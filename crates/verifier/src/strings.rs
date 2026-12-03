@@ -656,6 +656,18 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    of a round. Vouch for this one in a later round.",
     },
     Text {
+        code: "E0518",
+        message: "a `{id}` target carries a `cable_to`; only a `cable` target has a far end.",
+        beginner: "Only a cable joins two Stakes. Leave `cable_to` out, or make this target a \
+                   cable.",
+    },
+    Text {
+        code: "E0519",
+        message: "{why}.",
+        beginner: "A cable runs between two of your own Stakes, named by their names (b_00, \
+                   b_01 and so on), and it is never turned.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1149,6 +1161,24 @@ pub const FIX_RANK_NEAREST: &str = "Rank it by nearest";
 pub const FIX_COVERAGE_UNCOVERED: &str = "Pick only what you do not cover yet";
 /// E0411's Fix.
 pub const FIX_DROP_COVERAGE: &str = "Leave the coverage out";
+/// `E0519`'s `{why}` for an anchor that is not a `beacon_anchor` by `b_NN`.
+pub(crate) const CABLE_ANCHOR_NOT_A_STAKE: &str =
+    "a cable's `anchor` is a `beacon_anchor` naming one of your own Stakes by `b_NN`";
+
+/// `E0519`'s `{why}` for an end that is not one of the seat's own Stakes by
+/// `b_NN`.
+pub(crate) const CABLE_END_NOT_OWN: &str = "a cable's ends are your own Stakes, named by `b_NN`";
+
+/// `E0519`'s `{why}` for an end named by a description.
+pub(crate) const CABLE_END_DESCRIBED: &str =
+    "a cable's ends are Stakes named by `b_NN`, never by a description";
+
+/// `E0519`'s `{why}` for two ends naming one Stake.
+pub(crate) const CABLE_ONE_STAKE: &str = "a cable joins two different Stakes";
+
+/// `E0519`'s `{why}` for a turned cable.
+pub(crate) const CABLE_TURNED: &str = "a cable is not turned";
+
 /// `E0509`'s Fix: a box only a `wall` target fills.
 pub const FIX_DROP_WALL_BOX: &str = "Leave the box out";
 /// E0601's Fix: accept the shortfall, so the beacons past the supply stay

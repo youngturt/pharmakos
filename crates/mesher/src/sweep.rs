@@ -71,7 +71,7 @@ const CLOCKWISE_FRONT: bool = true;
 /// darker shade of its base. PLACEHOLDER: the S2 rows' colours — owner, at S6's art pass.
 /// They are art like the rows above; a seat's wall colour says only who built it, never
 /// whose the wall is now (that is the sim's reading, E14).
-pub const PALETTE: [[u8; 3]; 24] = [
+pub const PALETTE: [[u8; 3]; 25] = [
     [0, 0, 0],       // 0 air, never emitted
     [133, 133, 143], // 1 stone
     [107, 79, 51],   // 2 dirt
@@ -96,6 +96,7 @@ pub const PALETTE: [[u8; 3]; 24] = [
     [126, 101, 41],  // 21 ore A, cracked twice
     [57, 134, 151],  // 22 ore B, cracked once
     [44, 104, 117],  // 23 ore B, cracked twice
+    [196, 92, 52],   // 24 buried cable (S4's slice 3), any seat's
 ];
 
 /// The palette ids by what each row draws, so the client's wire lookup and the tests read
@@ -147,6 +148,9 @@ pub mod palette {
     pub const ORE_B_CRACKED_ONCE: u8 = 22;
     /// Ore B cracked twice.
     pub const ORE_B_CRACKED_TWICE: u8 = 23;
+    /// A buried cable, any seat's (S4's slice 3): a seat is sent only its
+    /// own, and a spectator with no fog every seat's.
+    pub const CABLE: u8 = 24;
 }
 
 /// The per-face shading factor, in 256ths, indexed by [`Face::index`].

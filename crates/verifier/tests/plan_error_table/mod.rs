@@ -83,6 +83,8 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::ClearRefused { .. } => ("ClearRefused", Row::Refused(&["E0515"])),
         PlanError::RotationOutOfRange { .. } => ("RotationOutOfRange", Row::Refused(&["E0505"])),
         PlanError::WallBoxOffAWall { .. } => ("WallBoxOffAWall", Row::Refused(&["E0509"])),
+        PlanError::CableToOffACable { .. } => ("CableToOffACable", Row::Refused(&["E0518"])),
+        PlanError::CableEnds(_) => ("CableEnds", Row::Refused(&["E0519", "E0101"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
             ("RepairThresholdOutOfRange", Row::Refused(&["E0501"]))
@@ -125,7 +127,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 44;
+pub(crate) const VARIANTS: usize = 46;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -208,6 +210,8 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0010_a_blueprint_other_than_the_generator",
         "e0115_a_rote_of_more_cards_than_this_build_compiles",
         "e0516_a_rote_for_a_machine_that_runs_none",
+        "e0518_a_far_end_on_a_target_that_is_not_a_cable",
+        "e0519_a_cable_joining_one_stake",
     ]
     .into_iter()
     .map(|name| (name.to_owned(), case(name)))
@@ -287,6 +291,10 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
         PlanError::WallBoxOffAWall {
             blueprint: String::new(),
         },
+        PlanError::CableToOffACable {
+            blueprint: String::new(),
+        },
+        PlanError::CableEnds(""),
         PlanError::AreaInsideOut,
         PlanError::RepairThresholdOutOfRange { found: 0 },
         PlanError::WallWithoutBox,
@@ -363,6 +371,8 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::TooManyCards { .. }
         | PlanError::RotationOutOfRange { .. }
         | PlanError::WallBoxOffAWall { .. }
+        | PlanError::CableToOffACable { .. }
+        | PlanError::CableEnds(_)
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

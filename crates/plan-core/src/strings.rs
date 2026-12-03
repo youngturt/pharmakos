@@ -122,6 +122,12 @@ pub const ROW_RECYCLE_NO_STRUCTURE: &str = "recycle a structure the row does not
 /// `press` with `kind: VOUCH` (S4's slice 2): the Keybearer vouches for the
 /// Stake by hand.
 pub const ROW_PRESS_VOUCH: &str = "vouch for it by hand";
+/// `press` with `kind: COMMISSION` (S4's slice 3): the Keybearer puts the
+/// Stake on the seat's roll.
+pub const ROW_PRESS_COMMISSION: &str = "put it on the roll by hand";
+/// `press` with `kind: STRIKE` (S4's slice 3): the Keybearer takes the Stake
+/// off the seat's roll.
+pub const ROW_PRESS_STRIKE: &str = "strike it from the roll by hand";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `add_build_target`.
@@ -843,6 +849,11 @@ pub const BLUEPRINT_RESONANCE_SPIRE: &str = "Resonance Spire";
 pub const BLUEPRINT_WALL: &str = "Wall";
 /// The Sentry (S4's slice 1).
 pub const BLUEPRINT_SENTRY: &str = "Sentry";
+/// A buried cable (S4's slice 3).
+pub const BLUEPRINT_CABLE: &str = "Cable";
+/// Before a cable target's far end: "add a build target: Cable at `b_00`, to
+/// `b_01`".
+pub const CABLE_TO: &str = "to";
 
 /// A rendering whose line, character or chip count passed what it is
 /// counted in (E22): refused rather than saturated.

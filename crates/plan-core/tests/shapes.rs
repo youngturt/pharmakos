@@ -602,6 +602,7 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
             ("resonance_spire", false, true),
             ("wall", true, false),
             ("sentry", true, false),
+            ("cable", true, false),
         ]
     );
     // Each answer is the verifier's: a Build target of each kind its table

@@ -598,10 +598,19 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.AddBuildTargetRow".int
 /// is the only `on` this row accepts — a description (`vent`, `seam`,
 /// `covered`) names no one target to remove — and carry-over replaces such a
 /// target by feature id too (docs/design/targeting.md, "Sites").
+///
+/// A `cable` target is named by its two ends (S4's slice 3): `anchor` is the
+/// `beacon_anchor` its target names, `cable_to` its far end, each by
+/// `beacon_id`, in either order. Removing it stops the drones; what they laid
+/// stays in the ground, and carries marks while it is whole.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RemoveBuildTargetRow {
     #[prost(message, optional, tag="1")]
     pub anchor: ::core::option::Option<Location>,
+    /// The far end of the `cable` target to remove. Set only to remove a
+    /// cable; on any other removal it is refused.
+    #[prost(message, optional, tag="2")]
+    pub cable_to: ::core::option::Option<BeaconRef>,
 }
 impl ::prost::Name for RemoveBuildTargetRow {
 const NAME: &'static str = "RemoveBuildTargetRow";
@@ -704,9 +713,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow".into()
 /// presses nothing twice, and a press the record already holds commits and
 /// changes nothing.
 ///
-/// Every kind of press shares this row. Slice 2 builds the vouch; the
-/// commission arrives with slice 3, and the underwrite, the oath and the
-/// strike with later stages, each a value added at the end of `Kind`.
+/// Every kind of press shares this row. Slice 2 builds the vouch; slice 3
+/// the commission and the strike; the underwrite and the oath arrive with
+/// later stages, each a value added at the end of `Kind`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PressRow {
     /// Which press. Required.
@@ -728,6 +737,21 @@ pub mod press_row {
         /// entered fails its step with the reason `not_entered` and presses
         /// nothing.
         Vouch = 1,
+        /// The commission (S4's slice 3; holdfast.md, sections 6 and 8, the
+        /// speaking rules): the Keybearer puts the beacon on the seat's roll.
+        /// Only a beacon vouched by hand may be commissioned: one whose record
+        /// holds no hand vouch fails its step with the reason
+        /// `not_vouched_by_hand` and presses nothing. Commissioned is in force at
+        /// a beacon on the roll while Vouched is in force there and whole cable
+        /// joins it, directly or through other such beacons, to another beacon on
+        /// the roll where Vouched is in force; otherwise the beacon is set apart
+        /// and works as Vouched, and returns by itself when the check passes
+        /// again.
+        Commission = 2,
+        /// The strike (holdfast.md, section 8): the Keybearer takes the beacon off
+        /// the seat's roll. A beacon not on the roll is struck by nothing: the
+        /// press commits and changes nothing.
+        Strike = 3,
     }
     impl Kind {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -738,6 +762,8 @@ pub mod press_row {
             match self {
                 Self::Unspecified => "KIND_UNSPECIFIED",
                 Self::Vouch => "VOUCH",
+                Self::Commission => "COMMISSION",
+                Self::Strike => "STRIKE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -745,6 +771,8 @@ pub mod press_row {
             match value {
                 "KIND_UNSPECIFIED" => Some(Self::Unspecified),
                 "VOUCH" => Some(Self::Vouch),
+                "COMMISSION" => Some(Self::Commission),
+                "STRIKE" => Some(Self::Strike),
                 _ => None,
             }
         }
@@ -952,8 +980,10 @@ pub struct BuildTarget {
     /// it, until S2's `site` lane gave it an effect (S2's plan, E8). S4's
     /// slice 1 adds `sentry`, the tower that runs a rote
     /// (docs/design/holdfast.md, section 12), refused the same way until
-    /// slice 1's sim lane gives it an effect. These five are every id a Build
-    /// target names before S4's licensed blueprints.
+    /// slice 1's sim lane gives it an effect. S4's slice 3 adds `cable`, a run
+    /// of buried cable between two of the seat's Stakes (holdfast.md, section
+    /// 8), which is not a structure: see `cable_to`. These six are every id a
+    /// Build target names before S4's licensed blueprints.
     #[prost(string, tag="1")]
     pub blueprint_id: ::prost::alloc::string::String,
     /// Where it goes. Must lie inside one of your own spheres: inside the
@@ -1032,6 +1062,33 @@ pub struct BuildTarget {
     /// Not `box`, which Rust reserves as a keyword.
     #[prost(message, optional, tag="5")]
     pub wall_box: ::core::option::Option<Area>,
+    /// A `cable` target's far end (S4's slice 3; docs/design/holdfast.md,
+    /// section 8): the other of the two Stakes the cable joins. Its near end is
+    /// `anchor`, which on a `cable` target is a `beacon_anchor` naming one of
+    /// the seat's own Stakes by `beacon_id`; this names the other the same way,
+    /// and the two are different Stakes. A description (`safest`, `nearest`, a
+    /// selector) names no Stake to join, so only `beacon_id` is read here.
+    ///
+    /// The run follows the ground between the two Stakes' columns: a straight
+    /// run of columns, each holding one cable voxel `materials.cable_depth_voxels`
+    /// below the ground's top as it lies when that column is laid. Build drones
+    /// of the beacon whose mandate holds the target lay it, one voxel at a time,
+    /// at `structures.cable_cost_per_voxel` and `structures.cable_ms_per_voxel`
+    /// each, and only where the voxel lies inside that beacon's holding: a
+    /// column outside it is not laid. The two Stakes' own columns are their
+    /// footings and hold no cable; the cable meets each key-core there. A
+    /// cable carries marks only between Stakes on the
+    /// seat's roll (`PressRow.Kind.COMMISSION`), and only while every column of
+    /// its run between them holds the seat's cable. It is cut when the ground
+    /// is removed to its depth: a blast, a charge, or another seat's dig; a
+    /// seat's own digs leave its own cable alone. A cut is told
+    /// once, where it happened; drones re-lay the missing length only under
+    /// `rebuild_destroyed`, as a wall's.
+    ///
+    /// Required on a `cable` target and refused on any other. A cable's
+    /// `rotation_quarter_turns` is 0.
+    #[prost(message, optional, tag="6")]
+    pub cable_to: ::core::option::Option<BeaconRef>,
 }
 impl ::prost::Name for BuildTarget {
 const NAME: &'static str = "BuildTarget";
@@ -3621,6 +3678,21 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 3000
         #[prost(int32, tag="13")]
         pub press_vouch_ms: i32,
+        /// A commission press (`kind: COMMISSION`; S4's slice 3, holdfast.md,
+        /// section 6), priced as the vouch is.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 3000
+        #[prost(int32, tag="14")]
+        pub press_commission_ms: i32,
+        /// A strike press (`kind: STRIKE`; holdfast.md, section 8).
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 3000
+        #[prost(int32, tag="15")]
+        pub press_strike_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";
@@ -4467,6 +4539,24 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// 1000
         #[prost(uint32, tag="14")]
         pub sentry_challenge_ms: u32,
+        /// A `cable` target's price per voxel of its run (S4's slice 3;
+        /// holdfast.md, section 8: "at a price and a time per voxel of length"),
+        /// paid as each voxel is laid.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 1
+        #[prost(uint32, tag="15")]
+        pub cable_cost_per_voxel: u32,
+        /// A `cable` target's time per voxel of its run: the drone digs the
+        /// trench, lays the cable and covers it. The sim reads it at load,
+        /// refused unless it is a positive whole number of ticks.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 1000
+        #[prost(uint32, tag="16")]
+        pub cable_ms_per_voxel: u32,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";
@@ -4673,6 +4763,17 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Collapse".i
         /// E14: 1
         #[prost(uint32, tag="3")]
         pub bedrock_layers_voxels: u32,
+        /// How deep a cable lies (S4's slice 3; holdfast.md, section 8): each
+        /// column's cable voxel is this many voxels below the ground's top as it
+        /// lies when the column is laid, so only removing the ground to that
+        /// depth cuts it (a charge, a deep enough crater, another seat's dig). 0 is refused at
+        /// load: a cable on the surface is not buried.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 2
+        #[prost(uint32, tag="4")]
+        pub cable_depth_voxels: u32,
     }
     /// Nested message and enum types in `Materials`.
     pub mod materials {

@@ -975,6 +975,10 @@ pub enum StepFailure {
     /// the last settlement, under any match setting but Warm start. The row
     /// presses nothing.
     NotEntered,
+    /// A commission press at a beacon whose record holds no hand vouch (S4's
+    /// slice 3; `docs/design/holdfast.md`, section 8: only a Stake vouched by
+    /// hand may be put on the roll). The row presses nothing.
+    NotVouchedByHand,
 }
 
 impl StepFailure {
@@ -983,7 +987,7 @@ impl StepFailure {
     /// `tests/interpreter.rs`'s `every_step_failure_has_a_unique_id` walks it,
     /// which is what makes the ordering claim checked rather than asserted —
     /// the array was out of order when it was only a doc comment.
-    pub const ALL: [StepFailure; 22] = [
+    pub const ALL: [StepFailure; 23] = [
         StepFailure::Timeout,
         StepFailure::NoTarget,
         StepFailure::NoPath,
@@ -1006,6 +1010,7 @@ impl StepFailure {
         StepFailure::RoteUnwritten,
         StepFailure::NoStructureThere,
         StepFailure::NotEntered,
+        StepFailure::NotVouchedByHand,
     ];
 
     /// The id `not_own` carried until S1: **retired, never reused**. It told a
@@ -1040,6 +1045,7 @@ impl StepFailure {
             StepFailure::RoteUnwritten => 21,
             StepFailure::NoStructureThere => 22,
             StepFailure::NotEntered => 23,
+            StepFailure::NotVouchedByHand => 24,
         }
     }
 
@@ -1069,6 +1075,7 @@ impl StepFailure {
             StepFailure::RoteUnwritten => "rote_unwritten",
             StepFailure::NoStructureThere => "no_structure_there",
             StepFailure::NotEntered => "not_entered",
+            StepFailure::NotVouchedByHand => "not_vouched_by_hand",
         }
     }
 

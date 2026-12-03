@@ -1583,10 +1583,12 @@ message VocabularyEntry {
 
   // On an entry of GetVocabularyResponse.blueprints, how a Build target of that
   // blueprint is anchored, read from the verifier's own table: POINT (a voxel,
-  // or `on` a feature) or BOX (a wall, which fills a `wall_box` and is anchored
-  // on a voxel inside it). ANCHOR_SHAPE_UNSPECIFIED, left out, on every
-  // other entry. On the JSON-RPC wire it is lower case (decisions-log item 80):
-  // "point", "box". Static, the same for every seat. (S3's `fixq`.)
+  // or `on` a feature), BOX (a wall, which fills a `wall_box` and is anchored
+  // on a voxel inside it) or STAKES (a cable, between two of the seat's own
+  // Stakes: a `beacon_anchor` and a `cable_to`; S4's slice 3).
+  // ANCHOR_SHAPE_UNSPECIFIED, left out, on every other entry. On the JSON-RPC
+  // wire it is lower case (decisions-log item 80): "point", "box", "stakes".
+  // Static, the same for every seat. (S3's `fixq`.)
   AnchorShape anchor_shape = 6;
 
   // On an entry of GetVocabularyResponse.blueprints for a structure that
@@ -1602,6 +1604,8 @@ message VocabularyEntry {
     POINT = 1;
     // A box filled by a wall, its anchor a voxel inside it.
     BOX = 2;
+    // A cable between two of the seat's own Stakes (S4's slice 3).
+    STAKES = 3;
   }
 }
 
@@ -2747,6 +2751,13 @@ message GetViewResponse {
 //
 //     33  bedrock
 //
+//    And a buried cable (S4's slice 3), by the seat that laid it. A seat is
+//    sent only its own: another seat's is drawn as the map made that voxel,
+//    which the gateway's fog does wherever the seat looks:
+//
+//     34  cable, seat 0                     36  cable, seat 2
+//     35  cable, seat 1                     37  cable, seat 3
+//
 //    ADDITIVE ONLY: a new material takes the next free value and nothing is
 //    ever renumbered. A DECODER DRAWS NOTHING FOR A VALUE IT DOES NOT KNOW —
 //    which is what lets a material be added without breaking a client built
@@ -2938,6 +2949,10 @@ message ViewEntity {
     GRADE_UNSPECIFIED = 0;
     UNKEYED = 1;
     VOUCHED = 2;
+    // On the seat's roll and joined by whole cable to another Stake on it
+    // (S4's slice 3). A Stake on the roll that the network does not join is
+    // set apart: its `grade` is VOUCHED and its `pressed` COMMISSIONED.
+    COMMISSIONED = 3;
   }
 
   // A primitive look (S3's `probw`; client-wire-rulings, `fixq` 2: presentation

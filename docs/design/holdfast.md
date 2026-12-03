@@ -237,10 +237,16 @@ design taps one.
 
 **It is hard to cut, and cutting it is deliberate.** Units walk over it. Light fire does nothing
 to it. It is cut only when the ground is removed down to its depth: a demolition charge, a crater
-deep enough, or digging. A seat's own mining and terraforming leave its own cable alone. A cut is
-a named event that says where ("the cable B1 to B3 was cut at 4:12"); the Stakes beyond the cut
-leave that part of the network on the next tick; and build drones re-lay the missing length if
-the Build writ is set to rebuild.
+deep enough, or digging. A seat's own mining and terraforming leave its own cable alone; an
+enemy's levelling dig takes it as it takes the ground (decisions-log item 266 (3)). A cut is a
+named event that
+says where ("the cable B1 to B3 was cut at 4:12"); the Stakes beyond the cut leave that part of
+the network on the next tick; and build drones re-lay the missing length if the Build writ is set
+to rebuild.
+
+**Its run.** A straight run of columns between the two Stakes' columns. A Stake's own column is
+its footing, so the cable lies in every column between the two and meets each key-core there; it
+is whole when every one of those columns holds the seat's cable (decisions-log item 266 (2)).
 
 **It cannot be seen** by an enemy: it is under the ground. An enemy can guess which Stakes are
 joined; it cannot read the network off the map.
@@ -448,7 +454,7 @@ owner as its own batch:
 | Can a ward join the network? | Not until a hand vouches for it (item 229, point 69). Whether a guarantor can is open. |
 | A ward is later vouched by hand. | It stops being a ward. It keeps Vouched if its guarantor falls, and may be commissioned. |
 | A cable is cut. | The Stakes beyond the cut leave that part of the network on the next tick. A Stake with no join left works as Vouched. Build drones re-lay the length if the writ is set to rebuild. |
-| Can a cable be seen, tapped or cut by accident? | No. It is buried: an enemy cannot see it, nothing taps it, and only removing the ground to its depth cuts it. A seat's own mining and terraforming leave it alone. |
+| Can a cable be seen, tapped or cut by accident? | No. It is buried: an enemy cannot see it, nothing taps it, and only removing the ground to its depth cuts it: a blast, a charge or an enemy's dig. A seat's own mining and terraforming leave it alone. |
 | Can a cable cross ground I do not hold? | No. Its run must lie inside the holding of the Build Stake that lays it. Open country between two clusters is crossed by driving Stakes across it, or later by radio. |
 | Can a Stake with no Build writ lay or mend cable? | No. A Build Stake whose holding contains the run does it. |
 | The Stake at one end of a cable falls. | The cable joins nothing and is left in the ground. A new Stake driven there must be vouched, commissioned and named as the end of a run again. |
@@ -499,8 +505,8 @@ owner as its own batch:
   kinds and reasons are added at the end (AGENTS.md section 5, the event vocabulary).
 - **A cable is its own build target kind and its own material**, not a wall, with free material
   ids added; its name in code is `cable`, because "wire" already means the protocol format there.
-  Only a Build Stake lays it, inside its own holding; a seat's own Build and Mine digs skip its
-  cable voxels.
+  Only a Build Stake lays it, inside its own holding; a seat's own digs pass over its cable
+  voxels, and another seat's take them (decisions-log item 266 (3)).
 - **The reserved proto seam is left alone.** Installing a rote is a new interface row; the
   `program {builtin|script}` seam carries nothing (AGENTS.md section 2).
 - **Every duration, price and depth is a rules row**, stamped into the rules hash.

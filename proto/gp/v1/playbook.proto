@@ -549,8 +549,17 @@ message AddBuildTargetRow {
 // is the only `on` this row accepts — a description (`vent`, `seam`,
 // `covered`) names no one target to remove — and carry-over replaces such a
 // target by feature id too (docs/design/targeting.md, "Sites").
+//
+// A `cable` target is named by its two ends (S4's slice 3): `anchor` is the
+// `beacon_anchor` its target names, `cable_to` its far end, each by
+// `beacon_id`, in either order. Removing it stops the drones; what they laid
+// stays in the ground, and carries marks while it is whole.
 message RemoveBuildTargetRow {
   Location anchor = 1;
+
+  // The far end of the `cable` target to remove. Set only to remove a
+  // cable; on any other removal it is refused.
+  BeaconRef cable_to = 2;
 }
 
 // The Ledger's licences (spec section 8; decisions-log item 153 (3); S3's plan,
@@ -655,9 +664,9 @@ message InstallRoteRow {
 // presses nothing twice, and a press the record already holds commits and
 // changes nothing.
 //
-// Every kind of press shares this row. Slice 2 builds the vouch; the
-// commission arrives with slice 3, and the underwrite, the oath and the
-// strike with later stages, each a value added at the end of `Kind`.
+// Every kind of press shares this row. Slice 2 builds the vouch; slice 3
+// the commission and the strike; the underwrite and the oath arrive with
+// later stages, each a value added at the end of `Kind`.
 message PressRow {
   // Which press. Required.
   Kind kind = 1;
@@ -674,6 +683,23 @@ message PressRow {
     // entered fails its step with the reason `not_entered` and presses
     // nothing.
     VOUCH = 1;
+
+    // The commission (S4's slice 3; holdfast.md, sections 6 and 8, the
+    // speaking rules): the Keybearer puts the beacon on the seat's roll.
+    // Only a beacon vouched by hand may be commissioned: one whose record
+    // holds no hand vouch fails its step with the reason
+    // `not_vouched_by_hand` and presses nothing. Commissioned is in force at
+    // a beacon on the roll while Vouched is in force there and whole cable
+    // joins it, directly or through other such beacons, to another beacon on
+    // the roll where Vouched is in force; otherwise the beacon is set apart
+    // and works as Vouched, and returns by itself when the check passes
+    // again.
+    COMMISSION = 2;
+
+    // The strike (holdfast.md, section 8): the Keybearer takes the beacon off
+    // the seat's roll. A beacon not on the roll is struck by nothing: the
+    // press commits and changes nothing.
+    STRIKE = 3;
   }
 }
 
@@ -817,8 +843,10 @@ message BuildTarget {
   // it, until S2's `site` lane gave it an effect (S2's plan, E8). S4's
   // slice 1 adds `sentry`, the tower that runs a rote
   // (docs/design/holdfast.md, section 12), refused the same way until
-  // slice 1's sim lane gives it an effect. These five are every id a Build
-  // target names before S4's licensed blueprints.
+  // slice 1's sim lane gives it an effect. S4's slice 3 adds `cable`, a run
+  // of buried cable between two of the seat's Stakes (holdfast.md, section
+  // 8), which is not a structure: see `cable_to`. These six are every id a
+  // Build target names before S4's licensed blueprints.
   string blueprint_id = 1;
 
   // Where it goes. Must lie inside one of your own spheres: inside the
@@ -896,6 +924,33 @@ message BuildTarget {
   // voxel inside the box; its `rotation_quarter_turns` is 0.
   // Not `box`, which Rust reserves as a keyword.
   Area wall_box = 5;
+
+  // A `cable` target's far end (S4's slice 3; docs/design/holdfast.md,
+  // section 8): the other of the two Stakes the cable joins. Its near end is
+  // `anchor`, which on a `cable` target is a `beacon_anchor` naming one of
+  // the seat's own Stakes by `beacon_id`; this names the other the same way,
+  // and the two are different Stakes. A description (`safest`, `nearest`, a
+  // selector) names no Stake to join, so only `beacon_id` is read here.
+  //
+  // The run follows the ground between the two Stakes' columns: a straight
+  // run of columns, each holding one cable voxel `materials.cable_depth_voxels`
+  // below the ground's top as it lies when that column is laid. Build drones
+  // of the beacon whose mandate holds the target lay it, one voxel at a time,
+  // at `structures.cable_cost_per_voxel` and `structures.cable_ms_per_voxel`
+  // each, and only where the voxel lies inside that beacon's holding: a
+  // column outside it is not laid. The two Stakes' own columns are their
+  // footings and hold no cable; the cable meets each key-core there. A
+  // cable carries marks only between Stakes on the
+  // seat's roll (`PressRow.Kind.COMMISSION`), and only while every column of
+  // its run between them holds the seat's cable. It is cut when the ground
+  // is removed to its depth: a blast, a charge, or another seat's dig; a
+  // seat's own digs leave its own cable alone. A cut is told
+  // once, where it happened; drones re-lay the missing length only under
+  // `rebuild_destroyed`, as a wall's.
+  //
+  // Required on a `cable` target and refused on any other. A cable's
+  // `rotation_quarter_turns` is 0.
+  BeaconRef cable_to = 6;
 }
 
 // An axis-aligned box of voxels, inclusive at both ends. Protected areas,

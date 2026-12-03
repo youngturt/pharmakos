@@ -1606,10 +1606,12 @@ pub struct VocabularyEntry {
     pub locked: ::core::option::Option<::prost::alloc::string::String>,
     /// On an entry of GetVocabularyResponse.blueprints, how a Build target of that
     /// blueprint is anchored, read from the verifier's own table: POINT (a voxel,
-    /// or `on` a feature) or BOX (a wall, which fills a `wall_box` and is anchored
-    /// on a voxel inside it). ANCHOR_SHAPE_UNSPECIFIED, left out, on every
-    /// other entry. On the JSON-RPC wire it is lower case (decisions-log item 80):
-    /// "point", "box". Static, the same for every seat. (S3's `fixq`.)
+    /// or `on` a feature), BOX (a wall, which fills a `wall_box` and is anchored
+    /// on a voxel inside it) or STAKES (a cable, between two of the seat's own
+    /// Stakes: a `beacon_anchor` and a `cable_to`; S4's slice 3).
+    /// ANCHOR_SHAPE_UNSPECIFIED, left out, on every other entry. On the JSON-RPC
+    /// wire it is lower case (decisions-log item 80): "point", "box", "stakes".
+    /// Static, the same for every seat. (S3's `fixq`.)
     #[prost(enumeration="vocabulary_entry::AnchorShape", tag="6")]
     pub anchor_shape: i32,
     /// On an entry of GetVocabularyResponse.blueprints for a structure that
@@ -1630,6 +1632,8 @@ pub mod vocabulary_entry {
         Point = 1,
         /// A box filled by a wall, its anchor a voxel inside it.
         Box = 2,
+        /// A cable between two of the seat's own Stakes (S4's slice 3).
+        Stakes = 3,
     }
     impl AnchorShape {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1641,6 +1645,7 @@ pub mod vocabulary_entry {
                 Self::Unspecified => "ANCHOR_SHAPE_UNSPECIFIED",
                 Self::Point => "POINT",
                 Self::Box => "BOX",
+                Self::Stakes => "STAKES",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1649,6 +1654,7 @@ pub mod vocabulary_entry {
                 "ANCHOR_SHAPE_UNSPECIFIED" => Some(Self::Unspecified),
                 "POINT" => Some(Self::Point),
                 "BOX" => Some(Self::Box),
+                "STAKES" => Some(Self::Stakes),
                 _ => None,
             }
         }
@@ -3257,6 +3263,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetViewResponse".i
 ///
 ///      33  bedrock
 ///
+///     And a buried cable (S4's slice 3), by the seat that laid it. A seat is
+///     sent only its own: another seat's is drawn as the map made that voxel,
+///     which the gateway's fog does wherever the seat looks:
+///
+///      34  cable, seat 0                     36  cable, seat 2
+///      35  cable, seat 1                     37  cable, seat 3
+///
 ///     ADDITIVE ONLY: a new material takes the next free value and nothing is
 ///     ever renumbered. A DECODER DRAWS NOTHING FOR A VALUE IT DOES NOT KNOW —
 ///     which is what lets a material be added without breaking a client built
@@ -3516,6 +3529,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".i
         Unspecified = 0,
         Unkeyed = 1,
         Vouched = 2,
+        /// On the seat's roll and joined by whole cable to another Stake on it
+        /// (S4's slice 3). A Stake on the roll that the network does not join is
+        /// set apart: its `grade` is VOUCHED and its `pressed` COMMISSIONED.
+        Commissioned = 3,
     }
     impl Grade {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3527,6 +3544,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".i
                 Self::Unspecified => "GRADE_UNSPECIFIED",
                 Self::Unkeyed => "UNKEYED",
                 Self::Vouched => "VOUCHED",
+                Self::Commissioned => "COMMISSIONED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3535,6 +3553,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewEntity.Look".i
                 "GRADE_UNSPECIFIED" => Some(Self::Unspecified),
                 "UNKEYED" => Some(Self::Unkeyed),
                 "VOUCHED" => Some(Self::Vouched),
+                "COMMISSIONED" => Some(Self::Commissioned),
                 _ => None,
             }
         }

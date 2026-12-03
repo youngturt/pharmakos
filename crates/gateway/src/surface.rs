@@ -3022,7 +3022,14 @@ impl Surface {
             | EventKind::StakeVouched
             | EventKind::CardSkipped
             // Item 264: a seat's own Sentry's challenge, read.
-            | EventKind::ChallengeRead => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::ChallengeRead
+            // Item 266: the roll and the cables are their seat's alone
+            // (`holdfast.md`, section 13: an enemy sees no cable and no
+            // holdfast event).
+            | EventKind::StakeCommissioned
+            | EventKind::StakeStruck
+            | EventKind::CableCut
+            | EventKind::CableWhole => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -3364,7 +3371,7 @@ impl Surface {
         // One decode, verified, compiled and priced, as `submit_plan` seals
         // (S3's `vfyq2`, fix pass 1, item 3).
         match self.qualify(seat, playbook_jsonc.to_owned())? {
-            sealed::Qualified::Sealable { unfiled, .. } => Ok(unfiled),
+            sealed::Qualified::Sealable { unfiled, .. } => Ok(*unfiled),
             sealed::Qualified::Refused { report } => Err(Error::new(
                 crate::error::Code::NoQualifyingPlan,
                 said!(
@@ -4464,10 +4471,18 @@ fn push_own_licence_facts(
                 pharmakos_proto::json::grammar::quoted(&name)
             ))
         };
+        let pressed = world.pressed_grade(beacon).ok_or_else(unread)?;
         let facts = pharmakos_verifier::StakeHoldfast {
-            vouched: world.pressed_grade(beacon).ok_or_else(unread)?
-                >= pharmakos_sim::holdfast::Grade::Vouched,
+            vouched: pressed >= pharmakos_sim::holdfast::Grade::Vouched,
             entered: world.is_entered(beacon).ok_or_else(unread)?,
+            roll: match (
+                pressed == pharmakos_sim::holdfast::Grade::Commissioned,
+                world.is_joined(beacon),
+            ) {
+                (false, _) => pharmakos_verifier::Roll::Off,
+                (true, false) => pharmakos_verifier::Roll::SetApart,
+                (true, true) => pharmakos_verifier::Roll::Joined,
+            },
         };
         scope.set_holdfast(&name, facts).map_err(refused)?;
     }
@@ -5393,7 +5408,10 @@ mod tests {
         // skipped cards (`holdfast.md`, section 13).
         //
         // Plus item 264's `challenge_read`: a seat's own Sentry's challenge.
-        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1);
+        //
+        // Plus S4's slice 3's four, `stake_commissioned`, `stake_struck`,
+        // `cable_cut` and `cable_whole`: a seat's own roll and cables.
+        assert_eq!(private, 13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4);
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
             Ok(Audience::World { .. })

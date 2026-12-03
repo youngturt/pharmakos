@@ -583,8 +583,8 @@ impl Tuning {
 
     /// An asset's threat (S2's plan, decision 12), in thousandths of a hit
     /// point per second: its kind's weapon from its row, and zero for a kind
-    /// with no weapon. A commander carries none (spec section 4) and a wall
-    /// is ground, not a gun. A beacon is read as unarmed: the core's gun is
+    /// with no weapon. A commander carries none (spec section 4), and a wall
+    /// and a cable are ground, not guns. A beacon is read as unarmed: the core's gun is
     /// the one a beacon carries, and whether another seat's beacon is its core
     /// is on no wire (`gateway.proto`'s `BeaconSummary.core`), so the model is
     /// blind to an enemy core's gun, which stands inside that seat's own
@@ -593,7 +593,7 @@ impl Tuning {
         let t = &self.threats;
         match asset {
             Asset::Unit(UnitKind::Commander)
-            | Asset::Structure(StructureKind::Wall)
+            | Asset::Structure(StructureKind::Wall | StructureKind::Cable)
             | Asset::Beacon => 0,
             Asset::Unit(UnitKind::BuildDrone) => t.build_drone,
             Asset::Unit(UnitKind::MiningDrone) => t.mining_drone,

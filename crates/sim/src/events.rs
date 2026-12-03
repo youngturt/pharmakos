@@ -449,11 +449,36 @@ pub enum EventKind {
     /// Stake, so this is how a Challenge card is seen to run, whether it then
     /// fires (`fired_on_card`) or stays quiet (which no other line tells).
     ChallengeRead,
+    /// A Keybearer put a Stake on its seat's roll by a commission press (S4's
+    /// slice 3; `holdfast.md`, sections 6 and 8). `seat` is the beacon's
+    /// seat, `subject` the beacon, `at` its place; `value` is 0. Emitted when
+    /// the press row commits, before its `row_committed` line; a commission
+    /// the record already holds emits none. Private to the seat.
+    StakeCommissioned,
+    /// A Keybearer took a Stake off its seat's roll by a strike press (S4's
+    /// slice 3; `holdfast.md`, section 8). `seat`, `subject`, `at` and
+    /// `value` as `stake_commissioned`'s; a strike at a Stake not on the roll
+    /// emits none. Private to the seat.
+    StakeStruck,
+    /// A whole cable was cut (S4's slice 3; `holdfast.md`, section 8: "a cut
+    /// is a named event that says where"). Told once, on the tick the sim
+    /// first finds a column of the run that holds none of the seat's cable;
+    /// the Stakes beyond the cut leave that part of the network from the
+    /// next tick. `seat` is the cable's seat, `subject` its near end (the
+    /// lower beacon id), `at` the first such column from that end, at the
+    /// ground's top, and `value` the far end's asset id
+    /// ([`crate::knowledge::AssetId::raw`]). Private to the seat.
+    CableCut,
+    /// A cable became whole (S4's slice 3): every column of its run holds the
+    /// seat's cable. Told once when it is first laid whole, and again each
+    /// time a cut length is re-laid. `seat`, `subject` and `value` as
+    /// `cable_cut`'s, and `at` the near end's place. Private to the seat.
+    CableWhole,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 68] = [
+    pub const ALL: [EventKind; 72] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -522,6 +547,10 @@ impl EventKind {
         EventKind::StakeVouched,
         EventKind::CardSkipped,
         EventKind::ChallengeRead,
+        EventKind::StakeCommissioned,
+        EventKind::StakeStruck,
+        EventKind::CableCut,
+        EventKind::CableWhole,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -598,6 +627,10 @@ impl EventKind {
             EventKind::StakeVouched => 67,
             EventKind::CardSkipped => 68,
             EventKind::ChallengeRead => 69,
+            EventKind::StakeCommissioned => 70,
+            EventKind::StakeStruck => 71,
+            EventKind::CableCut => 72,
+            EventKind::CableWhole => 73,
         }
     }
 
@@ -673,6 +706,10 @@ impl EventKind {
             67 => Some(EventKind::StakeVouched),
             68 => Some(EventKind::CardSkipped),
             69 => Some(EventKind::ChallengeRead),
+            70 => Some(EventKind::StakeCommissioned),
+            71 => Some(EventKind::StakeStruck),
+            72 => Some(EventKind::CableCut),
+            73 => Some(EventKind::CableWhole),
             _ => None,
         }
     }
@@ -751,6 +788,10 @@ impl EventKind {
             EventKind::StakeVouched => "stake_vouched",
             EventKind::CardSkipped => "card_skipped",
             EventKind::ChallengeRead => "challenge_read",
+            EventKind::StakeCommissioned => "stake_commissioned",
+            EventKind::StakeStruck => "stake_struck",
+            EventKind::CableCut => "cable_cut",
+            EventKind::CableWhole => "cable_whole",
         }
     }
 

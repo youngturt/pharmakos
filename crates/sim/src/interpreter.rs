@@ -297,6 +297,10 @@ pub enum Anchor {
     /// `on` a feature: its `on` column, chosen when the step starts
     /// ([`crate::targeting::on_vent`]).
     On(FeatureSpec),
+    /// A `cable` target's two ends (S4's slice 3): the seat's own Stakes by
+    /// their `b_NN` ordinals, the anchor's first and `cable_to`'s second,
+    /// resolved when the row commits.
+    Cable([u32; 2]),
 }
 
 impl Anchor {
@@ -320,6 +324,9 @@ pub enum Removal {
         /// The anchor column the name spells.
         anchor: [i32; 2],
     },
+    /// The `cable` target between these two of the seat's own Stakes, by
+    /// their `b_NN` ordinals, in either order (S4's slice 3).
+    Cable([u32; 2]),
 }
 
 /// One Build target as a row writes it: its blueprint, its anchor, and its
@@ -364,6 +371,8 @@ pub struct InterfaceTimes {
     install_rote: i32,
     recycle_structure: i32,
     press_vouch: i32,
+    press_commission: i32,
+    press_strike: i32,
 }
 
 impl InterfaceTimes {
@@ -424,6 +433,11 @@ impl InterfaceTimes {
                 times.recycle_structure_ms,
             )?,
             press_vouch: rate("interface_times.press_vouch_ms", times.press_vouch_ms)?,
+            press_commission: rate(
+                "interface_times.press_commission_ms",
+                times.press_commission_ms,
+            )?,
+            press_strike: rate("interface_times.press_strike_ms", times.press_strike_ms)?,
         })
     }
 
@@ -701,6 +715,8 @@ impl Row {
             Row::RecycleStructure { .. } => i64::from(times.recycle_structure),
             Row::Press { press } => match press {
                 crate::holdfast::Press::Vouch => i64::from(times.press_vouch),
+                crate::holdfast::Press::Commission => i64::from(times.press_commission),
+                crate::holdfast::Press::Strike => i64::from(times.press_strike),
             },
             Row::Settings {
                 fields, targets, ..
@@ -1516,7 +1532,7 @@ fn compile_row(
             })
         }
         gp::v1::interface_row::Row::RemoveBuildTarget(remove) => Ok(Row::RemoveTarget {
-            anchor: compile_removal(remove.anchor.as_ref(), names)?,
+            anchor: compile_removal(remove.anchor.as_ref(), remove.cable_to.as_ref(), names)?,
         }),
         gp::v1::interface_row::Row::QueueStructure(queue) => {
             // S3 lifts the row for the Resonance Spire alone (E4); every other
@@ -1527,14 +1543,15 @@ fn compile_row(
         }
         gp::v1::interface_row::Row::InstallRote(install) => compile_install(install, names),
         gp::v1::interface_row::Row::Press(press) => {
-            match gp::v1::press_row::Kind::try_from(press.kind) {
-                Ok(gp::v1::press_row::Kind::Vouch) => Ok(Row::Press {
-                    press: crate::holdfast::Press::Vouch,
-                }),
+            let press = match gp::v1::press_row::Kind::try_from(press.kind) {
+                Ok(gp::v1::press_row::Kind::Vouch) => crate::holdfast::Press::Vouch,
+                Ok(gp::v1::press_row::Kind::Commission) => crate::holdfast::Press::Commission,
+                Ok(gp::v1::press_row::Kind::Strike) => crate::holdfast::Press::Strike,
                 Ok(gp::v1::press_row::Kind::Unspecified) | Err(_) => {
-                    Err(PlanError::UnsetEnum("press.kind"))
+                    return Err(PlanError::UnsetEnum("press.kind"));
                 }
-            }
+            };
+            Ok(Row::Press { press })
         }
         gp::v1::interface_row::Row::RecycleStructure(recycle) => {
             let structure = recycle
@@ -2068,7 +2085,7 @@ fn compile_wall_box(
         Anchor::Voxel([x, y, z]) => {
             columns.contains(i32::from(*x), i32::from(*y)) && lz <= *z && *z <= hz
         }
-        Anchor::On(_) => false,
+        Anchor::On(_) | Anchor::Cable(_) => false,
     };
     if !inside {
         return Err(PlanError::WallAnchorOutsideBox);
@@ -2198,6 +2215,16 @@ fn compile_build_target(
             blueprint: target.blueprint_id.clone(),
         });
     }
+    // A far end is a `cable` target's alone (S4's slice 3), refused elsewhere
+    // as a box off a wall is (the verifier's E0518).
+    if target.cable_to.is_some() && target.blueprint_id != "cable" {
+        return Err(PlanError::CableToOffACable {
+            blueprint: target.blueprint_id.clone(),
+        });
+    }
+    if target.blueprint_id == "cable" {
+        return compile_cable_target(target);
+    }
     let blueprint = match target.blueprint_id.as_str() {
         "generator" => crate::tables::StructureKind::Generator,
         "autocannon" => crate::tables::StructureKind::Autocannon,
@@ -2229,6 +2256,55 @@ fn compile_build_target(
         },
         wall,
     })
+}
+
+/// A `cable` target (S4's slice 3; `BuildTarget.cable_to`): its two ends,
+/// each one of the seat's own Stakes named by `b_NN`, and two different
+/// Stakes (the verifier's E0519). A cable is not turned.
+fn compile_cable_target(target: &gp::v1::BuildTarget) -> Result<Target, PlanError> {
+    if target.rotation_quarter_turns != 0 {
+        return Err(PlanError::CableEnds("a cable is not turned"));
+    }
+    let near = match target.anchor.as_ref().and_then(|at| at.place.as_ref()) {
+        Some(gp::v1::location::Place::BeaconAnchor(beacon)) => own_ordinal(beacon)?,
+        _ => {
+            return Err(PlanError::CableEnds(
+                "a cable's `anchor` is a `beacon_anchor` naming one of your own Stakes by `b_NN`",
+            ));
+        }
+    };
+    let far = target.cable_to.as_ref().ok_or(PlanError::CableEnds(
+        "a cable names its far end in `cable_to`",
+    ))?;
+    let far = own_ordinal(far)?;
+    if near == far {
+        return Err(PlanError::CableEnds("a cable joins two different Stakes"));
+    }
+    Ok(Target {
+        blueprint: crate::tables::StructureKind::Cable.id(),
+        anchor: Anchor::Cable([near, far]),
+        build: BuildOrder {
+            order: target.order,
+            rotation: QuarterTurns::NONE,
+        },
+        wall: None,
+    })
+}
+
+/// The ordinal of one of the seat's own Stakes named by `b_NN`, as a cable's
+/// end names it.
+fn own_ordinal(beacon: &gp::v1::BeaconRef) -> Result<u32, PlanError> {
+    match beacon.r#ref.as_ref() {
+        Some(gp::v1::beacon_ref::Ref::BeaconId(id)) => match crate::tables::parse_beacon_name(id) {
+            Some(crate::tables::BeaconName::Own(ordinal)) => Ok(ordinal),
+            _ => Err(PlanError::CableEnds(
+                "a cable's ends are your own Stakes, named by `b_NN`",
+            )),
+        },
+        _ => Err(PlanError::CableEnds(
+            "a cable's ends are Stakes named by `b_NN`, never by a description",
+        )),
+    }
 }
 
 /// One area, as its centre in whole voxels and its footprint.
@@ -2311,9 +2387,24 @@ fn compile_anchor(
 /// (targeting.md, "Sites").
 fn compile_removal(
     place: Option<&gp::v1::Location>,
+    cable_to: Option<&gp::v1::BeaconRef>,
     names: &Names<'_>,
 ) -> Result<Removal, PlanError> {
     let location = place.ok_or(PlanError::MissingBlock("location"))?;
+    // A cable is named by its two ends (S4's slice 3): a `beacon_anchor` and
+    // a `cable_to`, each one of the seat's own Stakes by `b_NN`.
+    if let Some(far) = cable_to {
+        let Some(gp::v1::location::Place::BeaconAnchor(near)) = location.place.as_ref() else {
+            return Err(PlanError::CableEnds(
+                "a cable to remove is named by a `beacon_anchor` and a `cable_to`",
+            ));
+        };
+        let ends = [own_ordinal(near)?, own_ordinal(far)?];
+        if ends[0] == ends[1] {
+            return Err(PlanError::CableEnds("a cable joins two different Stakes"));
+        }
+        return Ok(Removal::Cable(ends));
+    }
     match location.place.as_ref() {
         Some(gp::v1::location::Place::Voxel(voxel)) => Ok(Removal::Voxel(names.voxel(voxel)?)),
         Some(gp::v1::location::Place::On(reference)) => match reference.r#ref.as_ref() {
@@ -3217,6 +3308,16 @@ pub enum PlanError {
         /// The blueprint the target names.
         blueprint: String,
     },
+    /// A `cable_to` on a Build target whose blueprint is not `cable` (S4's
+    /// slice 3; the verifier's E0518).
+    CableToOffACable {
+        /// The blueprint the target names.
+        blueprint: String,
+    },
+    /// A `cable` target, or a cable's removal, whose ends are not two
+    /// different Stakes of the seat's own named by `b_NN`, or a turned cable
+    /// (S4's slice 3; the verifier's E0519). Says which.
+    CableEnds(&'static str),
     /// An area whose `min` exceeds its `max` in x or y: a box that holds no
     /// column (the verifier's E0406 at plan time).
     AreaInsideOut,
@@ -3564,6 +3665,10 @@ impl core::fmt::Display for PlanError {
                 "a `rotation_quarter_turns` of {found} is past three quarter turns"
             ),
             PlanError::WallBoxOffAWall { blueprint } => wall_box_off_a_wall(f, blueprint),
+            PlanError::CableToOffACable { blueprint } => write!(
+                f,
+                "a `{blueprint}` target carries a `cable_to`; only a `cable` target has a far end"
+            ),
             PlanError::AreaInsideOut => {
                 write!(f, "an area's `min` exceeds its `max` in x or y")
             }
@@ -3593,7 +3698,7 @@ impl core::fmt::Display for PlanError {
                 f,
                 "`{id}` is not a feature name of the `vent_<x>_<y>` or `seam_<x>_<y>` form"
             ),
-            PlanError::MisplacedTarget(why) => write!(f, "{why}"),
+            PlanError::CableEnds(why) | PlanError::MisplacedTarget(why) => write!(f, "{why}"),
             PlanError::UnknownBeacon(id) => {
                 write!(
                     f,

@@ -388,6 +388,8 @@ impl Prices {
                 // A wall is priced per voxel and is no blueprint a playbook
                 // names; `BLUEPRINTS` never asks for it.
                 StructureKind::Wall => (None, "structures.wall_cost_per_voxel"),
+                // A cable is priced per voxel of its run, as a wall is.
+                StructureKind::Cable => (None, "structures.cable_cost_per_voxel"),
                 StructureKind::Sentry => (structures.sentry.as_ref(), "structures.sentry"),
             };
             let found = found.ok_or(RulesGap::MissingBlock(field))?;
@@ -827,6 +829,7 @@ mod tests {
             rotation_quarter_turns: 0,
             order: 0,
             wall_box: None,
+            cable_to: None,
         }
     }
 

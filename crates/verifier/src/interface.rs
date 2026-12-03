@@ -39,6 +39,8 @@
 //! | Install a rote, or turn a Sentry | `interface_times.install_rote_ms` |
 //! | Recycle a structure | `interface_times.recycle_structure_ms` |
 //! | Press a vouch | `interface_times.press_vouch_ms` |
+//! | Press a commission | `interface_times.press_commission_ms` |
+//! | Press a strike | `interface_times.press_strike_ms` |
 //! | Switch mandate type | `interface_times.switch_mandate_ms` |
 //! | Recycle beacon | `interface_times.recycle_ms` |
 //! | `place_beacon` deploy | `interface_times.place_beacon_deploy_ms` |
@@ -165,6 +167,8 @@ pub struct Rates {
     install_rote: Ms,
     recycle_structure: Ms,
     press_vouch: Ms,
+    press_commission: Ms,
+    press_strike: Ms,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -211,6 +215,11 @@ impl Rates {
             )?,
             install_rote: rate("interface_times.install_rote_ms", times.install_rote_ms)?,
             press_vouch: rate("interface_times.press_vouch_ms", times.press_vouch_ms)?,
+            press_commission: rate(
+                "interface_times.press_commission_ms",
+                times.press_commission_ms,
+            )?,
+            press_strike: rate("interface_times.press_strike_ms", times.press_strike_ms)?,
             recycle_structure: rate(
                 "interface_times.recycle_structure_ms",
                 times.recycle_structure_ms,
@@ -322,12 +331,26 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         // One rate, whether the row installs, turns or both.
         Some(interface_row::Row::InstallRote(_)) => WideMs::of(rates.install_rote),
         Some(interface_row::Row::RecycleStructure(_)) => WideMs::of(rates.recycle_structure),
-        // A press, at its kind's rate: the vouch is the one kind S4's slice 2
-        // builds, and a press of no kind is refused by the structure stage
+        // A press, at its kind's rate, as the sim prices it (S4's slices 2
+        // and 3). A press of no kind is refused by the structure stage
         // (`E0111`) and an unknown one by the enum check (`E0018`), so a kind
         // the verifier cannot name is priced as the vouch it would be read
         // as nowhere.
-        Some(interface_row::Row::Press(_)) => WideMs::of(rates.press_vouch),
+        Some(interface_row::Row::Press(press)) => {
+            match pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind) {
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Commission) => {
+                    WideMs::of(rates.press_commission)
+                }
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Strike) => {
+                    WideMs::of(rates.press_strike)
+                }
+                Ok(
+                    pharmakos_proto::gp::v1::press_row::Kind::Vouch
+                    | pharmakos_proto::gp::v1::press_row::Kind::Unspecified,
+                )
+                | Err(_) => WideMs::of(rates.press_vouch),
+            }
+        }
         None => WideMs::ZERO,
     }
 }
@@ -669,6 +692,38 @@ mod tests {
         assert_eq!(rates.build_target(), Ms::new(2500));
     }
 
+    /// Each kind of press is priced by its own row, as the sim prices it
+    /// (S4's slice 3): three different times read back as three.
+    #[test]
+    fn each_kind_of_press_takes_its_own_time() {
+        use pharmakos_proto::gp::v1::press_row::Kind;
+        let mut message = rules().message().clone();
+        if let Some(times) = message.interface_times.as_mut() {
+            times.press_vouch_ms = 1000;
+            times.press_commission_ms = 2000;
+            times.press_strike_ms = 4000;
+        }
+        let table = RulesTable::from_message(&message).expect("the table loads");
+        let rates = Rates::from_rules(&table).expect("the rates read");
+        let press = |kind: pharmakos_proto::gp::v1::press_row::Kind| InterfaceRow {
+            row: Some(interface_row::Row::Press(
+                pharmakos_proto::gp::v1::PressRow { kind: kind.into() },
+            )),
+        };
+        assert_eq!(
+            row_ms(&press(Kind::Vouch), &rates),
+            WideMs::of(Ms::new(1000))
+        );
+        assert_eq!(
+            row_ms(&press(Kind::Commission), &rates),
+            WideMs::of(Ms::new(2000))
+        );
+        assert_eq!(
+            row_ms(&press(Kind::Strike), &rates),
+            WideMs::of(Ms::new(4000))
+        );
+    }
+
     #[test]
     fn a_missing_or_negative_rate_is_refused_rather_than_free() {
         let mut message = rules().message().clone();
@@ -797,6 +852,7 @@ mod tests {
             order: 0,
             rotation_quarter_turns: 0,
             wall_box: None,
+            cable_to: None,
         };
         let settings = MandateSettings {
             roe: 0,

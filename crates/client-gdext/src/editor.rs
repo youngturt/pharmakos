@@ -829,6 +829,9 @@ pub enum RuleEditRefusal {
     /// The blueprint names no anchor shape this build knows (`VocabularyEntry.anchor_shape`
     /// unset or unknown): no anchor pick is guessed for it.
     NoAnchorShape,
+    /// The blueprint is a cable, laid between two Stakes (`AnchorShape::Stakes`; S4's slice 3),
+    /// and this editor has no pick for two Stakes: the file is where it is written.
+    NoStakesPick,
     /// The route of the text an edit is made against could not be read, so the step a Visit
     /// & change number row appends cannot be named for the gateway to write its value into.
     RouteUnread,
@@ -893,6 +896,7 @@ impl RuleEditRefusal {
             Self::NotThisKind(_) => "not_this_kind",
             Self::ArmNotHere(_) => "arm_not_here",
             Self::NoAnchorShape => "no_anchor_shape",
+            Self::NoStakesPick => "no_stakes_pick",
             Self::RouteUnread => "route_unread",
             Self::NoVocabulary => "no_vocabulary",
             Self::NotInRule => "not_in_rule",
@@ -3295,6 +3299,11 @@ impl Editor {
             }
             Ok((_, vocabulary::AnchorShape::Unnamed)) => {
                 Err(self.refuse_rule_edit(RuleEditRefusal::NoAnchorShape))
+            }
+            // A cable is written in the file until the editor picks two
+            // Stakes (decisions-log item 266 (8)).
+            Ok((_, vocabulary::AnchorShape::Stakes)) => {
+                Err(self.refuse_rule_edit(RuleEditRefusal::NoStakesPick))
             }
             Err(refusal) => Err(self.refuse_rule_edit(refusal)),
         }
@@ -7291,6 +7300,7 @@ mod tests {
             | RuleEditRefusal::NotThisKind(_)
             | RuleEditRefusal::ArmNotHere(_)
             | RuleEditRefusal::NoAnchorShape
+            | RuleEditRefusal::NoStakesPick
             | RuleEditRefusal::RouteUnread
             | RuleEditRefusal::NoVocabulary
             | RuleEditRefusal::NotInRule
@@ -7328,6 +7338,7 @@ mod tests {
             RuleEditRefusal::NotThisKind(""),
             RuleEditRefusal::ArmNotHere(""),
             RuleEditRefusal::NoAnchorShape,
+            RuleEditRefusal::NoStakesPick,
             RuleEditRefusal::RouteUnread,
             RuleEditRefusal::NoVocabulary,
             RuleEditRefusal::NotInRule,

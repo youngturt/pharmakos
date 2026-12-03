@@ -151,6 +151,11 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             "a `{}` target carries a `wall_box`; only a `wall` target fills a box",
             quoted(blueprint)
         ),
+        E::CableToOffACable { blueprint } => said!(
+            "a `{}` target carries a `cable_to`; only a `cable` target has a far end",
+            quoted(blueprint)
+        ),
+        E::CableEnds(why) => said!("{}", *why),
         E::AreaInsideOut => "an area's `min` exceeds its `max` in x or y".into(),
         E::RepairThresholdOutOfRange { found } => said!(
             "a `repair_threshold_pct` of {} is past 100 percent of a structure's hit points",

@@ -135,6 +135,7 @@ fn entered() -> StakeHoldfast {
     StakeHoldfast {
         vouched: false,
         entered: true,
+        ..StakeHoldfast::default()
     }
 }
 
@@ -165,6 +166,7 @@ fn a_vouch_at_a_stake_the_ledger_has_not_entered_is_refused_at_quick() {
             StakeHoldfast {
                 vouched: true,
                 entered: false,
+                ..StakeHoldfast::default()
             },
         )
         .expect("own");
@@ -317,6 +319,7 @@ fn a_vouched_stake_silences_the_grade_warning_and_the_count_is_the_cards_above()
             StakeHoldfast {
                 vouched: true,
                 entered: true,
+                ..StakeHoldfast::default()
             },
         )
         .expect("own");
@@ -486,6 +489,7 @@ fn every_holdfast_fact_of_the_view_moves_the_report_hash_and_the_default_is_no_f
                     StakeHoldfast {
                         vouched: true,
                         entered: false,
+                        ..StakeHoldfast::default()
                     },
                 )
                 .expect("own")

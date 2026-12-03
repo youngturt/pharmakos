@@ -1451,8 +1451,14 @@ fn commit_row_resolved(
             world.commit_press(seat, beacon, *press, units)?;
         }
         Row::AddTarget { target } => {
+            // A cable is named by its two Stakes and claims no column (S4's
+            // slice 3; [`World::add_cable_target`]).
+            if let Anchor::Cable(ordinals) = target.anchor {
+                return world.add_cable_target(beacon, ordinals, target.build, units);
+            }
             let (at, bound) = match target.anchor {
                 Anchor::Voxel(voxel) => (point_of(voxel), (NO_FEATURE, DESCRIPTION_VOXEL)),
+                Anchor::Cable(_) => return Err(StepFailure::NoTarget),
                 Anchor::On(feature) => {
                     let binding = bindings.get(slot).ok_or(StepFailure::NoTarget)?;
                     if !live(world, binding) {
@@ -1501,6 +1507,9 @@ fn commit_row_resolved(
         Row::RemoveTarget { anchor } => match anchor {
             Removal::Voxel(voxel) => {
                 world.remove_target_at(beacon, point_of(*voxel), units);
+            }
+            Removal::Cable(ordinals) => {
+                world.remove_cable_target(beacon, *ordinals, units);
             }
             Removal::Feature { kind, anchor } => {
                 // A feature index past `u32` is no feature a target is bound
@@ -1575,6 +1584,14 @@ fn commit_row_resolved(
                 // the mandate would buy it a second time
                 // ([`World::replace_build_targets`]). The list goes over as an
                 // iterator, so nothing here allocates inside a tick.
+                world.check_cable_entries(
+                    beacon,
+                    targets.iter().filter_map(|target| match target.anchor {
+                        Anchor::Cable(ordinals) => Some(ordinals),
+                        Anchor::Voxel(_) | Anchor::On(_) => None,
+                    }),
+                    units,
+                )?;
                 let entries = build_entries(targets, bindings, slot, units)?;
                 world
                     .replace_build_targets(beacon, entries, units)
@@ -1728,15 +1745,20 @@ fn build_entries<'a>(
         return Err(StepFailure::IllegalSite);
     }
     Ok(targets.iter().scan(bound.iter(), |read, target| {
-        let (anchor, feature, desc) = match target.anchor {
-            Anchor::Voxel(voxel) => (point_of(voxel), NO_FEATURE, DESCRIPTION_VOXEL),
+        let (anchor, feature, desc, cable) = match target.anchor {
+            Anchor::Voxel(voxel) => (point_of(voxel), NO_FEATURE, DESCRIPTION_VOXEL, None),
             Anchor::On(on) => {
                 let binding = read.next()?;
                 (
                     binding_point(binding)?,
                     binding.feature,
                     on.description_id(),
+                    None,
                 )
+            }
+            // Its anchor is its near Stake's place, read when it is written.
+            Anchor::Cable(ordinals) => {
+                ([Fx::ZERO; 3], NO_FEATURE, DESCRIPTION_VOXEL, Some(ordinals))
             }
         };
         Some(BuildEntry {
@@ -1746,6 +1768,7 @@ fn build_entries<'a>(
             desc,
             build: target.build,
             wall: target.wall,
+            cable,
         })
     }))
 }

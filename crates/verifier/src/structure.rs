@@ -418,6 +418,30 @@ fn check_interface(
                     }
                     Some(_) => {}
                 }
+                // A cable to remove is named by its two Stakes (S4's slice 3).
+                if let (Some(far), Some(anchor)) =
+                    (remove.cable_to.as_ref(), remove.anchor.as_ref())
+                    && anchor.place.is_some()
+                {
+                    let near = match anchor.place.as_ref() {
+                        Some(location::Place::BeaconAnchor(beacon)) => own_stake(beacon),
+                        _ => Err(strings::CABLE_ANCHOR_NOT_A_STAKE),
+                    };
+                    let removal_at = pointer::child(&row_at, "remove_build_target");
+                    let why = match (near, own_stake(far)) {
+                        (Err(why), _) => Some(("anchor", why)),
+                        (_, Err(why)) => Some(("cable_to", why)),
+                        (Ok(near), Ok(far)) if near == far => {
+                            Some(("cable_to", strings::CABLE_ONE_STAKE))
+                        }
+                        (Ok(_), Ok(_)) => None,
+                    };
+                    if let Some((field, why)) = why {
+                        out.emit(
+                            Diag::new("E0519", pointer::child(&removal_at, field)).arg("why", why),
+                        );
+                    }
+                }
             }
             Some(interface_row::Row::InstallRote(install)) => {
                 install_row(&pointer::child(&row_at, "install_rote"), install, out);
@@ -673,6 +697,9 @@ impl Visit for Sites<'_> {
                     Slot::PlaceSite | Slot::Elsewhere | Slot::Broadcast => {
                         self.out.emit(Diag::new("E0408", here));
                     }
+                    // A cable's end is a Stake by `b_NN`: `E0519`'s, from
+                    // the target's own check.
+                    Slot::CableEnd => {}
                 }
             }
             // S3's `toward` (S1's plan, decision 3): legal only in a
@@ -711,6 +738,18 @@ impl Visit for Sites<'_> {
                 .out
                 .emit(Diag::new("E0111", anchor_at).arg("field", "place")),
             Some(_) => {}
+        }
+        // The one blueprint laid between two Stakes (S4's slice 3).
+        if crate::blueprints::joins_two_stakes(&target.blueprint_id) {
+            self.cable_target(at, target);
+            return;
+        }
+        // A far end on any other blueprint is refused, as a box off a wall is.
+        if target.cable_to.is_some() && !target.blueprint_id.is_empty() {
+            self.out.emit(
+                Diag::new("E0518", pointer::child(at, "cable_to"))
+                    .arg_text("id", &target.blueprint_id),
+            );
         }
         // The one blueprint that fills a box (`crate::BLUEPRINT_SLOTS`).
         if crate::blueprints::fills_a_box(&target.blueprint_id) {
@@ -813,6 +852,66 @@ impl Visit for Sites<'_> {
 }
 
 impl Sites<'_> {
+    /// A `cable` target (S4's slice 3; `BuildTarget.cable_to`): its anchor a
+    /// `beacon_anchor` and its `cable_to` each one of the seat's own Stakes
+    /// by `b_NN`, two different ones, and no turn, as the sim's compile
+    /// reads it (`E0519`); no box (`E0509`).
+    fn cable_target(&mut self, at: &str, target: &BuildTarget) {
+        let near = match target
+            .anchor
+            .as_ref()
+            .and_then(|anchor| anchor.place.as_ref())
+        {
+            Some(location::Place::BeaconAnchor(beacon)) => own_stake(beacon),
+            // A missing anchor is `E0101`'s and an empty one `E0111`'s, above.
+            None => return,
+            Some(_) => Err(strings::CABLE_ANCHOR_NOT_A_STAKE),
+        };
+        let Some(far) = target.cable_to.as_ref() else {
+            self.out
+                .emit(Diag::new("E0101", pointer::child(at, "cable_to")).arg("what", "`cable_to`"));
+            return;
+        };
+        let far = own_stake(far);
+        self.cable_ends(at, "anchor", near, far);
+        if target.rotation_quarter_turns != 0 {
+            self.out.emit(
+                Diag::new("E0519", pointer::child(at, "rotation_quarter_turns"))
+                    .arg("why", strings::CABLE_TURNED),
+            );
+        }
+        if target.wall_box.is_some() {
+            self.out.emit(
+                Diag::new("E0509", pointer::child(at, "wall_box"))
+                    .arg_text("id", &target.blueprint_id),
+            );
+        }
+    }
+
+    /// A cable's two ends, read (`own_stake`): each one of the seat's own
+    /// Stakes, and two different ones (`E0519`).
+    fn cable_ends(
+        &mut self,
+        at: &str,
+        anchor: &str,
+        near: Result<u32, &'static str>,
+        far: Result<u32, &'static str>,
+    ) {
+        match (near, far) {
+            (Err(why), _) => self
+                .out
+                .emit(Diag::new("E0519", pointer::child(at, anchor)).arg("why", why)),
+            (_, Err(why)) => self
+                .out
+                .emit(Diag::new("E0519", pointer::child(at, "cable_to")).arg("why", why)),
+            (Ok(near), Ok(far)) if near == far => self.out.emit(
+                Diag::new("E0519", pointer::child(at, "cable_to"))
+                    .arg("why", strings::CABLE_ONE_STAKE),
+            ),
+            (Ok(_), Ok(_)) => {}
+        }
+    }
+
     /// A `wall` target's own shape (S2's plan, decisions 10 and 40; `con4`'s
     /// `BuildTarget.wall_box`): the box is required, the wall is not turned,
     /// its anchor is a voxel inside the box, and the box is tall enough.
@@ -2042,6 +2141,18 @@ fn percent(out: &mut Builder, at: &str, tail: &[&str], found: i64) {
         patch_replace(&here, &number(clamped)),
         Applicability::MaybeIncorrect,
     ));
+}
+
+/// The ordinal of one of the seat's own Stakes a cable's end names by `b_NN`
+/// (S4's slice 3), as the sim's compile reads it, or `E0519`'s `{why}`.
+fn own_stake(beacon: &pharmakos_proto::gp::v1::BeaconRef) -> Result<u32, &'static str> {
+    match beacon.r#ref.as_ref() {
+        Some(beacon_ref::Ref::BeaconId(id)) => match pharmakos_sim::tables::parse_beacon_name(id) {
+            Some(pharmakos_sim::tables::BeaconName::Own(ordinal)) => Ok(ordinal),
+            _ => Err(strings::CABLE_END_NOT_OWN),
+        },
+        _ => Err(strings::CABLE_END_DESCRIBED),
+    }
 }
 
 #[cfg(test)]

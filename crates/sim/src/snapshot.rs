@@ -273,7 +273,15 @@ use serde::{Deserialize, Serialize};
 /// `challenge_unit`, `challenge_since`) and every skip a Sentry has told
 /// (`skip_sentry`, `skip_place`), after `rote_act`. A version-19 file is
 /// refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 20;
+///
+/// **Version 21 is holdfast's slice 3** (S4's plan, step 4; decisions-log item
+/// 266). It adds each Build target's cable ends (`target_cable_near`,
+/// `target_cable_far`, [`crate::tables::BeaconId::NONE`] on a row that is no
+/// cable) and every named cable (`cable_seat`, `cable_near`, `cable_far`,
+/// `cable_bits`: bit 0 whole when last reported, bit 1 ever whole), after
+/// `skip_place`. A pressed record may now hold the commission. A version-20
+/// file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 21;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -730,6 +738,21 @@ pub struct Snapshot {
     pub skip_sentry: Vec<u32>,
     /// Each told skip's card place, from 1.
     pub skip_place: Vec<u8>,
+    /// S4's slice 3 (version 21): each Build target's near cable end, by raw
+    /// beacon id, or [`crate::tables::BeaconId::NONE`]'s on a row that is no
+    /// cable ([`crate::tables::TargetTable::cable_ends`]).
+    pub target_cable_near: Vec<u32>,
+    /// Each Build target's far cable end, as `target_cable_near`.
+    pub target_cable_far: Vec<u32>,
+    /// Each named cable's seat, in the table's order
+    /// ([`crate::cable::CableTable`]).
+    pub cable_seat: Vec<u8>,
+    /// Each named cable's lower end, by raw beacon id.
+    pub cable_near: Vec<u32>,
+    /// Each named cable's higher end, by raw beacon id.
+    pub cable_far: Vec<u32>,
+    /// Each named cable's bits: 1 whole when last reported, 2 ever whole.
+    pub cable_bits: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -939,6 +962,12 @@ impl Default for Snapshot {
             challenge_since: Vec::new(),
             skip_sentry: Vec::new(),
             skip_place: Vec::new(),
+            target_cable_near: Vec::new(),
+            target_cable_far: Vec::new(),
+            cable_seat: Vec::new(),
+            cable_near: Vec::new(),
+            cable_far: Vec::new(),
+            cable_bits: Vec::new(),
         }
     }
 }
@@ -1698,6 +1727,27 @@ impl Snapshot {
                 .iter()
                 .map(|row| row.place)
                 .collect(),
+            target_cable_near: targets.cable_ends().iter().map(|e| e[0].raw()).collect(),
+            target_cable_far: targets.cable_ends().iter().map(|e| e[1].raw()).collect(),
+            cable_seat: world.cables().rows().iter().map(|c| c.seat).collect(),
+            cable_near: world
+                .cables()
+                .rows()
+                .iter()
+                .map(|c| c.ends[0].raw())
+                .collect(),
+            cable_far: world
+                .cables()
+                .rows()
+                .iter()
+                .map(|c| c.ends[1].raw())
+                .collect(),
+            cable_bits: world
+                .cables()
+                .rows()
+                .iter()
+                .map(|c| u8::from(c.reported_whole) | (u8::from(c.ever_whole) << 1))
+                .collect(),
         }
     }
 
@@ -2021,6 +2071,8 @@ impl Snapshot {
         let credit = self.restore_credit(world)?;
 
         let (voxels, chunks, features, bore, generated) = self.restore_store(world, seat_count)?;
+        let cables = self.restore_cables(&beacons, seat_count, &voxels)?;
+        Self::check_cable_targets(&beacons, &targets, &cables)?;
         // A held seam names a seam of the regenerated map, or none: an index
         // past the table, or one naming a vent, describes no beacon this sim
         // builds.
@@ -2065,6 +2117,7 @@ impl Snapshot {
             licences,
             rotes,
             holdfast,
+            cables,
             voxels,
             chunks,
             features,
@@ -2170,6 +2223,15 @@ impl Snapshot {
                 wall_top: self.target_wall_top.clone(),
                 wall_done: flags(&self.target_wall_done, "target_wall_done")?,
                 blocked: self.target_blocked.clone(),
+                cable: if self.target_cable_near.len() == self.target_cable_far.len() {
+                    self.target_cable_near
+                        .iter()
+                        .zip(&self.target_cable_far)
+                        .map(|(near, far)| [BeaconId::new(*near), BeaconId::new(*far)])
+                        .collect()
+                } else {
+                    return Err(SnapshotError::Ragged("target_cable"));
+                },
             },
         ) {
             return Err(SnapshotError::Ragged("target"));
@@ -3112,6 +3174,115 @@ impl Snapshot {
     /// # Errors
     ///
     /// [`SnapshotError::Ragged`].
+    /// Every named cable (S4's slice 3).
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] for columns of unequal length, and
+    /// [`SnapshotError::OutOfRange`] for what no run writes: a seat past the
+    /// match's, an end that is not a live beacon of the cable's seat, two
+    /// ends out of order or the same, the same cable twice, a seat over its
+    /// room, or a bit this build does not define.
+    fn restore_cables(
+        &self,
+        beacons: &crate::tables::BeaconTable,
+        seat_count: u32,
+        voxels: &crate::voxels::VoxelStore,
+    ) -> Result<Vec<crate::cable::Cable>, SnapshotError> {
+        let n = self.cable_seat.len();
+        if self.cable_near.len() != n || self.cable_far.len() != n || self.cable_bits.len() != n {
+            return Err(SnapshotError::Ragged("cable"));
+        }
+        let room = crate::world::seat_cable_room_of(seat_count);
+        let mut rows: Vec<crate::cable::Cable> = Vec::with_capacity(n);
+        for (((seat, near), far), bits) in self
+            .cable_seat
+            .iter()
+            .zip(&self.cable_near)
+            .zip(&self.cable_far)
+            .zip(&self.cable_bits)
+        {
+            let ends = [BeaconId::new(*near), BeaconId::new(*far)];
+            let stands = |end: BeaconId| {
+                beacons.row_of(end).is_ok_and(|row| {
+                    beacons.seats().get(row.index()) == Some(seat)
+                        && beacons.frees().get(row.index()) == Some(&false)
+                })
+            };
+            let held = rows.iter().filter(|row| row.seat == *seat).count();
+            if u32::from(*seat) >= seat_count
+                || near >= far
+                || !stands(ends[0])
+                || !stands(ends[1])
+                || *bits > 3
+                // Whole when last reported, but never whole: no run writes it.
+                || *bits == 1
+                || rows.iter().any(|row| row.seat == *seat && row.ends == ends)
+                || u32::try_from(held).ok().is_none_or(|held| held >= room)
+            {
+                return Err(SnapshotError::OutOfRange("cable"));
+            }
+            // What was last reported is what the voxels say at a tick's
+            // boundary, which is where every save is taken: a file whose
+            // bit disagrees with its own voxels is refused, never corrected.
+            let column = |end: BeaconId| {
+                let row = beacons.row_of(end).ok()?.index();
+                beacons
+                    .positions()
+                    .get(row)
+                    .map(|at| crate::targeting::column_of(*at))
+            };
+            let (Some(near), Some(far)) = (column(ends[0]), column(ends[1])) else {
+                return Err(SnapshotError::OutOfRange("cable"));
+            };
+            let whole = crate::cable::first_gap(voxels, SeatId::new(*seat), near, far).is_none();
+            if whole != (bits & 1 != 0) {
+                return Err(SnapshotError::OutOfRange("cable"));
+            }
+            rows.push(crate::cable::Cable {
+                seat: *seat,
+                ends,
+                reported_whole: bits & 1 != 0,
+                ever_whole: bits & 2 != 0,
+            });
+        }
+        Ok(rows)
+    }
+
+    /// Every cable Build target names a cable of its layer's seat between
+    /// two live Stakes of that seat (S4's slice 3): the pass that forgets a
+    /// cable takes its targets with it, so a file holding one that names
+    /// none describes no world this sim builds.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`] for a target that names no such cable.
+    fn check_cable_targets(
+        beacons: &crate::tables::BeaconTable,
+        targets: &crate::tables::TargetTable,
+        cables: &[crate::cable::Cable],
+    ) -> Result<(), SnapshotError> {
+        for (layer, written) in targets.beacons().iter().zip(targets.cable_ends()) {
+            if *written == crate::tables::NO_CABLE {
+                continue;
+            }
+            let seat = beacons
+                .row_of(*layer)
+                .ok()
+                .and_then(|row| beacons.seats().get(row.index()).copied());
+            let ends = crate::cable::ends_of(written[0], written[1]);
+            let named = seat.is_some_and(|seat| {
+                cables
+                    .iter()
+                    .any(|cable| cable.seat == seat && cable.ends == ends)
+            });
+            if !named {
+                return Err(SnapshotError::OutOfRange("target_cable"));
+            }
+        }
+        Ok(())
+    }
+
     fn restore_holdfast(
         &self,
         seat_count: usize,

@@ -424,7 +424,16 @@ impl Written<'_> {
             let Some(record) = snapshot.beacon_pressed.get(row).copied() else {
                 continue;
             };
-            let grade = pharmakos_sim::holdfast::grade_in_force(record);
+            // The join is the view's fact for the Stake (S4's slice 3),
+            // which the frozen snapshot does not hold: a derived table.
+            let Some(ordinal) = snapshot.beacon_ordinal.get(row).copied() else {
+                continue;
+            };
+            let joined = self
+                .scope
+                .holdfast(&pharmakos_sim::tables::own_beacon_name(ordinal))
+                .joined();
+            let grade = pharmakos_sim::holdfast::grade_in_force(record, joined);
             if spares_its_own(snapshot, *id, grade) {
                 spared.insert(*id);
             }

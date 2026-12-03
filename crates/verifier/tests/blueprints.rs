@@ -76,8 +76,14 @@ fn target(id: &str, anchor: &str, boxed: bool) -> String {
     } else {
         ""
     };
+    // A cable names its far end (S4's slice 3).
+    let far = if slots_of(id).is_some_and(|row| row.anchor == Anchor::TwoStakes) {
+        r#","cable_to":{"beacon_id":"b_01"}"#
+    } else {
+        ""
+    };
     format!(
-        r#"{{"add_build_target":{{"target":{{"blueprint_id":"{id}","anchor":{anchor}{wall_box}}}}}}}"#
+        r#"{{"add_build_target":{{"target":{{"blueprint_id":"{id}","anchor":{anchor}{wall_box}{far}}}}}}}"#
     )
 }
 
@@ -162,6 +168,21 @@ fn a_build_targets_anchor_is_refused_exactly_where_the_table_says() {
     for row in BLUEPRINT_SLOTS.iter().filter(|row| row.build_target) {
         let boxed = row.anchor == Anchor::VoxelInsideBox;
         let anchor = format!("{ROWS}/0/add_build_target/target/anchor");
+        // A cable's anchor is one of the seat's own Stakes by name (S4's
+        // slice 3): `E0519` for a voxel or `on`, and never `E0011`.
+        if row.anchor == Anchor::TwoStakes {
+            let found = codes(&[target(row.id, SELECTOR, false)]);
+            assert!(
+                !has(&found, "E0011", &format!("{anchor}/beacon_anchor")),
+                "{found:?}"
+            );
+            assert!(!found.iter().any(|(code, _)| code == "E0519"), "{found:?}");
+            for refused in [OUTSIDE, r#"{"on":{"feature_id":"vent_0_0"}}"#] {
+                let found = codes(&[target(row.id, refused, false)]);
+                assert!(has(&found, "E0519", &anchor), "{}: {found:?}", row.id);
+            }
+            continue;
+        }
         // A beacon selector: `E0011` for every kind.
         let found = codes(&[target(row.id, SELECTOR, boxed)]);
         assert!(
@@ -200,9 +221,14 @@ fn the_sims_compile_takes_a_build_target_exactly_where_the_table_does() {
     let rules = rules();
     for row in BLUEPRINT_SLOTS {
         let boxed = row.anchor == Anchor::VoxelInsideBox;
+        let anchor = if row.anchor == Anchor::TwoStakes {
+            SELECTOR
+        } else {
+            VOXEL
+        };
         let text = format!(
             r#"{{"schema_version":{{"major":1}},"meta":{{"title":"slots","author_kind":"HUMAN"}},"kind":"PLAYBOOK","declarative":{{"route":[{{"label":"probe","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{}]}}}}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#,
-            target(row.id, VOXEL, boxed)
+            target(row.id, anchor, boxed)
         );
         let playbook: pharmakos_proto::gp::v1::Playbook =
             pharmakos_proto::json::decode(&text).expect("the probe decodes");

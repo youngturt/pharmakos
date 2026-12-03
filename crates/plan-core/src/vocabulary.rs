@@ -137,6 +137,8 @@ pub enum AnchorShape {
     Point,
     /// A box the target fills, its anchor a voxel inside it: a wall.
     Box,
+    /// Between two of the seat's own Stakes: a cable (S4's slice 3).
+    Stakes,
 }
 
 impl AnchorShape {
@@ -146,6 +148,7 @@ impl AnchorShape {
         match self {
             AnchorShape::Point => "POINT",
             AnchorShape::Box => "BOX",
+            AnchorShape::Stakes => "STAKES",
         }
     }
 
@@ -153,6 +156,7 @@ impl AnchorShape {
         match anchor {
             pharmakos_verifier::Anchor::VoxelOrFeature => AnchorShape::Point,
             pharmakos_verifier::Anchor::VoxelInsideBox => AnchorShape::Box,
+            pharmakos_verifier::Anchor::TwoStakes => AnchorShape::Stakes,
         }
     }
 }
@@ -251,6 +255,7 @@ pub const fn blueprint_title(kind: StructureKind) -> &'static str {
         StructureKind::ResonanceSpire => s::BLUEPRINT_RESONANCE_SPIRE,
         StructureKind::Wall => s::BLUEPRINT_WALL,
         StructureKind::Sentry => s::BLUEPRINT_SENTRY,
+        StructureKind::Cable => s::BLUEPRINT_CABLE,
     }
 }
 
@@ -264,7 +269,8 @@ const fn licence_for(kind: StructureKind) -> Option<Licence> {
         | StructureKind::Mortar
         | StructureKind::SurveyPost
         | StructureKind::Wall
-        | StructureKind::Sentry => None,
+        | StructureKind::Sentry
+        | StructureKind::Cable => None,
     }
 }
 

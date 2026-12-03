@@ -1233,8 +1233,8 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 11,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, and revision 11 S4's slice 2 rows"
+        table.revision, 12,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, and revision 12 S4's slice 3 rows"
     );
 
     let pathing = table.pathing.expect("the pathing block");
@@ -2467,6 +2467,7 @@ fn a_wall_target_round_trips_with_its_box() {
             }),
             rotation_quarter_turns: 0,
             order: 2,
+            cable_to: None,
             wall_box: Some(Area {
                 min: Some(Voxel { x: 30, y: 40, z: 5 }),
                 max: Some(Voxel { x: 38, y: 40, z: 7 }),
