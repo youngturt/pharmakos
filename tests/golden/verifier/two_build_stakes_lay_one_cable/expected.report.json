@@ -1,0 +1,60 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0001",
+      "severity": "INFO",
+      "path": "/declarative/route",
+      "message": "the route is at least 32000 ms of walking, between the places it names.",
+      "beginner": "The least time the walking can take; going round anything in the way takes longer."
+    },
+    {
+      "code": "W0717",
+      "severity": "WARNING",
+      "message": "`b_02` rests on the network by the one cable from `b_01` to `b_02`: a cut there sets it apart, and it works as Vouched until the cable is whole again.",
+      "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
+    },
+    {
+      "code": "W0717",
+      "severity": "WARNING",
+      "message": "`b_03` rests on the network by the one cable from `b_01` to `b_03`: a cut there sets it apart, and it works as Vouched until the cable is whole again.",
+      "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
+    }
+  ],
+  "report_hash": "XMHjTBqYqt4=",
+  "rules_hash": "pgbOx1hoFIE=",
+  "plan_fingerprint": "sec/6rHKhyM=",
+  "verifier_version": "0.1.0-s4.6",
+  "size_units": 4,
+  "size_budget": 128
+}
+

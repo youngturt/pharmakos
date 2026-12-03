@@ -44,10 +44,10 @@
       "beginner": "This playbook spends more than the seat is likely to have."
     }
   ],
-  "report_hash": "AmsYrViw4cM=",
+  "report_hash": "Y924AYQs5XI=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "U8kfGBTlM+Y=",
-  "verifier_version": "0.1.0-s4.5",
+  "verifier_version": "0.1.0-s4.6",
   "size_units": 2,
   "size_budget": 128
 }

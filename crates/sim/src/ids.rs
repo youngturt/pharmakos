@@ -239,8 +239,10 @@ pub enum StaleRef {
     PinnedBeacon,
     /// A Build target row, or its beacon, that the tables no longer hold,
     /// met by the mandate's judgment of its site
-    /// ([`crate::mandate::blocked_by`]): the target is never bought, and no
-    /// wait is told of it.
+    /// ([`crate::mandate::blocked_by`]), or a cable target's named cable or
+    /// end Stake, met by the judgment of its run
+    /// ([`crate::site::cable_blocked`]; S4's slice 3): the target is never
+    /// bought or laid, and no wait is told of it.
     TargetBeacon,
 }
 

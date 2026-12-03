@@ -668,6 +668,23 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    b_01 and so on), and it is never turned.",
     },
     Text {
+        code: "E0520",
+        message: "the cable from `{from}` to `{to}` runs through column ({x}, {y}), outside the \
+                  holding of every Build Stake that lays it, so it is never laid there and the \
+                  cable is never whole.",
+        beginner: "A cable is laid only inside the holding of the Build Stake that lays it. Have \
+                   a Build Stake whose holding takes the whole run lay it, or drive a Stake in \
+                   between and lay two shorter cables.",
+    },
+    Text {
+        code: "E0521",
+        message: "`{id}` holds no hand vouch, and {why}, so a commission there fails; a Stake \
+                  goes on the roll only once the commander has vouched for it by hand.",
+        beginner: "Your commander has to vouch for a Stake by hand before commissioning it, and \
+                   can vouch only for a Stake the Ledger has entered, at the end of a round. Add \
+                   the vouch before the commission, or commission it in a later round.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -708,6 +725,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Cards that mark, or fire on a mark, work only at a Stake on your roll that a \
                    whole cable joins to another. Commission the Stake and cable it, or leave \
                    those cards to Stakes that are.",
+    },
+    Text {
+        code: "W0506",
+        message: "`{id}` may hold no hand vouch when this row runs: the vouch this playbook \
+                  presses there may come after it or not at all, and a commission there then \
+                  fails.",
+        beginner: "Put the vouch before the commission, in the same visit, so it is sure to \
+                   come first.",
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
@@ -854,6 +879,37 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   step does; a seat holds one Build target other than a wall on a column, so \
                   this one is not written.",
         beginner: "Two buildings cannot share a column. Move one of them to a column of its own.",
+    },
+    Text {
+        code: "W0715",
+        message: "{sentry}, and {what} may lie in its arc; your build drones lay a cable along \
+                  its run and mend it there, and a Sentry fires on whatever moves in the \
+                  quarter in front of it.",
+        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
+                   included. Your build drones walk the line between the two Stakes to lay the \
+                   cable, and part of it may be in front of this Sentry.",
+    },
+    Text {
+        code: "W0716",
+        message: "`{id}` is on the roll, or a row puts it there, but no whole cable, and no cable \
+                  a Build target lays, joins it to another Stake on the roll; it may be set \
+                  apart, and then works as Vouched: a network needs two.",
+        beginner: "Commissioned works only where whole cable joins a Stake to another Stake on \
+                   your roll. Lay a cable from this Stake to another one you commission.",
+    },
+    Text {
+        code: "W0717",
+        message: "{resting} on the network by the one cable from `{from}` to `{to}`: a cut there \
+                  {after} as Vouched until the cable is whole again.",
+        beginner: "One cut cable takes this Stake off the network. A second cable to another \
+                   Stake on the roll keeps it joined when one is cut.",
+    },
+    Text {
+        code: "W0718",
+        message: "the cable from `{from}` to `{to}` runs under {what} at column ({x}, {y}), whose \
+                  footing no edit reaches, so the cable is never whole while it stands.",
+        beginner: "Nothing can be dug or laid under a building. Run the cable between two Stakes \
+                   whose straight line passes no building of yours.",
     },
     // --- I...: information ---------------------------------------------------
     Text {
@@ -1100,6 +1156,28 @@ pub fn arc_sites(site: (i32, i32), way: bool, more: usize) -> Said {
         (1, false) => pharmakos_proto::said!("{}, and one more Build site,", first),
         (more, true) => pharmakos_proto::said!("{} and {} more Build sites,", first, more),
         (more, false) => pharmakos_proto::said!("{}, and {} more Build sites,", first, more),
+    }
+}
+
+/// `W0715`'s `what`: the first cable run that crosses the arc, by its two
+/// Stakes, and how many more there are (S4's slice 3).
+#[must_use]
+pub fn arc_cables(from: &str, to: &str, more: usize) -> Said {
+    let from = pharmakos_proto::json::grammar::quoted(from);
+    let to = pharmakos_proto::json::grammar::quoted(to);
+    match more {
+        0 => pharmakos_proto::said!("the cable run from {} to {}", from, to),
+        1 => pharmakos_proto::said!(
+            "the cable run from {} to {} and one more cable run",
+            from,
+            to
+        ),
+        more => pharmakos_proto::said!(
+            "the cable run from {} to {} and {} more cable runs",
+            from,
+            to,
+            more
+        ),
     }
 }
 

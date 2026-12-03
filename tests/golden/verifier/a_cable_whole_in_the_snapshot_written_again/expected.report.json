@@ -1,0 +1,39 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0717",
+      "severity": "WARNING",
+      "message": "`b_02` rests on the network by the one cable from `b_01` to `b_02`: a cut there sets it apart, and it works as Vouched until the cable is whole again.",
+      "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
+    },
+    {
+      "code": "W0717",
+      "severity": "WARNING",
+      "message": "`b_03` rests on the network by the one cable from `b_01` to `b_03`: a cut there sets it apart, and it works as Vouched until the cable is whole again.",
+      "beginner": "One cut cable takes this Stake off the network. A second cable to another Stake on the roll keeps it joined when one is cut."
+    }
+  ],
+  "report_hash": "BE/XCcB0+wU=",
+  "rules_hash": "pgbOx1hoFIE=",
+  "plan_fingerprint": "O75ZZTEEJII=",
+  "verifier_version": "0.1.0-s4.6",
+  "size_units": 2,
+  "size_budget": 128
+}
+

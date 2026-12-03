@@ -128,11 +128,31 @@ impl World {
         true
     }
 
+    /// Write a `cable` Build target on `beacon` between the two Stakes of its
+    /// seat its ordinals name, as a committed interface row does
+    /// ([`World::add_cable_target`]), first in the build order.
+    ///
+    /// Fixture API: a playbook writes a cable target through an
+    /// `add_build_target` or a `set_mandate_settings` row.
+    ///
+    /// # Errors
+    ///
+    /// As [`World::add_cable_target`].
+    pub fn add_cable_target_directly(
+        &mut self,
+        beacon: BeaconId,
+        ordinals: [u32; 2],
+    ) -> Result<(), crate::interpreter::StepFailure> {
+        self.add_cable_target(beacon, ordinals, crate::tables::BuildOrder::default(), &())
+            .map(|_| ())
+    }
+
     /// Write a `cable` Build target on `beacon` between the two Stakes of
     /// its seat its ordinals name (S4's slice 3), naming the cable in the
     /// [`crate::cable::CableTable`]. The same cable written again on the
     /// same beacon writes nothing, quietly; one beacon's target and another
-    /// beacon's may name the same cable, and either lays it.
+    /// beacon's may name the same cable, and either lays it. Answers
+    /// the new target's row, or `None` when the beacon already held it.
     ///
     /// # Errors
     ///
@@ -146,7 +166,7 @@ impl World {
         ordinals: [u32; 2],
         build: crate::tables::BuildOrder,
         meter: &dyn crate::seams::Meter,
-    ) -> Result<(), crate::interpreter::StepFailure> {
+    ) -> Result<Option<usize>, crate::interpreter::StepFailure> {
         use crate::interpreter::StepFailure;
         let seat = self.seat_of_beacon(beacon);
         let ends = self
@@ -165,7 +185,7 @@ impl World {
                     && crate::cable::ends_of(written[0], written[1]) == key
             });
         if held {
-            return Ok(());
+            return Ok(None);
         }
         let near = self
             .beacons
@@ -198,7 +218,7 @@ impl World {
             self.targets.remove(row);
             return Err(StepFailure::TargetsUnwritten);
         }
-        Ok(())
+        Ok(Some(row))
     }
 
     /// Check a settings list's cables before the list replaces the beacon's

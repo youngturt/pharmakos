@@ -1,0 +1,34 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/press",
+      "message": "`b_01` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    }
+  ],
+  "report_hash": "PenrOy59x+s=",
+  "rules_hash": "pgbOx1hoFIE=",
+  "plan_fingerprint": "v0Y5NdXzjm8=",
+  "verifier_version": "0.1.0-s4.6",
+  "size_units": 3,
+  "size_budget": 128
+}
+

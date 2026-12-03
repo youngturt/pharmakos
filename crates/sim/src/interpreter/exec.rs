@@ -1454,7 +1454,9 @@ fn commit_row_resolved(
             // A cable is named by its two Stakes and claims no column (S4's
             // slice 3; [`World::add_cable_target`]).
             if let Anchor::Cable(ordinals) = target.anchor {
-                return world.add_cable_target(beacon, ordinals, target.build, units);
+                return world
+                    .add_cable_target(beacon, ordinals, target.build, units)
+                    .map(|_| ());
             }
             let (at, bound) = match target.anchor {
                 Anchor::Voxel(voxel) => (point_of(voxel), (NO_FEATURE, DESCRIPTION_VOXEL)),

@@ -85,8 +85,10 @@ use crate::scope::Scope;
 /// sphere radii and the beacons a Resonance Spire stands at. `/5` from S4's
 /// slice 2 (decisions-log item 260): the view gained each of the seat's own
 /// Stakes' holdfast (vouched by hand, entered) and whether the match enters
-/// a Stake the moment it is driven.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/5";
+/// a Stake the moment it is driven. `/6` from S4's slice 3 (decisions-log
+/// item 268): the view gained each own Stake's place on the roll and the
+/// seat's own cables, which `E0520` reads.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/6";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past

@@ -576,6 +576,8 @@ const GROWS: &[&str] = &[
     // S4's slice 3: a cable is laid only inside the laying beacon's holding,
     // which grows with a Spire as a wall's box does.
     "sim:world/site.rs::cable_voxel",
+    "sim:world/site.rs::cable_blocked",
+    "sim:world/site.rs::cable_gap",
     "sim:world/site.rs::refill_voxel",
     "sim:world/site.rs::build_job",
     "sim:world/site.rs::nearest_patient",

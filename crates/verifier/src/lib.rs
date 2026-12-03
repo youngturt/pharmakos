@@ -179,6 +179,7 @@ mod decode;
 mod enums;
 mod estimate;
 mod lint;
+mod network;
 mod pointer;
 mod recycle;
 mod refusals;
@@ -242,8 +243,8 @@ pub use report::{
     ReportFault, argument_bytes_max, bounded, diagnostic_bytes, diagnostic_bytes_max, json_bytes,
 };
 pub use scope::{
-    FeatureKind, KnownBeacon, KnownFeature, Ownership, Roll, Scope, ScopeError, Sighted, Sighting,
-    StakeHoldfast,
+    FeatureKind, KnownBeacon, KnownCable, KnownFeature, Ownership, Roll, Scope, ScopeError,
+    Sighted, Sighting, StakeHoldfast,
 };
 pub use size::size_units;
 pub use structure::omitted_roe;
@@ -451,8 +452,12 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// interface row costs at least one size unit, so a playbook of rows that
 /// carry nothing now counts toward the budget, and one past it is refused
 /// (`E0110`) where `0.1.0-s4.4` passed it. Its reports are not comparable with
-/// `0.1.0-s4.4`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.5";
+/// `0.1.0-s4.4`'s. `0.1.0-s4.6` from slice 3's network checks (decisions-log
+/// item 268): a commission no hand vouch can precede (`E0521`) and a cable
+/// run that leaves every laying Stake's holding (`E0520`) are refused where
+/// `0.1.0-s4.5` passed them, and the network is warned of. Its reports are
+/// not comparable with `0.1.0-s4.5`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.6";
 
 /// Everything one verification is a function of, apart from the depth.
 ///
@@ -866,6 +871,7 @@ pub fn verify_counted_at_cap(
             estimate::run(playbook, input, &snapshot, &mut out);
             lint::run(playbook, input.scope, limits, &symbols, &mut out);
             arc::run(playbook, input.scope, &snapshot, limits, units, &mut out);
+            network::run(playbook, input.scope, &snapshot, limits, units, &mut out);
             recycle::run(playbook, input.scope, &snapshot, limits, &mut out);
         }
     }

@@ -19,6 +19,13 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **The Ledger checks your network.** Before the Push it refuses a cable whose run leaves the
+  holding of the Build Stake that lays it, and a commission at a Stake your commander cannot
+  have vouched for by hand first. It warns when a Stake on your roll is joined to nothing, when
+  a Stake rests on the network by one cable, when a cable would run under one of your own
+  buildings, and when a Sentry's arc covers a cable run your drones will work on. In the Push, a
+  cable your drones cannot finish says why, once, where its first gap is (decisions-log item
+  268).
 - **Sentries share what they see.** A Sentry at a Commissioned Stake can mark a stranger it
   challenged and got no answer from, and every Sentry on the same network that runs the marking
   rote can then fire on that stranger inside its range, even outside its own arc. The library's new `sentry.mark` rote does

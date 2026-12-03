@@ -4409,8 +4409,12 @@ fn push_enemy_beacons(
 /// from S4's slice 2, each living own beacon's holdfast, whether its pressed
 /// record holds a hand vouch and whether the Ledger has entered it, by the
 /// sim's own reads ([`pharmakos_verifier::Scope::set_holdfast`]), with whether
-/// the match enters a Stake the moment it is driven. Every one is a
-/// `report_hash` input.
+/// the match enters a Stake the moment it is driven; and, from S4's slice 3,
+/// each of the seat's own cables between two of its living Stakes, in the
+/// order the sim walks its run, whether it was whole when last reported and
+/// the living Stakes whose Build list lays it
+/// ([`pharmakos_verifier::Scope::set_cable`]). Every one is a `report_hash`
+/// input, the place on the roll and the cables through the snapshot's bytes.
 ///
 /// # Errors
 ///
@@ -4433,6 +4437,9 @@ fn push_own_licence_facts(
     }
     let base = world.rules().sphere_radius_voxels();
     let beacons = world.beacons();
+    // Each living own Stake's handle by its id, for its cables below.
+    let mut names: std::collections::BTreeMap<pharmakos_sim::tables::BeaconId, String> =
+        std::collections::BTreeMap::new();
     for index in 0..beacons.ids().len() {
         if beacons.seats().get(index).copied() != Some(seat.raw())
             || !column_of(beacons.hit_points(), index, "hit points")?.is_alive()
@@ -4487,8 +4494,60 @@ fn push_own_licence_facts(
             },
         };
         scope.set_holdfast(&name, facts).map_err(refused)?;
+        names.insert(beacon, name);
     }
     scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
+    push_own_cables(world, seat, &names, scope).map_err(refused)
+}
+
+/// The verifier scope's cables (S4's slice 3; decisions-log item 268 (1)),
+/// after [`push_own_licence_facts`] has named each living own Stake: each of
+/// the seat's own cables between two of its living Stakes, its run's ends in
+/// the order the sim walks it, whether it was whole when last reported and
+/// the living Stakes whose Build list lays it
+/// ([`pharmakos_verifier::Scope::set_cable`]).
+///
+/// # Errors
+///
+/// As [`pharmakos_verifier::Scope::set_cable`], for a Stake the scope was
+/// not told of, which a world that loaded cannot hold.
+fn push_own_cables(
+    world: &pharmakos_sim::world::World,
+    seat: SeatId,
+    names: &std::collections::BTreeMap<pharmakos_sim::tables::BeaconId, String>,
+    scope: &mut VerifierScope,
+) -> Result<(), pharmakos_verifier::ScopeError> {
+    // A cable one of whose ends is gone joins nothing and is
+    // laid by nobody (the sim forgets its targets), so it is not the view's.
+    let targets = world.targets();
+    for cable in world.cables().rows() {
+        let (true, Some(from), Some(to)) = (
+            cable.seat == seat.raw(),
+            names.get(&cable.ends[0]),
+            names.get(&cable.ends[1]),
+        ) else {
+            continue;
+        };
+        let build = pharmakos_sim::tables::TargetKind::Build.id();
+        let laid_by = targets
+            .beacons()
+            .iter()
+            .zip(targets.kinds())
+            .zip(targets.cable_ends())
+            .filter(|((_, kind), ends)| {
+                **kind == build
+                    && **ends != pharmakos_sim::tables::NO_CABLE
+                    && pharmakos_sim::cable::ends_of(ends[0], ends[1]) == cable.ends
+            })
+            .filter_map(|((holder, _), _)| names.get(holder).cloned())
+            .collect();
+        scope.set_cable(pharmakos_verifier::KnownCable {
+            from: from.clone(),
+            to: to.clone(),
+            whole: cable.reported_whole,
+            laid_by,
+        })?;
+    }
     Ok(())
 }
 
@@ -5975,6 +6034,68 @@ mod tests {
                 .all(|known| known.side == pharmakos_verifier::Ownership::Own),
             "seat 1 sighted nothing, so it knows no enemy beacon"
         );
+    }
+
+    /// S4's slice 3 (decisions-log item 268 (1)): the verifier scope carries
+    /// the seat's own cables, each between two of its living Stakes, its run's
+    /// ends in the order the sim walks it (from the lower id end), with the
+    /// Stakes whose Build list lays it, and no other seat's.
+    #[test]
+    fn the_verifier_scope_carries_the_seats_own_cables_in_the_order_they_are_walked() {
+        let ids = std::cell::Cell::new(None);
+        let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let mut world = world.clone();
+            let seat = SeatId::new(0);
+            let row = (0..world.beacons().ids().len())
+                .find(|row| world.beacons().seats().get(*row) == Some(&0))
+                .expect("seat 0's core");
+            let core = pharmakos_sim::tables::BeaconId::new(
+                world.beacons().ids().get(row).copied().expect("a core id"),
+            );
+            let at = world
+                .beacons()
+                .positions()
+                .get(row)
+                .copied()
+                .expect("a core place");
+            let east = [
+                at[0].saturating_add(pharmakos_sim::math::fixed::Fx::from_voxels(6)),
+                at[1],
+                at[2],
+            ];
+            let stake = world
+                .place_beacon_directly(seat, east, pharmakos_sim::seams::MandateKind::Build, 1)
+                .expect("room for a Stake");
+            assert!(
+                world.lay_cable_directly(seat, core, stake),
+                "the cable is named"
+            );
+            // The core's Build list names it too.
+            world
+                .add_cable_target_directly(core, [0, 1])
+                .expect("the core lays the cable");
+            // The edits land, and the cable is reported whole, on the tick.
+            world
+                .step(&mut pharmakos_sim::encoding::Enc::default())
+                .expect("the edits settle");
+            ids.set(Some((core, stake)));
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+        });
+        let (core, stake) = ids.get().expect("the fixture ran");
+        let ours = surface.verifier_scope(SeatId::new(0)).expect("a scope");
+        let [from, to] = if core.raw() <= stake.raw() {
+            ["b_00", "b_01"]
+        } else {
+            ["b_01", "b_00"]
+        };
+        assert_eq!(ours.cables().len(), 1, "{:?}", ours.cables());
+        let cable = ours.cable("b_00", "b_01").expect("the cable");
+        assert_eq!((cable.from.as_str(), cable.to.as_str()), (from, to));
+        assert!(cable.whole, "laid whole on the tick");
+        assert_eq!(cable.laid_by, ["b_00"], "the core's Build list names it");
+        let theirs = surface.verifier_scope(SeatId::new(1)).expect("a scope");
+        assert!(theirs.cables().is_empty(), "seat 0's cable is not seat 1's");
     }
 
     /// S3's `lic` (decisions-log item 157 (5)): the verifier scope's licence

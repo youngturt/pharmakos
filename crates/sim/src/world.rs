@@ -307,6 +307,10 @@ struct Carried {
     /// re-sealed wall with the same anchor and box keeps that flag, so a
     /// re-seal is no way round `rebuild_destroyed`.
     wall: (ColumnBox, i16, bool),
+    /// A cable row's two ends as written ([`crate::tables::NO_CABLE`] for
+    /// any other row): the same cable written again carries its wait, as a
+    /// structure target does (S4's slice 3).
+    cable: [crate::tables::BeaconId; 2],
     /// Whether the new list kept it: an entry it dropped recycles what
     /// stands for it (S2-10).
     kept: bool,
@@ -4409,13 +4413,13 @@ impl World {
             // the list was checked whole before it was written
             // ([`World::check_cable_entries`]).
             if let Some(ordinals) = entry.cable {
-                if self
-                    .add_cable_target(beacon, ordinals, entry.build, meter)
-                    .is_err()
-                {
+                let Ok(added) = self.add_cable_target(beacon, ordinals, entry.build, meter) else {
                     return Err(TargetsFull {
                         capacity: self.targets.capacity(),
                     });
+                };
+                if let Some(row) = added {
+                    self.carry_cable_wait(row, meter);
                 }
                 continue;
             }
@@ -4733,10 +4737,11 @@ impl World {
                     self.targets.blueprints().get(row).copied(),
                     self.targets.blocked().get(row).copied(),
                 )
-                && let (Some(area), Some(top), Some(done)) = (
+                && let (Some(area), Some(top), Some(done), Some(cable)) = (
                     self.targets.areas().get(row).copied(),
                     self.targets.wall_tops().get(row).copied(),
                     self.targets.walls_done().get(row).copied(),
+                    self.targets.cable_ends().get(row).copied(),
                 )
             {
                 let wall = (area, top, done);
@@ -4747,9 +4752,36 @@ impl World {
                     built,
                     blocked,
                     wall,
+                    cable,
                     kept: false,
                 });
             }
+        }
+    }
+
+    /// Give the cable target just written at `row` the wait the old list's
+    /// row for the same cable held ([`World::replace_build_targets`]): the
+    /// same cable written again keeps its wait, so a visit that rewrites the
+    /// list tells it no second time (S4's slice 3; decisions-log item 246
+    /// (3)).
+    fn carry_cable_wait(&mut self, row: usize, meter: &dyn crate::seams::Meter) {
+        let Some(ends) = self.targets.cable_ends().get(row).copied() else {
+            return;
+        };
+        let key = crate::cable::ends_of(ends[0], ends[1]);
+        let mut read: usize = 0;
+        let blocked = self
+            .carry
+            .iter()
+            .find(|old| {
+                read += 1;
+                old.cable != crate::tables::NO_CABLE
+                    && crate::cable::ends_of(old.cable[0], old.cable[1]) == key
+            })
+            .map_or(0, |old| old.blocked);
+        meter.rows(read);
+        if blocked != 0 {
+            self.targets.set_blocked(row, blocked);
         }
     }
 
@@ -5872,7 +5904,9 @@ impl World {
     /// to be bought, go back to zero and say nothing: a purchase is
     /// `structure_queued`. Run on a decision tick, before the requests are
     /// gathered, so the mandate asks on the same reading; walls are bought by
-    /// the voxel and never wait here. It allocates nothing.
+    /// the voxel and never wait here. A cable is bought by the voxel too, and
+    /// waits where its run's first gap cannot be laid, told at that gap
+    /// ([`crate::site::cable_blocked`]; S4's slice 3). It allocates nothing.
     fn report_build_waits(&mut self) {
         let build = crate::tables::TargetKind::Build.id();
         let tick = self.tick;
@@ -5902,12 +5936,24 @@ impl World {
             let Some(seat) = self.standing_seat_of(beacon) else {
                 continue;
             };
-            let reason = if kind == build
-                && !crate::mandate::is_wall(self, here)
+            let cable = blueprint == crate::tables::StructureKind::Cable.id();
+            let reason = if kind != build {
+                None
+            } else if cable {
+                // S4's slice 3: a cable is laid by the voxel, as a wall is,
+                // and waits where its run's first gap cannot be laid.
+                match crate::site::cable_blocked(self, beacon, here) {
+                    Ok(reason) => reason,
+                    Err(stale) => {
+                        self.stale_refs().stale(stale);
+                        None
+                    }
+                }
+            } else if !crate::mandate::is_wall(self, here)
                 && crate::mandate::needs_buying(self, beacon, here, built)
             {
                 match crate::mandate::blocked_by(self, beacon, here) {
-                    Ok(reason) => reason,
+                    Ok(reason) => reason.map(|reason| (reason, Some(anchor))),
                     Err(stale) => {
                         self.stale_refs().stale(stale);
                         None
@@ -5916,11 +5962,11 @@ impl World {
             } else {
                 None
             };
-            let id = reason.map_or(0, crate::mandate::TargetBlocked::id);
+            let id = reason.map_or(0, |(reason, _)| reason.id());
             if id != held {
                 self.targets.set_blocked(here, id);
-                if let Some(reason) = reason {
-                    self.emit_wait(tick, (seat, beacon), (reason, blueprint), Some(anchor));
+                if let Some((reason, at)) = reason {
+                    self.emit_wait(tick, (seat, beacon), (reason, blueprint), at);
                 }
             }
         }

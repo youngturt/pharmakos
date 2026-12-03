@@ -53,15 +53,16 @@ use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_proto::gp::v1::{Licence, Voxel};
 use pharmakos_proto::json;
 use pharmakos_sim::knowledge::SeatEconomy;
+use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Kw, Money};
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::tables::{NOT_RUINED, SeatId};
 use pharmakos_verifier::catalogue::{CATALOGUE, Emitter, Stage, catalogue_json};
 use pharmakos_verifier::{
-    FeatureKind, Input, InputError, KnownBeacon, KnownFeature, MAX_PER_CODE, MAX_PLAYBOOK_CHARS,
-    ONCE_PER_REPORT, Ownership, Scope, ScopeError, Sighted, Sighting, VERIFIER_VERSION, hash,
-    is_too_long, is_too_long_in_bytes, verify,
+    FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, MAX_PER_CODE,
+    MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted, Sighting,
+    StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
 };
 
 // ---------------------------------------------------------------------------
@@ -431,10 +432,170 @@ fn spire_scope() -> Scope {
         .unwrap_or_else(|error| panic!("the spire fixture builds: {error}"))
 }
 
+/// [`fixture_scope`] with three more Build Stakes of the seat's own on
+/// `b_01`'s row and two Stakes' holdfast, for S4's slice 3's cable and
+/// roll cases:
+///
+/// | Stake | At | Holdfast |
+/// | --- | --- | --- |
+/// | `b_01` | 80, 11, 55 | entered |
+/// | `b_02` | 100, 20, 58 | vouched by hand, entered |
+/// | `b_03` | 100, 11, 55 | none |
+/// | `b_04` | 90, 11, 55, on the run from `b_01` to `b_03` | none |
+/// | `b_05` | 140, 11, 55, past `b_01`'s holding | none |
+fn cable_scope() -> Scope {
+    let entered = StakeHoldfast {
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    let vouched = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    fixture_scope()
+        .with_beacon(beacon(
+            "b_03",
+            Ownership::Own,
+            MandateKind::Build,
+            (100, 11, 55),
+            false,
+            &[],
+        ))
+        .with_beacon(beacon(
+            "b_04",
+            Ownership::Own,
+            MandateKind::Build,
+            (90, 11, 55),
+            false,
+            &[],
+        ))
+        .with_beacon(beacon(
+            "b_05",
+            Ownership::Own,
+            MandateKind::Build,
+            (140, 11, 55),
+            false,
+            &[],
+        ))
+        .with_holdfast("b_01", entered)
+        .and_then(|scope| scope.with_holdfast("b_02", vouched))
+        .unwrap_or_else(|error| panic!("the cable fixture builds: {error:?}"))
+}
+
+/// The cases checked against [`cable_scope`].
+const CABLE_CASES: &[&str] = &[
+    "e0520_a_cable_run_leaving_the_holding",
+    "e0521_a_commission_with_no_vouch",
+    "w0506_a_commission_before_its_vouch",
+    "w0715_a_sentrys_arc_over_a_cable_run",
+    "w0716_a_commissioned_stake_joined_to_nothing",
+    "w0717_two_stakes_resting_on_one_cable",
+    "w0718_a_cable_run_under_a_stake",
+    "w0506_a_vouch_at_a_selector",
+    "e0521_a_commission_at_an_entered_stake_with_no_vouch",
+];
+
+/// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
+/// and joined on the roll, and the seat's cables as [`net_snapshot`] holds
+/// them, each walked from its lower id end, for the cases checked against
+/// it.
+fn net_scope() -> Scope {
+    let joined = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::Joined,
+    };
+    cable_scope()
+        .with_holdfast("b_01", joined)
+        .and_then(|scope| scope.with_holdfast("b_02", joined))
+        .and_then(|scope| scope.with_holdfast("b_03", joined))
+        .and_then(|scope| scope.with_cable(known_cable("b_02", "b_01", true, &[])))
+        .and_then(|scope| scope.with_cable(known_cable("b_05", "b_01", true, &[])))
+        .and_then(|scope| scope.with_cable(known_cable("b_01", "b_03", false, &["b_01"])))
+        .unwrap_or_else(|error| panic!("the network fixture builds: {error:?}"))
+}
+
+/// One of the seat's own cables as the view holds it, its run walked from
+/// `from`.
+fn known_cable(from: &str, to: &str, whole: bool, laid_by: &[&str]) -> KnownCable {
+    KnownCable {
+        from: from.to_owned(),
+        to: to.to_owned(),
+        whole,
+        laid_by: laid_by.iter().map(|stake| (*stake).to_owned()).collect(),
+    }
+}
+
+/// A raw `Fx` of whole voxels, as a snapshot's position columns hold it.
+fn raw_voxels(voxels: i16) -> i32 {
+    Fx::from_voxels(voxels).raw()
+}
+
+/// [`fixture_snapshot`] with the seat's network as a frozen tick holds it,
+/// the tables the Ledger's network checks read and nothing else:
+///
+/// | Beacon row | Id | Seat | Handle |
+/// | --- | --- | --- | --- |
+/// | 0 | 7 | 0 | `b_01` |
+/// | 1 | 3 | 0 | `b_02` |
+/// | 2 | 9 | 0 | `b_03` |
+/// | 3 | 4 | 0 | `b_04` |
+/// | 4 | 5 | 0 | `b_05` |
+/// | 5, 6 | 11, 12 | 1 | another seat's |
+///
+/// Cables: `b_01` to `b_02` whole, `b_01` to `b_05` whole, and another
+/// seat's between its two. A Build target held by `b_01` names the cable
+/// `b_01` to `b_03`, not whole. Structures: the seat's own on column
+/// (100, 15) and another seat's on (100, 17), both on the run between `b_02`
+/// and `b_03`, walked from `b_02`, the lower id, so the other seat's comes
+/// first.
+fn net_snapshot() -> Vec<u8> {
+    let at = |x: i16, y: i16, z: i16| [raw_voxels(x), raw_voxels(y), raw_voxels(z)];
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7, 3, 9, 4, 5, 11, 12],
+        beacon_seat: vec![0, 0, 0, 0, 0, 1, 1],
+        beacon_hp: vec![100; 7],
+        beacon_free: vec![0; 7],
+        beacon_ordinal: vec![1, 2, 3, 4, 5, 1, 2],
+        cable_seat: vec![0, 0, 1],
+        cable_near: vec![3, 5, 11],
+        cable_far: vec![7, 7, 12],
+        cable_bits: vec![3, 3, 3],
+        target_beacon: vec![7],
+        target_cable_near: vec![7],
+        target_cable_far: vec![9],
+        structure_seat: vec![0, 1],
+        structure_free: vec![0, 0],
+        structure_hp: vec![100, 100],
+        structure_ruined_at: vec![NOT_RUINED, NOT_RUINED],
+        structure_pos: [at(100, 15, 58), at(100, 17, 58)].concat(),
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .unwrap_or_else(|error| panic!("encoding the network snapshot: {error}"))
+}
+
+/// The cases checked against [`net_scope`] and [`net_snapshot`].
+const NET_CASES: &[&str] = &[
+    "a_cable_whole_in_the_snapshot_written_again",
+    "two_build_stakes_lay_one_cable",
+    "w0718_a_cable_run_under_a_structure",
+    "w0717_a_strike_leaves_two_stakes_on_one_cable",
+    "a_commission_at_a_selector_turns_the_roll_warnings_off",
+];
+
 /// The view a case is checked against.
 fn scope_for(case: &str) -> Scope {
     if MAP_CASES.contains(&case) {
         map_scope()
+    } else if NET_CASES.contains(&case) {
+        net_scope()
+    } else if CABLE_CASES.contains(&case) {
+        cable_scope()
     } else if SIGHT_CASES.contains(&case) {
         sight_scope()
     } else if SHORT_CASES.contains(&case) {
@@ -448,6 +609,8 @@ fn scope_for(case: &str) -> Scope {
 fn snapshot_for(case: &str) -> Vec<u8> {
     if SEGMENT_CASES.contains(&case) {
         segment_snapshot()
+    } else if NET_CASES.contains(&case) {
+        net_snapshot()
     } else {
         fixture_snapshot()
     }
@@ -3246,6 +3409,8 @@ const CARRIES: &[(&str, Carries)] = &[
         ),
     ),
     ("E0519", Carries::Engine),
+    ("E0520", Carries::Engine),
+    ("E0521", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",
@@ -3256,6 +3421,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0503", Carries::Engine),
     ("W0504", Carries::Engine),
     ("W0505", Carries::Engine),
+    ("W0506", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),
@@ -3280,6 +3446,10 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0712", Carries::Engine),
     ("W0713", Carries::Engine),
     ("W0714", Carries::Engine),
+    ("W0715", Carries::Engine),
+    ("W0716", Carries::Engine),
+    ("W0717", Carries::Engine),
+    ("W0718", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),

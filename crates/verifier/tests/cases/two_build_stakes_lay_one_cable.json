@@ -1,0 +1,73 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_03"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "cable",
+                  "anchor": {
+                    "beacon_anchor": {
+                      "beacon_id": "b_03"
+                    }
+                  },
+                  "cable_to": {
+                    "beacon_id": "b_05"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "s2",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_05"
+          },
+          "rows": [
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "cable",
+                  "anchor": {
+                    "beacon_anchor": {
+                      "beacon_id": "b_05"
+                    }
+                  },
+                  "cable_to": {
+                    "beacon_id": "b_03"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

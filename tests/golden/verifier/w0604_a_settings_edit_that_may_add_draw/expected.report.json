@@ -52,10 +52,10 @@
       "beginner": "This playbook might switch on more than the seat's power can carry; it depends on what the beacons it edits already have."
     }
   ],
-  "report_hash": "fZ7PAO8Y57k=",
+  "report_hash": "Y1z/kvl5VKs=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "n9kwkZQ+WVA=",
-  "verifier_version": "0.1.0-s4.5",
+  "verifier_version": "0.1.0-s4.6",
   "size_units": 4,
   "size_budget": 128
 }
