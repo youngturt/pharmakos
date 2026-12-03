@@ -676,6 +676,60 @@ pub fn planned_turns(text: &str) -> Vec<TurnMark> {
     out
 }
 
+/// Every beacon the playbook `text` vouches for by hand, by its `b_NN`, in the file's order and
+/// once each: the beacon an interface names (`beacon.beacon_id`, in either of proto JSON's
+/// spellings) whose rows hold a `press` of kind `VOUCH` (by name or by its number, 1). Read
+/// laxly, like [`planned_turns`], so the visit menu offers no second vouch where the text
+/// already holds one (S4's slice 2): whether the vouch can work is the verifier's. A text that
+/// is not JSON once its comments are gone names none.
+#[must_use]
+pub fn planned_vouches(text: &str) -> Vec<String> {
+    fn vouches(rows: &Json) -> bool {
+        let Json::Array(rows) = rows else {
+            return false;
+        };
+        rows.iter().any(|row| {
+            matches!(
+                row.get("press").and_then(|press| press.get("kind")),
+                Some(Json::String(kind)) if kind == "VOUCH"
+            ) || matches!(
+                row.get("press").and_then(|press| press.get("kind")),
+                Some(Json::Number(kind)) if kind == "1"
+            )
+        })
+    }
+    fn walk(value: &Json, out: &mut Vec<String>) {
+        match value {
+            Json::Object(entries) => {
+                let beacon = value
+                    .get("beacon")
+                    .and_then(|beacon| beacon.get("beacon_id").or_else(|| beacon.get("beaconId")));
+                if let (Some(Json::String(id)), Some(rows)) = (beacon, value.get("rows"))
+                    && vouches(rows)
+                    && !out.contains(id)
+                {
+                    out.push(id.clone());
+                }
+                for (_, child) in entries {
+                    walk(child, out);
+                }
+            }
+            Json::Array(items) => {
+                for item in items {
+                    walk(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(document) = crate::editor::lax_document(text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    walk(&document, &mut out);
+    out
+}
+
 /// A `gp.v1.Voxel` object's axes. An absent axis is zero, proto3 JSON's own rule for an
 /// unwritten integer; an axis that is not a whole number in an `i32` reads as none.
 fn voxel_axes(voxel: &Json) -> Option<[i32; 3]> {
@@ -757,6 +811,19 @@ mod tests {
     /// row's turn, in either spelling, with its tower and facing; north when the facing is left
     /// out; a facing that is no `u32` names none; a turn with no readable tower and a row with no
     /// turn are not listed.
+    #[test]
+    fn the_planned_vouches_are_read_as_written() {
+        let text = r#"// a vouch, a number-spelt vouch, a turn and a repeat
+            {"declarative": {"route": [
+              {"interface": {"beacon": {"beacon_id": "b_00"}, "rows": [{"press": {"kind": "VOUCH"}}]}},
+              {"interface": {"beacon": {"beaconId": "b_02"}, "rows": [{"press": {"kind": 1}}]}},
+              {"interface": {"beacon": {"beacon_id": "b_03"}, "rows": [{"install_rote": {"turn": {}}}]}},
+              {"interface": {"beacon": {"beacon_id": "b_00"}, "rows": [{"press": {"kind": "VOUCH"}}]}}
+            ]}}"#;
+        assert_eq!(planned_vouches(text), ["b_00", "b_02"]);
+        assert!(planned_vouches("not json").is_empty());
+    }
+
     #[test]
     fn the_planned_turns_are_read_as_written() {
         let text = r#"{"declarative":{"route":[{"interface":{"rows":[

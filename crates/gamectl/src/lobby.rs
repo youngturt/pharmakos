@@ -57,9 +57,11 @@ use crate::{rules, strings};
 
 /// The config line the lobby writes for a Probation match, with this
 /// module's own match id: the id, the seed, the seats, the human seat, the
-/// segment ladder (`-`, the rules table's own), the round limit and the
-/// preset, tab separated (`crate::host`'s protocol, `serve::Config`).
-pub const PROBATION_LINE: &str = "m-verify-probation\t0x0000000000000014\t2\t0\t-\t3\tprobation";
+/// segment ladder (`-`, the rules table's own), the round limit, the
+/// preset and the first round's setting (`-`, the preset's own, which is the
+/// lobby chooser's first entry; S4's slice 2), tab separated (`crate::host`'s
+/// protocol, `serve::Config`).
+pub const PROBATION_LINE: &str = "m-verify-probation\t0x0000000000000014\t2\t0\t-\t3\tprobation\t-";
 
 /// The lobby's Probation match, as the gateway reads its config line.
 ///

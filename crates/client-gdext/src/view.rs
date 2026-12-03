@@ -246,6 +246,8 @@ pub struct Entity {
     /// structures only (decisions-log item 168 (11)). Drawn as sent, never derived from its hit
     /// points: another seat's structure at half its hit points is drawn as standing.
     pub building: bool,
+    /// A beacon's holdfast, as sent (S4's slice 2); `None` on everything else.
+    pub holdfast: Option<Holdfast>,
 }
 
 /// A look's primitive, as `ViewEntity.Look.Shape` names it.
@@ -287,6 +289,53 @@ impl LookShape {
             Ok(view_entity::look::Shape::Unspecified) | Err(_) => None,
         }
     }
+}
+
+/// A grade of holdfast as the view names it (`ViewEntity.Grade`; S4's slice 2, decisions-log
+/// item 259), lowest first. Drawn as sent: the client never works out a grade.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Grade {
+    /// `UNKEYED`.
+    Unkeyed,
+    /// `VOUCHED`.
+    Vouched,
+}
+
+impl Grade {
+    /// The wire's grade, or `None` for one this build has no name for, the unset value among
+    /// them.
+    #[must_use]
+    pub fn of_wire(grade: i32) -> Option<Self> {
+        match view_entity::Grade::try_from(grade) {
+            Ok(view_entity::Grade::Unkeyed) => Some(Self::Unkeyed),
+            Ok(view_entity::Grade::Vouched) => Some(Self::Vouched),
+            Ok(view_entity::Grade::Unspecified) | Err(_) => None,
+        }
+    }
+
+    /// Its name as the bridge hands it to GDScript, the wire's own lower-case spelling.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Unkeyed => "unkeyed",
+            Self::Vouched => "vouched",
+        }
+    }
+}
+
+/// A beacon's holdfast as the view sent it (`ViewEntity.grade`, `pressed` and `entered`;
+/// `holdfast.md`, section 13): the grade in force, the lit mark every viewer that sees the
+/// beacon is told; the pressed record's grade when it is higher, the hollow mark; and the entry
+/// pip. The last two are told only to the beacon's own seat and to a spectator with no fog.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Holdfast {
+    /// The grade in force.
+    pub grade: Grade,
+    /// The pressed record's grade, when the view says it is higher than the grade in force.
+    pub pressed: Option<Grade>,
+    /// Whether the Ledger has entered the beacon, so a vouch may be pressed there: told only
+    /// while no hand has vouched it, and only to its own seat.
+    pub entered: Option<bool>,
 }
 
 /// A look as the view sent it: its primitive and its size, whole voxels in the SIM's axes
@@ -509,6 +558,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         }
         Some(building) => building,
     };
+    let holdfast = holdfast_of(entity, kind).map_err(refused)?;
     Ok(Entity {
         id: entity.id.clone(),
         kind,
@@ -522,7 +572,49 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         look,
         title: entity.title.clone(),
         building,
+        holdfast,
     })
+}
+
+/// A view entity's holdfast (S4's slice 2): the schema sets a grade on every beacon and on
+/// nothing else, a pressed grade only above the grade in force, and the entry pip only while
+/// the record holds no vouch. The record is told only where it is higher than the grade in
+/// force (`pressed`); where none is sent the record may lie below the grade in force (a grade
+/// a link holds up, from S4's slice 3), so only a pressed grade the view names vouched rules
+/// the pip out.
+///
+/// # Errors
+///
+/// Why the entity's holdfast is drawn nowhere the gateway said: a grade, a pressed grade or a
+/// pip on anything but a beacon; a beacon with no grade, or one this build cannot name; a
+/// pressed grade no higher than the grade in force; a pip beside a pressed grade of Vouched or
+/// higher.
+fn holdfast_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<Holdfast>, &'static str> {
+    if kind != EntityKind::Beacon {
+        return if entity.grade == 0 && entity.pressed == 0 && entity.entered.is_none() {
+            Ok(None)
+        } else {
+            Err("carries a holdfast and is no beacon")
+        };
+    }
+    let grade = Grade::of_wire(entity.grade).ok_or("is a beacon with no grade this build names")?;
+    let pressed = match entity.pressed {
+        0 => None,
+        pressed => {
+            Some(Grade::of_wire(pressed).ok_or("has a pressed grade this build has no name for")?)
+        }
+    };
+    if pressed.is_some_and(|pressed| pressed <= grade) {
+        return Err("has a pressed grade no higher than its grade in force");
+    }
+    if entity.entered.is_some() && pressed.is_some_and(|pressed| pressed >= Grade::Vouched) {
+        return Err("is said to be entered and its pressed record holds a vouch");
+    }
+    Ok(Some(Holdfast {
+        grade,
+        pressed,
+        entered: entity.entered,
+    }))
 }
 
 /// Decodes one `get_view` result from its text.
@@ -1450,6 +1542,12 @@ mod tests {
                     z: 1,
                 },
             ),
+            // The schema sets a grade on every beacon.
+            grade: if kind == view_entity::Kind::Beacon {
+                view_entity::Grade::Unkeyed.into()
+            } else {
+                0
+            },
             ..ViewEntity::default()
         }
     }
@@ -1570,6 +1668,76 @@ mod tests {
         zero.heading = Some(0);
         zero.arc_reach_voxels = Some(0);
         for refused in [unaimed, zero] {
+            let id = refused.id.clone();
+            let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
+            assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
+        }
+    }
+
+    /// A beacon's holdfast is carried as sent (S4's slice 2): the grade in force on every
+    /// beacon, the hollow mark and the pip where they were sent. A grade anywhere but a beacon,
+    /// a beacon with none, a pressed grade no higher than the grade in force, and a pip beside a
+    /// pressed grade of Vouched refuse the page rather than drawing a mark nobody sent. A pip
+    /// beside a grade in force of Vouched and no pressed grade is carried: a link may hold the
+    /// grade above the record (S4's slice 3), which the view then does not tell.
+    #[test]
+    fn a_beacons_holdfast_is_carried_as_sent_and_one_anywhere_else_is_refused() {
+        let mut entered = entity("b_00", view_entity::Kind::Beacon, "seat.0");
+        entered.entered = Some(true);
+        let mut vouched = entity("b_01", view_entity::Kind::Beacon, "seat.0");
+        vouched.grade = view_entity::Grade::Vouched.into();
+        let mut hollow = entity("b_02", view_entity::Kind::Beacon, "seat.0");
+        hollow.pressed = view_entity::Grade::Vouched.into();
+        let mut held_up = entity("b_07", view_entity::Kind::Beacon, "seat.0");
+        held_up.grade = view_entity::Grade::Vouched.into();
+        held_up.entered = Some(true);
+        let theirs = entity("e_01", view_entity::Kind::Beacon, "seat.1");
+        let unit = entity("u_1", view_entity::Kind::Unit, "seat.0");
+        let page = decode_page(&with_entities(vec![
+            entered, vouched, hollow, held_up, theirs, unit,
+        ]))
+        .expect("decodes");
+        let marks: Vec<Option<Holdfast>> = page.entities.iter().map(|one| one.holdfast).collect();
+        let mark = |grade, pressed, entered| {
+            Some(Holdfast {
+                grade,
+                pressed,
+                entered,
+            })
+        };
+        assert_eq!(
+            marks,
+            [
+                mark(Grade::Unkeyed, None, Some(true)),
+                mark(Grade::Vouched, None, None),
+                mark(Grade::Unkeyed, Some(Grade::Vouched), None),
+                mark(Grade::Vouched, None, Some(true)),
+                mark(Grade::Unkeyed, None, None),
+                None,
+            ]
+        );
+
+        let mut on_a_unit = entity("u_2", view_entity::Kind::Unit, "seat.0");
+        on_a_unit.grade = view_entity::Grade::Vouched.into();
+        let mut pip_on_a_structure = entity("s_1", view_entity::Kind::Structure, "seat.0");
+        pip_on_a_structure.entered = Some(true);
+        let mut ungraded = entity("b_03", view_entity::Kind::Beacon, "seat.0");
+        ungraded.grade = 0;
+        let mut unnamed = entity("b_04", view_entity::Kind::Beacon, "seat.0");
+        unnamed.grade = 9;
+        let mut level = entity("b_05", view_entity::Kind::Beacon, "seat.0");
+        level.pressed = view_entity::Grade::Unkeyed.into();
+        let mut pip_when_vouched = entity("b_06", view_entity::Kind::Beacon, "seat.0");
+        pip_when_vouched.pressed = view_entity::Grade::Vouched.into();
+        pip_when_vouched.entered = Some(false);
+        for refused in [
+            on_a_unit,
+            pip_on_a_structure,
+            ungraded,
+            unnamed,
+            level,
+            pip_when_vouched,
+        ] {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
             assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");

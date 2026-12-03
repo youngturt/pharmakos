@@ -38,7 +38,8 @@
 # (11)). Nothing starts until the player chooses:
 #   * New match names the match through host_link.gd's one helper, `local-<unix
 #     seconds>-<pid>`, so it cannot collide with an older match whose save is still in the
-#     private match cache, and writes the six-field config line;
+#     private match cache, and writes the eight-field config line (its eighth the first
+#     round's setting the chooser beside it holds, `-` for the preset's own);
 #   * Resume last match, shown only when a line is remembered, writes that same line plus
 #     `resume`. The gateway checks it against the save and decides where the match goes on
 #     (the Push a sealed save began, or the Lull a quit left); a refusal shows the host's
@@ -96,7 +97,7 @@ const AboutScene := preload("res://scenes/credits.tscn")
 
 ## How many event rows the list keeps on screen. PLACEHOLDER, UI, OWNER at S6.
 const EVENT_ROWS := 14
-## The one file the lobby writes: the six-field config line of the last match it started,
+## The one file the lobby writes: the config line of the last match it started,
 ## with no token in it. It is written whole or not at all, by the bridge's `file_write` (an
 ## atomic replace, `crates/client-gdext/src/write.rs`, S3's `fixq-c`); its format is unchanged.
 const REMEMBERED := "user://last_match.txt"
@@ -114,9 +115,11 @@ var _rows: Array[String] = []
 var _follow: Button
 var _started := false
 var _resuming := false
-## The six-field line written to the host, remembered once it announces.
+## The config line written to the host, remembered once it announces.
 var _line := ""
 var _chooser: HBoxContainer
+## The chooser's first-round setting (S4's slice 2), read by `first_round_chosen`.
+var _first_round: OptionButton = null
 ## The chooser's Resume button, shown only while a line is remembered.
 var _resume_button: Button = null
 ## Whether the host announced a match: a failure before it is a refused start.
@@ -175,10 +178,19 @@ func remembered_line() -> String:
 ## Starts a new match under a fresh id, under HostLink.PRESET, which the bridge then holds the
 ## gateway's `get_status` answer to.
 func new_match() -> void:
-	_start(HostLink.config_line(HostLink.match_id("local"), HostLink.LADDER), false)
+	_start(HostLink.config_line(HostLink.match_id("local"), HostLink.LADDER, HostLink.MATCH_SEATS, HostLink.MATCH_SEED, HostLink.PRESET, first_round_chosen()), false)
 
 
-## Goes on with the remembered match: the same six fields, plus `resume`.
+## The first round's setting the chooser holds, as the config line spells it (S4's slice 2):
+## HostLink.FIRST_ROUNDS' word at the picked row, the preset's own (`-`) before anything is
+## picked. A choice, written as chosen; the gateway decides what it does.
+func first_round_chosen() -> String:
+	if _first_round == null or _first_round.selected < 0 or _first_round.selected >= HostLink.FIRST_ROUNDS.size():
+		return HostLink.FIRST_ROUND
+	return String(HostLink.FIRST_ROUNDS[_first_round.selected])
+
+
+## Goes on with the remembered match: the same fields, plus `resume`.
 func resume_match() -> void:
 	var line := remembered_line()
 	if line == "":
@@ -204,7 +216,7 @@ func _start(line: String, resuming: bool) -> void:
 ## Remembers this match's line, whole or not at all, by an atomic replace through the bridge
 ## (`crates/client-gdext/src/write.rs`); a line that could not be written is said on the status
 ## line, which then claims no remembered match. The bytes are what `main`'s writer wrote: the
-## six-field line and a newline, UTF-8.
+## config line and a newline, UTF-8.
 func _remember() -> void:
 	var written: Dictionary = vista.bridge.file_write(ProjectSettings.globalize_path(remembered), (_line + "\n").to_utf8_buffer())
 	_remember_failed = ""
@@ -512,6 +524,16 @@ func _build_ui() -> void:
 	_chooser.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_chooser)
 	_button(_chooser, new_match_text(), new_match)
+	# The first round's setting New match writes (S4's slice 2): the config line's words, named
+	# through the string table; the preset's own first.
+	_first_round = OptionButton.new()
+	_first_round.focus_mode = Control.FOCUS_NONE
+	for word in HostLink.FIRST_ROUNDS:
+		_first_round.add_item(Strings.text("lobby_first_round_" + ("preset" if String(word) == HostLink.FIRST_ROUND else String(word))))
+	_first_round.selected = 0
+	_first_round.accessibility_name = Strings.text("lobby_first_round")
+	_first_round.tooltip_text = Strings.text("lobby_first_round")
+	_chooser.add_child(_first_round)
 	_resume_button = _button(_chooser, Strings.text("lobby_resume"), resume_match)
 	_resume_button.visible = remembered_line() != ""
 	_button(_chooser, Strings.text("lobby_about"), _show_about)

@@ -106,6 +106,17 @@ const RING_COLOUR := Color(1.0, 0.62, 0.20, 0.85)
 ## the sim's quarter, its two edges the diagonals either side of the facing (`ARC_HALF_TURN`, an
 ## eighth of a turn each side). PLACEHOLDER: the arc's look — OWNER, at S6.
 const ARC_COLOUR := Color(1.0, 0.25, 0.2, 0.22)
+## A beacon's holdfast marks (S4's slice 2; holdfast.md, section 13), drawn above its glow: the
+## grade in force, a lit diamond; the pressed record's grade when the view says it is higher, a
+## hollow diamond beside it; and the entry pip, a small lit ball under them. Each colour names a
+## grade the view sends by name, and nothing here works one out.
+const HOLDFAST_LIFT := 10.5
+const MARK_EDGE := 1.0
+const MARK_SPACING := 1.5
+const PIP_RADIUS := 0.3
+const HOLLOW_ALPHA := 0.3
+const GRADE_COLOURS := {"unkeyed": Color(0.62, 0.64, 0.70), "vouched": Color(1.0, 0.84, 0.30)}
+const PIP_COLOUR := Color(0.40, 1.0, 0.55)
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -228,14 +239,18 @@ func marker_count() -> int:
 
 
 ## The beacons drawn: `id` (the `b_NN` id `get_beacon` takes), `owner`, and `position`, the
-## middle of the marker in the world, for the editor to pick by screen distance.
+## middle of the marker in the world, for the editor to pick by screen distance; and its
+## holdfast as the view sent it, `grade`, `pressed` and `entered`, each only where sent (S4's
+## slice 2), which is how the editor knows a Stake's words and whether to offer a vouch.
 func beacons() -> Array:
 	var out := []
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
 		if marker["kind"] == "beacon":
 			var node: Node3D = marker["node"]
-			out.append({"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)})
+			var beacon := {"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
+			beacon.merge(marker["holdfast"])
+			out.append(beacon)
 	return out
 
 
@@ -315,6 +330,7 @@ func _show(entities: Array, snap: bool) -> void:
 				"look": entity.get("look", {}),
 				"title": String(entity.get("title", "")),
 				"building": entity.get("building", false),
+				"holdfast": {},
 			}
 		var marker: Dictionary = _markers[id]
 		marker["target"] = goal
@@ -323,6 +339,7 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_bar(marker, entity)
 		_set_ring(marker, entity)
 		_set_arc(marker, entity)
+		_set_holdfast(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -403,6 +420,95 @@ func _set_arc(marker: Dictionary, entity: Dictionary) -> void:
 	marker["arc"] = reach
 	if reach > 0:
 		node.add_child(_arc(reach))
+
+
+## Draws a beacon's holdfast marks as the view sent them (S4's slice 2): `grade`, `pressed` and
+## `entered`, redrawn when any of them changes and taken away when the view sends none. The
+## bridge refuses a grade anywhere but a beacon, a pressed grade no higher than the grade in
+## force and a pip beside a vouched record, so the marks are always a beacon's.
+func _set_holdfast(marker: Dictionary, entity: Dictionary) -> void:
+	var sent := {}
+	for key in ["grade", "pressed", "entered"]:
+		if entity.has(key):
+			sent[key] = entity[key]
+	if sent == marker["holdfast"]:
+		return
+	var node: Node3D = marker["node"]
+	var drawn := node.get_node_or_null("Holdfast")
+	if drawn != null:
+		node.remove_child(drawn)
+		drawn.queue_free()
+	marker["holdfast"] = sent
+	if sent.has("grade"):
+		var marks := _holdfast(sent)
+		if marks != null:
+			node.add_child(marks)
+
+
+## The marks for one beacon's `sent` holdfast: the grade in force lit, the pressed grade hollow
+## beside it, and the pip under them when `entered` is true. A grade this build has no colour
+## for draws nothing and says so, as a ghost state with no colour does.
+static func _holdfast(sent: Dictionary) -> Node3D:
+	var grade := String(sent["grade"])
+	if not GRADE_COLOURS.has(grade):
+		push_warning(Strings.text("holdfast_unnamed", {"grade": grade}))
+		return null
+	var marks := Node3D.new()
+	marks.name = "Holdfast"
+	marks.position = Vector3(0.0, HOLDFAST_LIFT, 0.0)
+	marks.add_child(_diamond("Grade", GRADE_COLOURS[grade], 1.0, 0.0))
+	if sent.has("pressed"):
+		var pressed := String(sent["pressed"])
+		if GRADE_COLOURS.has(pressed):
+			marks.add_child(_diamond("Pressed", GRADE_COLOURS[pressed], HOLLOW_ALPHA, MARK_SPACING))
+		else:
+			push_warning(Strings.text("holdfast_unnamed", {"grade": pressed}))
+	if sent.get("entered", false) == true:
+		var ball := SphereMesh.new()
+		ball.radius = PIP_RADIUS
+		ball.height = PIP_RADIUS * 2.0
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = PIP_COLOUR
+		paint.emission_enabled = true
+		paint.emission = PIP_COLOUR
+		paint.emission_energy_multiplier = 2.0
+		ball.material = paint
+		var pip := MeshInstance3D.new()
+		pip.name = "Pip"
+		pip.mesh = ball
+		pip.position = Vector3(0.0, -MARK_EDGE, 0.0)
+		marks.add_child(pip)
+	return marks
+
+
+## One holdfast diamond: a cube of MARK_EDGE turned onto its corner, lit in `colour` at `alpha`
+## (1 for the grade in force, HOLLOW_ALPHA for the pressed grade's hollow mark), `across` voxels
+## east of the marks' middle.
+static func _diamond(name: String, colour: Color, alpha: float, across: float) -> MeshInstance3D:
+	var cube := BoxMesh.new()
+	cube.size = Vector3(MARK_EDGE, MARK_EDGE, MARK_EDGE)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(colour.r, colour.g, colour.b, alpha)
+	paint.emission_enabled = true
+	paint.emission = colour
+	paint.emission_energy_multiplier = 2.0 * alpha
+	if alpha < 1.0:
+		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cube.material = paint
+	var diamond := MeshInstance3D.new()
+	diamond.name = name
+	diamond.mesh = cube
+	diamond.position = Vector3(across, 0.0, 0.0)
+	diamond.rotation = Vector3(0.0, 0.0, PI / 4.0)
+	return diamond
+
+
+## The holdfast the marker the view calls `id` draws, as sent: `grade`, `pressed` and `entered`
+## where sent; empty for none.
+func holdfast_of(id: String) -> Dictionary:
+	if not _markers.has(id):
+		return {}
+	return (_markers[id]["holdfast"] as Dictionary).duplicate()
 
 
 ## The space a Sentry's gun reaches, drawn translucent ahead of the marker along its own +z, the

@@ -84,6 +84,14 @@ const LADDER := "-"
 ## this preset on the lobby's own line in its last leg.
 const PRESET := "probation"
 
+## The config line's eighth field, the first round's match setting (S4's slice 2; decisions-log
+## items 259 and 262): `-` for the preset's own, or the gateway's name of a setting. These are
+## the line's words, offered by the lobby's chooser in this order; what each does is the
+## gateway's and the rules' (`serve::ConfigLine`), and a word the gateway does not know is its
+## refusal, drawn as any host's.
+const FIRST_ROUND := "-"
+const FIRST_ROUNDS := ["-", "cold_start", "home_vouched", "warm_start"]
+
 ## The test-only launch option that sets the round limit in place of ROUND_LIMIT,
 ## `-- --rounds <n>` (or `-- --rounds=<n>`, as the readers beside it spell theirs), so a
 ## stage demo can play a match past round 3 (decisions-log item 143 (5)). The lobby does
@@ -186,7 +194,8 @@ static func find_root() -> String:
 
 
 ## The one config line `pharmakos_gateway::serve::Config` reads: match id, seed, seats,
-## the human seat, the segment ladder, the round limit and the preset, tab separated.
+## the human seat, the segment ladder, the round limit, the preset and the first round's
+## setting (`-` for the preset's own; S4's slice 2), tab separated.
 ## `seats`, `seed` and `preset` are the lobby's unless a caller names others: the headless
 ## watch check names its own `CHECK_SEATS`, also two (its other seat is the built-in
 ## operator's, which says ready at every Lull's start, so the check's own Ready completes
@@ -196,8 +205,8 @@ static func find_root() -> String:
 ## when the launch gave none. The preset is the seventh field, from S3 (S3's plan, E6): a
 ## line the lobby remembered before it has six, and the gateway refuses it naming the field
 ## rather than guess one (AGENTS.md section 5).
-static func config_line(match_id: String, ladder: String, seats: int = MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET) -> String:
-	return "%s\t%s\t%d\t%d\t%s\t%s\t%s\n" % [match_id, seed, seats, HUMAN_SEAT, ladder, round_limit(), preset]
+static func config_line(match_id: String, ladder: String, seats: int = MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET, first_round: String = FIRST_ROUND) -> String:
+	return "%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s\n" % [match_id, seed, seats, HUMAN_SEAT, ladder, round_limit(), preset, first_round]
 
 
 ## What this launch said about `--rounds`: `given` (whether it said anything), `text` (the

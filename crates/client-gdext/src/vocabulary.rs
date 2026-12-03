@@ -682,6 +682,17 @@ pub fn clear_row(list: &HeldList) -> Result<Json, PickError> {
     )?))
 }
 
+/// The interface row that vouches for a Stake by hand, `{"press":{"kind":"VOUCH"}}` (S4's slice
+/// 2; decisions-log item 259): the press row's one kind this slice builds, composed from a click.
+/// Whether the Stake may be vouched is the verifier's.
+#[must_use]
+pub fn vouch_row() -> Json {
+    Json::Object(vec![(
+        "press".to_owned(),
+        Json::Object(vec![("kind".to_owned(), Json::String("VOUCH".to_owned()))]),
+    )])
+}
+
 /// The interface row that adds the Build target `target` as the gateway composed it
 /// (`compose_wall_box`'s answer, a wall's box and its anchor), written as it came.
 #[must_use]

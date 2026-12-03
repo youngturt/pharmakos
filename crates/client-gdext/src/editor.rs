@@ -1589,6 +1589,9 @@ pub struct Editor {
     build_marks: Vec<targeting::BuildMark>,
     /// The turns the text on screen writes, for the planned arcs (decisions-log item 256).
     turn_marks: Vec<targeting::TurnMark>,
+    /// The beacons the text on screen vouches for by hand (S4's slice 2), so Visit & change
+    /// offers no second vouch there.
+    vouch_marks: Vec<String>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -2140,6 +2143,13 @@ impl Editor {
     #[must_use]
     pub fn planned_turns(&self) -> &[targeting::TurnMark] {
         &self.turn_marks
+    }
+
+    /// The beacons the text on screen vouches for by hand, in the file's order
+    /// ([`targeting::planned_vouches`]).
+    #[must_use]
+    pub fn planned_vouches(&self) -> &[String] {
+        &self.vouch_marks
     }
 
     /// The chips: what each feature reference in the text reads now, in the file's order.
@@ -3358,6 +3368,20 @@ impl Editor {
                 .ok_or(RuleEditRefusal::NoSuchEntry)?;
             Ok(vocabulary::install_row(rote)?)
         });
+        self.ask_visit(beacon, outcome, None)
+    }
+
+    /// Appends a visit to beacon `beacon` whose one row vouches for it by hand,
+    /// `{"press":{"kind":"VOUCH"}}` (S4's slice 2; decisions-log item 259): composed from the
+    /// click, as every Visit & change row is. Whether the Stake may be vouched is the Ledger's to
+    /// say (`E0517` refuses a vouch at a Stake it has not entered); the menu offers the row only
+    /// where the view's pip says it may (`entered`), and decides nothing of its own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Editor::queue_structure`].
+    pub fn vouch(&mut self, beacon: &str) -> Result<(), RuleEditRefusal> {
+        let outcome = self.visit_gate(beacon).map(|()| vocabulary::vouch_row());
         self.ask_visit(beacon, outcome, None)
     }
 
@@ -5238,6 +5262,7 @@ impl Editor {
         self.attack.clear();
         self.build_marks.clear();
         self.turn_marks.clear();
+        self.vouch_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5277,6 +5302,7 @@ impl Editor {
         self.attack = targeting::attack_targets(&text);
         self.build_marks = targeting::build_targets(&text);
         self.turn_marks = targeting::planned_turns(&text);
+        self.vouch_marks = targeting::planned_vouches(&text);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;
@@ -6363,6 +6389,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         // The load itself owes a route estimate.
         let call = editor.next_call(false).expect("the estimate");
@@ -6813,6 +6840,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8430,6 +8458,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8698,6 +8727,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -9003,6 +9033,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let said = "waypoint 1 covers nothing: its step would fail `illegal_site`";
@@ -9042,6 +9073,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let settled = editor
@@ -9071,6 +9103,7 @@ mod tests {
             look: None,
             title: String::new(),
             building: false,
+            holdfast: None,
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
             let mut editor = loaded(EXPAND_EAST);
@@ -9531,6 +9564,7 @@ mod tests {
                 editor.remove_build_target("b_00", 0),
                 editor.queue_structure("b_00", 0),
                 editor.clear_list("b_00", 0),
+                editor.vouch("b_00"),
             ] {
                 assert_eq!(got, Err(RuleEditRefusal::Shut), "{door:?}");
                 assert_eq!(editor.status().key, format!("closed_{}", door.name()));
@@ -10429,6 +10463,22 @@ mod tests {
             editor.door = door;
             assert_eq!(editor.clear_list("b_00", 0), Err(RuleEditRefusal::Shut));
         }
+        assert!(!editor.has_pending_jobs(), "nothing was sent");
+    }
+
+    /// **S4's slice 2: Vouch is one exact step**, a visit to the beacon whose one row is the
+    /// press `{"press":{"kind":"VOUCH"}}`, and nothing else; a beacon whose detail is not on hand
+    /// is refused, and the door gates it (decisions-log item 262).
+    #[test]
+    fn a_vouch_is_one_press_row_at_its_beacon() {
+        let mut editor = lists_editor();
+        assert_eq!(editor.vouch("b_00"), Ok(()));
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"VOUCH"}}"#)
+        );
+        let mut editor = lists_editor();
+        assert_eq!(editor.vouch("b_01"), Err(RuleEditRefusal::NoDetail));
         assert!(!editor.has_pending_jobs(), "nothing was sent");
     }
 

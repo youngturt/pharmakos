@@ -1070,16 +1070,18 @@ fn the_lobby_hosts_a_three_round_match() {
     assert!(
         line.iter().any(|row| row.contains(
             "static func config_line(match_id: String, ladder: String, seats: int = \
-             MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET) -> String:"
+             MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET, first_round: \
+             String = FIRST_ROUND) -> String:"
         )),
         "the lobby's line is its own seed and preset unless a caller names others: {line:?}"
     );
     assert!(
         line.iter().any(|row| row.contains(
-            "\"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\n\" % [match_id, seed, seats, HUMAN_SEAT, \
-             ladder, round_limit(), preset]"
+            "\"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\t%s\\n\" % [match_id, seed, seats, \
+             HUMAN_SEAT, ladder, round_limit(), preset, first_round]"
         )),
-        "the config line's seven fields, the round limit sixth and the preset last: {line:?}"
+        "the config line's eight fields, the round limit sixth, the preset seventh and the \
+         first round's setting last: {line:?}"
     );
     let presets: Vec<&str> = text
         .lines()

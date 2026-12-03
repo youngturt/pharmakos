@@ -50,6 +50,11 @@ const TEXT := {
 	"lobby_speed_button": "{speed}x",
 	# The preset New match writes, named through the `preset_<name>` rows below (S3's `prob`).
 	"lobby_new_match": "New match: {preset}",
+	"lobby_first_round": "First round's setting for the new match",
+	"lobby_first_round_preset": "First round: as the preset sets it",
+	"lobby_first_round_cold_start": "First round: cold start",
+	"lobby_first_round_home_vouched": "First round: home vouched",
+	"lobby_first_round_warm_start": "First round: warm start",
 	"lobby_resume": "Resume last match",
 	"lobby_choose": "Start a new match, or go on with the last one.",
 	"lobby_resumed_failed": "The match host would not resume the last match: {reason} Start a new match instead.",
@@ -267,6 +272,7 @@ const TEXT := {
 	"menu_list_clear": "{clear}",
 	"menu_queue": "Queue a structure",
 	"menu_install_rote": "Install a rote",
+	"menu_vouch": "Vouch for this Stake by hand",
 	# Under a locked entry in the entry list, the gateway's sentence as it came.
 	"menu_entry_locked": "Locked: {locked}",
 	"menu_detail_waiting": "Reading this beacon...",
@@ -535,6 +541,13 @@ const TEXT := {
 
 	# --- The map's menu --------------------------------------------------------
 	"beacon_heading": "Beacon {id}",
+	"beacon_holdfast": "{heading} - {grade}",
+	"beacon_holdfast_pressed": "{said} (pressed {pressed})",
+	"beacon_holdfast_entered": "{said}; entered: may be vouched",
+	"beacon_holdfast_not_entered": "{said}; not yet entered",
+	"holdfast_grade_unkeyed": "Unkeyed",
+	"holdfast_grade_vouched": "Vouched",
+	"holdfast_unnamed": "The holdfast grade {grade} has no drawing.",
 	"structure_heading": "Your structure at ({x}, {y})",
 	"menu_visit": "Visit & change",
 	"menu_priority_low": "Set priority low",

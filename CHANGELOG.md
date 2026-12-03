@@ -19,6 +19,11 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **See and press a Stake's holdfast.** Each beacon on the map carries its holdfast mark: the
+  grade in force, lit (an enemy's too, where you see it), a hollow mark when its pressed grade is
+  higher, and a pip on your own Stakes the Ledger has entered and no hand has vouched. A
+  beacon's heading says it in words, Visit & change offers "Vouch for this Stake by hand" where
+  the pip shows, and New match lets you pick the first round's setting (decisions-log item 262).
 - **A Sentry that knows its own.** The library gains `sentry.kin`, a Sentry rote that holds
   fire while one of your own units answers its challenge and fires on what moves and does not
   answer; install it at a vouched Stake from the editor's "Install a rote". Once its core may be

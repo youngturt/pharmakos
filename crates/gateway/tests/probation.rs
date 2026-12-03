@@ -278,7 +278,8 @@ fn the_config_line_carries_the_preset_and_a_line_without_one_is_refused_naming_i
 /// **The lobby's line and the gateway's reader agree** (E6's same-PR rule):
 /// the line `host_link.gd`'s `config_line` writes, built here from that
 /// file's own format string and constants, is a line this gateway reads, on
-/// the Probation seed with the lobby's preset; and its resume line too.
+/// the Probation seed with the lobby's preset and with each first round's
+/// setting the lobby's chooser offers (S4's slice 2); and its resume line too.
 #[test]
 fn the_lobbys_line_is_one_this_gateway_reads() {
     let script = std::fs::read_to_string(
@@ -301,21 +302,41 @@ fn the_lobbys_line_is_one_this_gateway_reads() {
     };
     assert!(
         script.contains(
-            "return \"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\n\" % [match_id, seed, seats, \
-             HUMAN_SEAT, ladder, round_limit(), preset]"
+            "return \"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\t%s\\n\" % [match_id, seed, seats, \
+             HUMAN_SEAT, ladder, round_limit(), preset, first_round]"
         ),
         "the format this test fills"
     );
-    let line = format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-        "local-1-1",
-        constant("MATCH_SEED"),
-        constant("MATCH_SEATS"),
-        constant("HUMAN_SEAT"),
-        constant("LADDER"),
-        constant("ROUND_LIMIT"),
-        constant("PRESET"),
+    let line_with = |first_round: &str| {
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "local-1-1",
+            constant("MATCH_SEED"),
+            constant("MATCH_SEATS"),
+            constant("HUMAN_SEAT"),
+            constant("LADDER"),
+            constant("ROUND_LIMIT"),
+            constant("PRESET"),
+            first_round,
+        )
+    };
+    let chooser = constant("FIRST_ROUNDS");
+    let offered: Vec<&str> = chooser
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(|entry| entry.trim().trim_matches('"'))
+        .collect();
+    assert_eq!(
+        offered.first().copied(),
+        Some(constant("FIRST_ROUND").as_str()),
+        "the chooser's first entry is the line's default: {offered:?}"
     );
+    for first_round in &offered {
+        ConfigLine::parse(&line_with(first_round))
+            .unwrap_or_else(|error| panic!("{first_round}: {}", error.message()));
+    }
+    let line = line_with(&constant("FIRST_ROUND"));
     let read = ConfigLine::parse(&line).expect("the lobby's line");
     assert!(!read.resume);
     let seed = constant("MATCH_SEED");

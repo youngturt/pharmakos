@@ -74,6 +74,12 @@ fn entity(id: String, kind: view_entity::Kind, owner: &str, at: [i32; 3]) -> Vie
         hp: Some(80),
         max_hp: Some(120),
         heading: Some(12_000),
+        // The schema sets a grade on every beacon (S4's slice 2).
+        grade: if kind == view_entity::Kind::Beacon {
+            view_entity::Grade::Unkeyed.into()
+        } else {
+            0
+        },
         ..ViewEntity::default()
     }
 }

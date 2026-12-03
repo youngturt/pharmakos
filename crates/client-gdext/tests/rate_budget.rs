@@ -74,6 +74,7 @@ fn burst(edits: usize, order: Order, latency: usize) -> (Gateway, Rig) {
         look: None,
         title: String::new(),
         building: false,
+        holdfast: None,
     }]);
 
     let mut in_transit: Vec<(usize, usize, String)> = Vec::new();
