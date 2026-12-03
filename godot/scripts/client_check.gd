@@ -1695,8 +1695,7 @@ func _check_the_roll_and_the_network(editor: CanvasLayer, bridge: Node, failures
 		vista.take_view({"entities": entities})
 		vista.settle_markers()
 		vista._draw_links()
-		var mesh: ImmediateMesh = vista._links.mesh
-		return mesh.surface_get_array_len(0) if mesh.get_surface_count() == 1 else 0
+		return vista.link_points
 	var cut: int = drawn_points.call({"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": false, "cut_at": Vector3i(44, 40, 30)})
 	var marked: int = drawn_points.call({"id": "u_1", "kind": "unit", "subtype": "drone", "owner": "seat.9", "at": Vector3i(45, 44, 30), "title": "Drone", "marked_by": ["b_02"]})
 	var solid: int = drawn_points.call({"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": true})
@@ -1742,6 +1741,8 @@ func _check_the_roll_and_the_network(editor: CanvasLayer, bridge: Node, failures
 	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return (state.get("planned_commissions", []) as Array).has("b_00") and not state.get("busy", true)):
 		failures.append("the network: the text's commission at b_00 was never read back")
 	editor._on_beacon_clicked(listed["b_00"], false, Vector2(10, 10))
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00" and not state.get("busy", true)):
+		failures.append("the network: b_00's detail never came after the reload")
 	editor._visit_drawn = ""
 	editor._fill_visit_menu(bridge.editor_state())
 	if editor._visit_menu.get_item_index(EditorPanel.ITEM_COMMISSION) >= 0 or editor._visit_menu.get_item_index(EditorPanel.ITEM_STRIKE) < 0:

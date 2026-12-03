@@ -169,6 +169,10 @@ var _cables := {}
 ## The one node the cables' and the marks' lines are drawn into, made on first need.
 var _links: MeshInstance3D = null
 
+## How many points the last `_draw_links` drew, for the checks: a headless renderer keeps no
+## mesh data to read back.
+var link_points := 0
+
 @onready var bridge: Node = $Bridge
 @onready var rig: Node3D = $CameraRig
 @onready var _holder: Node3D = $Entities
@@ -387,6 +391,7 @@ func _draw_links() -> void:
 			_dashes(points, colours, top, unit, MARK_LINE_COLOUR)
 	var mesh: ImmediateMesh = _links.mesh
 	mesh.clear_surfaces()
+	link_points = points.size()
 	if points.is_empty():
 		return
 	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
