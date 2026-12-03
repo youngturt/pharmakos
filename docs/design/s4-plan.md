@@ -192,8 +192,8 @@ g3-budget`) with Sentries standing (AGENTS.md section 9, item 11).
 ### Step 3: slice 2, the vouch and Challenge
 
 **What the player can do when it merges.** Have the Keybearer vouch for an entered Stake by hand;
-install `sentry.kin` ("when a contact answers, hold fire; when something moves in the arc and has
-not answered, fire"); read each Stake's holdfast mark on the map and each rote's behaviour at each
+install `sentry.kin` ("when something moves in the arc and has not answered, fire; when a contact
+answers, hold fire", in that order since decisions-log item 265); read each Stake's holdfast mark on the map and each rote's behaviour at each
 grade in the editor; see a skipped card and its reason during the Push and in the recap; choose
 the first round's match setting in the lobby (the newcomers' Probation match plays Home vouched,
 a standard match Cold start; item 229, point 58). The Ledger refuses what can never work, warns

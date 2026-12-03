@@ -1505,9 +1505,9 @@
       },
       {
         "name": "sentry.kin",
-        "title": "install the rote sentry.kin for the machine sentry: card 1, a friend answers: when a contact it challenged has answered, hold fire; card 2, a stranger moves: when something moves in its arc that has not answered its challenge, fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "title": "install the rote sentry.kin for the machine sentry: card 1, a stranger moves: when something moves in its arc that has not answered its challenge, fire; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.kin\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}"
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.kin\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}"
       }
     ],
     "rotes_refused": [],

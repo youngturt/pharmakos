@@ -1962,12 +1962,12 @@ mod tick {
             .expect("a Sentry");
         let kin = [
             Card {
-                when: Reading::Answered,
-                act: Act::HoldFire,
-            },
-            Card {
                 when: Reading::UnansweredInArc,
                 act: Act::Fire,
+            },
+            Card {
+                when: Reading::Answered,
+                act: Act::HoldFire,
             },
         ];
         world
