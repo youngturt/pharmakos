@@ -1316,7 +1316,7 @@ fn the_external_seat_keeps_no_players_library() {
     };
     assert_eq!(
         names,
-        ["sentry.basic", "sentry.kin"],
+        ["sentry.basic", "sentry.kin", "sentry.mark"],
         "the shipped rotes alone"
     );
     assert!(

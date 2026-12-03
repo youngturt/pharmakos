@@ -281,7 +281,12 @@ use serde::{Deserialize, Serialize};
 /// `cable_bits`: bit 0 whole when last reported, bit 1 ever whole), after
 /// `skip_place`. A pressed record may now hold the commission. A version-20
 /// file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 21;
+///
+/// **Version 22 is Mark** (S4's slice 3; decisions-log item 267). It adds
+/// every mark a seat holds (`mark_seat`, `mark_unit`, `mark_poster`,
+/// `mark_posted`, `mark_seen`), after `cable_bits`. A version-21 file is
+/// refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 22;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -753,6 +758,17 @@ pub struct Snapshot {
     pub cable_far: Vec<u32>,
     /// Each named cable's bits: 1 whole when last reported, 2 ever whole.
     pub cable_bits: Vec<u8>,
+    /// S4's slice 3, Mark (version 22): each mark's seat, in the table's
+    /// order ([`crate::marks::MarkTable`]).
+    pub mark_seat: Vec<u8>,
+    /// Each mark's contact, by raw unit id.
+    pub mark_unit: Vec<u32>,
+    /// Each mark's posting Stake, by raw beacon id.
+    pub mark_poster: Vec<u32>,
+    /// The beat each mark was first posted on.
+    pub mark_posted: Vec<u32>,
+    /// The beat each mark was last marked on.
+    pub mark_seen: Vec<u32>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -968,6 +984,11 @@ impl Default for Snapshot {
             cable_near: Vec::new(),
             cable_far: Vec::new(),
             cable_bits: Vec::new(),
+            mark_seat: Vec::new(),
+            mark_unit: Vec::new(),
+            mark_poster: Vec::new(),
+            mark_posted: Vec::new(),
+            mark_seen: Vec::new(),
         }
     }
 }
@@ -1748,6 +1769,16 @@ impl Snapshot {
                 .iter()
                 .map(|c| u8::from(c.reported_whole) | (u8::from(c.ever_whole) << 1))
                 .collect(),
+            mark_seat: world.marks().rows().iter().map(|m| m.seat).collect(),
+            mark_unit: world.marks().rows().iter().map(|m| m.unit).collect(),
+            mark_poster: world
+                .marks()
+                .rows()
+                .iter()
+                .map(|m| m.poster.raw())
+                .collect(),
+            mark_posted: world.marks().rows().iter().map(|m| m.posted).collect(),
+            mark_seen: world.marks().rows().iter().map(|m| m.seen).collect(),
         }
     }
 
@@ -2073,6 +2104,7 @@ impl Snapshot {
         let (voxels, chunks, features, bore, generated) = self.restore_store(world, seat_count)?;
         let cables = self.restore_cables(&beacons, seat_count, &voxels)?;
         Self::check_cable_targets(&beacons, &targets, &cables)?;
+        let marks = self.restore_marks(&beacons, seat_count)?;
         // A held seam names a seam of the regenerated map, or none: an index
         // past the table, or one naming a vent, describes no beacon this sim
         // builds.
@@ -2118,6 +2150,7 @@ impl Snapshot {
             rotes,
             holdfast,
             cables,
+            marks,
             voxels,
             chunks,
             features,
@@ -3244,6 +3277,69 @@ impl Snapshot {
                 ends,
                 reported_whole: bits & 1 != 0,
                 ever_whole: bits & 2 != 0,
+            });
+        }
+        Ok(rows)
+    }
+
+    /// Every mark (S4's slice 3, Mark).
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] for columns of unequal length, and
+    /// [`SnapshotError::OutOfRange`] for what no run writes: a seat past the
+    /// match's, a poster that is a live beacon of another seat, a mark last
+    /// seen before it was posted or after the file's tick, one Stake marking
+    /// one contact twice, or a seat over its room.
+    fn restore_marks(
+        &self,
+        beacons: &crate::tables::BeaconTable,
+        seat_count: u32,
+    ) -> Result<Vec<crate::marks::MarkRow>, SnapshotError> {
+        let n = self.mark_seat.len();
+        if self.mark_unit.len() != n
+            || self.mark_poster.len() != n
+            || self.mark_posted.len() != n
+            || self.mark_seen.len() != n
+        {
+            return Err(SnapshotError::Ragged("mark"));
+        }
+        let mut rows: Vec<crate::marks::MarkRow> = Vec::with_capacity(n);
+        for ((((seat, unit), poster), posted), seen) in self
+            .mark_seat
+            .iter()
+            .zip(&self.mark_unit)
+            .zip(&self.mark_poster)
+            .zip(&self.mark_posted)
+            .zip(&self.mark_seen)
+        {
+            let poster = BeaconId::new(*poster);
+            // A Stake freed after the mark pass of the file's tick leaves a
+            // mark the next pass drops: a poster with no live row is a mark a
+            // run writes, and one that names another seat's Stake is not.
+            let of_seat = beacons
+                .row_of(poster)
+                .map_or(true, |row| beacons.seats().get(row.index()) == Some(seat));
+            let held = rows.iter().filter(|row| row.seat == *seat).count();
+            if u32::from(*seat) >= seat_count
+                || !of_seat
+                || seen < posted
+                || *seen > self.tick
+                || rows
+                    .iter()
+                    .any(|row| row.seat == *seat && row.unit == *unit && row.poster == poster)
+                || u32::try_from(held)
+                    .ok()
+                    .is_none_or(|held| held >= crate::marks::MARKS_PER_SEAT)
+            {
+                return Err(SnapshotError::OutOfRange("mark"));
+            }
+            rows.push(crate::marks::MarkRow {
+                seat: *seat,
+                unit: *unit,
+                poster,
+                posted: *posted,
+                seen: *seen,
             });
         }
         Ok(rows)

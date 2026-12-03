@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// sentry.mark.jsonc: the Sentry's marking rote (S4's slice 3; decisions-log
+// item 267; docs/design/holdfast.md, sections 6 and 12).
+//
+// It does what the kin-mark rote does, and shares what it sees with your
+// network. A Sentry at a Commissioned Stake (on your roll, joined by whole
+// buried cable to another Stake on your roll) marks each stranger it
+// challenges and gets no answer from, and every Sentry on the same network
+// that runs this rote can fire on a marked stranger inside its gun's range,
+// even outside its own arc.
+//
+// Card 1 marks a stranger moving in the arc for the network. A mark is a
+// signal, not a shot: on each beat the first true card that signals and the
+// first true card that fires each act, so card 1 marks and card 2 fires on
+// the same beat. Card 2 fires on a stranger moving in the arc. Card 3 fires
+// on a stranger another Sentry of the network marked, inside this Sentry's
+// range, in any direction. Card 4 holds the Sentry's fire while one of your
+// own units that has answered its challenge stands in its arc; it guards
+// your own units from a card you add below it.
+//
+// Cards 1 and 3 need Commissioned in force at the Sentry's Stake, and cards
+// 2 and 4 need Vouched. At a Stake that is only Vouched, or set apart from
+// the network, cards 1 and 3 are skipped and the Sentry works as the
+// kin-mark rote does; at an Unkeyed Stake every card is skipped, and you
+// are told.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "sentry.mark",
+  "machine": "sentry",
+  "cards": [
+    {"label": "mark a stranger", "when": {"unanswered_in_arc": {}}, "act": {"mark": {}}},
+    {"label": "a stranger moves", "when": {"unanswered_in_arc": {}}, "act": {"fire": {}}},
+    {"label": "a marked stranger", "when": {"marked_in_range": {}}, "act": {"fire": {}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

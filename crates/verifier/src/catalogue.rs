@@ -1043,6 +1043,15 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // S4's slice 3: a rote installed at a Stake where Commissioned is not in
+    // force holds cards that need it (a mark card, a card that reads a
+    // mark); the Sentries there skip them while it is not.
+    Entry {
+        code: "W0505",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Entry {
         code: "E0601",

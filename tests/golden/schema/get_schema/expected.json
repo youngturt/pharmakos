@@ -591,6 +591,9 @@
         },
         "hold_fire": {
           "$ref": "#/$defs/HoldFire"
+        },
+        "mark": {
+          "$ref": "#/$defs/Mark"
         }
       },
       "allOf": [
@@ -599,6 +602,22 @@
             "required": [
               "fire",
               "hold_fire"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "fire",
+              "mark"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "hold_fire",
+              "mark"
             ]
           }
         }
@@ -3573,6 +3592,12 @@
         "FREE_FIRE"
       ]
     },
+    "Mark": {
+      "type": "object",
+      "description": "gp.v1.Mark",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "MarkTarget": {
       "type": "object",
       "description": "gp.v1.MarkTarget",
@@ -3582,6 +3607,12 @@
           "$ref": "#/$defs/Location"
         }
       }
+    },
+    "MarkedInRange": {
+      "type": "object",
+      "description": "gp.v1.MarkedInRange",
+      "additionalProperties": false,
+      "properties": {}
     },
     "Meta": {
       "type": "object",
@@ -3914,6 +3945,9 @@
         },
         "unanswered_in_arc": {
           "$ref": "#/$defs/UnansweredInArc"
+        },
+        "marked_in_range": {
+          "$ref": "#/$defs/MarkedInRange"
         }
       },
       "allOf": [
@@ -3936,8 +3970,32 @@
         {
           "not": {
             "required": [
+              "motion_in_arc",
+              "marked_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "answered",
               "unanswered_in_arc"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "answered",
+              "marked_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_arc",
+              "marked_in_range"
             ]
           }
         }

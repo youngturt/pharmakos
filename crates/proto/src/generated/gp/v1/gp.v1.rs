@@ -847,7 +847,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1, 2, 3")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -876,6 +876,11 @@ pub mod reading {
         /// machine's challenge. Needs Vouched, as `answered` does.
         #[prost(message, tag="3")]
         UnansweredInArc(super::UnansweredInArc),
+        /// A contact a machine of the seat's network marked, this one among them,
+        /// lies inside this machine's reach, in any direction (S4's slice 3;
+        /// holdfast.md, sections 6 and 12). Needs Commissioned.
+        #[prost(message, tag="4")]
+        MarkedInRange(super::MarkedInRange),
     }
 }
 impl ::prost::Name for Reading {
@@ -924,11 +929,33 @@ impl ::prost::Name for UnansweredInArc {
 const NAME: &'static str = "UnansweredInArc";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnansweredInArc".into() }}
+/// A mark (holdfast.md, section 4): data a machine posts about a contact,
+/// never an order. A machine at a Commissioned Stake posts one with `mark`,
+/// and it reaches every Stake the seat's network joins to that Stake, by
+/// buried cable, while the network joins them. It is read only from a later
+/// beat than the one it was posted on, and it lapses once the contact has
+/// gone unmarked for the rules table's `structures.mark_ms`, or once the
+/// contact is gone.
+///
+/// A mark names a contact of another seat: a `mark` card whose reading finds
+/// one of the machine's own seat's units marks nothing.
+///
+/// True while a marked contact lies inside the machine's weapon range, in
+/// any direction, its arc or not, and its seat sees it: this is how a
+/// Sentry fires outside its own arc (holdfast.md, section 18). `fire` then
+/// takes the nearest such contact.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MarkedInRange {
+}
+impl ::prost::Name for MarkedInRange {
+const NAME: &'static str = "MarkedInRange";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.MarkedInRange".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MarkedInRange".into() }}
 /// What a card does: only what its machine has. One oneof, extended at the
 /// end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CardAction {
-    #[prost(oneof="card_action::Action", tags="1, 2")]
+    #[prost(oneof="card_action::Action", tags="1, 2, 3")]
     pub action: ::core::option::Option<card_action::Action>,
 }
 /// Nested message and enum types in `CardAction`.
@@ -945,6 +972,16 @@ pub mod card_action {
         /// "when a contact answers, hold fire"). Needs no grade.
         #[prost(message, tag="2")]
         HoldFire(super::HoldFire),
+        /// Post the contact the reading found as a mark on the seat's network
+        /// (S4's slice 3; see `MarkedInRange`). Needs Commissioned.
+        ///
+        /// A mark is a signal, not a shot: `fire` and `hold_fire` settle what the
+        /// machine's gun does, `mark` what it signals, and on each beat the first
+        /// true card of each kind acts, so one beat may both mark a contact and
+        /// fire on it (holdfast.md, section 12). A machine signals on every beat,
+        /// its gun ready or not.
+        #[prost(message, tag="3")]
+        Mark(super::Mark),
     }
 }
 impl ::prost::Name for CardAction {
@@ -967,6 +1004,14 @@ impl ::prost::Name for HoldFire {
 const NAME: &'static str = "HoldFire";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.HoldFire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.HoldFire".into() }}
+/// Post a mark.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Mark {
+}
+impl ::prost::Name for Mark {
+const NAME: &'static str = "Mark";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Mark".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Mark".into() }}
 /// One entry in a Build mandate's target list: blueprint, anchor, rotation,
 /// order (spec section 6, the Build row).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4557,6 +4602,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// 1000
         #[prost(uint32, tag="16")]
         pub cable_ms_per_voxel: u32,
+        /// How long a mark lasts once its contact goes unmarked, in game
+        /// milliseconds (S4's slice 3; `gp.v1.MarkedInRange`). The sim reads it
+        /// at load, refused unless it is a positive whole number of ticks.
+        ///
+        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        ///
+        /// 5000
+        #[prost(uint32, tag="17")]
+        pub mark_ms: u32,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";

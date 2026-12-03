@@ -1616,10 +1616,14 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                     gp::v1::reading::Reading::UnansweredInArc(_) => {
                         crate::rote::Reading::UnansweredInArc
                     }
+                    gp::v1::reading::Reading::MarkedInRange(_) => {
+                        crate::rote::Reading::MarkedInRange
+                    }
                 },
                 act: match act {
                     gp::v1::card_action::Action::Fire(_) => crate::rote::Act::Fire,
                     gp::v1::card_action::Action::HoldFire(_) => crate::rote::Act::HoldFire,
+                    gp::v1::card_action::Action::Mark(_) => crate::rote::Act::Mark,
                 },
             });
         }

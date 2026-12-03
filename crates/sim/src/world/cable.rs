@@ -19,6 +19,12 @@ impl World {
         &self.cables
     }
 
+    /// Every mark a seat's machines have posted ([`crate::marks::MarkTable`]).
+    #[must_use]
+    pub const fn marks(&self) -> &crate::marks::MarkTable {
+        &self.marks
+    }
+
     /// Whether the cable at `at` in [`World::cables`] was whole at the last
     /// tick's end.
     #[must_use]
@@ -77,6 +83,49 @@ impl World {
             self.beacons.ids().get(row).copied().map(BeaconId::new)
         };
         Some([end(ordinals[0])?, end(ordinals[1])?])
+    }
+
+    /// Name the cable `seat` lays between `one` and `other` and file the
+    /// edits that lay it whole, at its depth below the ground as it lies
+    /// now, every column between the two Stakes: `false` when either is no
+    /// live Stake of the seat, the seat's room is spent, or an edit is
+    /// refused. The edits land at the next tick, and the joins at its end.
+    ///
+    /// Fixture API: a playbook lays a cable through a `cable` Build target
+    /// ([`World::add_cable_target`]), whose drones pay for each voxel.
+    pub fn lay_cable_directly(&mut self, seat: SeatId, one: BeaconId, other: BeaconId) -> bool {
+        if !self.is_seats_beacon(seat, one) || !self.is_seats_beacon(seat, other) {
+            return false;
+        }
+        let (Some(near), Some(far), Some(material)) = (
+            self.beacon_column(one),
+            self.beacon_column(other),
+            crate::voxels::Material::cable(seat),
+        ) else {
+            return false;
+        };
+        if self.name_cable(seat, one, other).is_err() {
+            return false;
+        }
+        let depth = self.rules.cable().depth_voxels;
+        for [x, y] in crate::cable::laid_columns(near, far) {
+            let Some(z) = self
+                .voxels
+                .top_solid_z(x, y)
+                .and_then(|top| top.checked_sub(depth))
+            else {
+                return false;
+            };
+            let edit = crate::voxels::VoxelEdit::Set {
+                at: [x, y, z],
+                material,
+                by: Some(seat),
+            };
+            if self.request_voxel_edit(edit).is_err() {
+                return false;
+            }
+        }
+        true
     }
 
     /// Write a `cable` Build target on `beacon` between the two Stakes of
@@ -312,9 +361,7 @@ impl World {
     fn cable_pass_telling(&mut self, tell: bool) {
         let mut cables =
             core::mem::replace(&mut self.cables, crate::cable::CableTable::with_capacity(0));
-        let forgot = cables.forget(|cable| {
-            !self.cable_stands(cable) || (!cable.ever_whole && !self.cable_is_targeted(cable))
-        });
+        let forgot = cables.forget(|cable| !self.cable_stands(cable));
         self.cables = cables;
         if forgot {
             self.forget_cable_targets();
@@ -322,6 +369,18 @@ impl World {
         }
         if self.network.is_dirty() {
             self.read_cables(tell);
+        }
+        // A cable never whole that no target names is forgotten once its
+        // wholeness has been read on this tick, so a cable laid whole by the
+        // edits this tick applied is kept; the table's places then move, and
+        // the wholeness is read again, telling nothing new.
+        let mut cables =
+            core::mem::replace(&mut self.cables, crate::cable::CableTable::with_capacity(0));
+        let untargeted = cables.forget(|cable| !cable.ever_whole && !self.cable_is_targeted(cable));
+        self.cables = cables;
+        if untargeted {
+            self.network.mark_dirty();
+            self.read_cables(false);
         }
         let rows = self.beacons.ids().len();
         let mut network = core::mem::take(&mut self.network);

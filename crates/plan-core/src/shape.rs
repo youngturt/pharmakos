@@ -588,8 +588,10 @@ pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
         ("gp.v1.Reading", "motion_in_arc") => Some(s::READING_MOTION_IN_ARC),
         ("gp.v1.Reading", "answered") => Some(s::READING_ANSWERED),
         ("gp.v1.Reading", "unanswered_in_arc") => Some(s::READING_UNANSWERED_IN_ARC),
+        ("gp.v1.Reading", "marked_in_range") => Some(s::READING_MARKED_IN_RANGE),
         ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
         ("gp.v1.CardAction", "hold_fire") => Some(s::ACT_HOLD_FIRE),
+        ("gp.v1.CardAction", "mark") => Some(s::ACT_MARK),
         _ => None,
     }
 }

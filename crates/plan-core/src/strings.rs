@@ -180,8 +180,13 @@ pub const READING_ANSWERED: &str = "a contact it challenged has answered";
 /// `gp.v1.Reading.unanswered_in_arc` (S4's slice 2).
 pub const READING_UNANSWERED_IN_ARC: &str =
     "something moves in its arc that has not answered its challenge";
+/// `gp.v1.Reading.marked_in_range` (S4's slice 3).
+pub const READING_MARKED_IN_RANGE: &str =
+    "a contact the network marked is within its reach, in any direction";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
+/// Before the cards a rote may act on at a Commissioned Stake (S4's slice 3).
+pub const GRADE_AT_COMMISSIONED: &str = "at a Commissioned Stake";
 /// Before the cards a rote may act on at a Vouched Stake (S4's slice 2).
 pub const GRADE_AT_VOUCHED: &str = "at a Vouched Stake";
 /// Before the cards a rote may act on at an Unkeyed Stake (S4's slice 2).
@@ -193,6 +198,8 @@ pub const GRADE_NO_CARD: &str = "no card, so it holds its fire";
 pub const ACT_FIRE: &str = "fire";
 /// `gp.v1.CardAction.hold_fire` (S4's slice 2).
 pub const ACT_HOLD_FIRE: &str = "hold fire";
+/// `gp.v1.CardAction.mark` (S4's slice 3).
+pub const ACT_MARK: &str = "mark it for the network";
 /// A card whose action is absent or unset.
 pub const ACT_NOTHING: &str = "do nothing the file names";
 /// An `install_rote` row's turn, before the tower's voxel.

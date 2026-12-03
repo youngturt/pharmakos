@@ -58,6 +58,9 @@ pub enum Reading {
     /// Something moved inside the arc on this beat and has run its
     /// challenge's time without answering (needs Vouched).
     UnansweredInArc,
+    /// A contact a machine of the seat's network marked lies inside the
+    /// machine's reach, in any direction (needs Commissioned; S4's slice 3).
+    MarkedInRange,
 }
 
 impl Reading {
@@ -68,6 +71,7 @@ impl Reading {
             Reading::MotionInArc => 1,
             Reading::Answered => 2,
             Reading::UnansweredInArc => 3,
+            Reading::MarkedInRange => 4,
         }
     }
 
@@ -77,6 +81,7 @@ impl Reading {
         match self {
             Reading::MotionInArc => crate::holdfast::Grade::Unkeyed,
             Reading::Answered | Reading::UnansweredInArc => crate::holdfast::Grade::Vouched,
+            Reading::MarkedInRange => crate::holdfast::Grade::Commissioned,
         }
     }
 
@@ -94,6 +99,7 @@ impl Reading {
             1 => Some(Reading::MotionInArc),
             2 => Some(Reading::Answered),
             3 => Some(Reading::UnansweredInArc),
+            4 => Some(Reading::MarkedInRange),
             _ => None,
         }
     }
@@ -106,6 +112,11 @@ pub enum Act {
     Fire,
     /// Hold the machine's fire on this beat, reading no card below.
     HoldFire,
+    /// Post the contact the reading found as a mark on the seat's network
+    /// (S4's slice 3): a signal, which settles nothing about the gun, so the
+    /// first true signal card and the first true fire card each act on one
+    /// beat ([`Act::signals`]).
+    Mark,
 }
 
 impl Act {
@@ -115,16 +126,26 @@ impl Act {
         match self {
             Act::Fire => 1,
             Act::HoldFire => 2,
+            Act::Mark => 3,
         }
     }
 
-    /// The grade of holdfast the action needs: none above Unkeyed in slice
-    /// 2, since firing and holding fire are a raw machine's own.
+    /// The grade of holdfast the action needs: firing and holding fire are
+    /// a raw machine's own; a mark needs Commissioned (S4's slice 3).
     #[must_use]
     pub const fn needs(self) -> crate::holdfast::Grade {
         match self {
             Act::Fire | Act::HoldFire => crate::holdfast::Grade::Unkeyed,
+            Act::Mark => crate::holdfast::Grade::Commissioned,
         }
+    }
+
+    /// Whether the action is a signal rather than a matter for the gun: the
+    /// first true card of each kind acts on a beat (`holdfast.md`, section
+    /// 12).
+    #[must_use]
+    pub const fn signals(self) -> bool {
+        matches!(self, Act::Mark)
     }
 
     /// The action an id names, or `None` for one this build does not define.
@@ -133,6 +154,7 @@ impl Act {
         match id {
             1 => Some(Act::Fire),
             2 => Some(Act::HoldFire),
+            3 => Some(Act::Mark),
             _ => None,
         }
     }

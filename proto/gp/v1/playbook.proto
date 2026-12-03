@@ -779,6 +779,11 @@ message Reading {
     // Something moved inside the arc on this beat and has not answered the
     // machine's challenge. Needs Vouched, as `answered` does.
     UnansweredInArc unanswered_in_arc = 3;
+
+    // A contact a machine of the seat's network marked, this one among them,
+    // lies inside this machine's reach, in any direction (S4's slice 3;
+    // holdfast.md, sections 6 and 12). Needs Commissioned.
+    MarkedInRange marked_in_range = 4;
   }
 }
 
@@ -809,6 +814,23 @@ message Answered {}
 // unanswered.
 message UnansweredInArc {}
 
+// A mark (holdfast.md, section 4): data a machine posts about a contact,
+// never an order. A machine at a Commissioned Stake posts one with `mark`,
+// and it reaches every Stake the seat's network joins to that Stake, by
+// buried cable, while the network joins them. It is read only from a later
+// beat than the one it was posted on, and it lapses once the contact has
+// gone unmarked for the rules table's `structures.mark_ms`, or once the
+// contact is gone.
+//
+// A mark names a contact of another seat: a `mark` card whose reading finds
+// one of the machine's own seat's units marks nothing.
+//
+// True while a marked contact lies inside the machine's weapon range, in
+// any direction, its arc or not, and its seat sees it: this is how a
+// Sentry fires outside its own arc (holdfast.md, section 18). `fire` then
+// takes the nearest such contact.
+message MarkedInRange {}
+
 // What a card does: only what its machine has. One oneof, extended at the
 // end.
 message CardAction {
@@ -822,6 +844,16 @@ message CardAction {
     // reads no card below this one (S4's slice 2; `sentry.kin`'s second card,
     // "when a contact answers, hold fire"). Needs no grade.
     HoldFire hold_fire = 2;
+
+    // Post the contact the reading found as a mark on the seat's network
+    // (S4's slice 3; see `MarkedInRange`). Needs Commissioned.
+    //
+    // A mark is a signal, not a shot: `fire` and `hold_fire` settle what the
+    // machine's gun does, `mark` what it signals, and on each beat the first
+    // true card of each kind acts, so one beat may both mark a contact and
+    // fire on it (holdfast.md, section 12). A machine signals on every beat,
+    // its gun ready or not.
+    Mark mark = 3;
   }
 }
 
@@ -830,6 +862,9 @@ message Fire {}
 
 // Hold the machine's fire.
 message HoldFire {}
+
+// Post a mark.
+message Mark {}
 
 // One entry in a Build mandate's target list: blueprint, anchor, rotation,
 // order (spec section 6, the Build row).

@@ -3863,12 +3863,12 @@ fn get_vocabulary_answers_its_golden() {
         let words = pharmakos_proto::json::read(&answer).expect("the answer reads");
         let rotes = array_of(&result(&words, "get_vocabulary"), "rotes");
         let names: Vec<String> = rotes.iter().map(|rote| text_of(rote, "name")).collect();
-        // The basic rote and S4's slice 2's kin-mark rote (decisions-log
-        // item 261), in the library's order.
+        // The basic rote, S4's slice 2's kin-mark rote (decisions-log item
+        // 261) and slice 3's marking rote (item 267), in the library's order.
         assert_eq!(
             names,
-            ["sentry.basic", "sentry.kin"],
-            "the library's two rotes"
+            ["sentry.basic", "sentry.kin", "sentry.mark"],
+            "the library's three rotes"
         );
         for rote in &rotes {
             let row = pharmakos_proto::json::read(&text_of(rote, "skeleton_json"))

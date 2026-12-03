@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Sentries share what they see.** A Sentry at a Commissioned Stake can mark a stranger it
+  challenged and got no answer from, and every Sentry on the same network that runs the marking
+  rote can then fire on that stranger inside its range, even outside its own arc. The library's new `sentry.mark` rote does
+  this; your feed says when one of your Sentries posts a mark (decisions-log item 267).
 - **Lay buried cable and put Stakes on the roll.** A Build Stake can lay a cable between two of
   your own Stakes inside its holding: name the two Stakes, and its build drones dig the run,
   lay the cable two voxels under the ground and cover it, a voxel at a time. Your Keybearer can

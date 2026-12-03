@@ -474,11 +474,19 @@ pub enum EventKind {
     /// time a cut length is re-laid. `seat`, `subject` and `value` as
     /// `cable_cut`'s, and `at` the near end's place. Private to the seat.
     CableWhole,
+    /// A Sentry posted a new mark on its seat's network (S4's slice 3;
+    /// `holdfast.md`, sections 4 and 12): `seat` is the Sentry's seat,
+    /// `subject` the Sentry, `at` its place, and `value` a [`ChallengeRead`]:
+    /// the contact's kind and seat, its first bit set when the contact is of
+    /// the Sentry's own seat (a card that marks motion may mark one). Told once a
+    /// mark, when the seat first marks the contact; marking it again while
+    /// the mark stands tells nothing. Private to the seat.
+    MarkPosted,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 72] = [
+    pub const ALL: [EventKind; 73] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -551,6 +559,7 @@ impl EventKind {
         EventKind::StakeStruck,
         EventKind::CableCut,
         EventKind::CableWhole,
+        EventKind::MarkPosted,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -631,6 +640,7 @@ impl EventKind {
             EventKind::StakeStruck => 71,
             EventKind::CableCut => 72,
             EventKind::CableWhole => 73,
+            EventKind::MarkPosted => 74,
         }
     }
 
@@ -710,6 +720,7 @@ impl EventKind {
             71 => Some(EventKind::StakeStruck),
             72 => Some(EventKind::CableCut),
             73 => Some(EventKind::CableWhole),
+            74 => Some(EventKind::MarkPosted),
             _ => None,
         }
     }
@@ -792,6 +803,7 @@ impl EventKind {
             EventKind::StakeStruck => "stake_struck",
             EventKind::CableCut => "cable_cut",
             EventKind::CableWhole => "cable_whole",
+            EventKind::MarkPosted => "mark_posted",
         }
     }
 
