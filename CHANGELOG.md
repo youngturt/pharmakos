@@ -19,6 +19,11 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **Easy builds a network.** Once its core is vouched for, the built-in operator commissions
+  it and lays a buried cable to the nearest Stake inside the core's holding that it may vouch
+  for, then vouches for and commissions that Stake, writing each round only what is still
+  missing. A new test arm, `never_commission`, plays Easy without it, to measure what the
+  network is worth (decisions-log item 271).
 - **Your network on the map.** Your cables are drawn as lines between their Stakes, solid while
   whole and dashed with a cross where they are cut or not yet laid, and each mark your Sentries
   hold is a line from the marking Stake to the stranger. Nobody else ever sees your cables, even

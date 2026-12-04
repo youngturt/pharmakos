@@ -101,7 +101,7 @@ moves the rules hash and every chain. At the skeleton's demo that went to S1's f
 | D-23 | `PICK_REACH` = 4096, a pick ray's reach, "with the camera's other numbers at the demo review" | `crates/client-gdext/src/view.rs` `PICK_REACH` | — |
 | D-24 | The watch speeds 1×, 2×, 4× ("2–4×" does not say whether 3× is a speed); the comment dates it to "T16's review with the demo" | `crates/client-gdext/src/pacer.rs` `SPEEDS` | T16a notes, section D |
 | D-25 | **Now:** whether scouts, and Survey-lite's sightings, join the live view (spheres only today; the sightings are S3's) | `crates/gateway/src/host.rs` `SphereVision`; `crates/sim/src/sight.rs` module doc | item 108 (1); w6 notes D question 4 |
-| D-26 | **Now:** that an in-process seat has a rate limit of its own at all, taken on the recommendation. Its numbers, 128 calls a tick and 1 200 a window, are the owner's at hardening with the rate limits (and H-06) | `crates/gateway/src/limit.rs` `IN_PROCESS_LIMITS` | item 111 (4); w6 notes D question 1 |
+| D-26 | **Now:** that an in-process seat has a rate limit of its own at all, taken on the recommendation. Its numbers, 256 calls a tick (128 until item 272 (3), 2026-12-03) and 1 200 a window, are the owner's at hardening with the rate limits (and H-06) | `crates/gateway/src/limit.rs` `IN_PROCESS_LIMITS` | item 111 (4); w6 notes D question 1 |
 | D-27 | **Now:** where a resume lands (a Push save resumes into the same Push; a Lull save into its Lull), taken on the recommendation | `crates/gateway/src/surface.rs` `Surface::resume` doc | w6 notes D question 2, decision C8 |
 
 Also ruled on at the review, and not PLACEHOLDERs (item 123 (3), with item 124 (4)'s correction):

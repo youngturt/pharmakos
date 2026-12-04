@@ -78,16 +78,21 @@ pub const WINDOW_TICKS: u32 = 200;
 /// these numbers, audited and fog-filtered, and a socket never gets them
 /// (`an_in_process_seat_finishes_a_round_under_its_limits_and_a_socket_does_not_get_them`).
 ///
-/// PLACEHOLDER: an in-process seat's 128 calls a tick and 1 200 a window — owner, at hardening, against T18's derived `EASY_CALL_BUDGET`.
-/// 128 calls in a tick and 1 200 in a window are working numbers,
+/// PLACEHOLDER: an in-process seat's 256 calls a tick and 1 200 a window — owner, at hardening, against T18's derived `EASY_CALL_BUDGET`.
+/// 256 calls in a tick and 1 200 in a window are working numbers,
 /// sized well above the scripted seats' rounds and above the plan's estimate
 /// of an Easy round (about fifty calls, and an advisor as much again). That an
 /// in-process seat has a rate of its own at all was **taken on the
 /// recommendation** (item 111 (4), the owner's question D1) and **ruled at the
 /// demo** (item 126 (2) (b), register D-26); the **numbers** are the owner's
-/// at **hardening**, against T18's derived `EASY_CALL_BUDGET`.
+/// at **hardening**, against T18's derived `EASY_CALL_BUDGET`. The tick's
+/// number was 128 until Easy's round met it exactly with its network (S4's
+/// slice 3); the owner raised it to 256 on 2026-12-03 (decisions-log item
+/// 272 (3)): a cap against a seat that floods the gateway and its audit
+/// log, not a performance bound. 256 a tick stays well below the external
+/// seat's 1 200 a Lull ([`EXTERNAL_LIMITS`]).
 pub const IN_PROCESS_LIMITS: Limits = Limits {
-    per_tick: 128,
+    per_tick: 256,
     per_window: 1_200,
     window_ticks: WINDOW_TICKS,
 };

@@ -1007,7 +1007,7 @@ fn an_arm_is_a_builtin_seats_and_one_the_operator_has() {
     assert_eq!(outcome.code, Exit::Input, "{}", outcome.err);
     for wanted in [
         "/seats/0/arm",
-        "must be one of easy, never_vouch",
+        "must be one of easy, never_vouch, never_commission",
         "/seats/1/arm",
         "takes no `arm`",
     ] {

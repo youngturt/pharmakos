@@ -450,7 +450,7 @@ fn kin_rows(
     unread: &mut Option<Refused>,
 ) -> Option<KinRows> {
     let kin = match situation.core_hold()? {
-        Hold::Vouched => Kin::Install,
+        Hold::Vouched | Hold::Commissioned => Kin::Install,
         Hold::Entered if arm.vouches() => Kin::VouchAndInstall,
         Hold::Entered | Hold::NotEntered => return None,
     };
