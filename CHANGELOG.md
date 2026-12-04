@@ -26,6 +26,9 @@ to that tag's version.
   blast or dig, or the ground falling), how long a re-lay took, Stakes commissioned, time out
   of force, and what Sentries skipped while the network was down. What cut a cable is the
   tally's alone: your feed still says only that a cable was cut (decisions-log item 274).
+- **Cables cross.** Where your cable's run meets another seat's buried cable, your drones lay
+  that stretch one voxel deeper, or one shallower where they cannot go deeper, and both cables
+  stay whole (decisions-log item 273).
 - **Easy builds a network.** Once its core is vouched for, the built-in operator commissions
   it and lays a buried cable to the nearest Stake inside the core's holding that it may vouch
   for, then vouches for and commissions that Stake, writing each round only what is still
