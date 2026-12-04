@@ -13,219 +13,267 @@ milestone build inside stage N, `1.0.0` is v1, and between tags `main` carries t
 built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` share the
 `0.1.0-dev+skeleton` section.
 
-## 0.4.0-dev
+## 0.4.0-m1
 
-S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's first
-milestone tag. This section collects what lands, and the milestone's own pull request renames it
-to that tag's version.
+S4's first milestone build, the three towers (decisions-log items 227 to 229): one tower, the
+**Sentry**, at three grades of trust, **Unkeyed**, **Vouched** and **Commissioned**. A Sentry does
+only what its **rote** says: a short list of rule cards that you read, edit, install at a
+**Stake** (a beacon) and keep in your own library. Trust in a Stake, its **holdfast**, is earned by
+the hand of your commander, the **Keybearer**: a vouch makes a Stake Vouched, and a commission plus
+buried cable to another commissioned Stake makes it Commissioned. A Vouched Stake's Sentries can
+challenge what they see and spare what answers; a Commissioned Stake's Sentries can mark a
+stranger for the rest of the network. A seat whose Keybearer dies is defeated, and nobody comes
+back. Radio is S4's second half and is not in this build. Unsigned zips for Windows x86_64 and
+Linux x86_64, published as a prerelease. It holds everything `0.3.0` holds (the walking skeleton,
+S1, S2 and S3); S4 closes at `0.4.0`.
 
-- **A fallen Stake leaves the network at once.** When a Stake falls, a Stake it leaves joined to
-  no other is set apart on that tick and works as Vouched, its cables are forgotten, and the
-  marks it posted lapse. Before, a Stake felled by another seat's fire, and any fallen founding
-  Stake, stayed joined for the rest of the match (decisions-log item 275).
-- **A network's life, counted.** Your feed now says each cable voxel your drones lay, and when
-  one of your Stakes joins your network or is set apart from it. `gamectl match tally` (format
-  v4) adds a `network` section that counts these per seat: voxels laid with their cost and
-  drone time, cuts by what cut them (another seat's edit on the run or beside it, your own
-  blast or dig, or the ground falling), how long a re-lay took, Stakes commissioned, time out
-  of force, and what Sentries skipped while the network was down. What cut a cable is the
-  tally's alone: your feed still says only that a cable was cut (decisions-log item 274).
-- **Cables cross.** Where your cable's run meets another seat's buried cable, your drones lay
-  that stretch one voxel deeper, or one shallower where they cannot go deeper, and both cables
-  stay whole (decisions-log item 273).
-- **Easy builds a network.** Once its core is vouched for, the built-in operator commissions
-  it and lays a buried cable to the nearest Stake inside the core's holding that it may vouch
-  for, then vouches for and commissions that Stake, writing each round only what is still
-  missing. A new test arm, `never_commission`, plays Easy without it, to measure what the
-  network is worth (decisions-log item 271).
+### Saves and replays
+
+A match saved by `0.3.0` or earlier does not load in this build, and its private replay does not
+play back: the rules, the Ledger and the saved world all changed, and the save is refused by its
+stamp. Finish or abandon a `0.3.0` match before upgrading.
+
+### The match
+
+- **A seat whose Keybearer dies is defeated.** Nobody comes back: there is no respawn, no delay and
+  no death count. The seat's Stakes go dark with it, its drones stand down and its works stand as
+  neutral ruins; a Probation match says so in a memo. The match ends at once when one seat is
+  left, so a two-seat match ends at the first Keybearer's death and a three-seat match goes on
+  between the other two. A playbook carries no `on_death` block and no `cmdr_deaths` condition;
+  one that still writes either is refused (`E0003`) with a one-click Fix that deletes it
+  (decisions-log items 229, point 68, and 235).
+- **The first round is a match setting.** **Cold start**: every Stake starts Unkeyed, and the
+  Ledger enters a Stake at a settlement. **Home vouched**: each seat's founding Stake starts
+  vouched by hand, and the others as under Cold start. **Warm start**: the founding Stake starts
+  vouched, and every Stake is entered the moment it is driven. New match in the lobby has a
+  chooser for it, its first entry "as the preset sets it"; the lobby's Probation match plays
+  Home vouched, and a custom match plays the rules table's default, Cold start (decisions-log
+  items 259 and 262).
+- **Return fire is announced at each Push.** An asset that answers fire under Return Fire says so
+  again in each Push it does it, even at the attacker it was answering when the last Push closed,
+  and the line names the target it fired on (decisions-log item 253).
+- **Your feed says what your fire destroyed.** When fire from one of your machines destroys
+  something, your own units included, your feed says which machine and what it destroyed: "Fire
+  from seat 0's Sentry destroyed its own seat's Mining drone." Another seat's loss is named only
+  where you see the place it fell (decisions-log item 258).
+
+### The Sentry and its rotes
+
+- **The Sentry.** A Build row can raise a Sentry: $ 50, 400 HP and 2 kW, with sight and a gun's
+  reach of 16 voxels. It faces north, east, south or west, and covers the quarter it faces. It
+  fires only when a card of its rote says so, at units only, and never at its own seat's
+  Keybearer. Its basic rote fires on whatever moves in its arc, its own seat's drones included; a
+  unit that stands still in the arc is not seen. Its Stake's hold-fire setting does not reach it:
+  it does only what a card says (decisions-log items 237 and 239).
+- **Install a rote and turn a Sentry on site.** An `install_rote` row, written into a visit,
+  writes the Stake's rote in 4 s on site and can turn the Stake's Sentry. Every Sentry of a Stake
+  runs the rote last installed there, up to eight cards, and a Sentry rebuilt after it falls keeps
+  the way it was turned. A turn finds the visited Stake's Sentry by its column, whether or not a
+  Build target still holds it, and a Build settings row that lists the Sentry with another facing
+  turns it too. The Ledger reads a turn, a recycle or a Build settings row as reaching a standing
+  Sentry only at a visit to the Stake it answers to, as the Push does. A rule can turn a Sentry,
+  for example toward an enemy the core sights (the scenario `turn-the-sentry-to-a-sighting`). The
+  Ledger refuses a rote of more cards than this build runs (`E0115`) and a rote for a machine that
+  runs none (`E0516`) (decisions-log items 239 and 250).
+- **The rote library.** `library/rotes/` holds three rotes you can open. `sentry.basic` is one
+  card, fire on motion in the arc, and is what a Sentry runs where nothing was installed.
+  `sentry.kin` fires on what moves in the arc and has not answered its challenge, and otherwise
+  holds fire while one of your own units answers; it needs a Vouched Stake. `sentry.mark` adds the
+  network's marks to it; it needs a Commissioned Stake, and works as `sentry.kin` where the Stake
+  is only Vouched (decisions-log items 242, 261, 265 and 267).
+- **Rotes in the editor.** A Stake's Visit & change menu offers "Install a rote", listing the
+  library's rotes and your own. In the rule list each card of an installed rote can be relabelled,
+  given another reading or action, moved up or down, copied or removed, and after a rote's last
+  card "Save this rote to your library" names it and keeps it: from then on "Install a rote"
+  offers it in every match you start from the lobby. Your library is a folder beside your saved
+  matches, not the game's own. A Sentry's facing, on its Build target or on a turn, is a choice of
+  north, east, south or west (decisions-log items 255 and 263).
+- **A Sentry's arc on the map.** A Sentry's arc, the ground it fires over, is drawn on the map
+  during the Push and in the editor, where each planned Sentry's arc is drawn too. A click on one
+  of your Sentries offers to turn it north, east, south or west (decisions-log item 256).
+- **The Ledger's arc warnings.** The Ledger warns when a Sentry's arc may cover ground your own
+  units walk: one of your Stakes (`W0710`), the haul between a Mine Stake and its seam (`W0711`), a
+  Build site and the way to it (`W0713`), or a cable run your drones lay (`W0715`). It reads the
+  Sentries that already stand as well as those the playbook raises or turns, only where the
+  Sentry's rote, at its Stake's grade, can fire on your own units, and on a row it offers a Fix
+  that turns the Sentry to a facing clear of them all. A fifth warning, for your Keybearer's route
+  (`W0712`), is raised only under a rules table whose Sentries fire on their own Keybearer, which
+  the shipped one does not (decisions-log items 241, 260 and 268).
+- **The Sentry in the recap.** A seat's recap says, for each of its own Sentries, where it stands,
+  the card that fired, the card's reading, and how often the gun opened fire on the seat's own
+  units and on other seats'. Opening fire is counted once a burst: the first shot at a target
+  since the Sentry rested, since it fired on another, or since the Push began. In a Probation
+  match, the first time a Sentry fires on its own seat's unit brings a Ledger memo that says why
+  and what to change. Another seat's Sentry shows its facing where you see it (decisions-log item
+  240).
+
+### Holdfast: trust earned by hand
+
+- **Vouch for a Stake.** At every settlement the Ledger enters each Stake still standing, and
+  your feed tells you once of each one you may now vouch for. A visit's press row vouches for an
+  entered Stake by hand, in 3 s on site; a vouch at a Stake not yet entered fails its step. The
+  map's mark says when a Stake may be vouched, and Visit & change then offers "Vouch for this
+  Stake by hand" (decisions-log items 259 and 262).
+- **Challenge.** A Sentry at a Vouched Stake whose rote reads a challenge challenges each unit
+  that moves in its arc. Your own units answer, and another seat's never do. The answer is read
+  once the challenge has run 1 s, so a fast mover may cross the arc before it is read. Your feed
+  says when one of your Sentries' challenges is read and whether the contact answered: "A Sentry
+  of seat 0 challenged another seat's Raider, and no answer came." (decisions-log items 259 and
+  264).
+- **A card above its Stake's grade is skipped.** The Sentry reads on down its list, and your feed
+  says so once, when the skipping begins: "A Sentry of seat 0 saw another seat's Raider and stayed
+  quiet: card 1 needs Vouched, and its Stake is Unkeyed." A mark card skipped below Commissioned
+  tells no line, since it never decides the gun (decisions-log items 259 and 267).
+- **The Ledger checks your holdfast before the Push.** It refuses a vouch at a Stake it has not
+  entered (`E0517`); warns when a rote installed at a Stake that may not be Vouched holds cards
+  that need it (`W0504`), with a Fix that vouches first, or holds cards that need Commissioned
+  where it is not in force (`W0505`); and says in the playbook's prose which cards act at each
+  grade (decisions-log items 260 and 267).
+- **See each Stake's holdfast.** Each Stake on the map carries its holdfast mark: the grade in
+  force, lit, on every Stake you see, another seat's too; a hollow mark beside it on your own when
+  the grade you pressed is higher than the grade in force; and a pip on your own Stakes the Ledger
+  has entered and no hand has vouched. A Stake's heading in the editor says the same in words
+  (decisions-log item 262).
+
+### Buried cable and the network
+
+- **Lay buried cable.** A Build Stake can lay a cable between two of your own Stakes, at most four
+  cables a Stake: name the two Stakes, and its build drones dig the run, lay the cable two voxels
+  under the ground and cover it, a voxel at a time, at $ 1 and 1 s a voxel, wherever the run lies
+  inside that Build Stake's holding. Two Build Stakes may each lay part of one run. Where your run
+  meets another seat's buried cable, your drones lay that stretch one voxel deeper, or one
+  shallower where they cannot go deeper, and both cables stay whole. Your feed tells you each
+  voxel laid, and when a cable is whole. In the editor, a cable is two clicks on Stakes
+  (decisions-log items 266, 269 and 273).
+- **The roll.** Your Keybearer can commission a Stake it has vouched for by hand, putting it on
+  your roll, and strike it off again, 3 s on site each; Visit & change offers each where it
+  applies. A commission at a Stake no hand has vouched fails its step (decisions-log items 266
+  and 269).
+- **Commissioned, and set apart.** A Stake on the roll with Vouched in force is Commissioned while
+  whole cable joins it, through such Stakes, to another one. A Stake on the roll joined to no
+  other is set apart and works as Vouched until it is joined again, which it is by itself once a
+  whole cable reaches it. When a Stake falls it leaves the network on that tick: its cables are
+  forgotten and the marks it posted lapse, and a Stake it leaves joined to nothing is set apart.
+  Your feed says when one of your Stakes joins the network or is set apart from it
+  (decisions-log items 266, 274 and 275).
+- **Sentries share what they see.** A Sentry at a Commissioned Stake can mark a stranger it
+  challenged and got no answer from, and every Sentry on the same network that runs a card
+  reading marks can then fire on that stranger inside its gun's reach, even outside its own arc.
+  A mark lapses 5 s after its stranger goes unmarked, or when the Stake that posted it
+  falls. Your feed says when one of your Sentries posts a mark (decisions-log item 267).
+- **Where a cable is cut.** A cable is cut where the ground at its depth is taken away: by a blast
+  or a charge, your own included, by another seat's dig, or by the ground falling. Your own digs
+  pass over your cable. You are told once that a cable was cut, and where, and the Stakes beyond
+  the cut work as Vouched until drones lay it again, which they do if the Build Stake rebuilds
+  what is destroyed (decisions-log items 266 and 274).
+- **What other seats see.** Nobody else ever sees your cables, their lines in your feed or your
+  marks, even once their fog lifts. A seat that sees one of your Stakes sees its grade in force,
+  Commissioned included, and so sees it drop to Vouched when it is set apart (decisions-log items
+  266 and 269).
 - **Your network on the map.** Your cables are drawn as lines between their Stakes, solid while
   whole and dashed with a cross where they are cut or not yet laid, and each mark your Sentries
-  hold is a line from the marking Stake to the stranger. Nobody else ever sees your cables, even
-  once their fog lifts. In the editor, a cable is two clicks on Stakes, and a Stake's visit menu
-  offers to put it on the roll by hand where its grade shows a vouch, or to strike it where it
-  shows a commission; the Ledger decides each (decisions-log item 269).
-- **The Ledger checks your network.** Before the Push it refuses a cable whose run leaves the
-  holding of the Build Stake that lays it, and a commission at a Stake your commander cannot
-  have vouched for by hand first. It warns when a Stake on your roll is joined to nothing, when
-  a Stake rests on the network by one cable, when a cable would run under one of your own
-  buildings, and when a Sentry's arc covers a cable run your drones will work on. In the Push, a
-  cable your drones cannot finish says why, once, where its first gap is (decisions-log item
-  268).
-- **Sentries share what they see.** A Sentry at a Commissioned Stake can mark a stranger it
-  challenged and got no answer from, and every Sentry on the same network that runs the marking
-  rote can then fire on that stranger inside its range, even outside its own arc. The library's new `sentry.mark` rote does
-  this; your feed says when one of your Sentries posts a mark (decisions-log item 267).
-- **Lay buried cable and put Stakes on the roll.** A Build Stake can lay a cable between two of
-  your own Stakes inside its holding: name the two Stakes, and its build drones dig the run,
-  lay the cable two voxels under the ground and cover it, a voxel at a time. Your Keybearer can
-  commission a Stake it has vouched for by hand, putting it on your roll, and strike it off
-  again. Two Stakes on the roll joined by whole cable are Commissioned. A cable is cut only by
-  a blast, a charge or an enemy's dig that reaches it, and you are told once; the Stakes beyond
-  the cut work as Vouched until drones lay it again, if the Build Stake rebuilds what is
-  destroyed. Your own digs leave your cable alone, and no enemy sees your cables (decisions-log
-  item 266). The Ledger prices each cable at the most its Stake's holding can lay, so a playbook
-  that lays one can be sealed, and it may warn that you spend more than you are likely to have
-  (item 270).
-- **A Sentry says when it reads a challenge.** Your feed tells you when one of your Sentries'
-  challenges has run its time, and whether the contact answered: "A Sentry of seat 0 challenged
-  another seat's Raider, and no answer came." (decisions-log item 264).
-- **Keep a rote you wrote.** Each rote in the rule list has "Save this rote to your library":
-  name it, and from then on "Install a rote" offers it in every match you start from the lobby,
-  beside the rotes the game ships. Your library is a folder beside your saved matches, not the
-  game's own (decisions-log item 263).
-- **See and press a Stake's holdfast.** Each beacon on the map carries its holdfast mark: the
-  grade in force, lit (an enemy's too, where you see it), a hollow mark when its pressed grade is
-  higher, and a pip on your own Stakes the Ledger has entered and no hand has vouched. A
-  beacon's heading says it in words, Visit & change offers "Vouch for this Stake by hand" where
-  the pip shows, and New match lets you pick the first round's setting (decisions-log item 262).
-- **A Sentry that knows its own.** The library gains `sentry.kin`, a Sentry rote that fires on
-  what moves and does not answer, and otherwise holds fire while one of your own units answers
-  its challenge (that order since decisions-log item 265, so a friend in the arc no longer
-  silences it against a stranger); install it at a vouched Stake from the editor's "Install a rote". Once its core may be
-  vouched, the built-in opponent vouches for it and runs the rote there (decisions-log item 261).
-- **The Ledger checks a vouch before the Push.** It refuses a vouch at a Stake it has not yet
-  entered, warns when a rote's cards need a grade their Stake may not have when the rote is
-  installed (with a Fix that vouches first), says in the playbook's prose what a rote does at
-  each grade, and no longer warns about a Sentry whose rote spares its own seat's units
-  (decisions-log item 260).
-- **Vouch for a Stake, and let a Sentry challenge.** A playbook can vouch for a Stake by hand
-  (the visit's new press row), once the Ledger has entered it at a settlement; a vouched Stake's
-  Sentries can run cards that challenge what they see, holding fire for their own seat's units
-  and firing on what does not answer. A card the Stake's grade does not allow is skipped, and the
-  feed says so once. The newcomers' Probation match starts its founding Stake vouched; a
-  standard match starts cold. The map's marks, the lobby's choice of the first round and the
-  editor's help for all of this come in later changes (decisions-log item 259).
-- **See a Sentry's arc, and turn it from the map.** A Sentry's arc, the ground it fires over,
-  is drawn on the map during the Push and in the editor, where each planned Sentry's arc is
-  drawn too. A click on one of your Sentries offers to turn it to face north, east, south or
-  west (decisions-log item 256).
-- **Install and edit a rote in the editor.** A beacon's Visit & change menu offers "Install a
-  rote", listing the library's rotes. Each card of an installed rote can be relabelled, given
-  another reading or action, moved up or down, copied or removed in the rule list, and a
-  Sentry's facing, on its Build target or on a turn, is a choice of north, east, south or west
-  (decisions-log item 255).
-- **Every row of a visit counts toward the playbook's size budget.** A row that turns a
-  Sentry, recycles or queues a structure, sets a priority or removes a Build target now costs
-  one size unit, as rows that carry cards or targets already did, so a playbook on the budget
-  holds at most 127 rows and the seal inspection stays quick (decisions-log item 254).
-- **Return fire is announced at each Push.** An asset that answers fire under Return Fire says
-  so again in each Push it does it, even at the same attacker it was answering when the last Push
-  closed, and the announcement names the target it fired on (decisions-log item 253).
-- **Easy plans its round without wasted picks.** Easy, the built-in operator, now cuts its
-  shortlist again after it funds a goal, not only after a guard or Survey post, and leaves out
-  any candidate it would certainly refuse (a second stepping stone, a goal of another template,
-  a second post, something it can no longer pay for). Its Survey post now goes up in round 2
-  beside its first stepping stone, where it used to wait for round 4 (decisions-log item 252).
-- **Recycle a structure from the map.** A click on one of your own structures offers "Recycle
-  this structure", which adds a visit to the beacon it is homed to with the row that recycles
-  it. The gateway composes the visit through the new `compose_recycle_structure` method, since
-  the view does not say which beacon a structure answers to (decisions-log item 251).
-- **Turn a Sentry no Build target holds.** An install row's turn finds the visited beacon's own
-  Sentry by its column, whether or not a Build target still holds it, so a Sentry left standing
-  by a mandate switch can be turned too; before, the turn failed `no_such_machine` once the
-  target was gone. A paused frame a Build row adopts again takes that row's facing. The Ledger
-  reads a turn, a recycle or a Build settings row as reaching a standing Sentry only at a visit
-  to the beacon it is homed to, as the Push does. The new scenario
-  `turn-the-sentry-to-a-sighting` shows a rule that turns a Sentry toward an enemy the core
-  sights (decisions-log item 250).
-- **Recycle a structure on site.** A visit's new row, `recycle_structure`, recycles one of the
-  visited beacon's structures, named by its column, in 2.5 s, for half its remaining value, and
-  takes its Build target with it, so nothing buys it again; a Resonance Spire can be recycled and
-  queued again. Recycling a beacon now recycles its structures with it, refunded, instead of
-  leaving them as ruins. The Ledger warns when a recycle's column holds nothing to recycle
-  (`W0503`), lets a playbook recycle its Spire and queue a new one, and offers to recycle a
-  standing Sentry whose arc covers the seat's own ground (decisions-log item 249).
-- **A seat whose Keybearer dies is defeated.** Nobody comes back: the respawn, its delay and
-  the death counter are gone, its Stakes go dark with it, and the match ends at once when one
-  seat is left. A playbook no
-  longer carries an `on_death` block, and the `cmdr_deaths` condition is retired; a playbook
-  that still writes either is refused (`E0003`) with a one-click fix that deletes it. Saves and
-  replays from earlier builds do not load (decisions-log items 229, point 68, and 235).
-  `gamectl match tally` gains `eliminated`, the seats eliminated with their ticks, and
-  `gamectl scenario run` accepts a last segment cut short by the match's end and fails a
-  scenario whose match ends with segments still listed.
-- **The Sentry's schema and rules rows, ahead of the Sentry.** A playbook's schema gains the
-  `install_rote` interface row with a rote and its cards, and the rules table (revision 9) gains
-  the Sentry, the row's interface time and the rule that a Sentry never fires on its own seat's
-  Keybearer. Nothing reads them yet: a playbook that writes the row is refused (`E0031`) until
-  the Sentry itself lands (decisions-log item 237).
-- **Easy plans around its guard post.** When Easy funds a guard or Survey post, it now picks the
-  round's other goals from those that still fit the time the post leaves, where before goals
-  that no longer fitted could crowd out one that did (decisions-log item 238).
-- **The Sentry.** A Build row can raise a Sentry, a gun that fires only when a card of its rote
-  says so: at whatever moves in the quarter it faces, its own seat's drones included, and never
-  at its own seat's Keybearer. A unit that stands still in the arc is not seen. An
-  `install_rote` row, on site, writes the Stake's rote and turns a standing Sentry; a Sentry
-  rebuilt after it falls keeps the way it was turned. Installed rotes are saved, hashed match
-  state, so the snapshot's version moves to 18 and an earlier build's save does not load. The
-  verifier retires `E0031` and adds `E0115` and `E0516`. The editor and the map's arc come
-  with the slice's later changes (decisions-log item 239).
-- **A Build target composed on the ground.** The gateway's new `compose_build_target` answers
-  the Build target for one clicked column, standing on the ground and judged against the
-  beacon's sphere, for any blueprint that stands on one column. A seat that does not draw the
-  map can now place one (decisions-log item 243).
-- **Plain words.** The game's radio and trust rules, and the project's own process, are written in
-  the plain words of a new terms guide, `docs/design/terms.md`: static, false reports and
-  overhearing for radio interference, the kin mark, touch to change, skeptical review. Words
-  only; no rule changed (decisions-log item 244).
-- **Easy raises a Sentry.** The built-in operator raises one Sentry beside its core from what a
-  round leaves over, facing where none of its own units walk, turns it when that changes, and
-  recycles it when no way is left clear; the Ledger's arc warnings now read a core's own mining
-  as the sim does (decisions-log item 245).
-- **One building per column, and every wait told.** A Build target on a column a beacon or a
-  structure stands on, of any seat, waits instead of being bought, and no target waits on its site
-  silently: a new event, `build_target_blocked`, says once why a target waits, and a beacon's Build
-  list says it too. A FILL target on a beacon's column no longer drains its site fund for ever,
-  the editor's click on the ground asks the gateway for the target on that column, and the Ledger
-  warns of a target on one of your own beacons' columns (`E0422`) and of two targets one step
-  writes on one column (`W0714`) (decisions-log item 246).
+  hold is a line from the marking Stake to the stranger (decisions-log item 269).
+- **The Ledger checks your network.** It refuses a cable whose ends are not two different Stakes
+  of your own (`E0518`, `E0519`), a cable whose run leaves the holding of every Build Stake that
+  lays it (`E0520`), and a commission at a Stake where no hand vouch can come first (`E0521`; where
+  one may, `W0506`), with a Fix that vouches first. It warns when a Stake on your roll may be
+  joined to nothing (`W0716`), when a Stake rests on the network by one cable (`W0717`), and when
+  a cable would run under one of your own buildings (`W0718`). It prices each cable at the most
+  its Stake's holding can lay, so it may warn that you spend more than you are likely to have
+  (`W0602`). In the Push, a cable your drones cannot finish says why, once, where its first gap is
+  (decisions-log items 266, 268 and 270).
+
+### Building
+
 - **A Build target stands on the ground.** A structure is built on the ground of its target's
   column as the ground lies when it is bought, whatever height the target names, so none floats,
   is buried or stands out of a drone's reach; the height written is the level terraform works the
   ground to first. A seat holds one target other than a wall per column, and a removal or a
-  Sentry's turn finds it by its column. A beacon is not placed on a column any building stands on,
+  Sentry's turn finds it by its column. A Stake is not placed on a column any building stands on,
   a target waits while a wall tops its column, and your own wall passes over the column of your
   own target inside it (decisions-log item 247).
-- **The rote library.** `library/rotes/sentry.basic.jsonc` is the Sentry's basic rote as a file
-  you can open: one card, fire on motion in the arc. It is the rote a Sentry runs where nothing
-  was installed, and an `install_rote` row takes it as written (decisions-log item 242).
-- **The Ledger's arc warnings.** The verifier warns when a Sentry's arc may cover the ground
-  your own units walk: one of your beacons (`W0710`), the haul between a Mine beacon and its
-  seam (`W0711`) or a Build site and the way to it (`W0713`). It reads the Sentries that
-  already stand as well as those the playbook raises or turns, and on a row it offers a Fix
-  that turns the Sentry to a facing clear of all of them. A fourth warning, for the commander's
-  route (`W0712`), is raised only under a rules table whose Sentries fire on their own
-  Keybearer, which the shipped one does not (decisions-log item 241).
-- **The Sentry in the recap and the view.** A seat's recap says, for each of its own Sentries,
-  where it stands, the card that fired, the card's reading and how often it opened fire on the
-  seat's own units and on other seats'. In a Probation match the first time a Sentry fires on
-  its own seat's unit brings a Ledger memo that says why. The view feed carries the way a
-  Sentry faces. A Sentry's "opened fire" is now announced each time the gun opens after
-  resting and at each Push, so every round's recap tells that round's fire. The save's format
-  version moves to 5; a version-4 save still loads, and its recap says the count of Sentry
-  fire was not kept (decisions-log item 240).
-- **Easy no longer guards after its commander's death.** A defeated seat plans no further
-  round, so the built-in operator's guard post "after the commander died" could never be
-  placed and is removed; it still weighs the post by the threat of the armed enemies in sight
-  inside its core's sphere, and its "why" says only that (decisions-log item 236).
+- **One building per column, and every wait told.** A Build target on a column a Stake or a
+  structure of any seat stands on waits instead of being bought, and no target waits silently: the
+  event `build_target_blocked` says once why a target waits, and a Stake's Build list says it
+  too. A FILL target on a Stake's column does not drain its site fund, the editor's click on the
+  ground asks the gateway for the target on that column, and the Ledger warns of a target on one
+  of your own Stakes' columns (`E0422`) and of two targets one step writes on one column
+  (`W0714`) (decisions-log item 246).
+- **Recycle a structure on site.** A visit's `recycle_structure` row recycles one of the visited
+  Stake's structures, named by its column, in 2.5 s, for half its remaining value, and takes its
+  Build target with it, so nothing buys it again; a Resonance Spire can be recycled and queued
+  again. Recycling a Stake recycles its structures with it, refunded. The Ledger warns when a
+  recycle's column holds nothing to recycle (`W0503`), lets a playbook recycle its Spire and queue
+  a new one, and offers to recycle a standing Sentry whose arc covers your own ground
+  (decisions-log item 249).
+- **Recycle from the map.** A click on one of your own structures offers "Recycle this
+  structure", which adds a visit to the Stake it answers to with the row that recycles it
+  (decisions-log item 251).
+- **A Build target composed on the ground.** The gateway's `compose_build_target` answers the
+  Build target for one clicked column, standing on the ground and judged against the Stake's
+  sphere, for any blueprint that stands on one column, so a seat that does not draw the map can
+  place one (decisions-log item 243).
+
+### The Ledger and the playbook
+
+- **Every row of a visit costs at least one size unit.** A row costs what it carries, rote cards
+  and targets included, and never less than one, so a playbook at the 128-unit budget holds at
+  most 127 rows. In `0.3.0` a row that carried no target or area, such as a `set_priority`,
+  `remove_build_target` or `queue_structure` row, cost nothing, so a `0.3.0` playbook with many
+  such rows may now be over the budget (`E0110`) (decisions-log item 254).
+
+### Easy, the built-in operator
+
+- **Easy raises a Sentry and vouches for its core.** Easy raises one Sentry beside its core from
+  what a round leaves over, facing where none of its own units walk, turns it when that changes,
+  and recycles it when no way is left clear. Once the Ledger has entered its core, Easy vouches
+  for it by hand and installs `sentry.kin` there, read from the same library file you open: a
+  player who edits that file edits the opponent's rote too, on their own machine (decisions-log
+  items 245 and 261).
+- **Easy builds a network.** Once its core is vouched for, Easy commissions it and lays a buried
+  cable to the nearest Stake inside the core's holding that it may vouch for, then vouches for
+  and commissions that Stake, writing each round only what is still missing (decisions-log item
+  271).
+- **Easy's guard post and shortlist.** Easy weighs a guard post on its Keybearer, beside its core,
+  by the threat of the armed enemies in sight inside its core's sphere, and its "why" says only
+  that; a defeated seat plans no further round. After it funds anything, a post or a goal, Easy
+  cuts its shortlist again against what is left of the round's share, and every cut leaves out a
+  candidate it would certainly refuse (a second stepping stone, a goal of another template, a
+  second post, something it can no longer pay for). Its Survey post goes up in round 2 beside its
+  first stepping stone (decisions-log items 236, 238 and 252).
+
+### Development tools
+
+These are experimental, for measuring play during development. Their commands, formats and
+output may change in any release, the lobby offers none of them, and no AI runs inside the game.
+
 - **Experimental: the external seat.** `gamectl match new`, `call`, `submit`, `brief` and `serve`
-  let a program outside the game play one seat of a headless match against the built-in
-  operator, with a seat's rights and no token. The commands and their output may change in any
-  release. The game itself is unchanged: the lobby does not offer the seat, and no AI runs
-  inside the game (decisions-log item 231).
-- **Experimental: a match is counted from its folder.** `gamectl match tally` replays a match
-  played through the external seat from every seat's sealed playbooks, holds the replay to the
-  match's own chain, and prints every event counted by round, seat and kind. It is the folder's
-  keeper's command, with no fog, and not the seat's (decisions-log item 234).
-- **A match replays from its sealed files.** The scenario format gains the `sealed` seat kind,
-  which seals a folder of a match's per-round sealed playbooks through `submit_plan` again, and
-  the optional `segment_lengths_ms` key, a match's segment length list. A match played through
-  the external seat is kept as a scenario by copying its folders (decisions-log item 232).
-- **`gamectl arena`.** `gamectl arena <file> --seeds <file>` plays a scenario's seats against
-  each other as contestants (a playbook, the built-in operator or the safe playbook; two or
-  three), every seed once from every seat, and writes who won how often and from which seat
-  (`--format json`: `pharmakos.arena-result.v1`). Match-ups written for it live under
-  `scenarios/arena/` (decisions-log item 233).
+  let a program outside the game play one seat of a headless match against Easy, with a seat's
+  rights and no token (decisions-log item 231).
+- **Experimental: a match counted from its folder.** `gamectl match tally` replays a match played
+  through the external seat from every seat's sealed playbooks, holds the replay to the match's
+  own chain, and prints every event counted by round, seat and kind. It is the folder's keeper's
+  command, with no fog, and not the seat's. Its format, `pharmakos.match-tally.v4`, counts the
+  seats eliminated with their ticks; the shots that destroyed a seat's own assets and the kill
+  credit its Sentries earned (`shots`); challenges read, vouches and the rounds Stakes stood
+  Unkeyed (`holdfast`); and each seat's network (`network`): cable voxels laid with their cost and
+  drone time, cuts by what cut them (another seat's edit on the run or beside it, the seat's own
+  blast or dig, or the ground falling), how long a re-lay took, Stakes commissioned, time out of
+  force, and what Sentries skipped while the network was down. What cut a cable is the tally's
+  alone: a seat's feed says only that a cable was cut (decisions-log items 234, 235, 258, 264 and
+  274).
+- **Experimental: a match replays from its sealed files.** The scenario format gains the `sealed`
+  seat kind, which seals a folder of a match's per-round sealed playbooks through `submit_plan`
+  again, and the optional `segment_lengths_ms` key. A match played through the external seat is
+  kept as a scenario by copying its folders. `gamectl scenario run` accepts a last segment cut
+  short by the match's end, and fails a scenario whose match ends with segments still listed
+  (decisions-log items 232 and 235).
+- **Experimental: `gamectl arena`.** `gamectl arena <file> --seeds <file>` plays a scenario's
+  seats against each other as contestants (a playbook, the built-in operator or the safe
+  playbook; two or three), every seed once from every seat, and writes who won how often and from
+  which seat (`--format json`: `pharmakos.arena-result.v1`). A scenario's built-in seat may name
+  an arm of Easy with one choice changed: `never_vouch` or `never_commission`. Match-ups written
+  for it live under `scenarios/arena/` (decisions-log items 233, 264 and 271).
 
 ## 0.3.0
 
