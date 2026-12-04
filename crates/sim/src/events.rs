@@ -466,8 +466,10 @@ pub enum EventKind {
     /// the Stakes beyond the cut leave that part of the network from the
     /// next tick. `seat` is the cable's seat, `subject` its near end (the
     /// lower beacon id), `at` the first such column from that end, at the
-    /// ground's top, and `value` the far end's asset id
-    /// ([`crate::knowledge::AssetId::raw`]). Private to the seat.
+    /// ground's top, and `value` a [`CableCutValue`]: the far end's asset id
+    /// ([`crate::knowledge::AssetId::raw`]) in bits 0-31 and, from
+    /// decisions-log item 274, what cut it ([`CutCause`]) in bits 32-39, which
+    /// a line written before that holds as 0. Private to the seat.
     CableCut,
     /// A cable became whole (S4's slice 3): every column of its run holds the
     /// seat's cable. Told once when it is first laid whole, and again each
@@ -482,11 +484,39 @@ pub enum EventKind {
     /// mark, when the seat first marks the contact; marking it again while
     /// the mark stands tells nothing. Private to the seat.
     MarkPosted,
+    /// A build drone laid one voxel of its seat's cable (S4's slice 3, the AI
+    /// play harness's measures; decisions-log item 274): the voxel's edit was
+    /// filed and its price drawn. `seat` is the drone's seat, `subject` its
+    /// home beacon, `at` the voxel, and `value` the ticks the drone waited
+    /// at the voxel past its work's end before it filed the edit: 0 when it
+    /// filed on the tick its work ended, more when the fund could not yet
+    /// cover the price or another seat's walker stood in the voxel. The
+    /// work's own time is the rules table's (`structures.cable_ms_per_voxel`).
+    /// A voxel laid again after a cut is told again. Private to the seat.
+    CableLaid,
+    /// A Stake on its seat's roll was set apart (S4's slice 3; `holdfast.md`,
+    /// section 8, the speaking rules, and section 3, rule 5; decisions-log
+    /// item 274): at the last tick's end its seat's network joined it to
+    /// another Stake on the roll, and at this tick's end it does not, while
+    /// it stands on the roll with Vouched in force. Its grade in force has
+    /// fallen from Commissioned to Vouched. `seat` is the beacon's seat,
+    /// `subject` the beacon, `at` its place; `value` is 0. Told in the
+    /// tick's cable pass, after the lines that say what changed (a
+    /// `cable_cut`, a fall, a strike of the Stake it was joined to); a Stake
+    /// struck itself, or fallen, is told by its own line and not by this
+    /// one. Private to the seat.
+    StakeSetApart,
+    /// A Stake on its seat's roll joined its seat's network (S4's slice 3;
+    /// decisions-log item 274): at this tick's end the network joins it to
+    /// another Stake on the roll, and at the last tick's end it did not. Its
+    /// grade in force has risen to Commissioned. `seat`, `subject`, `at` and
+    /// `value` as `stake_set_apart`'s. Private to the seat.
+    StakeJoined,
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 73] = [
+    pub const ALL: [EventKind; 76] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -560,6 +590,9 @@ impl EventKind {
         EventKind::CableCut,
         EventKind::CableWhole,
         EventKind::MarkPosted,
+        EventKind::CableLaid,
+        EventKind::StakeSetApart,
+        EventKind::StakeJoined,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -641,6 +674,9 @@ impl EventKind {
             EventKind::CableCut => 72,
             EventKind::CableWhole => 73,
             EventKind::MarkPosted => 74,
+            EventKind::CableLaid => 75,
+            EventKind::StakeSetApart => 76,
+            EventKind::StakeJoined => 77,
         }
     }
 
@@ -721,6 +757,9 @@ impl EventKind {
             72 => Some(EventKind::CableCut),
             73 => Some(EventKind::CableWhole),
             74 => Some(EventKind::MarkPosted),
+            75 => Some(EventKind::CableLaid),
+            76 => Some(EventKind::StakeSetApart),
+            77 => Some(EventKind::StakeJoined),
             _ => None,
         }
     }
@@ -804,6 +843,9 @@ impl EventKind {
             EventKind::CableCut => "cable_cut",
             EventKind::CableWhole => "cable_whole",
             EventKind::MarkPosted => "mark_posted",
+            EventKind::CableLaid => "cable_laid",
+            EventKind::StakeSetApart => "stake_set_apart",
+            EventKind::StakeJoined => "stake_joined",
         }
     }
 
@@ -1235,6 +1277,130 @@ impl ChallengeRead {
             contact_kind: byte(8)?,
             contact_seat: SeatId::new(byte(16)?),
         })
+    }
+}
+
+/// What cut a cable ([`EventKind::CableCut`]; decisions-log item 274; S4's
+/// plan, section 7: "cuts by cause"). Read from the voxel edits the tick
+/// applied: the first that reached the cut's column, by its kind and its
+/// seat, an edit whose centre lies on the cable's run coming before one that
+/// reached the column from off it. No seat can see another's cable
+/// (`holdfast.md`, section 8), so **aimed** means the edit landed on the
+/// cable's line, not that its seat knew the cable was there.
+///
+/// The id is a line's value's bits 32-39 and is additive only: a new cause
+/// takes a new id, and 0 is a line written before causes were told.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum CutCause {
+    /// Another seat's edit centred on the cable's run: its drones' dig in
+    /// that column, its shell landing on the run, or its charge set there.
+    EnemyAimed,
+    /// Another seat's shell or charge whose blast reached the cut's column
+    /// from off the run.
+    EnemyStray,
+    /// The cable's own seat's shell or charge.
+    OwnBlast,
+    /// The cable's own seat's drones' dig in that column.
+    OwnDig,
+    /// No edit of the tick reached the column: the ground under it fell
+    /// (a region's collapse).
+    Collapse,
+    /// An edit that is no seat's.
+    NoSeat,
+}
+
+impl CutCause {
+    /// Every cause, in ascending [`CutCause::id`] order.
+    pub const ALL: [CutCause; 6] = [
+        CutCause::EnemyAimed,
+        CutCause::EnemyStray,
+        CutCause::OwnBlast,
+        CutCause::OwnDig,
+        CutCause::Collapse,
+        CutCause::NoSeat,
+    ];
+
+    /// The id a line carries. Additive only: never reuse, never renumber.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            CutCause::EnemyAimed => 1,
+            CutCause::EnemyStray => 2,
+            CutCause::OwnBlast => 3,
+            CutCause::OwnDig => 4,
+            CutCause::Collapse => 5,
+            CutCause::NoSeat => 6,
+        }
+    }
+
+    /// The cause an id names, or `None` for 0 and for an id this build does
+    /// not define.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<CutCause> {
+        match id {
+            1 => Some(CutCause::EnemyAimed),
+            2 => Some(CutCause::EnemyStray),
+            3 => Some(CutCause::OwnBlast),
+            4 => Some(CutCause::OwnDig),
+            5 => Some(CutCause::Collapse),
+            6 => Some(CutCause::NoSeat),
+            _ => None,
+        }
+    }
+
+    /// The cause's name in the tally and the words: `lower_snake_case`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            CutCause::EnemyAimed => "enemy_aimed",
+            CutCause::EnemyStray => "enemy_stray",
+            CutCause::OwnBlast => "own_blast",
+            CutCause::OwnDig => "own_dig",
+            CutCause::Collapse => "collapse",
+            CutCause::NoSeat => "no_seat",
+        }
+    }
+}
+
+/// What a `cable_cut` line's value holds ([`EventKind::CableCut`]).
+///
+/// The layout: the far end's [`AssetId`] raw value in bits 0-31 and the
+/// cause's id ([`CutCause::id`]) in bits 32-39, 0 in a line written before
+/// decisions-log item 274. Bits 40-63 are zero, so the value is never
+/// negative.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CableCutValue {
+    /// The cable's far end.
+    pub far: AssetId,
+    /// What cut it, or `None` in a line that does not say.
+    pub cause: Option<CutCause>,
+}
+
+impl CableCutValue {
+    /// The bits a value may hold.
+    const USED: i64 = (1 << 40) - 1;
+
+    /// The line's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        let cause = self.cause.map_or(0, CutCause::id);
+        i64::from(self.far.raw()) | (i64::from(cause) << 32)
+    }
+
+    /// The value a line carries, read back; `None` when it holds bits the
+    /// layout does not use, or a cause id this build does not define.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<CableCutValue> {
+        if value & !Self::USED != 0 {
+            return None;
+        }
+        let far = AssetId::new(u32::try_from(value & 0xFFFF_FFFF).ok()?);
+        let id = u8::try_from((value >> 32) & 0xFF).ok()?;
+        let cause = match id {
+            0 => None,
+            id => Some(CutCause::from_id(id)?),
+        };
+        Some(CableCutValue { far, cause })
     }
 }
 

@@ -664,6 +664,12 @@ pub struct World {
     serve_report: ServeReport,
     /// This tick's voxel edits, drained by [`Phase::Voxels`].
     edits: Reserved<VoxelEdit>,
+    /// The edits [`Phase::Voxels`] applied this tick, each with the seats
+    /// whose cable voxels it removed, kept for the tick's cable pass, which
+    /// reads what cut a cable from them and empties it (decisions-log item
+    /// 274). Empty between ticks, so never state; one entry an edit, so it
+    /// has the edit queue's room.
+    applied: Reserved<cable::AppliedEdit>,
     /// The two queues' rooms (S2's plan, E5). Derived at construction from
     /// the table rooms and kept by a restore, as [`World::unit_limit`] is.
     rooms: QueueRooms,
@@ -1691,6 +1697,7 @@ impl World {
             repair_report: RepairReport::default(),
             serve_report: ServeReport::default(),
             edits: Reserved::with_capacity(QueueRooms::capacity(rooms.edits, "voxel edit")?),
+            applied: Reserved::with_capacity(QueueRooms::capacity(rooms.edits, "voxel edit")?),
             rooms,
             damage_drops: DamageDrops::default(),
             sighting_drops: SightingDrops::for_seats(config.seats),
@@ -6399,58 +6406,9 @@ impl World {
             self.network.mark_dirty();
         }
         for edit in &edits {
-            match *edit {
-                // A set that changes nothing is an edit that marks nothing
-                // (`VoxelStore::set`), and an edit off the map was refused
-                // where it was filed, so neither answer is a drop.
-                // A footing ignores every edit (the owner's ruling of 2026-10-20;
-                // [`crate::footing`]): a set that names one writes nothing and
-                // is counted.
-                VoxelEdit::Set { at, material, by } => {
-                    let footings =
-                        crate::footing::Footings::of(&self.bore, &self.structures, &self.beacons);
-                    if footings.contains(at) {
-                        self.footing_refusals.sets = self.footing_refusals.sets.saturating_add(1);
-                        continue;
-                    }
-                    let was = self.voxels.get(at).is_some_and(Material::is_solid);
-                    if self.voxels.set(at, material) {
-                        if was && material.is_air() {
-                            support.note_removed(at, by);
-                        } else if !was && material.is_solid() {
-                            support.note_placed(at);
-                        }
-                    }
-                }
-                VoxelEdit::Crater { centre, radius, by } => {
-                    let levels = self.rules.combat().blast_levels;
-                    let footings =
-                        crate::footing::Footings::of(&self.bore, &self.structures, &self.beacons);
-                    self.voxels
-                        .blast(centre, radius, levels, &footings, &mut touched, &mut |at| {
-                            support.note_removed(at, by);
-                        });
-                    self.footing_refusals.blast_voxels = self
-                        .footing_refusals
-                        .blast_voxels
-                        .saturating_add(footings.hits());
-                }
-                // A demolition charge's flat cut (S2's `atk`; decision 40):
-                // every voxel of its disc above the wall's footing, whatever
-                // its level, sparing bedrock, the bore and every footing.
-                VoxelEdit::Cut { centre, radius, by } => {
-                    let footings =
-                        crate::footing::Footings::of(&self.bore, &self.structures, &self.beacons);
-                    self.voxels
-                        .cut(centre, radius, &footings, &mut touched, &mut |at| {
-                            support.note_removed(at, by);
-                        });
-                    self.footing_refusals.blast_voxels = self
-                        .footing_refusals
-                        .blast_voxels
-                        .saturating_add(footings.hits());
-                }
-            }
+            let cut = self.apply_voxel_edit(*edit, &mut touched, &mut support);
+            // One entry an edit, within the queue's room the edits came in.
+            self.applied.push(cable::AppliedEdit { edit: *edit, cut });
         }
         let collapsed = self.collapse_tick(&mut support);
         self.support = support;
@@ -6462,6 +6420,7 @@ impl World {
             self.touched = touched;
             self.edits = edits;
             self.edits.clear();
+            self.applied.clear();
             return Err(TickError::Collapse(error));
         }
         self.voxels.settle(&mut self.chunks);
@@ -6487,6 +6446,7 @@ impl World {
                 self.touched = touched;
                 self.edits = edits;
                 self.edits.clear();
+                self.applied.clear();
                 return Err(TickError::Marking(error));
             }
         }
@@ -6496,6 +6456,86 @@ impl World {
         self.edits = edits;
         self.edits.clear();
         Ok(())
+    }
+
+    /// Apply one voxel edit of [`Phase::Voxels`], noting each voxel it turned
+    /// to air for the support rule; answers the seats whose cable voxels it
+    /// took, for the tick's cable pass (decisions-log item 274).
+    fn apply_voxel_edit(
+        &mut self,
+        edit: VoxelEdit,
+        touched: &mut Reserved<u32>,
+        support: &mut support::Scratch,
+    ) -> cable::CutCables {
+        // The seats whose cable voxels this edit removed.
+        let mut cut = cable::CutCables::NONE;
+        match edit {
+            // A set that changes nothing is an edit that marks nothing
+            // (`VoxelStore::set`), and an edit off the map was refused
+            // where it was filed, so neither answer is a drop.
+            // A footing ignores every edit (the owner's ruling of 2026-10-20;
+            // [`crate::footing`]): a set that names one writes nothing and
+            // is counted.
+            VoxelEdit::Set { at, material, by } => {
+                let footings =
+                    crate::footing::Footings::of(&self.bore, &self.structures, &self.beacons);
+                if footings.contains(at) {
+                    self.footing_refusals.sets = self.footing_refusals.sets.saturating_add(1);
+                    return cut;
+                }
+                let before = self.voxels.get(at);
+                let was = before.is_some_and(Material::is_solid);
+                if self.voxels.set(at, material) {
+                    // A set that changed a cable voxel, to air or to
+                    // anything else, took it.
+                    if let Some(before) = before {
+                        cut.note(before);
+                    }
+                    if was && material.is_air() {
+                        support.note_removed(at, by);
+                    } else if !was && material.is_solid() {
+                        support.note_placed(at);
+                    }
+                }
+            }
+            VoxelEdit::Crater { centre, radius, by } => {
+                let levels = self.rules.combat().blast_levels;
+                let footings =
+                    crate::footing::Footings::of(&self.bore, &self.structures, &self.beacons);
+                self.voxels.blast(
+                    centre,
+                    radius,
+                    levels,
+                    &footings,
+                    touched,
+                    &mut |at, before| {
+                        support.note_removed(at, by);
+                        cut.note(before);
+                    },
+                );
+                self.footing_refusals.blast_voxels = self
+                    .footing_refusals
+                    .blast_voxels
+                    .saturating_add(footings.hits());
+            }
+            // A demolition charge's flat cut (S2's `atk`; decision 40):
+            // every voxel of its disc above the wall's footing, whatever
+            // its level, sparing bedrock, the bore and every footing.
+            VoxelEdit::Cut { centre, radius, by } => {
+                let footings =
+                    crate::footing::Footings::of(&self.bore, &self.structures, &self.beacons);
+                self.voxels
+                    .cut(centre, radius, &footings, touched, &mut |at, before| {
+                        support.note_removed(at, by);
+                        cut.note(before);
+                    });
+                self.footing_refusals.blast_voxels = self
+                    .footing_refusals
+                    .blast_voxels
+                    .saturating_add(footings.hits());
+            }
+        }
+        cut
     }
 
     /// Settle the match (T10): the rules that follow from a tick's deaths, and
@@ -8351,6 +8391,7 @@ impl World {
         self.open_phase = None;
         self.rooms = rooms;
         self.edits = Reserved::with_capacity(edit_capacity);
+        self.applied = Reserved::with_capacity(edit_capacity);
         self.damage = Reserved::with_capacity(damage_capacity);
         self.damage_index = Reserved::with_capacity(damage_capacity);
         let armed_rows = crate::math::index::row(

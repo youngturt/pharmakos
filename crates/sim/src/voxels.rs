@@ -1187,8 +1187,10 @@ impl VoxelStore {
     ///
     /// `touched` is cleared and filled as [`VoxelStore::crater`] fills it, and
     /// the return value is how many voxels changed. `removed` is called once
-    /// for every voxel the blast turned to air, in the walk's order: the
-    /// support rule seeds its search from them (S2's plan, `fall`). The ball
+    /// for every voxel the blast turned to air, with the material it held
+    /// before, in the walk's order: the support rule seeds its search from
+    /// them (S2's plan, `fall`), and the cable pass reads which of them were
+    /// cable (decisions-log item 274). The ball
     /// is the crater's shape, `dx^2 + dy^2 + dz^2 <= r^2`, walked `z`, then
     /// `y`, then `x` ascending, which is a total order; no voxel's step
     /// depends on another's, so the order changes nothing but is still fixed.
@@ -1199,7 +1201,7 @@ impl VoxelStore {
         levels: BlastLevels,
         bore: &crate::footing::Footings<'_>,
         touched: &mut Vec<u32>,
-        removed: &mut impl FnMut([i32; 3]),
+        removed: &mut impl FnMut([i32; 3], Material),
     ) -> u32 {
         touched.clear();
         if radius < 0 {
@@ -1244,7 +1246,7 @@ impl VoxelStore {
                     {
                         changed = changed.saturating_add(1);
                         if next.is_air() {
-                            removed(at);
+                            removed(at, material);
                         }
                         if let Ok(index) = usize::try_from(chunk)
                             && matches!(self.touch_flag.get(index), Some(false))
@@ -1295,7 +1297,7 @@ impl VoxelStore {
         radius: i32,
         footings: &crate::footing::Footings<'_>,
         touched: &mut Vec<u32>,
-        removed: &mut impl FnMut([i32; 3]),
+        removed: &mut impl FnMut([i32; 3], Material),
     ) -> u32 {
         touched.clear();
         if radius < 0 {
@@ -1338,7 +1340,7 @@ impl VoxelStore {
                         && self.set(at, Material::AIR)
                     {
                         changed = changed.saturating_add(1);
-                        removed(at);
+                        removed(at, material);
                         if let Ok(index) = usize::try_from(chunk)
                             && matches!(self.touch_flag.get(index), Some(false))
                         {
