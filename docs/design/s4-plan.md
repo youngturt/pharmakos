@@ -52,7 +52,10 @@ tags"). It goes on the merge commit of a pull request that does nothing but set 
 
 **The version on `main`.** Between tags, `main` carries `0.4.0-dev` throughout S4, over a
 `## 0.4.0-dev` changelog section that collects what lands (AGENTS.md section 9, "Versions and
-tags"); its own pull request (#262) set it and merged before any new work.
+tags"); its own pull request (#262) set it and merged before any new work. As AGENTS.md
+section 9 has it for a tagged commit, `main` carried `0.4.0-m1` from the version pull request's
+merge commit (#311, `4e57c0ac`) until the `-dev` pull request (#312) set it back, with nothing
+merged between them (item 276).
 
 **Machine-checkable at the close** (AGENTS.md section 10, as it applies to a milestone; the stage
 close at S4's demo applies all of it): `cargo xtask ci` green on the matrix; every moved chain and
@@ -248,8 +251,15 @@ scenario with a built-in seat.
 ### Step 5: the milestone's close
 
 The pull request that sets `VERSION` to `0.4.0-m1` (two reviews, since it touches `xtask/**`);
-the tag, pushed by the main session on the owner's word; the build the owner plays; and the
-owner's verdict (section 1).
+the tag, pushed by the main session on the owner's word; then the `-dev` pull request, which does
+nothing but set `VERSION` back to `0.4.0-dev` and merges after the tag and before any new work
+(AGENTS.md section 9, "Versions and tags"); the build the owner plays; and the owner's verdict
+(section 1).
+
+**Done to the owner's verdict** (item 276): the version pull request merged as #311; the tag
+`v0.4.0-m1` is on its merge commit, `4e57c0ac`, pushed on the owner's word given ahead of time
+(item 272 (2)); the release workflow made a draft prerelease with both zips; and #312 set `main`
+back to `0.4.0-dev`. The owner's play and verdict are what remain.
 
 ## 3. Point 70's value
 
