@@ -980,6 +980,60 @@ fn layable(world: &World, at: [i32; 3]) -> bool {
         && !world.footings().column(x, y)
 }
 
+/// The voxel `seat`'s cable is laid in at column `(x, y)`:
+/// `materials.cable_depth_voxels` below the ground's top as it lies now, or,
+/// where that voxel holds another seat's cable, the voxel one deeper, else
+/// the one shallower that is still under the top, the first a cable may be
+/// laid in ([`layable`]) that `in_play` also takes (the caller's test of the
+/// beacon's sphere and protected areas, so a crossing is never chosen that
+/// the drones would then pass over). Two runs cross in that column and both
+/// stay whole, since wholeness reads a column at any depth
+/// ([`crate::cable::column_holds`]); nothing is done to the other seat's
+/// cable (the owner's "Cross under it", decisions-log items 272 (5) (a) and
+/// 273). Where neither is free the depth voxel is the answer, which holds the
+/// other seat's cable and is not layable, so the column waits as before.
+/// `None` for a column with no ground, or a depth voxel off the map.
+pub(crate) fn cable_voxel_at(
+    world: &World,
+    seat: SeatId,
+    [x, y]: [i32; 2],
+    in_play: impl Fn([i32; 3]) -> bool,
+) -> Option<[i32; 3]> {
+    let top = world.voxels().top_solid_z(x, y)?;
+    let z = top.checked_sub(world.rules().cable().depth_voxels)?;
+    let at = [x, y, z];
+    let foreign = world
+        .voxels()
+        .get(at)?
+        .cable_of()
+        .is_some_and(|owner| owner != seat);
+    if !foreign {
+        return Some(at);
+    }
+    let free = |beside: &[i32; 3]| layable(world, *beside) && in_play(*beside);
+    let deeper = z.checked_sub(1).map(|below| [x, y, below]).filter(free);
+    let shallower = z
+        .checked_add(1)
+        .filter(|above| *above < top)
+        .map(|above| [x, y, above])
+        .filter(free);
+    Some(deeper.or(shallower).unwrap_or(at))
+}
+
+/// Whether `at` lies in `beacon`'s play for a cable: inside its sphere and
+/// outside its protected areas, the tests [`cable_voxel`] passes a column
+/// over by beside [`layable`].
+fn in_cable_play(
+    world: &World,
+    beacon: BeaconId,
+    sphere: &crate::mandate::Sphere,
+    at: [i32; 3],
+) -> bool {
+    voxel_point(at).is_some_and(|point| {
+        !crate::mandate::protected(world, beacon, point) && sphere.holds_point(point)
+    })
+}
+
 /// The settings of `beacon`, or the defaults for a row the table no longer
 /// holds, which does no work.
 fn settings_of(world: &World, beacon: BeaconId) -> Option<BeaconSite> {
@@ -1098,7 +1152,8 @@ fn wall_voxel(
 /// is due (S4's slice 3; `holdfast.md`, section 8): the first column of the
 /// run from the target's near end that holds none of the seat's cable, its
 /// voxel `materials.cable_depth_voxels` below the ground's top as it lies
-/// now. A column is passed over where that voxel lies outside the beacon's
+/// now, or beside it where another seat's cable lies there
+/// ([`cable_voxel_at`]). A column is passed over where that voxel lies outside the beacon's
 /// sphere or a protected area, or is not terrain a dig may take or the air
 /// a cut left ([`layable`]), or the drone cannot reach it. Once the cable
 /// has been whole, a cut length is laid again only under
@@ -1126,7 +1181,6 @@ fn cable_voxel(
     // other way, and wholeness reads this one.
     let near = world.beacon_column(cable.ends[0])?;
     let far = world.beacon_column(cable.ends[1])?;
-    let depth = world.rules().cable().depth_voxels;
     for [x, y] in crate::cable::laid_columns(near, far) {
         if class.is_some_and(|drone| class_of(x, y, drone.count) != drone.rank) {
             continue;
@@ -1134,14 +1188,11 @@ fn cable_voxel(
         if crate::cable::column_holds(world.voxels(), seat, [x, y]) {
             continue;
         }
-        let Some(z) = world
-            .voxels()
-            .top_solid_z(x, y)
-            .and_then(|top| top.checked_sub(depth))
-        else {
+        let Some(at) = cable_voxel_at(world, seat, [x, y], |beside| {
+            in_cable_play(world, beacon, &sphere, beside)
+        }) else {
             continue;
         };
-        let at = [x, y, z];
         let Some(point) = voxel_point(at) else {
             continue;
         };
@@ -1230,9 +1281,13 @@ pub(crate) fn cable_blocked(
 /// - a footing, or a core's bore: the seat's own (`OwnBuildingOnColumn`) or
 ///   another seat's, never said whose (`OtherBuildingOnColumn`);
 /// - a wall's voxel at the cable's depth (`Walled`);
-/// - anything else no cable is laid in: bedrock, or another seat's cable,
-///   which is told as no ground so the wait never names an enemy's run
+/// - anything else no cable is laid in: bedrock, or another seat's cable
+///   with no voxel beside it in play to cross by ([`cable_voxel_at`]), which
+///   is told as no ground so the wait never names another seat's run
 ///   (`NoGround`).
+///
+/// Every reason is told at the depth voxel, `materials.cable_depth_voxels`
+/// under the top, and never at a crossing's voxel.
 fn cable_gap(
     world: &World,
     (beacon, seat): (BeaconId, SeatId),
@@ -1244,6 +1299,9 @@ fn cable_gap(
     let Some(top) = world.voxels().top_solid_z(x, y) else {
         return (TargetBlocked::NoGround, voxel_point([x, y, 0]));
     };
+    // Every reason is told at the plain depth voxel, never at a crossing's,
+    // so a wait's point never shows where another seat's cable lies (point
+    // 65): a column with a crossing in play is no gap ([`cable_voxel`]).
     let at = top
         .checked_sub(world.rules().cable().depth_voxels)
         .map(|z| [x, y, z])

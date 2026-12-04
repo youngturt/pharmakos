@@ -535,3 +535,217 @@ fn a_cable_target_is_priced_at_a_cable_voxel() {
         Money::new(1)
     );
 }
+
+/// Where another seat's cable lies at a run's depth, the run crosses it one
+/// voxel deeper and both cables stay whole: nothing of the other seat's is
+/// cut (the owner's "Cross under it", decisions-log item 272 (5) (a)).
+#[test]
+fn a_run_crosses_another_seats_cable_one_voxel_deeper() {
+    let (world, near, _) = fixture(None, false);
+    let [x, y] = column_of(&world, near);
+    let crossing = [x + 3, y];
+    let depth = world.rules().cable().depth_voxels;
+    let theirs = [crossing[0], crossing[1], top(&world, crossing) - depth];
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    let mut runner = push(world, &visit(LAY));
+    runner
+        .world_mut()
+        .request_voxel_edit(VoxelEdit::Set {
+            at: theirs,
+            material: other,
+            by: None,
+        })
+        .expect("filed");
+    let events = run_until(&mut runner, 4_000, whole);
+    let world = runner.world();
+    assert!(
+        whole(world),
+        "the run crosses and is laid whole: {events:?}"
+    );
+    assert_eq!(
+        world.voxels().get(theirs),
+        Some(other),
+        "theirs is left whole"
+    );
+    assert_eq!(
+        cable_voxel(world, crossing),
+        [theirs[0], theirs[1], theirs[2] - 1],
+        "ours lies one voxel under theirs"
+    );
+}
+
+/// Where the voxel under another seat's cable cannot take cable, the run
+/// crosses one voxel shallower, still under the ground's top.
+#[test]
+fn a_run_crosses_one_voxel_shallower_where_it_cannot_go_deeper() {
+    let (world, near, _) = fixture(None, false);
+    let [x, y] = column_of(&world, near);
+    let crossing = [x + 3, y];
+    let depth = world.rules().cable().depth_voxels;
+    let z = top(&world, crossing) - depth;
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    let mut runner = push(world, &visit(LAY));
+    for dz in [-1, 0] {
+        runner
+            .world_mut()
+            .request_voxel_edit(VoxelEdit::Set {
+                at: [crossing[0], crossing[1], z + dz],
+                material: other,
+                by: None,
+            })
+            .expect("filed");
+    }
+    let events = run_until(&mut runner, 4_000, whole);
+    let world = runner.world();
+    assert!(
+        whole(world),
+        "the run crosses and is laid whole: {events:?}"
+    );
+    let ours = cable_voxel(world, crossing);
+    assert_eq!(
+        ours,
+        [crossing[0], crossing[1], z + 1],
+        "ours lies over theirs"
+    );
+    assert!(ours[2] < top(world, crossing), "and still under the top");
+    for dz in [-1, 0] {
+        assert_eq!(
+            world.voxels().get([crossing[0], crossing[1], z + dz]),
+            Some(other),
+            "theirs is left whole"
+        );
+    }
+}
+
+/// Where another seat's cable fills the run's depth and both voxels beside it,
+/// there is no way across: the run waits there, told as no ground so the wait
+/// never names another seat's cable.
+#[test]
+fn a_run_with_no_voxel_free_to_cross_by_waits() {
+    let (world, near, _) = fixture(None, false);
+    let [x, y] = column_of(&world, near);
+    let crossing = [x + 3, y];
+    let depth = world.rules().cable().depth_voxels;
+    let z = top(&world, crossing) - depth;
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    let mut runner = push(world, &visit(LAY));
+    for dz in [-1, 0, 1] {
+        runner
+            .world_mut()
+            .request_voxel_edit(VoxelEdit::Set {
+                at: [crossing[0], crossing[1], z + dz],
+                material: other,
+                by: None,
+            })
+            .expect("filed");
+    }
+    let events = run_until(&mut runner, 4_000, whole);
+    assert!(!whole(runner.world()), "the run cannot cross: {events:?}");
+    let blocked = of_kind(&events, EventKind::BuildTargetBlocked);
+    assert_eq!(blocked.len(), 1, "the wait is told once: {events:?}");
+    let no_ground = i64::from(pharmakos_sim::mandate::TargetBlocked::NoGround.id());
+    let cable = i64::from(pharmakos_sim::tables::StructureKind::Cable.id());
+    assert_eq!(
+        blocked[0].value,
+        no_ground | (cable << 8),
+        "told as no ground, never as another seat's cable"
+    );
+    assert_eq!(
+        blocked[0].at.map(|at| (at.x, at.y)),
+        Some((
+            Fx::from_voxels(i16::try_from(crossing[0]).expect("on the map")),
+            Fx::from_voxels(i16::try_from(crossing[1]).expect("on the map")),
+        )),
+        "at the column it cannot cross"
+    );
+    for dz in [-1, 0, 1] {
+        assert_eq!(
+            runner
+                .world()
+                .voxels()
+                .get([crossing[0], crossing[1], z + dz]),
+            Some(other),
+            "theirs is left whole"
+        );
+    }
+}
+
+/// The fixture's direct lay refuses a run another seat's cable leaves no
+/// voxel to cross by, and overwrites nothing of theirs.
+#[test]
+fn a_direct_lay_with_no_voxel_free_to_cross_by_is_refused() {
+    let (mut world, near, far) = fixture(None, false);
+    let [x, y] = column_of(&world, near);
+    let crossing = [x + 3, y];
+    let depth = world.rules().cable().depth_voxels;
+    let z = top(&world, crossing) - depth;
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    for dz in [-1, 0, 1] {
+        world
+            .request_voxel_edit(VoxelEdit::Set {
+                at: [crossing[0], crossing[1], z + dz],
+                material: other,
+                by: None,
+            })
+            .expect("filed");
+    }
+    let mut runner = push(
+        world,
+        &format!(r#"{{"label":"wait","hold":{{"ms":{HOLD_MS}}}}}"#),
+    );
+    run_until(&mut runner, 1, |_| false);
+    let world = runner.world_mut();
+    assert!(
+        !world.lay_cable_directly(SEAT, near, far),
+        "the lay is refused"
+    );
+    run_until(&mut runner, 1, |_| false);
+    for dz in [-1, 0, 1] {
+        assert_eq!(
+            runner
+                .world()
+                .voxels()
+                .get([crossing[0], crossing[1], z + dz]),
+            Some(other),
+            "theirs is left whole"
+        );
+    }
+}
+
+/// A wait in a column with another seat's cable at the run's depth is told
+/// at the depth voxel, never at the voxel a crossing would take, so the
+/// wait's point never shows where another seat's cable lies.
+#[test]
+fn a_wait_beside_another_seats_cable_is_told_at_the_depth_voxel() {
+    let (world, near, _) = fixture(None, false);
+    let [x, y] = column_of(&world, near);
+    let crossing = [x + 3, y];
+    let depth = world.rules().cable().depth_voxels;
+    let z = top(&world, crossing) - depth;
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    let row = format!(
+        r#"{{"set_mandate_settings":{{"build":{{"targets":[{{"blueprint_id":"cable","anchor":{{"beacon_anchor":{{"beacon_id":"b_00"}}}},"cable_to":{{"beacon_id":"b_01"}}}}],"protected_areas":[{{"min":{{"x":{cx},"y":{cy},"z":{z}}},"max":{{"x":{cx},"y":{cy},"z":{z}}}}}]}}}}}}"#,
+        cx = crossing[0],
+        cy = crossing[1],
+    );
+    let mut runner = push(world, &visit(&row));
+    runner
+        .world_mut()
+        .request_voxel_edit(VoxelEdit::Set {
+            at: [crossing[0], crossing[1], z],
+            material: other,
+            by: None,
+        })
+        .expect("filed");
+    let events = run_until(&mut runner, 4_000, |_| false);
+    let blocked = of_kind(&events, EventKind::BuildTargetBlocked);
+    assert_eq!(blocked.len(), 1, "the wait is told once: {events:?}");
+    let protected = i64::from(pharmakos_sim::mandate::TargetBlocked::Protected.id());
+    let cable = i64::from(pharmakos_sim::tables::StructureKind::Cable.id());
+    assert_eq!(blocked[0].value, protected | (cable << 8));
+    assert_eq!(
+        blocked[0].at.map(|at| at.z),
+        Some(Fx::from_voxels(i16::try_from(z).expect("on the map"))),
+        "told at the depth voxel"
+    );
+}

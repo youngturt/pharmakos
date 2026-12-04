@@ -87,9 +87,10 @@ impl World {
 
     /// Name the cable `seat` lays between `one` and `other` and file the
     /// edits that lay it whole, at its depth below the ground as it lies
-    /// now, every column between the two Stakes: `false` when either is no
-    /// live Stake of the seat, the seat's room is spent, or an edit is
-    /// refused. The edits land at the next tick, and the joins at its end.
+    /// now, every column between the two Stakes, crossing another seat's
+    /// cable as the drones do: `false` when either is no live Stake of the
+    /// seat, another seat's cable leaves a column no voxel to cross by, the
+    /// seat's room is spent, or an edit is refused. The edits land at the next tick, and the joins at its end.
     ///
     /// Fixture API: a playbook lays a cable through a `cable` Build target
     /// ([`World::add_cable_target`]), whose drones pay for each voxel.
@@ -104,20 +105,31 @@ impl World {
         ) else {
             return false;
         };
+        // The voxels the drones would lay, crossing another seat's cable as
+        // they do. A column where another seat's cable leaves no voxel to
+        // cross by refuses the lay before anything is named or filed, so
+        // nothing of another seat's is overwritten.
+        let mut voxels = Vec::new();
+        for column in crate::cable::laid_columns(near, far) {
+            let Some(at) = super::site::cable_voxel_at(self, seat, column, |_| true) else {
+                return false;
+            };
+            let theirs = self
+                .voxels
+                .get(at)
+                .and_then(crate::voxels::Material::cable_of)
+                .is_some_and(|owner| owner != seat);
+            if theirs {
+                return false;
+            }
+            voxels.push(at);
+        }
         if self.name_cable(seat, one, other).is_err() {
             return false;
         }
-        let depth = self.rules.cable().depth_voxels;
-        for [x, y] in crate::cable::laid_columns(near, far) {
-            let Some(z) = self
-                .voxels
-                .top_solid_z(x, y)
-                .and_then(|top| top.checked_sub(depth))
-            else {
-                return false;
-            };
+        for at in voxels {
             let edit = crate::voxels::VoxelEdit::Set {
-                at: [x, y, z],
+                at,
                 material,
                 by: Some(seat),
             };

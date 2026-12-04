@@ -247,6 +247,10 @@ to rebuild.
 **Its run.** A straight run of columns between the two Stakes' columns. A Stake's own column is
 its footing, so the cable lies in every column between the two and meets each key-core there; it
 is whole when every one of those columns holds the seat's cable (decisions-log item 266 (2)).
+Where another seat's cable lies at the depth in a column of the run, the run crosses under it,
+one voxel deeper, or one shallower where the voxel below cannot take cable; both cables stay
+whole, and nothing is done to the other seat's. Where neither voxel is free, that column waits
+(decisions-log items 272 (5) (a) and 273).
 
 **It cannot be seen** by an enemy: it is under the ground. An enemy can guess which Stakes are
 joined; it cannot read the network off the map.
