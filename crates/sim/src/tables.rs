@@ -3598,6 +3598,17 @@ pub struct BeaconTable {
 }
 
 impl BeaconTable {
+    /// Whether row `row` holds a beacon that stands: the row held and its hit
+    /// points above nothing. A beacon that has fallen keeps its row while
+    /// kill credit is owed on it, and a seat's founding Stake keeps its row
+    /// for good, so a held row alone is not a standing beacon (decisions-log
+    /// item 275).
+    #[must_use]
+    pub fn stands(&self, row: usize) -> bool {
+        self.frees().get(row) == Some(&false)
+            && self.hit_points().get(row).is_some_and(|hp| hp.is_alive())
+    }
+
     /// An empty table sized for `count` beacons. Nothing allocates after this.
     #[must_use]
     pub fn with_capacity(count: u32) -> BeaconTable {
