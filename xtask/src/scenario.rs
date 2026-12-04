@@ -189,7 +189,7 @@ const MAP_KEYS: &[&str] = &["seed", "generator"];
 const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed", "arm"];
 /// The arms a `builtin` seat may name (`pharmakos_operator::Arm::of_name`;
 /// `crates/gamectl/src/scenario.rs` holds the same list).
-const SEAT_ARMS: &[&str] = &["easy", "never_vouch"];
+const SEAT_ARMS: &[&str] = &["easy", "never_vouch", "never_commission"];
 const SEGMENT_KEYS: &[&str] = &["index", "length_ms", "note"];
 const SEAT_KINDS: &[&str] = &["playbook", "sealed", "safe", "builtin"];
 
@@ -1445,11 +1445,11 @@ mod tests {
         for (written, why) in [
             (
                 "{ \"seat\": 1, \"kind\": \"builtin\", \"arm\": \"hard\" }",
-                "must be one of easy, never_vouch",
+                "must be one of easy, never_vouch, never_commission",
             ),
             (
                 "{ \"seat\": 1, \"kind\": \"builtin\", \"arm\": 1 }",
-                "must be one of easy, never_vouch",
+                "must be one of easy, never_vouch, never_commission",
             ),
             (
                 "{ \"seat\": 1, \"kind\": \"safe\", \"arm\": \"easy\" }",

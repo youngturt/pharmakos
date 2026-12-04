@@ -415,6 +415,17 @@ impl Situation {
             .map(|(_, hold)| *hold)
     }
 
+    /// An own beacon's holdfast as a complete view tells the seat (S4's
+    /// slices 2 and 3): `None` when the view did not complete or shows no
+    /// own beacon of that id.
+    pub(crate) fn hold(&self, id: &str) -> Option<Hold> {
+        let view = self.view.as_ref()?;
+        view.holds
+            .iter()
+            .find(|(held, _)| held == id)
+            .map(|(_, hold)| *hold)
+    }
+
     /// The seat's own Sentry a complete view shows standing or going up,
     /// with its facing; the least by position when it shows two. A raised
     /// Sentry stands as a structure from the moment its target is paid for,
@@ -729,7 +740,10 @@ struct Seen {
 /// there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Hold {
-    /// The pressed record holds the vouch: nothing is left to press.
+    /// The pressed record holds a commission, and with it the vouch (S4's
+    /// slice 3): the Stake is on the seat's roll, joined or set apart.
+    Commissioned,
+    /// The pressed record holds the vouch and no commission.
     Vouched,
     /// The Ledger has entered it and no hand has vouched it yet: a vouch
     /// may be pressed.
@@ -738,7 +752,9 @@ pub(crate) enum Hold {
     NotEntered,
 }
 
-/// The holdfast of an own beacon's view entity.
+/// The holdfast of an own beacon's view entity: its pressed record, the
+/// `pressed` grade where the view sends one higher than the grade in force,
+/// the grade in force otherwise.
 ///
 /// # Errors
 ///
@@ -747,12 +763,14 @@ pub(crate) enum Hold {
 /// tells its own seat on every such beacon.
 fn hold_of(entity: &Json) -> Result<Hold, Refused> {
     const GRADE: &str = "gp.api.v1.ViewEntity.Grade";
-    let named = |key: &str| -> Result<Option<bool>, Refused> {
+    // The ladder's rungs, lowest first: Unkeyed, Vouched, Commissioned.
+    let named = |key: &str| -> Result<Option<u8>, Refused> {
         match entity.get(key) {
             None => Ok(None),
             Some(value) => match Wire::enum_name(GRADE, Some(value)).as_deref() {
-                Some("VOUCHED") => Ok(Some(true)),
-                Some("UNKEYED") => Ok(Some(false)),
+                Some("COMMISSIONED") => Ok(Some(2)),
+                Some("VOUCHED") => Ok(Some(1)),
+                Some("UNKEYED") => Ok(Some(0)),
                 _ => Err(malformed(
                     "get_view",
                     "a beacon of the seat's with a grade the operator does not name",
@@ -762,10 +780,22 @@ fn hold_of(entity: &Json) -> Result<Hold, Refused> {
     };
     let in_force = named("grade")?
         .ok_or_else(|| malformed("get_view", "a beacon of the seat's carries no grade"))?;
-    // No `pressed` when the record and the grade in force agree.
-    let pressed = named("pressed")? == Some(true);
-    if in_force || pressed {
-        return Ok(Hold::Vouched);
+    // No `pressed` when the record and the grade in force agree, and one no
+    // higher than the grade in force is no answer the gateway gives.
+    let record = match named("pressed")? {
+        Some(pressed) if pressed > in_force => pressed,
+        Some(_) => {
+            return Err(malformed(
+                "get_view",
+                "a beacon of the seat's whose pressed grade is no higher than its grade in force",
+            ));
+        }
+        None => in_force,
+    };
+    match record {
+        2 => return Ok(Hold::Commissioned),
+        1 => return Ok(Hold::Vouched),
+        _ => {}
     }
     match entity.get("entered") {
         Some(Json::Bool(true)) => Ok(Hold::Entered),
@@ -1099,6 +1129,41 @@ fn read_templates(wire: &mut Wire<'_, '_>) -> Result<Vec<String>, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A Stake's record is read up to Commissioned** (S4's slice 3): the
+    /// record is the `pressed` grade where the view sends one, the grade in
+    /// force otherwise; a Stake set apart (Vouched in force, Commissioned
+    /// pressed) is on the roll, and a grade the operator has no name for is
+    /// refused, not read as Unkeyed.
+    #[test]
+    fn a_stakes_record_is_read_up_to_commissioned() {
+        let hold = |fields: &str| {
+            hold_of(
+                &pharmakos_proto::json::read(&format!(r#"{{"id":"b_01",{fields}}}"#))
+                    .expect("an entity"),
+            )
+        };
+        assert_eq!(hold(r#""grade":"commissioned""#), Ok(Hold::Commissioned));
+        assert_eq!(
+            hold(r#""grade":"vouched","pressed":"commissioned""#),
+            Ok(Hold::Commissioned)
+        );
+        assert_eq!(hold(r#""grade":"vouched""#), Ok(Hold::Vouched));
+        assert_eq!(
+            hold(r#""grade":"unkeyed","pressed":"vouched""#),
+            Ok(Hold::Vouched)
+        );
+        assert_eq!(
+            hold(r#""grade":"unkeyed","entered":true"#),
+            Ok(Hold::Entered)
+        );
+        assert_eq!(
+            hold(r#""grade":"unkeyed","entered":false"#),
+            Ok(Hold::NotEntered)
+        );
+        assert!(hold(r#""grade":"sworn""#).is_err());
+        assert!(hold(r#""grade":"unkeyed""#).is_err(), "an entry untold");
+    }
 
     /// **Entities from every page** (S3's `outcap`): a list the gateway
     /// pages is read whole, the commander on the first page and an enemy on

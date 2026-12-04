@@ -284,6 +284,17 @@ pub fn operator_kin_unread(method: &str, code: &str, message: &str) -> String {
     )
 }
 
+/// A built-in seat's network rows were not written: the gateway refused a
+/// call composing or checking them, or answered one malformed (S4's slice
+/// 3; decisions-log item 271).
+#[must_use]
+pub fn operator_network_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the network, so the round \
+         went without putting its Stakes on the roll."
+    )
+}
+
 /// A built-in seat's Sentry was not composed: `why`, its own arithmetic or
 /// pricing.
 #[must_use]

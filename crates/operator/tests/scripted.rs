@@ -34,10 +34,10 @@ use pharmakos_operator::easy::{
     SAFE_MAX_RAISED, STONE_CALLS, STONE_TARGETS_MAX, SURVEY_PROBE_CALLS, TAP_PROBE_LISTED_FLOOR,
     TAP_PROBE_VERIFIES,
 };
-use pharmakos_operator::easy::{KIN_CALLS, SENTRY_CALLS};
+use pharmakos_operator::easy::{Arm, KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
 use pharmakos_operator::{
-    Easy, FailedStones, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, Submitted,
-    TapsUnread,
+    Easy, FailedStones, NetworkRound, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread,
+    Submitted, TapsUnread,
 };
 use pharmakos_proto::json::{Json, read, write};
 
@@ -138,6 +138,17 @@ enum QuickFault {
     LeftOutNotAList,
     /// A `left_out` entry's `code` is a number, not a string.
     LeftOutCodeNotText,
+}
+
+/// How `submit_plan` answers one offer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Offer {
+    /// Sealed.
+    Accept,
+    /// Not sealed: the report does not qualify.
+    NotQualify,
+    /// Refused with this code, as a door after the verifier refuses.
+    Refuse(&'static str),
 }
 
 /// The arc warning a FULL verify of a plan raising a Sentry carries.
@@ -285,6 +296,16 @@ struct Script {
     /// grade's wire name and its entry, if told. `None` shows no beacon
     /// entity, as the stub's view did before.
     core_hold: Option<(&'static str, Option<bool>)>,
+    /// Another own beacon's holdfast as `get_view` tells it, by id, in the
+    /// same shape as `core_hold` (S4's slice 3).
+    stake_holds: BTreeMap<String, (&'static str, Option<bool>)>,
+    /// A `pressed` grade `get_view` tells beside an own beacon's grade, by id.
+    pressed: BTreeMap<String, &'static str>,
+    /// How each `submit_plan` is answered, in order; the list spent, by
+    /// `accept_submit`.
+    offers: std::collections::VecDeque<Offer>,
+    /// Refuse `get_beacon` with this code.
+    refuse_beacon: Option<&'static str>,
     /// `get_vocabulary`'s rotes, each a name and its install row's text;
     /// `None` refuses the method with `FORBIDDEN_SCOPE`.
     rotes: Option<Vec<(&'static str, String)>>,
@@ -360,6 +381,10 @@ impl Script {
             headings: BTreeMap::new(),
             core_targets: Vec::new(),
             core_hold: None,
+            stake_holds: BTreeMap::new(),
+            pressed: BTreeMap::new(),
+            offers: std::collections::VecDeque::new(),
+            refuse_beacon: None,
             rotes: None,
             sentry_fails: None,
             refuse_patch: None,
@@ -554,10 +579,7 @@ impl Script {
             "patch_plan" => self.patch_plan(params),
             "verify_plan" => self.verify_plan(params),
             "compose_build_target" => self.compose_build_target(params),
-            "get_beacon" => self.ok(obj(vec![(
-                "build_targets",
-                Json::Array(self.core_targets.clone()),
-            )])),
+            "get_beacon" => self.get_beacon(params),
             "get_vocabulary" => self.get_vocabulary(),
             "save_draft" => {
                 let id = params
@@ -587,14 +609,7 @@ impl Script {
                     None => Script::refuse("NOT_FOUND"),
                 }
             }
-            "submit_plan" => {
-                let accepted = self.accept_submit;
-                self.accept_submit = true;
-                self.ok(obj(vec![
-                    ("report", obj(vec![("qualifies", Json::Bool(accepted))])),
-                    ("accepted", Json::Bool(accepted)),
-                ]))
-            }
+            "submit_plan" => self.submit_plan(),
             _ => Script::refuse("FORBIDDEN_SCOPE"),
         }
     }
@@ -744,6 +759,41 @@ impl Script {
         ]))
     }
 
+    /// `get_beacon`: the core's Build list, and the Build mandate on a
+    /// beacon the script puts on it; or its refusal.
+    fn get_beacon(&self, params: &Json) -> Json {
+        if let Some(code) = self.refuse_beacon {
+            return Script::refuse(code);
+        }
+        let id = params.get("beacon_id").and_then(text).unwrap_or("");
+        let mut detail = vec![("build_targets", Json::Array(self.core_targets.clone()))];
+        // Left out on a beacon with no mandate, as the gateway leaves
+        // a proto3 default out.
+        if self.build_beacons.contains(id) {
+            detail.push(("mandate", Json::String(String::from("build"))));
+        }
+        self.ok(obj(detail))
+    }
+
+    /// `submit_plan`: the next scripted offer's answer, or `accept_submit`'s
+    /// once they are spent.
+    fn submit_plan(&mut self) -> Json {
+        let accepted = match self.offers.pop_front() {
+            Some(Offer::Refuse(code)) => return Script::refuse(code),
+            Some(Offer::Accept) => true,
+            Some(Offer::NotQualify) => false,
+            None => {
+                let accepted = self.accept_submit;
+                self.accept_submit = true;
+                accepted
+            }
+        };
+        self.ok(obj(vec![
+            ("report", obj(vec![("qualifies", Json::Bool(accepted))])),
+            ("accepted", Json::Bool(accepted)),
+        ]))
+    }
+
     /// `get_vocabulary`'s rotes, or its refusal when the script holds none.
     fn get_vocabulary(&self) -> Json {
         let Some(rotes) = &self.rotes else {
@@ -769,23 +819,35 @@ impl Script {
         let next = self.next_page(cursor);
         let last = next.is_empty() && self.paging != Paging::ViewNeverComplete;
         let entities: Vec<Json> = if last {
-            let core = self
-                .core_hold
-                .and_then(|hold| Some((hold, self.beacons.iter().find(|b| b.core)?)))
-                .map(|((grade, entered), core)| {
+            let held: Vec<Json> = self
+                .beacons
+                .iter()
+                .filter_map(|beacon| {
+                    let hold = if beacon.core {
+                        self.core_hold
+                    } else {
+                        self.stake_holds.get(&beacon.id).copied()
+                    };
+                    Some((beacon, hold?))
+                })
+                .map(|(beacon, (grade, entered))| {
                     let mut row = vec![
-                        ("id", Json::String(core.id.clone())),
+                        ("id", Json::String(beacon.id.clone())),
                         ("kind", Json::String(String::from("beacon"))),
                         ("subtype", Json::String(String::new())),
-                        ("owner", Json::String(format!("seat.{}", core.owner))),
-                        ("at", voxel_json(core.at)),
+                        ("owner", Json::String(format!("seat.{}", beacon.owner))),
+                        ("at", voxel_json(beacon.at)),
                         ("grade", Json::String(grade.to_owned())),
                     ];
+                    if let Some(pressed) = self.pressed.get(&beacon.id) {
+                        row.push(("pressed", Json::String((*pressed).to_owned())));
+                    }
                     if let Some(entered) = entered {
                         row.push(("entered", Json::Bool(entered)));
                     }
                     obj(row)
-                });
+                })
+                .collect();
             self.entities
                 .iter()
                 .map(|entity| {
@@ -801,7 +863,7 @@ impl Script {
                     }
                     obj(row)
                 })
-                .chain(core)
+                .chain(held)
                 .collect()
         } else {
             Vec::new()
@@ -2109,9 +2171,17 @@ fn easy_never_exceeds_its_derived_call_budget() {
     // paged to its bound never completes, so no Sentry is asked for
     // (`a_qualifying_round_spends_every_sentry_call` spends those).
     assert_eq!(played.sentry, SentryRound::NotWanted);
+    // Nor is the network, for the same reason (decisions-log item 270).
+    assert_eq!(played.network, NetworkRound::NotWanted);
     assert_eq!(
         played.calls,
-        EASY_CALL_BUDGET - 1 - STONE_CALLS - SURVEY_PROBE_CALLS - LAST_SEAL_CALLS - SENTRY_CALLS
+        EASY_CALL_BUDGET
+            - 1
+            - STONE_CALLS
+            - SURVEY_PROBE_CALLS
+            - LAST_SEAL_CALLS
+            - SENTRY_CALLS
+            - NETWORK_CALLS
     );
 
     // The other worst branch: its own plan qualifies and is refused at submit.
@@ -3748,9 +3818,10 @@ fn the_worst_stone_round_spends_every_term() {
     // A view paged to its bound never completes, so no Sentry is asked for
     // (`a_qualifying_round_spends_every_sentry_call` spends its calls).
     assert_eq!(played.sentry, SentryRound::NotWanted);
+    assert_eq!(played.network, NetworkRound::NotWanted);
     assert_eq!(
         played.calls,
-        EASY_CALL_BUDGET - 1 - LAST_SEAL_CALLS - SENTRY_CALLS
+        EASY_CALL_BUDGET - 1 - LAST_SEAL_CALLS - SENTRY_CALLS - NETWORK_CALLS
     );
 }
 
@@ -5917,4 +5988,378 @@ fn a_plan_that_fails_with_the_sentry_is_composed_again_without_it() {
     assert!(composing.first().unwrap().contains("raise_sentry"));
     assert!(!composing.get(1).unwrap().contains("raise_sentry"));
     assert!(played.calls <= EASY_CALL_BUDGET);
+}
+
+// ---------------------------------------------------------------------------
+// Easy's network (S4's slice 3; decisions-log item 271)
+// ---------------------------------------------------------------------------
+
+/// A seat whose core is vouched and on the Build mandate, with the kin-mark
+/// rotes, and own Stakes beside it, each `(id, column offset from the core,
+/// grade, entered)`.
+fn networked(stakes: &[(&str, [i32; 2], &'static str, Option<bool>)]) -> Script {
+    let mut world = kin(Script::busy(0), ("vouched", None));
+    world.sentry_ground = Some(GROUND);
+    world.treasury = 1_000;
+    for (id, [dx, dy], grade, entered) in stakes {
+        world.beacons.push(Beacon {
+            id: (*id).to_owned(),
+            at: [32 + dx, 32 + dy, GROUND],
+            owner: 0,
+            core: false,
+            powered: true,
+            priority: "normal",
+        });
+        world
+            .stake_holds
+            .insert((*id).to_owned(), (*grade, *entered));
+    }
+    world
+}
+
+/// Play one round of `arm` against a script.
+fn play_arm(mut script: Script, arm: Arm) -> (Script, pharmakos_operator::Played) {
+    let mut easy = Easy::new(&rules_json())
+        .expect("the rules text reads")
+        .with_arm(arm);
+    let seat = script.seat;
+    let mut call = |method: &str, params: Json| script.answer(method, &params);
+    let played = easy.play(seat, &mut call);
+    (script, played)
+}
+
+/// The network's patch: the `patch_plan` whose operations write a network
+/// step, its steps by label.
+fn network_steps(transcript: &[String]) -> Vec<Json> {
+    transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .filter_map(|params| read(params).ok())
+        .filter_map(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+        .filter(|patch| patch.contains("commission_core") || patch.contains("commission_stake"))
+        .flat_map(|patch| match read(&patch).expect("a JSON Patch") {
+            Json::Array(ops) => ops,
+            other => panic!("an array of operations, not {other:?}"),
+        })
+        .map(|op| {
+            assert_eq!(
+                op.get("path").and_then(text),
+                Some("/declarative/route/-"),
+                "a network step is appended to the route's end"
+            );
+            op.get("value").cloned().expect("a step")
+        })
+        .collect()
+}
+
+/// A step's label and the kind of each of its rows: a press row by its kind,
+/// any other by its member's name.
+fn step_shape(step: &Json) -> (String, Vec<String>) {
+    let label = step.get("label").and_then(text).unwrap_or("").to_owned();
+    let rows = match step
+        .get("interface")
+        .and_then(|interface| interface.get("rows"))
+    {
+        Some(Json::Array(rows)) => rows
+            .iter()
+            .map(|row| {
+                row.get("press")
+                    .and_then(|press| press.get("kind"))
+                    .and_then(text)
+                    .map_or_else(
+                        || match row {
+                            Json::Object(members) => members
+                                .first()
+                                .map(|(name, _)| name.clone())
+                                .unwrap_or_default(),
+                            _ => String::new(),
+                        },
+                        str::to_owned,
+                    )
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    (label, rows)
+}
+
+/// How many calls of `method` the transcript holds.
+fn calls_of(transcript: &[String], method: &str) -> usize {
+    transcript
+        .iter()
+        .filter(|line| line.split(' ').next() == Some(method))
+        .count()
+}
+
+/// A vouched core and an entered Stake beside it: Easy commissions the core,
+/// lays the cable to the Stake, and vouches for and commissions the Stake,
+/// in two steps at the route's end, sealed on the first offer, and the text
+/// it records is the text it sealed.
+#[test]
+fn easy_commissions_its_core_and_partner_and_lays_the_cable() {
+    let mut world = networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]);
+    world.offers.push_back(Offer::Accept);
+    let (script, played) = play(world);
+    assert_eq!(
+        played.network,
+        NetworkRound::Written {
+            partner: String::from("b_01")
+        }
+    );
+    assert_eq!(played.submitted, Submitted::Own);
+    let shapes: Vec<_> = network_steps(&script.transcript)
+        .iter()
+        .map(step_shape)
+        .collect();
+    assert_eq!(
+        shapes,
+        vec![
+            (
+                String::from("commission_core"),
+                vec![String::from("COMMISSION"), String::from("add_build_target")]
+            ),
+            (
+                String::from("commission_stake"),
+                vec![String::from("VOUCH"), String::from("COMMISSION")]
+            ),
+        ]
+    );
+    let cable = network_steps(&script.transcript)
+        .first()
+        .and_then(|step| step.get("interface"))
+        .and_then(|interface| interface.get("rows"))
+        .and_then(|rows| match rows {
+            Json::Array(rows) => rows.get(1).cloned(),
+            _ => None,
+        })
+        .expect("the cable row");
+    assert_eq!(
+        cable,
+        read(r#"{"add_build_target":{"target":{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_01"}}}}"#)
+            .expect("a row")
+    );
+    assert_eq!(
+        calls_of(&script.transcript, "submit_plan"),
+        1,
+        "sealed at once"
+    );
+    let sealed = script
+        .transcript
+        .iter()
+        .rev()
+        .find_map(|line| line.strip_prefix("submit_plan "))
+        .and_then(|params| read(params).ok())
+        .and_then(|params| {
+            params
+                .get("playbook_jsonc")
+                .and_then(text)
+                .map(str::to_owned)
+        })
+        .expect("the sealed text");
+    // The transcript keeps each call's parameters compacted, so the two are
+    // compared with their whitespace runs made one space.
+    let spaced = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(
+        played.playbook_jsonc.as_deref().map(spaced),
+        Some(spaced(&sealed))
+    );
+    assert_eq!(
+        sealed.matches("// patched").count(),
+        2,
+        "the composition's patch and the network's"
+    );
+    assert!(played.why.contains("b_01"), "{}", played.why);
+    assert!(played.calls <= EASY_CALL_BUDGET);
+}
+
+/// What is already done is not written again: a commissioned core whose list
+/// lays the cable writes only the partner's commission, and a network whole
+/// on the record and the list writes nothing.
+#[test]
+fn only_what_is_missing_is_written() {
+    let cable_target = || {
+        read(r#"{"blueprint_id":"cable","anchor":{"beacon_anchor":{"beacon_id":"b_00"}},"cable_to":{"beacon_id":"b_01"}}"#)
+            .expect("a target")
+    };
+    let mut half = networked(&[("b_01", [-12, 0], "vouched", None)]);
+    half.core_hold = Some(("commissioned", None));
+    half.core_targets.push(cable_target());
+    let (script, played) = play(half);
+    assert_eq!(
+        played.network,
+        NetworkRound::Written {
+            partner: String::from("b_01")
+        }
+    );
+    let shapes: Vec<_> = network_steps(&script.transcript)
+        .iter()
+        .map(step_shape)
+        .collect();
+    assert_eq!(
+        shapes,
+        vec![(
+            String::from("commission_stake"),
+            vec![String::from("COMMISSION")]
+        )]
+    );
+
+    let mut whole = networked(&[("b_01", [-12, 0], "commissioned", None)]);
+    whole.core_hold = Some(("commissioned", None));
+    whole.core_targets.push(cable_target());
+    let (script, played) = play(whole);
+    assert_eq!(
+        played.network,
+        NetworkRound::Joined {
+            partner: String::from("b_01")
+        }
+    );
+    assert!(network_steps(&script.transcript).is_empty());
+}
+
+/// The partner is the nearest Stake inside the core's sphere that a vouch
+/// may hold at, ties to the lowest number: a Stake not entered, one on the
+/// core's column and one past the sphere are passed over, and `b_99` comes
+/// before `b_100` though its text sorts after.
+#[test]
+fn the_partner_is_the_nearest_stake_a_vouch_may_hold_at() {
+    let (_, played) = play(networked(&[
+        ("b_03", [1, 0], "unkeyed", Some(false)),
+        ("b_04", [0, 0], "vouched", None),
+        ("b_05", [0, 25], "vouched", None),
+        ("b_100", [0, -10], "unkeyed", Some(true)),
+        ("b_99", [10, 0], "vouched", None),
+        ("b_20", [0, 20], "vouched", None),
+    ]));
+    assert_eq!(
+        played.network,
+        NetworkRound::Written {
+            partner: String::from("b_99")
+        }
+    );
+    let (_, played) = play(networked(&[
+        ("b_03", [1, 0], "unkeyed", Some(false)),
+        ("b_05", [0, 25], "vouched", None),
+    ]));
+    assert_eq!(played.network, NetworkRound::NoPartner);
+}
+
+/// No network until the core is vouched, and none from a core that carries
+/// no Build mandate, since only a Build Stake lays cable.
+#[test]
+fn an_unvouched_or_unbuilding_core_writes_no_network() {
+    let mut unvouched = networked(&[("b_01", [-12, 0], "vouched", None)]);
+    unvouched.core_hold = Some(("unkeyed", Some(true)));
+    let (script, played) = play(unvouched);
+    assert_eq!(played.network, NetworkRound::CoreNotVouched);
+    assert!(network_steps(&script.transcript).is_empty());
+
+    let mut idle = networked(&[("b_01", [-12, 0], "vouched", None)]);
+    idle.build_beacons.clear();
+    let (script, played) = play(idle);
+    assert_eq!(played.network, NetworkRound::CoreNotBuilding);
+    assert!(network_steps(&script.transcript).is_empty());
+}
+
+/// A plan with the rows that does not qualify, or that a door after the
+/// verifier refuses, is offered again without them and sealed; any other
+/// refusal of the offer is told as refused. Each spends the network's calls
+/// and stays inside the budget.
+#[test]
+fn a_network_the_seal_turns_down_is_offered_again_without_it() {
+    for (offer, expected) in [
+        (
+            Offer::NotQualify,
+            NetworkRound::Withdrawn {
+                partner: String::from("b_01"),
+            },
+        ),
+        (Offer::Refuse("INVALID_ARGUMENT"), NetworkRound::NotSealed),
+        (
+            Offer::Refuse("PHASE_CLOSED"),
+            NetworkRound::Refused(pharmakos_operator::Refused {
+                method: String::from("submit_plan"),
+                code: String::from("PHASE_CLOSED"),
+                message: String::from("scripted"),
+            }),
+        ),
+    ] {
+        let mut world = networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]);
+        world.offers.push_back(offer);
+        let (script, played) = play(world);
+        assert_eq!(played.network, expected, "{offer:?}");
+        assert_eq!(played.submitted, Submitted::Own, "{offer:?}");
+        assert_eq!(calls_of(&script.transcript, "submit_plan"), 2, "{offer:?}");
+        let sealed = played.playbook_jsonc.expect("a sealed text");
+        assert!(
+            !sealed.contains("commission_core") && !sealed.contains("commission_stake"),
+            "{offer:?}: sealed without the rows"
+        );
+        assert!(played.calls <= EASY_CALL_BUDGET, "{offer:?}");
+    }
+}
+
+/// A refused read of the core's list writes no network, and the round is
+/// still Easy's own.
+#[test]
+fn a_refused_list_read_writes_no_network() {
+    let mut world = networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]);
+    world.refuse_beacon = Some("FORBIDDEN_SCOPE");
+    let (script, played) = play(world);
+    assert!(
+        matches!(&played.network, NetworkRound::Refused(refused) if refused.method == "get_beacon"),
+        "{:?}",
+        played.network
+    );
+    assert!(network_steps(&script.transcript).is_empty());
+}
+
+/// The arms: `never_commission` asks for no network at all; `never_vouch`
+/// commissions only where no hand vouch is needed, so an entered Stake is no
+/// partner and a vouched one is.
+#[test]
+fn the_arms_commission_as_named() {
+    let (script, played) = play_arm(
+        networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]),
+        Arm::NeverCommission,
+    );
+    assert_eq!(played.network, NetworkRound::NotWanted);
+    assert!(network_steps(&script.transcript).is_empty());
+    let (_, played) = play_arm(
+        networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]),
+        Arm::NeverVouch,
+    );
+    assert_eq!(played.network, NetworkRound::NoPartner);
+    let (script, played) = play_arm(
+        networked(&[("b_01", [-12, 0], "vouched", None)]),
+        Arm::NeverVouch,
+    );
+    assert_eq!(
+        played.network,
+        NetworkRound::Written {
+            partner: String::from("b_01")
+        }
+    );
+    let shapes: Vec<_> = network_steps(&script.transcript)
+        .iter()
+        .map(step_shape)
+        .collect();
+    assert!(
+        shapes
+            .iter()
+            .all(|(_, rows)| !rows.contains(&String::from("VOUCH"))),
+        "{shapes:?}"
+    );
+}
+
+/// A pressed grade no higher than the grade in force is no answer the
+/// gateway gives: the view is refused as malformed, not read.
+#[test]
+fn a_pressed_grade_no_higher_than_the_grade_in_force_is_malformed() {
+    let mut world = networked(&[("b_01", [-12, 0], "vouched", None)]);
+    world.pressed.insert(String::from("b_01"), "vouched");
+    let (_, played) = play(world);
+    assert_eq!(
+        played.refused.map(|refused| (refused.method, refused.code)),
+        Some((String::from("get_view"), String::from("MALFORMED")))
+    );
 }

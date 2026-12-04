@@ -199,8 +199,8 @@ pub enum SeatKind {
     ///
     /// Its optional `arm` key names one of the ways of Easy the play harness
     /// measures it against ([`pharmakos_operator::Arm`]; decisions-log item
-    /// 264): `easy`, the default, or `never_vouch`. An arm is Easy with one
-    /// choice changed, not another difficulty.
+    /// 264): `easy`, the default, `never_vouch` or `never_commission` (item
+    /// 271). An arm is Easy with one choice changed, not another difficulty.
     Builtin(pharmakos_operator::Arm),
 }
 

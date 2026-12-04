@@ -466,6 +466,19 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
     let kin = played.kin_unread.as_ref().map(|refused| {
         strings::operator_kin_unread(&refused.method, &refused.code, &refused.message)
     });
+    let network = match &played.network {
+        pharmakos_operator::NetworkRound::Refused(refused) => Some(
+            strings::operator_network_refused(&refused.method, &refused.code, &refused.message),
+        ),
+        pharmakos_operator::NetworkRound::NotWanted
+        | pharmakos_operator::NetworkRound::CoreNotVouched
+        | pharmakos_operator::NetworkRound::CoreNotBuilding
+        | pharmakos_operator::NetworkRound::NoPartner
+        | pharmakos_operator::NetworkRound::Joined { .. }
+        | pharmakos_operator::NetworkRound::NotSealed
+        | pharmakos_operator::NetworkRound::Withdrawn { .. }
+        | pharmakos_operator::NetworkRound::Written { .. } => None,
+    };
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
@@ -473,6 +486,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         .chain(taps)
         .chain(sentry)
         .chain(kin)
+        .chain(network)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
 }
@@ -732,6 +746,7 @@ mod tests {
             taps_unread: None,
             sentry: SentryRound::NotWanted,
             kin_unread: None,
+            network: pharmakos_operator::NetworkRound::NotWanted,
         }
     }
 
