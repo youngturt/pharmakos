@@ -99,11 +99,15 @@ impl World {
         Some(crate::targeting::column_of(at))
     }
 
-    /// Whether `beacon` is a live beacon of `seat`.
+    /// Whether `beacon` is a live beacon of `seat`: its row held and its hit
+    /// points above nothing. A beacon that has fallen keeps its row while
+    /// kill credit is owed on it, and a seat's founding Stake keeps its row
+    /// for good, so a held row alone is not a live beacon (decisions-log
+    /// item 275).
     pub(crate) fn is_seats_beacon(&self, seat: SeatId, beacon: BeaconId) -> bool {
         self.beacons.row_of(beacon).is_ok_and(|row| {
-            self.beacons.seats().get(row.index()) == Some(&seat.raw())
-                && self.beacons.frees().get(row.index()) == Some(&false)
+            self.beacons.stands(row.index())
+                && self.beacons.seats().get(row.index()) == Some(&seat.raw())
         })
     }
 
@@ -136,7 +140,7 @@ impl World {
     pub(crate) fn cable_ends_of(&self, seat: SeatId, ordinals: [u32; 2]) -> Option<[BeaconId; 2]> {
         let end = |ordinal: u32| {
             let row = self.beacons.row_of_ordinal(seat, ordinal)?;
-            if self.beacons.frees().get(row) != Some(&false) {
+            if !self.beacons.stands(row) {
                 return None;
             }
             self.beacons.ids().get(row).copied().map(BeaconId::new)
@@ -489,7 +493,7 @@ impl World {
         {
             let beacons = &self.beacons;
             let joinable = |row: usize| {
-                beacons.frees().get(row) == Some(&false)
+                beacons.stands(row)
                     && beacons
                         .seats()
                         .get(row)
@@ -540,7 +544,9 @@ impl World {
             ) else {
                 continue;
             };
-            if !crate::holdfast::may_join(record) {
+            // A fallen Stake is told by its own line, `beacon_destroyed`,
+            // and not as set apart.
+            if !crate::holdfast::may_join(record) || !self.beacons.stands(row) {
                 continue;
             }
             let kind = if joined {
@@ -710,6 +716,26 @@ mod tests {
         let cause = world.cut_cause(SEAT, NEAR, FAR, COLUMN);
         world.applied.clear();
         cause
+    }
+
+    /// Decisions-log item 275: a cable target names no fallen Stake, though
+    /// a founding Stake's row is held for good.
+    #[test]
+    fn a_cable_target_names_no_fallen_stake() {
+        let mut world = world();
+        assert!(world.cable_ends_of(SEAT, [0, 0]).is_some());
+        let row = world
+            .beacons
+            .row_of_ordinal(SEAT, 0)
+            .unwrap_or_else(|| panic!("seat 0 has a founding Stake"));
+        if let Some(hp) = world.beacons.hit_points_mut().get_mut(row) {
+            *hp = crate::math::quantity::Hp::ZERO;
+        }
+        assert!(
+            world.beacons.frees().get(row) == Some(&false),
+            "its row is held"
+        );
+        assert_eq!(world.cable_ends_of(SEAT, [0, 0]), None);
     }
 
     /// Decisions-log item 274: a cut's cause is an edit that took a voxel of

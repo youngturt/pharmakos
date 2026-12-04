@@ -28,6 +28,7 @@ use pharmakos_sim::site::{BuildSettings, Terraform};
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::tables::{BeaconId, PRIORITY_NORMAL, SeatId, UnitKind};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
+use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 use std::path::PathBuf;
 
@@ -437,4 +438,117 @@ fn a_cut_value_reads_back_and_a_line_from_before_causes_reads_as_untold() {
     );
     assert_eq!(CableCutValue::of_value(before | (99 << 32)), None);
     assert_eq!(CableCutValue::of_value(1 << 45), None);
+}
+
+/// Fell `stake` outright by another seat's hand, so kill credit is owed on
+/// it and its row is held after it falls.
+fn fell(runner: &mut Runner, stake: BeaconId) {
+    runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Beacon(stake),
+            amount: pharmakos_sim::math::quantity::Damage::new(1_000_000).expect("an amount"),
+            source: None,
+            by: ENEMY,
+        })
+        .expect("the damage queue has room");
+}
+
+/// A unit of the other seat, fielded beside its own core, for a mark.
+fn enemy_unit(world: &mut World) -> u32 {
+    let row = world
+        .beacons()
+        .row_of_ordinal(ENEMY, 0)
+        .expect("the other seat has a core");
+    let home = BeaconId::new(u32::try_from(row).expect("a beacon row"));
+    let [x, y] = column_of(world, home);
+    let stand = point([x + 1, y + 1, top(world, [x + 1, y + 1]) + 1]);
+    world
+        .field_unit(ENEMY, home, UnitKind::BuildDrone, stand)
+        .expect("room for a drone")
+        .raw()
+}
+
+/// Decisions-log item 275: a Stake that falls leaves its network on the tick
+/// it falls, though its row is held while kill credit is owed on it (and a
+/// seat's founding Stake's for good). On that tick its partner is set apart
+/// and works as Vouched, once; the fallen Stake is told by its own line and
+/// not as set apart; the cable between them is forgotten, and the marks it
+/// posted lapse. A save taken after the fall plays on as the unbroken run.
+#[test]
+fn a_fallen_stake_leaves_its_network_on_the_tick_it_falls() {
+    for (fallen_is_core, label) in [(true, "the founding Stake"), (false, "a driven Stake")] {
+        let (mut runner, near, far, _) = joined(false);
+        let (fallen, partner) = if fallen_is_core {
+            (near, far)
+        } else {
+            (far, near)
+        };
+        let contact = enemy_unit(runner.world_mut());
+        assert!(runner.world_mut().post_mark_directly(SEAT, contact, fallen));
+        fell(&mut runner, fallen);
+        let events = run_until(&mut runner, 40, |_| false);
+        let destroyed = of_kind(&events, EventKind::BeaconDestroyed);
+        assert_eq!(
+            destroyed
+                .iter()
+                .map(|line| line.subject)
+                .collect::<Vec<_>>(),
+            [AssetId::of_beacon(fallen).ok()],
+            "{label}: {events:?}"
+        );
+        let apart = of_kind(&events, EventKind::StakeSetApart);
+        assert_eq!(
+            apart.iter().map(|line| line.subject).collect::<Vec<_>>(),
+            [AssetId::of_beacon(partner).ok()],
+            "{label}: only the standing partner is set apart, once: {events:?}"
+        );
+        assert_eq!(
+            apart[0].tick, destroyed[0].tick,
+            "{label}: set apart on the tick of the fall"
+        );
+        assert_eq!(
+            runner.world().grade_in_force(partner),
+            Some(Grade::Vouched),
+            "{label}: the partner works as Vouched"
+        );
+        // A founding Stake's row is held for good: the case where a held
+        // row once kept a fallen Stake in its network.
+        if fallen_is_core {
+            assert!(
+                runner.world().beacons().row_of(fallen).is_ok(),
+                "{label}: the fallen Stake's row is still held"
+            );
+        }
+        assert!(
+            runner.world().cables().rows().is_empty(),
+            "{label}: the cable to a fallen Stake is forgotten"
+        );
+        assert!(
+            runner
+                .world()
+                .marks()
+                .rows()
+                .iter()
+                .all(|mark| mark.poster != fallen),
+            "{label}: a fallen Stake's marks lapse"
+        );
+
+        // A save taken after the fall plays on as the unbroken run.
+        let bytes = Snapshot::capture(runner.world())
+            .expect("between ticks")
+            .to_bytes()
+            .expect("the save encodes");
+        let saved = Snapshot::from_bytes(&bytes).expect("the save decodes");
+        let mut resumed = Runner::new(fixture(false).0).unwrap_or_else(|error| panic!("{error}"));
+        resumed.restore(&saved).expect("the save restores");
+        for tick in 0..40 {
+            let a = runner.step().expect("the tick runs");
+            let b = resumed.step().expect("the tick runs");
+            assert_eq!(a, b, "{label}: tick {tick} after the restore");
+            assert_eq!(runner.events(), resumed.events(), "{label}: tick {tick}");
+            runner.clear_events();
+            resumed.clear_events();
+        }
+    }
 }

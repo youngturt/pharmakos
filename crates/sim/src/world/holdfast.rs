@@ -237,13 +237,8 @@ impl World {
                 let rows = crate::math::index::row(self.beacons.len());
                 let mut index = 0_usize;
                 while index < rows {
-                    let ours = self.beacons.seats().get(index) == Some(&raw)
-                        && self.beacons.frees().get(index) == Some(&false)
-                        && self
-                            .beacons
-                            .hit_points()
-                            .get(index)
-                            .is_some_and(|hp| hp.is_alive());
+                    let ours =
+                        self.beacons.seats().get(index) == Some(&raw) && self.beacons.stands(index);
                     let ordinal = self.beacons.ordinals().get(index).copied();
                     let vouched = self
                         .beacons

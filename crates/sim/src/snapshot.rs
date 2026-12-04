@@ -3236,10 +3236,11 @@ impl Snapshot {
             .zip(&self.cable_bits)
         {
             let ends = [BeaconId::new(*near), BeaconId::new(*far)];
+            // Both ends stand: a fallen Stake's cables are forgotten on the
+            // tick it falls (decisions-log item 275), so no run saves one.
             let stands = |end: BeaconId| {
                 beacons.row_of(end).is_ok_and(|row| {
-                    beacons.seats().get(row.index()) == Some(seat)
-                        && beacons.frees().get(row.index()) == Some(&false)
+                    beacons.seats().get(row.index()) == Some(seat) && beacons.stands(row.index())
                 })
             };
             let held = rows.iter().filter(|row| row.seat == *seat).count();

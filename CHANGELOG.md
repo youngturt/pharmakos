@@ -19,6 +19,10 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **A fallen Stake leaves the network at once.** When a Stake falls, a Stake it leaves joined to
+  no other is set apart on that tick and works as Vouched, its cables are forgotten, and the
+  marks it posted lapse. Before, a Stake felled by another seat's fire, and any fallen founding
+  Stake, stayed joined for the rest of the match (decisions-log item 275).
 - **A network's life, counted.** Your feed now says each cable voxel your drones lay, and when
   one of your Stakes joins your network or is set apart from it. `gamectl match tally` (format
   v4) adds a `network` section that counts these per seat: voxels laid with their cost and
