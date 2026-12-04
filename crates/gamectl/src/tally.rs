@@ -45,8 +45,13 @@
 //! attacking), `holdfast`, what S4's slice 2 asks it to measure
 //! ([`holdfast`]: the Sentries that ran a Challenge card, the walks and time
 //! on site of visits that pressed a vouch, and the rounds each Stake driven
-//! stood Unkeyed), and `counts`, one line for each round, seat and kind that
-//! occurred, with how often.
+//! stood Unkeyed), `network`, what S4's slice 3 asks it to measure
+//! ([`network`]: cable laid with its price and drone time, cuts by cause and
+//! the time to re-lay them, the time Stakes on the roll stood out of the
+//! network, Stakes never joined, machines quiet on an enemy after a fall,
+//! friendly kills after one, and the share of Stakes commissioned), and
+//! `counts`, one line for each round, seat and kind that occurred, with how
+//! often.
 //!
 //! * **`shots` reads the events whole.** The feed carries no value, so the
 //!   replay keeps every event the sim's bus reports beside the feed
@@ -103,10 +108,12 @@ use crate::scenario::{Home, MAX_SEGMENT_MS, Scenario, Seat, SeatKind, seeds, tic
 use crate::strings;
 
 pub mod holdfast;
+pub mod network;
 pub mod shots;
 
-/// The tally's format name: v3 adds `holdfast` (decisions-log item 264).
-pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v3";
+/// The tally's format name: v3 added `holdfast` (decisions-log item 264), v4
+/// adds `network` (item 274).
+pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v4";
 
 /// The folder of a match's cache that holds its rounds' chains, and a
 /// chain's file name after its round: the gateway's own layout
@@ -171,6 +178,8 @@ pub struct Tally {
     pub shots: shots::Shots,
     /// What S4's slice 2 measures ([`holdfast`]).
     pub holdfast: holdfast::Holdfast,
+    /// What S4's slice 3 measures ([`network`]).
+    pub network: network::Network,
     /// The counts, by round, then seat (everybody's last), then kind.
     pub counts: Vec<Count>,
 }
@@ -202,7 +211,7 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
     let cache = MatchCache::reopen(dir, MATCH_ID)
         .map_err(|error| Failure::input(strings::match_refused(error.message())))?;
 
-    let rules_hash = held_rules(root, cache.directory())?;
+    let (rules_hash, cable) = held_rules(root, cache.directory())?;
     let kept = kept_chains(cache.directory(), config.round_limit)?;
     let rounds = u32::try_from(kept.len())
         .ok()
@@ -260,6 +269,13 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
         eliminated: played.eliminated.clone(),
         shots: shots::shots_of(&played.kept, config.seats)?,
         holdfast: holdfast::holdfast_of(&played.kept, config.seats, rounds.get(), played.dropped)?,
+        network: network::network_of(
+            &played.kept,
+            config.seats,
+            played.dropped,
+            cable,
+            ticks_played(&played.segments)?,
+        )?,
         counts: counts_of(&played.events)?,
     })
 }
@@ -279,7 +295,10 @@ fn named(folder: &Path) -> Result<String, Failure> {
 }
 
 /// This build's rules hash, when it is the one the match's header records.
-fn held_rules(root: &Path, directory: &Path) -> Result<u64, Failure> {
+fn held_rules(
+    root: &Path,
+    directory: &Path,
+) -> Result<(u64, pharmakos_sim::cable::CableRows), Failure> {
     let path = directory.join(HEADER_FILE);
     let unreadable = |why: &str| {
         Failure::input(strings::unreadable(
@@ -305,7 +324,7 @@ fn held_rules(root: &Path, directory: &Path) -> Result<u64, Failure> {
     let hash = table.rules_hash();
     let ours = pharmakos_sim::hex(hash);
     if *recorded == ours {
-        Ok(hash)
+        Ok((hash, table.cable()))
     } else {
         Err(Failure::failed(strings::tally_rules_differ(
             &crate::display(&rules),
@@ -313,6 +332,18 @@ fn held_rules(root: &Path, directory: &Path) -> Result<u64, Failure> {
             recorded,
         )))
     }
+}
+
+/// The last tick the replay played: every segment's ticks, summed.
+///
+/// # Errors
+///
+/// [`Failure::internal`] past a `u32` of ticks, which no match plays.
+fn ticks_played(segments: &[u32]) -> Result<u32, Failure> {
+    segments.iter().try_fold(0u32, |sum, ticks| {
+        sum.checked_add(*ticks)
+            .ok_or_else(|| Failure::internal("more ticks than a u32 counts"))
+    })
 }
 
 /// The chain files of rounds 1, 2, ... of the match under `directory`, up to
@@ -517,6 +548,11 @@ pub fn render(tally: &Tally) -> String {
         "  \"holdfast\": {},",
         compact(&holdfast::render(&tally.holdfast))
     );
+    let _ = writeln!(
+        out,
+        "  \"network\": {},",
+        compact(&network::render(&tally.network))
+    );
     let lines: Vec<String> = tally
         .counts
         .iter()
@@ -600,6 +636,10 @@ mod tests {
                 challenge: Vec::new(),
                 vouching: Vec::new(),
                 stakes: Vec::new(),
+            },
+            network: super::network::Network {
+                complete: true,
+                seats: Vec::new(),
             },
             counts: vec![Count {
                 round: 1,

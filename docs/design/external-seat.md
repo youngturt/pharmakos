@@ -165,10 +165,10 @@ gamectl match tally --dir <dir>
 **This is not the seat's command.** It is for whoever keeps the match's folder. It seals every
 seat's sealed playbooks again, round by round, through `submit_plan`, plays the rounds the folder
 holds a chain for, and holds the chain the replay wrote to the folder's own, byte for byte. Only
-then does it count: one JSON object, `pharmakos.match-tally.v3`, with the match's values, the
+then does it count: one JSON object, `pharmakos.match-tally.v4`, with the match's values, the
 rounds replayed, how the match ended when it has, `seats_played` (`outside` for the seat played
 from outside, `built_in` for each seat the built-in operator played at Easy), `events_dropped`,
-`eliminated`, `shots`, `holdfast`, and `counts`, one line for each round, seat and event kind that occurred
+`eliminated`, `shots`, `holdfast`, `network`, and `counts`, one line for each round, seat and event kind that occurred
 (`{"round": 1, "seat": 0, "event": "plan_sealed", "count": 1}`).
 
 `shots` is what S4's plan (section 7) asks the play harness to measure before slice 1 closes
@@ -209,6 +209,41 @@ event, since a lost line can move every count in it. It holds:
   (`rounds_unkeyed`: up to the round it was vouched in, that round left out; never vouched, up
   to the round it fell in or the last round replayed, both counted), and whether the seat had
   lost a Stake on its column earlier (`redriven`).
+
+`network` is what the plan asks the play harness to measure before slice 3 closes
+(decisions-log item 274), counted the same way, with the same `complete`. It holds one line a
+seat (`seats`), with times in game milliseconds:
+
+- `voxels_laid`, `laid_dollars` and `drone_ms`: the voxels of the seat's cable its drones laid
+  (re-lays included, from the sim's `cable_laid` lines), their price at the rules table's
+  `structures.cable_cost_per_voxel`, and the drones' time at them: each voxel's work time
+  (`structures.cable_ms_per_voxel`) and the time the drone then waited, for the fund or for
+  another seat's walker to leave the voxel. A drone's walk to the voxel is not counted.
+- `cuts` and `cut_by`: the seat's cables cut, by what cut them: another seat's edit on the
+  cable's run (`enemy_aimed`; no seat sees another's cable, so "aimed" means it landed on the
+  line) or beside it (`enemy_stray`), the seat's own shell or charge (`own_blast`) or dig
+  (`own_dig`), the ground falling (`collapse`), an edit no seat's (`no_seat`), and `untold`.
+  The cause is the edit that took a voxel of the cable in the cut's column; with none, the
+  ground fell. The seat itself is told only that its cable was cut, and where.
+- `relaid`, `relay_ms`, `relay_ms_max` and `still_cut`: the cuts made whole again, the time from
+  each cut to its cable's next `cable_whole`, summed and the longest (Push time; a Lull is not
+  counted), and the cables still cut when the replay ends with both their Stakes standing. A
+  cut cable whose Stake falls is forgotten, as the sim forgets it.
+- `stakes`, `commissioned` and `never_joined`: the Stakes the seat stood (its founding Stake and
+  every one it drove), those it put on the roll, and of those the ones the network never joined,
+  for want of a cable or because they fell or were struck first.
+- `set_apart` and `out_of_force_ms`: the seat's `stake_set_apart` lines, and the time its Stakes
+  stood on the roll while the network did not join them (Commissioned pressed but out of force),
+  to the last tick the replay played.
+- `cable_waits`: the times a cable target of the seat's began to wait, for any reason but
+  `column_claimed`, which refuses a target when it is committed and is not a wait.
+- `skips_on_enemy`, `skips_on_enemy_for_network` and `skips_on_enemy_while_set_apart`: the
+  times the seat's machines began skipping a card on another seat's contact (never a neutral
+  one; a skip is told once, when it begins), of those the ones whose card needs
+  Commissioned, and of those the ones told while one of the seat's Stakes stood set apart (a
+  line does not say which Stake its machine stands at).
+- `friendly_kills_after_fall`: killing shots on the seat's own assets by its own, within 30 s
+  of one of its `stake_set_apart` lines.
 
 What a count is:
 

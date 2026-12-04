@@ -218,6 +218,78 @@ fn an_ended_match_is_tallied_and_its_folder_is_left_alone() {
     shots_hold_together(&tally);
 }
 
+/// S4's slice 3's measures (decisions-log item 274) read from a real match's
+/// lines: Easy, seat 1, builds its network on this seed, and each count of
+/// the `network` member agrees with the event counts the same tally prints.
+#[test]
+fn slice_threes_network_counts_agree_with_the_matchs_own_lines() {
+    let dir = fresh_dir("network");
+    let at = dir.display().to_string();
+    let started = gamectl(&[
+        "match",
+        "new",
+        "--dir",
+        &at,
+        "--seed",
+        "0x00000000ca5caded",
+        "--rounds",
+        "3",
+    ]);
+    assert_eq!(started.code, Exit::Ok, "{}", started.err);
+    for _ in 0..3 {
+        let ready = gamectl(&["match", "call", "set_ready", "--dir", &at]);
+        assert_eq!(ready.code, Exit::Ok, "{}", ready.err);
+    }
+    let outcome = tally_of(&dir);
+    assert_eq!(outcome.code, Exit::Ok, "{}", outcome.err);
+    let tally = json::read(&outcome.out).expect("one JSON object");
+    let network = member(&tally, "network");
+    assert_eq!(*member(network, "complete"), Json::Bool(true));
+    let Json::Array(seats) = member(network, "seats") else {
+        panic!("`seats` is not a list");
+    };
+    let told = |seat: &str, event: &str| -> u64 {
+        ["1", "2", "3"]
+            .iter()
+            .filter_map(|round| count(&tally, round, Some(seat), event))
+            .map(|times| times.parse::<u64>().expect("a count"))
+            .sum()
+    };
+    let field = |line: &Json, key: &str| -> u64 { number(line, key).parse().expect("a count") };
+    for line in seats {
+        let seat = number(line, "seat");
+        assert_eq!(
+            field(line, "voxels_laid"),
+            told(&seat, "cable_laid"),
+            "seat {seat}"
+        );
+        assert_eq!(field(line, "cuts"), told(&seat, "cable_cut"), "seat {seat}");
+        assert_eq!(
+            field(line, "set_apart"),
+            told(&seat, "stake_set_apart"),
+            "seat {seat}"
+        );
+        assert!(field(line, "commissioned") <= told(&seat, "stake_commissioned"));
+        assert!(field(line, "commissioned") <= field(line, "stakes"));
+        assert!(field(line, "never_joined") <= field(line, "commissioned"));
+        assert!(
+            field(line, "relaid") + field(line, "still_cut") <= field(line, "cuts"),
+            "seat {seat}"
+        );
+    }
+    // Easy builds its network: it commissions its core and a Stake, lays
+    // cable between them, and the network joins both.
+    let easy = seats
+        .iter()
+        .find(|line| number(line, "seat") == "1")
+        .expect("seat 1 is listed");
+    assert!(field(easy, "voxels_laid") > 0, "{easy:?}");
+    assert!(field(easy, "drone_ms") > 0, "{easy:?}");
+    assert!(field(easy, "commissioned") >= 2, "{easy:?}");
+    assert!(told("1", "stake_joined") >= 2, "{easy:?}");
+    assert_eq!(field(easy, "never_joined"), 0, "{easy:?}");
+}
+
 /// S4's slice 1's measures (decisions-log item 258) in a two-seat tally of
 /// two rounds: every per-seat list names both seats, a seat's own-fire losses
 /// are among its killing shots on the feed, and its commander deaths to its

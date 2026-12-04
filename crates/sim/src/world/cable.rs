@@ -8,9 +8,68 @@
 
 use super::World;
 use crate::cable::{Cable, CableRefused};
-use crate::events::{Emission, EventKind};
+use crate::events::{CableCutValue, CutCause, Emission, EventKind};
 use crate::knowledge::{AssetId, Position};
 use crate::tables::{BeaconId, SeatId};
+use crate::voxels::{Material, VoxelEdit};
+
+/// The seats whose cable voxels one edit removed (decisions-log item 274),
+/// one bit a seat, as [`Material::cable_of`] names them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct CutCables(u8);
+
+impl CutCables {
+    /// No seat's cable.
+    pub(crate) const NONE: CutCables = CutCables(0);
+
+    /// Note a removed voxel that held `before`: a seat's cable, or nothing
+    /// to note.
+    pub(crate) fn note(&mut self, before: Material) {
+        if let Some(bit) = before
+            .cable_of()
+            .and_then(|seat| 1u8.checked_shl(u32::from(seat.raw())))
+        {
+            self.0 |= bit;
+        }
+    }
+
+    /// Whether the edit removed a voxel of `seat`'s cable.
+    fn holds(self, seat: SeatId) -> bool {
+        1u8.checked_shl(u32::from(seat.raw()))
+            .is_some_and(|bit| self.0 & bit != 0)
+    }
+}
+
+/// One edit [`crate::world::Phase::Voxels`] applied this tick, and the seats
+/// whose cable voxels it removed: what the tick's cable pass reads a cut's
+/// cause from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct AppliedEdit {
+    /// The edit.
+    pub(crate) edit: VoxelEdit,
+    /// The seats whose cable it removed.
+    pub(crate) cut: CutCables,
+}
+
+/// Whether the disc of `radius` about `centre` holds `column`.
+fn reaches_column(centre: [i32; 2], radius: i32, column: [i32; 2]) -> bool {
+    let [cx, cy] = centre.map(i64::from);
+    let [x, y] = column.map(i64::from);
+    let r = i64::from(radius);
+    // A difference of two i32 coordinates fits an i64, and its square may
+    // not: a column too far to square is not in any disc a filed edit has.
+    let (Some(dx), Some(dy)) = (x.checked_sub(cx), y.checked_sub(cy)) else {
+        return false;
+    };
+    let (Some(d2), Some(r2)) = (
+        dx.checked_mul(dx)
+            .and_then(|xx| dy.checked_mul(dy).and_then(|yy| xx.checked_add(yy))),
+        r.checked_mul(r),
+    ) else {
+        return false;
+    };
+    d2 <= r2
+}
 
 impl World {
     /// Every named cable ([`crate::cable::CableTable`]).
@@ -452,7 +511,95 @@ impl World {
                 });
             network.join(rows, joinable, edges);
         }
+        if tell {
+            self.tell_joins(&network);
+        }
+        network.forget_before();
         self.network = network;
+        // The tick's applied edits have been read for what cut a cable.
+        self.applied.clear();
+    }
+
+    /// Tell each Stake whose join this pass changed (decisions-log item 274;
+    /// `holdfast.md`, section 3, rule 5): `stake_joined` for one the network
+    /// now joins, and `stake_set_apart` for one it no longer joins while it
+    /// stands on the roll with Vouched in force. A Stake that fell or was
+    /// struck leaves the network by that, and its own line tells it.
+    fn tell_joins(&mut self, network: &crate::cable::Network) {
+        for (row, joined) in network.changes() {
+            let (Some(false), Some(seat), Some(record), Some(beacon), Some(place)) = (
+                self.beacons.frees().get(row).copied(),
+                self.beacons
+                    .seats()
+                    .get(row)
+                    .map(|seat| SeatId::new(*seat))
+                    .filter(|seat| seat.is_some()),
+                self.beacons.pressed().get(row).copied(),
+                self.beacons.ids().get(row).copied(),
+                self.beacons.positions().get(row).copied(),
+            ) else {
+                continue;
+            };
+            if !crate::holdfast::may_join(record) {
+                continue;
+            }
+            let kind = if joined {
+                EventKind::StakeJoined
+            } else {
+                EventKind::StakeSetApart
+            };
+            let mut emission = Emission::of(kind)
+                .seat(seat)
+                .at(Position::from_array(place));
+            if let Ok(asset) = AssetId::of_beacon(BeaconId::new(beacon)) {
+                emission = emission.subject(asset);
+            }
+            self.emit(self.tick, emission);
+        }
+    }
+
+    /// What cut `seat`'s cable from `near` to `far` at `column`: among the
+    /// edits the tick applied that removed a voxel of `seat`'s cable and
+    /// whose footprint holds the column (a set's own column, a blast's or a
+    /// charge's disc), one centred on the run before one centred off it,
+    /// each in the order applied, by its kind and seat; none, a collapse,
+    /// since only the support rule's fall then took the voxel
+    /// ([`CutCause`]). An edit that removed none of the seat's cable is no
+    /// cause, wherever it landed: a dig above the cable leaves it whole.
+    fn cut_cause(&self, seat: SeatId, near: [i32; 2], far: [i32; 2], column: [i32; 2]) -> CutCause {
+        let mut stray = None;
+        for applied in &self.applied {
+            if !applied.cut.holds(seat) {
+                continue;
+            }
+            let (centre, radius, by, dig) = match applied.edit {
+                VoxelEdit::Set { at, by, .. } => (at, 0, by, true),
+                VoxelEdit::Crater { centre, radius, by }
+                | VoxelEdit::Cut { centre, radius, by } => (centre, radius, by, false),
+            };
+            let [x, y, _] = centre;
+            if !reaches_column([x, y], radius, column) {
+                continue;
+            }
+            let on_run = crate::cable::laid_columns(near, far).any(|laid| laid == [x, y]);
+            let cause = match by {
+                None => CutCause::NoSeat,
+                Some(by) if by == seat => {
+                    if dig {
+                        CutCause::OwnDig
+                    } else {
+                        CutCause::OwnBlast
+                    }
+                }
+                Some(_) if on_run => CutCause::EnemyAimed,
+                Some(_) => CutCause::EnemyStray,
+            };
+            if on_run {
+                return cause;
+            }
+            stray.get_or_insert(cause);
+        }
+        stray.unwrap_or(CutCause::Collapse)
     }
 
     /// Read every cable's run again, and tell each change of wholeness when
@@ -492,18 +639,152 @@ impl World {
             if !tell {
                 continue;
             }
-            let (kind, column) = match gap {
-                Some(column) => (EventKind::CableCut, column),
-                None => (EventKind::CableWhole, near),
+            let (kind, column, value) = match gap {
+                Some(column) => {
+                    let cut = CableCutValue {
+                        far: far_asset,
+                        cause: Some(self.cut_cause(seat, near, far, column)),
+                    };
+                    (EventKind::CableCut, column, cut.value())
+                }
+                None => (EventKind::CableWhole, near, i64::from(far_asset.raw())),
             };
             let at = Position::from_array(self.standing_point([column[0], column[1], 0]));
             let emission = Emission::of(kind)
                 .seat(seat)
                 .subject(near_asset)
                 .at(at)
-                .value(i64::from(far_asset.raw()));
+                .value(value);
             self.emit(self.tick, emission);
         }
         self.network = network;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppliedEdit, CutCables};
+    use crate::events::CutCause;
+    use crate::rules::RulesTable;
+    use crate::runner::MatchSettings;
+    use crate::tables::SeatId;
+    use crate::voxels::{Material, VoxelEdit};
+    use crate::world::{World, WorldConfig};
+
+    const SEAT: SeatId = SeatId::new(0);
+    const ENEMY: SeatId = SeatId::new(1);
+    const NEAR: [i32; 2] = [10, 10];
+    const FAR: [i32; 2] = [16, 10];
+    const COLUMN: [i32; 2] = [13, 10];
+
+    fn world() -> World {
+        let rules = RulesTable::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+                .join("rules")
+                .join("rules.v1.json"),
+        )
+        .unwrap_or_else(|error| panic!("the committed rules table loads: {error}"));
+        World::new(&WorldConfig {
+            match_seed: crate::DETERMINISM_MATCH_SEED,
+            seats: 2,
+            rules,
+            match_settings: MatchSettings::default(),
+        })
+        .unwrap_or_else(|error| panic!("the committed table describes a world: {error}"))
+    }
+
+    /// `edit`, and whether it removed a voxel of `seat`'s cable.
+    fn applied(edit: VoxelEdit, took: Option<SeatId>) -> AppliedEdit {
+        let mut cut = CutCables::NONE;
+        if let Some(seat) = took {
+            cut.note(Material::cable(seat).unwrap_or_else(|| panic!("a seat's cable")));
+        }
+        AppliedEdit { edit, cut }
+    }
+
+    fn cause(world: &mut World, edits: &[AppliedEdit]) -> CutCause {
+        world.applied.clear();
+        world.applied.extend_from_slice(edits);
+        let cause = world.cut_cause(SEAT, NEAR, FAR, COLUMN);
+        world.applied.clear();
+        cause
+    }
+
+    /// Decisions-log item 274: a cut's cause is an edit that took a voxel of
+    /// the seat's own cable in the cut's column, one on the run before one
+    /// off it; an edit that took none of it is no cause, however near it
+    /// landed; with none, the ground fell.
+    #[test]
+    fn a_cut_is_named_by_the_edit_that_took_the_cable() {
+        let mut world = world();
+        let [x, y] = COLUMN;
+        let dig_above = |by| VoxelEdit::Set {
+            at: [x, y, 40],
+            material: Material::AIR,
+            by: Some(by),
+        };
+        let shell_beside = VoxelEdit::Crater {
+            centre: [x, y + 2, 30],
+            radius: 2,
+            by: Some(ENEMY),
+        };
+        let shell_on = VoxelEdit::Crater {
+            centre: [x, y, 30],
+            radius: 2,
+            by: Some(ENEMY),
+        };
+        assert_eq!(cause(&mut world, &[]), CutCause::Collapse);
+        // A dig above the cable took none of it: the shell beside is named.
+        assert_eq!(
+            cause(
+                &mut world,
+                &[
+                    applied(dig_above(SEAT), None),
+                    applied(shell_beside, Some(SEAT))
+                ]
+            ),
+            CutCause::EnemyStray
+        );
+        // An edit that took only another seat's cable is no cause.
+        assert_eq!(
+            cause(&mut world, &[applied(shell_on, Some(ENEMY))]),
+            CutCause::Collapse
+        );
+        // One on the run is named before one beside it, whatever the order.
+        assert_eq!(
+            cause(
+                &mut world,
+                &[
+                    applied(shell_beside, Some(SEAT)),
+                    applied(shell_on, Some(SEAT))
+                ]
+            ),
+            CutCause::EnemyAimed
+        );
+        // A disc that does not hold the column is no cause.
+        let far_off = VoxelEdit::Cut {
+            centre: [x, y + 5, 30],
+            radius: 2,
+            by: Some(ENEMY),
+        };
+        assert_eq!(
+            cause(&mut world, &[applied(far_off, Some(SEAT))]),
+            CutCause::Collapse
+        );
+        assert_eq!(
+            cause(&mut world, &[applied(dig_above(SEAT), Some(SEAT))]),
+            CutCause::OwnDig
+        );
+        let nobody = VoxelEdit::Set {
+            at: [x, y, 30],
+            material: Material::AIR,
+            by: None,
+        };
+        assert_eq!(
+            cause(&mut world, &[applied(nobody, Some(SEAT))]),
+            CutCause::NoSeat
+        );
     }
 }

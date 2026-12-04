@@ -2620,6 +2620,9 @@ fn work_voxel(
         return;
     }
     clear_busy(world, row);
+    if job.work == VoxelWork::Cable {
+        tell_cable_laid(world, home, seat, point, tick, busy);
+    }
     if job.work == VoxelWork::Refill
         && world
             .generated_surface()
@@ -2633,6 +2636,38 @@ fn work_voxel(
         }
         world.emit(tick, emission);
     }
+}
+
+/// Tell a cable voxel laid (decisions-log item 274): the drone's seat, its
+/// home, the voxel, and the ticks it waited at the voxel past its work's end
+/// (`busy`) to `tick`, the tick it filed the edit. A drone that waited
+/// nothing files on the tick its work ends. The work's own time is the
+/// rules table's, so the line does not repeat it. A line it cannot tell (a
+/// drone of no seat, a tick before its work's end) is not told, and counted
+/// ([`SiteDrops::cable_laid_untold`]); a legal world holds neither, since a
+/// cable job is always a seat's and a drone files no sooner than its work
+/// ends.
+fn tell_cable_laid(
+    world: &mut World,
+    home: BeaconId,
+    seat: Option<SeatId>,
+    point: [Fx; 3],
+    tick: u32,
+    busy: u32,
+) {
+    let (Some(seat), Some(waited)) = (seat, tick.checked_sub(busy)) else {
+        world.site_drops.cable_laid_untold = world.site_drops.cable_laid_untold.saturating_add(1);
+        return;
+    };
+    let mut emission = Emission::of(EventKind::CableLaid)
+        .at(Position::from_array(point))
+        .seat(seat)
+        .value(i64::from(waited));
+    if let Ok(asset) = AssetId::of_beacon(home) {
+        emission = emission.subject(asset);
+    }
+    let now = world.tick();
+    world.emit(now, emission);
 }
 
 /// Run one tick of a repair drone (spec section 9): deliver what it carries,
@@ -2918,6 +2953,10 @@ pub struct SiteDrops {
     /// to value it by, which a legal world never holds: it was left standing
     /// and nothing was refunded (decisions-log item 249).
     pub recycle_unvalued: u64,
+    /// A cable voxel laid whose `cable_laid` line could not be told: its
+    /// drone was no seat's, or filed before its work's end, which a legal
+    /// world never holds (decisions-log item 274).
+    pub cable_laid_untold: u64,
 }
 
 impl World {

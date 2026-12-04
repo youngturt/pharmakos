@@ -268,10 +268,20 @@ pub fn event_text(event: &Event) -> String {
             format!("A Stake of {seat} was put on the roll by hand.")
         }
         EventKind::StakeStruck => format!("A Stake of {seat} was struck from the roll by hand."),
+        // What cut it is the keeper's tally's (decisions-log item 274): the
+        // seat is told the cut and where, as `holdfast.md` section 8 says.
         EventKind::CableCut => format!("A cable of {seat} was cut."),
         EventKind::CableWhole => {
             format!("A cable of {seat} is whole: it joins its two Stakes.")
         }
+        // Item 274: a voxel of a seat's own cable, and its Stakes' joins.
+        EventKind::CableLaid => format!("A build drone of {seat} laid a voxel of cable."),
+        EventKind::StakeSetApart => format!(
+            "A Stake of {seat} on the roll was set apart: no whole cable joins it to another, so it works as Vouched."
+        ),
+        EventKind::StakeJoined => format!(
+            "A Stake of {seat} on the roll joined the network: Commissioned is in force there."
+        ),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()

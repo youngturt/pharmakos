@@ -45,6 +45,7 @@ const SOURCES: &[&str] = &[
     "src/strings.rs",
     "src/tally.rs",
     "src/tally/holdfast.rs",
+    "src/tally/network.rs",
     "src/tally/shots.rs",
     "src/verify.rs",
 ];

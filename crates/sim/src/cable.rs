@@ -394,6 +394,10 @@ pub struct Network {
     whole: Reserved<bool>,
     /// Each beacon row's join.
     joined: Reserved<bool>,
+    /// Each beacon row's join as the last pass left it, held from the start
+    /// of a pass's [`Network::join`] to its [`Network::changes`] read, and
+    /// empty between passes, so it is never state (decisions-log item 274).
+    before: Reserved<bool>,
     /// The union-find scratch over beacon rows: each row's parent.
     parent: Reserved<u32>,
     /// The union-find scratch: how many joinable rows each root holds.
@@ -413,6 +417,7 @@ impl Network {
     pub fn reserve(&mut self, beacon_rows: u32, cables: u32) {
         let rows = crate::math::index::row(beacon_rows);
         self.joined.reserve_total(rows);
+        self.before.reserve_total(rows);
         self.parent.reserve_total(rows);
         self.members.reserve_total(rows);
         self.component.reserve_total(rows);
@@ -477,6 +482,9 @@ impl Network {
     ) {
         self.parent.clear();
         self.members.clear();
+        // The joins the last pass left, kept for this pass's changes: the
+        // two buffers trade places, so neither grows.
+        core::mem::swap(&mut self.joined, &mut self.before);
         self.joined.clear();
         self.component.clear();
         for row in 0..rows {
@@ -526,6 +534,30 @@ impl Network {
                 *slot = root;
             }
         }
+    }
+
+    /// Each beacon row whose join this pass's [`Network::join`] changed, with
+    /// its join now: a row the last pass did not hold counts as not joined.
+    pub(crate) fn changes(&self) -> impl Iterator<Item = (usize, bool)> + '_ {
+        self.joined
+            .iter()
+            .enumerate()
+            .filter_map(|(row, joined)| {
+                let was = self.before.get(row) == Some(&true);
+                (was != *joined).then_some((row, *joined))
+            })
+            .chain(
+                self.before
+                    .iter()
+                    .enumerate()
+                    .skip(self.joined.len())
+                    .filter_map(|(row, was)| was.then_some((row, false))),
+            )
+    }
+
+    /// Empty the last pass's joins once this pass has read its changes.
+    pub(crate) fn forget_before(&mut self) {
+        self.before.clear();
     }
 
     /// The root of row `row`'s component, halving the path as it climbs.

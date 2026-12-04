@@ -19,6 +19,13 @@ S4, Signals, in progress: builds from `main` between the `v0.3.0` tag and S4's f
 milestone tag. This section collects what lands, and the milestone's own pull request renames it
 to that tag's version.
 
+- **A network's life, counted.** Your feed now says each cable voxel your drones lay, and when
+  one of your Stakes joins your network or is set apart from it. `gamectl match tally` (format
+  v4) adds a `network` section that counts these per seat: voxels laid with their cost and
+  drone time, cuts by what cut them (another seat's edit on the run or beside it, your own
+  blast or dig, or the ground falling), how long a re-lay took, Stakes commissioned, time out
+  of force, and what Sentries skipped while the network was down. What cut a cable is the
+  tally's alone: your feed still says only that a cable was cut (decisions-log item 274).
 - **Cables cross.** Where your cable's run meets another seat's buried cable, your drones lay
   that stretch one voxel deeper, or one shallower where they cannot go deeper, and both cables
   stay whole (decisions-log item 273).

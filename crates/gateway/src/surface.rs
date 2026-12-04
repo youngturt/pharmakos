@@ -3031,7 +3031,11 @@ impl Surface {
             | EventKind::CableCut
             | EventKind::CableWhole
             // Item 267: a seat's own Sentry's mark.
-            | EventKind::MarkPosted => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::MarkPosted
+            // Item 274: a seat's own cable laid, and its own Stakes' joins.
+            | EventKind::CableLaid
+            | EventKind::StakeSetApart
+            | EventKind::StakeJoined => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -5474,9 +5478,12 @@ mod tests {
         // `cable_cut` and `cable_whole`: a seat's own roll and cables.
         //
         // Plus item 267's `mark_posted`: a seat's own Sentry's mark.
+        //
+        // Plus item 274's three, `cable_laid`, `stake_set_apart` and
+        // `stake_joined`: a seat's own cable and its own Stakes' joins.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
