@@ -31,7 +31,7 @@ use pharmakos_gamectl::scenario::{self, Home};
 /// Every match-up under `scenarios/arena/`. Written out, as the nightly's
 /// arms are; `the_match_ups_are_the_whole_set` checks the directory against
 /// it.
-const MATCH_UPS: &[&str] = &[NEVER_VOUCH, THREE_WAY];
+const MATCH_UPS: &[&str] = &[NEVER_COMMISSION, NEVER_VOUCH, THREE_WAY];
 
 /// The three kinds of contestant: Easy, the placeholder playbook and the safe
 /// playbook, two one-minute rounds. The result golden's match-up.
@@ -39,6 +39,9 @@ const THREE_WAY: &str = "scenarios/arena/three-way.scenario.jsonc";
 
 /// Easy against its never-vouch arm (decisions-log item 264).
 const NEVER_VOUCH: &str = "scenarios/arena/never-vouch.scenario.jsonc";
+
+/// Easy against its never-commission arm (decisions-log item 271).
+const NEVER_COMMISSION: &str = "scenarios/arena/never-commission.scenario.jsonc";
 
 /// A nightly arm, which seats two contestants: Easy and the placeholder
 /// playbook.
@@ -479,4 +482,40 @@ fn the_never_vouch_arm_presses_no_vouch_and_easy_does() {
     };
     assert!(vouched(0) > 0, "Easy vouches for its core");
     assert_eq!(vouched(1), 0, "the arm presses no vouch");
+}
+
+/// Easy puts its core and a Stake beside it on the roll and joins them by
+/// cable, and the never-commission arm across the table, which vouches as
+/// Easy does, commissions nothing and lays no cable (decisions-log item
+/// 271): played on the file's own seed, its three rounds.
+#[test]
+fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
+    let loaded = scenario::load(&root(), Path::new(NEVER_COMMISSION)).expect("a valid match-up");
+    assert_eq!(
+        arena::contestants_of(&loaded).expect("two contestants"),
+        vec![
+            Contestant::Builtin(pharmakos_operator::Arm::Easy),
+            Contestant::Builtin(pharmakos_operator::Arm::NeverCommission),
+        ]
+    );
+    let played = scenario::run::play(&root(), &loaded).expect("the match-up plays");
+    let fired = |kind: &str, seat: u8| {
+        played
+            .events
+            .iter()
+            .filter(|fired| fired.kind == kind && fired.seat == Some(seat))
+            .count()
+    };
+    assert!(fired("stake_vouched", 1) > 0, "the arm still vouches");
+    assert!(
+        fired("stake_commissioned", 0) >= 2,
+        "Easy puts its core and its partner on the roll"
+    );
+    assert!(fired("cable_whole", 0) > 0, "Easy's cable is laid whole");
+    assert_eq!(
+        fired("stake_commissioned", 1),
+        0,
+        "the arm commissions nothing"
+    );
+    assert_eq!(fired("cable_whole", 1), 0, "the arm lays no cable");
 }

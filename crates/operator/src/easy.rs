@@ -66,6 +66,7 @@
 //! | the stepping stones ([`STONE_CALLS`]) | one `estimate_route` to a `toward` waypoint per placement whose `covering` was refused `NOT_FOUND`, at most [`STONE_TARGETS_MAX`]; a built-in seat's only |
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
 //! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `get_beacon` of the core, for the Sentry targets a destroyed Sentry left on its list, and one `compose_build_target` (to recycle one hemmed in, the `get_beacon` alone); one `get_vocabulary` for the kin-mark rote's install row when the view says the core may be vouched or is ([`KIN_CALLS`]); then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
+//! | the network ([`NETWORK_CALLS`]) | when the core's record holds a vouch and a partner Stake is found ([`crate::network`]), one `get_beacon` of the core, one `patch_plan` appending the network's steps to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; the plan without them is then the commit's own submission; a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -251,15 +252,18 @@ pub const SURVEY_RAID_ROUNDS: i64 = 2;
 ///
 /// **Derived, not picked** (AGENTS.md section 12: a limit only where it is
 /// technically necessary). The necessity is the in-process seat's call rate,
-/// 128 calls per tick (the gateway's `limit::IN_PROCESS_LIMITS`), which
-/// a round must fit on the one Lull tick it has. A placement is retried once
+/// 256 calls per tick (the gateway's `limit::IN_PROCESS_LIMITS`; 128 until
+/// decisions-log item 272 (3)), which a round must fit on the one Lull tick
+/// it has. A placement is retried once
 /// at most, and Easy evaluates [`EASY_CANDIDATES`] candidates, so no round
 /// can have more refused placements than that: the largest retry count there
 /// can be is [`EASY_CANDIDATES`], and its worst case fits. With it the
-/// built-in seat's budget is [`EASY_CALL_BUDGET`], 125 calls, 3 under the
-/// limit (2 %), which is the stated margin (110 and 18 before S3's `vcap`
-/// asked the tap probe in parts of three, 119 and 9 before S4's Sentry, 124
-/// and 4 before its kin-mark rote);
+/// built-in seat's budget is [`EASY_CALL_BUDGET`], 128 calls, 128 under the
+/// limit (half of it), which is the stated margin, held when
+/// `crates/gamectl/tests/operator.rs` compiles (110 and 18 before S3's
+/// `vcap` asked the tap probe in parts of three, 119 and 9 before S4's
+/// Sentry, 124 and 4 before its kin-mark rote, 125 and 3 before its network,
+/// against the 128 the limit was then);
 /// `crates/gamectl/tests/operator.rs`' `easy_fits_the_in_process_limits`
 /// holds the two together when it compiles,
 /// `easy_never_exceeds_its_derived_call_budget` builds the worst case of the
@@ -421,6 +425,14 @@ pub const RECOMPOSE_CALLS: u32 = 2;
 /// one `patch_plan` taking the Sentry's step out when it is still warned.
 pub const ARC_CALLS: u32 = 3;
 
+/// The network ([`crate::network`]; decisions-log item 271): one
+/// `get_beacon` of the core, for whether its list lays the cable already,
+/// then one `patch_plan` appending the network's steps and one `submit_plan`
+/// of the plan with them, which the seal verifies at FULL depth. When the
+/// seal refuses it, the plan without them is the commit's own submission
+/// ([`COMMIT_CALLS`]). A built-in seat's only.
+pub const NETWORK_CALLS: u32 = 3;
+
 /// The composition: one `patch_plan`.
 pub const COMPOSE_CALLS: u32 = 1;
 
@@ -462,6 +474,7 @@ pub const EASY_CALL_BUDGET: u32 = FIXED_READS
     + STONE_CALLS
     + EASY_TEMPLATES
     + SENTRY_CALLS
+    + NETWORK_CALLS
     + COMPOSE_CALLS
     + VERIFY_CALLS
     + SAFE_CALLS
@@ -535,6 +548,9 @@ pub struct Played {
     /// it: the Sentry's step then went without the kin-mark rows (S4's slice
     /// 2; decisions-log item 261).
     pub kin_unread: Option<Refused>,
+    /// What became of the round's network (S4's slice 3;
+    /// [`crate::network`]).
+    pub network: crate::NetworkRound,
 }
 
 /// Which of last round's stones failed, read from the last Push's feed and
@@ -673,12 +689,16 @@ pub enum Arm {
     /// a core already vouched (by the match's first-round setting), and
     /// otherwise keeps the basic rote.
     NeverVouch,
+    /// Easy that never puts a Stake on the roll (S4's plan, section 7, slice
+    /// 3's "never commission" arm): it vouches as Easy does, and writes no
+    /// network ([`crate::network`]).
+    NeverCommission,
 }
 
 impl Arm {
     /// Every arm, in the order a refusal names them. `xtask`'s scenario check
     /// holds its own copy (`SEAT_ARMS`), which `gamectl`'s tests hold to this.
-    pub const ALL: [Arm; 2] = [Arm::Easy, Arm::NeverVouch];
+    pub const ALL: [Arm; 3] = [Arm::Easy, Arm::NeverVouch, Arm::NeverCommission];
 
     /// The arm a scenario names, by [`Arm::name`].
     #[must_use]
@@ -692,13 +712,25 @@ impl Arm {
         match self {
             Arm::Easy => "easy",
             Arm::NeverVouch => "never_vouch",
+            Arm::NeverCommission => "never_commission",
         }
     }
 
     /// Whether the arm presses a vouch where Easy would.
     #[must_use]
     pub const fn vouches(self) -> bool {
-        matches!(self, Arm::Easy)
+        matches!(self, Arm::Easy | Arm::NeverCommission)
+    }
+
+    /// Whether the arm writes Easy's network where it can
+    /// ([`crate::network`]): a commission by hand needs a vouch on the
+    /// record, so an arm that never vouches commissions only where the match's
+    /// first-round setting vouched both the core and a Stake beside it; on
+    /// the default setting no Stake but the core starts vouched, and it
+    /// writes nothing.
+    #[must_use]
+    pub const fn commissions(self) -> bool {
+        matches!(self, Arm::Easy | Arm::NeverVouch)
     }
 }
 
@@ -765,6 +797,7 @@ impl Easy {
             taps_unread: None,
             sentry: crate::SentryRound::NotWanted,
             kin_unread: None,
+            network: crate::NetworkRound::NotWanted,
         };
         match Situation::read(&mut wire, seat, Steps::Read) {
             Ok(situation) => {
@@ -859,11 +892,14 @@ impl Easy {
             withdrawn = checked.is_some();
         }
         if let (Some(composed), Some((text, report))) = (composed, checked) {
-            let (text, sentry_round) = match (composed.sentry_step.as_deref(), sentry.as_ref()) {
+            let (mut text, sentry_round) = match (composed.sentry_step.as_deref(), sentry.as_ref())
+            {
                 (Some(step), Some(sentry)) => arc_checked(wire, text, &report, sentry, step),
                 _ => (text, round.sentry.clone()),
             };
-            let sealed = submit(wire, &text);
+            // Last, the network's steps ([`crate::network`]).
+            let (sealed, network) = seal_with_network(wire, situation, self.arm, &mut text);
+            round.network = network;
             round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
                 (true, true, _, true) => crate::SentryRound::Withdrawn,
                 (true, _, false, _) => crate::SentryRound::Unfunded,
@@ -875,10 +911,11 @@ impl Easy {
                 return;
             }
             round.submitted = Submitted::Own;
-            round.why = with_stones(
-                compose::with_seed(situation, &composed.why),
-                &round.failed_stones,
-            );
+            let why = match crate::network::network_why(&round.network) {
+                Some(network) => format!("{} {network}", composed.why),
+                None => composed.why.clone(),
+            };
+            round.why = with_stones(compose::with_seed(situation, &why), &round.failed_stones);
             round.playbook_jsonc = Some(text);
             return;
         }
@@ -1263,6 +1300,83 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
         return Err(malformed("patch_plan", "the answer carries an empty text"));
     }
     Ok(out.to_owned())
+}
+
+/// Seal `text` with the network's steps where there are some, offered to the
+/// seal with the plan, which verifies at FULL depth as `verify_plan` does;
+/// refused, the plan goes without them, so the network never costs the round
+/// its own plan. `text` becomes what was sealed with them; the answer is
+/// whether anything was sealed, and what became of the network.
+fn seal_with_network(
+    wire: &mut Wire<'_, '_>,
+    situation: &Situation,
+    arm: Arm,
+    text: &mut String,
+) -> (bool, crate::NetworkRound) {
+    let (with, network) = match crate::network::network(wire, situation, arm) {
+        Ok(network) => networked(wire, text, network),
+        Err(why) => (None, why),
+    };
+    let sealed = match with {
+        Some(with) => {
+            *text = with;
+            true
+        }
+        None => submit(wire, text),
+    };
+    (sealed, network)
+}
+
+/// The qualifying `text` with the network's steps appended to its route,
+/// offered to the seal: that text when it sealed the plan with them
+/// ([`crate::NetworkRound::Written`]); otherwise `None`, and why, so the
+/// caller offers `text` without them. The seal verifies at FULL depth, as
+/// `verify_plan` does, so a plan the steps stop qualifying answers its report
+/// with `qualifies` false ([`crate::NetworkRound::Withdrawn`]), and one it
+/// refuses at a door after the verifier answers `INVALID_ARGUMENT`
+/// ([`crate::NetworkRound::NotSealed`]).
+fn networked(
+    wire: &mut Wire<'_, '_>,
+    text: &str,
+    network: crate::network::Network,
+) -> (Option<String>, crate::NetworkRound) {
+    let partner = network.partner;
+    let ops: Vec<Json> = network
+        .steps
+        .into_iter()
+        .map(|step| crate::playbook::op("add", "/declarative/route/-", Some(step)))
+        .collect();
+    let with = match patch_text(wire, text, &compact(&Json::Array(ops))) {
+        Ok(with) => with,
+        Err(refused) => return (None, crate::NetworkRound::Refused(refused)),
+    };
+    let answer = match wire.call(
+        "submit_plan",
+        object(vec![("playbook_jsonc", string(&with))]),
+    ) {
+        Ok(answer) => answer,
+        Err(refused) if refused.code == "INVALID_ARGUMENT" => {
+            return (None, crate::NetworkRound::NotSealed);
+        }
+        Err(refused) => return (None, crate::NetworkRound::Refused(refused)),
+    };
+    let misread = |misread: Misread| misread.refused("submit_plan");
+    let accepted = match bool_of(&answer, "accepted") {
+        Ok(accepted) => accepted,
+        Err(why) => return (None, crate::NetworkRound::Refused(misread(why))),
+    };
+    if accepted {
+        return (Some(with), crate::NetworkRound::Written { partner });
+    }
+    let qualifies = answer
+        .get("report")
+        .ok_or_else(|| malformed("submit_plan", "the answer carries no report"))
+        .and_then(|report| bool_of(report, "qualifies").map_err(misread));
+    match qualifies {
+        Ok(false) => (None, crate::NetworkRound::Withdrawn { partner }),
+        Ok(true) => (None, crate::NetworkRound::NotSealed),
+        Err(refused) => (None, crate::NetworkRound::Refused(refused)),
+    }
 }
 
 /// Apply a patch of operations through `patch_plan`.

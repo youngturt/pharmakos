@@ -194,7 +194,7 @@ that asserts something the build cannot do teaches the wrong thing twice over.)
 | `seats` | yes | One to three seats (spec §3), `seat` counting from 0 in array order. |
 | `segment_lengths_ms` | no | The match's segment length list, 1 to 8 lengths. Defaults to the lengths of `segments` — see below. |
 | `seats[].kind` | yes | `playbook` (seals the named file), `sealed` (seals a folder's `<round>.jsonc`, round by round), `safe` (files the safe playbook), `builtin` (the built-in operator, playing Easy). |
-| `seats[].arm` | no | A `builtin` seat's way of playing (decisions-log item 264): `easy`, the default, or `never_vouch`, Easy that never presses a vouch. An arm is Easy with one choice changed, for the play harness's measures, not another difficulty; no other kind of seat takes the key. |
+| `seats[].arm` | no | A `builtin` seat's way of playing (decisions-log item 264): `easy`, the default; `never_vouch`, Easy that never presses a vouch; or `never_commission` (item 271), Easy that never puts a Stake on the roll. An arm is Easy with one choice changed, for the play harness's measures, not another difficulty; no other kind of seat takes the key. |
 | `seats[].playbook` | with `playbook` | Repository-relative path, by the path rule below. |
 | `seats[].sealed` | with `sealed` | Repository-relative path of a folder, by the same rule, holding `<round>.jsonc` for every round the file plays. |
 | `segments` | yes | One or more, `index` counting from 0. |

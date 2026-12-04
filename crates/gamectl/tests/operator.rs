@@ -538,6 +538,15 @@ fn visit(
                     .map(|line| line.trim().to_owned())
             })
             .unwrap_or_default();
+        // Easy's network (decisions-log item 271) patches its steps onto the
+        // qualifying plan and lets the seal verify them: a round that sealed
+        // them, or whose own plan was sealed by a second submission after the
+        // seal refused it with them, made one `patch_plan` no `verify_plan`
+        // follows.
+        let networked = sealed.is_some_and(|held| {
+            held.playbook_jsonc().contains("\"commission_core\"")
+                || held.playbook_jsonc().contains("\"commission_stake\"")
+        });
 
         let token = in_process_token(surface, seat.raw());
         let power = own_power(surface, &token, seat.raw());
@@ -579,6 +588,14 @@ fn visit(
             .map(|(_, methods)| methods.clone())
             .unwrap_or_default();
         let methods = methods.as_slice();
+        let own = sealed_by_easy && note.contains("Easy, seat");
+        // The network's patch is made whenever its seal is offered: sealed
+        // (`networked`); or withdrawn, a second offer then sealing Easy's own
+        // plan; or withdrawn with Easy's own refused too, a third sealing the
+        // safe playbook. Two offers without the network are Easy's own and
+        // the safe playbook's.
+        let offers = count(methods, "submit_plan");
+        let network_patch = u32::from(networked || (own && offers >= 2) || offers >= 3);
         rows.push(Row {
             snapshot: label.to_owned(),
             seat: seat.raw(),
@@ -588,7 +605,10 @@ fn visit(
                 (true, false) => Seal::Safe,
             },
             composed: count(methods, "patch_plan") > 0,
-            patches: count(methods, "patch_plan"),
+            // The composition's and the repairs', less the network's.
+            patches: count(methods, "patch_plan")
+                .checked_sub(network_patch)
+                .expect("a networked round patched its steps"),
             // The tap probe's QUICK `verify_plan` rides its `resolve_refs`
             // (`crates/operator/src/candidates.rs`' `probe`); every other one
             // is the composition's FULL verify or a repair's.
@@ -1217,6 +1237,12 @@ fn easy_fits_the_in_process_limits() {
     // fails the build rather than a run.
     const {
         assert!(EASY_CALL_BUDGET <= IN_PROCESS_LIMITS.per_tick);
+        // The stated margin (`easy.rs`' `STONE_TARGETS_MAX`): the budget is at
+        // most half the limit.
+        assert!(match EASY_CALL_BUDGET.checked_mul(2) {
+            Some(twice) => twice <= IN_PROCESS_LIMITS.per_tick,
+            None => false,
+        });
         assert!(EASY_ADVISOR_CALL_BUDGET <= IN_PROCESS_LIMITS.per_tick);
         assert!(EASY_CALL_BUDGET <= IN_PROCESS_LIMITS.per_window);
         // The derivation's sums, pinned (`crates/operator/src/easy.rs`' table):
@@ -1228,8 +1254,12 @@ fn easy_fits_the_in_process_limits() {
         // stones, the composition, the verifies, the commit and the last seal.
         // S4's slice 1 adds the Sentry's 4: its target, and the arc
         // warning's Fix, second verify and removal; its slice 2 adds 1, the
-        // kin-mark rote's `get_vocabulary` (decisions-log item 261).
-        assert!(EASY_CALL_BUDGET == 125);
+        // kin-mark rote's `get_vocabulary` (decisions-log item 261); its
+        // slice 3 adds the network's 3, the core's list read, the steps'
+        // patch and the seal of the plan with them, which the seal verifies
+        // (decisions-log item 271), which met the 128 a tick the limit then
+        // was; the owner raised it to 256 (item 272 (3)).
+        assert!(EASY_CALL_BUDGET == 128);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
     }
 }
@@ -2786,13 +2816,18 @@ fn easy_raises_one_sentry_through_the_gateway_the_verifier_and_the_sim() {
             "round {}: a seal that installs the rote installs it",
             round + 1
         );
+        // After the core's vouch, a vouch is pressed only by the network's
+        // step at the core's partner (decisions-log item 271).
         if round > vouched_in {
+            let labels = vouching_steps(text);
             assert!(
-                !carries(text, "\"VOUCH\""),
-                "round {}: vouched once",
+                labels.iter().all(|label| label == "commission_stake"),
+                "round {}: the core vouched once, and only the partner's step vouches after: {labels:?}",
                 round + 1
             );
-            assert!(!told(round, "stake_vouched"), "round {}", round + 1);
+            if labels.is_empty() {
+                assert!(!told(round, "stake_vouched"), "round {}", round + 1);
+            }
         }
     }
     let [(at, turns)] = played.sentries.as_slice() else {
@@ -2870,6 +2905,39 @@ fn seat_sentries(surface: &Surface) -> Vec<([i32; 3], u8)> {
         })
         .map(|(((((_, _), at), turns), _), _)| {
             (at.map(pharmakos_sim::math::fixed::Fx::floor_voxels), *turns)
+        })
+        .collect()
+}
+
+/// The labels of a sealed playbook's route steps that press a vouch, in
+/// route order.
+fn vouching_steps(seal: &str) -> Vec<String> {
+    let playbook = pharmakos_plan_core::Document::parse(seal)
+        .expect("a sealed playbook reads")
+        .to_json();
+    let Some(Json::Array(route)) = playbook
+        .get("declarative")
+        .and_then(|declarative| declarative.get("route"))
+    else {
+        return Vec::new();
+    };
+    route
+        .iter()
+        .filter(|step| {
+            let Some(Json::Array(rows)) = step
+                .get("interface")
+                .and_then(|interface| interface.get("rows"))
+            else {
+                return false;
+            };
+            rows.iter().any(|row| {
+                row.get("press").and_then(|press| press.get("kind"))
+                    == Some(&Json::String(String::from("VOUCH")))
+            })
+        })
+        .map(|step| match step.get("label") {
+            Some(Json::String(label)) => label.clone(),
+            _ => String::new(),
         })
         .collect()
 }
