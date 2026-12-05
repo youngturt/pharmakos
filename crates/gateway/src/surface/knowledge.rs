@@ -1027,7 +1027,7 @@ impl Surface {
         seat: SeatId,
         playbook: &pharmakos_proto::gp::v1::Playbook,
     ) -> Result<i32, Unpriced> {
-        let economy = self.seat_economy(seat).map_err(Unpriced::Gateway)?;
+        let view = self.price_view(seat).map_err(Unpriced::Gateway)?;
         let rules = self.host().map_err(Unpriced::Gateway)?.rules();
         let prices = pharmakos_verifier::projection::Prices::from_rules(rules).map_err(|gap| {
             Unpriced::Gateway(Error::internal(said!(
@@ -1035,7 +1035,7 @@ impl Surface {
                 pharmakos_proto::json::grammar::Said::engine_error(&gap)
             )))
         })?;
-        let projection = pharmakos_verifier::projection::project(playbook, economy, &prices)
+        let projection = pharmakos_verifier::projection::project(playbook, &view, &prices)
             .map_err(|why| Unpriced::Playbook(pharmakos_plan_core::Error::from(why).said()))?;
         let spend = projection.spend.raw();
         i32::try_from(spend).map_err(|_| {

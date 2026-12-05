@@ -760,8 +760,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0602",
-        message: "committed spending of {found} outruns the projected treasury of {available}.",
-        beginner: "This playbook spends more than the seat is likely to have.",
+        message: "committed spending of up to {found} outruns the projected treasury of \
+                  {available}.",
+        beginner: "This playbook may spend more than the seat has.",
     },
     Text {
         code: "W0603",

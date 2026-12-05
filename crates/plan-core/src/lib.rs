@@ -14,7 +14,7 @@
 //! | [`patch`] | JSON Patch: RFC 6902's six operations read more strictly (unknown members refused), and an undo of `add`, `remove` and `replace` operations each with an `undo` member |
 //! | [`render`] | `render_plan`'s deterministic English prose |
 //! | [`interface`] | Interface-time arithmetic at spec section 5's rates, re-exported from the verifier |
-//! | [`projection`] | The `$` and `kW` projection the Quartermaster's rules imply, the verifier's arithmetic against this crate's [`PlanContext`] |
+//! | [`projection`] | The `$` and `kW` projection the Quartermaster's rules imply, the verifier's arithmetic over the seat's frozen snapshot, re-exported |
 //! | [`travel`] | The pass-through to the sim's estimator, and the two rendering rules |
 //! | [`library`] | The local template folder the gateway reads and stores nothing from |
 //! | [`context`] | What the seat's frozen snapshot says |

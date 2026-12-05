@@ -510,19 +510,20 @@ fn net_scope() -> Scope {
         .with_holdfast("b_01", joined)
         .and_then(|scope| scope.with_holdfast("b_02", joined))
         .and_then(|scope| scope.with_holdfast("b_03", joined))
-        .and_then(|scope| scope.with_cable(known_cable("b_02", "b_01", true, &[])))
-        .and_then(|scope| scope.with_cable(known_cable("b_05", "b_01", true, &[])))
-        .and_then(|scope| scope.with_cable(known_cable("b_01", "b_03", false, &["b_01"])))
+        .and_then(|scope| scope.with_cable(known_cable("b_02", "b_01", true, 0, &[])))
+        .and_then(|scope| scope.with_cable(known_cable("b_05", "b_01", true, 0, &[])))
+        .and_then(|scope| scope.with_cable(known_cable("b_01", "b_03", false, 1, &["b_01"])))
         .unwrap_or_else(|error| panic!("the network fixture builds: {error:?}"))
 }
 
 /// One of the seat's own cables as the view holds it, its run walked from
 /// `from`.
-fn known_cable(from: &str, to: &str, whole: bool, laid_by: &[&str]) -> KnownCable {
+fn known_cable(from: &str, to: &str, whole: bool, unlaid: u32, laid_by: &[&str]) -> KnownCable {
     KnownCable {
         from: from.to_owned(),
         to: to.to_owned(),
         whole,
+        unlaid,
         laid_by: laid_by.iter().map(|stake| (*stake).to_owned()).collect(),
     }
 }

@@ -2186,6 +2186,11 @@ fn at_voxel(world: &World, here: [Fx; 3], at: [i32; 3]) -> bool {
     beside(world, here, x, y)
 }
 
+/// Whether two voxels lie in one column.
+const fn same_column([ax, ay, _]: [i32; 3], [bx, by, _]: [i32; 3]) -> bool {
+    ax == bx && ay == by
+}
+
 /// Walk a drone at `here` to a stand beside the voxel `at`'s column.
 fn go_to_voxel(world: &mut World, unit: u32, here: [Fx; 3], at: [i32; 3]) {
     let [x, y, _] = at;
@@ -2584,11 +2589,20 @@ fn work_voxel(
     }
     // Two beacons of one seat whose spheres overlap may set their drones on
     // one voxel in one tick: the second finds the first's edit queued, pays
-    // nothing and goes on to its next job.
-    let queued = world
-        .edits
-        .iter()
-        .any(|edit| matches!(edit, VoxelEdit::Set { at, .. } if *at == job.at));
+    // nothing and goes on to its next job. A cable is one voxel a column, and
+    // two holders may pick two voxels of one column where another seat's
+    // cable lies at depth ([`cable_voxel_at`] reads each holder's own play),
+    // so for a cable the second finds the seat's cable queued anywhere in the
+    // column.
+    let queued = world.edits.iter().any(|edit| match edit {
+        VoxelEdit::Set { at, material, .. } => {
+            *at == job.at
+                || (job.work == VoxelWork::Cable
+                    && *material == job.material
+                    && same_column(*at, job.at))
+        }
+        _ => false,
+    });
     if queued {
         world.site_drops.already_queued = world.site_drops.already_queued.saturating_add(1);
         clear_busy(world, row);
@@ -3271,6 +3285,91 @@ mod tests {
             super::own_structure_on_column(&world, mine, sx, sy).is_none(),
             "a ruin"
         );
+    }
+
+    /// One cable voxel a column a tick (decisions-log item 287 (6)'s pricing
+    /// rests on it): where another seat's cable lies at depth, two of a seat's
+    /// Build Stakes laying one run may pick two different voxels of one column
+    /// (`cable_voxel_at` reads each holder's own play), and the second drone
+    /// that tick finds the first's cable queued in the column, pays nothing
+    /// and files nothing.
+    #[test]
+    fn a_second_cable_voxel_in_one_column_in_one_tick_is_neither_paid_nor_filed() {
+        let mut world = world();
+        let seat = SeatId::new(0);
+        let core =
+            crate::power::core_of(&world, seat).unwrap_or_else(|| panic!("seat 0 has a core"));
+        let row = world
+            .beacons()
+            .row_of(core)
+            .unwrap_or_else(|_| panic!("the core has a row"))
+            .index();
+        let [x, y] = crate::targeting::column_of(
+            world
+                .beacons()
+                .positions()
+                .get(row)
+                .copied()
+                .unwrap_or_else(|| panic!("the core has a position")),
+        );
+        let column = [x + 3, y];
+        let top = world
+            .voxels()
+            .top_solid_z(column[0], column[1])
+            .unwrap_or_else(|| panic!("ground"));
+        let depth = top - world.rules().cable().depth_voxels;
+        let cable =
+            crate::voxels::Material::cable(seat).unwrap_or_else(|| panic!("seat 0 lays cable"));
+        let fund = Money::new(1_000);
+        if let Some(site) = world.beacons.sites_mut().get_mut(row) {
+            site.build_fund = fund;
+        }
+        // The first holder's drone laid the deeper voxel this tick.
+        world
+            .file_voxel_edit(VoxelEdit::Set {
+                at: [column[0], column[1], depth - 1],
+                material: cable,
+                by: Some(seat),
+            })
+            .unwrap_or_else(|_| panic!("filed"));
+        let here = world.standing_point([column[0], column[1] + 1, 0]);
+        let unit = world
+            .field_unit(seat, core, UnitKind::BuildDrone, here)
+            .unwrap_or_else(|| panic!("room for a drone"));
+        let unit_row = world
+            .units()
+            .row_of(unit)
+            .unwrap_or_else(|_| panic!("the drone has a row"))
+            .index();
+        let tick = world.tick().raw();
+        if let Some(slot) = world.units_mut().busy_until_mut().get_mut(unit_row) {
+            *slot = tick;
+        }
+        // The second holder's drone, at the run's own depth in that column.
+        super::work_voxel(
+            &mut world,
+            u32::try_from(unit_row).unwrap_or_else(|_| panic!("a row")),
+            here,
+            core,
+            Some(seat),
+            super::VoxelJob {
+                at: [column[0], column[1], depth],
+                material: cable,
+                work: super::VoxelWork::Cable,
+            },
+            super::Fund::Build,
+        );
+        assert_eq!(
+            world.edits.len(),
+            1,
+            "no second cable voxel is filed in the column"
+        );
+        assert_eq!(
+            world.beacons().sites().get(row).map(|site| site.build_fund),
+            Some(fund),
+            "and none is paid for"
+        );
+        assert_eq!(world.site_drops.already_queued, 1, "the drop is counted");
     }
 
     /// A fallen core's bore holds its column only up to the generated

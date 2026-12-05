@@ -312,6 +312,18 @@ pub enum ScopeError {
         /// The base row, `beacon.sphere_radius_voxels`.
         base: i32,
     },
+    /// A cable said to have more columns left to lay than its run between
+    /// its two Stakes holds (decisions-log item 287 (6)).
+    UnlaidPastRun {
+        /// The Stake its run is walked from.
+        from: String,
+        /// The Stake its run is walked to.
+        to: String,
+        /// The columns said unlaid.
+        unlaid: u32,
+        /// The columns its run holds.
+        run: usize,
+    },
 }
 
 /// A scope refusal names a beacon of the seat's view, which the host built
@@ -355,6 +367,16 @@ impl core::fmt::Display for ScopeError {
                 formatter,
                 "`{beacon}`'s sphere radius of {radius} voxels is not above the base row's \
                  {base}: a base sphere is said by setting no radius"
+            ),
+            ScopeError::UnlaidPastRun {
+                from,
+                to,
+                unlaid,
+                run,
+            } => write!(
+                formatter,
+                "the cable from `{from}` to `{to}` is said to have {unlaid} columns left to \
+                 lay, past the {run} its run holds"
             ),
         }
     }
@@ -443,7 +465,9 @@ pub struct Scope {
 
 /// One of the seat's own cables as the frozen world names it (S4's slice 3):
 /// its run's two Stakes in the order the sim walks it, whether it was whole
-/// when last reported, and the seat's own Stakes whose Build list lays it.
+/// when last reported, how many of its run's columns hold none of the seat's
+/// cable (decisions-log item 287 (6)), and the seat's own Stakes whose Build
+/// list lays it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct KnownCable {
     /// The Stake the run is walked from: the lower id end
@@ -453,6 +477,11 @@ pub struct KnownCable {
     pub to: String,
     /// Whole when last reported.
     pub whole: bool,
+    /// The run's columns that hold none of the seat's cable at the frozen
+    /// tick (`pharmakos_sim::world::World::unlaid_columns`): what is left to
+    /// lay, 0 when it is whole. A cable's price reads this alone, never
+    /// `whole`, which is as last reported.
+    pub unlaid: u32,
     /// The seat's own Stakes whose Build list names it, ascending.
     pub laid_by: Vec<String>,
 }
@@ -909,14 +938,14 @@ impl Scope {
     ///
     /// [`ScopeError::UnknownBeacon`] or [`ScopeError::NotOwnBeacon`] for an
     /// end or a Stake that lays it that the view does not hold as the seat's
-    /// own, and [`ScopeError::CableToItself`] for a cable whose two ends are
-    /// one Stake.
+    /// own, [`ScopeError::CableToItself`] for a cable whose two ends are one
+    /// Stake, and [`ScopeError::UnlaidPastRun`] for more columns left to lay
+    /// than its run holds.
     pub fn set_cable(&mut self, mut cable: KnownCable) -> Result<(), ScopeError> {
         if cable.from == cable.to {
             return Err(ScopeError::CableToItself(cable.from));
         }
-        self.own(&cable.from)?;
-        self.own(&cable.to)?;
+        self.unlaid_within_run(&cable)?;
         for stake in &cable.laid_by {
             self.own(stake)?;
         }
@@ -992,13 +1021,30 @@ impl Scope {
             self.own(beacon_id)?;
         }
         for cable in &self.cables {
-            self.own(&cable.from)?;
-            self.own(&cable.to)?;
+            self.unlaid_within_run(cable)?;
             for stake in &cable.laid_by {
                 self.own(stake)?;
             }
         }
         Ok(())
+    }
+
+    /// Whether both of `cable`'s ends are the seat's own Stakes in the view,
+    /// and its unlaid columns are no more than its run between them holds.
+    fn unlaid_within_run(&self, cable: &KnownCable) -> Result<(), ScopeError> {
+        let from = self.own(&cable.from)?;
+        let to = self.own(&cable.to)?;
+        let run =
+            pharmakos_sim::cable::laid_columns([from.at.x, from.at.y], [to.at.x, to.at.y]).count();
+        if usize::try_from(cable.unlaid).is_ok_and(|unlaid| unlaid <= run) {
+            return Ok(());
+        }
+        Err(ScopeError::UnlaidPastRun {
+            from: cable.from.clone(),
+            to: cable.to.clone(),
+            unlaid: cable.unlaid,
+            run,
+        })
     }
 
     /// The beacon with this id, when the view holds it as the seat's own.
@@ -1132,6 +1178,8 @@ impl Scope {
             encode_str(enc, "a cable's first end", &cable.from)?;
             encode_str(enc, "a cable's second end", &cable.to)?;
             enc.bool(cable.whole);
+            // Decisions-log item 287 (6): what a cable's price reads.
+            enc.u32(cable.unlaid);
             enc.len(length("a cable's laying Stakes", cable.laid_by.len())?);
             for stake in &cable.laid_by {
                 encode_str(enc, "a cable's laying Stake", stake)?;
@@ -1168,7 +1216,8 @@ fn encode_str(enc: &mut Enc, what: &'static str, text: &str) -> Result<(), HashE
 #[cfg(test)]
 mod tests {
     use super::{
-        FeatureKind, KnownBeacon, KnownFeature, Ownership, Scope, ScopeError, Sighted, Sighting,
+        FeatureKind, KnownBeacon, KnownCable, KnownFeature, Ownership, Scope, ScopeError, Sighted,
+        Sighting,
     };
     use core::num::NonZeroU32;
     use pharmakos_proto::gp::v1::beacon_filter::{MandateKind, Side};
@@ -1196,6 +1245,51 @@ mod tests {
             .encode(&mut enc)
             .unwrap_or_else(|error| panic!("a test view always encodes: {error}"));
         enc.finish()
+    }
+
+    /// Decisions-log item 287 (6): a cable's unlaid columns are a
+    /// `report_hash` input, and a count past its run's columns is refused
+    /// with its typed error, as it joins and when the view is checked.
+    #[test]
+    fn a_cables_unlaid_columns_reach_the_bytes_and_stay_within_its_run() {
+        let far = KnownBeacon {
+            at: Voxel { x: 7, y: 2, z: 3 },
+            ..beacon("b_01")
+        };
+        let stakes = || {
+            Scope::new(SeatId::new(0), SeatEconomy::default())
+                .with_beacon(beacon("b_00"))
+                .with_beacon(far.clone())
+        };
+        let cable = |unlaid: u32| KnownCable {
+            from: "b_00".to_owned(),
+            to: "b_01".to_owned(),
+            whole: false,
+            unlaid,
+            laid_by: Vec::new(),
+        };
+        // Columns 2 to 6 lie between x = 1 and x = 7.
+        let two = stakes().with_cable(cable(2)).expect("within its run");
+        let five = stakes().with_cable(cable(5)).expect("its whole run");
+        assert_ne!(digest(&two), digest(&five), "the count reaches the bytes");
+        assert_eq!(
+            stakes().with_cable(cable(6)),
+            Err(ScopeError::UnlaidPastRun {
+                from: "b_00".to_owned(),
+                to: "b_01".to_owned(),
+                unlaid: 6,
+                run: 5,
+            })
+        );
+        // A Stake moved under a cable already held is caught by the check.
+        let moved = five.with_beacon(KnownBeacon {
+            at: Voxel { x: 3, y: 2, z: 3 },
+            ..beacon("b_01")
+        });
+        assert!(matches!(
+            moved.check(0),
+            Err(ScopeError::UnlaidPastRun { run: 1, .. })
+        ));
     }
 
     #[test]

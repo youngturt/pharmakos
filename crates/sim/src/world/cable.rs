@@ -91,6 +91,18 @@ impl World {
         self.network.is_whole(at)
     }
 
+    /// How many columns of the cable at `at` in [`World::cables`] hold none
+    /// of its seat's cable now, walked as the sim walks it, from its lower id
+    /// end ([`crate::cable::gaps`]): what is left to lay, 0 when it is whole.
+    /// `None` for a place the table does not hold or an end with no live row.
+    #[must_use]
+    pub fn unlaid_columns(&self, at: usize) -> Option<u32> {
+        let cable = self.cables.rows().get(at).copied()?;
+        let near = self.beacon_column(cable.ends[0])?;
+        let far = self.beacon_column(cable.ends[1])?;
+        crate::cable::gaps(&self.voxels, SeatId::new(cable.seat), near, far)
+    }
+
     /// The column a live beacon stands on, or `None` for one with no live
     /// row.
     pub(crate) fn beacon_column(&self, beacon: BeaconId) -> Option<[i32; 2]> {
