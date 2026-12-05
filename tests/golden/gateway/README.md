@@ -642,7 +642,9 @@ recap's count of Sentry fire, and round 1's files hold no recap. S4's slice 2
 (decisions-log item 259) made it version 6, adding the config's `first_round`. Lane `place`
 (decisions-log item 279) made it version 7, moving the stamp's `format_version` and adding
 each saved feed line's `place`, `null` on every line of round 1's `lull` file, which are
-all public.
+all public. Lane `memos` (decisions-log item 285) made it version 8, moving the stamp's
+`format_version` and nothing else: the new shape is each memo's round, and this match issues
+no memo.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

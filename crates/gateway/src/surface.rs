@@ -372,10 +372,11 @@ pub struct SeatState {
     /// What the built-in operator advised this seat this round, if it
     /// advises this seat at all.
     advice: Option<Advised>,
-    /// The Ledger's memos issued to this seat, in the order they were issued:
-    /// each at most once a match, and saved, so a resume never repeats one
-    /// (S3's plan, E5; [`crate::probation`]).
-    memos: Vec<Memo>,
+    /// The Ledger's memos issued to this seat, in the order they were issued,
+    /// each with the round whose Push issued it: each at most once a match,
+    /// and saved, so a resume never repeats one (S3's plan, E5;
+    /// [`crate::probation`]).
+    memos: Vec<crate::probation::Issued>,
 }
 
 impl SeatState {
@@ -444,7 +445,7 @@ impl SeatState {
 
     /// The Ledger's memos issued to this seat, in the order they were issued.
     #[must_use]
-    pub fn memos(&self) -> &[Memo] {
+    pub fn memos(&self) -> &[crate::probation::Issued] {
         &self.memos
     }
 }
@@ -2622,6 +2623,9 @@ impl Surface {
         let Some(memo) = Memo::triggered_by(event, seat) else {
             return Ok(());
         };
+        // The round of the segment the trigger fell in: the feed is opened
+        // for it ([`Surface::begin_segment`]).
+        let round = self.feed.round();
         if memo == Memo::DarkStake
             && (eliminated.contains(&seat)
                 || event
@@ -2640,10 +2644,13 @@ impl Surface {
                     seat.raw()
                 ))
             })?;
-        if slot.memos.contains(&memo) {
+        if slot.memos.iter().any(|issued| issued.memo == memo) {
             return Ok(());
         }
-        slot.memos.push(memo);
+        slot.memos.push(crate::probation::Issued {
+            memo,
+            round: Some(round),
+        });
         self.feed.publish(
             Event {
                 at_ms,
@@ -4256,7 +4263,7 @@ impl Surface {
                 // `Event.ledger_memo`, on a memo's line and no other: the
                 // same text as `text`, and which memo (S3's plan, E5).
                 if let Some(memo) = event.memo {
-                    entries.push((String::from("ledger_memo"), memo.json(&event.text)));
+                    entries.push((String::from("ledger_memo"), memo.json(&event.text, None)));
                 }
                 Json::Object(entries)
             })
@@ -8013,6 +8020,50 @@ mod tests {
         );
     }
 
+    /// The memos `seat` holds, in the order they were issued.
+    fn held_memos(surface: &Surface, seat: u8) -> Vec<crate::probation::Memo> {
+        surface
+            .seat_state(Subject::Seat(SeatId::new(seat)), SeatId::new(seat))
+            .expect("a seat of the match")
+            .memos
+            .iter()
+            .map(|issued| issued.memo)
+            .collect()
+    }
+
+    /// A memo is issued with the round of the segment its trigger fell in,
+    /// which a recap tells beside it (the watch pass's W5b, decisions-log
+    /// item 285).
+    #[test]
+    fn a_memo_is_issued_with_its_segments_round() {
+        use crate::probation::{Issued, Memo, Preset};
+        use pharmakos_sim::events::{Event as SimEvent, EventKind};
+        let mut probation = surface().with_preset(Preset::Probation, Some(SeatId::new(0)));
+        probation.begin_segment(3, 1);
+        let died = SimEvent {
+            tick: Tick::new(9),
+            seq: 0,
+            kind: EventKind::CommanderDied,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: None,
+            value: 0,
+        };
+        probation
+            .issue_memo(&died, Ms::new(1_000), &[])
+            .expect("issued");
+        assert_eq!(
+            probation
+                .seat_state(Subject::Seat(SeatId::new(0)), SeatId::new(0))
+                .expect("seat 0")
+                .memos,
+            [Issued {
+                memo: Memo::FirstDeath,
+                round: Some(3),
+            }]
+        );
+    }
+
     /// S3's plan, E5: a memo goes to the human seat of a Probation match, once,
     /// on its own feed with its payload; never to another seat, never twice,
     /// never in a `custom` match; and a beacon the seat recycled is no dark
@@ -8068,10 +8119,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            probation
-                .seat_state(Subject::Seat(SeatId::new(0)), SeatId::new(0))
-                .expect("seat 0")
-                .memos,
+            held_memos(&probation, 0),
             vec![Memo::FirstDeath, Memo::PowerShortfall]
         );
         // A beacon lost to the world, not recycled, is a dark Stake.

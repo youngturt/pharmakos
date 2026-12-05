@@ -2866,7 +2866,7 @@ fn a_refused_resume_writes_nothing() {
     };
     let ended = good.replacen("\"boundary\": \"lull\"", "\"boundary\": \"ended\"", 1);
     assert_ne!(ended, good, "the boundary is spelt as the test expects");
-    let future = good.replacen("\"format_version\": 7", "\"format_version\": 99", 1);
+    let future = good.replacen("\"format_version\": 8", "\"format_version\": 99", 1);
     assert_ne!(future, good, "the version is spelt as the test expects");
     let hash = good
         .lines()

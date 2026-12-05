@@ -96,6 +96,10 @@ const TEXT := {
 	"lobby_recap_tally": "{seat}: destroyed {kills}, {shared_kills} of them shared, worth ${value}; lost {losses}.",
 	# The Ledger's memos on the recap, each the gateway's text (S3's plan, E5).
 	"lobby_recap_memos": "The Ledger's memos to you:",
+	# The memos an earlier settlement issued, listed after this settlement's (the watch pass's
+	# W5b), and those restored from an older save, which recorded no round.
+	"lobby_recap_memos_earlier": "Earlier notes:",
+	"lobby_recap_memos_not_kept": "Earlier notes (round not recorded):",
 	"lobby_recap_memo": "  {text}",
 	# A memo in the event list: the Ledger's speaker word in place of the event's kind.
 	"event_ledger": "{clock}  The Ledger  {text}",

@@ -2213,12 +2213,19 @@ fn the_s1_economy_wire_round_trips_in_its_documented_spellings() {
             seat_tallies: Vec::new(),
             licences_awarded: Vec::new(),
             ledger_memos: Vec::new(),
+            round: Some(1),
         },
         concat!(
             r#"{"prose":"Round 1 settled.","settlement":{"bmi_dollars":105,"band_rank":2,"#,
-            r#""band_percent":5},"shortfall":{"kw":6,"beacon_ids":["b_03"]}}"#
+            r#""band_percent":5},"shortfall":{"kw":6,"beacon_ids":["b_03"]},"round":1}"#
         ),
-        &["settlement", "bmi_dollars", "band_percent", "shortfall"],
+        &[
+            "settlement",
+            "bmi_dollars",
+            "band_percent",
+            "shortfall",
+            "round",
+        ],
     );
 
     // S1-46: the forecast's next BMI and committed spend, beside the four
@@ -2696,6 +2703,7 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
     let memo = LedgerMemo {
         id: Id::PowerShortfall.into(),
         text: "Notice of shortfall.".to_owned(),
+        round: None,
     };
     round_trips(
         &Event {
@@ -2713,7 +2721,7 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
     );
     round_trips(
         &GetRecapResponse {
-            ledger_memos: vec![memo],
+            ledger_memos: vec![memo.clone()],
             ..GetRecapResponse::default()
         },
         concat!(
@@ -2721,6 +2729,15 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             r#""text":"Notice of shortfall."}]}"#
         ),
         &["ledger_memos"],
+    );
+    // In a recap, the round whose Push issued it (the watch pass's W5b).
+    round_trips(
+        &LedgerMemo {
+            round: Some(2),
+            ..memo
+        },
+        r#"{"id":"POWER_SHORTFALL","text":"Notice of shortfall.","round":2}"#,
+        &["round"],
     );
 
     // Decision 4's four triggers, each with its wire spelling, and a sentinel.

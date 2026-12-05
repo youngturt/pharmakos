@@ -385,7 +385,13 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `set_mute`, `sound`) and `strings.gd`'s `lobby_volume` and `lobby_mute`; and the checks
    `client_check.gd`'s `_check_the_sound`, `watch_check.gd`'s sounds leg with `_heard_cues`,
    `no_arithmetic.rs`' `the_wave_module_reads_no_clock_and_names_no_tick` and
-   `tests/feed_kinds.rs`, which holds the kinds the ear hears to the sim's event names. The client may compose a JSON Patch from a click; a verdict, a
+   `tests/feed_kinds.rs`, which holds the kinds the ear hears to the sim's event names; and, from
+   the watch pass's `memos` (decisions-log item 285), the recap's memos grouped by the round the
+   gateway sent beside each: `rig.rs`' `MemoWhen` (with `MemoWhen::ALL`) and `MemoRow.when` (a
+   comparison of the memo's round with the round the recap settles, `GetRecapResponse.round`,
+   both as sent, with its refusal of a round of 0, past the settled round or in a recap that
+   settles none), `editor_view.rs`' `when` key, `lobby.gd`'s `MEMO_GROUPS` and `recap_text_of`'s
+   groups, and `strings.gd`'s `lobby_recap_memos_earlier` and `lobby_recap_memos_not_kept`. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,
@@ -689,8 +695,9 @@ to full quality once and changed only with the owner's explicit approval.
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 7: a version-6 save still loads, without the
-  place told with each private line of the last Push's feed (decisions-log item 279), a version-5
+  `crates/gateway/src/save.rs`), at format version 8: a version-7 save still loads, each memo it
+  holds without the round that issued it (decisions-log item 285), a version-6 save still loads,
+  without the place told with each private line of the last Push's feed (decisions-log item 279), a version-5
   save still loads, without the
   first round's match setting and with each Sentry fire row read as motion in the arc (decisions-log
   item 259), a version-4 save without the last
