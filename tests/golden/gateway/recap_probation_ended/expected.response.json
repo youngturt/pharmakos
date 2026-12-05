@@ -42,6 +42,7 @@
         "round_awarded": 1
       }
     ],
+    "round": 3,
     "_status": {
       "phase": "recap",
       "phase_remaining_ms": 0,

@@ -617,6 +617,14 @@ pub struct GetRecapResponse {
     /// S3's `gwp`.
     #[prost(message, repeated, tag="7")]
     pub ledger_memos: ::prost::alloc::vec::Vec<LedgerMemo>,
+    /// The round this recap settles, from 1: the round whose Push ended. Absent
+    /// when there is nothing to recap yet, and then `ledger_memos` is empty too.
+    /// A memo's `round` equal to it is this settlement's; a smaller one an
+    /// earlier settlement's (the watch pass's W5b, decisions-log item 285). It
+    /// is the recap's own round, not the `_status` footer's, which is the match's
+    /// round when the call is answered and is the next one once a Lull opens.
+    #[prost(uint32, optional, tag="16")]
+    pub round: ::core::option::Option<u32>,
 }
 impl ::prost::Name for GetRecapResponse {
 const NAME: &'static str = "GetRecapResponse";
@@ -649,6 +657,13 @@ pub struct LedgerMemo {
     /// English, from the one string table, drawn as sent.
     #[prost(string, tag="2")]
     pub text: ::prost::alloc::string::String,
+    /// In a recap, the round whose Push issued it, so a client can say which
+    /// memos this settlement issued (`GetRecapResponse.round`) and list the
+    /// earlier ones apart (the watch pass's W5b, decisions-log item 285). Absent
+    /// on a feed line, which is told as it is issued, and on a memo a save of
+    /// format version 7 or older restored, which named no round: never guessed.
+    #[prost(uint32, optional, tag="3")]
+    pub round: ::core::option::Option<u32>,
 }
 /// Nested message and enum types in `LedgerMemo`.
 pub mod ledger_memo {

@@ -3199,16 +3199,40 @@ fn the_lobby_draws_the_ledgers_memos_as_the_gateway_wrote_them() {
         "{received:?}"
     );
     let recap = gd_function(&lobby, "recap_text_of");
+    // The memos are drawn in the rig's three groups (the watch pass's W5b), each heading only
+    // when its group holds a memo.
     let heading = recap
         .iter()
-        .position(|line| line.contains(r#""lobby_recap_memos""#))
-        .expect("the memos' heading");
+        .position(|line| line.contains("lines.append(Strings.text(MEMO_GROUPS[group]))"))
+        .expect("each group's heading");
     assert!(
         recap
             .get(heading.saturating_sub(1))
-            .is_some_and(|line| line.contains("if not memos.is_empty():")),
+            .is_some_and(|line| line.contains("if not held.is_empty():")),
         "no heading without memos: {recap:?}"
     );
+    let rows = [
+        "lobby_recap_memos",
+        "lobby_recap_memos_earlier",
+        "lobby_recap_memos_not_kept",
+    ];
+    // Every group the rig sends has its heading, in the rig's order, so no memo is dropped
+    // from the recap for want of one.
+    assert_eq!(
+        pharmakos_client_gdext::rig::MemoWhen::ALL.len(),
+        rows.len(),
+        "a heading for each group"
+    );
+    for (when, row) in pharmakos_client_gdext::rig::MemoWhen::ALL.iter().zip(rows) {
+        let word = when.word();
+        assert!(
+            lobby
+                .lines()
+                .any(|line| line.contains(&format!(r#""{word}": "{row}","#))),
+            "the `{word}` group is headed by `{row}`"
+        );
+        assert!(!string_row(&strings, row).is_empty(), "{row}");
+    }
     assert!(
         recap
             .iter()

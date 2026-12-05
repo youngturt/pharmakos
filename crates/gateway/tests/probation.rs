@@ -24,7 +24,7 @@ mod support;
 use pharmakos_gateway::advice::{Advice, StartHere, Suggestion};
 use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::host::{Host, Settings};
-use pharmakos_gateway::probation::{Memo, Preset};
+use pharmakos_gateway::probation::{Issued, Memo, Preset};
 use pharmakos_gateway::save::{Continuation, Save, SavedMatch, Stamp};
 use pharmakos_gateway::serve::{Config, ConfigLine};
 use pharmakos_gateway::surface::Surface;
@@ -185,6 +185,10 @@ fn memos_on_the_feed(surface: &mut Surface, seat: u8) -> Vec<String> {
         .map(|(_, text, memo)| {
             let memo = memo.expect("a memo's line carries the memo");
             assert_eq!(text_of(&memo, "text"), text, "the same text as the line");
+            assert!(
+                memo.get("round").is_none(),
+                "a feed line is told as it is issued, with no round: {memo:?}"
+            );
             text_of(&memo, "id")
         })
         .collect()
@@ -192,11 +196,34 @@ fn memos_on_the_feed(surface: &mut Surface, seat: u8) -> Vec<String> {
 
 /// The memo ids on `seat`'s recap.
 fn memos_on_the_recap(surface: &mut Surface, seat: u8) -> Vec<String> {
+    memo_rounds_on_the_recap(surface, seat)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The memo ids on `seat`'s recap, each with the round it names, if any
+/// (the watch pass's W5b).
+fn memo_rounds_on_the_recap(surface: &mut Surface, seat: u8) -> Vec<(String, Option<u32>)> {
     let token = seat_token(surface, seat);
     let recap = result(&call(surface, &token, "get_recap", "{}"), "get_recap");
+    assert!(
+        recap.get("ledger_memos").is_none() || recap.get("round").is_some(),
+        "a recap that lists memos names the round it settles: {recap:?}"
+    );
     match recap.get("ledger_memos") {
         None => Vec::new(),
-        Some(Json::Array(memos)) => memos.iter().map(|memo| text_of(memo, "id")).collect(),
+        Some(Json::Array(memos)) => memos
+            .iter()
+            .map(|memo| {
+                let round = match memo.get("round") {
+                    None => None,
+                    Some(Json::Number(round)) => Some(round.parse().expect("a round is a u32")),
+                    Some(other) => panic!("a memo's round is a number: {other:?}"),
+                };
+                (text_of(memo, "id"), round)
+            })
+            .collect(),
         Some(other) => panic!("`ledger_memos` is a list: {other:?}"),
     }
 }
@@ -670,6 +697,12 @@ fn the_first_death_memo_fires_once_at_the_defeat_and_never_in_a_custom_match() {
         assert_eq!(memos_on_the_feed(&mut surface, 1), expected, "{preset:?}");
         assert_eq!(memos_on_the_recap(&mut surface, 1), expected, "{preset:?}");
         assert!(
+            memo_rounds_on_the_recap(&mut surface, 1)
+                .iter()
+                .all(|(_, round)| *round == Some(1)),
+            "a memo issued in round 1's Push names round 1"
+        );
+        assert!(
             memos_on_the_feed(&mut surface, 0).is_empty(),
             "the other seat is not the person's"
         );
@@ -873,14 +906,38 @@ fn a_beacon_destroyed_issues_the_dark_stake_memo() {
             .iter()
             .find(|seat| seat.seat == 1)
             .map(|seat| seat.memos.clone()),
-        Some(vec![Memo::DarkStake]),
-        "the save holds the memo issued"
+        Some(vec![Issued {
+            memo: Memo::DarkStake,
+            round: Some(1)
+        }]),
+        "the save holds the memo issued, with its Push's round"
     );
     let mut resumed = resume("m-stake", &saved, Preset::Probation, 480_000, 2);
     assert_eq!(
-        memos_on_the_recap(&mut resumed, 1),
-        vec![String::from(Memo::DarkStake.name())],
-        "the memo the match issued is still the seat's"
+        memo_rounds_on_the_recap(&mut resumed, 1),
+        vec![(String::from(Memo::DarkStake.name()), Some(1))],
+        "the memo the match issued is still the seat's, with its round"
+    );
+    // The same save as format version 7 wrote it, through its own text: each
+    // memo its name alone. The memo resumes with no round, and the recap
+    // tells none rather than one guessed.
+    let mut roundless = saved.clone();
+    for seat in &mut roundless.seats {
+        for issued in &mut seat.memos {
+            issued.round = None;
+        }
+    }
+    let mut resumed = resume_as(
+        "m-stake",
+        &saved,
+        &roundless,
+        &as_version_7,
+        (Preset::Probation, 480_000, 2),
+    );
+    assert_eq!(
+        memo_rounds_on_the_recap(&mut resumed, 1),
+        vec![(String::from(Memo::DarkStake.name()), None)],
+        "a memo restored with no round is told with none"
     );
     // What a resume put back is the store a memo is checked against before
     // it is issued (`Surface::issue_memo`); the unit test
@@ -916,6 +973,47 @@ fn a_brownout_issues_the_shortfall_memo_and_a_recycle_is_no_dark_stake() {
     }
 }
 
+/// A save's text as format version 7 wrote it: stamped 7, and each memo its
+/// name alone, with no round (decisions-log item 285).
+fn as_version_7(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    let Json::Object(members) = &mut root else {
+        panic!("a save is an object");
+    };
+    for (key, value) in members.iter_mut() {
+        match (key.as_str(), value) {
+            ("stamp", Json::Object(stamp)) => {
+                for (field, version) in stamp.iter_mut() {
+                    if field == "format_version" {
+                        *version = Json::Number(String::from("7"));
+                    }
+                }
+            }
+            ("seats", Json::Array(seats)) => {
+                for seat in seats {
+                    let Json::Object(seat) = seat else {
+                        panic!("a seat is an object");
+                    };
+                    for (field, memos) in seat.iter_mut() {
+                        let (true, Json::Array(memos)) = (field == "memos", memos) else {
+                            continue;
+                        };
+                        for memo in memos {
+                            let name = match memo.get("memo") {
+                                Some(Json::String(name)) => name.clone(),
+                                other => panic!("a version-8 memo names its memo: {other:?}"),
+                            };
+                            *memo = Json::String(name);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    pharmakos_proto::json::write(&root)
+}
+
 /// A saved match resumed through the file's own text (`tests/save.rs`'s
 /// way), under `preset`.
 fn resume(
@@ -924,6 +1022,25 @@ fn resume(
     preset: Preset,
     segment_ms: i32,
     round_limit: u32,
+) -> Surface {
+    resume_as(
+        match_id,
+        saved,
+        saved,
+        &|text: &str| text.to_owned(),
+        (preset, segment_ms, round_limit),
+    )
+}
+
+/// `saved` written as this build writes it, its text passed through `as_text`
+/// (an older version's shape), read back as `expected` and resumed under the
+/// preset, segment length and round limit given.
+fn resume_as(
+    match_id: &str,
+    saved: &SavedMatch,
+    expected: &SavedMatch,
+    as_text: &dyn Fn(&str) -> String,
+    (preset, segment_ms, round_limit): (Preset, i32, u32),
 ) -> Surface {
     let config = Config {
         match_id: match_id.to_owned(),
@@ -942,9 +1059,9 @@ fn resume(
         state: saved.clone(),
     }
     .render();
-    let save = Save::parse(&text).expect("a save reads back");
+    let save = Save::parse(&as_text(&text)).expect("a save reads back");
     save.check(&config, hash).expect("the same match");
-    assert_eq!(&save.state, saved, "the file carries all of it");
+    assert_eq!(&save.state, expected, "the file carries all of it");
     let host = Host::open_from(
         &rules_json(),
         SEED,

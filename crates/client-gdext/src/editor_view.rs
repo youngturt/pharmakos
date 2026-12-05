@@ -1054,12 +1054,15 @@ pub(crate) fn recap_dictionary(recap: &Recap) -> VarDictionary {
         tallies.push(&one.to_variant());
     }
     out.set(&"seat_tallies".to_variant(), &tallies.to_variant());
-    // The Ledger's memos, in issue order, each `{id, text}` as sent; empty outside Probation.
+    // The Ledger's memos, in issue order, each `{id, text, when}`: the id and text as sent,
+    // and `when` the rig's word for the round sent beside it (`this`, `earlier`, `not_kept`);
+    // empty outside Probation.
     let mut memos = VarArray::new();
     for memo in &recap.memos {
         let mut one = VarDictionary::new();
         one.set(&"id".to_variant(), &memo.id.to_variant());
         one.set(&"text".to_variant(), &memo.text.to_variant());
+        one.set(&"when".to_variant(), &memo.when.word().to_variant());
         memos.push(&one.to_variant());
     }
     out.set(&"memos".to_variant(), &memos.to_variant());

@@ -440,7 +440,7 @@ impl Surface {
                 .seats
                 .iter()
                 .find(|slot| slot.seat == to)
-                .is_some_and(|slot| slot.memos.contains(&memo));
+                .is_some_and(|slot| slot.memos.iter().any(|issued| issued.memo == memo));
             if Some(to) != self.human_seat || !held {
                 return Err(damaged(said!(
                     "its feed tells seat {} the memo `{}`, which the seat was not issued",
@@ -706,7 +706,7 @@ fn check_sentry_fire(
 // The codec
 // -------------------------------------------------------------------------
 
-/// Whether a record of `format_version` names each line's place (version 7,
+/// Whether a record of `format_version` names each line's place (version 7 and later,
 /// decisions-log item 279).
 const fn names_places(format_version: u32) -> bool {
     names_readings(format_version) && format_version != crate::save::PLACE_ABSENT

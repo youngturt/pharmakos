@@ -164,10 +164,17 @@ to AGENTS.md section 3 rule 4)
 
 - **W5b:** the recap marks the memos issued at this settlement and folds the earlier ones under
   "Earlier notes"; `LedgerMemo` gains the round it was issued in, and the save carries it.
+- Built, W5b (decisions-log item 285): this settlement's memos stay under the memos' heading and
+  the earlier ones are listed apart under "Earlier notes:" (the split is the mark); a memo an
+  older save restored with no round is listed as such; the recap names the round it settles; saves
+  move to format version 8.
 - **W5c:** a cable is drawn as a ribbon draped over the ground of each column it crosses, read from
   the view model; the line from a marking Stake to the unit it marked, already drawn, pulses. A
   pulse along the cable itself waits for the view to say which cable carried a mark, since working
   that out would put a network rule in the client.
+- Built, W5c (decisions-log item 284): the ribbon lies over each column of the cable's run,
+  walked as the sim walks it, where the client holds its ground, and a mark's dashes run to the
+  unit.
 
 ### The replay of the demo
 
