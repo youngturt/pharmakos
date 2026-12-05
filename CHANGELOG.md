@@ -21,11 +21,11 @@ section collects what lands, and the next tag's own pull request renames it to t
 - A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
   no longer hides it, dashed while it is broken; and the line from a marking Stake to the unit
   it marked runs towards the unit.
-- The match is heard in a Push: shells fired, hits, blasts, kills, structures going up and
-  finished, placed beacons and cables each have a sound, played where it happened, so the far
-  side of the map is quiet. You hear only what your seat is told or sees, and only what is
-  happening now: skipping is silent. Volume and Mute sit on the watch strip. Every sound is made
-  by the game itself; none is a recording.
+- The match is heard in a Push: every shot of a gun you can see, hits, blasts, kills,
+  structures going up and finished, placed beacons and cables each have a sound, played where
+  it happened, so the far side of the map is quiet. You hear only what your seat is told or
+  sees, and only what is happening now: skipping is silent. Volume and Mute sit on the watch
+  strip. Every sound is made by the game itself; none is a recording.
 - A Director button beside Follow and Whole map, on at the start of each Push: the camera goes
   where the action is, among the events you were told of and what came into your sight (an enemy
   unit, an enemy shell, something hit), stays with a fight while it lasts, glides to near shots

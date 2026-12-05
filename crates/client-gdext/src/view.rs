@@ -259,6 +259,10 @@ pub struct Entity {
     /// On a unit, the Stakes whose marks name it, by this viewer's names, as sent (S4's slice
     /// 3; `ViewEntity.marked_by`). Empty on a unit no mark names, and on everything else.
     pub marked_by: Vec<String>,
+    /// On an armed unit, structure or beacon in a Push, whether its weapon fired since this
+    /// viewer's last listing, in which it was listed too, as sent (`ViewEntity.fired`; the watch
+    /// pass's W3b): the gateway's word, never worked out here.
+    pub fired: bool,
 }
 
 /// A cable as the view sends it (`ViewEntity.cable_ends`, `whole`, `cut_at`; S4's slice 3):
@@ -587,10 +591,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
     };
     let holdfast = holdfast_of(entity, kind).map_err(refused)?;
     let cable = cable_of(entity, kind).map_err(refused)?;
-    // A mark names a unit: one on anything else is drawn nowhere the gateway said.
-    if !entity.marked_by.is_empty() && kind != EntityKind::Unit {
-        return Err(refused("is said to be marked and is no unit"));
-    }
+    marks_and_weapon_fit(entity, kind).map_err(refused)?;
     Ok(Entity {
         id: entity.id.clone(),
         kind,
@@ -607,7 +608,26 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         holdfast,
         cable,
         marked_by: entity.marked_by.clone(),
+        fired: entity.fired == Some(true),
     })
+}
+
+/// Whether a view entity's marks and weapon fit its kind: a mark names a unit, and a shot is a
+/// unit's, a structure's or a core's; either on anything else is drawn nowhere
+/// the gateway said.
+fn marks_and_weapon_fit(entity: &ViewEntity, kind: EntityKind) -> Result<(), &'static str> {
+    if !entity.marked_by.is_empty() && kind != EntityKind::Unit {
+        return Err("is said to be marked and is no unit");
+    }
+    if entity.fired.is_some()
+        && !matches!(
+            kind,
+            EntityKind::Unit | EntityKind::Structure | EntityKind::Beacon
+        )
+    {
+        return Err("is said to have fired and is no unit, structure or beacon");
+    }
+    Ok(())
 }
 
 /// A view entity's cable (S4's slice 3): the schema sets two ends and whether it is whole on
@@ -1933,6 +1953,31 @@ mod tests {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
             assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
+        }
+    }
+
+    /// A shot is carried as sent on a unit, a structure and a beacon (the watch pass's W3b), and
+    /// refuses the page on anything else.
+    #[test]
+    fn a_shot_is_carried_as_sent_and_a_misplaced_one_is_refused() {
+        let shot = |id: &str, kind, fired| {
+            let mut one = entity(id, kind, "seat.1");
+            one.fired = fired;
+            one
+        };
+        let page = decode_page(&with_entities(vec![
+            shot("u_1", view_entity::Kind::Unit, Some(true)),
+            shot("s_1", view_entity::Kind::Structure, Some(true)),
+            shot("e_00", view_entity::Kind::Beacon, Some(true)),
+            shot("u_2", view_entity::Kind::Unit, None),
+        ]))
+        .expect("decodes");
+        let told: Vec<bool> = page.entities.iter().map(|one| one.fired).collect();
+        assert_eq!(told, [true, true, true, false]);
+        for kind in [view_entity::Kind::Shell, view_entity::Kind::Wreck] {
+            let error = decode_page(&with_entities(vec![shot("x", kind, Some(true))]))
+                .expect_err("a shot on no armed kind");
+            assert!(matches!(error, BridgeError::View(_)), "{error}");
         }
     }
 

@@ -6617,6 +6617,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }]);
         // The load itself owes a route estimate.
         let call = editor.next_call(false).expect("the estimate");
@@ -7070,6 +7071,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -8781,6 +8783,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -9052,6 +9055,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         editor
@@ -9360,6 +9364,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let said = "waypoint 1 covers nothing: its step would fail `illegal_site`";
@@ -9402,6 +9407,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
         let settled = editor
@@ -9434,6 +9440,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
             let mut editor = loaded(EXPAND_EAST);

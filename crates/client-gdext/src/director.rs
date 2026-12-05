@@ -542,6 +542,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }
     }
 

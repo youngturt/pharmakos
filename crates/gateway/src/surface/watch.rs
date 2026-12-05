@@ -44,6 +44,7 @@ use std::collections::BTreeSet;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
+use pharmakos_sim::math::quantity::Tick;
 use pharmakos_sim::sight::SensorKind;
 use pharmakos_sim::tables::{BeaconId, NOT_RUINED, SeatId, StructureKind, UnitKind};
 use pharmakos_sim::world::World;
@@ -129,6 +130,9 @@ impl Surface {
             .as_ref()
             .ok_or_else(|| Error::internal("this gateway is not hosting a match"))?;
         let world = host.world();
+        // `ViewEntity.fired` is told in a Push only, and compares listings by the world's tick.
+        let now = host.runner().tick();
+        let in_push = host.runner().phase() == pharmakos_sim::runner::MatchPhase::Push;
         let voxels = world.voxels();
         views.refresh(viewer, Sight { unfogged, key }, voxels, vision)?;
         let page = views.page(viewer, cursor, voxels)?;
@@ -147,13 +151,17 @@ impl Surface {
                     Some(place.list),
                 ),
                 None => (
-                    std::sync::Arc::from(visible_entities(views, world, fog, vision, viewer)?),
+                    std::sync::Arc::from(visible_entities(
+                        views, world, fog, vision, viewer, now, in_push,
+                    )?),
                     0,
                     None,
                 ),
             },
             None => (
-                std::sync::Arc::from(visible_entities(views, world, fog, vision, viewer)?),
+                std::sync::Arc::from(visible_entities(
+                    views, world, fog, vision, viewer, now, in_push,
+                )?),
                 0,
                 None,
             ),
@@ -468,17 +476,21 @@ fn visible_entities<V: Vision>(
     fog: &FogPolicy,
     vision: &V,
     viewer: Viewer,
+    now: Tick,
+    in_push: bool,
 ) -> Result<Vec<Json>, Error> {
     let filter = FogFilter::new(fog, vision);
     let titles = Titles::new();
     let mut out: Vec<Json> = Vec::new();
-    visible_beacons(views, world, &filter, viewer, &mut out)?;
-    visible_units(views, world, &filter, viewer, &mut out)?;
-    visible_structures(views, world, &filter, viewer, &titles, &mut out)?;
+    views.begin_listing(viewer, now)?;
+    visible_beacons(views, world, &filter, viewer, in_push, &mut out)?;
+    visible_units(views, world, &filter, viewer, in_push, &mut out)?;
+    visible_structures(views, world, &filter, viewer, &titles, in_push, &mut out)?;
     visible_walls(views, world, &filter, viewer, &titles, &mut out)?;
     visible_wrecks(views, world, &filter, viewer, &mut out)?;
     visible_shells(views, world, &filter, viewer, &mut out)?;
     visible_cables(views, world, viewer, &titles, &mut out)?;
+    views.end_listing(viewer, now)?;
     Ok(out)
 }
 
@@ -492,6 +504,7 @@ fn visible_beacons<V: Vision>(
     world: &World,
     filter: &FogFilter<'_, V>,
     viewer: Viewer,
+    in_push: bool,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let beacons = world.beacons();
@@ -574,6 +587,12 @@ fn visible_beacons<V: Vision>(
                 ),
             );
         }
+        // A seat's core is its one armed beacon (`beacon.core_weapon`).
+        let armed =
+            crate::surface::knowledge::core_beacon_of(world, SeatId::new(owner)) == Some(id);
+        let arms = column(beacons.arms().get(row), "beacon", "arms")?;
+        let ready_at = armed.then_some(arms.ready_at);
+        tell_fired(views, viewer, &name, &mut listed, in_push, ready_at)?;
         out.push(listed);
     }
     Ok(())
@@ -589,6 +608,7 @@ fn visible_units<V: Vision>(
     world: &World,
     filter: &FogFilter<'_, V>,
     viewer: Viewer,
+    in_push: bool,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let units = world.units();
@@ -638,7 +658,62 @@ fn visible_units<V: Vision>(
                 )],
             )?;
         }
+        let arms = column(units.arms().get(row), "unit", "arms")?;
+        let armed = world.rules().unit(kind).weapon.is_some();
+        let ready_at = armed.then_some(arms.ready_at);
+        tell_fired(views, viewer, &handle, &mut listed, in_push, ready_at)?;
         out.push(listed);
+    }
+    Ok(())
+}
+
+/// The tick from which the structure in row `row`, of `kind`, may fire again, for
+/// [`tell_fired`]: `None` for a ruin, which fires nothing, and for a kind with no weapon.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the row lacks its combat memory.
+fn structure_ready(
+    world: &World,
+    row: usize,
+    kind: StructureKind,
+    ruined: bool,
+) -> Result<Option<u32>, Error> {
+    let armed = world
+        .rules()
+        .structure(kind)
+        .is_some_and(|row| row.weapon.is_some());
+    if ruined || !armed {
+        return Ok(None);
+    }
+    let arms = column(world.structures().arms().get(row), "structure", "arms")?;
+    Ok(Some(arms.ready_at))
+}
+
+/// Writes `ViewEntity.fired` on `listed`, the last field of an entity, for an armed asset whose
+/// weapon can fire again from the tick `ready_at` (`None` for one with no weapon): `true`, in a
+/// Push (`in_push`), when it fired since `viewer`'s last complete listing, in which it was listed
+/// too and which was no more than `FIRED_GAP_TICKS` before ([`ViewFeed::fired`], which records it
+/// either way). The value itself is never told, so
+/// nothing of what the asset did out of this viewer's sight is (the watch pass's W3b,
+/// decisions-log item 283); it goes out with the asset, under the fog that lets the asset out.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the feed loses the viewer's slot.
+fn tell_fired(
+    views: &mut ViewFeed,
+    viewer: Viewer,
+    handle: &str,
+    listed: &mut Json,
+    in_push: bool,
+    ready_at: Option<u32>,
+) -> Result<(), Error> {
+    let Some(ready_at) = ready_at else {
+        return Ok(());
+    };
+    if views.fired(viewer, handle, ready_at)? && in_push {
+        extend(listed, vec![(String::from("fired"), Json::Bool(true))])?;
     }
     Ok(())
 }
@@ -797,6 +872,7 @@ fn visible_structures<V: Vision>(
     filter: &FogFilter<'_, V>,
     viewer: Viewer,
     titles: &Titles,
+    in_push: bool,
     out: &mut Vec<Json>,
 ) -> Result<(), Error> {
     let structures = world.structures();
@@ -901,15 +977,17 @@ fn visible_structures<V: Vision>(
             }),
             holdfast: None,
         };
-        let listed = if ruined { "RUIN" } else { "STRUCTURE" };
-        out.push(entity(
+        let mut listed = entity(
             &handle,
-            listed,
+            if ruined { "RUIN" } else { "STRUCTURE" },
             (view::structure_subtype(kind), &title),
             owner,
             at,
             condition,
-        ));
+        );
+        let ready_at = structure_ready(world, row, kind, ruined)?;
+        tell_fired(views, viewer, &handle, &mut listed, in_push, ready_at)?;
+        out.push(listed);
     }
     Ok(())
 }
