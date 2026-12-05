@@ -1143,6 +1143,7 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_the_lists(editor, bridge, failures)
 	await _check_a_stakes_holdfast(editor, bridge, failures)
 	await _check_the_roll_and_the_network(editor, bridge, failures)
+	_check_a_cable_is_a_ribbon_over_the_ground(editor.vista, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
 	await _check_load_through_its_button(stage, editor, bridge, failures)
 	await _check_the_transport(bridge, failures)
@@ -1580,6 +1581,64 @@ func _check_a_sentrys_turn(editor: CanvasLayer, bridge: Node, sentry_at: Vector3
 	return true
 
 
+## **A cable is a ribbon over the ground of its run** (the watch pass's W5c, decisions-log item
+## 284). The geometry on its own: over a run that steps up three voxels and turns, every vertex
+## stands RIBBON_LIFT over the ground of a column it touches, a riser climbs the step, and a
+## broken cable draws fewer triangles. Then with the committed keyframe's chunks held: a whole
+## cable between two beacons over held ground is a ribbon at the ground's height plus its lift, in
+## its own mesh, and no straight line is drawn for it; and a mark's dashes run with the frame's
+## time.
+func _check_a_cable_is_a_ribbon_over_the_ground(vista: Node3D, failures: Array[String]) -> void:
+	var stepped := [Vector3i(0, 0, 4), Vector3i(1, 0, 4), Vector3i(1, 1, 7), Vector3i(2, 1, 7)]
+	var built: Dictionary = vista.ribbon_geometry(stepped, vista.CABLE_COLOUR, false)
+	var heights := {}
+	for at in stepped:
+		heights[float((at as Vector3i).z) + vista.RIBBON_LIFT] = true
+	var climbs := false
+	for point in built["triangles"]:
+		var standing := false
+		for height in heights:
+			standing = standing or is_equal_approx(point.y, height)
+		if not standing:
+			failures.append("the ribbon: a vertex at %s stands on no column's ground" % point)
+			break
+		climbs = climbs or is_equal_approx(point.y, 7.0 + vista.RIBBON_LIFT)
+	if not climbs or (built["middle"] as PackedVector3Array).is_empty():
+		failures.append("the ribbon: no riser climbs the step, or no middle line is drawn")
+	var broken: Dictionary = vista.ribbon_geometry(stepped, vista.CABLE_BROKEN_COLOUR, true)
+	if (broken["triangles"] as PackedVector3Array).size() >= (built["triangles"] as PackedVector3Array).size():
+		failures.append("the ribbon: a broken cable draws as much as a whole one")
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		vista.bridge.view_apply(line)
+	var picked: Array = vista.bridge.view_ground_line(Vector2i(350, 24), Vector2i(366, 24))
+	if picked.size() < 2:
+		failures.append("the ribbon: the keyframe holds no ground between (350, 24) and (366, 24): %s" % [picked])
+		vista.take_view({"entities": []})
+		return
+	var held: Vector3i = picked[0]
+	var beacon := func(id: String, x: int) -> Dictionary:
+		return {"id": id, "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(x, 24, held.z), "title": "Beacon"}
+	var cable := {"id": "c_9", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(350, 24, held.z), "title": "Cable", "cable_ends": ["b_90", "b_91"], "whole": true}
+	vista.take_view({"entities": [beacon.call("b_90", 350), beacon.call("b_91", 366), cable]})
+	vista.settle_markers()
+	vista._draw_links()
+	var cables: Array = vista.cables()
+	var lowest := INF
+	for at in picked:
+		lowest = minf(lowest, float((at as Vector3i).z))
+	if cables.size() != 1 or int(cables[0].get("ground", 0)) != picked.size() or vista.ribbon_points == 0 or vista.link_points != 0:
+		failures.append("the ribbon: a whole cable over held ground lies over %s columns with %d ribbon and %d line points" % [cables, vista.ribbon_points, vista.link_points])
+	elif not is_equal_approx(vista.ribbon_low, lowest + vista.RIBBON_LIFT):
+		failures.append("the ribbon lies at %f, not %f over the ground" % [vista.ribbon_low, lowest + vista.RIBBON_LIFT])
+	else:
+		print("[client-check] the ribbon: %d columns, %d vertices, from %.2f to %.2f" % [picked.size(), vista.ribbon_points, vista.ribbon_low, vista.ribbon_high])
+	var before: float = vista._pulse
+	vista._process(0.1)
+	if is_equal_approx(vista._pulse, before):
+		failures.append("the mark's dashes did not run with the frame's time")
+	vista.take_view({"entities": []})
+
+
 ## A Stake's holdfast (S4's slice 2), drawn as the view sent it: the grade in force as a lit mark
 ## on every beacon, the hollow mark where a pressed grade was sent, the pip where `entered` is
 ## true; the heading says it in the string table's words; and Visit & change offers Vouch only
@@ -1689,7 +1748,8 @@ func _check_the_roll_and_the_network(editor: CanvasLayer, bridge: Node, failures
 	if JSON.stringify(vista.marked_by("u_1")) != JSON.stringify(["b_02"]):
 		failures.append("the network: u_1 is marked by %s" % [vista.marked_by("u_1")])
 	# Each line on its own: the cut cable's dashes with its cross, then the mark's dashes alone,
-	# then a whole cable's one solid line (two points).
+	# then a whole cable's one solid line (two points), or its ribbon where the view holds the
+	# ground under it (the watch pass's W5c; `_check_a_cable_is_a_ribbon_over_the_ground`).
 	var ends := [beacon.call("b_00", 40, {"grade": "vouched"}), beacon.call("b_02", 50, {"grade": "commissioned"})]
 	var drawn_points := func(extra: Dictionary) -> int:
 		var entities: Array = ends.duplicate()
@@ -1698,10 +1758,15 @@ func _check_the_roll_and_the_network(editor: CanvasLayer, bridge: Node, failures
 		vista.settle_markers()
 		vista._draw_links()
 		return vista.link_points
+	# Where the view holds the ground under the run, the cable is a ribbon (W5c) and draws no
+	# straight line; where it holds none, the straight line as before.
+	var ribbon: bool = vista.bridge.view_ground_line(Vector2i(40, 30), Vector2i(50, 30)).size() >= 2
 	var cut: int = drawn_points.call({"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": false, "cut_at": Vector3i(44, 40, 30)})
 	var marked: int = drawn_points.call({"id": "u_1", "kind": "unit", "subtype": "drone", "owner": "seat.9", "at": Vector3i(45, 44, 30), "title": "Drone", "marked_by": ["b_02"]})
 	var solid: int = drawn_points.call({"id": "c_1", "kind": "cable", "subtype": "cable", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Cable", "cable_ends": ["b_00", "b_02"], "whole": true})
-	if cut <= 4 or marked < 2 or solid != 2:
+	var cut_ok := cut == 4 if ribbon else cut > 4
+	var solid_ok := solid == 0 if ribbon else solid == 2
+	if not cut_ok or marked < 2 or not solid_ok:
 		failures.append("the network: the lines drawn hold %d points for a cut cable, %d for a mark and %d for a whole one" % [cut, marked, solid])
 	vista.take_view({"entities": ends})
 	vista.settle_markers()

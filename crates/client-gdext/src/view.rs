@@ -779,6 +779,49 @@ pub struct Applied {
     pub grid_changed: bool,
 }
 
+/// The columns of a cable's run from `from` to `to`, both ends included, as the sim walks one
+/// (`pharmakos_sim::cable::Run`): one axis a step, so each column touches the last by a face; an
+/// axis already at its end never steps, and otherwise the error term picks the axis the
+/// straight line is further behind on. The client never links the sim (`CLIENT_WALL`), so the
+/// walk is written twice and held equal by the sim's committed vectors
+/// (`crates/sim/tests/vectors/cable_runs.txt`, which `tests/cable_runs.rs` walks).
+///
+/// # Errors
+///
+/// [`BridgeError::View`] for a step past `i32`, which a walk between two `i32` columns never
+/// takes.
+pub fn run_columns(from: [i32; 2], to: [i32; 2]) -> Result<Vec<[i32; 2]>, BridgeError> {
+    let [x0, y0] = from;
+    let [x1, y1] = to;
+    let dx = (i64::from(x1) - i64::from(x0)).abs();
+    let dy = (i64::from(y1) - i64::from(y0)).abs();
+    let step = [if x1 >= x0 { 1 } else { -1 }, if y1 >= y0 { 1 } else { -1 }];
+    let mut error = dx - dy;
+    let mut here = from;
+    let mut out = Vec::new();
+    loop {
+        out.push(here);
+        if here == to {
+            return Ok(out);
+        }
+        let step_x = if here[0] == x1 {
+            false
+        } else if here[1] == y1 {
+            true
+        } else {
+            error * 2 > -dy
+        };
+        let past = || BridgeError::View(format!("a run from {from:?} to {to:?} left i32"));
+        if step_x {
+            error -= dy;
+            here[0] = here[0].checked_add(step[0]).ok_or_else(past)?;
+        } else {
+            error += dx;
+            here[1] = here[1].checked_add(step[1]).ok_or_else(past)?;
+        }
+    }
+}
+
 /// The client's copy of the view: every chunk it was sent, the light baked from them, the
 /// drain queue, and the latest entity list.
 #[derive(Debug)]
@@ -954,6 +997,40 @@ impl ViewModel {
             .rev()
             .find(|up| self.solid_world([x, *up, y]))
             .and_then(|up| up.checked_add(1))
+    }
+
+    /// The ground under a cable's run from the column `from` to the column `to` (sim axes, x and
+    /// y), both ends included, walked as the sim walks a run ([`run_columns`]): each column with
+    /// the ground this client holds there ([`ViewModel::ground_at`]). `None` when it holds no
+    /// ground in some column of the run, so a ribbon is drawn only where every column of it is
+    /// known (the watch pass's W5c, decisions-log item 284). It says where to draw, never
+    /// whether the sim has laid the cable there.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeError::View`] for an end off the map, which bounds the walk by the map's size.
+    pub fn ground_run(
+        &self,
+        from: [i32; 2],
+        to: [i32; 2],
+    ) -> Result<Option<Vec<[i32; 3]>>, BridgeError> {
+        let [width, depth, _] = self.extent;
+        for [x, y] in [from, to] {
+            let on = |value: i32, size: u32| u32::try_from(value).is_ok_and(|value| value < size);
+            if !on(x, width) || !on(y, depth) {
+                return Err(BridgeError::View(format!(
+                    "a cable's run ends at ({x}, {y}), off the map"
+                )));
+            }
+        }
+        let mut out = Vec::new();
+        for [x, y] in run_columns(from, to)? {
+            let Some(ground) = self.ground_at(x, y) else {
+                return Ok(None);
+            };
+            out.push([x, y, ground]);
+        }
+        Ok(Some(out))
     }
 
     /// Whether the voxel at `world` (x east, y up, z north) is solid in the chunks held.
@@ -1516,6 +1593,47 @@ mod tests {
             "where the pick stands, too"
         );
         assert_eq!(model.ground_at(40, 20), None, "a column with no chunk held");
+    }
+
+    /// A run's ground is every column of the sim's walk with its ground, in order, and none
+    /// when a column of it is not held; an end off the map is refused.
+    #[test]
+    fn a_runs_ground_is_every_column_of_the_sims_walk_or_none() {
+        let mut model = ViewModel::new(params(), budget(), EXTENT).expect("the committed extent");
+        model
+            .apply(decode_page(&result(&[([0, 0, 0], floor(4, 2))], true)).expect("keyframe"))
+            .expect("applies");
+        let flat = model
+            .ground_run([2, 5], [6, 5])
+            .expect("on the map")
+            .expect("all held");
+        assert_eq!(
+            flat,
+            [[2, 5, 4], [3, 5, 4], [4, 5, 4], [5, 5, 4], [6, 5, 4]]
+        );
+        let slant = model
+            .ground_run([0, 0], [3, 3])
+            .expect("on the map")
+            .expect("all held");
+        let columns: Vec<[i32; 2]> = slant.iter().map(|[x, y, _]| [*x, *y]).collect();
+        assert_eq!(
+            columns,
+            [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2], [3, 2], [3, 3]],
+            "one axis a step, as the sim walks"
+        );
+        assert_eq!(
+            model.ground_run([30, 5], [34, 5]).expect("on the map"),
+            None,
+            "a column past the held chunk: no ribbon"
+        );
+        assert_eq!(
+            model.ground_run([4, 4], [4, 4]).expect("a point"),
+            Some(vec![[4, 4, 4]])
+        );
+        let off = model.ground_run([0, 0], [100_000, 0]);
+        assert!(matches!(off, Err(BridgeError::View(_))), "{off:?}");
+        let below = model.ground_run([-1, 0], [3, 0]);
+        assert!(matches!(below, Err(BridgeError::View(_))), "{below:?}");
     }
 
     #[test]

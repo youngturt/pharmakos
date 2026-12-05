@@ -385,7 +385,16 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `set_mute`, `sound`) and `strings.gd`'s `lobby_volume` and `lobby_mute`; and the checks
    `client_check.gd`'s `_check_the_sound`, `watch_check.gd`'s sounds leg with `_heard_cues`,
    `no_arithmetic.rs`' `the_wave_module_reads_no_clock_and_names_no_tick` and
-   `tests/feed_kinds.rs`, which holds the kinds the ear hears to the sim's event names; and, from
+   `tests/feed_kinds.rs`, which holds the kinds the ear hears to the sim's event names; and,
+   from the watch pass's `cables` (decisions-log item 284), a cable drawn as a ribbon over the
+   ground of its run, which says where to draw and never whether the sim has laid it there:
+   `view.rs`' `run_columns` (the sim's own walk of a run, held to the sim's committed vectors by
+   `tests/cable_runs.rs`) and `ViewModel::ground_run`, the bridge's `view_ground_line`, and
+   `vista.gd`'s `_cable_ground`, `_ground_keys`, `_ground_stale`, `_build_ribbons`,
+   `ribbon_geometry`, `_quad`, `_over`, `_cut_centre`, `ribbon_points`, `ribbon_low` and
+   `ribbon_high`, the mark's running dashes (`_pulse`, `MARK_PULSE_RATE`, `_dashes`' shift) and
+   `RIBBON_HALF_WIDTH`, `RIBBON_LIFT` and `CUT_LIFT`, with the check `client_check.gd`'s
+   `_check_a_cable_is_a_ribbon_over_the_ground`; and, from
    the watch pass's `memos` (decisions-log item 285), the recap's memos grouped by the round the
    gateway sent beside each: `rig.rs`' `MemoWhen` (with `MemoWhen::ALL`) and `MemoRow.when` (a
    comparison of the memo's round with the round the recap settles, `GetRecapResponse.round`,

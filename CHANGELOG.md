@@ -18,6 +18,9 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
+  no longer hides it, dashed while it is broken; and the line from a marking Stake to the unit
+  it marked runs towards the unit.
 - The recap now says which of the Ledger's memos this settlement issued: those stay under the
   memos' heading, and the ones from earlier rounds are listed under "Earlier notes". Saves move to
   format version 8, which keeps each memo's round; a version-7 save still loads, its memos listed
