@@ -2607,6 +2607,15 @@ message Event {
   // PLACEHOLDER: the per-kind structured payload — owner, after S4, with
   // `kind`'s enum above (decisions-log item 128, S1's plan's decision 9).
   reserved 6 to 15;
+
+  // A narrator's line for this event, written to be read over the vista, in
+  // the reading seat's own words ("Your Raider is down.", "Easy's Raider is
+  // down."): the watch pass's W4, decisions-log item 286. It tells nothing
+  // the line does not already carry to that seat. Sent only to the lobby's
+  // human seat, through its own client's token, and only for the kinds that
+  // matter to a watcher; absent everywhere else, and on a line a resume
+  // restored. `text` stays as it is.
+  optional string caption = 16;
 }
 
 // One 60-second digest of game time.

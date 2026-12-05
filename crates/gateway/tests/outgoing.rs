@@ -1519,6 +1519,10 @@ struct OneCall {
 }
 
 impl BuiltInSeat for OneCall {
+    fn title(&self) -> pharmakos_gateway::strings::SeatTitle {
+        pharmakos_gateway::strings::SeatTitle::Easy
+    }
+
     fn plan(&mut self, _seat: u8, call: &mut dyn FnMut(&rpc::Request) -> Json) {
         let answer = call(&self.request);
         if let Ok(mut held) = self.answered.lock() {

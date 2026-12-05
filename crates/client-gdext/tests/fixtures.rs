@@ -152,6 +152,7 @@ fn feed_fixture() -> GetSegmentFeedResponse {
         text: text.to_owned(),
         at: None,
         payload: None,
+        caption: None,
     };
     GetSegmentFeedResponse {
         events: vec![

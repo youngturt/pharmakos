@@ -99,6 +99,8 @@ pub struct Rules {
 /// PLACEHOLDER: the director's priorities, hold, freshness, quiet, glide reach, scene reach and waiting room — OWNER, at the watch pass's demo.
 pub const RULES: Rules = Rules {
     events: &[
+        ("match_ended", 10),
+        ("seat_eliminated", 10),
         ("commander_died", 10),
         ("beacon_destroyed", 10),
         ("structure_destroyed", 9),
@@ -133,6 +135,17 @@ pub const RULES: Rules = Rules {
     scene_within: 40,
     max_waiting: 32,
 };
+
+/// The rank the director's rules give an event of `kind`, which the narrator ranks its
+/// captions by too (the watch pass's W4), or `None` for a kind they do not list.
+#[must_use]
+pub fn rank_of(kind: &str) -> Option<u8> {
+    RULES
+        .events
+        .iter()
+        .find(|(listed, _)| *listed == kind)
+        .map(|(_, rank)| *rank)
+}
 
 /// Where the camera should go.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -514,6 +527,7 @@ mod tests {
 
     fn row(kind: &str, at: Option<[i32; 3]>) -> EventRow {
         EventRow {
+            caption: None,
             clock: "0:01".to_owned(),
             kind: kind.to_owned(),
             text: String::new(),

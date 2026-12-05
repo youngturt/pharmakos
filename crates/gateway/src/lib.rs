@@ -134,6 +134,7 @@
 pub mod advice;
 pub mod audit;
 pub mod cache;
+pub mod caption;
 pub mod detail;
 pub mod error;
 pub mod feed;
