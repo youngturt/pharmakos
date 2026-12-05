@@ -2585,25 +2585,15 @@ impl Surface {
             let audience = Self::audience_of(&event)?;
             let at_ms = Ms::from_ticks(event.tick.since(anchor));
             // A Survey's refreshes of one tick are one line a seat, not one a
-            // sighting (item 155 (3) 6's flood): the first carries the count
-            // and the oldest age, and stands for the rest.
-            let text = match (event.kind, event.seat) {
-                (pharmakos_sim::events::EventKind::SightingRefreshed, Some(seat)) => {
-                    if refresh_said.contains(&seat) {
-                        continue;
-                    }
-                    refresh_said.push(seat);
-                    match refreshed.iter().find(|(held, ..)| *held == seat) {
-                        Some((_, count, oldest)) if *count > 1 => {
-                            crate::strings::sightings_refreshed(seat, *count, *oldest)
-                        }
-                        _ => crate::strings::event_text(&event),
-                    }
-                }
-                (pharmakos_sim::events::EventKind::KillingShot, _) => {
-                    crate::strings::killing_shot_line(&event, shot_sight)
-                }
-                _ => crate::strings::event_text(&event),
+            // sighting (item 155 (3) 6's flood): the first stands for the rest.
+            let Some(text) = line_text(
+                &event,
+                &refreshed,
+                &mut refresh_said,
+                shot_sight,
+                place.is_some(),
+            ) else {
+                continue;
             };
             self.feed.publish(
                 Event {
@@ -4969,6 +4959,41 @@ fn private_place<V: crate::fog::Vision>(
     (fog.unfogged(*seat) || sight.sees(*seat, &at)).then_some(at)
 }
 
+/// A feed line's words for `event` as its audience may be told them
+/// ([`Surface::absorb_events`]), or `None` for a Survey refresh another line of
+/// its tick already stands for (item 155 (3) 6's flood): the first refresh of a
+/// seat's tick carries the count and the oldest age. A killing shot is said as
+/// its firer saw it (`shot_sight`, item 258), and a cable's cut as its seat saw
+/// it (`place_seen`, item 288).
+fn line_text(
+    event: &pharmakos_sim::events::Event,
+    refreshed: &[(SeatId, usize, i64)],
+    refresh_said: &mut Vec<SeatId>,
+    shot_sight: crate::strings::ShotSight,
+    place_seen: bool,
+) -> Option<String> {
+    use pharmakos_sim::events::EventKind;
+    Some(match (event.kind, event.seat) {
+        (EventKind::SightingRefreshed, Some(seat)) => {
+            if refresh_said.contains(&seat) {
+                return None;
+            }
+            refresh_said.push(seat);
+            match refreshed.iter().find(|(held, ..)| *held == seat) {
+                Some((_, count, oldest)) if *count > 1 => {
+                    crate::strings::sightings_refreshed(seat, *count, *oldest)
+                }
+                _ => crate::strings::event_text(event),
+            }
+        }
+        (EventKind::KillingShot, _) => crate::strings::killing_shot_line(event, shot_sight),
+        (EventKind::CableCut, _) => {
+            crate::strings::cable_cut_line(event, crate::strings::CutSight::of_seen(place_seen))
+        }
+        _ => crate::strings::event_text(event),
+    })
+}
+
 /// What a killing shot's firer saw (decisions-log item 258), by the same test
 /// as a private line's place ([`private_place`]): its seat saw where the victim
 /// fell, or its fog is lifted. Any other event is `Unseen`, which no line but a
@@ -6815,6 +6840,219 @@ mod tests {
         assert!(
             column("x") > core_x && column("x") < core_x + 6,
             "between the two Stakes: {cable:?}"
+        );
+    }
+
+    /// A cable that was whole and then cut, as seat 0 holds it (decisions-log
+    /// item 288): seat 0's cable east of its core, laid whole, then one of its
+    /// voxels dug out by seat 1, and the tick that reads the cut.
+    fn cut_cable_from_seat_zeros_core() -> Surface {
+        resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let mut world = world.clone();
+            let seat = SeatId::new(0);
+            let row = (0..world.beacons().ids().len())
+                .find(|row| world.beacons().seats().get(*row) == Some(&0))
+                .expect("seat 0's core");
+            let core = pharmakos_sim::tables::BeaconId::new(
+                world.beacons().ids().get(row).copied().expect("a core id"),
+            );
+            let at = world
+                .beacons()
+                .positions()
+                .get(row)
+                .copied()
+                .expect("a core place");
+            let east = [
+                at[0].saturating_add(pharmakos_sim::math::fixed::Fx::from_voxels(6)),
+                at[1],
+                at[2],
+            ];
+            let stake = world
+                .place_beacon_directly(seat, east, pharmakos_sim::seams::MandateKind::Build, 1)
+                .expect("room for a Stake");
+            assert!(
+                world.lay_cable_directly(seat, core, stake),
+                "the cable is named"
+            );
+            let mut enc = pharmakos_sim::encoding::Enc::default();
+            world.step(&mut enc).expect("the cable is laid");
+            world.step(&mut enc).expect("and read whole");
+            assert!(world.is_cable_whole(0), "whole before the cut");
+            let [core_x, y] = pharmakos_sim::targeting::column_of(at);
+            let x = core_x.saturating_add(3);
+            let voxel = (-64..256)
+                .rev()
+                .map(|z| [x, y, z])
+                .find(|voxel| {
+                    world
+                        .voxels()
+                        .get(*voxel)
+                        .and_then(pharmakos_sim::voxels::Material::cable_of)
+                        == Some(seat)
+                })
+                .expect("a voxel of the cable in the run's middle column");
+            world
+                .request_voxel_edit(pharmakos_sim::voxels::VoxelEdit::Set {
+                    at: voxel,
+                    material: pharmakos_sim::voxels::Material::AIR,
+                    by: Some(SeatId::new(1)),
+                })
+                .expect("the dig is filed");
+            world.step(&mut enc).expect("the dig lands");
+            world.step(&mut enc).expect("and the cut is read");
+            assert!(!world.is_cable_whole(0), "cut");
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+        })
+    }
+
+    /// A cut out of the seat's sight is told only as its link going down:
+    /// the cable is not whole and carries no `cut_at`. Where the seat sees
+    /// the cut's column, it is told where (decisions-log item 288).
+    #[test]
+    fn a_cut_out_of_sight_is_told_only_as_its_link_going_down() {
+        let mut surface = cut_cable_from_seat_zeros_core();
+        let token = seat_token(&mut surface, 0);
+        let blind = crate::fog::KnownVoxels::default();
+        let page = result(&surface.call(Some(&token), &request("get_view", "{}"), &blind));
+        let cable = match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .find(|entity| entity.get("kind") == Some(&Json::String(String::from("cable"))))
+                .cloned()
+                .expect("seat 0's cable, listed out of sight"),
+            other => panic!("entities: {other:?}"),
+        };
+        assert_eq!(
+            cable.get("whole"),
+            Some(&Json::Bool(false)),
+            "the link is down"
+        );
+        assert_eq!(
+            cable.get("cut_at"),
+            None,
+            "and nothing says where: {cable:?}"
+        );
+        let seen = seen_of(&mut surface, 0, "cable");
+        let cable = seen.first().expect("seat 0's cable");
+        assert_eq!(cable.get("whole"), Some(&Json::Bool(false)));
+        assert!(
+            cable.get("cut_at").is_some(),
+            "in sight of its core, the cut is told where: {cable:?}"
+        );
+    }
+
+    /// Where nobody's sensors reach, a spectator with no fog and a seat whose
+    /// fog is lifted are still told where a cable is cut, as they are told
+    /// every other place (decisions-log item 288).
+    #[test]
+    fn a_cut_is_told_where_the_fog_does_not_apply() {
+        let blind = crate::fog::KnownVoxels::default();
+        let cable_in = |page: &Json| match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .find(|entity| entity.get("kind") == Some(&Json::String(String::from("cable"))))
+                .cloned()
+                .expect("the cable"),
+            other => panic!("entities: {other:?}"),
+        };
+        let mut surface = cut_cable_from_seat_zeros_core();
+        let (spectator, _) = surface
+            .tokens()
+            .mint(
+                Subject::Spectator,
+                "m-0001",
+                ScopeSet::of(&[Scope::Observe, Scope::Docs]).with(Scope::SpectateNofog),
+                Tick::ZERO,
+            )
+            .expect("minted");
+        let page = result(&surface.call(Some(&spectator), &request("get_view", "{}"), &blind));
+        assert!(
+            cable_in(&page).get("cut_at").is_some(),
+            "a no-fog spectator"
+        );
+        let mut lifted = cut_cable_from_seat_zeros_core();
+        lifted.fog.eliminate(SeatId::new(0));
+        let token = seat_token(&mut lifted, 0);
+        let page = result(&lifted.call(Some(&token), &request("get_view", "{}"), &blind));
+        assert!(
+            cable_in(&page).get("cut_at").is_some(),
+            "a seat whose fog is lifted"
+        );
+    }
+
+    /// A cable never yet whole tells where it is first missing only where the
+    /// viewer sees that column, as a cut cable does: an enemy's dig behind
+    /// the laying would otherwise be told out of sight (item 288).
+    #[test]
+    fn a_cable_not_yet_laid_tells_its_gap_only_in_sight() {
+        let (mut surface, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), false);
+        let token = seat_token(&mut surface, 0);
+        let blind = crate::fog::KnownVoxels::default();
+        let page = result(&surface.call(Some(&token), &request("get_view", "{}"), &blind));
+        let cable = match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .find(|entity| entity.get("kind") == Some(&Json::String(String::from("cable"))))
+                .cloned()
+                .expect("the named cable"),
+            other => panic!("entities: {other:?}"),
+        };
+        assert_eq!(cable.get("whole"), Some(&Json::Bool(false)));
+        assert_eq!(cable.get("cut_at"), None, "{cable:?}");
+    }
+
+    /// A feed line's words follow what its seat may be told (item 288): a cut
+    /// the seat saw names its cause, one out of sight only the link going
+    /// down; the second Survey refresh of a seat's tick is not a line of its
+    /// own; a killing shot is said as its firer saw it.
+    #[test]
+    fn a_lines_words_follow_what_its_seat_saw() {
+        use pharmakos_sim::events::{CableCutValue, CutCause, Event as SimEvent, EventKind};
+        let far =
+            pharmakos_sim::knowledge::AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(9))
+                .expect("a beacon's asset id");
+        let event = |kind, value| SimEvent {
+            tick: Tick::new(9),
+            seq: 0,
+            kind,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: None,
+            value,
+        };
+        let cut = event(
+            EventKind::CableCut,
+            CableCutValue {
+                far,
+                cause: Some(CutCause::OwnDig),
+            }
+            .value(),
+        );
+        let mut said = Vec::new();
+        let unseen = crate::strings::ShotSight::Unseen;
+        assert_eq!(
+            super::line_text(&cut, &[], &mut said, unseen, true).as_deref(),
+            Some("A cable of seat 0 was cut by its own seat's drones digging.")
+        );
+        assert_eq!(
+            super::line_text(&cut, &[], &mut said, unseen, false).as_deref(),
+            Some(
+                "A cable of seat 0 no longer joins its two Stakes: that link of its network is down."
+            )
+        );
+        let refresh = event(EventKind::SightingRefreshed, 300);
+        let refreshed = [(SeatId::new(0), 2, 300)];
+        assert!(super::line_text(&refresh, &refreshed, &mut said, unseen, false).is_some());
+        assert_eq!(
+            super::line_text(&refresh, &refreshed, &mut said, unseen, false),
+            None,
+            "the first refresh stands for the rest"
+        );
+        let shot = event(EventKind::KillingShot, 0);
+        assert_eq!(
+            super::line_text(&shot, &[], &mut said, unseen, true),
+            Some(crate::strings::killing_shot_line(&shot, unseen))
         );
     }
 

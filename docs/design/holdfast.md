@@ -239,10 +239,13 @@ design taps one.
 to it. It is cut only when the ground is removed down to its depth: a demolition charge, a crater
 deep enough, or digging. A seat's own mining and terraforming leave its own cable alone; an
 enemy's levelling dig takes it as it takes the ground (decisions-log item 266 (3)). A cut is a
-named event that
-says where ("the cable B1 to B3 was cut at 4:12"); the Stakes beyond the cut leave that part of
-the network on the next tick; and build drones re-lay the missing length if the Build writ is set
-to rebuild.
+named event, and what the seat is told of it depends on whether it saw the cut (decisions-log
+item 288, on the owner's answer): where the seat sees the cut's column, it is told where and what
+cut it ("a cable of seat 0 was cut by another seat's dig, shell or charge", placed at the cut);
+out of sight, it knows the cut only by its network losing the link: the cable no longer joins its
+two Stakes, with no place and no cause. The
+Stakes beyond the cut leave that part of the network on the next tick; and build drones re-lay
+the missing length if the Build writ is set to rebuild.
 
 **Its run.** A straight run of columns between the two Stakes' columns. A Stake's own column is
 its footing, so the cable lies in every column between the two and meets each key-core there; it

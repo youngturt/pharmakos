@@ -18,6 +18,9 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- A cut cable tells its seat what cut it, and where, only when the seat saw the cut. A cut out
+  of sight is told as the link going down: the feed says a cable no longer joins two of your
+  Stakes, and the map shows the cable broken, with no mark of where.
 - A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
   no longer hides it, dashed while it is broken; and the line from a marking Stake to the unit
   it marked runs towards the unit.

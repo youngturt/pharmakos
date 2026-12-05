@@ -229,8 +229,9 @@ seat.
 between two of the seat's Stakes inside its holding, which carries marks only between Stakes on
 the roll; commission a Stake vouched by hand, putting it
 on the seat's roll; install `sentry.mark`, which posts unanswered contacts as marks and may fire
-on a marked contact inside its gun's range and outside its own arc; see a cut reported once with
-where it happened, a Stake set apart work as Vouched, and drones re-lay a cut length when the
+on a marked contact inside its gun's range and outside its own arc; see a cut reported once, with
+where it happened where the seat saw it and as its link going down where it did not (decisions-log
+item 288), a Stake set apart work as Vouched, and drones re-lay a cut length when the
 writ is set to rebuild (`holdfast.md`, section 8). Two or more cards may act on one beat, so "the
 first true card wins each of fire and signal" arrives here.
 

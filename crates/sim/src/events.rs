@@ -460,8 +460,9 @@ pub enum EventKind {
     /// `value` as `stake_commissioned`'s; a strike at a Stake not on the roll
     /// emits none. Private to the seat.
     StakeStruck,
-    /// A whole cable was cut (S4's slice 3; `holdfast.md`, section 8: "a cut
-    /// is a named event that says where"). Told once, on the tick the sim
+    /// A whole cable was cut (S4's slice 3; `holdfast.md`, section 8: a cut
+    /// is a named event; the gateway tells its seat where and what cut it
+    /// only where the seat saw it, decisions-log item 288). Told once, on the tick the sim
     /// first finds a column of the run that holds none of the seat's cable;
     /// the Stakes beyond the cut leave that part of the network from the
     /// next tick. `seat` is the cable's seat, `subject` its near end (the
