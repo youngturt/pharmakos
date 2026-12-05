@@ -235,7 +235,14 @@ impl Surface {
                 lines: self
                     .feed
                     .lines()
-                    .map(|(event, witnesses)| (event.clone(), witnesses))
+                    // A caption is for watching the Push live and is not saved
+                    // (the watch pass's W4): the capture holds none, so a save
+                    // carries exactly what a resume restores.
+                    .map(|(event, witnesses)| {
+                        let mut line = event.clone();
+                        line.caption = None;
+                        (line, witnesses)
+                    })
                     .collect(),
                 dropped_since: self.segment_dropped,
             }),
@@ -861,6 +868,7 @@ fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
                 audience,
                 memo,
                 place,
+                caption: None,
             },
             witnesses,
         ));
@@ -1474,6 +1482,7 @@ mod tests {
                     audience,
                     memo: None,
                     place,
+                    caption: None,
                 },
                 Witnesses::NONE,
             )

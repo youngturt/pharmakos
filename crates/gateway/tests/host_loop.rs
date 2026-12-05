@@ -552,6 +552,10 @@ struct Scripted {
 }
 
 impl BuiltInSeat for Scripted {
+    fn title(&self) -> pharmakos_gateway::strings::SeatTitle {
+        pharmakos_gateway::strings::SeatTitle::Easy
+    }
+
     fn plan(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json) {
         let status = call(&ask("get_status", "{}"));
         let ready = call(&ask("set_ready", r#"{"ready":true}"#));

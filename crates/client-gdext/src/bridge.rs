@@ -123,6 +123,11 @@ pub struct PharmakosBridge {
     /// The director camera (`crate::director`): off until the lobby switches it on, and fed
     /// the feed's rows and each complete view the bridge takes, on or off.
     director: Director,
+    /// The narrator: the one caption on screen (the watch pass's W4).
+    narrator: crate::narrator::Narrator,
+    /// Whether the feed's rows are a watched Push's, a watched Push's last rows included,
+    /// for the ear and the narrator alike (`crate::narrator::Watching`).
+    watching: crate::narrator::Watching,
     /// The match's sounds (`crate::sound`): the cues heard from the feed's rows and each
     /// complete view the bridge takes, waiting for `sound_cues`.
     ear: Ear,
@@ -161,6 +166,8 @@ impl INode3D for PharmakosBridge {
             wall: WallClock::start(),
             playtest: Recorder::new(),
             director: Director::default(),
+            narrator: crate::narrator::Narrator::default(),
+            watching: crate::narrator::Watching::default(),
             ear: Ear::default(),
         }
     }
@@ -587,6 +594,9 @@ impl PharmakosBridge {
         self.rig = Some(rig);
         // A new match: the next complete view is what is there, not what happened.
         let _ = self.panics.guard("sound_forget", || self.ear.forget());
+        // And nothing of the last match is on screen or waits to be.
+        self.narrator = crate::narrator::Narrator::default();
+        self.watching = crate::narrator::Watching::default();
     }
 
     /// Connection `link` (0 admin, 1 seat) is open.
@@ -762,6 +772,8 @@ impl PharmakosBridge {
             refused.set(&"refused".to_variant(), &"no_such_link".to_variant());
             return refused;
         };
+        // Whether a Push was playing unskipped as this answer came, for the watching's tail.
+        let was_playing = self.hearing();
         let Some(mut rig) = self.rig.take() else {
             return VarDictionary::new();
         };
@@ -776,7 +788,8 @@ impl PharmakosBridge {
                 self.playtest.answered(now, &rig, answer)
             });
         }
-        let phase = rig.phase().name();
+        let phase_now = rig.phase();
+        let phase = phase_now.name();
         self.rig = Some(rig);
         let answer = match read {
             Some(Ok(answer)) => answer,
@@ -810,10 +823,18 @@ impl PharmakosBridge {
         let _ = self
             .panics
             .guard("director_rows", || self.director.rows(now, &events));
-        let hearing = self.hearing();
+        // The seat reads a Push's last rows after the admin link has moved the phase on, so a
+        // Push left while it was watched stays watched until the next Lull or Push begins.
+        if phase_changed {
+            self.watching.changed(phase_now, was_playing);
+        }
+        let hearing = self.watching.now(self.hearing());
         let _ = self
             .panics
             .guard("sound_rows", || self.ear.rows(&events, hearing));
+        let _ = self.panics.guard("narrator_rows", || {
+            self.narrator.rows(now, &events, hearing);
+        });
         let mut report = VarDictionary::new();
         report.set(&"phase".to_variant(), &phase.to_variant());
         report.set(&"phase_changed".to_variant(), &phase_changed.to_variant());
@@ -1098,6 +1119,32 @@ impl PharmakosBridge {
     #[func]
     fn director_on(&self) -> bool {
         self.director.on()
+    }
+
+    /// The caption on screen as of now (the watch pass's W4): `words`, the gateway's line as
+    /// sent, which the narrator chose by rank and holds for its time; empty for none.
+    #[func]
+    fn narrator_caption(&mut self) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        let now = self.wall.now_us();
+        let watching = self.watching.now(self.hearing());
+        if let Some(words) = self.narrator.caption(now, watching) {
+            report.set(&"words".to_variant(), &words.to_variant());
+        }
+        report
+    }
+
+    /// How many captions went unshown, by reason (`narrator::Unshown`'s names).
+    #[func]
+    fn narrator_unshown(&self) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        for (why, count) in crate::narrator::Unshown::ALL
+            .iter()
+            .zip(self.narrator.unshown())
+        {
+            report.set(&why.name().to_variant(), &count_of(count).to_variant());
+        }
+        report
     }
 
     /// The director camera's next shot, as of now: `at` (the voxel to look at, in the sim's
@@ -2583,6 +2630,10 @@ fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     // Only where the feed told a place: an absent key is "no place told", never the origin.
     if let Some([x, y, z]) = row.at {
         one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+    }
+    // Only where the gateway sent a caption (the watch pass's W4), as sent.
+    if let Some(caption) = &row.caption {
+        one.set(&"caption".to_variant(), &caption.to_variant());
     }
     one
 }

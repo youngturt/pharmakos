@@ -244,6 +244,7 @@ fn the_segment_digest_golden() {
         audience: Audience::Public,
         memo: None,
         place: None,
+        caption: None,
     };
     // Three minutes of a segment: a busy first minute, a quiet second, a
     // closing third. The quiet minute is the case worth having a golden for --

@@ -111,6 +111,12 @@ const AboutScene := preload("res://scenes/credits.tscn")
 
 ## How many event rows the list keeps on screen. PLACEHOLDER, UI, OWNER at S6.
 const EVENT_ROWS := 14
+## The caption's look over the vista: its type size, outline, distance from the top and side
+## margins, in pixels (the watch pass's W4). PLACEHOLDER: the caption's look — OWNER, at the watch pass's demo.
+const CAPTION_FONT_SIZE := 30
+const CAPTION_OUTLINE := 8
+const CAPTION_TOP := 72.0
+const CAPTION_MARGIN := 160.0
 ## The one file the lobby writes: the config line of the last match it started,
 ## with no token in it. It is written whole or not at all, by the bridge's `file_write` (an
 ## atomic replace, `crates/client-gdext/src/write.rs`, S3's `fixq-c`); its format is unchanged.
@@ -129,6 +135,9 @@ var _rows: Array[String] = []
 var _follow: Button
 ## The Director toggle (the watch pass's W2).
 var _director: Button
+## The caption over the vista: the narrator's one line, the gateway's words as sent (the
+## watch pass's W4, decisions-log item 286).
+var _caption: Label
 ## Whether the match is in a Push, as the last phase change said: the toggle takes a press then.
 var _in_push := false
 ## Whether the player switched the director off with its toggle in this match: later Pushes then
@@ -291,6 +300,20 @@ func _process(_delta: float) -> void:
 		_ready_help.accessibility_name = _ready_help.text
 	_draw_recap(String(state.get("phase", "")))
 	_direct()
+	_draw_caption()
+
+
+## Draws the narrator's caption, when it has one, over the vista, and hides the label when it
+## has none. The words are the gateway's, chosen and held by the bridge's narrator.
+func _draw_caption() -> void:
+	var caption: Dictionary = vista.bridge.narrator_caption()
+	_caption.visible = caption.has("words")
+	if _caption.visible:
+		_caption.text = String(caption["words"])
+		_caption.accessibility_name = _caption.text
+		# Over the vista only: clear of the editor's panel while it is open, as the
+		# director's framing is.
+		_caption.offset_right = -CAPTION_MARGIN - (editor.PANEL_WIDTH if editor.visible else 0.0)
 
 
 ## Hands the director's shot, when it has one, to the camera rig. The bridge answers nothing
@@ -566,6 +589,7 @@ func _offer_chooser(resume_too: bool) -> void:
 	_strip.visible = false
 	_ready_help.visible = false
 	_recap.visible = false
+	_caption.visible = false
 	editor.visible = false
 	_resume_button.visible = resume_too and remembered_line() != ""
 	if _remembered_unreadable != "":
@@ -614,6 +638,21 @@ func _build_ui() -> void:
 	column.position = Vector2(12, 12)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(column)
+	# The caption: large, centred across the top of the vista, outlined so it reads over
+	# ash and ground alike, and passing the mouse through.
+	_caption = Label.new()
+	_caption.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_caption.offset_left = CAPTION_MARGIN
+	_caption.offset_right = -CAPTION_MARGIN
+	_caption.offset_top = CAPTION_TOP
+	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_caption.add_theme_font_size_override("font_size", CAPTION_FONT_SIZE)
+	_caption.add_theme_constant_override("outline_size", CAPTION_OUTLINE)
+	_caption.add_theme_color_override("font_outline_color", Color.BLACK)
+	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_caption.visible = false
+	layer.add_child(_caption)
 	_status = Label.new()
 	column.add_child(_status)
 	_recap = Label.new()

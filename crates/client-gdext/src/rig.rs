@@ -532,6 +532,10 @@ pub struct EventRow {
     /// feed told no place: the gateway tells a place only where this seat may know it
     /// (decisions-log item 279), and the client carries it as sent.
     pub at: Option<[i32; 3]>,
+    /// The gateway's caption for this row, written for this seat to be read over the vista
+    /// (`gp.api.v1.Event.caption`; the watch pass's W4), carried as sent; `None` where the
+    /// gateway sent none.
+    pub caption: Option<String>,
 }
 
 impl EventRow {
@@ -2810,6 +2814,7 @@ pub fn event_rows(feed: &GetSegmentFeedResponse) -> Result<Vec<EventRow>, Bridge
                 text,
                 speaker,
                 at: event.at.map(|place| [place.x, place.y, place.z]),
+                caption: event.caption.clone(),
             })
         })
         .collect()

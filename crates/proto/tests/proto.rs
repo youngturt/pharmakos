@@ -2704,12 +2704,29 @@ fn the_s3_ledger_memos_round_trip_in_their_documented_spellings() {
             text: "Notice of shortfall.".to_owned(),
             at: None,
             payload: Some(Payload::LedgerMemo(memo.clone())),
+            caption: None,
         },
         concat!(
             r#"{"at_ms":42000,"kind":"ledger_memo","text":"Notice of shortfall.","#,
             r#""ledger_memo":{"id":"POWER_SHORTFALL","text":"Notice of shortfall."}}"#
         ),
         &["ledger_memo", "id"],
+    );
+    // The watch pass's W4: a caption, in the reading seat's own words.
+    round_trips(
+        &Event {
+            at_ms: 9_000,
+            kind: "unit_destroyed".to_owned(),
+            text: "A unit of seat 1 was destroyed.".to_owned(),
+            at: None,
+            payload: None,
+            caption: Some("Easy's Raider is down.".to_owned()),
+        },
+        concat!(
+            r#"{"at_ms":9000,"kind":"unit_destroyed","text":"A unit of seat 1 was destroyed.","#,
+            r#""caption":"Easy's Raider is down."}"#
+        ),
+        &["caption"],
     );
     round_trips(
         &GetRecapResponse {

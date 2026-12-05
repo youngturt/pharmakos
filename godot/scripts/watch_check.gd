@@ -266,6 +266,11 @@ var _asked_refusals := 0
 var _events := 0
 ## The feed's rows told at a place, counted by kind, since the director's leg began.
 var _placed := {}
+## The captions the feed sent, the last one sent of each kind, and the ones the narrator put
+## on screen (the watch pass's W4).
+var _captions_sent := 0
+var _captions_by_kind := {}
+var _captions_shown := {}
 var _ended := false
 var _gamectl := ""
 var _root := ""
@@ -476,13 +481,21 @@ func _run() -> void:
 	vista.bridge.director_seat(vista.my_seat)
 	vista.bridge.director_switch(true)
 	_placed.clear()
-	if not await _until(func() -> bool: return _director_shots(shots) and _heard_cues(heard) and _state().get("phase", "") == "recap", PUSH_WAIT):
+	if not await _until(func() -> bool: return _director_shots(shots) and _heard_cues(heard) and _captions_on_screen() and _state().get("phase", "") == "recap", PUSH_WAIT):
 		_failures.append("the Push never reached its recap")
 		_finish()
 		return
 	vista.bridge.director_switch(false)
 	print("[watch-check] the director through the Push: %d drift(s), %d sight(s); the feed's placed rows by kind: %s" % [shots["drift"], shots["sight"], _placed])
 	print("[watch-check] the sounds heard through the Push, by sound: %s (not played: %s)" % [heard, vista.bridge.sound_unheard()])
+	print("[watch-check] the captions through the Push: %d sent, shown: %s (not shown: %s)" % [_captions_sent, _captions_shown.keys(), vista.bridge.narrator_unshown()])
+	# A caption sent in a Push watched without skipping goes on screen (W4). This Push may
+	# send none, as its seats only walk; the ended-match leg's match ends in its Push, and
+	# there the caption of the match's end is required.
+	if _captions_sent > 0 and _captions_shown.is_empty():
+		_failures.append("the human seat's Push carried %d caption(s) and the narrator showed none" % _captions_sent)
+		_finish()
+		return
 	for sound in heard:
 		if not names.has(sound):
 			_failures.append("a cue names `%s`, which the bank does not make" % sound)
@@ -2036,6 +2049,11 @@ func _on_received(answer: Dictionary) -> void:
 		_refusals.append(refusal)
 	_events += (answer.get("events", []) as Array).size()
 	for row in answer.get("events", []):
+		if (row as Dictionary).has("caption"):
+			_captions_sent += 1
+			_captions_by_kind[String(row.get("kind", ""))] = String(row["caption"])
+			if String(row["caption"]).strip_edges() == "":
+				_failures.append("a feed row carries an empty caption: %s" % row)
 		if (row as Dictionary).has("at"):
 			var kind := String(row.get("kind", ""))
 			_placed[kind] = int(_placed.get(kind, 0)) + 1
@@ -2501,6 +2519,14 @@ func _editor_until(condition: Callable, failure: String) -> bool:
 
 ## Takes the director camera's shot for this frame, if it has one, and counts it in `shots`
 ## (`drift` or `sight`). Always true, so it can stand beside a wait's own condition.
+## Notes the narrator's caption on screen, if any; always true, so the wait goes on.
+func _captions_on_screen() -> bool:
+	var caption: Dictionary = vista.bridge.narrator_caption()
+	if caption.has("words"):
+		_captions_shown[String(caption["words"])] = true
+	return true
+
+
 func _director_shots(shots: Dictionary) -> bool:
 	var shot: Dictionary = vista.bridge.director_shot()
 	if shot.has("at"):
@@ -2548,18 +2574,23 @@ const ENDED_WAIT := 240.0
 ## **An ended match is the host's to refuse** (lane `opsave`, carried from S3's `fixq-c`): a
 ## one-seat match is played to its end, through each recap's Continue, then its line is resumed
 ## through the real lobby, which ends in the host's refusal in its own words, the chooser back
-## and no host left. The host announced and served an ended match before.
+## and no host left. The host announced and served an ended match before. Its Push is
+## watched, not skipped (the watch pass's W4): the match ends in it, and the caption of its
+## end, which the human seat's feed carries, goes on screen as the Push gives way to the end.
 func _ended_match_refused() -> bool:
 	var line := HostLink.config_line(HostLink.match_id("watch-check-ended"), "1000", 1, CHECK_SEED, CHECK_PRESET)
 	if not link.start(_gamectl, _root, line):
 		_failures.append("the ended-match leg could not start its host")
 		return false
 	var pid: int = link.host_pid()
-	# One command a phase of a round: Ready in a Lull, Skip in a Push, Continue in a recap.
+	_captions_by_kind.clear()
+	_captions_shown.clear()
+	# One command a phase of a round: Ready in a Lull, Continue in a recap; a Push is watched.
 	var acted := ""
 	var timer := get_tree().create_timer(ENDED_WAIT)
 	while timer.time_left > 0.0:
 		await get_tree().process_frame
+		_captions_on_screen()
 		var state := _state()
 		var phase := String(state.get("phase", ""))
 		if phase == "ended":
@@ -2571,15 +2602,23 @@ func _ended_match_refused() -> bool:
 			"lull":
 				vista.bridge.watch_command("ready", 0)
 				acted = step
-			"push":
-				vista.bridge.watch_command("skip", 0)
-				acted = step
 			"recap":
 				vista.bridge.watch_command("end_recap", 0)
 				acted = step
 	if String(_state().get("phase", "")) != "ended":
 		_failures.append("the ended-match leg's one-seat match did not end in %.0f s: %s" % [ENDED_WAIT, _state()])
 		return false
+	# The match's end was captioned for the human seat, and the narrator put it on screen. The
+	# seat reads the Push's last rows after the admin link has said the match ended, so the
+	# check waits for the row before it looks for the caption.
+	if not await _until(func() -> bool: return _captions_on_screen() and _captions_by_kind.has("match_ended"), EDIT_WAIT):
+		_failures.append("the human seat's feed carried no caption of the match's end: sent %s, state %s" % [_captions_by_kind, _state()])
+		return false
+	var ending := String(_captions_by_kind["match_ended"])
+	if not await _until(func() -> bool: return _captions_on_screen() and _captions_shown.has(ending), EDIT_WAIT):
+		_failures.append("the match's end was not captioned on screen: sent %s, shown %s (not shown: %s)" % [_captions_by_kind, _captions_shown.keys(), vista.bridge.narrator_unshown()])
+		return false
+	print("[watch-check] the match's end, captioned on screen: %s" % ending)
 	link.quit()
 	if not await _until(func() -> bool: return not OS.is_process_running(pid), EXIT_WAIT):
 		_failures.append("the ended match's host (pid %d) was still running after its standard input closed" % pid)
