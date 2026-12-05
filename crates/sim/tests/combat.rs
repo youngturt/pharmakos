@@ -2185,6 +2185,71 @@ fn a_raid_on_a_mortar() {
     let _ = Hp::ZERO;
 }
 
+/// Every shot a tick fires is in the tick's shot list, once, with its asset's
+/// seat, and the list holds that tick's shots alone (decisions-log item 289):
+/// derived output a host reads after each tick, emptied as the next opens.
+#[test]
+fn every_shot_of_a_tick_is_listed_and_the_list_empties_at_the_next() {
+    let mut world = world(2);
+    let core_at = beacon_at(&world, core(&world, seat(0)));
+    world.set_common(
+        core(&world, seat(0)),
+        Common {
+            roe: FREE_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+    let home = core(&world, seat(0));
+    let spot = ground(&world, core_at, 6, 0);
+    let _gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, spot);
+    let raid_at = ground(&world, core_at, 12, 0);
+    let raid_home = beacon(&mut world, seat(1), raid_at, FREE_FIRE);
+    quiet(&mut world, raid_home);
+    for _ in 0..3 {
+        let _ = unit(&mut world, seat(1), raid_home, UnitKind::Raider, raid_at);
+    }
+    let mut runner = pushing(world);
+    let mut listed = 0_usize;
+    for _ in 0..400 {
+        let before = runner.world().combat_counts().shots();
+        runner
+            .step()
+            .unwrap_or_else(|error| panic!("the tick runs: {error}"))
+            .expect("still in the Push");
+        runner.clear_events();
+        let world = runner.world();
+        let fired = world.combat_counts().shots() - before;
+        assert_eq!(
+            u64::try_from(world.shots().len()).expect("a count"),
+            fired,
+            "the list holds this tick's shots, each once"
+        );
+        let mut assets = Vec::new();
+        for shot in world.shots() {
+            assert!(
+                shot.seat == seat(0) || shot.seat == seat(1),
+                "a shot names its asset's seat: {shot:?}"
+            );
+            assert!(
+                !assets.contains(&shot.asset),
+                "one shot a firer a tick: {shot:?}"
+            );
+            assets.push(shot.asset);
+            assert!(world.shot_slot(shot.asset).is_some(), "an armed row's slot");
+        }
+        listed += world.shots().len();
+    }
+    assert!(listed > 0, "the fight fired");
+    assert_eq!(
+        runner
+            .world()
+            .combat_counts()
+            .dropped(CombatDrop::ShotUntold),
+        0,
+        "no shot went untold"
+    );
+}
+
 #[test]
 fn the_core_autocannon_fires_while_its_core_is_dormant() {
     // Item 146 (3) (k): the core's autocannon runs off the deep bore, so

@@ -269,6 +269,12 @@ impl<'a, V: Vision> FogFilter<'a, V> {
         FogFilter { policy, vision }
     }
 
+    /// The match's fog policy this filter reads.
+    #[must_use]
+    pub const fn policy(&self) -> &'a FogPolicy {
+        self.policy
+    }
+
     /// True when `viewer` may be told about something addressed to `audience`.
     ///
     /// The whole table in the module docs, in one function, because a rule split

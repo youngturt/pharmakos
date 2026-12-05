@@ -21,6 +21,8 @@ section collects what lands, and the next tag's own pull request renames it to t
 - A cut cable tells its seat what cut it, and where, only when the seat saw the cut. A cut out
   of sight is told as the link going down: the feed says a cable no longer joins two of your
   Stakes, and the map shows the cable broken, with no mark of where.
+- You hear a gun fire exactly when your seat saw it fire: a gun that slips out of sight is not
+  heard, and one that comes into sight firing is, however often the screen updates.
 - A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
   no longer hides it, dashed while it is broken; and the line from a marking Stake to the unit
   it marked runs towards the unit.
