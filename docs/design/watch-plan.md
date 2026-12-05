@@ -46,20 +46,21 @@ Each lane is a pull request, reviewed by risk (AGENTS.md section 6). W2, W3 and 
 shared files, sequenced, and the lanes run one after another. Every lane that changes `godot/`
 runs `cargo xtask package` before it merges (AGENTS.md section 9).
 
-### W1 `meet`: Easy raids where it last saw you (the operator; two reviews, since it moves goldens)
+### W1 `meet`: Easy raids where it last saw you (the operator; two reviews, for its record; decisions-log item 278)
 
-- When Easy holds no fresh sighting of an enemy beacon but has seen one before, it raids **the
-  place it last saw the nearest one**, as a voxel target: a beacon by name needs a fresh sighting
-  at the seal (`E0418`), a voxel needs none, and raiders sent at a voxel fire on any enemy the seat
-  sees in their reach on the way and on arrival (`crates/sim/src/attack.rs`). Its staging is
-  already its post's own site at home. This restores item 154 (2)'s ruled raid; it is not new
-  tuning, and the nightly bands it moves are recorded, not chased (item 227, point 35).
+- When Easy holds no fresh sighting of an enemy beacon but has seen one before, and its Survey
+  post already stands beside its core, it raids **the place it last saw the nearest one**, as a
+  voxel target: a beacon by name needs a fresh sighting at the seal (`E0418`), a voxel needs none,
+  and raiders sent at a voxel fire on any enemy the seat sees in their reach on the way and on
+  arrival (`crates/sim/src/attack.rs`). Its staging is already its post's own site at home. The
+  ruled order stays first: the Survey post goes up, and the last-seen place is raided only when
+  its scouts have not refreshed the sightings. It is not new tuning, and it moved no golden and no
+  nightly band (item 227, point 35).
 - **Measured** on Probation's seed with seat 0 playing a committed playbook that raises a
   `sentry.kin` Sentry at its core and a second facing Easy's approach (the demo's own): per round,
   when Easy first sights the player, when its raid is sealed, launched and arrives, and Sentry
-  shots at strangers. Its first headless run: Easy sights the player in round 3 or 4, seals its
-  raid in round 6, and the player's towers challenge, mark and fire on its raiders in rounds 7 and
-  8.
+  shots at strangers. Measured as merged: Easy's raiders launch in rounds 7 and 8, and the
+  player's Sentries mark and fire on Easy's units in rounds 4, 7 and 8.
 - **Not in W1, and held:** facing Easy's Sentry toward the enemy would reverse item 245 (12), the
   owner's "Keep the rear guard (Recommended)", so it is brought to the owner and not built. Nor
   does W1 change where Easy surveys: its far half already holds the player's core on this seed, and

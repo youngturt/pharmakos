@@ -3137,13 +3137,24 @@ fn easy_raids_the_nearest_enemy_beacon_it_knows_of_by_name() {
     assert!(note.contains("raid the enemy beacon e_01"), "{note}");
 }
 
-/// A sighting older than `verifier.reach_memory_ms` is E0418's refusal at
-/// the seal, so it is never weighed: no estimate goes to it.
+/// Decisions-log item 278: a beacon whose sighting is older than
+/// `verifier.reach_memory_ms` is E0418's refusal at the seal by name, so,
+/// once a Survey post stands beside the core, it is raided as the place the
+/// seat last saw it, a voxel, which needs no fresh sighting. No estimate
+/// names the beacon, and the note says where and why.
 #[test]
-fn a_stale_sighting_is_not_raided() {
+fn a_stale_sighting_is_raided_as_the_place_it_was_seen() {
     let mut world = raid_world();
     world.sighting_ages.insert(String::from("e_01"), 180_001);
-    let (script, _) = play(world);
+    world.survey_post = Some([34, 34, GROUND]);
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{:#?}", script.transcript);
+    assert_eq!(
+        raid_ops(&script.transcript).0,
+        Some(format!(
+            r#"{{ "voxel": {{ "x": 32, "y": 72, "z": {GROUND} }} }}"#
+        ))
+    );
     assert!(
         !script
             .transcript
@@ -3151,6 +3162,47 @@ fn a_stale_sighting_is_not_raided() {
             .any(|line| line.starts_with("estimate_route") && line.contains("e_01")),
         "{:#?}",
         script.transcript
+    );
+    let note = composed_template(&script.transcript);
+    assert!(
+        note.contains("the place your scouts last saw the enemy beacon e_01"),
+        "{note}"
+    );
+}
+
+/// A fresh sighting is raided by name before any stale one, however much
+/// nearer the stale one is; of two stale ones, the nearer is the place
+/// raided, though the further one's name is the lower.
+#[test]
+fn a_fresh_sighting_outranks_a_stale_one_and_the_nearest_stale_is_raided() {
+    let with_far = |far_age: i64| {
+        let mut world = raid_world();
+        world.sighting_ages.insert(String::from("e_01"), 180_001);
+        world.survey_post = Some([34, 34, GROUND]);
+        world.beacons.push(Beacon {
+            id: String::from("e_00"),
+            at: [32, 100, GROUND],
+            owner: 1,
+            core: false,
+            powered: false,
+            priority: "",
+        });
+        world.sighting_ages.insert(String::from("e_00"), far_age);
+        world
+    };
+    let (script, _) = play(with_far(20_000));
+    assert_eq!(
+        raid_ops(&script.transcript).0.as_deref(),
+        Some(r#"{ "beacon": { "beacon_id": "e_00" } }"#),
+        "{:#?}",
+        script.transcript
+    );
+    let (script, _) = play(with_far(200_000));
+    assert_eq!(
+        raid_ops(&script.transcript).0,
+        Some(format!(
+            r#"{{ "voxel": {{ "x": 32, "y": 72, "z": {GROUND} }} }}"#
+        ))
     );
 }
 
@@ -3308,8 +3360,43 @@ fn easy_seals_its_raid_with_no_retarget() {
     );
 }
 
+/// The ruled sequence stays first (spec section 14; decisions-log items
+/// 154 (2) and 278): with only a stale sighting and no Survey post beside
+/// the core, the post is placed and the last-seen place is not raided; the
+/// advisor, which never probes for a Survey post, fills no such raid.
+#[test]
+fn a_stale_sighting_with_no_survey_post_places_the_post_and_raids_nothing() {
+    let mut world = raid_world();
+    world.sighting_ages.insert(String::from("e_01"), 180_001);
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{:#?}", script.transcript);
+    assert_eq!(
+        raid_ops(&script.transcript).0,
+        None,
+        "{:#?}",
+        script.transcript
+    );
+    assert!(
+        survey_step(&script.transcript).is_some(),
+        "{:#?}",
+        script.transcript
+    );
+    let mut advised = raid_world();
+    advised.sighting_ages.insert(String::from("e_01"), 180_001);
+    advised.survey_post = Some([34, 34, GROUND]);
+    let (_, advice) = advise(advised);
+    let raid = advice
+        .suggestions
+        .iter()
+        .find(|suggestion| suggestion.template_id == "raid_an_enemy_beacon")
+        .expect("the Raid page is always offered");
+    assert!(raid.parameters.is_empty(), "{raid:#?}");
+}
+
 /// The window's edge is inside it: a sighting exactly `reach_memory_ms` old
-/// is raided, as E0418 accepts it, and one a millisecond older is not.
+/// is raided by name, as E0418 accepts it; one a millisecond older is raided
+/// only as the place it was seen, once a Survey post stands
+/// (`a_stale_sighting_is_raided_as_the_place_it_was_seen`).
 #[test]
 fn a_sighting_at_the_windows_edge_is_raided() {
     let mut world = raid_world();

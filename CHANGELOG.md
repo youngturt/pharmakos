@@ -18,6 +18,12 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- Easy comes to meet you. When it has seen one of your beacons before but not lately, and its
+  Survey post's scouts have not found you again, it raids the place it last saw the one nearest
+  its core, and its raiders fire on what they find there and on the way. Before, a sighting older
+  than three minutes of game time was never raided, so in ten test rounds on the lobby's map Easy
+  never reached the player.
+
 ## 0.4.0-m1
 
 S4's first milestone build, the three towers (decisions-log items 227 to 229): one tower, the

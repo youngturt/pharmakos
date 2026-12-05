@@ -1485,6 +1485,12 @@ pub(crate) fn raid_words(target: &RaidTarget) -> String {
         RaidTarget::Commander { seat, at } => {
             format!("the commander of seat {seat}, in sight at {}", place(*at))
         }
+        RaidTarget::LastSeen { id, at } => {
+            format!(
+                "the place your scouts last saw the enemy beacon {id}, at {}",
+                place(*at)
+            )
+        }
     }
 }
 
