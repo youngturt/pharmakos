@@ -84,6 +84,7 @@ use crate::panics::PanicCounter;
 use crate::playtest::{self, Another, CameraMove, ExportFailure, Recorder, Understood};
 use crate::rig::{Answer, EventRow, LullLengths, MatchPreset, Phase, PresetCheck, Rig, Speaker};
 use crate::rules::{self, MesherRules};
+use crate::sound::Ear;
 use crate::surface::{ColourQuantisation, Surface, SurfaceProbe};
 use crate::upload::{DEFAULT_UPLOAD_PATH, ResidentSurface, UploadCounters, UploadPath, Uploader};
 use crate::variant::{int_variant, json_to_variant, text_or_empty};
@@ -122,6 +123,9 @@ pub struct PharmakosBridge {
     /// The director camera (`crate::director`): off until the lobby switches it on, and fed
     /// the feed's rows and each complete view the bridge takes, on or off.
     director: Director,
+    /// The match's sounds (`crate::sound`): the cues heard from the feed's rows and each
+    /// complete view the bridge takes, waiting for `sound_cues`.
+    ear: Ear,
 }
 
 impl fmt::Debug for PharmakosBridge {
@@ -157,6 +161,7 @@ impl INode3D for PharmakosBridge {
             wall: WallClock::start(),
             playtest: Recorder::new(),
             director: Director::default(),
+            ear: Ear::default(),
         }
     }
 
@@ -580,6 +585,8 @@ impl PharmakosBridge {
         let mut rig = Rig::new();
         rig.set_lull_length(self.lulls);
         self.rig = Some(rig);
+        // A new match: the next complete view is what is there, not what happened.
+        let _ = self.panics.guard("sound_forget", || self.ear.forget());
     }
 
     /// Connection `link` (0 admin, 1 seat) is open.
@@ -792,10 +799,21 @@ impl PharmakosBridge {
         {
             model.begin_listing();
         }
+        // A keyframe: the ear compares nothing across it. A new Push: its rows are heard once.
+        if view.is_some() && view_starts {
+            let _ = self.panics.guard("sound_rebase", || self.ear.rebase());
+        }
+        if phase_changed && phase == Phase::Push.name() {
+            let _ = self.panics.guard("sound_push", || self.ear.push_began());
+        }
         let now = self.wall.now_us();
         let _ = self
             .panics
             .guard("director_rows", || self.director.rows(now, &events));
+        let hearing = self.hearing();
+        let _ = self
+            .panics
+            .guard("sound_rows", || self.ear.rows(&events, hearing));
         let mut report = VarDictionary::new();
         report.set(&"phase".to_variant(), &phase.to_variant());
         report.set(&"phase_changed".to_variant(), &phase_changed.to_variant());
@@ -1114,6 +1132,86 @@ impl PharmakosBridge {
             report.set(&"cut".to_variant(), &shot.cut.to_variant());
             report.set(&"drift".to_variant(), &shot.drift.to_variant());
         }
+        report
+    }
+
+    /// The match's sounds, made from code (`crate::synth`), one entry per sound: `name`,
+    /// `voices` (how many of it may play at once), `rate` (samples a second) and `pcm`, its
+    /// wave as 16-bit signed mono samples, little-endian, which an `AudioStreamWAV` plays as
+    /// `FORMAT_16_BITS`.
+    #[func]
+    fn sound_bank(&mut self) -> VarArray {
+        let mut bank = VarArray::new();
+        for recipe in crate::synth::BANK {
+            let Some(voices) = crate::sound::voices(recipe.name) else {
+                godot_error!("[pharmakos] sound_bank: `{}` has no voices", recipe.name);
+                continue;
+            };
+            let wave = match self
+                .panics
+                .guard("sound_bank", || crate::synth::wave(recipe))
+            {
+                Some(Ok(wave)) => wave,
+                Some(Err(error)) => {
+                    godot_error!("[pharmakos] sound_bank: {error}");
+                    continue;
+                }
+                None => continue,
+            };
+            let mut entry = VarDictionary::new();
+            entry.set(&"name".to_variant(), &recipe.name.to_variant());
+            entry.set(&"voices".to_variant(), &count_of(voices));
+            entry.set(
+                &"rate".to_variant(),
+                &i64::from(crate::synth::RATE).to_variant(),
+            );
+            entry.set(
+                &"pcm".to_variant(),
+                &PackedByteArray::from(wave.as_slice()).to_variant(),
+            );
+            bank.push(&entry.to_variant());
+        }
+        bank
+    }
+
+    /// The cues heard since the last call, oldest first, and the queue emptied: each `sound`
+    /// (a name `sound_bank` lists) and `at`, the voxel it comes from in the sim's axes, as sent.
+    #[func]
+    fn sound_cues(&mut self) -> VarArray {
+        let mut cues = VarArray::new();
+        let Some(drained) = self.panics.guard("sound_cues", || self.ear.drain()) else {
+            return cues;
+        };
+        for cue in drained {
+            let mut entry = VarDictionary::new();
+            let [x, y, z] = cue.at;
+            entry.set(&"sound".to_variant(), &cue.sound.to_variant());
+            entry.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+            cues.push(&entry.to_variant());
+        }
+        cues
+    }
+
+    /// Which feed kind the match's sounds hear as which sound (`crate::sound::EVENT_SOUNDS`),
+    /// for a check to read.
+    #[func]
+    fn sound_kinds(&self) -> VarDictionary {
+        let mut kinds = VarDictionary::new();
+        for (kind, sound) in crate::sound::EVENT_SOUNDS {
+            kinds.set(&kind.to_variant(), &sound.to_variant());
+        }
+        kinds
+    }
+
+    /// The cues not played, by reason, since the bridge was made: `merged` (the same sound at
+    /// the same voxel already waited) and `dropped` (more waited than the queue holds, the
+    /// oldest gone).
+    #[func]
+    fn sound_unheard(&self) -> VarDictionary {
+        let unheard = self.ear.unheard();
+        let mut report = VarDictionary::new();
+        report.set(&"merged".to_variant(), &count_of(unheard.merged));
+        report.set(&"dropped".to_variant(), &count_of(unheard.dropped));
         report
     }
 
@@ -2239,6 +2337,10 @@ impl PharmakosBridge {
             let _ = self.panics.guard("director_view", || {
                 self.director.view(now, model.entities());
             });
+            let hearing = self.hearing();
+            let _ = self
+                .panics
+                .guard("sound_view", || self.ear.view(model.entities(), hearing));
         }
         // A page that changed the grid built it (`ViewModel::apply`), so the grid is there.
         if applied.grid_changed
@@ -2452,6 +2554,16 @@ fn status_facts_into(state: &mut VarDictionary, rig: &Rig) {
         state.set(&"ready_failed_detail".to_variant(), &said.to_variant());
     }
     state.set(&"status_detail".to_variant(), &detail.to_variant());
+}
+
+impl PharmakosBridge {
+    /// Whether the match's sounds play what comes now: in a Push that is not being skipped.
+    /// Outside it the ear only remembers, so nothing missed is played later as a burst.
+    fn hearing(&self) -> bool {
+        self.rig
+            .as_ref()
+            .is_some_and(|rig| rig.phase() == Phase::Push && !rig.skipping())
+    }
 }
 
 /// One event-list row as a dictionary: `clock`, `kind`, `text` as the feed sent them,

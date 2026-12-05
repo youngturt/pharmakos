@@ -18,6 +18,11 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- The match is heard in a Push: shells fired, hits, blasts, kills, structures going up and
+  finished, placed beacons and cables each have a sound, played where it happened, so the far
+  side of the map is quiet. You hear only what your seat is told or sees, and only what is
+  happening now: skipping is silent. Volume and Mute sit on the watch strip. Every sound is made
+  by the game itself; none is a recording.
 - A Director button beside Follow and Whole map, on at the start of each Push: the camera goes
   where the action is, among the events you were told of and what came into your sight (an enemy
   unit, an enemy shell, something hit), stays with a fight while it lasts, glides to near shots

@@ -70,7 +70,7 @@ impl std::error::Error for DirectorError {}
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     /// Each feed kind worth a look, with its priority; a kind not listed is not looked at.
-    /// `tests/director.rs` holds every name to the sim's event vocabulary.
+    /// `tests/feed_kinds.rs` holds every name to the sim's event vocabulary.
     pub events: &'static [(&'static str, u8)],
     /// The priority of a unit of another seat coming into sight.
     pub enemy: u8,

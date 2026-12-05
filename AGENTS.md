@@ -366,8 +366,24 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `director_on`, `takes_camera` read in `_input`, `_whole_map`, its switch at each phase change
    and its hand-back on the rig's `moved`, and `strings.gd`'s `lobby_director`; and the checks
    `client_check.gd`'s `_check_the_director`, `watch_check.gd`'s director leg with
-   `_director_shots` and `_placed`, and `tests/director.rs`, which holds the feed kinds the
-   director watches to the sim's event names. The client may compose a JSON Patch from a click; a verdict, a
+   `_director_shots` and `_placed`, and `tests/feed_kinds.rs`, which holds the feed kinds the
+   director watches to the sim's event names; and, from the watch pass's `sound` (decisions-log
+   item 282), the match's sounds, made from code and heard only from what the gateway sent this
+   seat, deciding nothing about the game: `synth.rs` in full (`RATE`, `BANK`, `Recipe`,
+   `Voice`, `Source`, `LIMITS`, `check`, `SynthError`, `wave`, `recipe`: each wave
+   whole-number arithmetic, its own lengths the one time it computes with,
+   `tests/no_arithmetic.rs`' `WAVE_MODULE`), `sound.rs` in full (`Ear`, `Cue`, `Unheard`,
+   `EVENT_SOUNDS`, `VOICES`, `MAX_QUEUED`, `voices`: a cue is a feed row told at a place, or,
+   between two complete views, a shell coming into sight, a hit-point drop or a structure going
+   up, heard only in a Push that is not skipping), the bridge's `sound_bank`, `sound_cues`,
+   `sound_kinds` and `sound_unheard` and its hand-off of the feed's rows and each complete view,
+   with the ear forgotten at `watch_begin`, rebased at a keyframe and its rows cleared at a
+   Push's start, `sound.gd` in full (its buses and limiter, its pools of players, `play_cues`,
+   `play_cue` and `play_at`), `lobby.gd`'s sound node, Volume slider and Mute (`set_volume`,
+   `set_mute`, `sound`) and `strings.gd`'s `lobby_volume` and `lobby_mute`; and the checks
+   `client_check.gd`'s `_check_the_sound`, `watch_check.gd`'s sounds leg with `_heard_cues`,
+   `no_arithmetic.rs`' `the_wave_module_reads_no_clock_and_names_no_tick` and
+   `tests/feed_kinds.rs`, which holds the kinds the ear hears to the sim's event names. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,
