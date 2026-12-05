@@ -80,8 +80,9 @@ pub struct Sealed {
     plan_fingerprint: u64,
     /// The `$` the route orders, by the verifier's projection over the same
     /// canonical form ([`Surface::seal_commitment_of`]). The spend is a function
-    /// of the text and the rules table alone; the economy it is priced against
-    /// decides only whether the projection overflows.
+    /// of the text, the rules table and the seat's frozen snapshot of its own
+    /// Stakes and cables, which a cable's price reads (decisions-log item 291);
+    /// the economy decides only whether the projection overflows.
     committed_dollars: i32,
 }
 

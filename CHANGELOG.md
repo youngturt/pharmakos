@@ -18,6 +18,12 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- The Ledger prices a cable once, at the stretch of its run still to lay, rather than at the
+  longest run a Stake could lay for every target that names it. A cable written at both of its
+  Stakes no longer counts twice, and one already whole costs nothing, so the treasury warning
+  fires less often, and says "up to", because the figure is still the most the orders may spend.
+  A save from an earlier build of this stage does not resume.
+
 - A cut cable tells its seat what cut it, and where, only when the seat saw the cut. A cut out
   of sight is told as the link going down: the feed says a cable no longer joins two of your
   Stakes, and the map shows the cable broken, with no mark of where.
