@@ -3492,16 +3492,15 @@ pub struct ViewEntity {
     pub marked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// On an armed unit, structure or core this viewer is sent, in a Push: true
     /// when its weapon fired since this viewer's last complete listing of
-    /// entities, in which it was listed too and which was made no more than a
-    /// short, stated gap of game time before (the watch pass's W3b,
-    /// decisions-log item 283), so a client hears each shot of a gun it sees.
-    /// The gateway keeps, for each viewer, when each armed asset of its last
-    /// listing could fire again (the sim's combat memory), and tells a rise of
-    /// it, never the value: an asset coming into sight, placed, or listed again
-    /// after a longer gap carries none, so what is told is at most a shot within
-    /// one view. Several shots between two listings are one. Absent in every
-    /// phase but a Push, on an asset with no weapon, and on everything else;
-    /// the gateway never writes it false.
+    /// entities, at a tick when its sensors covered the gun's place as the tick
+    /// settled (the test a world event's witnesses are stamped by), or to a
+    /// viewer that owns the gun or whose fog is lifted when it is told, as a
+    /// world line is read (decisions-log item 289, which replaced item 283's
+    /// window). A spectator with no fog is told every shot; a spectator with fog
+    /// and the admin, none. So a client hears each shot of a gun it saw fire,
+    /// however it timed its listings. A viewer's first listing carries none. Several shots between two listings are one. Absent
+    /// in every phase but a Push, on an asset with no weapon, and on everything
+    /// else; the gateway never writes it false.
     #[prost(bool, optional, tag="27")]
     pub fired: ::core::option::Option<bool>,
 }

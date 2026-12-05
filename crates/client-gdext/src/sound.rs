@@ -7,9 +7,9 @@
 //! **It decides nothing about the game** (AGENTS.md section 3 rule 4, which names it). It hears
 //! only what the gateway sent this seat's connection, as the view does: the feed's rows at the
 //! place the feed told (`gp.api.v1.Event.at`, told only where this seat may know it,
-//! decisions-log item 279), and, between two complete views of an asset, its gun firing (the
-//! gateway's `fired`, the watch pass's W3b, decisions-log item 283), a hit-point drop (a hit) and
-//! a structure going up. A row told at no place is not heard: a sound is always somewhere, and a
+//! decisions-log item 279), a gun firing where this seat saw it fire (the gateway's `fired`,
+//! decisions-log item 289), and, between two complete views of an asset, a hit-point drop (a hit)
+//! and a structure going up. A row told at no place is not heard: a sound is always somewhere, and a
 //! shot is heard at the gun that fired, which the seat was sent. `godot/scripts/sound.gd` plays the cues in 3D, so a
 //! far one is quiet and the camera is the listener.
 //!
@@ -31,7 +31,7 @@ use crate::rig::{EventRow, Speaker};
 use crate::view::{Entity, EntityKind};
 
 /// Which feed kind sounds as which sound, each placed where the sim tells it: a kind not listed
-/// is not heard. A gun's shots are the view's to hear, every one (`ViewEntity.fired`), so
+/// is not heard. A gun's shots are the view's to hear, every one this seat saw (`ViewEntity.fired`), so
 /// `fired_on_card` and `returned_fire` are not listed.
 ///
 /// PLACEHOLDER: which events are heard, and as what — OWNER, at the watch pass's demo.
@@ -137,8 +137,10 @@ impl Ear {
         }
     }
 
-    /// A complete view came. When `hearing`, on an entity of the same kind as in the last
-    /// complete view: its weapon's having fired, as the gateway says (`shot`, at the gun), and a hit-point drop is a `hit`; and a structure going up not heard
+    /// A complete view came. When `hearing`: a gun the gateway says fired is a `shot`, at the
+    /// gun, the gateway having said it only where this seat saw it fire, a gun just come into
+    /// sight included; on an entity of the same kind as in the last complete view, a hit-point
+    /// drop is a `hit`; and a structure going up not heard
     /// before in this match is a `hammer`. Whether hearing or not, the view is remembered; after
     /// [`Ear::rebase`] it is only remembered.
     pub fn view(&mut self, entities: &[Entity], hearing: bool) {
@@ -160,7 +162,7 @@ impl Ear {
             if going_up && self.heard_ids.insert(entity.id.clone()) && compare {
                 found.push(("hammer", entity.at));
             }
-            if compare && entity.fired && was.is_some() {
+            if compare && entity.fired {
                 found.push(("shot", entity.at));
             }
             if compare

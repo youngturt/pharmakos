@@ -482,7 +482,7 @@ fn visible_entities<V: Vision>(
     let filter = FogFilter::new(fog, vision);
     let titles = Titles::new();
     let mut out: Vec<Json> = Vec::new();
-    views.begin_listing(viewer, now)?;
+    views.begin_listing(viewer)?;
     visible_beacons(views, world, &filter, viewer, in_push, &mut out)?;
     visible_units(views, world, &filter, viewer, in_push, &mut out)?;
     visible_structures(views, world, &filter, viewer, &titles, in_push, &mut out)?;
@@ -590,9 +590,22 @@ fn visible_beacons<V: Vision>(
         // A seat's core is its one armed beacon (`beacon.core_weapon`).
         let armed =
             crate::surface::knowledge::core_beacon_of(world, SeatId::new(owner)) == Some(id);
-        let arms = column(beacons.arms().get(row), "beacon", "arms")?;
-        let ready_at = armed.then_some(arms.ready_at);
-        tell_fired(views, viewer, &name, &mut listed, in_push, ready_at)?;
+        let asset = if armed {
+            Some(asset_of(pharmakos_sim::knowledge::AssetId::of_beacon(
+                beacon,
+            ))?)
+        } else {
+            None
+        };
+        let fired = fire_slot(world, asset)?;
+        tell_fired(
+            views,
+            filter,
+            viewer,
+            (fired, Some(owner)),
+            &mut listed,
+            in_push,
+        )?;
         out.push(listed);
     }
     Ok(())
@@ -658,27 +671,51 @@ fn visible_units<V: Vision>(
                 )],
             )?;
         }
-        let arms = column(units.arms().get(row), "unit", "arms")?;
-        let armed = world.rules().unit(kind).weapon.is_some();
-        let ready_at = armed.then_some(arms.ready_at);
-        tell_fired(views, viewer, &handle, &mut listed, in_push, ready_at)?;
+        let asset = if world.rules().unit(kind).weapon.is_some() {
+            Some(asset_of(pharmakos_sim::knowledge::AssetId::of_unit(
+                pharmakos_sim::tables::UnitId::new(id),
+            ))?)
+        } else {
+            None
+        };
+        let fired = fire_slot(world, asset)?;
+        tell_fired(
+            views,
+            filter,
+            viewer,
+            (fired, Some(owner)),
+            &mut listed,
+            in_push,
+        )?;
         out.push(listed);
     }
     Ok(())
 }
 
-/// The tick from which the structure in row `row`, of `kind`, may fire again, for
+/// An asset's id, for [`tell_fired`]; a row whose id makes no asset id is the sim and the
+/// gateway disagreeing about its tables.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for an id that makes no asset id.
+fn asset_of(
+    asset: Result<pharmakos_sim::knowledge::AssetId, pharmakos_sim::ids::IdError>,
+) -> Result<pharmakos_sim::knowledge::AssetId, Error> {
+    asset.map_err(|_| Error::internal("an armed row the view lists has no asset id"))
+}
+
+/// The asset id of structure `id`, of `kind`, when it has a weapon to tell `fired` of, for
 /// [`tell_fired`]: `None` for a ruin, which fires nothing, and for a kind with no weapon.
 ///
 /// # Errors
 ///
-/// [`crate::error::Code::Internal`] when the row lacks its combat memory.
-fn structure_ready(
+/// As [`asset_of`].
+fn structure_asset(
     world: &World,
-    row: usize,
     kind: StructureKind,
     ruined: bool,
-) -> Result<Option<u32>, Error> {
+    id: u32,
+) -> Result<Option<pharmakos_sim::knowledge::AssetId>, Error> {
     let armed = world
         .rules()
         .structure(kind)
@@ -686,36 +723,57 @@ fn structure_ready(
     if ruined || !armed {
         return Ok(None);
     }
-    let arms = column(world.structures().arms().get(row), "structure", "arms")?;
-    Ok(Some(arms.ready_at))
+    asset_of(pharmakos_sim::knowledge::AssetId::of_structure(
+        pharmakos_sim::tables::StructureId::new(id),
+    ))
+    .map(Some)
 }
 
-/// Writes `ViewEntity.fired` on `listed`, the last field of an entity, for an armed asset whose
-/// weapon can fire again from the tick `ready_at` (`None` for one with no weapon): `true`, in a
-/// Push (`in_push`), when it fired since `viewer`'s last complete listing, in which it was listed
-/// too and which was no more than `FIRED_GAP_TICKS` before ([`ViewFeed::fired`], which records it
-/// either way). The value itself is never told, so
-/// nothing of what the asset did out of this viewer's sight is (the watch pass's W3b,
-/// decisions-log item 283); it goes out with the asset, under the fog that lets the asset out.
+/// Writes `ViewEntity.fired` on `listed`, the last field of an entity, for an armed asset
+/// (`asset`, `None` for one with no weapon) of seat `owner`: `true`, in a Push (`in_push`), when
+/// `viewer` may be told it fired since its last complete listing ([`ViewFeed::fired`]): at a
+/// tick when the viewer owned it, its sensors covered it, or its fog was lifted (decisions-log
+/// item 289, which replaced item 283's window). It goes out with the asset, under the fog that
+/// lets the asset out.
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] when the feed loses the viewer's slot.
-fn tell_fired(
+fn tell_fired<V: Vision>(
     views: &mut ViewFeed,
+    filter: &FogFilter<'_, V>,
     viewer: Viewer,
-    handle: &str,
+    (fired, owner): (Option<(usize, u32)>, Option<u8>),
     listed: &mut Json,
     in_push: bool,
-    ready_at: Option<u32>,
 ) -> Result<(), Error> {
-    let Some(ready_at) = ready_at else {
+    let Some(gun) = fired else {
         return Ok(());
     };
-    if views.fired(viewer, handle, ready_at)? && in_push {
+    if in_push && views.fired(viewer, gun, owner, filter.policy())? {
         extend(listed, vec![(String::from("fired"), Json::Bool(true))])?;
     }
     Ok(())
+}
+
+/// An armed asset's slot in the Push's shot table and its id, for [`tell_fired`], or `None`
+/// for an asset with no weapon.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for an armed asset with no slot: the sim and the gateway
+/// disagreeing about its rows.
+fn fire_slot(
+    world: &World,
+    asset: Option<pharmakos_sim::knowledge::AssetId>,
+) -> Result<Option<(usize, u32)>, Error> {
+    let Some(asset) = asset else {
+        return Ok(None);
+    };
+    world
+        .shot_slot(asset)
+        .map(|slot| Some((slot, asset.raw())))
+        .ok_or_else(|| Error::internal("an armed asset the view lists has no shot slot"))
 }
 
 /// `fields` written after what [`entity`] wrote, in field order.
@@ -985,8 +1043,9 @@ fn visible_structures<V: Vision>(
             at,
             condition,
         );
-        let ready_at = structure_ready(world, row, kind, ruined)?;
-        tell_fired(views, viewer, &handle, &mut listed, in_push, ready_at)?;
+        let asset = structure_asset(world, kind, ruined, id)?;
+        let fired = fire_slot(world, asset)?;
+        tell_fired(views, filter, viewer, (fired, owner), &mut listed, in_push)?;
         out.push(listed);
     }
     Ok(())

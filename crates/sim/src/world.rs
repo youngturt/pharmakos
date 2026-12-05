@@ -50,7 +50,7 @@ pub mod site;
 #[path = "support.rs"]
 pub mod support;
 
-pub use combat::{CombatCounts, CombatDrop, FireRefused, Roe};
+pub use combat::{CombatCounts, CombatDrop, FireRefused, Roe, Shot};
 
 use crate::bore::Bore;
 use crate::chunks::ChunkDigests;
@@ -421,6 +421,14 @@ pub(crate) const fn seat_beacon_limit_of(seats: u32) -> u32 {
 #[must_use]
 pub const fn seat_cable_room_of(seats: u32) -> u32 {
     crate::cable::seat_cable_room_of(seat_beacon_limit_of(seats))
+}
+
+/// The room of the tick's shot list ([`World::shots`]): one shot for each
+/// asset that can fire on a tick (a unit, a structure or a core), since a
+/// weapon's cooldown is at least a tick, so one tick fires at most one shot a
+/// firer.
+fn shot_room_of(units: u32, beacons: u32) -> usize {
+    crate::math::index::row(units.saturating_add(STRUCTURE_ROWS).saturating_add(beacons))
 }
 
 /// How many cables the cable table may ever hold in a match of `seats` seats:
@@ -841,6 +849,11 @@ pub struct World {
     /// What the tick reported. **Derived output, never hashed** — see
     /// [`crate::events`].
     events: EventBus,
+    /// The shots the tick just run fired, in firing order ([`World::shots`]).
+    /// **Derived output, never hashed and never snapshotted**, as `events`
+    /// is; emptied as each tick opens. Its room is one shot a firer a tick
+    /// ([`shot_room_of`]), since a weapon's cooldown is at least a tick.
+    shots: Reserved<Shot>,
     /// Each seat's commander, or [`UnitId::NONE`] for a seat with none.
     /// Derived from the unit table: a commander's row is never freed (S2's
     /// plan, E1), so it is built once and rebuilt on a restore.
@@ -1760,6 +1773,7 @@ impl World {
             settlement: Reserved::with_capacity(crate::math::index::row(config.seats)),
             quartermaster: SingleTreasury,
             events: EventBus::with_capacity(EVENT_BUS_CAPACITY),
+            shots: Reserved::with_capacity(shot_room_of(unit_ceiling, beacon_limit)),
             commanders,
             beacon_alive,
             unit_limit: unit_ceiling,
@@ -2008,6 +2022,8 @@ impl World {
                 self.seats.len(),
             )));
         self.licences.reserve_for(self.seats.len());
+        self.shots
+            .reserve_total(shot_room_of(self.unit_limit, self.beacon_limit));
         let cables = cable_room_of(self.seats.len());
         self.cables.reserve_rows(cables);
         self.network.reserve(self.beacon_limit, cables);
@@ -5074,6 +5090,47 @@ impl World {
         self.events.clear();
     }
 
+    /// The shots the last tick fired, in firing order (decisions-log item
+    /// 289): derived output a host reads after each tick, never hashed or
+    /// saved. Emptied as the next tick opens.
+    #[must_use]
+    pub fn shots(&self) -> &[Shot] {
+        self.shots.as_slice()
+    }
+
+    /// How many assets can fire on one tick, each at most once: the room of
+    /// [`World::shots`], and the number of slots a host keeps one gun's last
+    /// shot in ([`World::shot_slot`]).
+    #[must_use]
+    pub fn shot_room(&self) -> usize {
+        shot_room_of(self.unit_limit, self.beacon_limit)
+    }
+
+    /// The slot below [`World::shot_room`] that an armed asset's row keeps:
+    /// the units' rows first, then the structures', then the beacons'. A row
+    /// is one gun at a time, so a host keeping the last shot of each gun in
+    /// its row's slot, with the id that tells one generation from the next,
+    /// never runs out of room. `None` for an asset of no armed kind, or a row
+    /// past its table's room.
+    #[must_use]
+    pub fn shot_slot(&self, asset: AssetId) -> Option<usize> {
+        let row = match asset.row() {
+            Ok(row) => row.index(),
+            Err(_) => return None,
+        };
+        let units = crate::math::index::row(self.unit_limit);
+        let structures = crate::math::index::row(STRUCTURE_ROWS);
+        let beacons = crate::math::index::row(self.beacon_limit);
+        match asset.tag() {
+            AssetId::TAG_UNIT => (row < units).then_some(row),
+            AssetId::TAG_STRUCTURE => (row < structures).then(|| units.saturating_add(row)),
+            AssetId::TAG_BEACON => {
+                (row < beacons).then(|| units.saturating_add(structures).saturating_add(row))
+            }
+            _ => None,
+        }
+    }
+
     /// Which unit is `seat`'s commander, or `None` for a seat with none.
     ///
     /// A seat beyond the map's occupied zones is seated but unplaced and has
@@ -5429,6 +5486,7 @@ impl World {
             return Err(TickError::MisfitScratch);
         }
         self.tick = self.tick.next().ok_or(TickError::PastTheLast)?;
+        self.shots.clear();
         self.work.reset();
         self.repairer.start_tick();
         self.open_phase = Some(0);
@@ -8422,6 +8480,8 @@ impl World {
         // resumed feed a function of the restored state rather than of whatever
         // this world had been doing before.
         self.events.reset(self.tick);
+        // The shots of a tick this world never ran are not its to tell.
+        self.shots.clear();
         self.touched = Reserved::with_capacity(crate::math::index::row(self.voxels.chunk_count()));
         self.support = support;
         // The query scratch is sized the same way, and for the same reason: a

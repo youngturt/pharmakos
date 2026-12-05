@@ -374,9 +374,9 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    whole-number arithmetic, its own lengths the one time it computes with,
    `tests/no_arithmetic.rs`' `WAVE_MODULE`), `sound.rs` in full (`Ear`, `Cue`, `Unheard`,
    `EVENT_SOUNDS`, `VOICES`, `MAX_QUEUED`, `voices`: a cue is a feed row told at a place, or,
-   between two complete views of an asset, the gateway's word that it fired (a shot, at the gun;
-   the watch pass's `gunfire`, decisions-log item 283), a hit-point drop or a structure going
-   up, heard only in a Push that is not skipping; `view.rs`' `Entity.fired`, carried as sent,
+   the gateway's word that a gun fired where the seat saw it fire (a shot, at the gun; the watch
+   pass's `gunfire`, decisions-log items 283 and 289), or, between two complete views of an
+   asset, a hit-point drop or a structure going up, heard only in a Push that is not skipping; `view.rs`' `Entity.fired`, carried as sent,
    and `marks_and_weapon_fit`, its refusal on anything but a unit, a structure or a beacon), the bridge's `sound_bank`, `sound_cues`,
    `sound_kinds` and `sound_unheard` and its hand-off of the feed's rows and each complete view,
    with the ear forgotten at `watch_begin`, rebased at a keyframe and its rows cleared at a
