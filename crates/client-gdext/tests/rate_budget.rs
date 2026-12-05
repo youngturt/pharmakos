@@ -70,6 +70,7 @@ fn own_commander() -> Entity {
         holdfast: None,
         cable: None,
         marked_by: Vec::new(),
+        fired: false,
     }
 }
 

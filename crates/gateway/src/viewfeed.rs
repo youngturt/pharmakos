@@ -74,7 +74,9 @@ use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
 use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::voxels::VoxelStore;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use pharmakos_sim::math::quantity::Tick;
 
 use crate::error::Error;
 use crate::feed::{EntityPlace, ViewCursor};
@@ -273,6 +275,16 @@ struct ViewerState {
     /// The view's `v_N` handles for other seats' beacons a seat holds no
     /// `e_NN` for yet ([`ViewFeed::beacon_name`]).
     unnamed: Vec<(u32, String)>,
+    /// Each armed asset of this viewer's last complete listing, by its
+    /// handle, with the tick from which its weapon could fire again then
+    /// ([`ViewFeed::fired`]); and the same, being gathered for the listing
+    /// under way.
+    readiness: BTreeMap<String, u32>,
+    readiness_next: BTreeMap<String, u32>,
+    /// The world's tick at this viewer's last complete listing, or `None`
+    /// before one: a listing more than [`FIRED_GAP_TICKS`] after it compares
+    /// with nothing.
+    readiness_at: Option<Tick>,
 }
 
 impl ViewerState {
@@ -296,6 +308,9 @@ impl ViewerState {
             shells_minted: 0,
             beacons: Vec::new(),
             unnamed: Vec::new(),
+            readiness: BTreeMap::new(),
+            readiness_next: BTreeMap::new(),
+            readiness_at: None,
         }
     }
 }
@@ -341,6 +356,16 @@ struct HeldSerial {
     viewer: Viewer,
     next: u64,
 }
+
+/// The longest gap, in world ticks, between two of a viewer's listings across
+/// which a shot is told (`ViewEntity.fired`; the watch pass's W3b,
+/// decisions-log item 283): about one view of a client watching at its
+/// fastest speed, so what is told is at most what a shot within one such view
+/// says, the granularity at which an asset's place is told already. A longer
+/// gap tells nothing.
+///
+/// PLACEHOLDER: the longest gap across which a shot is told — OWNER, at the watch pass's demo.
+pub const FIRED_GAP_TICKS: u32 = 10;
 
 /// The derived view state for one hosted match.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -935,6 +960,75 @@ impl ViewFeed {
             .get(slot(chunk)?)
             .cloned()
             .ok_or_else(|| unmapped(chunk))
+    }
+
+    /// A listing of entities for `viewer` begins at the world's tick `now`:
+    /// nothing is gathered for it yet, and when this viewer's last complete
+    /// listing was more than [`FIRED_GAP_TICKS`] ago it compares with nothing,
+    /// so a shot made in a gap this viewer did not look through is never told
+    /// ([`ViewFeed::fired`]).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the viewer's slot is lost.
+    pub fn begin_listing(&mut self, viewer: Viewer, now: Tick) -> Result<(), Error> {
+        let state = self.slot(viewer)?;
+        state.readiness_next.clear();
+        if state
+            .readiness_at
+            .is_none_or(|last| now.since(last) > FIRED_GAP_TICKS)
+        {
+            state.readiness.clear();
+        }
+        Ok(())
+    }
+
+    /// Whether the armed asset `viewer` calls `handle`, whose weapon can fire
+    /// again from the tick `ready_at`, fired since this viewer's last complete
+    /// listing: listed there too, that listing no more than
+    /// [`FIRED_GAP_TICKS`] before this one, and ready later now, since only a
+    /// shot moves an asset's readiness on (the watch pass's W3b, decisions-log
+    /// item 283). Gathered for the next listing to compare with. An asset this
+    /// viewer was not shown last time has not fired as far as it may be told.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the viewer's slot is lost.
+    pub fn fired(&mut self, viewer: Viewer, handle: &str, ready_at: u32) -> Result<bool, Error> {
+        let state = self.slot(viewer)?;
+        let fired = state
+            .readiness
+            .get(handle)
+            .is_some_and(|before| ready_at > *before);
+        state.readiness_next.insert(handle.to_owned(), ready_at);
+        Ok(fired)
+    }
+
+    /// `viewer`'s listing of entities, begun at the world's tick `now`, is
+    /// complete: what it gathered is what the next listing compares with
+    /// ([`ViewFeed::fired`]). A listing counts once the gateway has built it,
+    /// whether or not the client fetches every page of it.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the viewer's slot is lost.
+    pub fn end_listing(&mut self, viewer: Viewer, now: Tick) -> Result<(), Error> {
+        let state = self.slot(viewer)?;
+        state.readiness = core::mem::take(&mut state.readiness_next);
+        state.readiness_at = Some(now);
+        Ok(())
+    }
+
+    /// This viewer's state, made on first sight of it.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the slot just made is not there.
+    fn slot(&mut self, viewer: Viewer) -> Result<&mut ViewerState, Error> {
+        let index = slot_of(&mut self.viewers, viewer);
+        self.viewers
+            .get_mut(index)
+            .ok_or_else(|| Error::internal("the view feed lost the viewer slot it had just made"))
     }
 
     /// This viewer's opaque handle for a unit, minted on first sighting.

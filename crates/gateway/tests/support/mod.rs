@@ -721,3 +721,47 @@ pub fn write_golden(case: &str, rendered: &str) {
         committed.display()
     );
 }
+
+/// A hosted two-seat match whose opening world `edit` changed, resumed from that world's
+/// snapshot, in round 1's Lull with Pushes of `segment_ms`: a test's way to set the world up
+/// as the game could not by itself.
+pub fn edited(
+    segment_ms: i32,
+    edit: impl FnOnce(&mut pharmakos_sim::world::World),
+) -> pharmakos_gateway::surface::Surface {
+    use pharmakos_sim::runner::MatchSettings;
+    use pharmakos_sim::tables::SeatId;
+    let opening = hosted(2, segment_ms, 3);
+    let mut world = opening.host().expect("hosted").world().clone();
+    edit(&mut world);
+    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
+        .expect("a world between ticks")
+        .to_bytes()
+        .expect("it encodes");
+    let mut surface = pharmakos_gateway::surface::Surface::new(
+        MATCH,
+        SEED,
+        rules(),
+        pharmakos_gateway::fog::FogPolicy::fogged(),
+        &[SeatId::new(0), SeatId::new(1)],
+    )
+    .expect("a match id");
+    let config = pharmakos_sim::world::WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![segment_ms],
+            round_limit: 3,
+            first_round: None,
+        },
+    };
+    let mut host = pharmakos_gateway::host::Host::open(&config, None).expect("a match");
+    host.resume(&bytes).expect("the edited snapshot resumes");
+    surface.attach(host).expect("attached");
+    surface
+        .set_phase_remaining_ms(pharmakos_sim::math::quantity::Ms::new(FIRST_LULL_MS))
+        .expect("a custom match takes a countdown");
+    surface.open_lull().expect("the Lull");
+    surface
+}
