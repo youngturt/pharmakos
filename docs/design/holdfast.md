@@ -61,7 +61,8 @@ grade or an order over any medium.
    behind the list, and a Sentry with no true card holds its fire.
 2. A card reads only what its machine's own sensors read and the marks sent to it, and acts only
    through what that machine has. Nothing arrives clever: a card may use only the words that the
-   grade in force at its Stake allows (section 6).
+   grade in force at its Stake allows (section 6), and, from S4's second half, an alg only where
+   its seat holds it (decisions-log item 290; section 21).
 3. The commander's **playbook** is unchanged, and it is also how a rote travels: the commander
    installs a rote at a Stake by hand, as one more row of a visit, and the sealed playbook
    carries the rote inside it.
@@ -365,11 +366,16 @@ owner as its own batch:
 - A Stake that broadcasts can be overheard by an enemy listener. The Ledger then declares its key
   **Lapsed**: the Stake is off the radio, and keeps its cables, until a Keybearer re-keys it on
   site. A Stake may listen without broadcasting, which cannot be overheard.
-- A Lapsed Stake, and only a Lapsed Stake, can be tampered with by an enemy Keybearer who walks in
-  and stands at it. If that finishes, the Ledger casts the Stake out: it is **Outcast**, back to
-  raw cards, until its own Keybearer purges it. This is the title's rite: the turned Stake is
-  driven out so that the network stays clean.
-- Marks carry the medium that brought them, so a card can trust cable and doubt radio.
+- *Changed by decisions-log item 290 (10):* tampering needs no Lapsed key-core. Only a commander
+  tampers, by hand, at any enemy machine or key-core it reaches (section 21; `study.md` section
+  3.5). Building it as a milestone of its own (M6), apart from this batch, is proposed and held for
+  the owner: it changes point 37's placing and point 63's grouping (`s4-plan.md` section 8.8).
+  Proposed for this batch (held): whether, with radio, a Lapsed key-core takes tampering acts at
+  half time. Whether a finished act also makes the Ledger cast a Stake out, **Outcast**, back to
+  raw cards until its own Keybearer purges it, stays the radio batch's (section 20, item 3).
+- Marks carry the medium that brought them, so a card can trust cable and doubt radio. Every
+  contact that arrives by radio is unconfirmed, by the rule a Stake in doubt already follows
+  (decisions-log item 290 (12); `study.md` section 3.7).
 - Kept for that batch: what radio is for when cable reaches everywhere a seat holds (one answer
   proposed in review: anything that moves hears marks only by radio); forged marks; and whether a
   seat may cast out its own Stake.
@@ -477,7 +483,7 @@ owner as its own batch:
 | A Sworn Stake loses every join. | The oath stays on the record and is out of force: the Stake works as Vouched until Commissioned is in force again. |
 | Can the Ledger refuse to enter a Stake? | No. Every Stake standing at the settlement is entered, lit or dark, attacked or not. |
 | Can the enemy see which Stake is my guarantor? | Not directly. It sees grades in force on Stakes it can see, and can guess from the map. |
-| Does trust carry between matches? | Not in the three towers (the main session's call; the owner can veto). Rotes do: a player's rotes are files in their library. What carries between matches is the owner's open question (points 22 and 23, item 226; section 20). |
+| Does trust carry between matches? | Not in the three towers (the main session's call; the owner can veto). Rotes do: a player's rotes are files in their library. What carries between matches is the owner's open question (points 22 and 23, item 226; section 20), deferred by the owner until it can be investigated in full (item 290 (7)). |
 | Does a commander's rank carry between matches? | Open, for S5 (section 20). |
 
 ## 15. Engineering decisions
@@ -527,22 +533,28 @@ owner as its own batch:
 
 ## 16. Later stages
 
-**S4's second half.** Surety (section 7); every gun onto cards (item 229, point 51); each machine
-sensing for itself; then radio with the Signal spar, and the trust phase of section 11. It is
-planned when the three towers closes (`s4-plan.md`, section 8).
+**S4's second half.** Planned in `s4-plan.md` section 8 (decisions-log item 290): Easy as a
+doctrine and the shipped ladder; every gun onto cards (item 229, point 51); the player's own
+Steward, with surety (section 7); research; tampering (section 21; as a milestone of its own,
+proposed and held for the owner); each machine sensing for itself; then radio with the Signal
+spar, and the trust phase of section 11.
 
 **S5 "Commanders".** A commander holds rank, not holdfast. Rank decides what a commander may
 press: any Keybearer vouches; a veteran underwrites, commissions and takes oaths (decided, for
 S5's plan to confirm). Each Stake records who pressed it. The roster becomes who walks where, and
 the defeat rule of section 9 counts the last of them.
 
-**Bound (S5).** Open. Two candidates, both keeping touch to change:
+**Bound (S5).** Open. Three candidates, all keeping touch to change:
 
 - (a) The live mind takes residence in one key-core (the spec: "A human or a mind may pilot one;
   the key-core only cares that it is physically present") and may choose and rewrite rotes at
   that Stake only. It is the seat's most valuable target.
 - (b) The live mind is attached to a Keybearer and makes that commander's on-site choices; its
   words reach a key-core only through a body that walks there.
+- (c) Bound as the last step of a research line, granted on the longest witnessed record
+  (`study.md` sections 3.3 and 6.5), so that a live mind is earned the way an alg is. Offered by
+  decisions-log item 290's design work as a candidate only; Bound's form stays the owner's open
+  question (section 20, item 4).
 
 An outside program at a seat is already approved, as the external seat (item 229, point 44). What
 Bound adds is acting during a Push, which changes the rule "no manual control" (AGENTS.md section
@@ -597,13 +609,18 @@ other coined word is decided and the owner's to keep or change.*
   vouched and Warm start. "Cable", not "line", because the Handfast Line is a faction; not
   "conduit", because the live conduit is a planned feature; not "wire" in code.
 - **"Licence"** stays, for now, the Ledger's unlock of a structure for a seat (the Resonance
-  Spire). It is a different mechanism from holdfast, and it no longer unlocks any card.
+  Spire). It is a different mechanism from holdfast, and it unlocks no card. From S4's second
+  half the Ledger also **grants algs**, the judgements a card may use where its seat holds them;
+  the sim records a grant in the same table, whose code and wire name is `Licence`, but the game's
+  word for it is "grant", not "licence" (decided, decisions-log item 290; `study.md` section 3.1).
+  An alg says what a card may do, the grade in force where it may run.
 
 **Lore checks owed at the lore pass** (open): "Holdfast: Nations At War" is, from memory and
 unchecked, a published game's title; here holdfast is a term inside the game, not a title.
 "Sentry" is to be checked against the spec's banned "Sentinels". "Mark" already names the
 commander's own broadcast of a target; a Stake's mark is the same idea from a machine, and the
-lore pass decides whether they share the word.
+lore pass decides whether they share the word. *Item 290:* `terms.md` now keeps the word's senses
+apart ("The senses of 'mark'").
 
 **Known weak points.** Each is measured by the AI play harness before its slice closes
 (`s4-plan.md`, section 7).
@@ -636,17 +653,53 @@ lists calls the main session has decided, which the owner can veto.
    57's price as put covered the guarantor too, and the design's earlier wording ("a guarantor and
    its wards cannot be commissioned") is wider. It matters only once surety is built, in S4's
    second half.
-3. **The radio batch:** Lapsed, Outcast, tamper, forged marks, whether a seat may cast out its own
-   Stake, what radio is for when cable reaches everywhere a seat holds, and whether point 57's
-   price as put still binds radio (until that batch says otherwise it stands, on the main
-   session's reading; section 7).
+3. **The radio batch:** Lapsed, Outcast, forged marks (whether tampering leaves the batch for a
+   milestone of its own is proposed and held, decisions-log item 290 (10) and (16)), the two
+   proposals of `study.md` section 6.3, whether a seat may cast out its own Stake, what radio is
+   for when cable reaches everywhere a seat holds, and whether point 57's price as put still binds
+   radio (until that batch says otherwise it stands, on the main session's reading; section 7).
 4. **Bound's form** (section 16), for S5.
 5. **Whether a commander's rank, and anything else, carries between matches.** The owner's points
-   22 and 23 (item 226) leave it open.
+   22 and 23 (item 226) leave it open, and the owner deferred it again (item 290 (7)).
 6. **The lore pass's checks** (section 19).
-7. **The form of the starter bots** (item 229, point 46).
+7. **The form of the starter bots** (item 229, point 46). Answered by the owner on 2026-12-05:
+   one card grammar at three clocks (decisions-log item 290 (1)). The number stays so the list
+   keeps its order.
 8. **Smaller calls made here, decided; the owner can veto each** (not held in item 229 (12)): an
    enemy sees a Stake's grade in force and nothing else; "licence" stays the word for a
    structure's unlock; slice 3's Mark is built although, until each machine senses for itself,
    its only use is firing outside a Sentry's own arc; trust does not carry between matches in the
    three towers (section 14).
+
+## 21. Research and tampering
+
+*Ruled and decided in decisions-log item 290; the design is `study.md`, and it is planned for
+milestones M5 and M6 of S4's second half (`s4-plan.md` sections 8.7 and 8.8). Tampering's own
+milestone, M6, is proposed and held for the owner.*
+
+- **The record beside holdfast.** Holdfast says where a word may run; research says which words a
+  seat holds at all. A seat earns **algs** (arming, clear line, clear blast, target choice) and
+  the kin tag at a **Proving House** on a vouched Stake, by **proof**: time online, witnessed, and
+  challenges passed. Two keys, never mixed: a card needs both the grade in force and the alg, and
+  a card naming an alg its seat does not hold is refused at the seal (decisions-log item 290
+  (12)).
+- **In doubt.** An enemy commander's hand seen at a Stake, or its House's log catching a machine
+  acting against its installed rote, is an unexplained **mark against** the Stake, and leaves it
+  **in doubt**: its marked contacts become **unconfirmed** (shown, never fired on alone), as
+  radio's reports will be. It keeps its grade, still hears its network and defends itself. Being
+  attacked is never a mark against a Stake, and neither is its own machines' fire on its seat
+  (decided). "Set apart" keeps the meaning section 8 gives it.
+- **The scan.** Doubt ends only when the Stake's own commander **scans** it: a press whose time
+  scales with what it finds, which says what it found, restores a clean base of trust and leaves
+  the pressed record and the grade as they were (rule 2).
+- **Tampering, by commanders only.** An enemy commander standing in reach can strip a machine to
+  its factory rote, plant a hidden card (**a sleeper**) in a machine running an alg its own seat
+  holds, or **seed** a key-core, so that machines raised at the Stake afterwards carry a sleeper
+  (the sleepers are a working draft, held). No unit, drone or machine can, and no Lapsed
+  key-core is needed (section 11, changed there). No act makes a machine or a Stake answer to
+  the toucher's seat in S4; that waits for beacon capture's placing at S4's close (item 227, point
+  37). The birthright still holds below every card (section 9).
+- **Held** (`study.md` section 9): tampering as a milestone of its own, apart from radio; a
+  sleeper's effects, what wakes it and what each side is told of it; whether an enemy hand should
+  ever wipe a pressed grade (built: the grade stays, keeping point 57's rule 2); the radio batch's
+  proposals; turning and capture; carry-over between matches.
