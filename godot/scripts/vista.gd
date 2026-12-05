@@ -146,6 +146,15 @@ const DASH := 1.2
 const MARK_LINE_COLOUR := Color(1.0, 0.30, 0.85, 0.85)
 const MARK_FROM_LIFT := 9.0
 const MARK_TO_LIFT := 2.0
+## A cable as a ribbon draped over the ground of each column its line crosses (the watch pass's
+## W5c, decisions-log item 284): its half-width and its lift over the ground, in voxels; and how
+## fast a mark's dashes run from the Stake to the unit, in voxels per second.
+## PLACEHOLDER: the ribbon's width and lift and the mark's pulse — OWNER, at the watch pass's demo.
+const RIBBON_HALF_WIDTH := 0.45
+const RIBBON_LIFT := 0.15
+const MARK_PULSE_RATE := 4.0
+## How far over the ribbon a cut's cross stands, so it is drawn over it, in voxels.
+const CUT_LIFT := 0.1
 
 ## The seat this client plays, as the gateway spells a seat: `seat.0`. Empty for a
 ## spectator. Own against other is `owner == my_seat` and nothing more.
@@ -166,12 +175,32 @@ var _markers := {}
 ## Vector3i, or null where the view sent none}.
 var _cables := {}
 
+## Each cable's ground, by its id: the voxel a thing would stand in over each column of its run,
+## walked as the sim walks one, in order from its first end (`bridge.view_ground_line`); empty
+## where the view holds no ground in some column of it. Read again only when the cable's ends
+## move or the view brings chunks (`_ground_keys`, `_ground_stale`), never once a frame.
+var _cable_ground := {}
+var _ground_keys := {}
+var _ground_stale := true
+
+## The one node the cables' ribbons are drawn into, rebuilt once a view; its lowest and highest
+## vertex, for a check.
+var _ribbons: MeshInstance3D = null
+var ribbon_low := INF
+var ribbon_high := -INF
+
+## How far a mark's dashes have run, in voxels; it grows by the frame's time and wraps at a dash
+## and its gap.
+var _pulse := 0.0
+
 ## The one node the cables' and the marks' lines are drawn into, made on first need.
 var _links: MeshInstance3D = null
 
 ## How many points the last `_draw_links` drew, for the checks: a headless renderer keeps no
 ## mesh data to read back.
 var link_points := 0
+## How many vertices the cables' ribbons hold, three a triangle, for a check.
+var ribbon_points := 0
 
 @onready var bridge: Node = $Bridge
 @onready var rig: Node3D = $CameraRig
@@ -191,6 +220,10 @@ func configure() -> bool:
 ## Takes what the bridge said about one view page. On a completing page the markers are
 ## replaced by its entity list.
 func take_view(view: Dictionary) -> void:
+	# New chunks may change the ground under a cable: its ribbon is read again.
+	var chunks: Variant = view.get("chunks", 0)
+	if (chunks is int and chunks > 0) or (chunks is Array and not (chunks as Array).is_empty()):
+		_ground_stale = true
 	if view.has("entities"):
 		_show(view["entities"], false)
 
@@ -318,16 +351,18 @@ func _process(delta: float) -> void:
 		elif Vector2(step.x, step.z).length() > TURN_AFTER:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(step.x, step.z), weight)
 		node.position = node.position.lerp(goal, weight)
+	_pulse = fmod(_pulse + MARK_PULSE_RATE * delta, DASH * 2.0)
 	_draw_links()
 
 
-## The cables the view sent (S4's slice 3): `id`, `ends` (the two beacon ids), `whole`, and
-## `cut_at` where the view sent one, for the checks to read what is drawn.
+## The cables the view sent (S4's slice 3): `id`, `ends` (the two beacon ids), `whole`, `ground`
+## (how many columns of ground its ribbon lies over; the watch pass's W5c), and `cut_at` where the
+## view sent one, for the checks to read what is drawn.
 func cables() -> Array:
 	var out := []
 	for id in _cables:
 		var cable: Dictionary = _cables[id]
-		var row := {"id": id, "ends": cable["ends"], "whole": cable["whole"]}
+		var row := {"id": id, "ends": cable["ends"], "whole": cable["whole"], "ground": (_cable_ground.get(id, []) as Array).size()}
 		if cable["cut_at"] != null:
 			row["cut_at"] = cable["cut_at"]
 		out.append(row)
@@ -341,10 +376,12 @@ func marked_by(id: String) -> Array:
 	return _markers[id]["marked_by"]
 
 
-## Redraws every cable's line and every mark's line from the markers as they stand this frame:
-## a cable between its two beacons' feet, a mark from its Stake's top to its unit. A line whose
-## end is not drawn as the kind it names (a beacon, a unit) is not drawn either. The cross of a
-## cut stands on the cable's line over the column the view sent: the view tells no height there.
+## Redraws, each frame, what moves with the markers: the straight line of every cable whose run's
+## ground the view does not hold (dashed when it is broken), the cross of every cut, over the
+## column the view sent and on its ground when the run is held, and every mark's dashed line from
+## its Stake's top to its unit, its dashes running towards the unit. A cable whose run's ground is
+## held is a ribbon (`_build_ribbons`, once a view). A line whose end is not drawn as the kind it
+## names (a beacon, a unit) is not drawn either.
 func _draw_links() -> void:
 	if _links == null:
 		_links = MeshInstance3D.new()
@@ -354,6 +391,8 @@ func _draw_links() -> void:
 		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		paint.vertex_color_use_as_albedo = true
 		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		# Drawn after the ribbons, so a cut's cross shows over its ribbon.
+		paint.render_priority = 1
 		_links.material_override = paint
 		_holder.add_child(_links)
 	var points := PackedVector3Array()
@@ -366,17 +405,14 @@ func _draw_links() -> void:
 			continue
 		var from: Vector3 = (_markers[String(ends[0])]["node"] as Node3D).position + lift
 		var to: Vector3 = (_markers[String(ends[1])]["node"] as Node3D).position + lift
-		if cable["whole"]:
-			_line(points, colours, from, to, CABLE_COLOUR)
-		else:
-			_dashes(points, colours, from, to, CABLE_BROKEN_COLOUR)
+		var ground: Array = _cable_ground.get(id, [])
+		if ground.size() < 2:
+			if cable["whole"]:
+				_line(points, colours, from, to, CABLE_COLOUR)
+			else:
+				_dashes(points, colours, from, to, CABLE_BROKEN_COLOUR)
 		if cable["cut_at"] is Vector3i:
-			var cut: Vector3i = cable["cut_at"]
-			var flat := Vector2(to.x - from.x, to.z - from.z)
-			var along := 0.0
-			if flat.length() > 0.0:
-				along = clampf(Vector2(cut.x + 0.5 - from.x, cut.y + 0.5 - from.z).length() / flat.length(), 0.0, 1.0)
-			var centre := from.lerp(to, along)
+			var centre := _cut_centre(cable["cut_at"], ground, from, to)
 			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, CUT_ARM), centre + Vector3(CUT_ARM, 0.0, CUT_ARM), CUT_COLOUR)
 			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, -CUT_ARM), centre + Vector3(CUT_ARM, 0.0, -CUT_ARM), CUT_COLOUR)
 	for id in _markers:
@@ -388,7 +424,7 @@ func _draw_links() -> void:
 			if not _is_kind(String(stake), "beacon"):
 				continue
 			var top: Vector3 = (_markers[String(stake)]["node"] as Node3D).position + Vector3(0.0, MARK_FROM_LIFT, 0.0)
-			_dashes(points, colours, top, unit, MARK_LINE_COLOUR)
+			_dashes(points, colours, top, unit, MARK_LINE_COLOUR, _pulse)
 	var mesh: ImmediateMesh = _links.mesh
 	mesh.clear_surfaces()
 	link_points = points.size()
@@ -399,6 +435,125 @@ func _draw_links() -> void:
 		mesh.surface_set_color(colours[index])
 		mesh.surface_add_vertex(points[index])
 	mesh.surface_end()
+
+
+## Builds every cable's ribbon over its run's ground into one mesh, once a view (`_show`): the
+## triangles of `ribbon_geometry` and a line along their middle, so a cable never thins to
+## nothing when the camera is far.
+func _build_ribbons() -> void:
+	if _ribbons == null:
+		_ribbons = MeshInstance3D.new()
+		_ribbons.name = "Ribbons"
+		var paint := StandardMaterial3D.new()
+		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paint.vertex_color_use_as_albedo = true
+		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_ribbons.material_override = paint
+		_holder.add_child(_ribbons)
+	var triangles := PackedVector3Array()
+	var triangle_colours := PackedColorArray()
+	var middle := PackedVector3Array()
+	var middle_colours := PackedColorArray()
+	for id in _cables:
+		var ground: Array = _cable_ground.get(id, [])
+		if ground.size() < 2:
+			continue
+		var whole: bool = _cables[id]["whole"]
+		var built := ribbon_geometry(ground, CABLE_COLOUR if whole else CABLE_BROKEN_COLOUR, not whole)
+		triangles.append_array(built["triangles"])
+		triangle_colours.append_array(built["triangle_colours"])
+		middle.append_array(built["middle"])
+		middle_colours.append_array(built["middle_colours"])
+	ribbon_points = triangles.size()
+	ribbon_low = INF
+	ribbon_high = -INF
+	for point in triangles:
+		ribbon_low = minf(ribbon_low, point.y)
+		ribbon_high = maxf(ribbon_high, point.y)
+	var mesh := ArrayMesh.new()
+	for part in [[triangles, triangle_colours, Mesh.PRIMITIVE_TRIANGLES], [middle, middle_colours, Mesh.PRIMITIVE_LINES]]:
+		if (part[0] as PackedVector3Array).is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = part[0]
+		arrays[Mesh.ARRAY_COLOR] = part[1]
+		mesh.add_surface_from_arrays(part[2], arrays)
+	_ribbons.mesh = mesh
+
+
+## A ribbon over `ground` (the sim-axes voxels a thing would stand in, one per column of a run,
+## each touching the last by a face) in `colour`: on each column a flat piece RIBBON_LIFT over
+## its ground, RIBBON_HALF_WIDTH either side of the run, reaching to the faces it shares with its
+## neighbours, a square cap at its middle so a turn leaves no gap, and a riser at each shared face
+## where the ground steps; with a line along the middle. `dashed`, every other column only, so
+## each dash is one column long. Answers `triangles`, `triangle_colours`, `middle` and
+## `middle_colours`.
+static func ribbon_geometry(ground: Array, colour: Color, dashed: bool) -> Dictionary:
+	var triangles := PackedVector3Array()
+	var middle := PackedVector3Array()
+	var count := ground.size()
+	for index in count:
+		if dashed and index % 2 == 1:
+			continue
+		var here := _over(ground[index])
+		var cap := Vector3(RIBBON_HALF_WIDTH, 0.0, 0.0)
+		var deep := Vector3(0.0, 0.0, RIBBON_HALF_WIDTH)
+		_quad(triangles, here - cap - deep, here + cap - deep, here + cap + deep, here - cap + deep)
+		for neighbour in [index - 1, index + 1]:
+			if neighbour < 0 or neighbour >= count:
+				continue
+			var there := _over(ground[neighbour])
+			var toward := Vector3(there.x - here.x, 0.0, there.z - here.z)
+			if toward.length() <= 0.0:
+				continue
+			var side := Vector3(-toward.z, 0.0, toward.x).normalized() * RIBBON_HALF_WIDTH
+			var face := here + toward * 0.5
+			_quad(triangles, here - side, here + side, face + side, face - side)
+			middle.append(here)
+			middle.append(face)
+			# The riser: from this column's height to the neighbour's, at the face they share,
+			# drawn once a pair, by the lower index.
+			if neighbour > index and not is_equal_approx(here.y, there.y):
+				var up := Vector3(face.x, there.y, face.z)
+				_quad(triangles, face - side, face + side, up + side, up - side)
+				middle.append(face)
+				middle.append(up)
+	var triangle_colours := PackedColorArray()
+	triangle_colours.resize(triangles.size())
+	triangle_colours.fill(colour)
+	var middle_colours := PackedColorArray()
+	middle_colours.resize(middle.size())
+	middle_colours.fill(colour)
+	return {"triangles": triangles, "triangle_colours": triangle_colours, "middle": middle, "middle_colours": middle_colours}
+
+
+## The quad `a b c d`, in order around it, as two triangles.
+static func _quad(triangles: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for corner in [a, b, c, a, c, d]:
+		triangles.append(corner)
+
+
+## The middle of the column `at` names (sim axes), RIBBON_LIFT over the ground there, in the
+## world's axes.
+static func _over(at: Vector3i) -> Vector3:
+	return Vector3(at.x + 0.5, at.z + RIBBON_LIFT, at.y + 0.5)
+
+
+## Where a cut's cross stands: over the column `cut` names, CUT_LIFT over the ribbon when `ground`,
+## the run's, holds that column (a cut is always on the run), otherwise on the straight line from
+## `from` to `to` at that column, as the straight line is drawn.
+static func _cut_centre(cut: Vector3i, ground: Array, from: Vector3, to: Vector3) -> Vector3:
+	for at in ground:
+		var held: Vector3i = at
+		if held.x == cut.x and held.y == cut.y:
+			return _over(held) + Vector3(0.0, CUT_LIFT, 0.0)
+	var flat := Vector2(to.x - from.x, to.z - from.z)
+	var along := 0.0
+	if flat.length() > 0.0:
+		along = clampf(Vector2(cut.x + 0.5 - from.x, cut.y + 0.5 - from.z).length() / flat.length(), 0.0, 1.0)
+	return from.lerp(to, along)
 
 
 ## A planned cable's line into `mesh` (S4's slice 3): dashes in `colour` between the beacons
@@ -437,16 +592,19 @@ static func _line(points: PackedVector3Array, colours: PackedColorArray, from: V
 	colours.append(colour)
 
 
-## A dashed line from `from` to `to` in `colour`: dashes of `DASH` with gaps of `DASH`.
-static func _dashes(points: PackedVector3Array, colours: PackedColorArray, from: Vector3, to: Vector3, colour: Color) -> void:
+## A dashed line from `from` to `to` in `colour`: dashes of `DASH` with gaps of `DASH`, the first
+## starting `shift` along it (0 to two dashes), so a shift that grows makes the dashes run.
+static func _dashes(points: PackedVector3Array, colours: PackedColorArray, from: Vector3, to: Vector3, colour: Color, shift: float = 0.0) -> void:
 	var length := from.distance_to(to)
 	if length <= 0.0:
 		return
 	var along := (to - from) / length
-	var start := 0.0
+	var start := shift - DASH * 2.0
 	while start < length:
+		var begin := maxf(start, 0.0)
 		var end := minf(start + DASH, length)
-		_line(points, colours, from + along * start, from + along * end, colour)
+		if end > begin:
+			_line(points, colours, from + along * begin, from + along * end, colour)
 		start += DASH * 2.0
 
 
@@ -509,6 +667,25 @@ func _show(entities: Array, snap: bool) -> void:
 		if not seen.has(id):
 			_markers[id]["node"].queue_free()
 			_markers.erase(id)
+	# Each cable's run's ground: read again when its ends moved or the view brought chunks, and
+	# kept otherwise; then the ribbons, once a view.
+	var kept := {}
+	var keys := {}
+	for id in _cables:
+		var ends: Array = _cables[id]["ends"]
+		if ends.size() == 2 and _is_kind(String(ends[0]), "beacon") and _is_kind(String(ends[1]), "beacon"):
+			var a: Vector3i = _markers[String(ends[0])]["at"]
+			var b: Vector3i = _markers[String(ends[1])]["at"]
+			var key := "%s|%s" % [a, b]
+			keys[id] = key
+			if not _ground_stale and _ground_keys.get(id, "") == key and _cable_ground.has(id):
+				kept[id] = _cable_ground[id]
+			else:
+				kept[id] = bridge.view_ground_line(Vector2i(a.x, a.y), Vector2i(b.x, b.y))
+	_cable_ground = kept
+	_ground_keys = keys
+	_ground_stale = false
+	_build_ribbons()
 
 
 ## Whether a drawn marker still has the shape and colour `entity` asks for: its kind, its

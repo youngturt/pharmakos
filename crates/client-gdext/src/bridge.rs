@@ -53,7 +53,8 @@
 use std::fmt;
 
 use godot::builtin::{
-    GString, PackedByteArray, PackedInt32Array, VarArray, VarDictionary, Variant, Vector3, Vector3i,
+    GString, PackedByteArray, PackedInt32Array, VarArray, VarDictionary, Variant, Vector2i,
+    Vector3, Vector3i,
 };
 use godot::classes::{INode3D, Node3D};
 use godot::meta::ToGodot;
@@ -2221,6 +2222,33 @@ impl PharmakosBridge {
             }
             None => VarArray::new(),
         }
+    }
+
+    /// The ground under a cable's run from the column `from` to the column `to` (sim axes, x and
+    /// y), walked as the sim walks one (`view::run_columns`): one entry per column, in order from
+    /// `from`, each the voxel a thing would stand in there, sim axes. Empty where this client
+    /// holds no ground in some column of the run, so the vista draws the straight line instead;
+    /// empty too, with the reason in the log, before `configure` or for an end off the map.
+    #[func]
+    fn view_ground_line(&mut self, from: Vector2i, to: Vector2i) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(model) = self.view.as_ref() else {
+            godot_error!("[pharmakos] view_ground_line: call configure() first");
+            return out;
+        };
+        let run = self.panics.guard("view_ground_line", || {
+            model.ground_run([from.x, from.y], [to.x, to.y])
+        });
+        match run {
+            Some(Ok(Some(columns))) => {
+                for [x, y, z] in columns {
+                    out.push(&Vector3i::new(x, y, z).to_variant());
+                }
+            }
+            Some(Ok(None)) | None => {}
+            Some(Err(error)) => godot_error!("[pharmakos] view_ground_line: {error}"),
+        }
+        out
     }
 
     /// The voxel of ground under a ray from the camera (`origin` and `direction` in the
