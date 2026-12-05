@@ -18,6 +18,9 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- A cut cable tells its seat what cut it, and where, only when the seat saw the cut. A cut out
+  of sight is told as the link going down: the feed says a cable no longer joins two of your
+  Stakes, and the map shows the cable broken, with no mark of where.
 - You hear a gun fire exactly when your seat saw it fire: a gun that slips out of sight is not
   heard, and one that comes into sight firing is, however often the screen updates.
 - A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
@@ -27,6 +30,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   memos' heading, and the ones from earlier rounds are listed under "Earlier notes". Saves move to
   format version 8, which keeps each memo's round; a version-7 save still loads, its memos listed
   as earlier notes whose round was not recorded.
+- A narrator's caption over the vista in a Push: one line at a time, in large type low across
+  the screen like a subtitle, saying what just happened in your own words ("Your Sentry downed Easy's Raider.",
+  "Easy's beacon is destroyed."), only ever about what your seat was shown, picked by the same
+  priorities the Director camera uses, and never the same line twice running.
 - The match is heard in a Push: every shot of a gun you can see, hits, blasts, kills,
   structures going up and finished, placed beacons and cables each have a sound, played where
   it happened, so the far side of the map is quiet. You hear only what your seat is told or

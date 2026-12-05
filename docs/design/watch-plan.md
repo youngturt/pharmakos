@@ -157,6 +157,10 @@ to AGENTS.md section 3 rule 4)
   (2) had kept it there), and adds a narrator's voice beside the crew-talk framing those items
   ruled: the main session's reading of "commentary" (the owner can veto). Captions go to the
   lobby's human seat; a test pins that Easy reads none.
+- Built, W4 (decisions-log item 286; its merge held for the owner's word on the commentary form):
+  `Event.caption`, written per reader at read time from facts kept at publish, to the human
+  seat's own client alone; the narrator shows one at a time, ranked by the director's
+  priorities.
 
 ### W5b `memos` and W5c `cables` (W5b two reviews, the save and the wire; W5c one)
 

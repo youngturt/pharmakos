@@ -133,6 +133,10 @@ struct ListeningSeat {
 }
 
 impl BuiltInSeat for ListeningSeat {
+    fn title(&self) -> pharmakos_gateway::strings::SeatTitle {
+        pharmakos_gateway::strings::SeatTitle::Easy
+    }
+
     fn plan(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json) {
         let heard = Arc::clone(&self.heard);
         let mut listening = |request: &Request| {

@@ -400,7 +400,23 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    comparison of the memo's round with the round the recap settles, `GetRecapResponse.round`,
    both as sent, with its refusal of a round of 0, past the settled round or in a recap that
    settles none), `editor_view.rs`' `when` key, `lobby.gd`'s `MEMO_GROUPS` and `recap_text_of`'s
-   groups, and `strings.gd`'s `lobby_recap_memos_earlier` and `lobby_recap_memos_not_kept`. The client may compose a JSON Patch from a click; a verdict, a
+   groups, and `strings.gd`'s `lobby_recap_memos_earlier` and `lobby_recap_memos_not_kept`; and, from
+   the watch pass's `voice` (decisions-log item 286), the narrator, which draws the gateway's
+   captions as sent and chooses only which one is on screen and when: `narrator.rs` in full
+   (`Rules`, `RULES`, `Unshown`, `Narrator`: a caption ranked by its row's kind through
+   `director.rs`' `rank_of`, held for `hold_us` unless outranked, waiting no longer than
+   `fresh_us`, at most `max_waiting` waiting, a caption whose words are on screen, waiting or
+   shown within `repeat_us` dropped as a repeat, shown only from a watched Push, each one
+   unshown counted by why; and `Watching`, whether the feed's rows are a Push's played without
+   skipping, a watched Push's last rows, read in its recap or at the match's end, included,
+   which the ear asks too), `rig.rs`' `EventRow.caption`, carried as sent, the bridge's
+   `narrator_caption`, `narrator_unshown`, `watching`, the row dictionary's `caption` key, its
+   hand-off of the feed's rows and its fresh narrator at `watch_begin`, `lobby.gd`'s
+   `_caption`, `_draw_caption` (kept clear of the editor's panel while it is open) and
+   `CAPTION_FONT_SIZE`, `CAPTION_OUTLINE`, `CAPTION_BOTTOM` and `CAPTION_MARGIN`, hidden by
+   `_offer_chooser`; and the checks `client_check.gd`'s `_check_the_narrator`,
+   `watch_check.gd`'s captions in its director leg and its ended-match leg
+   (`_captions_on_screen`, `_captions_by_kind`) and `tests/feed_kinds.rs`' `every_kind_the_gateway_captions_has_a_rank`. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,

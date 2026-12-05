@@ -273,7 +273,8 @@ pub struct CableLine {
     pub ends: [String; 2],
     /// Whether it is whole now, as the sim's network read it.
     pub whole: bool,
-    /// Where it is first missing, in the SIM's axes, on a cable that is not whole.
+    /// Where it is first missing, in the SIM's axes, on a cable that is not whole, where the
+    /// gateway tells it: only where the seat sees that column (decisions-log item 288).
     pub cut_at: Option<[i32; 3]>,
 }
 

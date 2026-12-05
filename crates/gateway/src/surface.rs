@@ -554,6 +554,9 @@ pub struct Surface {
     /// The seat the person at this machine plays, whom a Probation match's
     /// memos and guided pick are for. `None` with no human seat.
     human_seat: Option<SeatId>,
+    /// What captions call each seat a built-in operator plays, as the host
+    /// said ([`Surface::set_seat_title`]); a seat not here is "Seat N".
+    seat_titles: Vec<(SeatId, crate::strings::SeatTitle)>,
     /// The player's own library (decisions-log item 263), which only the
     /// lobby's host keeps ([`Surface::keep_player_library`]); `None` for every
     /// other host.
@@ -856,6 +859,7 @@ impl Surface {
             recap_lost: None,
             preset: Preset::Custom,
             human_seat: None,
+            seat_titles: Vec::new(),
             player_library: None,
             recycled: Vec::new(),
             end_saved: false,
@@ -903,6 +907,44 @@ impl Surface {
     /// serves anything.
     pub fn keep_player_library(&mut self, folder: std::path::PathBuf) {
         self.player_library = Some(folder);
+    }
+
+    /// The seat a feed read is captioned for: the lobby's human seat, read
+    /// through its own client's token, and nobody else (the watch pass's W4,
+    /// decisions-log item 286). A token the host minted (a built-in seat, an
+    /// advisor, the external seat) is never captioned, though an advisor
+    /// reads as the human's seat.
+    fn captioned(&self, subject: crate::token::Subject, host_minted: bool) -> Option<SeatId> {
+        if host_minted {
+            return None;
+        }
+        let seat = subject.seat()?;
+        (Some(seat) == self.human_seat).then_some(seat)
+    }
+
+    /// Name `seat` in captions by `title`: the host's word for a seat a
+    /// built-in operator plays ([`crate::serve::BuiltInSeat::title`]).
+    pub fn set_seat_title(&mut self, seat: SeatId, title: crate::strings::SeatTitle) {
+        match self.seat_titles.iter_mut().find(|(held, _)| *held == seat) {
+            Some((_, held)) => *held = title,
+            None => self.seat_titles.push((seat, title)),
+        }
+    }
+
+    /// `seat`'s name in a caption: its title where the host gave one, else
+    /// "Seat N"; a title another seat holds too is told apart by the seat's
+    /// number ("Easy (Seat 2)").
+    fn seat_title(&self, seat: SeatId) -> String {
+        match self.seat_titles.iter().find(|(held, _)| *held == seat) {
+            Some((_, title)) => {
+                let shared = self
+                    .seat_titles
+                    .iter()
+                    .any(|(other, held)| *other != seat && held == title);
+                crate::strings::titled_seat(*title, seat, shared)
+            }
+            None => crate::strings::untitled_seat(seat),
+        }
     }
 
     /// The player's own library, for a call made by `subject`: the folder
@@ -1914,6 +1956,7 @@ impl Surface {
                     audience: Audience::Private(seat),
                     memo: None,
                     place: None,
+                    caption: None,
                 },
                 Witnesses::NONE,
             )?;
@@ -2515,19 +2558,9 @@ impl Surface {
                 Ok(audience) => private_place(audience, event.at, &self.fog, &sight),
                 Err(_) => None,
             });
-            // Seen by the same test as a private line's place: the seat saw
-            // where the victim fell, or its fog is lifted.
-            let seen = event.kind == pharmakos_sim::events::EventKind::KillingShot
-                && event
-                    .seat
-                    .zip(event.at.map(crate::view::voxel_of_position))
-                    .is_some_and(|(seat, at)| self.fog.unfogged(seat) || sight.sees(seat, &at));
-            shot_sights.push(if seen {
-                crate::strings::ShotSight::Seen
-            } else {
-                crate::strings::ShotSight::Unseen
-            });
+            shot_sights.push(shot_sight(event, &self.fog, &sight));
         }
+        let captions = crate::caption::of_batch(&drained, &shot_sights);
         let anchor = self.feed_anchor;
         self.count_drops(ended)?;
         let refreshed = refreshes_by_seat(&drained);
@@ -2539,11 +2572,12 @@ impl Surface {
             .filter(|event| event.kind == pharmakos_sim::events::EventKind::SeatEliminated)
             .filter_map(|event| event.seat)
             .collect();
-        for (((event, stamp), shot_sight), place) in drained
+        for ((((event, stamp), shot_sight), place), caption) in drained
             .into_iter()
             .zip(witnesses)
             .zip(shot_sights)
             .zip(places)
+            .zip(captions)
         {
             self.note_for_the_recap(&event)?;
             let kind = Kind::new(event.kind.name()).map_err(|error| {
@@ -2556,25 +2590,15 @@ impl Surface {
             let audience = Self::audience_of(&event)?;
             let at_ms = Ms::from_ticks(event.tick.since(anchor));
             // A Survey's refreshes of one tick are one line a seat, not one a
-            // sighting (item 155 (3) 6's flood): the first carries the count
-            // and the oldest age, and stands for the rest.
-            let text = match (event.kind, event.seat) {
-                (pharmakos_sim::events::EventKind::SightingRefreshed, Some(seat)) => {
-                    if refresh_said.contains(&seat) {
-                        continue;
-                    }
-                    refresh_said.push(seat);
-                    match refreshed.iter().find(|(held, ..)| *held == seat) {
-                        Some((_, count, oldest)) if *count > 1 => {
-                            crate::strings::sightings_refreshed(seat, *count, *oldest)
-                        }
-                        _ => crate::strings::event_text(&event),
-                    }
-                }
-                (pharmakos_sim::events::EventKind::KillingShot, _) => {
-                    crate::strings::killing_shot_line(&event, shot_sight)
-                }
-                _ => crate::strings::event_text(&event),
+            // sighting (item 155 (3) 6's flood): the first stands for the rest.
+            let Some(text) = line_text(
+                &event,
+                &refreshed,
+                &mut refresh_said,
+                shot_sight,
+                place.is_some(),
+            ) else {
+                continue;
             };
             self.feed.publish(
                 Event {
@@ -2584,6 +2608,7 @@ impl Surface {
                     audience,
                     memo: None,
                     place,
+                    caption,
                 },
                 stamp,
             )?;
@@ -2703,6 +2728,7 @@ impl Surface {
                 audience: Audience::Private(seat),
                 memo: Some(memo),
                 place: None,
+                caption: None,
             },
             Witnesses::NONE,
         )
@@ -4032,7 +4058,10 @@ impl Surface {
         match method {
             Method::GetStatus => Ok(self.get_status(subject)),
             Method::WaitFor => self.wait_for(subject, held, request),
-            Method::GetSegmentFeed => self.segment_feed(subject, held, request),
+            Method::GetSegmentFeed => {
+                let captioned = self.captioned(subject, host_minted);
+                self.segment_feed(subject, held, request, captioned)
+            }
             Method::SaveNotes => self.save_notes(subject, request),
             Method::SaveRote => self.save_rote(subject, host_minted, request),
             Method::SetReady => self.set_ready(subject, request),
@@ -4265,6 +4294,7 @@ impl Surface {
         subject: Subject,
         held: scopes::ScopeSet,
         request: &Request,
+        captioned: Option<SeatId>,
     ) -> Result<Json, Error> {
         let viewer = self.viewer_of(subject, held);
         let cursor = request.string_param("cursor")?;
@@ -4308,6 +4338,15 @@ impl Surface {
                 // same text as `text`, and which memo (S3's plan, E5).
                 if let Some(memo) = event.memo {
                     entries.push((String::from("ledger_memo"), memo.json(&event.text, None)));
+                }
+                // `Event.caption`, in the reading seat's own words, to the
+                // lobby's human seat's own client alone ([`crate::caption`]).
+                if let (Some(viewer), Some(caption)) = (captioned, event.caption)
+                    && caption.for_reader(viewer)
+                {
+                    let words =
+                        crate::strings::caption(caption, viewer, &|seat| self.seat_title(seat));
+                    entries.push((String::from("caption"), Json::String(words)));
                 }
                 Json::Object(entries)
             })
@@ -4964,6 +5003,62 @@ fn private_place<V: crate::fog::Vision>(
     (fog.unfogged(*seat) || sight.sees(*seat, &at)).then_some(at)
 }
 
+/// A feed line's words for `event` as its audience may be told them
+/// ([`Surface::absorb_events`]), or `None` for a Survey refresh another line of
+/// its tick already stands for (item 155 (3) 6's flood): the first refresh of a
+/// seat's tick carries the count and the oldest age. A killing shot is said as
+/// its firer saw it (`shot_sight`, item 258), and a cable's cut as its seat saw
+/// it (`place_seen`, item 288).
+fn line_text(
+    event: &pharmakos_sim::events::Event,
+    refreshed: &[(SeatId, usize, i64)],
+    refresh_said: &mut Vec<SeatId>,
+    shot_sight: crate::strings::ShotSight,
+    place_seen: bool,
+) -> Option<String> {
+    use pharmakos_sim::events::EventKind;
+    Some(match (event.kind, event.seat) {
+        (EventKind::SightingRefreshed, Some(seat)) => {
+            if refresh_said.contains(&seat) {
+                return None;
+            }
+            refresh_said.push(seat);
+            match refreshed.iter().find(|(held, ..)| *held == seat) {
+                Some((_, count, oldest)) if *count > 1 => {
+                    crate::strings::sightings_refreshed(seat, *count, *oldest)
+                }
+                _ => crate::strings::event_text(event),
+            }
+        }
+        (EventKind::KillingShot, _) => crate::strings::killing_shot_line(event, shot_sight),
+        (EventKind::CableCut, _) => {
+            crate::strings::cable_cut_line(event, crate::strings::CutSight::of_seen(place_seen))
+        }
+        _ => crate::strings::event_text(event),
+    })
+}
+
+/// What a killing shot's firer saw (decisions-log item 258), by the same test
+/// as a private line's place ([`private_place`]): its seat saw where the victim
+/// fell, or its fog is lifted. Any other event is `Unseen`, which no line but a
+/// killing shot's reads.
+fn shot_sight<V: crate::fog::Vision>(
+    event: &pharmakos_sim::events::Event,
+    fog: &FogPolicy,
+    sight: &V,
+) -> crate::strings::ShotSight {
+    let seen = event.kind == pharmakos_sim::events::EventKind::KillingShot
+        && event
+            .seat
+            .zip(event.at.map(crate::view::voxel_of_position))
+            .is_some_and(|(seat, at)| fog.unfogged(seat) || sight.sees(seat, &at));
+    if seen {
+        crate::strings::ShotSight::Seen
+    } else {
+        crate::strings::ShotSight::Unseen
+    }
+}
+
 /// Each seat's Survey refreshes in one drained batch, in the order each seat
 /// first refreshed: how many there were, and the oldest memory one replaced,
 /// in game milliseconds -- what the one line that stands for them says
@@ -5210,6 +5305,7 @@ mod tests {
                     audience: crate::fog::Audience::Public,
                     memo: None,
                     place: None,
+                    caption: None,
                 })
                 .expect("published");
         }
@@ -6791,6 +6887,219 @@ mod tests {
         );
     }
 
+    /// A cable that was whole and then cut, as seat 0 holds it (decisions-log
+    /// item 288): seat 0's cable east of its core, laid whole, then one of its
+    /// voxels dug out by seat 1, and the tick that reads the cut.
+    fn cut_cable_from_seat_zeros_core() -> Surface {
+        resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let mut world = world.clone();
+            let seat = SeatId::new(0);
+            let row = (0..world.beacons().ids().len())
+                .find(|row| world.beacons().seats().get(*row) == Some(&0))
+                .expect("seat 0's core");
+            let core = pharmakos_sim::tables::BeaconId::new(
+                world.beacons().ids().get(row).copied().expect("a core id"),
+            );
+            let at = world
+                .beacons()
+                .positions()
+                .get(row)
+                .copied()
+                .expect("a core place");
+            let east = [
+                at[0].saturating_add(pharmakos_sim::math::fixed::Fx::from_voxels(6)),
+                at[1],
+                at[2],
+            ];
+            let stake = world
+                .place_beacon_directly(seat, east, pharmakos_sim::seams::MandateKind::Build, 1)
+                .expect("room for a Stake");
+            assert!(
+                world.lay_cable_directly(seat, core, stake),
+                "the cable is named"
+            );
+            let mut enc = pharmakos_sim::encoding::Enc::default();
+            world.step(&mut enc).expect("the cable is laid");
+            world.step(&mut enc).expect("and read whole");
+            assert!(world.is_cable_whole(0), "whole before the cut");
+            let [core_x, y] = pharmakos_sim::targeting::column_of(at);
+            let x = core_x.saturating_add(3);
+            let voxel = (-64..256)
+                .rev()
+                .map(|z| [x, y, z])
+                .find(|voxel| {
+                    world
+                        .voxels()
+                        .get(*voxel)
+                        .and_then(pharmakos_sim::voxels::Material::cable_of)
+                        == Some(seat)
+                })
+                .expect("a voxel of the cable in the run's middle column");
+            world
+                .request_voxel_edit(pharmakos_sim::voxels::VoxelEdit::Set {
+                    at: voxel,
+                    material: pharmakos_sim::voxels::Material::AIR,
+                    by: Some(SeatId::new(1)),
+                })
+                .expect("the dig is filed");
+            world.step(&mut enc).expect("the dig lands");
+            world.step(&mut enc).expect("and the cut is read");
+            assert!(!world.is_cable_whole(0), "cut");
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+        })
+    }
+
+    /// A cut out of the seat's sight is told only as its link going down:
+    /// the cable is not whole and carries no `cut_at`. Where the seat sees
+    /// the cut's column, it is told where (decisions-log item 288).
+    #[test]
+    fn a_cut_out_of_sight_is_told_only_as_its_link_going_down() {
+        let mut surface = cut_cable_from_seat_zeros_core();
+        let token = seat_token(&mut surface, 0);
+        let blind = crate::fog::KnownVoxels::default();
+        let page = result(&surface.call(Some(&token), &request("get_view", "{}"), &blind));
+        let cable = match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .find(|entity| entity.get("kind") == Some(&Json::String(String::from("cable"))))
+                .cloned()
+                .expect("seat 0's cable, listed out of sight"),
+            other => panic!("entities: {other:?}"),
+        };
+        assert_eq!(
+            cable.get("whole"),
+            Some(&Json::Bool(false)),
+            "the link is down"
+        );
+        assert_eq!(
+            cable.get("cut_at"),
+            None,
+            "and nothing says where: {cable:?}"
+        );
+        let seen = seen_of(&mut surface, 0, "cable");
+        let cable = seen.first().expect("seat 0's cable");
+        assert_eq!(cable.get("whole"), Some(&Json::Bool(false)));
+        assert!(
+            cable.get("cut_at").is_some(),
+            "in sight of its core, the cut is told where: {cable:?}"
+        );
+    }
+
+    /// Where nobody's sensors reach, a spectator with no fog and a seat whose
+    /// fog is lifted are still told where a cable is cut, as they are told
+    /// every other place (decisions-log item 288).
+    #[test]
+    fn a_cut_is_told_where_the_fog_does_not_apply() {
+        let blind = crate::fog::KnownVoxels::default();
+        let cable_in = |page: &Json| match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .find(|entity| entity.get("kind") == Some(&Json::String(String::from("cable"))))
+                .cloned()
+                .expect("the cable"),
+            other => panic!("entities: {other:?}"),
+        };
+        let mut surface = cut_cable_from_seat_zeros_core();
+        let (spectator, _) = surface
+            .tokens()
+            .mint(
+                Subject::Spectator,
+                "m-0001",
+                ScopeSet::of(&[Scope::Observe, Scope::Docs]).with(Scope::SpectateNofog),
+                Tick::ZERO,
+            )
+            .expect("minted");
+        let page = result(&surface.call(Some(&spectator), &request("get_view", "{}"), &blind));
+        assert!(
+            cable_in(&page).get("cut_at").is_some(),
+            "a no-fog spectator"
+        );
+        let mut lifted = cut_cable_from_seat_zeros_core();
+        lifted.fog.eliminate(SeatId::new(0));
+        let token = seat_token(&mut lifted, 0);
+        let page = result(&lifted.call(Some(&token), &request("get_view", "{}"), &blind));
+        assert!(
+            cable_in(&page).get("cut_at").is_some(),
+            "a seat whose fog is lifted"
+        );
+    }
+
+    /// A cable never yet whole tells where it is first missing only where the
+    /// viewer sees that column, as a cut cable does: an enemy's dig behind
+    /// the laying would otherwise be told out of sight (item 288).
+    #[test]
+    fn a_cable_not_yet_laid_tells_its_gap_only_in_sight() {
+        let (mut surface, _, _) = cable_from_seat_zeros_core(FogPolicy::fogged(), false);
+        let token = seat_token(&mut surface, 0);
+        let blind = crate::fog::KnownVoxels::default();
+        let page = result(&surface.call(Some(&token), &request("get_view", "{}"), &blind));
+        let cable = match page.get("entities") {
+            Some(Json::Array(entities)) => entities
+                .iter()
+                .find(|entity| entity.get("kind") == Some(&Json::String(String::from("cable"))))
+                .cloned()
+                .expect("the named cable"),
+            other => panic!("entities: {other:?}"),
+        };
+        assert_eq!(cable.get("whole"), Some(&Json::Bool(false)));
+        assert_eq!(cable.get("cut_at"), None, "{cable:?}");
+    }
+
+    /// A feed line's words follow what its seat may be told (item 288): a cut
+    /// the seat saw names its cause, one out of sight only the link going
+    /// down; the second Survey refresh of a seat's tick is not a line of its
+    /// own; a killing shot is said as its firer saw it.
+    #[test]
+    fn a_lines_words_follow_what_its_seat_saw() {
+        use pharmakos_sim::events::{CableCutValue, CutCause, Event as SimEvent, EventKind};
+        let far =
+            pharmakos_sim::knowledge::AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(9))
+                .expect("a beacon's asset id");
+        let event = |kind, value| SimEvent {
+            tick: Tick::new(9),
+            seq: 0,
+            kind,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: None,
+            value,
+        };
+        let cut = event(
+            EventKind::CableCut,
+            CableCutValue {
+                far,
+                cause: Some(CutCause::OwnDig),
+            }
+            .value(),
+        );
+        let mut said = Vec::new();
+        let unseen = crate::strings::ShotSight::Unseen;
+        assert_eq!(
+            super::line_text(&cut, &[], &mut said, unseen, true).as_deref(),
+            Some("A cable of seat 0 was cut by its own seat's drones digging.")
+        );
+        assert_eq!(
+            super::line_text(&cut, &[], &mut said, unseen, false).as_deref(),
+            Some(
+                "A cable of seat 0 no longer joins its two Stakes: that link of its network is down."
+            )
+        );
+        let refresh = event(EventKind::SightingRefreshed, 300);
+        let refreshed = [(SeatId::new(0), 2, 300)];
+        assert!(super::line_text(&refresh, &refreshed, &mut said, unseen, false).is_some());
+        assert_eq!(
+            super::line_text(&refresh, &refreshed, &mut said, unseen, false),
+            None,
+            "the first refresh stands for the rest"
+        );
+        let shot = event(EventKind::KillingShot, 0);
+        assert_eq!(
+            super::line_text(&shot, &[], &mut said, unseen, true),
+            Some(crate::strings::killing_shot_line(&shot, unseen))
+        );
+    }
+
     /// A unit a seat's machine marked names that Stake to the seat, and to
     /// nobody else.
     #[test]
@@ -8061,6 +8370,26 @@ mod tests {
         assert_eq!(
             crate::strings::sightings_refreshed(SeatId::new(1), 2, 900),
             "Survey scouts of seat 1 refreshed 2 sightings, the oldest 900 ms old."
+        );
+    }
+
+    /// A feed read is captioned for the lobby's human seat through its own
+    /// client's token alone: never a token the host minted (an advisor reads
+    /// as the human's seat), never another seat, never a match with no
+    /// person (the watch pass's W4).
+    #[test]
+    fn only_the_human_seats_own_client_is_captioned() {
+        use crate::probation::Preset;
+        let human = surface().with_preset(Preset::Custom, Some(SeatId::new(1)));
+        let seat = |raw| Subject::Seat(SeatId::new(raw));
+        assert_eq!(human.captioned(seat(1), false), Some(SeatId::new(1)));
+        assert_eq!(human.captioned(seat(1), true), None, "an advisor's token");
+        assert_eq!(human.captioned(seat(0), false), None, "another seat");
+        let nobody = surface();
+        assert_eq!(
+            nobody.captioned(seat(0), false),
+            None,
+            "a match no person plays"
         );
     }
 

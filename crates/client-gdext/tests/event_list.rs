@@ -112,6 +112,7 @@ fn a_memo_in_the_feed_is_the_ledgers_row_and_no_other_is() {
     assert_eq!(
         memo,
         &EventRow {
+            caption: None,
             clock: "0:10".to_owned(),
             kind: "ledger_memo".to_owned(),
             text: "Notice of licence. You ran Generators on two vents at settlement. You may \

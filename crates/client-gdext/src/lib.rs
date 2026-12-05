@@ -124,6 +124,7 @@ pub mod director;
 pub mod editor;
 pub mod enums;
 pub mod error;
+pub mod narrator;
 pub mod pacer;
 pub mod panics;
 pub mod playtest;

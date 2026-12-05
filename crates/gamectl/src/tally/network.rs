@@ -25,7 +25,9 @@
 //!   edit no seat's (`no_seat`), and `untold` for a line that says none.
 //!   The sim names the edit that removed a voxel of the cable in the cut's
 //!   column; with none, the support rule's fall took it. The cause is the
-//!   keeper's: the seat's own line says only that its cable was cut.
+//!   keeper's in full: the seat's own line names a cause only where the
+//!   seat saw the cut, and then another seat's aimed and stray edits as one
+//!   (decisions-log item 288).
 //! * **Time to re-lay** (`relaid`, `relay_ms`, `relay_ms_max`, `still_cut`):
 //!   from a cable's `cable_cut` to its next `cable_whole`, the same cable
 //!   being the same seat and the same two ends, counted in the Push's game

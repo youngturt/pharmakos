@@ -175,6 +175,10 @@ pub struct Event {
     /// whose place is its audience's and is told to whoever fog lets see the
     /// line ([`Event::told_at`]); [`SegmentFeed::publish`] refuses one there.
     pub place: Option<Voxel>,
+    /// The facts of this line's caption, a narrator's line written for the
+    /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
+    /// for a kind that has none, and on a line a resume restored.
+    pub caption: Option<crate::caption::Caption>,
 }
 
 impl Event {
@@ -1156,6 +1160,7 @@ mod tests {
             audience,
             memo: None,
             place: None,
+            caption: None,
         }
     }
 
@@ -2010,6 +2015,23 @@ mod tests {
             usize::MAX,
             i64::MIN,
         ));
+        // A cut its seat saw, for every value shape (item 288).
+        for value in [i64::MIN, -1, 0, 1, 6_i64 << 32, i64::MAX] {
+            for seat in [None, Some(SeatId::new(u8::MAX))] {
+                lines.push(crate::strings::cable_cut_line(
+                    &SimEvent {
+                        tick: Tick::new(u32::MAX),
+                        seq: u32::MAX,
+                        kind: EventKind::CableCut,
+                        seat,
+                        subject: None,
+                        at: None,
+                        value,
+                    },
+                    crate::strings::CutSight::Seen,
+                ));
+            }
+        }
         lines.push(String::from(crate::strings::SAFE_PLAYBOOK_FILED));
         lines.push(String::from(crate::strings::SAFE_PLAYBOOK_FILED_ON_READY));
         lines.push(String::from(crate::strings::SAFE_PLAYBOOK_FILED_RAN_OUT));

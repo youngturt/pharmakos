@@ -268,9 +268,9 @@ pub fn event_text(event: &Event) -> String {
             format!("A Stake of {seat} was put on the roll by hand.")
         }
         EventKind::StakeStruck => format!("A Stake of {seat} was struck from the roll by hand."),
-        // What cut it is the keeper's tally's (decisions-log item 274): the
-        // seat is told the cut and where, as `holdfast.md` section 8 says.
-        EventKind::CableCut => format!("A cable of {seat} was cut."),
+        // Unseen, the safe reading: the feed says the line as its seat saw it
+        // ([`cable_cut_line`]).
+        EventKind::CableCut => cable_cut_line(event, CutSight::Unseen),
         EventKind::CableWhole => {
             format!("A cable of {seat} is whole: it joins its two Stakes.")
         }
@@ -558,6 +558,116 @@ pub const VIEW_SHELL: &str = "Mortar shell";
 /// What a dead unit or structure leaves.
 pub const VIEW_WRECK: &str = "Wreck";
 
+/// What a seat played by a built-in operator is called in a caption (the
+/// watch pass's W4, decisions-log item 286). A seat with no title is "Seat N".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SeatTitle {
+    /// The built-in operator's Easy.
+    Easy,
+}
+
+impl SeatTitle {
+    /// The title's words.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            SeatTitle::Easy => "Easy",
+        }
+    }
+}
+
+/// A firer a caption names that is a beacon.
+pub const CAPTION_BEACON: &str = "beacon";
+
+/// A firer a caption names that is a commander.
+pub const CAPTION_COMMANDER: &str = "commander";
+
+/// A caption's words for the seat `viewer` that reads it (the watch pass's W4,
+/// decisions-log item 286): "Your Raider is down." to the Raider's owner,
+/// "Easy's Raider is down." to a seat that watched it fall. `title` names
+/// another seat ("Easy", or "Seat 2" for one with no title).
+#[must_use]
+pub fn caption(
+    caption: crate::caption::Caption,
+    viewer: SeatId,
+    title: &dyn Fn(SeatId) -> String,
+) -> String {
+    use crate::caption::{Caption, Thing};
+    let whose = |owner: SeatId| {
+        if owner == viewer {
+            String::from("Your")
+        } else {
+            format!("{}'s", title(owner))
+        }
+    };
+    let whose_lower = |owner: SeatId| {
+        if owner == viewer {
+            String::from("your own")
+        } else {
+            format!("{}'s", title(owner))
+        }
+    };
+    match caption {
+        Caption::Lost { owner, what, .. } => match what {
+            Thing::Unit(name) => format!("{} {name} is down.", whose(owner)),
+            Thing::Structure(name) => format!("{} {name} is destroyed.", whose(owner)),
+            Thing::Beacon => format!("{} beacon is destroyed.", whose(owner)),
+            Thing::Commander => format!("{} commander has fallen.", whose(owner)),
+        },
+        Caption::Finished { owner, what } => format!("{} {what} is up.", whose(owner)),
+        Caption::Out { seat } if seat == viewer => String::from("You are out of the match."),
+        Caption::Out { seat } => format!("{} is out of the match.", title(seat)),
+        Caption::Ended {
+            winner: Some(winner),
+        } if winner == viewer => String::from("The match is over. You won."),
+        Caption::Ended {
+            winner: Some(winner),
+        } => format!("The match is over. {} won.", title(winner)),
+        Caption::Ended { winner: None } => String::from("The match is over."),
+        Caption::Downed {
+            firer,
+            victim_seat,
+            victim,
+        } => {
+            let by = match firer {
+                Some(name) => format!("Your {name}"),
+                None => String::from("Your fire"),
+            };
+            let whose = whose_lower(victim_seat);
+            match victim {
+                Thing::Unit(name) => format!("{by} downed {whose} {name}."),
+                Thing::Structure(name) => format!("{by} destroyed {whose} {name}."),
+                Thing::Beacon => format!("{by} destroyed {whose} beacon."),
+                Thing::Commander => format!("{by} killed {whose} commander."),
+            }
+        }
+        Caption::Launched { owner, many: true } => {
+            format!("{} raiders are on their way.", whose(owner))
+        }
+        Caption::Launched { owner, many: false } => {
+            format!("{} raider is on its way.", whose(owner))
+        }
+        Caption::Breach { owner } => format!("{} charge cut a breach.", whose(owner)),
+    }
+}
+
+/// A seat's name in a caption when it has no title: "Seat 2".
+#[must_use]
+pub fn untitled_seat(seat: SeatId) -> String {
+    format!("Seat {}", seat.raw())
+}
+
+/// A titled seat's name in a caption: its title ("Easy"), with its number
+/// when `shared`, another seat holding the same title ("Easy (Seat 2)").
+#[must_use]
+pub fn titled_seat(title: SeatTitle, seat: SeatId, shared: bool) -> String {
+    if shared {
+        format!("{} ({})", title.words(), untitled_seat(seat))
+    } else {
+        String::from(title.words())
+    }
+}
+
 /// Whether the firer's seat saw the place a killing shot's victim fell
 /// (decisions-log item 258): what its line may name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -611,8 +721,9 @@ pub fn killing_shot_line(event: &Event, sight: ShotSight) -> String {
     format!("Fire from {firer} {verb} {whose} {victim}.")
 }
 
-/// What an asset is called in a killing shot's line.
-enum Title {
+/// What an asset is called in a killing shot's line, and so whether its
+/// caption can name it ([`crate::caption`]).
+pub(crate) enum Title {
     /// Its name in the player's words.
     Named(&'static str),
     /// A unit or a structure the line gives no kind: a firer whose row had
@@ -624,7 +735,7 @@ enum Title {
 
 /// An asset's name in the player's words, by its id's table and its kind: a
 /// unit's ([`unit_title`]), a structure's (its blueprint's), a beacon's.
-fn asset_title(
+pub(crate) fn asset_title(
     asset: Option<pharmakos_sim::knowledge::AssetId>,
     kind: Option<core::num::NonZeroU8>,
 ) -> Title {
@@ -1604,6 +1715,75 @@ pub fn left_out_entry(
         pharmakos_proto::said!("{} {} left out with none of it listed", count, code)
     }
 }
+/// Whether a seat saw where its cable was cut (decisions-log item 288): the
+/// cut's column was in its sight as the line reached the bus, or its fog is
+/// lifted, by the same test as a private line's place (item 279).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CutSight {
+    /// The seat saw the cut.
+    Seen,
+    /// It did not: it knows only that a link of its network went down.
+    Unseen,
+}
+
+impl CutSight {
+    /// [`CutSight::Seen`] when `seen`, [`CutSight::Unseen`] otherwise.
+    #[must_use]
+    pub const fn of_seen(seen: bool) -> CutSight {
+        if seen {
+            CutSight::Seen
+        } else {
+            CutSight::Unseen
+        }
+    }
+}
+
+/// A `cable_cut` line as its seat may be told it (decisions-log item 288,
+/// on the owner's answer that the cause is told where the seat saw the cut,
+/// and that a cut out of sight is known by the link going down). Seen, the
+/// line says what cut the cable, and the feed tells where; unseen, it says
+/// only that the cable no longer joins its two Stakes, its link down, with no
+/// cause and no place, as a network that loses a link knows nothing else.
+/// Another seat's dig, shell or charge is one cause in the seat's words
+/// whether it landed on the cable's line or beside it: which of the two it
+/// was would tell where an unseen blast was centred. The keeper's tally keeps
+/// the split.
+#[must_use]
+pub fn cable_cut_line(event: &Event, sight: CutSight) -> String {
+    // The sim tells a cut to the cable's seat, so a line with no seat is one
+    // this build cannot read.
+    let Some(seat) = event.seat.map(|id| format!("seat {}", id.raw())) else {
+        return String::from("A cable of no seat was cut, which this build cannot read.");
+    };
+    match sight {
+        CutSight::Unseen => format!(
+            "A cable of {seat} no longer joins its two Stakes: that link of its network is down."
+        ),
+        CutSight::Seen => match pharmakos_sim::events::CableCutValue::of_value(event.value) {
+            Some(pharmakos_sim::events::CableCutValue {
+                cause: Some(cause), ..
+            }) => format!("A cable of {seat} was cut by {}.", cut_cause(cause)),
+            // A line written before causes were told (item 274) says none.
+            Some(pharmakos_sim::events::CableCutValue { cause: None, .. }) => {
+                format!("A cable of {seat} was cut.")
+            }
+            None => format!("A cable of {seat} was cut by a cause this build does not name."),
+        },
+    }
+}
+
+/// What cut a cable, in the words of a line its seat saw.
+const fn cut_cause(cause: pharmakos_sim::events::CutCause) -> &'static str {
+    use pharmakos_sim::events::CutCause;
+    match cause {
+        CutCause::EnemyAimed | CutCause::EnemyStray => "another seat's dig, shell or charge",
+        CutCause::OwnBlast => "a shell or charge of its own seat",
+        CutCause::OwnDig => "its own seat's drones digging",
+        CutCause::Collapse => "the ground falling away under it",
+        CutCause::NoSeat => "a change to the ground that is no seat's",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1626,6 +1806,52 @@ mod tests {
             at: None,
             value,
         }
+    }
+
+    /// A cut the seat saw says what cut it; one it did not says only that a
+    /// link went down, with no cause, and `event_text` says the unseen line
+    /// (decisions-log item 288).
+    #[test]
+    fn a_cut_says_its_cause_only_where_its_seat_saw_it() {
+        use super::{CutSight, cable_cut_line};
+        use pharmakos_sim::events::{CableCutValue, CutCause};
+        let far =
+            pharmakos_sim::knowledge::AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(9))
+                .expect("a beacon's asset id");
+        let cut = |cause| {
+            event(
+                EventKind::CableCut,
+                Some(0),
+                CableCutValue { far, cause }.value(),
+            )
+        };
+        assert_eq!(
+            cable_cut_line(&cut(Some(CutCause::EnemyStray)), CutSight::Seen),
+            "A cable of seat 0 was cut by another seat's dig, shell or charge."
+        );
+        assert_eq!(
+            cable_cut_line(&cut(Some(CutCause::EnemyAimed)), CutSight::Seen),
+            cable_cut_line(&cut(Some(CutCause::EnemyStray)), CutSight::Seen),
+            "aimed and stray are one cause to the seat"
+        );
+        assert_eq!(
+            cable_cut_line(&cut(None), CutSight::Seen),
+            "A cable of seat 0 was cut."
+        );
+        assert_eq!(
+            cable_cut_line(
+                &event(EventKind::CableCut, Some(0), 1 << 45),
+                CutSight::Seen
+            ),
+            "A cable of seat 0 was cut by a cause this build does not name."
+        );
+        let down =
+            "A cable of seat 0 no longer joins its two Stakes: that link of its network is down.";
+        for cause in CutCause::ALL {
+            assert_eq!(cable_cut_line(&cut(Some(cause)), CutSight::Unseen), down);
+            assert!(cable_cut_line(&cut(Some(cause)), CutSight::Seen).ends_with('.'));
+        }
+        assert_eq!(event_text(&cut(Some(CutCause::EnemyAimed))), down);
     }
 
     #[test]
@@ -2378,6 +2604,149 @@ mod tests {
             event_text(&event(EventKind::StepStarted, Some(0), i64::MAX)),
             format!("Step at index {}, counted from 0, started.", i64::MAX),
             "an index past the last number is said as it is, never wrapped"
+        );
+    }
+
+    /// Every caption in both readers' words: its owner's ("Your") and another
+    /// seat's, titled or not (the watch pass's W4).
+    #[test]
+    fn a_caption_is_written_in_the_readers_own_words() {
+        use crate::caption::{Caption, Thing};
+        let (you, them) = (SeatId::new(1), SeatId::new(0));
+        let title = |seat: SeatId| {
+            if seat == them {
+                String::from(super::SeatTitle::Easy.words())
+            } else {
+                super::untitled_seat(seat)
+            }
+        };
+        let words = |caption: Caption, viewer: SeatId| super::caption(caption, viewer, &title);
+        let lost = |what| Caption::Lost {
+            owner: them,
+            what,
+            told_by: None,
+        };
+        assert_eq!(
+            words(lost(Thing::Unit("Raider")), you),
+            "Easy's Raider is down."
+        );
+        assert_eq!(
+            words(lost(Thing::Unit("Raider")), them),
+            "Your Raider is down."
+        );
+        assert_eq!(
+            words(lost(Thing::Structure("Sentry")), you),
+            "Easy's Sentry is destroyed."
+        );
+        assert_eq!(
+            words(lost(Thing::Beacon), them),
+            "Your beacon is destroyed."
+        );
+        assert_eq!(
+            words(lost(Thing::Commander), you),
+            "Easy's commander has fallen."
+        );
+        let finished = Caption::Finished {
+            owner: you,
+            what: "Sentry",
+        };
+        assert_eq!(words(finished, you), "Your Sentry is up.");
+        assert_eq!(words(finished, them), "Seat 1's Sentry is up.");
+        assert_eq!(
+            words(Caption::Out { seat: you }, you),
+            "You are out of the match."
+        );
+        assert_eq!(
+            words(Caption::Out { seat: them }, you),
+            "Easy is out of the match."
+        );
+        assert_eq!(
+            words(Caption::Ended { winner: Some(you) }, you),
+            "The match is over. You won."
+        );
+        assert_eq!(
+            words(Caption::Ended { winner: Some(them) }, you),
+            "The match is over. Easy won."
+        );
+        assert_eq!(
+            words(Caption::Ended { winner: None }, you),
+            "The match is over."
+        );
+        assert_eq!(
+            super::titled_seat(super::SeatTitle::Easy, SeatId::new(2), true),
+            "Easy (Seat 2)",
+            "two seats of one title are told apart"
+        );
+        assert_eq!(
+            super::titled_seat(super::SeatTitle::Easy, SeatId::new(2), false),
+            "Easy"
+        );
+    }
+
+    /// A shot, a launch and a breach, in the reader's own words.
+    #[test]
+    fn a_shot_a_launch_and_a_breach_are_written_in_the_readers_words() {
+        use crate::caption::{Caption, Thing};
+        let (you, them) = (SeatId::new(1), SeatId::new(0));
+        let title = |seat: SeatId| {
+            if seat == them {
+                String::from(super::SeatTitle::Easy.words())
+            } else {
+                super::untitled_seat(seat)
+            }
+        };
+        let words = |caption: Caption, viewer: SeatId| super::caption(caption, viewer, &title);
+        let downed = |firer, victim_seat, victim| Caption::Downed {
+            firer,
+            victim_seat,
+            victim,
+        };
+        assert_eq!(
+            words(downed(Some("Sentry"), them, Thing::Unit("Raider")), you),
+            "Your Sentry downed Easy's Raider."
+        );
+        assert_eq!(
+            words(downed(None, you, Thing::Unit("Mining drone")), you),
+            "Your fire downed your own Mining drone."
+        );
+        assert_eq!(
+            words(downed(Some("Raider"), them, Thing::Commander), you),
+            "Your Raider killed Easy's commander."
+        );
+        assert_eq!(
+            words(downed(Some("Raider"), them, Thing::Beacon), you),
+            "Your Raider destroyed Easy's beacon."
+        );
+        assert_eq!(
+            words(
+                downed(Some("Raider"), them, Thing::Structure("Generator")),
+                you
+            ),
+            "Your Raider destroyed Easy's Generator."
+        );
+        assert_eq!(
+            words(
+                Caption::Launched {
+                    owner: you,
+                    many: true
+                },
+                you
+            ),
+            "Your raiders are on their way."
+        );
+        assert_eq!(
+            words(
+                Caption::Launched {
+                    owner: you,
+                    many: false
+                },
+                you
+            ),
+            "Your raider is on its way."
+        );
+        assert_eq!(
+            words(Caption::Breach { owner: them }, you),
+            "Easy's charge cut a breach."
         );
     }
 

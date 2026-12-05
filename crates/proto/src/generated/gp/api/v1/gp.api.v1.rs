@@ -3075,6 +3075,15 @@ pub struct Event {
     /// Where it happened, when it happened somewhere.
     #[prost(message, optional, tag="4")]
     pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// A narrator's line for this event, written to be read over the vista, in
+    /// the reading seat's own words ("Your Raider is down.", "Easy's Raider is
+    /// down."): the watch pass's W4, decisions-log item 286. It tells nothing
+    /// the line does not already carry to that seat. Sent only to the lobby's
+    /// human seat, through its own client's token, and only for the kinds that
+    /// matter to a watcher; absent everywhere else, and on a line a resume
+    /// restored. `text` stays as it is.
+    #[prost(string, optional, tag="16")]
+    pub caption: ::core::option::Option<::prost::alloc::string::String>,
     /// The one payload an event of a kind that has one carries. A oneof, so that
     /// the types refuse an event with two; each later kind joins it with a number
     /// from the range held below.
@@ -3479,7 +3488,10 @@ pub struct ViewEntity {
     /// none of its cable: where it is cut, or where it is yet to be laid. Its
     /// `z` is the first end's beacon's, so a client draws it on the cable's
     /// line; the height of the ground there is not told, since it may lie under
-    /// the seat's fog. Set on a CABLE that is not whole, and on nothing else.
+    /// the seat's fog. Set on a CABLE that is not whole, and on nothing else,
+    /// and only where the viewer sees that column now (live vision, as every
+    /// other place in a view): a cut out of sight is told only as `whole` false,
+    /// its link down (decisions-log item 288).
     #[prost(message, optional, tag="25")]
     pub cut_at: ::core::option::Option<super::super::v1::Voxel>,
     /// On a unit: the Stakes, by this viewer's names, whose machines hold a mark
