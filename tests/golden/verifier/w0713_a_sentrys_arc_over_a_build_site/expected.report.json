@@ -20,8 +20,8 @@
       "code": "W0713",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the Build site at (84, 15), or the way to it, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the Build site at (84, 15), or the way to it, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face east",
@@ -38,10 +38,10 @@
       ]
     }
   ],
-  "report_hash": "ukiK+ULojjE=",
+  "report_hash": "E2/yybRahA8=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "dZkz4L8Wk1Y=",
-  "verifier_version": "0.1.0-s4.7",
+  "verifier_version": "0.1.0-s4.8",
   "size_units": 3,
   "size_budget": 128
 }

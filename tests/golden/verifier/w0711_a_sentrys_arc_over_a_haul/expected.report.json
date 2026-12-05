@@ -20,8 +20,8 @@
       "code": "W0711",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face east, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "message": "the Sentry this target raises will face east, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face west",
@@ -38,10 +38,10 @@
       ]
     }
   ],
-  "report_hash": "rhWPLxY+iCA=",
+  "report_hash": "h8FS4XT63Cc=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "IVPxW0kC4jo=",
-  "verifier_version": "0.1.0-s4.7",
+  "verifier_version": "0.1.0-s4.8",
   "size_units": 2,
   "size_budget": 128
 }

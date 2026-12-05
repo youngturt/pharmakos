@@ -20,8 +20,8 @@
       "code": "W0710",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and your beacon b_04 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "message": "the Sentry this target raises will face north, and your beacon b_04 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -41,8 +41,8 @@
       "code": "W0715",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the cable run from b_01 to b_02 may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the cable run from b_01 to b_02 may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -59,10 +59,10 @@
       ]
     }
   ],
-  "report_hash": "BZPD7JmHxSs=",
+  "report_hash": "tLAyW+58Nck=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "CvLaI/74i20=",
-  "verifier_version": "0.1.0-s4.7",
+  "verifier_version": "0.1.0-s4.8",
   "size_units": 3,
   "size_budget": 128
 }

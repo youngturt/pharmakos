@@ -27,10 +27,10 @@
       "beginner": "Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
     }
   ],
-  "report_hash": "k8lPnPgoelw=",
+  "report_hash": "T/wDgRdf3Gw=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "hxVxJLdUsFI=",
-  "verifier_version": "0.1.0-s4.7",
+  "verifier_version": "0.1.0-s4.8",
   "size_units": 3,
   "size_budget": 128
 }

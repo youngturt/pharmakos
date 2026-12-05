@@ -1508,28 +1508,28 @@ W0709  WARNING  schedule, conflicts and staleness  raised at: semantics
   This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner.
 
 W0710  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.
-  A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.
+  {sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.
+  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.
 
 W0711  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.
-  A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.
+  {sentry}{until}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
+  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.
 
 W0712  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer.
-  Under this match's rules a Sentry fires on its own Keybearer. Your Keybearer's walk may pass in front of this Sentry.
+  {sentry}{until}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer, unless its rote spares it.
+  Under this match's rules a Sentry fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass in front of this Sentry.
 
 W0713  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.
-  A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
+  {sentry}{until}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
+  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
 
 W0714  WARNING  schedule, conflicts and staleness  raised at: lint
   this Build target names column {x}, {y}, as an earlier Build target of this step does; a seat holds one Build target other than a wall on a column, so this one is not written.
   Two buildings cannot share a column. Move one of them to a column of its own.
 
 W0715  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it.
-  A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry.
+  {sentry}{until}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
+  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry.
 
 W0716  WARNING  schedule, conflicts and staleness  raised at: lint
   `{id}` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.

@@ -228,7 +228,7 @@ fn a_sentry_facing_its_own_beacon_is_warned_and_its_fix_turns_it_clear() {
         arc.message,
         "the Sentry this target raises will face west, and your beacon b_01 may stand in its \
          arc; a Sentry fires on whatever moves in the quarter in front of it, your own units \
-         included."
+         included, unless its rote spares them."
     );
     assert_eq!(
         arc.fix,

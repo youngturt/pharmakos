@@ -843,35 +843,40 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0710",
-        message: "{sentry}, and {what} may stand in its arc; a Sentry fires on whatever moves \
-                  in the quarter in front of it, your own units included.",
-        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
-                   included. One of your beacons may be in front of this Sentry, and your \
-                   drones come and go there.",
+        message: "{sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever \
+                  moves in the quarter in front of it, your own units included, unless its rote \
+                  spares them.",
+        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
+                   your own drones included; a rote that challenges first, such as \
+                   `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and \
+                   your drones come and go there.",
     },
     Text {
         code: "W0711",
-        message: "{sentry}, and {what} may cross its arc; your mining drones walk it, and a \
-                  Sentry fires on whatever moves in the quarter in front of it.",
-        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
-                   included. Your mining drones walk between their beacon and the seam, and \
-                   that walk may pass in front of this Sentry.",
+        message: "{sentry}{until}, and {what} may cross its arc; your mining drones walk it, \
+                  and a Sentry fires on whatever moves in the quarter in front of it, unless its \
+                  rote spares your units.",
+        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
+                   your own drones included; a rote that challenges first, such as \
+                   `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, \
+                   and that walk may pass in front of this Sentry.",
     },
     Text {
         code: "W0712",
-        message: "{sentry}, and {what} may cross its arc; under these rules a Sentry fires on \
-                  its own seat's Keybearer.",
-        beginner: "Under this match's rules a Sentry fires on its own Keybearer. Your \
-                   Keybearer's walk may pass in front of this Sentry.",
+        message: "{sentry}{until}, and {what} may cross its arc; under these rules a Sentry \
+                  fires on its own seat's Keybearer, unless its rote spares it.",
+        beginner: "Under this match's rules a Sentry fires on its own Keybearer, unless its \
+                   rote spares it. Your Keybearer's walk may pass in front of this Sentry.",
     },
     Text {
         code: "W0713",
-        message: "{sentry}, and {what} may lie in its arc; your build drones walk to it and \
-                  work there, and a Sentry fires on whatever moves in the quarter in front of \
-                  it.",
-        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
-                   included. Your build drones walk to each Build site and work there, and one \
-                   of them may be in front of this Sentry.",
+        message: "{sentry}{until}, and {what} may lie in its arc; your build drones walk to it \
+                  and work there, and a Sentry fires on whatever moves in the quarter in front \
+                  of it, unless its rote spares your units.",
+        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
+                   your own drones included; a rote that challenges first, such as \
+                   `sentry.kin`, spares them. Your build drones walk to each Build site and work there, \
+                   and one of them may be in front of this Sentry.",
     },
     Text {
         code: "W0714",
@@ -882,12 +887,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0715",
-        message: "{sentry}, and {what} may lie in its arc; your build drones lay a cable along \
-                  its run and mend it there, and a Sentry fires on whatever moves in the \
-                  quarter in front of it.",
-        beginner: "A basic Sentry fires on anything that moves in front of it, your own drones \
-                   included. Your build drones walk the line between the two Stakes to lay the \
-                   cable, and part of it may be in front of this Sentry.",
+        message: "{sentry}{until}, and {what} may lie in its arc; your build drones lay a \
+                  cable along its run and mend it there, and a Sentry fires on whatever moves in \
+                  the quarter in front of it, unless its rote spares your units.",
+        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
+                   your own drones included; a rote that challenges first, such as \
+                   `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to \
+                   lay the cable, and part of it may be in front of this Sentry.",
     },
     Text {
         code: "W0716",
@@ -1040,6 +1046,39 @@ pub fn arc_reset(facing: u8) -> Said {
         "the Sentry this target turns will face {}",
         facing_word(facing)
     )
+}
+
+/// The arc warnings' `until`, where nothing is said of a later rote.
+#[must_use]
+pub fn arc_no_until() -> Said {
+    pharmakos_proto::said!("")
+}
+
+/// The arc warnings' `until`: the Stake's Sentries run the rote they run
+/// now, which may fire on the seat's own units, until a row installs `id`
+/// there, which spares them; the row's step of the route, from 1, or none
+/// for a rule's response (decisions-log item 280).
+#[must_use]
+pub fn arc_until(id: &str, step: Option<usize>, basic: bool) -> Said {
+    let now = if basic {
+        "the basic rote"
+    } else {
+        "the rote installed at its Stake"
+    };
+    let id = pharmakos_proto::json::grammar::quoted(id);
+    match step {
+        Some(step) => pharmakos_proto::said!(
+            " (it may run {} until a row of step {} installs `{}` there)",
+            now,
+            step,
+            id
+        ),
+        None => pharmakos_proto::said!(
+            " (it may run {} until a rule's response installs `{}` there)",
+            now,
+            id
+        ),
+    }
 }
 
 /// The arc warnings' `sentry`, for a Sentry an install row turns.
