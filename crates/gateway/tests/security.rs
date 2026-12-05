@@ -414,6 +414,7 @@ fn a_fogged_seat_never_sees_an_unseen_voxel() {
                 at: secret,
             },
             memo: None,
+            place: None,
         })
         .expect("published");
 
@@ -511,6 +512,7 @@ fn elimination_lifts_fog_without_reissuing_a_token() {
                 at: Voxel { x: 9, y: 9, z: 9 },
             },
             memo: None,
+            place: None,
         })
         .expect("published");
 

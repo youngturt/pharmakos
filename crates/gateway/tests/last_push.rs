@@ -789,8 +789,23 @@ fn push_line(member: &mut Json, kind: &str, audience: Json, witnesses: Vec<Json>
             (String::from("audience"), audience),
             (String::from("witnesses"), Json::Array(witnesses)),
             (String::from("memo"), memo),
+            (String::from("place"), Json::Null),
         ]));
     }
+}
+
+/// The member's last line told `place`.
+fn place_last(member: &mut Json, place: Json) {
+    let Json::Array(lines) = at_path(member, &["feed", "lines"]) else {
+        panic!("lines");
+    };
+    let Some(Json::Object(line)) = lines.last_mut() else {
+        panic!("a last line");
+    };
+    let Some((_, held)) = line.iter_mut().find(|(key, _)| key == "place") else {
+        panic!("a line's place");
+    };
+    *held = place;
 }
 
 /// A world audience owned by `owner`.
@@ -825,8 +840,82 @@ fn restore_damages(
     now: i128,
 ) -> Vec<(&'static str, &'static str, Damage)> {
     let mut damages = record_damages(rows, now);
+    damages.extend(place_damages());
     damages.extend(feed_damages(anchor, now));
     damages
+}
+
+/// The lines' places' damages of [`restore_damages`] (decisions-log item 279).
+fn place_damages() -> Vec<(&'static str, &'static str, Damage)> {
+    vec![
+        (
+            "M17p a public line told a place",
+            "only a private line carries a place",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "match_started",
+                    Json::Object(vec![(
+                        String::from("to"),
+                        Json::String(String::from("public")),
+                    )]),
+                    Vec::new(),
+                    Json::Null,
+                );
+                place_last(member, Json::Array(vec![number(1), number(2), number(3)]));
+            }),
+        ),
+        (
+            "M17q a world line told a place of its own",
+            "only a private line carries a place",
+            Box::new(|member| {
+                push_line(member, "beacon_placed", world_of(0), Vec::new(), Json::Null);
+                place_last(member, Json::Array(vec![number(1), number(2), number(3)]));
+            }),
+        ),
+        (
+            "M17s a memo line told a place",
+            "a memo line of its feed is told a place",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "ledger_memo",
+                    private_of(0),
+                    Vec::new(),
+                    Json::String(String::from("first_death")),
+                );
+                place_last(member, Json::Array(vec![number(1), number(2), number(3)]));
+            }),
+        ),
+        (
+            "M17t a safe-playbook line told a place",
+            "a safe-playbook line of its feed is told a place",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "safe_playbook_filed",
+                    private_of(0),
+                    Vec::new(),
+                    Json::Null,
+                );
+                place_last(member, Json::Array(vec![number(1), number(2), number(3)]));
+            }),
+        ),
+        (
+            "M17r a place that is not three coordinates",
+            "a line's `place` is not three coordinates",
+            Box::new(|member| {
+                push_line(
+                    member,
+                    "beacon_placed",
+                    private_of(0),
+                    Vec::new(),
+                    Json::Null,
+                );
+                place_last(member, Json::Array(vec![number(1), number(2)]));
+            }),
+        ),
+    ]
 }
 
 /// The lines' and the record's damages of [`restore_damages`].

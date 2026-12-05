@@ -655,7 +655,9 @@ to full quality once and changed only with the owner's explicit approval.
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 6: a version-5 save still loads, without the
+  `crates/gateway/src/save.rs`), at format version 7: a version-6 save still loads, without the
+  place told with each private line of the last Push's feed (decisions-log item 279), a version-5
+  save still loads, without the
   first round's match setting and with each Sentry fire row read as motion in the arc (decisions-log
   item 259), a version-4 save without the last
   Push's count of Sentry fire (`sentry_fire`, decisions-log item 240), a version-3 save without the last

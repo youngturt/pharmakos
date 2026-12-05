@@ -1910,6 +1910,7 @@ impl Surface {
                     text: line.to_owned(),
                     audience: Audience::Private(seat),
                     memo: None,
+                    place: None,
                 },
                 Witnesses::NONE,
             )?;
@@ -2488,19 +2489,33 @@ impl Surface {
         // seat's victim only where its seat sees the place it fell, as that
         // victim's own world line is fogged there.
         let mut shot_sights: Vec<crate::strings::ShotSight> = Vec::with_capacity(drained.len());
+        // Where each private line's event happened, where its seat may be
+        // told (decisions-log item 279): the seat saw the place as the event
+        // reached the bus, by the same sight that stamps a world line's
+        // witnesses, or its fog is lifted. A place the seat did not see is
+        // withheld, never guessed ([`Event::place`]).
+        let mut places: Vec<Option<pharmakos_proto::gp::v1::Voxel>> =
+            Vec::with_capacity(drained.len());
         for event in &drained {
-            let stamp = match Self::audience_of(event) {
+            let audience = Self::audience_of(event);
+            let stamp = match &audience {
                 Ok(audience @ Audience::World { .. }) => {
-                    Witnesses::of(&sight, self.seats.iter().map(|slot| slot.seat), &audience)?
+                    Witnesses::of(&sight, self.seats.iter().map(|slot| slot.seat), audience)?
                 }
                 _ => Witnesses::NONE,
             };
             witnesses.push(stamp);
+            places.push(match &audience {
+                Ok(audience) => private_place(audience, event.at, &self.fog, &sight),
+                Err(_) => None,
+            });
+            // Seen by the same test as a private line's place: the seat saw
+            // where the victim fell, or its fog is lifted.
             let seen = event.kind == pharmakos_sim::events::EventKind::KillingShot
                 && event
                     .seat
                     .zip(event.at.map(crate::view::voxel_of_position))
-                    .is_some_and(|(seat, at)| sight.sees(seat, &at));
+                    .is_some_and(|(seat, at)| self.fog.unfogged(seat) || sight.sees(seat, &at));
             shot_sights.push(if seen {
                 crate::strings::ShotSight::Seen
             } else {
@@ -2518,7 +2533,12 @@ impl Surface {
             .filter(|event| event.kind == pharmakos_sim::events::EventKind::SeatEliminated)
             .filter_map(|event| event.seat)
             .collect();
-        for ((event, stamp), shot_sight) in drained.into_iter().zip(witnesses).zip(shot_sights) {
+        for (((event, stamp), shot_sight), place) in drained
+            .into_iter()
+            .zip(witnesses)
+            .zip(shot_sights)
+            .zip(places)
+        {
             self.note_for_the_recap(&event)?;
             let kind = Kind::new(event.kind.name()).map_err(|error| {
                 Error::internal(said!(
@@ -2557,6 +2577,7 @@ impl Surface {
                     text,
                     audience,
                     memo: None,
+                    place,
                 },
                 stamp,
             )?;
@@ -2630,6 +2651,7 @@ impl Surface {
                 text: memo.text(&self.rules)?,
                 audience: Audience::Private(seat),
                 memo: Some(memo),
+                place: None,
             },
             Witnesses::NONE,
         )
@@ -4218,6 +4240,19 @@ impl Surface {
                     ),
                     (String::from("text"), Json::String(event.text.clone())),
                 ];
+                // `Event.at`, where the viewer may be told it happened
+                // (decisions-log item 279; [`Event::told_at`]). A line the
+                // viewer sees was already filtered by that place.
+                if let Some(at) = event.told_at() {
+                    entries.push((
+                        String::from("at"),
+                        Json::Object(vec![
+                            (String::from("x"), Json::Number(at.x.to_string())),
+                            (String::from("y"), Json::Number(at.y.to_string())),
+                            (String::from("z"), Json::Number(at.z.to_string())),
+                        ]),
+                    ));
+                }
                 // `Event.ledger_memo`, on a memo's line and no other: the
                 // same text as `text`, and which memo (S3's plan, E5).
                 if let Some(memo) = event.memo {
@@ -4855,6 +4890,29 @@ impl SurfaceTick<'_> {
     }
 }
 
+/// Where a private line's event happened, as its seat may be told it
+/// (decisions-log item 279; [`Event::place`]): the sim's place, where the seat
+/// sees it by `sight` as the event reaches the bus or `fog` has lifted its fog,
+/// and nothing otherwise, and nothing for a line that is not private. The sim
+/// places some private events where fog may hide them from the seat -- the
+/// victim of a shot whose splash killed out of sight (`killing_shot`), an
+/// asset a seat once damaged destroyed far away (`kill_credited`), a breach
+/// found in an enemy wall the carrier never reached (`charge_lost`), a height
+/// read from fogged ground -- and the seat is told those lines without the
+/// place, as it is told a world line only where it saw the place.
+fn private_place<V: crate::fog::Vision>(
+    audience: &Audience,
+    at: Option<pharmakos_sim::knowledge::Position>,
+    fog: &FogPolicy,
+    sight: &V,
+) -> Option<pharmakos_proto::gp::v1::Voxel> {
+    let (Audience::Private(seat), Some(at)) = (audience, at) else {
+        return None;
+    };
+    let at = crate::view::voxel_of_position(at);
+    (fog.unfogged(*seat) || sight.sees(*seat, &at)).then_some(at)
+}
+
 /// Each seat's Survey refreshes in one drained batch, in the order each seat
 /// first refreshed: how many there were, and the oldest memory one replaced,
 /// in game milliseconds -- what the one line that stands for them says
@@ -5100,6 +5158,7 @@ mod tests {
                     text: String::from("."),
                     audience: crate::fog::Audience::Public,
                     memo: None,
+                    place: None,
                 })
                 .expect("published");
         }
@@ -7851,6 +7910,69 @@ mod tests {
             None,
             "a Push makes no search scratch"
         );
+    }
+
+    /// Decisions-log item 279: a private line's place is told to its seat only
+    /// where the seat saw it or its fog is lifted; a world or public line has
+    /// no place of its own here, and an event the sim placed nowhere has none.
+    #[test]
+    fn a_private_lines_place_is_told_only_where_its_seat_saw_it() {
+        use crate::fog::{Audience, FogPolicy, KnownVoxels};
+        use pharmakos_proto::gp::v1::Voxel;
+        let seat = SeatId::new(0);
+        let seen = Voxel { x: 4, y: 5, z: 6 };
+        let hidden = Voxel { x: 40, y: 50, z: 6 };
+        let position = |at: Voxel| {
+            let axis = |v: i32| {
+                pharmakos_sim::math::fixed::Fx::from_voxels(i16::try_from(v).expect("a small axis"))
+            };
+            Some(pharmakos_sim::knowledge::Position::from_array([
+                axis(at.x),
+                axis(at.y),
+                axis(at.z),
+            ]))
+        };
+        let mut sight = KnownVoxels::new();
+        sight.see(seat, &seen);
+        let fogged = FogPolicy::fogged();
+        let private = Audience::Private(seat);
+        assert_eq!(
+            super::private_place(&private, position(seen), &fogged, &sight),
+            Some(seen)
+        );
+        assert_eq!(
+            super::private_place(&private, position(hidden), &fogged, &sight),
+            None,
+            "a place the seat did not see is withheld"
+        );
+        assert_eq!(super::private_place(&private, None, &fogged, &sight), None);
+        assert_eq!(
+            super::private_place(
+                &Audience::Private(SeatId::new(1)),
+                position(seen),
+                &fogged,
+                &sight
+            ),
+            None,
+            "another seat's sight tells this seat nothing"
+        );
+        assert_eq!(
+            super::private_place(&private, position(hidden), &FogPolicy::casual(), &sight),
+            Some(hidden),
+            "with no fog, every place"
+        );
+        for other in [
+            Audience::Public,
+            Audience::World {
+                owner: Some(seat),
+                at: seen,
+            },
+        ] {
+            assert_eq!(
+                super::private_place(&other, position(seen), &fogged, &sight),
+                None
+            );
+        }
     }
 
     /// Item 155 (3) 6's flood: a seat's Survey refreshes of one drained

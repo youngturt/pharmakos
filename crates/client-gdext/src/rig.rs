@@ -528,6 +528,10 @@ pub struct EventRow {
     pub text: String,
     /// Who it is from.
     pub speaker: Speaker,
+    /// Where it happened, as the gateway told it (`gp.api.v1.Event.at`), or `None` where the
+    /// feed told no place: the gateway tells a place only where this seat may know it
+    /// (decisions-log item 279), and the client carries it as sent.
+    pub at: Option<[i32; 3]>,
 }
 
 impl EventRow {
@@ -2805,6 +2809,7 @@ pub fn event_rows(feed: &GetSegmentFeedResponse) -> Result<Vec<EventRow>, Bridge
                 kind: event.kind.clone(),
                 text,
                 speaker,
+                at: event.at.map(|place| [place.x, place.y, place.z]),
             })
         })
         .collect()

@@ -118,6 +118,7 @@ fn a_memo_in_the_feed_is_the_ledgers_row_and_no_other_is() {
                    now queue a Resonance Spire at any of your beacons."
                 .to_owned(),
             speaker: Speaker::Ledger,
+            at: None,
         }
     );
 }
@@ -206,4 +207,23 @@ fn the_event_list_shows_exactly_what_get_segment_feed_said() {
          pull request.",
         actual.display()
     );
+}
+
+/// Decisions-log item 279: a row carries the place the feed told with its event, exactly as
+/// sent, and a row whose event the feed told no place carries none, never the origin.
+#[test]
+fn a_row_carries_the_place_the_feed_told_and_no_other() {
+    let text = r#"{"events":[
+        {"at_ms":0,"kind":"unit_destroyed","text":"a","at":{"x":187,"y":38,"z":28}},
+        {"at_ms":50,"kind":"settled","text":"b"},
+        {"at_ms":100,"kind":"fired_on_card","text":"c","at":{"x":-3,"y":0,"z":0}}
+    ],"next_cursor":"c"}"#;
+    let feed: GetSegmentFeedResponse = json::decode_json(&enums::canonical(
+        "gp.api.v1.GetSegmentFeedResponse",
+        &json::read(text).expect("json"),
+    ))
+    .expect("a feed");
+    let rows = event_rows(&feed).expect("rows");
+    let places: Vec<Option<[i32; 3]>> = rows.iter().map(|row| row.at).collect();
+    assert_eq!(places, vec![Some([187, 38, 28]), None, Some([-3, 0, 0])]);
 }

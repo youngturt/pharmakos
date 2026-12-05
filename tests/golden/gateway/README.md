@@ -78,7 +78,7 @@ section 5), produced by `crates/gateway/tests/save.rs`.
 | `get_beacon_build/` | `expected.response.json` | The same of a Build core holding one target of each way a target is written (`four_targets`: a wall with its box, `on` a named feature, `on` the nearest vent, a voxel) — with the core's, **the fixtures `ed3b` part 2's Visit & change rows copy** |
 | `get_beacon_lists/` | `expected.response.json` | The same of a Build core holding two protected areas (`tests/beacon_lists.rs`): a list row with its entry lines, its clear and its words (S3's `edlists`) — **the fixture the client's clear copies** |
 | `list_templates_guided/` | `expected.response.json` | The human seat's `list_templates` in a Probation match's first Lull (`tests/probation.rs`): the advisor's start marked `guided_pick` with its reason, on that one entry (S3's `probw`) |
-| `feed_ledger_memo/` | `expected.response.json` | Seat 0's first `get_segment_feed` page that carries a `ledger_memo` line, in a Probation match where seat 0 earns the Resonance Spire's licence: the line and its typed payload (S3's plan, E5) |
+| `feed_ledger_memo/` | `expected.response.json` | Seat 0's first `get_segment_feed` page that carries a `ledger_memo` line, in a Probation match where seat 0 earns the Resonance Spire's licence: the line and its typed payload (S3's plan, E5); from lane `place` (decisions-log item 279), each line's `at` where the seat may be told it, so the first step's line carries the commander's place |
 | `recap_probation_round/` | `expected.response.json` | Seat 0's `get_recap` in that match's round 1 recap: its settlement line, its licence line and its prose |
 | `recap_probation_ended/` | `expected.response.json` | Each seat's `get_recap` at the match's end, round 3 of 3: the recap's sentence naming every award that stands, with the seat and the round |
 | `get_status_probation/` | `expected.response.json` | A seat's `get_status` in a Probation Lull it has sealed: the footer untimed by rule, the preset and the seal (`sealed_this_round`) |
@@ -638,7 +638,11 @@ version as an input); and lane `opsave` (#227) made the save format version 4, m
 stamp's `format_version` and adding each file's `last_push`. No `plan_fingerprint` moved.
 Lane `sen3` (S4's slice 1, the gateway's; decisions-log item 240) made the save format
 version 5, moving the stamp's `format_version` and nothing else: the new member is the
-recap's count of Sentry fire, and round 1's files hold no recap.
+recap's count of Sentry fire, and round 1's files hold no recap. S4's slice 2
+(decisions-log item 259) made it version 6, adding the config's `first_round`. Lane `place`
+(decisions-log item 279) made it version 7, moving the stamp's `format_version` and adding
+each saved feed line's `place`, `null` on every line of round 1's `lull` file, which are
+all public.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format
