@@ -312,6 +312,7 @@ const SCRIPTS: &[&str] = &[
     "rule_list.gd",
     "rule_list_shot.gd",
     "smoke_check.gd",
+    "sound.gd",
     "strings.gd",
     "templates_shot.gd",
     "value_field.gd",

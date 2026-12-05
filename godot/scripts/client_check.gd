@@ -345,6 +345,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
 	await _check_the_director(failures)
+	await _check_the_sound(failures)
 	await _check_playtest_off_costs_nothing(failures)
 	await _check_a_lost_release_counts_the_next_turn(failures)
 	await _check_a_bad_link_keeps_the_rig(failures)
@@ -2585,6 +2586,116 @@ func _check_the_logs(failures: Array[String]) -> void:
 	for name in left:
 		DirAccess.remove_absolute("%s/%s" % [folder, name])
 	DirAccess.remove_absolute(folder)
+
+
+## **The match's sounds** (the watch pass's W3, decisions-log item 282): the lobby's sound node
+## has a pool for each of the bridge's eight sounds, as many players as its `voices` say, each an
+## `AudioStreamWAV` of the bridge's samples on the SFX bus, and the SFX and Music buses are sent
+## to Master, with a hard limiter on SFX. Outside a Push nothing is heard: two views through the
+## bridge with a structure going up make no cue. Its rig answered with a Push footer, a third
+## view with a new structure going up makes a `hammer` cue, which the lobby's own frame plays at
+## that structure. More of one sound in a frame than it starts are counted as crowded, a full pool
+## nearer than the cue as busy. The strip's Volume and Mute set the Master bus, a volume of
+## nothing muting it. The checks run on the dummy audio driver, so this is what is played and
+## where, never what is heard.
+func _check_the_sound(failures: Array[String]) -> void:
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var sound: Node3D = lobby.sound()
+	var bridge: Node = lobby.vista.bridge
+	var bank: Array = bridge.sound_bank()
+	if bank.size() != 8 or sound.sounds().size() != 8:
+		failures.append("the sound bank holds %d sounds and the node plays %d, not 8" % [bank.size(), sound.sounds().size()])
+	for entry in bank:
+		var name := String(entry["name"])
+		var players: Array = sound.players(name)
+		if players.size() != int(entry["voices"]) or players.is_empty():
+			failures.append("`%s` has %d players for %d voices" % [name, players.size(), int(entry["voices"])])
+			continue
+		var stream: AudioStreamWAV = (players[0] as AudioStreamPlayer3D).stream
+		var pcm: PackedByteArray = entry["pcm"]
+		if stream.format != AudioStreamWAV.FORMAT_16_BITS or stream.stereo or stream.mix_rate != int(entry["rate"]) or stream.data != pcm or pcm.size() < 4000:
+			failures.append("`%s` is not the bridge's 16-bit mono wave: %d bytes" % [name, pcm.size()])
+		if String((players[0] as AudioStreamPlayer3D).bus) != "SFX":
+			failures.append("`%s` does not play on the SFX bus" % name)
+	for bus in ["SFX", "Music"]:
+		var index := AudioServer.get_bus_index(bus)
+		if index == -1 or AudioServer.get_bus_send(index) != "Master":
+			failures.append("the %s bus is missing or not sent to Master" % bus)
+	var sfx := AudioServer.get_bus_index("SFX")
+	var limited := false
+	for effect in AudioServer.get_bus_effect_count(sfx):
+		limited = limited or AudioServer.get_bus_effect(sfx, effect) is AudioEffectHardLimiter
+	if not limited:
+		failures.append("the SFX bus has no hard limiter")
+	# Outside a Push: the views are remembered, nothing is heard.
+	var site := Vector3i(-1, -1, -1)
+	var keyframe := FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false)
+	var built := FileAccess.get_file_as_string("res://fixtures/view_built.jsonl").split("\n", false)
+	for line in keyframe:
+		bridge.view_apply(line)
+	if not bridge.sound_cues().is_empty():
+		failures.append("a view outside a Push was heard")
+	# Into a Push: the rig's frames answered with a Push footer.
+	bridge.watch_begin()
+	bridge.watch_opened(0)
+	bridge.watch_opened(1)
+	for _frame in 60:
+		for frame in bridge.watch_outbox():
+			bridge.watch_receive(int(frame[0]), _answer(String(frame[1]), "").replace("\"phase\":\"lull\"", "\"phase\":\"push\""))
+		if String(bridge.watch_state().get("phase", "")) == "push":
+			break
+		await get_tree().process_frame
+	if String(bridge.watch_state().get("phase", "")) != "push":
+		failures.append("the sound check could not put its rig in a Push: %s" % bridge.watch_state())
+	for line in keyframe:
+		bridge.view_apply(line)
+	for line in built:
+		var view: Dictionary = bridge.view_apply(line)
+		for entity in view.get("entities", []):
+			if entity.get("building", false):
+				site = entity["at"]
+	var played: int = sound.played
+	lobby._sound.play_cues()
+	var goal := Vector3(site.x + 0.5, site.z, site.y + 0.5)
+	var playing: Array = sound.players("hammer").filter(func(player: AudioStreamPlayer3D) -> bool: return player.playing)
+	if site == Vector3i(-1, -1, -1) or sound.played != played + 1 or playing.is_empty() or not (playing[0] as AudioStreamPlayer3D).global_position.is_equal_approx(goal):
+		failures.append("a structure going up in a Push did not play a `hammer` at %s through the lobby's frame (played %d)" % [goal, sound.played - played])
+	else:
+		print("[client-check] the sounds: %d made, a `hammer` played at %s" % [bank.size(), goal])
+	# Crowded and busy.
+	var crowded: int = sound.crowded
+	for player in sound.players("kill"):
+		(player as AudioStreamPlayer3D).stop()
+	var listener := Vector3.ZERO
+	for x in 4:
+		sound.play_at("kill", Vector3(x, 0, 0), listener)
+	var busy: int = sound.busy
+	sound.play_at("kill", Vector3(9000, 0, 0), listener)
+	if sound.busy != busy + 1:
+		failures.append("a cue farther than every player of its full pool was played, not counted as busy")
+	sound.play_at("kill", Vector3(0.5, 0, 0), listener)
+	if sound.busy != busy + 1:
+		failures.append("a cue nearer than a playing player of its full pool did not take it")
+	if sound.crowded != crowded:
+		failures.append("play_at counted a crowd")
+	var master := AudioServer.get_bus_index("Master")
+	lobby._volume.value = 0.5
+	if not is_equal_approx(AudioServer.get_bus_volume_db(master), linear_to_db(0.5)) or AudioServer.is_bus_mute(master):
+		failures.append("the Volume slider did not set the Master bus: %f dB" % AudioServer.get_bus_volume_db(master))
+	lobby._volume.value = 0.0
+	if not AudioServer.is_bus_mute(master):
+		failures.append("a volume of nothing did not mute the Master bus")
+	lobby._volume.value = 0.8
+	lobby._mute.button_pressed = true
+	if not AudioServer.is_bus_mute(master):
+		failures.append("Mute did not silence the Master bus")
+	lobby._mute.button_pressed = false
+	if AudioServer.is_bus_mute(master):
+		failures.append("Mute off left the Master bus silent")
+	lobby.queue_free()
+	await get_tree().process_frame
 
 
 ## **The director camera** (the watch pass's W2, decisions-log item 281): the strip's Director

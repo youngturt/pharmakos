@@ -451,8 +451,21 @@ fn has_arithmetic(code: &str) -> bool {
 ///
 /// The carve-out is by FILE and by KIND: the pacer is still scanned for money and power,
 /// and `tests/pacer.rs::the_pacer_names_no_tick` holds it to never naming a step of the
-/// sim. Every other file in this crate and in `godot/scripts/` is held to the whole rule.
+/// sim. Every other file in this crate and in `godot/scripts/` is held to the whole rule, but
+/// [`WAVE_MODULE`], whose time words are a sound's own length.
 const PACING_MODULE: &str = "pacer.rs";
+
+/// **The one module whose time words are a sound's own length** (the watch pass's W3,
+/// decisions-log item 282).
+///
+/// `src/synth.rs` makes the match's sounds from code: a voice starts some milliseconds into its
+/// sound, rises for some and falls for some, and the wave is that many samples at its rate. Those
+/// are lengths of a waveform the client plays, not the game's time, a phase's or a countdown's:
+/// nothing in it is read from the gateway, and nothing it computes reaches the match. It may
+/// compute with time words as the pacer may, and is held, as the pacer is, to reading no clock
+/// and naming no step of the sim (`the_wave_module_reads_no_clock_and_names_no_tick`); it is
+/// still scanned for money and power.
+const WAVE_MODULE: &str = "synth.rs";
 
 /// **The sums outside the pacer that are connection scheduling, by file and exact line.**
 ///
@@ -580,7 +593,7 @@ fn offences(files: &[PathBuf]) -> Vec<String> {
             .and_then(Path::file_name)
             .and_then(|name| name.to_str())
             == Some("src");
-        let pacing = in_src && file == PACING_MODULE;
+        let pacing = in_src && (file == PACING_MODULE || file == WAVE_MODULE);
         let rust = path.extension().and_then(|value| value.to_str()) == Some("rs");
         // A unit-test module is a test driver, never compiled into the client (the module
         // doc says why), and is skipped only in its one shape: see `scanned_lines`.
@@ -616,6 +629,54 @@ fn offences(files: &[PathBuf]) -> Vec<String> {
         }
     }
     found
+}
+
+/// `src/synth.rs` computes with a sound's own lengths ([`WAVE_MODULE`]) and nothing else of
+/// time: it reads no clock, names no step of the sim and reaches no other module of the crate
+/// or of the workspace, so nothing it computes with came from the gateway. Its own unit tests
+/// (after its `#[cfg(test)]`, as the scan reads every file) are not read. The check has teeth:
+/// the words are seen in code and not in a comment.
+#[test]
+fn the_wave_module_reads_no_clock_and_names_no_tick() {
+    let path = crate_root().join("src").join(WAVE_MODULE);
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let offending: Vec<String> = text
+        .lines()
+        .enumerate()
+        .take(scanned_lines(&text))
+        .filter(|(_, line)| {
+            let code = code_of(line).to_ascii_lowercase();
+            [
+                "tick",
+                "instant",
+                "systemtime",
+                "now(",
+                "wallclock",
+                "elapsed",
+                "crate::",
+                "use crate",
+                "pharmakos_",
+                "super::",
+            ]
+            .iter()
+            .any(|needle| code.contains(needle))
+        })
+        .map(|(index, line)| format!("{}: {}", index.saturating_add(1), line.trim()))
+        .collect();
+    assert!(
+        offending.is_empty(),
+        "src/synth.rs reads a clock, names a step of the sim or reaches another module of the \
+         crate; its only time is a sound's own length, and nothing in it comes from the \
+         gateway:\n{}",
+        offending.join("\n")
+    );
+    assert!(
+        code_of("let start = Instant::now();")
+            .to_ascii_lowercase()
+            .contains("instant")
+    );
+    assert!(!code_of("// never a tick").contains("tick"));
 }
 
 #[test]

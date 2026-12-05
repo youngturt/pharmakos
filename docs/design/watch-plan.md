@@ -127,6 +127,16 @@ to AGENTS.md section 3 rule 4)
   feed's events, each placed in 3D. The buses, the polyphony cap and the pooled players follow item
   3; a master volume and a mute in the lobby. The checks that run with no audio device use Godot's
   dummy driver. Music is left out.
+- Built (decisions-log item 282): eight sounds, each whole-number arithmetic and pinned by its
+  digest, heard from the feed's placed rows and the view's changes in a Push, played in 3D from
+  pools of players on the SFX bus.
+
+### W3b `gunfire`: every shot is heard (the proto, the gateway and the client; two reviews)
+
+- A direct-fire gun's later shots are not heard by W3, because the sim tells its opening on a
+  target once and it makes no shell. A view entity gains the word that its gun fired since this
+  viewer's last page, filtered by the fog as the entity is, and the client hears it as a `shot`
+  (decisions-log item 282 (5)).
 
 ### W4 `voice`: commentary (the gateway's strings, the wire and the client; two reviews)
 

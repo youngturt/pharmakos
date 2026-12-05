@@ -79,6 +79,10 @@
 # camera move of the player's, Follow and Whole map; pressing Director turns it on again. The
 # shots are the bridge's, chosen from what this seat was sent; the lobby only carries them.
 #
+# THE SOUNDS (the watch pass's W3, decisions-log item 282): `scripts/sound.gd`, a child of the
+# vista, plays each frame the cues the bridge heard, in 3D; the strip's Volume slider and Mute
+# set the Master bus, for this run only (nothing is remembered).
+#
 # BEFORE A MATCH (F6, decisions-log item 126 (3)): the chooser alone. The watch strip (the
 # speed buttons, Skip, Ready, Continue, Director, Follow, Whole map) and the editor's panel are hidden
 # until the host has announced a match, and the status line names the watch speed only in
@@ -130,6 +134,11 @@ var _in_push := false
 ## Whether the player switched the director off with its toggle in this match: later Pushes then
 ## start without it.
 var _director_declined := false
+## The match's sounds (`scripts/sound.gd`).
+var _sound: Node3D = null
+## The strip's Volume slider and Mute check button.
+var _volume: HSlider = null
+var _mute: CheckButton = null
 var _started := false
 var _resuming := false
 ## The config line written to the host, remembered once it announces.
@@ -175,6 +184,12 @@ func _ready() -> void:
 	if _remembered_unreadable != "":
 		_status.text += "  " + _remembered_unreadable
 	_playtest_ready()
+	_sound = preload("res://scripts/sound.gd").new()
+	_sound.name = "Sound"
+	vista.add_child(_sound)
+	_sound.setup(vista.bridge)
+	set_volume(_volume.value)
+	set_mute(_mute.button_pressed)
 
 
 ## The line the lobby remembered from the last match it started, or "" when none is: an absent
@@ -263,6 +278,7 @@ func _forget() -> void:
 
 func _process(_delta: float) -> void:
 	link.pump()
+	_sound.play_cues()
 	if not _started:
 		return
 	var state: Dictionary = vista.bridge.watch_state()
@@ -640,6 +656,26 @@ func _build_ui() -> void:
 	_follow = _button(buttons, Strings.text("lobby_follow"), _toggle_follow)
 	_follow.toggle_mode = true
 	_button(buttons, Strings.text("lobby_whole_map"), _whole_map)
+	var volume_label := Label.new()
+	volume_label.text = Strings.text("lobby_volume")
+	buttons.add_child(volume_label)
+	_volume = HSlider.new()
+	_volume.min_value = 0.0
+	_volume.max_value = 1.0
+	_volume.step = 0.05
+	# PLACEHOLDER: the starting volume — OWNER, at the watch pass's demo.
+	_volume.value = 0.8
+	_volume.custom_minimum_size = Vector2(110, 0)
+	_volume.focus_mode = Control.FOCUS_NONE
+	_volume.accessibility_name = Strings.text("lobby_volume")
+	_volume.value_changed.connect(set_volume)
+	buttons.add_child(_volume)
+	_mute = CheckButton.new()
+	_mute.text = Strings.text("lobby_mute")
+	_mute.accessibility_name = _mute.text
+	_mute.focus_mode = Control.FOCUS_NONE
+	_mute.toggled.connect(set_mute)
+	buttons.add_child(_mute)
 	_ready_help = Label.new()
 	_ready_help.text = Strings.text("lobby_ready_help")
 	_ready_help.accessibility_name = _ready_help.text
@@ -669,6 +705,25 @@ func _show_about() -> void:
 	overlay.closed.connect(func() -> void: _chooser.visible = true)
 	_chooser.visible = false
 	add_child(overlay)
+
+
+## The Volume slider: the Master bus at `value` of full loudness; at nothing the bus is muted
+## rather than set to no decibels at all.
+func set_volume(value: float) -> void:
+	var master := AudioServer.get_bus_index("Master")
+	if value > 0.0:
+		AudioServer.set_bus_volume_db(master, linear_to_db(value))
+	AudioServer.set_bus_mute(master, value <= 0.0 or (_mute != null and _mute.button_pressed))
+
+
+## The Mute check button: the Master bus silenced, or back at the slider's volume.
+func set_mute(on: bool) -> void:
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), on or _volume.value <= 0.0)
+
+
+## The match's sounds, for a check to read.
+func sound() -> Node3D:
+	return _sound
 
 
 ## The Whole map button: the director, when on, gives the camera back first.

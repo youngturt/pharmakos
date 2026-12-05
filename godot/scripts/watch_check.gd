@@ -45,6 +45,10 @@
 #     the real host, takes at least one shot before the recap (its first is the drift over the
 #     seat's own base, which the live view must show); the shots it took are said, sights
 #     apart from drifts. It is switched off at the recap and then answers no shot;
+#   * THE SOUNDS (the watch pass's W3, decisions-log item 282): the live client's bank holds the
+#     eight sounds, each a wave of samples; through round 1's Push the cues the bridge hears from
+#     this seat's feed and view are drained and said by sound, every one names a sound of the
+#     bank, and every kind the ear hears that the feed placed was heard as its sound;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
 #     but the one pinned below):
 #       - every page the gateway's answer lists is drawn, in order, with its label, its raw
@@ -461,15 +465,36 @@ func _run() -> void:
 		return
 	vista.bridge.playtest_focus(true)
 	var shots := {"drift": 0, "sight": 0}
+	var heard := {}
+	var bank: Array = vista.bridge.sound_bank()
+	var names := bank.map(func(entry: Dictionary) -> String: return String(entry["name"]))
+	if bank.size() != 8 or bank.any(func(entry: Dictionary) -> bool: return (entry["pcm"] as PackedByteArray).size() < 2000):
+		_failures.append("the live client's sound bank is not its eight waves: %s" % [names])
+		_finish()
+		return
+	vista.bridge.sound_cues()
 	vista.bridge.director_seat(vista.my_seat)
 	vista.bridge.director_switch(true)
 	_placed.clear()
-	if not await _until(func() -> bool: return _director_shots(shots) and _state().get("phase", "") == "recap", PUSH_WAIT):
+	if not await _until(func() -> bool: return _director_shots(shots) and _heard_cues(heard) and _state().get("phase", "") == "recap", PUSH_WAIT):
 		_failures.append("the Push never reached its recap")
 		_finish()
 		return
 	vista.bridge.director_switch(false)
 	print("[watch-check] the director through the Push: %d drift(s), %d sight(s); the feed's placed rows by kind: %s" % [shots["drift"], shots["sight"], _placed])
+	print("[watch-check] the sounds heard through the Push, by sound: %s (not played: %s)" % [heard, vista.bridge.sound_unheard()])
+	for sound in heard:
+		if not names.has(sound):
+			_failures.append("a cue names `%s`, which the bank does not make" % sound)
+			_finish()
+			return
+	# Every placed row of a kind the ear hears was heard as its sound.
+	var kinds: Dictionary = vista.bridge.sound_kinds()
+	for kind in _placed:
+		if kinds.has(kind) and int(heard.get(String(kinds[kind]), 0)) < 1:
+			_failures.append("the feed placed `%s` rows in the Push and no `%s` was heard: %s" % [kind, kinds[kind], heard])
+			_finish()
+			return
 	if shots["drift"] + shots["sight"] < 1 or not vista.bridge.director_shot().is_empty():
 		_failures.append("the director took no shot in the Push, or answered one once off: %s" % shots)
 		_finish()
@@ -2481,6 +2506,15 @@ func _director_shots(shots: Dictionary) -> bool:
 	if shot.has("at"):
 		var kind := "drift" if shot.get("drift", false) else "sight"
 		shots[kind] = int(shots[kind]) + 1
+	return true
+
+
+## Drains the cues the bridge heard this frame and counts them in `heard`, by sound. Always
+## true, so it can stand beside a wait's own condition.
+func _heard_cues(heard: Dictionary) -> bool:
+	for cue in vista.bridge.sound_cues():
+		var sound := String(cue["sound"])
+		heard[sound] = int(heard.get(sound, 0)) + 1
 	return true
 
 
