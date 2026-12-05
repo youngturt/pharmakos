@@ -391,25 +391,47 @@ impl Surface {
                 entries.push((String::from("licences_awarded"), awarded));
             }
         }
-        // The Ledger's memos issued to the calling seat over the match so far,
-        // in the order they were issued (S3's plan, E5): a seat's own, like
-        // everything in this block, and left out when there are none.
-        if let Some(seat) = subject.seat() {
-            let memos = &self.seat_state(subject, seat)?.memos;
-            if !memos.is_empty() {
-                entries.push((
-                    String::from("ledger_memos"),
-                    Json::Array(
-                        memos
-                            .iter()
-                            .map(|memo| Ok(memo.json(&memo.text(&self.rules)?)))
-                            .collect::<Result<Vec<Json>, Error>>()?,
-                    ),
-                ));
+        // The Ledger's memos issued to the calling seat up to this recap's
+        // settlement, each with its round where known, and the round this
+        // recap settles beside them (the watch pass's W5b).
+        if let Some(facts) = facts {
+            if let Some(memos) = self.recap_memos(subject, facts.round)? {
+                entries.push((String::from("ledger_memos"), memos));
             }
+            entries.push((String::from("round"), Json::Number(facts.round.to_string())));
         }
         entries.insert(0, (String::from("prose"), Json::String(prose)));
         Ok(Json::Object(entries))
+    }
+
+    /// The Ledger's memos issued to the calling seat up to the settlement of
+    /// round `settled`, in the order they were issued (S3's plan, E5), each
+    /// with the round whose Push issued it where known (the watch pass's W5b,
+    /// decisions-log item 285); `None` when there are none, or for a caller
+    /// that is no seat, since they are a seat's own. A memo issued after
+    /// `settled` (one of the Push that follows, read before its recap) is the
+    /// next recap's. A memo a save of format version 7 or older restored names
+    /// no round and was issued before that save, so before any recap a
+    /// resumed match settles: it is listed.
+    fn recap_memos(
+        &self,
+        subject: crate::token::Subject,
+        settled: u32,
+    ) -> Result<Option<Json>, Error> {
+        let Some(seat) = subject.seat() else {
+            return Ok(None);
+        };
+        let mut memos = Vec::new();
+        for issued in &self.seat_state(subject, seat)?.memos {
+            let by_then = match issued.round {
+                Some(round) => round <= settled,
+                None => true,
+            };
+            if by_then {
+                memos.push(issued.json(&issued.memo.text(&self.rules)?));
+            }
+        }
+        Ok((!memos.is_empty()).then_some(Json::Array(memos)))
     }
 
     /// `list_beacons`: the beacons this seat may see or remembers, its own

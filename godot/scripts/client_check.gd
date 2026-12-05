@@ -2310,6 +2310,26 @@ func _check_the_recap_words(failures: Array[String]) -> void:
 		var line := Strings.text("lobby_recap_tally", {"seat": seat["seat"], "kills": seat["kills"], "shared_kills": seat["shared_kills"], "value": seat["value_destroyed_dollars"], "losses": seat["losses"]})
 		if not words.contains(line):
 			failures.append("the match's end does not say `%s`: `%s`" % [line, words])
+	# The memos in the rig's three groups (the watch pass's W5b, decisions-log item 285): this
+	# settlement's under the memos' heading, then the earlier ones under "Earlier notes", then a
+	# save's that kept no round, each heading only when it has memos.
+	var noted := {"round": 3, "prose": "Words.", "seat_tallies": [], "memos": [
+		{"id": "first_death", "text": "Old.", "when": "earlier"},
+		{"id": "dark_stake", "text": "New.", "when": "this"},
+		{"id": "power_shortfall", "text": "Unkept.", "when": "not_kept"},
+	]}
+	var memo := func(text: String) -> String: return Strings.text("lobby_recap_memo", {"text": text})
+	var expected := "\n".join([
+		Strings.text("lobby_recap", {"round": 3, "prose": "Words."}),
+		Strings.text("lobby_recap_memos"), memo.call("New."),
+		Strings.text("lobby_recap_memos_earlier"), memo.call("Old."),
+		Strings.text("lobby_recap_memos_not_kept"), memo.call("Unkept."),
+	])
+	if Lobby.recap_text_of(noted) != expected:
+		failures.append("the recap's memos read `%s`, not `%s`" % [Lobby.recap_text_of(noted), expected])
+	noted["memos"] = [{"id": "dark_stake", "text": "New.", "when": "this"}]
+	if Lobby.recap_text_of(noted).contains(Strings.text("lobby_recap_memos_earlier")):
+		failures.append("the recap heads earlier notes it has none of")
 
 
 ## **After a failure the chooser comes back with a button its words name** (S3's `prob`, fix

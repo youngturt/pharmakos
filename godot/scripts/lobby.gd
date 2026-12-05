@@ -484,11 +484,21 @@ func _draw_recap(phase: String) -> void:
 		_recap.accessibility_name = _recap.text
 
 
+## The recap's memo groups in the order they are drawn, each the rig's `when` word with its
+## heading's row: this settlement's, then the earlier ones, then a save's that kept no round.
+const MEMO_GROUPS := {
+	"this": "lobby_recap_memos",
+	"earlier": "lobby_recap_memos_earlier",
+	"not_kept": "lobby_recap_memos_not_kept",
+}
+
 ## The recap's words: the gateway's prose under its heading (its licence sentence among them,
 ## drawn whole), then every seat's tally when the answer carries them, which it does once the
 ## match is decided (item 145 (7)), then the Ledger's memos to this seat in the order they were
-## issued, each as the gateway wrote it, under a heading only when there are any (a custom
-## match is sent none). Each number is put into its frame as it came.
+## issued, each as the gateway wrote it: this settlement's under the memos' heading, then the
+## earlier ones under "Earlier notes", then any an older save restored with no round under
+## their own heading (the watch pass's W5b, by the rig's `when` word), each heading only when it
+## has memos (a custom match is sent none). Each number is put into its frame as it came.
 static func recap_text_of(recap: Dictionary) -> String:
 	var lines: PackedStringArray = [Strings.text("lobby_recap", {"round": recap.get("round", 0), "prose": recap.get("prose", "")})]
 	var seats: Array = recap.get("seat_tallies", [])
@@ -497,10 +507,12 @@ static func recap_text_of(recap: Dictionary) -> String:
 	for seat in seats:
 		lines.append(Strings.text("lobby_recap_tally", {"seat": seat.get("seat", ""), "kills": seat.get("kills", 0), "shared_kills": seat.get("shared_kills", 0), "value": seat.get("value_destroyed_dollars", 0), "losses": seat.get("losses", 0)}))
 	var memos: Array = recap.get("memos", [])
-	if not memos.is_empty():
-		lines.append(Strings.text("lobby_recap_memos"))
-	for memo in memos:
-		lines.append(Strings.text("lobby_recap_memo", {"text": memo.get("text", "")}))
+	for group in MEMO_GROUPS:
+		var held: Array = memos.filter(func(memo: Dictionary) -> bool: return memo["when"] == group)
+		if not held.is_empty():
+			lines.append(Strings.text(MEMO_GROUPS[group]))
+		for memo in held:
+			lines.append(Strings.text("lobby_recap_memo", {"text": memo.get("text", "")}))
 	return "\n".join(lines)
 
 

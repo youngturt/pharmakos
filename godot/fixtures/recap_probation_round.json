@@ -25,9 +25,11 @@
     "ledger_memos": [
       {
         "id": "first_licence",
-        "text": "Notice of licence. You ran Generators on two vents at settlement. You may now queue a Resonance Spire at any of your beacons."
+        "text": "Notice of licence. You ran Generators on two vents at settlement. You may now queue a Resonance Spire at any of your beacons.",
+        "round": 1
       }
     ],
+    "round": 1,
     "_status": {
       "phase": "recap",
       "phase_remaining_ms": 0,

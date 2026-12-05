@@ -1269,7 +1269,7 @@ fn member_mut<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
 
 /// A save this build wrote, whose last Push holds a round's record, as format
 /// version 4 wrote it: the stamp's version, and the record without its count
-/// of Sentry fire. This build writes version 7's shape only, so the older
+/// of Sentry fire. This build writes version 8's shape only, so the older
 /// text is made from its own, member by member.
 fn as_version_4(text: &str) -> String {
     let mut root = pharmakos_proto::json::read(&older_than_6(
@@ -1347,10 +1347,39 @@ fn without_first_round(text: &str) -> String {
     pharmakos_proto::json::write(&root)
 }
 
-/// `text`, a save this build wrote, stamped `version` and without version 7's
-/// places, which no older version wrote.
+/// `text` with each memo written by its name alone, as every version before
+/// 8 wrote it (decisions-log item 285): the round each memo carries is left
+/// out.
+fn without_memo_rounds(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    let Json::Array(seats) = member_mut(&mut root, "seats") else {
+        panic!("the seats are a list");
+    };
+    for seat in seats {
+        let Json::Array(memos) = member_mut(seat, "memos") else {
+            panic!("a seat's memos are a list");
+        };
+        for memo in memos {
+            let name = match memo.get("memo") {
+                Some(Json::String(name)) => name.clone(),
+                other => panic!("a version-8 memo names its memo: {other:?}"),
+            };
+            *memo = Json::String(name);
+        }
+    }
+    pharmakos_proto::json::write(&root)
+}
+
+/// `text`, a save this build wrote, stamped `version` and without version 8's
+/// memo rounds, which no older version wrote.
+fn older_than_8(text: &str, version: u32) -> String {
+    stamped(&without_memo_rounds(text), version)
+}
+
+/// `text`, a save this build wrote, stamped `version` and without version 8's
+/// memo rounds or version 7's places, which no older version wrote.
 fn older_than_7(text: &str, version: u32) -> String {
-    stamped(&without_places(text), version)
+    older_than_8(&without_places(text), version)
 }
 
 /// `text`, a save this build wrote, stamped `version` and without version 6's
@@ -1451,7 +1480,7 @@ fn a_version_4_save_written_before_the_wait_column_is_refused_by_its_snapshot_ve
 /// A save whose last Push holds no count of Sentry fire (format version 4,
 /// before S4's slice 1) still loads and resumes into its Lull: the format's
 /// version-5 member is additive. Its recap says the count was not kept, which
-/// the live Lull's never says; and saved again it is a version-7 file whose
+/// the live Lull's never says; and saved again it is a version-8 file whose
 /// count is written as not kept, never as an empty one.
 #[test]
 fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
@@ -1528,11 +1557,11 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 7") && again.contains("\"sentry_fire\": null"),
-        "saved again as version 7, the count still not kept"
+        again.contains("\"format_version\": 8") && again.contains("\"sentry_fire\": null"),
+        "saved again as version 8, the count still not kept"
     );
     let reread = Save::parse(&again).expect("its own file");
-    assert_eq!(reread.stamp.format_version, 7);
+    assert_eq!(reread.stamp.format_version, 8);
 
     // A version-4 text that carries a count is not one version 4 wrote, and a
     // version-5 text without one is not one this build wrote.
@@ -1556,7 +1585,7 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
 
 /// A save whose last Push's feed names no line's place (format version 6,
 /// before decisions-log item 279) still loads, is written back as it was read,
-/// and resumes into its Lull; saved again it is a version-7 file whose every
+/// and resumes into its Lull; saved again it is a version-8 file whose every
 /// line's place is `null`, never one guessed. A version-6 text that names a
 /// place, and a version-7 text that leaves one out, are each refused.
 #[test]
@@ -1626,15 +1655,15 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 7")
+        again.contains("\"format_version\": 8")
             && again.contains("\"place\": null")
             && !again.contains("\"place\": ["),
-        "saved again as version 7, every line told no place"
+        "saved again as version 8, every line told no place"
     );
 
     for (damaged, why) in [
         (
-            current.replacen("\"format_version\": 7", "\"format_version\": 6", 1),
+            current.replacen("\"format_version\": 8", "\"format_version\": 6", 1),
             "version 6 with places",
         ),
         (
@@ -1652,7 +1681,7 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
 
 /// A save written before the first round's match setting (format version 5,
 /// before S4's slice 2) still loads, is written back as it was read, and
-/// resumes into its Lull; saved again it is a version-7 file. A version-5 text
+/// resumes into its Lull; saved again it is a version-8 file. A version-5 text
 /// that holds the setting, or a line's place, is refused.
 #[test]
 fn a_version_5_save_still_resumes() {
@@ -1708,8 +1737,8 @@ fn a_version_5_save_still_resumes() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 7") && again.contains("\"first_round\": null"),
-        "saved again as version 7, with no setting"
+        again.contains("\"format_version\": 8") && again.contains("\"first_round\": null"),
+        "saved again as version 8, with no setting"
     );
 
     for (damaged, why) in [

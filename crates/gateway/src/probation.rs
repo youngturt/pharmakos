@@ -77,6 +77,26 @@ impl Preset {
     }
 }
 
+/// A memo as issued to a seat: which, and the round whose Push issued it,
+/// `None` for one a save of format version 7 or older restored, which named
+/// none (the watch pass's W5b, decisions-log item 285).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Issued {
+    /// Which memo.
+    pub memo: Memo,
+    /// The round whose Push issued it, where known.
+    pub round: Option<u32>,
+}
+
+impl Issued {
+    /// The memo as a recap carries it, with its round where known
+    /// ([`Memo::json`]).
+    #[must_use]
+    pub fn json(self, text: &str) -> Json {
+        self.memo.json(text, self.round)
+    }
+}
+
 /// One of the Ledger's memos (`gp.api.v1.LedgerMemo.Id`).
 ///
 /// The fourth, the first licence (`FIRST_LICENCE`), keys on the sim's
@@ -172,13 +192,18 @@ impl Memo {
     }
 
     /// The memo as the wire carries it, `gp.api.v1.LedgerMemo`: which memo,
-    /// and its text ([`Memo::text`]).
+    /// its text ([`Memo::text`]), and, where `round` names one, the round
+    /// whose Push issued it.
     #[must_use]
-    pub fn json(self, text: &str) -> Json {
-        Json::Object(vec![
+    pub fn json(self, text: &str, round: Option<u32>) -> Json {
+        let mut entries = vec![
             (String::from("id"), Json::String(self.name().to_owned())),
             (String::from("text"), Json::String(text.to_owned())),
-        ])
+        ];
+        if let Some(round) = round {
+            entries.push((String::from("round"), Json::Number(round.to_string())));
+        }
+        Json::Object(entries)
     }
 
     /// The memo a sim event is the trigger of for `seat`, or `None`.

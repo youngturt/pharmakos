@@ -114,7 +114,7 @@ use pharmakos_sim::math::quantity::Tick;
 use pharmakos_sim::tables::SeatId;
 
 use crate::error::Error;
-use crate::probation::{Memo, Preset};
+use crate::probation::{Issued, Memo, Preset};
 use crate::serve::Config;
 use crate::surface::Draft;
 use crate::surface::last_push::LastPush;
@@ -174,7 +174,19 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// line's place `None`, so a resumed private line is told without a place,
 /// never with one guessed; a world line's place was always its audience's and
 /// is told as before. A version-5, 4 or 3 save still loads as before.
-pub const SAVE_FORMAT_VERSION: u32 = 7;
+///
+/// **8 is the watch pass's `memos`** (decisions-log item 285): each memo
+/// issued to a seat is saved with the round whose Push issued it (an object,
+/// `memo` and `round`, where older versions wrote the memo's name alone), so
+/// a resumed recap can say which memos this settlement issued. It is
+/// **additive**: a version-7 or older save still loads ([`MEMO_ROUND_ABSENT`])
+/// with every memo's round `None`, which a version-8 save writes as `null`
+/// and the recap tells as no round, never one guessed.
+pub const SAVE_FORMAT_VERSION: u32 = 8;
+
+/// The last format version written before each memo carried its round:
+/// still read, with every memo's round `None`.
+pub const MEMO_ROUND_ABSENT: u32 = 7;
 
 /// The last format version written before the last Push's feed named each
 /// line's place: still read, with every line's place `None`.
@@ -291,7 +303,7 @@ pub struct SavedSeat {
     pub handles: Vec<(u32, String)>,
     /// The Ledger's memos issued to the seat, in the order they were issued
     /// (S3's plan, E5).
-    pub memos: Vec<Memo>,
+    pub memos: Vec<Issued>,
 }
 
 /// Everything the surface saves: the save less its stamp and config line,
@@ -458,6 +470,7 @@ impl Save {
         let config = match config {
             Json::Object(mut members)
                 if self.stamp.format_version == SAVE_FORMAT_VERSION
+                    || self.stamp.format_version == MEMO_ROUND_ABSENT
                     || self.stamp.format_version == PLACE_ABSENT =>
             {
                 members.push((
@@ -470,7 +483,12 @@ impl Save {
             }
             other => other,
         };
-        let seats: Vec<Json> = self.state.seats.iter().map(seat_json).collect();
+        let seats: Vec<Json> = self
+            .state
+            .seats
+            .iter()
+            .map(|seat| seat_json(seat, self.stamp.format_version))
+            .collect();
         let mut entries = vec![
             ("format", Json::String(String::from(SAVE_FORMAT))),
             ("stamp", stamp),
@@ -524,6 +542,7 @@ impl Save {
             )));
         }
         if format_version != SAVE_FORMAT_VERSION
+            && format_version != MEMO_ROUND_ABSENT
             && format_version != PLACE_ABSENT
             && format_version != FIRST_ROUND_ABSENT
             && format_version != SENTRY_FIRE_ABSENT
@@ -561,7 +580,8 @@ impl Save {
         let last_push = match (format_version, root.get("last_push")) {
             (LAST_PUSH_ABSENT, None) => None,
             (
-                SAVE_FORMAT_VERSION | PLACE_ABSENT | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT,
+                SAVE_FORMAT_VERSION | MEMO_ROUND_ABSENT | PLACE_ABSENT | FIRST_ROUND_ABSENT
+                | SENTRY_FIRE_ABSENT,
                 Some(member),
             ) => Some(LastPush::parse_as(member, format_version)?),
             (LAST_PUSH_ABSENT, Some(_)) => {
@@ -572,12 +592,39 @@ impl Save {
             }
             (_, _) => return Err(damaged("it has no `last_push`")),
         };
+        let round = u32_at(&root, "round")?;
+        // A memo is issued in a Push (or the drain that closes it), so at a
+        // `sealed` or `lull` boundary, which open a round before its Push,
+        // every memo is an earlier round's; at `ended` the last round's Push
+        // has run, so it may be the save's own round.
+        let last = match boundary {
+            Boundary::Ended => round,
+            Boundary::Sealed | Boundary::Lull => round.saturating_sub(1),
+        };
+        for seat in &seats {
+            for issued in &seat.memos {
+                if let Some(issued_in) = issued.round
+                    && !(1..=last).contains(&issued_in)
+                {
+                    return Err(damaged(said!(
+                        "seat {}'s memo `{}` names round {}, and a `{}` save of round {} holds \
+                         memos of rounds 1 to {} only",
+                        seat.seat,
+                        issued.memo.name(),
+                        issued_in,
+                        boundary.name(),
+                        round,
+                        last
+                    )));
+                }
+            }
+        }
         Ok(Save {
             stamp,
             config,
             state: SavedMatch {
                 boundary,
-                round: u32_at(&root, "round")?,
+                round,
                 lull_offset: u32_at(&root, "lull_offset")?,
                 snapshot,
                 seats,
@@ -777,7 +824,10 @@ fn first_round_at(
     config_json: &Json,
     format_version: u32,
 ) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
-    if format_version != SAVE_FORMAT_VERSION && format_version != PLACE_ABSENT {
+    if format_version != SAVE_FORMAT_VERSION
+        && format_version != MEMO_ROUND_ABSENT
+        && format_version != PLACE_ABSENT
+    {
         if config_json.get("first_round").is_some() {
             return Err(damaged(said!(
                 "it is format version {} and names a first-round setting, which that version \
@@ -802,7 +852,7 @@ fn first_round_at(
     }
 }
 
-fn seat_json(seat: &SavedSeat) -> Json {
+fn seat_json(seat: &SavedSeat, format_version: u32) -> Json {
     let drafts: Vec<Json> = seat
         .drafts
         .iter()
@@ -837,10 +887,30 @@ fn seat_json(seat: &SavedSeat) -> Json {
             ])
         })
         .collect();
+    // Version 8 writes each memo with its round; an older version wrote its
+    // name alone, as each version wrote it.
     let memos: Vec<Json> = seat
         .memos
         .iter()
-        .map(|memo| Json::String(String::from(memo.name())))
+        .map(|issued| {
+            let name = Json::String(String::from(issued.memo.name()));
+            if format_version == SAVE_FORMAT_VERSION {
+                object(vec![
+                    ("memo", name),
+                    (
+                        "round",
+                        // `null` is a memo restored from a version-7 save,
+                        // which named no round: said, never guessed.
+                        match issued.round {
+                            Some(round) => number(round),
+                            None => Json::Null,
+                        },
+                    ),
+                ])
+            } else {
+                name
+            }
+        })
         .collect();
     object(vec![
         ("seat", number(seat.seat)),
@@ -913,10 +983,46 @@ fn parse_seat(value: &Json, format_version: u32) -> Result<SavedSeat, Error> {
         }
         handles.push((beacon, handle));
     }
-    let mut memos: Vec<Memo> = Vec::new();
-    for memo in array_at(value, "memos")? {
-        let Json::String(name) = memo else {
-            return Err(damaged("a memo is not a string"));
+    let memos = parse_memos(value, seat, format_version)?;
+    Ok(SavedSeat {
+        seat,
+        notebook: string_at(value, "notebook")?.to_owned(),
+        drafts,
+        seal: sealed,
+        handles,
+        memos,
+    })
+}
+
+/// A seat's memos, in the order they were issued: each once, and each with
+/// its round from version 8 (a name alone before it, read with no round).
+fn parse_memos(value: &Json, seat: u8, format_version: u32) -> Result<Vec<Issued>, Error> {
+    let mut memos: Vec<Issued> = Vec::new();
+    for held in array_at(value, "memos")? {
+        // Version 8 saves each memo with its round, `memo` and `round`; an
+        // older version saved its name alone, read with no round.
+        let (name, round) = if format_version == SAVE_FORMAT_VERSION {
+            if !matches!(held, Json::Object(_)) {
+                return Err(damaged(said!(
+                    "seat {}'s memo is not an object, and a version-{} save writes each memo as \
+                     its `memo` and its `round`",
+                    seat,
+                    SAVE_FORMAT_VERSION
+                )));
+            }
+            let round = match member(held, "round")? {
+                Json::Null => None,
+                _ => Some(u32_at(held, "round")?),
+            };
+            (string_at(held, "memo")?, round)
+        } else {
+            let Json::String(name) = held else {
+                return Err(damaged(said!(
+                    "it is format version {} and a memo is not a memo's name",
+                    format_version
+                )));
+            };
+            (name.as_str(), None)
         };
         let memo = Memo::parse(name).map_err(|error| damaged(error.said()))?;
         // The friendly-fire memo is format version 5's (S4's slice 1): an
@@ -930,23 +1036,16 @@ fn parse_seat(value: &Json, format_version: u32) -> Result<SavedSeat, Error> {
                 memo.name()
             )));
         }
-        if memos.contains(&memo) {
+        if memos.iter().any(|issued| issued.memo == memo) {
             return Err(damaged(said!(
                 "seat {}'s memo `{}` is issued twice, and a memo is issued once a match",
                 seat,
                 memo.name()
             )));
         }
-        memos.push(memo);
+        memos.push(Issued { memo, round });
     }
-    Ok(SavedSeat {
-        seat,
-        notebook: string_at(value, "notebook")?.to_owned(),
-        drafts,
-        seal: sealed,
-        handles,
-        memos,
-    })
+    Ok(memos)
 }
 
 /// One saved draft, held to the bounds `save_draft` holds a draft to when a
@@ -1278,7 +1377,15 @@ fn longest_segment_ticks(
 mod tests {
     use super::{Boundary, Save, SavedMatch, SavedSeal, SavedSeat, SegmentChain, Stamp};
     use crate::error::Code;
-    use crate::probation::{Memo, Preset};
+    use crate::probation::{Issued, Memo, Preset};
+
+    /// A memo issued in `round`'s Push.
+    fn issued(memo: Memo, round: u32) -> Issued {
+        Issued {
+            memo,
+            round: Some(round),
+        }
+    }
     use crate::serve::Config;
     use crate::surface::Draft;
     use pharmakos_sim::math::quantity::Tick;
@@ -1326,7 +1433,7 @@ mod tests {
                             (0x0001_0003, String::from("e_01")),
                             (1, String::from("e_02")),
                         ],
-                        memos: vec![Memo::FirstDeath, Memo::PowerShortfall],
+                        memos: vec![issued(Memo::FirstDeath, 1), issued(Memo::PowerShortfall, 1)],
                     },
                     SavedSeat {
                         seat: 1,
@@ -1364,17 +1471,17 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 7);
-        for other in [2_u32, 8] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 8);
+        for other in [2_u32, 9] {
             let text = save().render().replace(
-                "\"format_version\": 7",
+                "\"format_version\": 8",
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 7")
+                    && error.message().contains("reads version 8")
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1421,7 +1528,7 @@ mod tests {
         let hash = 0x0123_4567_89ab_cdef;
         let mut elsewhere = save();
         if let Some(seat) = elsewhere.state.seats.get_mut(1) {
-            seat.memos = vec![Memo::DarkStake];
+            seat.memos = vec![issued(Memo::DarkStake, 1)];
         }
         let error = elsewhere
             .check(&config(), hash)
@@ -1490,7 +1597,7 @@ mod tests {
     fn a_pre_s1_save_is_refused() {
         let text = save()
             .render()
-            .replace("\"format_version\": 7", "\"format_version\": 1");
+            .replace("\"format_version\": 8", "\"format_version\": 1");
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(
@@ -1597,6 +1704,12 @@ mod tests {
         let mut old = save();
         old.stamp.format_version = super::LAST_PUSH_ABSENT;
         old.state.last_push = None;
+        // Version 3 wrote each memo's name alone, read with no round.
+        for seat in &mut old.state.seats {
+            for held in &mut seat.memos {
+                held.round = None;
+            }
+        }
         let text = old.render();
         assert!(!text.contains("last_push"), "{text}");
         let read = Save::parse(&text).expect("a version-3 save loads");
@@ -1615,13 +1728,122 @@ mod tests {
         assert_eq!(error.code(), Code::InvalidArgument);
     }
 
+    /// Each memo is saved with its round from format version 8 (decisions-log
+    /// item 285): a version-7 save, which wrote each memo's name alone, loads
+    /// with every round `None` and is written back as it was read; a round
+    /// past the save's own, a version-8 memo with no round member, and a
+    /// version-7 memo written as version 8 writes it are each refused.
+    #[test]
+    fn memos_carry_their_round_from_version_8_and_an_older_save_reads_none() {
+        use pharmakos_proto::json::{self, Json};
+        let current = save();
+        let text = current.render();
+        assert!(
+            text.contains("\"memo\": \"first_death\"") && text.contains("\"round\": 1"),
+            "{text}"
+        );
+        assert_eq!(Save::parse(&text).expect("version 8 reads"), current);
+
+        let mut old = save();
+        old.stamp.format_version = super::MEMO_ROUND_ABSENT;
+        let old_text = old.render();
+        assert!(
+            old_text.contains("\"first_death\"") && !old_text.contains("\"memo\":"),
+            "version 7 writes each memo's name alone: {old_text}"
+        );
+        let read = Save::parse(&old_text).expect("a version-7 save loads");
+        let rounds: Vec<Option<u32>> = read
+            .state
+            .seats
+            .iter()
+            .flat_map(|seat| seat.memos.iter().map(|issued| issued.round))
+            .collect();
+        assert_eq!(rounds, vec![None, None], "no round guessed");
+        assert_eq!(
+            Save::parse(&read.render()).expect("written back, it reads"),
+            read,
+            "a version-7 save is written back as it was read"
+        );
+
+        // A `sealed` or `lull` save of round 2 holds round 1's memos only: its
+        // own round's Push has not run. An `ended` one holds its own round's.
+        let mut late = save();
+        if let Some(seat) = late.state.seats.first_mut() {
+            seat.memos = vec![issued(Memo::FirstDeath, 2)];
+        }
+        for boundary in [Boundary::Sealed, Boundary::Lull] {
+            late.state.boundary = boundary;
+            let error = Save::parse(&late.render()).expect_err("round 2 before round 2's Push");
+            assert_eq!(error.code(), Code::InvalidArgument);
+            assert!(error.message().contains("round 2"), "{}", error.message());
+        }
+        late.state.boundary = Boundary::Ended;
+        assert_eq!(
+            Save::parse(&late.render()).expect("an ended save holds its last Push's memos"),
+            late
+        );
+        if let Some(seat) = late.state.seats.first_mut() {
+            seat.memos = vec![issued(Memo::FirstDeath, 3)];
+        }
+        let error = Save::parse(&late.render()).expect_err("round 3 in a round-2 save");
+        assert_eq!(error.code(), Code::InvalidArgument);
+        if let Some(seat) = late.state.seats.first_mut() {
+            seat.memos = vec![issued(Memo::FirstDeath, 0)];
+        }
+        let error = Save::parse(&late.render()).expect_err("there is no round 0");
+        assert_eq!(error.code(), Code::InvalidArgument);
+
+        let mut roundless_member = json::read(&text).expect("the save is JSON");
+        if let Json::Object(root) = &mut roundless_member
+            && let Some((_, Json::Array(seats))) = root.iter_mut().find(|(key, _)| key == "seats")
+            && let Some(Json::Object(seat)) = seats.first_mut()
+            && let Some((_, Json::Array(memos))) = seat.iter_mut().find(|(key, _)| key == "memos")
+            && let Some(Json::Object(memo)) = memos.first_mut()
+        {
+            memo.retain(|(key, _)| key != "round");
+        }
+        for (damaged, why) in [
+            (
+                json::write(&roundless_member),
+                "a version-8 memo with no round member",
+            ),
+            (
+                text.replacen("\"format_version\": 8", "\"format_version\": 7", 1),
+                "a version-7 memo written as an object",
+            ),
+            (
+                old_text.replacen("\"format_version\": 7", "\"format_version\": 8", 1),
+                "a version-8 memo written as a name",
+            ),
+        ] {
+            assert_ne!(damaged, text, "{why}: the text changed");
+            let error = Save::parse(&damaged).expect_err(why);
+            assert_eq!(error.code(), Code::InvalidArgument, "{why}");
+        }
+        let mut unrounded = save();
+        for seat in &mut unrounded.state.seats {
+            for held in &mut seat.memos {
+                held.round = None;
+            }
+        }
+        let unrounded_text = unrounded.render();
+        assert!(
+            unrounded_text.contains("\"round\": null"),
+            "{unrounded_text}"
+        );
+        assert_eq!(
+            Save::parse(&unrounded_text).expect("a roundless memo writes as null"),
+            unrounded
+        );
+    }
+
     /// The friendly-fire memo is format version 5's (S4's slice 1): a save of
     /// an older version that holds it is not one its version wrote.
     #[test]
     fn an_older_save_holding_the_friendly_fire_memo_is_refused() {
         let mut written = save();
         if let Some(seat) = written.state.seats.first_mut() {
-            seat.memos.push(Memo::FriendlyFire);
+            seat.memos.push(issued(Memo::FriendlyFire, 1));
         }
         Save::parse(&written.render()).expect("version 5 issues it");
         written.stamp.format_version = super::SENTRY_FIRE_ABSENT;

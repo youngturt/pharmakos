@@ -15,6 +15,7 @@
       "losses": 0,
       "value_destroyed_dollars": 0
     },
+    "round": 1,
     "_status": {
       "phase": "recap",
       "phase_remaining_ms": 0,

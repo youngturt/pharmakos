@@ -21,6 +21,10 @@ section collects what lands, and the next tag's own pull request renames it to t
 - A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
   no longer hides it, dashed while it is broken; and the line from a marking Stake to the unit
   it marked runs towards the unit.
+- The recap now says which of the Ledger's memos this settlement issued: those stay under the
+  memos' heading, and the ones from earlier rounds are listed under "Earlier notes". Saves move to
+  format version 8, which keeps each memo's round; a version-7 save still loads, its memos listed
+  as earlier notes whose round was not recorded.
 - The match is heard in a Push: every shot of a gun you can see, hits, blasts, kills,
   structures going up and finished, placed beacons and cables each have a sound, played where
   it happened, so the far side of the map is quiet. You hear only what your seat is told or

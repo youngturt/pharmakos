@@ -369,6 +369,41 @@ pub struct MemoRow {
     pub id: String,
     /// The memo, exactly as the gateway wrote it.
     pub text: String,
+    /// Whether this recap's settlement issued it, by the round the gateway sent beside it
+    /// (the watch pass's W5b, decisions-log item 285).
+    pub when: MemoWhen,
+}
+
+/// When a recap's memo was issued, against the round the recap settles: what the lobby groups
+/// the memos by. Read from two numbers the gateway sent, compared and never computed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MemoWhen {
+    /// In the recap's own round's Push: this settlement's.
+    ThisSettlement,
+    /// In an earlier round's Push.
+    Earlier,
+    /// The gateway named no round: a memo a save of format version 7 or older restored,
+    /// which kept none. Never guessed.
+    NotKept,
+}
+
+impl MemoWhen {
+    /// Every group, in the order the lobby draws them; a test holds the lobby's headings to it.
+    pub const ALL: [MemoWhen; 3] = [
+        MemoWhen::ThisSettlement,
+        MemoWhen::Earlier,
+        MemoWhen::NotKept,
+    ];
+
+    /// The word the lobby reads (`this`, `earlier`, `not_kept`).
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            MemoWhen::ThisSettlement => "this",
+            MemoWhen::Earlier => "earlier",
+            MemoWhen::NotKept => "not_kept",
+        }
+    }
 }
 
 /// The preset a hosted match is played under, as `get_status` names it (S3's `probw`). What
@@ -2673,7 +2708,7 @@ fn recap_of(result: &Json, answers: u64) -> Result<Recap, BridgeError> {
     let memos = recap
         .ledger_memos
         .into_iter()
-        .map(memo_row)
+        .map(|memo| memo_row(memo, recap.round))
         .collect::<Result<Vec<_>, BridgeError>>()?;
     Ok(Recap {
         answers,
@@ -2753,17 +2788,40 @@ pub(crate) fn read_status_facts(
     Ok((preset, sealed))
 }
 
-/// One of the recap's memos, read.
+/// One of the recap's memos, read against the round the recap settles (`settled`, the
+/// answer's own `round`, never the `_status` footer's, which is the next round once a Lull
+/// opens).
 ///
 /// # Errors
 ///
-/// [`BridgeError::Rpc`] for a memo that names no memo (the unspecified zero), which no
-/// gateway issues.
-fn memo_row(memo: pharmakos_proto::gp::api::v1::LedgerMemo) -> Result<MemoRow, BridgeError> {
+/// [`BridgeError::Rpc`] for a memo that names no memo (the unspecified zero), or one that
+/// names a round of 0, past the round the recap settles, or in a recap that settles none,
+/// none of which a gateway sends.
+fn memo_row(
+    memo: pharmakos_proto::gp::api::v1::LedgerMemo,
+    settled: Option<u32>,
+) -> Result<MemoRow, BridgeError> {
     let id = memo_id(memo.id)?;
+    let when = match (memo.round, settled) {
+        (None, _) => MemoWhen::NotKept,
+        (Some(issued), Some(settled)) if issued == settled => MemoWhen::ThisSettlement,
+        (Some(issued), Some(settled)) if issued >= 1 && issued < settled => MemoWhen::Earlier,
+        (Some(issued), Some(settled)) => {
+            return Err(BridgeError::Rpc(format!(
+                "the memo `{id}` names round {issued}, outside rounds 1 to the {settled} the \
+                 recap settles"
+            )));
+        }
+        (Some(issued), None) => {
+            return Err(BridgeError::Rpc(format!(
+                "the memo `{id}` names round {issued} in a recap that settles no round"
+            )));
+        }
+    };
     Ok(MemoRow {
         id,
         text: memo.text,
+        when,
     })
 }
 
@@ -6274,6 +6332,7 @@ mod tests {
                 text: "Notice of licence. You ran Generators on two vents at settlement. You \
                        may now queue a Resonance Spire at any of your beacons."
                     .to_owned(),
+                when: MemoWhen::ThisSettlement,
             }]
         );
         assert!(
@@ -6302,6 +6361,47 @@ mod tests {
             .read_recap(&json::read(r#"{"prose":"p","_status":{"round":1}}"#).expect("json"))
             .expect("reads");
         assert!(custom.memos.is_empty(), "a custom match is sent none");
+    }
+
+    /// Each memo is this settlement's, an earlier one's or of a save that kept no round, by
+    /// the round the gateway sent beside it; a round of 0 or past the recap's is refused.
+    #[test]
+    fn a_memo_is_grouped_by_the_round_the_gateway_sent() {
+        let rig = Rig::new();
+        let recap = rig
+            .read_recap(
+                &json::read(
+                    r#"{"prose":"p","ledger_memos":[
+                        {"id":"first_death","text":"a","round":1},
+                        {"id":"dark_stake","text":"b","round":3},
+                        {"id":"power_shortfall","text":"c"}],
+                        "round":3,"_status":{"round":4}}"#,
+                )
+                .expect("json"),
+            )
+            .expect("reads");
+        let when: Vec<MemoWhen> = recap.memos.iter().map(|memo| memo.when).collect();
+        assert_eq!(
+            when,
+            [
+                MemoWhen::Earlier,
+                MemoWhen::ThisSettlement,
+                MemoWhen::NotKept
+            ]
+        );
+        // The footer's round (4 above, as in the Lull after round 3's recap) is not the round
+        // the recap settles; a round of 0, one past the settled round and one in a recap that
+        // settles none are refused.
+        for (round, settled) in [("0", ",\"round\":3"), ("4", ",\"round\":3"), ("1", "")] {
+            let text = format!(
+                r#"{{"prose":"p","ledger_memos":[{{"id":"first_death","text":"a","round":{round}}}]{settled},"_status":{{"round":3}}}}"#
+            );
+            let refused = rig.read_recap(&json::read(&text).expect("json"));
+            assert!(
+                matches!(refused, Err(BridgeError::Rpc(_))),
+                "{round}: {refused:?}"
+            );
+        }
     }
 
     #[test]

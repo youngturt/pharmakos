@@ -818,6 +818,14 @@ message GetRecapResponse {
   // RESERVED — the rest of the recap: awards (S4, with the award catalogue)
   // and highlights (S7, with recordings).
   reserved 8 to 15;
+
+  // The round this recap settles, from 1: the round whose Push ended. Absent
+  // when there is nothing to recap yet, and then `ledger_memos` is empty too.
+  // A memo's `round` equal to it is this settlement's; a smaller one an
+  // earlier settlement's (the watch pass's W5b, decisions-log item 285). It
+  // is the recap's own round, not the `_status` footer's, which is the match's
+  // round when the call is answered and is the next one once a Lull opens.
+  optional uint32 round = 16;
 }
 
 // One licence awarded, for the recap's line (GetRecapResponse.licences_awarded).
@@ -840,6 +848,13 @@ message LedgerMemo {
 
   // English, from the one string table, drawn as sent.
   string text = 2;
+
+  // In a recap, the round whose Push issued it, so a client can say which
+  // memos this settlement issued (`GetRecapResponse.round`) and list the
+  // earlier ones apart (the watch pass's W5b, decisions-log item 285). Absent
+  // on a feed line, which is told as it is issued, and on a memo a save of
+  // format version 7 or older restored, which named no round: never guessed.
+  optional uint32 round = 3;
 
   // Which memo. On the JSON-RPC wire it is lower case, as every enum this
   // surface answers with is (item 80): "power_shortfall".
