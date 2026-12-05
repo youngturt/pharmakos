@@ -86,3 +86,60 @@ fn the_director_lists_each_kind_once() {
     kinds.dedup();
     assert_eq!(kinds.len(), listed, "a kind is listed twice");
 }
+
+/// Every kind the gateway writes a caption for (`crates/gateway/src/caption.rs`'s
+/// `Caption::of`, its `EventKind::...` arms) has a rank among the director's priorities, by
+/// which the narrator picks the caption on screen (the watch pass's W4): a caption of a kind
+/// with no rank would never be shown.
+#[test]
+fn every_kind_the_gateway_captions_has_a_rank() {
+    let read = |relative: &str| {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
+        fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    };
+    // `EventKind::UnitDestroyed => "unit_destroyed",` in the sim: variant to name.
+    let sim = read("../sim/src/events.rs");
+    let names: Vec<(String, String)> = sim
+        .lines()
+        .filter_map(|line| {
+            let (variant, after) = line
+                .trim()
+                .strip_prefix("EventKind::")?
+                .split_once(" => \"")?;
+            let (name, rest) = after.split_once('"')?;
+            (rest.trim() == ",").then(|| (variant.to_owned(), name.to_owned()))
+        })
+        .collect();
+    let caption = read("../gateway/src/caption.rs");
+    let body = caption
+        .split_once("pub fn of(")
+        .and_then(|(_, after)| after.split_once("\n    }\n"))
+        .map(|(body, _)| body)
+        .expect("`Caption::of` in caption.rs");
+    let captioned: Vec<&str> = body
+        .lines()
+        .filter_map(|line| {
+            let variant = line
+                .trim()
+                .strip_prefix("EventKind::")?
+                .split_once(" =>")?
+                .0;
+            names
+                .iter()
+                .find(|(listed, _)| listed == variant)
+                .map(|(_, name)| name.as_str())
+        })
+        .collect();
+    assert!(
+        captioned.contains(&"unit_destroyed") && captioned.len() >= 10,
+        "the scan found the captioned kinds: {captioned:?}"
+    );
+    let unranked: Vec<&&str> = captioned
+        .iter()
+        .filter(|kind| pharmakos_client_gdext::director::rank_of(kind).is_none())
+        .collect();
+    assert!(
+        unranked.is_empty(),
+        "captioned kinds with no rank: {unranked:?}"
+    );
+}

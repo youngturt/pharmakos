@@ -175,6 +175,10 @@ pub struct Event {
     /// whose place is its audience's and is told to whoever fog lets see the
     /// line ([`Event::told_at`]); [`SegmentFeed::publish`] refuses one there.
     pub place: Option<Voxel>,
+    /// The facts of this line's caption, a narrator's line written for the
+    /// seat that reads it ([`crate::caption`]; the watch pass's W4). `None`
+    /// for a kind that has none, and on a line a resume restored.
+    pub caption: Option<crate::caption::Caption>,
 }
 
 impl Event {
@@ -1156,6 +1160,7 @@ mod tests {
             audience,
             memo: None,
             place: None,
+            caption: None,
         }
     }
 

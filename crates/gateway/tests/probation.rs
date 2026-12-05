@@ -537,6 +537,10 @@ fn a_probation_lull_is_untimed_by_rule_and_a_custom_lull_never_is() {
 struct FooterReader(std::sync::Arc<std::sync::Mutex<Option<Json>>>);
 
 impl pharmakos_gateway::serve::BuiltInSeat for FooterReader {
+    fn title(&self) -> pharmakos_gateway::strings::SeatTitle {
+        pharmakos_gateway::strings::SeatTitle::Easy
+    }
+
     fn plan(&mut self, _seat: u8, call: &mut dyn FnMut(&pharmakos_gateway::rpc::Request) -> Json) {
         let request = pharmakos_gateway::rpc::parse(
             r#"{"jsonrpc":"2.0","id":1,"method":"get_status","params":{}}"#,
@@ -722,6 +726,145 @@ fn the_first_death_memo_fires_once_at_the_defeat_and_never_in_a_custom_match() {
             "the death defeats the seat, which ends a match of two"
         );
     }
+}
+
+/// Each line of `seat`'s segment feed, by kind, with its caption if it has
+/// one.
+fn captions_of(surface: &mut Surface, seat: u8) -> Vec<(String, Option<String>)> {
+    let token = seat_token(surface, seat);
+    let mut cursor = String::new();
+    let mut lines = Vec::new();
+    loop {
+        let answer = result(
+            &call(
+                surface,
+                &token,
+                "get_segment_feed",
+                &format!("{{\"cursor\":{}}}", quote(&cursor)),
+            ),
+            "get_segment_feed",
+        );
+        let events = array_of(&answer, "events");
+        if events.is_empty() {
+            return lines;
+        }
+        for event in events {
+            let caption = match event.get("caption") {
+                None => None,
+                Some(Json::String(words)) => Some(words.clone()),
+                Some(other) => panic!("a caption is a string: {other:?}"),
+            };
+            lines.push((text_of(&event, "kind"), caption));
+        }
+        cursor = text_of(&answer, "next_cursor");
+    }
+}
+
+/// **Captions** (the watch pass's W4, decisions-log item 286): the lobby's
+/// human seat reads a narrator's line beside the events that matter to a
+/// watcher, in its own words, naming the built-in seat by the title the host
+/// gave it; the other seat, which a built-in operator plays, reads none, and
+/// no line's `text` changes.
+///
+/// `scenarios/s2/hunt-the-commander`: seat 0's Attack beacon hunts seat 1's
+/// commander, here the human's.
+#[test]
+fn the_human_seat_reads_captions_in_its_own_words_and_the_other_seat_none() {
+    const SEGMENT_MS: i32 = 480_000;
+    let hunter = committed("scenarios/s2/hunt-the-commander.playbook.jsonc");
+    let quarry = committed("scenarios/s2/hunt-the-commander.enemy.playbook.jsonc");
+    let mut surface = hosted_under("m-caption", Preset::Custom, Some(1), SEGMENT_MS, 2);
+    surface.set_seat_title(SeatId::new(0), pharmakos_gateway::strings::SeatTitle::Easy);
+    let admin = admin_token(&mut surface);
+    let mut elapsed = 0_i32;
+    submit(&mut surface, &admin, &mut elapsed, 0, &hunter);
+    submit(&mut surface, &admin, &mut elapsed, 1, &quarry);
+    play_push(&mut surface);
+    assert!(fired(&surface, "commander_died", 1) > 0, "the recipe");
+
+    let human = captions_of(&mut surface, 1);
+    let said: Vec<&str> = human
+        .iter()
+        .filter_map(|(_, caption)| caption.as_deref())
+        .collect();
+    assert!(
+        said.contains(&"Your commander has fallen.") && said.contains(&"You are out of the match."),
+        "the human seat's captions say what befell it: {said:?}"
+    );
+    assert!(
+        said.iter().all(|words| !words.contains("Seat 0")),
+        "the built-in seat is named by its title: {said:?}"
+    );
+    for (kind, caption) in &human {
+        if let Some(words) = caption {
+            assert!(
+                [
+                    "unit_destroyed",
+                    "structure_destroyed",
+                    "beacon_destroyed",
+                    "commander_died",
+                    "structure_completed",
+                    "seat_eliminated",
+                    "match_ended",
+                    "killing_shot",
+                    "attack_launched",
+                    "charge_detonated",
+                ]
+                .contains(&kind.as_str()),
+                "a `{kind}` line is captioned `{words}`, which no caption is written for"
+            );
+        }
+    }
+    assert!(
+        captions_of(&mut surface, 0)
+            .iter()
+            .all(|(_, caption)| caption.is_none()),
+        "the seat a built-in operator plays reads no caption"
+    );
+}
+
+/// The other side of the hunt: the human seat's force kills the built-in
+/// seat's commander. The human reads that death once, by its killing shot
+/// where its seat saw it fall and by the death's own line otherwise, never
+/// both; and it reads the other seat's defeat and its own win, naming the
+/// other seat by its title.
+#[test]
+fn the_human_seat_reads_a_death_it_caused_once() {
+    const SEGMENT_MS: i32 = 480_000;
+    let hunter = committed("scenarios/s2/hunt-the-commander.playbook.jsonc");
+    let quarry = committed("scenarios/s2/hunt-the-commander.enemy.playbook.jsonc");
+    let mut surface = hosted_under("m-caption-hunter", Preset::Custom, Some(0), SEGMENT_MS, 2);
+    surface.set_seat_title(SeatId::new(1), pharmakos_gateway::strings::SeatTitle::Easy);
+    let admin = admin_token(&mut surface);
+    let mut elapsed = 0_i32;
+    submit(&mut surface, &admin, &mut elapsed, 0, &hunter);
+    submit(&mut surface, &admin, &mut elapsed, 1, &quarry);
+    play_push(&mut surface);
+    assert!(fired(&surface, "commander_died", 1) > 0, "the recipe");
+
+    let human = captions_of(&mut surface, 0);
+    let said: Vec<&str> = human
+        .iter()
+        .filter_map(|(_, caption)| caption.as_deref())
+        .collect();
+    let by_the_shot = said
+        .iter()
+        .filter(|words| words.ends_with("killed Easy's commander."))
+        .count();
+    let by_the_death = said
+        .iter()
+        .filter(|words| **words == "Easy's commander has fallen.")
+        .count();
+    assert_eq!(
+        by_the_shot + by_the_death,
+        1,
+        "one death, one caption: {said:?}"
+    );
+    assert!(
+        said.contains(&"Easy is out of the match.")
+            && said.contains(&"The match is over. You won."),
+        "the human seat reads the other seat's defeat and its own win: {said:?}"
+    );
 }
 
 /// **Dark Stake**: one of the human seat's beacons destroyed issues the memo

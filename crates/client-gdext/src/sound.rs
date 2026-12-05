@@ -262,6 +262,7 @@ mod tests {
 
     fn row(kind: &str, at: Option<[i32; 3]>, clock: &str) -> EventRow {
         EventRow {
+            caption: None,
             clock: clock.to_owned(),
             kind: kind.to_owned(),
             text: String::new(),

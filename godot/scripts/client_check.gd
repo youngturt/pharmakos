@@ -345,6 +345,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
 	await _check_the_director(failures)
+	await _check_the_narrator(failures)
 	await _check_the_sound(failures)
 	await _check_playtest_off_costs_nothing(failures)
 	await _check_a_lost_release_counts_the_next_turn(failures)
@@ -2779,6 +2780,25 @@ func _check_the_sound(failures: Array[String]) -> void:
 	lobby._mute.button_pressed = false
 	if AudioServer.is_bus_mute(master):
 		failures.append("Mute off left the Master bus silent")
+	lobby.queue_free()
+	await get_tree().process_frame
+
+
+## **The narrator** (the watch pass's W4, decisions-log item 286): with nothing sent, nothing
+## is on screen and every reason a caption goes unshown is counted from zero.
+func _check_the_narrator(failures: Array[String]) -> void:
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var bridge: Node = lobby.vista.bridge
+	if lobby._caption.visible:
+		failures.append("the lobby shows a caption before any match")
+	if not bridge.narrator_caption().is_empty():
+		failures.append("the narrator shows a caption nothing sent: %s" % bridge.narrator_caption())
+	var unshown: Dictionary = bridge.narrator_unshown()
+	for why in ["not_watching", "unranked", "stale", "crowded", "cleared", "repeated"]:
+		if int(unshown.get(why, -1)) != 0:
+			failures.append("the narrator's `%s` count starts at %s" % [why, unshown.get(why, "nothing")])
 	lobby.queue_free()
 	await get_tree().process_frame
 

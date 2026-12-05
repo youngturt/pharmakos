@@ -62,6 +62,10 @@ impl<F> BuiltInSeat for ScriptedSeat<F>
 where
     F: FnMut(u8, &mut Call<'_>) + Send,
 {
+    fn title(&self) -> pharmakos_gateway::strings::SeatTitle {
+        pharmakos_gateway::strings::SeatTitle::Easy
+    }
+
     fn plan(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json) {
         (self.0)(seat, call);
     }

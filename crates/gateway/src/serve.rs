@@ -362,6 +362,10 @@ const OVER_CAPACITY: &str =
 pub trait BuiltInSeat: Send {
     /// Plan this seat's round.
     fn plan(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json);
+
+    /// What captions call the seat this operator plays ("Easy"; the watch
+    /// pass's W4, decisions-log item 286).
+    fn title(&self) -> crate::strings::SeatTitle;
 }
 
 /// The built-in operator advising a seat it does not play.
@@ -1550,6 +1554,7 @@ impl InProcessSeats {
                         scratch_view: false,
                     },
                 );
+                surface.set_seat_title(SeatId::new(raw), operator.title());
                 played.push(Played {
                     seat: raw,
                     token,

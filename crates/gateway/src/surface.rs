@@ -554,6 +554,9 @@ pub struct Surface {
     /// The seat the person at this machine plays, whom a Probation match's
     /// memos and guided pick are for. `None` with no human seat.
     human_seat: Option<SeatId>,
+    /// What captions call each seat a built-in operator plays, as the host
+    /// said ([`Surface::set_seat_title`]); a seat not here is "Seat N".
+    seat_titles: Vec<(SeatId, crate::strings::SeatTitle)>,
     /// The player's own library (decisions-log item 263), which only the
     /// lobby's host keeps ([`Surface::keep_player_library`]); `None` for every
     /// other host.
@@ -856,6 +859,7 @@ impl Surface {
             recap_lost: None,
             preset: Preset::Custom,
             human_seat: None,
+            seat_titles: Vec::new(),
             player_library: None,
             recycled: Vec::new(),
             end_saved: false,
@@ -903,6 +907,44 @@ impl Surface {
     /// serves anything.
     pub fn keep_player_library(&mut self, folder: std::path::PathBuf) {
         self.player_library = Some(folder);
+    }
+
+    /// The seat a feed read is captioned for: the lobby's human seat, read
+    /// through its own client's token, and nobody else (the watch pass's W4,
+    /// decisions-log item 286). A token the host minted (a built-in seat, an
+    /// advisor, the external seat) is never captioned, though an advisor
+    /// reads as the human's seat.
+    fn captioned(&self, subject: crate::token::Subject, host_minted: bool) -> Option<SeatId> {
+        if host_minted {
+            return None;
+        }
+        let seat = subject.seat()?;
+        (Some(seat) == self.human_seat).then_some(seat)
+    }
+
+    /// Name `seat` in captions by `title`: the host's word for a seat a
+    /// built-in operator plays ([`crate::serve::BuiltInSeat::title`]).
+    pub fn set_seat_title(&mut self, seat: SeatId, title: crate::strings::SeatTitle) {
+        match self.seat_titles.iter_mut().find(|(held, _)| *held == seat) {
+            Some((_, held)) => *held = title,
+            None => self.seat_titles.push((seat, title)),
+        }
+    }
+
+    /// `seat`'s name in a caption: its title where the host gave one, else
+    /// "Seat N"; a title another seat holds too is told apart by the seat's
+    /// number ("Easy (Seat 2)").
+    fn seat_title(&self, seat: SeatId) -> String {
+        match self.seat_titles.iter().find(|(held, _)| *held == seat) {
+            Some((_, title)) => {
+                let shared = self
+                    .seat_titles
+                    .iter()
+                    .any(|(other, held)| *other != seat && held == title);
+                crate::strings::titled_seat(*title, seat, shared)
+            }
+            None => crate::strings::untitled_seat(seat),
+        }
     }
 
     /// The player's own library, for a call made by `subject`: the folder
@@ -1912,6 +1954,7 @@ impl Surface {
                     audience: Audience::Private(seat),
                     memo: None,
                     place: None,
+                    caption: None,
                 },
                 Witnesses::NONE,
             )?;
@@ -2510,19 +2553,9 @@ impl Surface {
                 Ok(audience) => private_place(audience, event.at, &self.fog, &sight),
                 Err(_) => None,
             });
-            // Seen by the same test as a private line's place: the seat saw
-            // where the victim fell, or its fog is lifted.
-            let seen = event.kind == pharmakos_sim::events::EventKind::KillingShot
-                && event
-                    .seat
-                    .zip(event.at.map(crate::view::voxel_of_position))
-                    .is_some_and(|(seat, at)| self.fog.unfogged(seat) || sight.sees(seat, &at));
-            shot_sights.push(if seen {
-                crate::strings::ShotSight::Seen
-            } else {
-                crate::strings::ShotSight::Unseen
-            });
+            shot_sights.push(shot_sight(event, &self.fog, &sight));
         }
+        let captions = crate::caption::of_batch(&drained, &shot_sights);
         let anchor = self.feed_anchor;
         self.count_drops(ended)?;
         let refreshed = refreshes_by_seat(&drained);
@@ -2534,11 +2567,12 @@ impl Surface {
             .filter(|event| event.kind == pharmakos_sim::events::EventKind::SeatEliminated)
             .filter_map(|event| event.seat)
             .collect();
-        for (((event, stamp), shot_sight), place) in drained
+        for ((((event, stamp), shot_sight), place), caption) in drained
             .into_iter()
             .zip(witnesses)
             .zip(shot_sights)
             .zip(places)
+            .zip(captions)
         {
             self.note_for_the_recap(&event)?;
             let kind = Kind::new(event.kind.name()).map_err(|error| {
@@ -2579,6 +2613,7 @@ impl Surface {
                     audience,
                     memo: None,
                     place,
+                    caption,
                 },
                 stamp,
             )?;
@@ -2659,6 +2694,7 @@ impl Surface {
                 audience: Audience::Private(seat),
                 memo: Some(memo),
                 place: None,
+                caption: None,
             },
             Witnesses::NONE,
         )
@@ -3988,7 +4024,10 @@ impl Surface {
         match method {
             Method::GetStatus => Ok(self.get_status(subject)),
             Method::WaitFor => self.wait_for(subject, held, request),
-            Method::GetSegmentFeed => self.segment_feed(subject, held, request),
+            Method::GetSegmentFeed => {
+                let captioned = self.captioned(subject, host_minted);
+                self.segment_feed(subject, held, request, captioned)
+            }
             Method::SaveNotes => self.save_notes(subject, request),
             Method::SaveRote => self.save_rote(subject, host_minted, request),
             Method::SetReady => self.set_ready(subject, request),
@@ -4221,6 +4260,7 @@ impl Surface {
         subject: Subject,
         held: scopes::ScopeSet,
         request: &Request,
+        captioned: Option<SeatId>,
     ) -> Result<Json, Error> {
         let viewer = self.viewer_of(subject, held);
         let cursor = request.string_param("cursor")?;
@@ -4264,6 +4304,15 @@ impl Surface {
                 // same text as `text`, and which memo (S3's plan, E5).
                 if let Some(memo) = event.memo {
                     entries.push((String::from("ledger_memo"), memo.json(&event.text, None)));
+                }
+                // `Event.caption`, in the reading seat's own words, to the
+                // lobby's human seat's own client alone ([`crate::caption`]).
+                if let (Some(viewer), Some(caption)) = (captioned, event.caption)
+                    && caption.for_reader(viewer)
+                {
+                    let words =
+                        crate::strings::caption(caption, viewer, &|seat| self.seat_title(seat));
+                    entries.push((String::from("caption"), Json::String(words)));
                 }
                 Json::Object(entries)
             })
@@ -4920,6 +4969,27 @@ fn private_place<V: crate::fog::Vision>(
     (fog.unfogged(*seat) || sight.sees(*seat, &at)).then_some(at)
 }
 
+/// What a killing shot's firer saw (decisions-log item 258), by the same test
+/// as a private line's place ([`private_place`]): its seat saw where the victim
+/// fell, or its fog is lifted. Any other event is `Unseen`, which no line but a
+/// killing shot's reads.
+fn shot_sight<V: crate::fog::Vision>(
+    event: &pharmakos_sim::events::Event,
+    fog: &FogPolicy,
+    sight: &V,
+) -> crate::strings::ShotSight {
+    let seen = event.kind == pharmakos_sim::events::EventKind::KillingShot
+        && event
+            .seat
+            .zip(event.at.map(crate::view::voxel_of_position))
+            .is_some_and(|(seat, at)| fog.unfogged(seat) || sight.sees(seat, &at));
+    if seen {
+        crate::strings::ShotSight::Seen
+    } else {
+        crate::strings::ShotSight::Unseen
+    }
+}
+
 /// Each seat's Survey refreshes in one drained batch, in the order each seat
 /// first refreshed: how many there were, and the oldest memory one replaced,
 /// in game milliseconds -- what the one line that stands for them says
@@ -5166,6 +5236,7 @@ mod tests {
                     audience: crate::fog::Audience::Public,
                     memo: None,
                     place: None,
+                    caption: None,
                 })
                 .expect("published");
         }
@@ -8017,6 +8088,26 @@ mod tests {
         assert_eq!(
             crate::strings::sightings_refreshed(SeatId::new(1), 2, 900),
             "Survey scouts of seat 1 refreshed 2 sightings, the oldest 900 ms old."
+        );
+    }
+
+    /// A feed read is captioned for the lobby's human seat through its own
+    /// client's token alone: never a token the host minted (an advisor reads
+    /// as the human's seat), never another seat, never a match with no
+    /// person (the watch pass's W4).
+    #[test]
+    fn only_the_human_seats_own_client_is_captioned() {
+        use crate::probation::Preset;
+        let human = surface().with_preset(Preset::Custom, Some(SeatId::new(1)));
+        let seat = |raw| Subject::Seat(SeatId::new(raw));
+        assert_eq!(human.captioned(seat(1), false), Some(SeatId::new(1)));
+        assert_eq!(human.captioned(seat(1), true), None, "an advisor's token");
+        assert_eq!(human.captioned(seat(0), false), None, "another seat");
+        let nobody = surface();
+        assert_eq!(
+            nobody.captioned(seat(0), false),
+            None,
+            "a match no person plays"
         );
     }
 
