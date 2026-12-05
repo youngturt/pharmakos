@@ -11,8 +11,11 @@
 //! equal rank the camera goes to the latest place and the narrator tells the earliest
 //! first, so events are read in the order they happened. It holds the one on screen for
 //! [`RULES`]' `hold_us`, unless one of a higher rank comes; lets a caption wait no longer
-//! than `fresh_us`; and keeps at most `max_waiting`. A caption it does not show is counted
-//! by why ([`Unshown`]), never dropped unsaid.
+//! than `fresh_us`; and keeps at most `max_waiting`. It never says the same thing twice
+//! running: a caption whose words are on screen, already waiting, or were shown within
+//! `repeat_us` is dropped as a repeat (the owner's "no repetitive messaging", decisions-log
+//! item 287). A caption it does not show is counted by why ([`Unshown`]), never dropped
+//! unsaid.
 //!
 //! It shows captions only from a Push watched without skipping ([`Watching`]), as the ear
 //! hears, since a caption is for watching the Push. The feed's rows for a Push's last ticks
@@ -34,15 +37,18 @@ pub struct Rules {
     pub fresh_us: u64,
     /// The most captions that wait; past it the weakest, then the oldest, is dropped.
     pub max_waiting: usize,
+    /// How long after a caption went up the same words are a repeat.
+    pub repeat_us: u64,
 }
 
 /// The narrator's rules.
 ///
-/// PLACEHOLDER: the caption's hold, freshness and waiting room — OWNER, at the watch pass's demo.
+/// PLACEHOLDER: the caption's hold, freshness, waiting room and repeat window — OWNER, at the watch pass's demo.
 pub const RULES: Rules = Rules {
     hold_us: 3_500_000,
     fresh_us: 6_000_000,
     max_waiting: 16,
+    repeat_us: 30_000_000,
 };
 
 /// Why a caption was not shown.
@@ -59,16 +65,19 @@ pub enum Unshown {
     Crowded,
     /// It was waiting when the watching stopped: a skip, or a new Lull or Push began.
     Cleared,
+    /// Its words were on screen, already waiting, or shown within `repeat_us`.
+    Repeated,
 }
 
 impl Unshown {
     /// Every reason, in the order [`Narrator::unshown`] counts them.
-    pub const ALL: [Unshown; 5] = [
+    pub const ALL: [Unshown; 6] = [
         Unshown::NotWatching,
         Unshown::Unranked,
         Unshown::Stale,
         Unshown::Crowded,
         Unshown::Cleared,
+        Unshown::Repeated,
     ];
 
     /// The reason's name, for the bridge's report.
@@ -80,6 +89,7 @@ impl Unshown {
             Unshown::Stale => "stale",
             Unshown::Crowded => "crowded",
             Unshown::Cleared => "cleared",
+            Unshown::Repeated => "repeated",
         }
     }
 
@@ -91,6 +101,7 @@ impl Unshown {
             Unshown::Stale => 2,
             Unshown::Crowded => 3,
             Unshown::Cleared => 4,
+            Unshown::Repeated => 5,
         }
     }
 }
@@ -136,7 +147,10 @@ pub struct Narrator {
     rules: Rules,
     shown: Option<Held>,
     waiting: Vec<Held>,
-    unshown: [usize; 5],
+    /// The captions that went up within `repeat_us`, each with when it went up; the one on
+    /// screen among them.
+    recent: Vec<Held>,
+    unshown: [usize; 6],
 }
 
 impl Default for Narrator {
@@ -153,13 +167,19 @@ impl Narrator {
             rules,
             shown: None,
             waiting: Vec::new(),
-            unshown: [0; 5],
+            recent: Vec::new(),
+            unshown: [0; 6],
         }
     }
 
     /// The feed's rows came at `now_us`; `watching` is whether they are a watched Push's
-    /// ([`Watching::now`]). Each row with a caption waits to be shown, ranked by its kind.
+    /// ([`Watching::now`]). Each row with a caption waits to be shown, ranked by its kind,
+    /// unless it would say again what is on screen, waiting, or was shown within
+    /// `repeat_us`.
     pub fn rows(&mut self, now_us: u64, rows: &[EventRow], watching: bool) {
+        let repeat = self.rules.repeat_us;
+        self.recent
+            .retain(|held| !waited_at_least(now_us, held.since_us, repeat));
         for row in rows {
             let Some(words) = row.caption.as_ref() else {
                 continue;
@@ -172,6 +192,15 @@ impl Narrator {
                 self.count(Unshown::Unranked);
                 continue;
             };
+            if self
+                .recent
+                .iter()
+                .chain(&self.waiting)
+                .any(|held| held.words == *words)
+            {
+                self.count(Unshown::Repeated);
+                continue;
+            }
             self.waiting.push(Held {
                 words: words.clone(),
                 rank,
@@ -229,6 +258,7 @@ impl Narrator {
                 Some((order, _)) => {
                     let mut next = self.waiting.remove(order);
                     next.since_us = now_us;
+                    self.recent.push(next.clone());
                     Some(next)
                 }
                 None => None,
@@ -238,7 +268,8 @@ impl Narrator {
     }
 
     /// The watching stopped (a skip, a new Lull or Push, a new match): nothing stays on
-    /// screen, and each caption still waiting is counted as [`Unshown::Cleared`].
+    /// screen, and each caption still waiting is counted as [`Unshown::Cleared`]. What was
+    /// shown is still remembered for `repeat_us`, so a line is not said again just after.
     pub fn clear(&mut self) {
         self.shown = None;
         for _ in 0..self.waiting.len() {
@@ -249,7 +280,7 @@ impl Narrator {
 
     /// How many captions went unshown, by reason, in [`Unshown::ALL`]'s order.
     #[must_use]
-    pub const fn unshown(&self) -> [usize; 5] {
+    pub const fn unshown(&self) -> [usize; 6] {
         self.unshown
     }
 
@@ -270,6 +301,7 @@ mod tests {
         hold_us: 1_000,
         fresh_us: 5_000,
         max_waiting: 2,
+        repeat_us: 20_000,
     };
 
     fn row(kind: &str, caption: Option<&str>) -> EventRow {
@@ -356,13 +388,61 @@ mod tests {
             None,
             "a skip clears the screen"
         );
-        let [not_watching, unranked, stale, crowded, cleared] = narrator.unshown();
+        let [not_watching, unranked, stale, crowded, cleared, repeated] = narrator.unshown();
         assert_eq!(
-            (not_watching, unranked, stale, crowded, cleared),
-            (1, 1, 2, 1, 1),
+            (not_watching, unranked, stale, crowded, cleared, repeated),
+            (1, 1, 2, 1, 1, 0),
             "{:?}",
             Unshown::ALL
         );
+    }
+
+    /// The same words are not said twice running: not while they are on screen, not while
+    /// they wait, and not within `repeat_us` of going up, a skip between included; past the
+    /// window they may be said again, and other words are never held back by them.
+    #[test]
+    fn the_same_words_are_not_said_twice_running() {
+        let mut narrator = Narrator::new(RULES);
+        let down = || row("unit_destroyed", Some("Your Sentry downed Easy's Raider."));
+        narrator.rows(0, &[down(), down()], true);
+        assert_eq!(
+            narrator.caption(0, true),
+            Some("Your Sentry downed Easy's Raider.")
+        );
+        narrator.rows(100, &[down()], true);
+        narrator.rows(
+            200,
+            &[row(
+                "structure_destroyed",
+                Some("Easy's Generator is destroyed."),
+            )],
+            true,
+        );
+        assert_eq!(
+            narrator.caption(1_200, true),
+            Some("Easy's Generator is destroyed."),
+            "other words still come"
+        );
+        assert_eq!(
+            narrator.caption(2_300, true),
+            None,
+            "the repeats never wait"
+        );
+        narrator.clear();
+        narrator.rows(5_000, &[down()], true);
+        assert_eq!(
+            narrator.caption(5_000, true),
+            None,
+            "nor are they said again just after a skip"
+        );
+        narrator.rows(20_000, &[down()], true);
+        assert_eq!(
+            narrator.caption(20_000, true),
+            Some("Your Sentry downed Easy's Raider."),
+            "past the window the words may come again"
+        );
+        let [.., repeated] = narrator.unshown();
+        assert_eq!(repeated, 3, "{:?}", narrator.unshown());
     }
 
     /// The rows of a Push's last ticks are read after the phase moved on: a Push left while

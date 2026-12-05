@@ -2796,7 +2796,7 @@ func _check_the_narrator(failures: Array[String]) -> void:
 	if not bridge.narrator_caption().is_empty():
 		failures.append("the narrator shows a caption nothing sent: %s" % bridge.narrator_caption())
 	var unshown: Dictionary = bridge.narrator_unshown()
-	for why in ["not_watching", "unranked", "stale", "crowded", "cleared"]:
+	for why in ["not_watching", "unranked", "stale", "crowded", "cleared", "repeated"]:
 		if int(unshown.get(why, -1)) != 0:
 			failures.append("the narrator's `%s` count starts at %s" % [why, unshown.get(why, "nothing")])
 	lobby.queue_free()

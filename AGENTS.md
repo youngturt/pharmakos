@@ -405,8 +405,9 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    captions as sent and chooses only which one is on screen and when: `narrator.rs` in full
    (`Rules`, `RULES`, `Unshown`, `Narrator`: a caption ranked by its row's kind through
    `director.rs`' `rank_of`, held for `hold_us` unless outranked, waiting no longer than
-   `fresh_us`, at most `max_waiting` waiting, shown only from a watched Push, each one unshown
-   counted by why; and `Watching`, whether the feed's rows are a Push's played without
+   `fresh_us`, at most `max_waiting` waiting, a caption whose words are on screen, waiting or
+   shown within `repeat_us` dropped as a repeat, shown only from a watched Push, each one
+   unshown counted by why; and `Watching`, whether the feed's rows are a Push's played without
    skipping, a watched Push's last rows, read in its recap or at the match's end, included,
    which the ear asks too), `rig.rs`' `EventRow.caption`, carried as sent, the bridge's
    `narrator_caption`, `narrator_unshown`, `watching`, the row dictionary's `caption` key, its
