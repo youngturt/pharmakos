@@ -137,6 +137,9 @@ to AGENTS.md section 3 rule 4)
   target once and it makes no shell. A view entity gains the word that its gun fired since this
   viewer's last page, filtered by the fog as the entity is, and the client hears it as a `shot`
   (decisions-log item 282 (5)).
+- Built (decisions-log item 283): the word is `ViewEntity.fired`, true when the asset's weapon
+  fired between two of this viewer's listings that both showed it, told in a Push only and
+  heard at the gun.
 
 ### W4 `voice`: commentary (the gateway's strings, the wire and the client; two reviews)
 

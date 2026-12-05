@@ -981,41 +981,7 @@ fn resumed_edited_for(
     segment_ms: i32,
     edit: impl FnOnce(&mut pharmakos_sim::world::World),
 ) -> pharmakos_gateway::surface::Surface {
-    use pharmakos_sim::runner::MatchSettings;
-    use pharmakos_sim::tables::SeatId;
-    let opening = hosted(2, segment_ms, 3);
-    let mut world = opening.host().expect("hosted").world().clone();
-    edit(&mut world);
-    let bytes = pharmakos_sim::snapshot::Snapshot::capture(&world)
-        .expect("a world between ticks")
-        .to_bytes()
-        .expect("it encodes");
-    let mut surface = pharmakos_gateway::surface::Surface::new(
-        support::MATCH,
-        support::SEED,
-        support::rules(),
-        pharmakos_gateway::fog::FogPolicy::fogged(),
-        &[SeatId::new(0), SeatId::new(1)],
-    )
-    .expect("a match id");
-    let config = pharmakos_sim::world::WorldConfig {
-        match_seed: support::SEED,
-        seats: 2,
-        rules: support::rules(),
-        match_settings: MatchSettings {
-            segment_lengths_ms: vec![segment_ms],
-            round_limit: 3,
-            first_round: None,
-        },
-    };
-    let mut host = pharmakos_gateway::host::Host::open(&config, None).expect("a match");
-    host.resume(&bytes).expect("the edited snapshot resumes");
-    surface.attach(host).expect("attached");
-    surface
-        .set_phase_remaining_ms(pharmakos_sim::math::quantity::Ms::new(FIRST_LULL_MS))
-        .expect("a custom match takes a countdown");
-    surface.open_lull().expect("the Lull");
-    surface
+    support::edited(segment_ms, edit)
 }
 
 /// `compose_build_target` judges only the seat's own facts (decisions-log

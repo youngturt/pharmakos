@@ -7,17 +7,17 @@
 //! **It decides nothing about the game** (AGENTS.md section 3 rule 4, which names it). It hears
 //! only what the gateway sent this seat's connection, as the view does: the feed's rows at the
 //! place the feed told (`gp.api.v1.Event.at`, told only where this seat may know it,
-//! decisions-log item 279), and, between two complete views, a shell coming into sight (a gun
-//! fired), a hit-point drop (a hit) and a structure going up. A row told at no place is not
-//! heard: a sound is always somewhere. `godot/scripts/sound.gd` plays the cues in 3D, so a
+//! decisions-log item 279), and, between two complete views of an asset, its gun firing (the
+//! gateway's `fired`, the watch pass's W3b, decisions-log item 283), a hit-point drop (a hit) and
+//! a structure going up. A row told at no place is not heard: a sound is always somewhere, and a
+//! shot is heard at the gun that fired, which the seat was sent. `godot/scripts/sound.gd` plays the cues in 3D, so a
 //! far one is quiet and the camera is the listener.
 //!
 //! **It plays only what is happening now.** It hears while the match is in a Push and is not
 //! skipping; otherwise it still remembers what it is sent, so nothing it missed is played later
 //! as a burst. A row heard once in a Push is never heard again (a feed read again from its start
-//! after a refusal sends the same rows), a shell is heard once and a structure going up once in a
-//! match, and after a keyframe (a reconnect, a new phase) the next complete view is only
-//! remembered.
+//! after a refusal sends the same rows), a structure going up is heard once in a match, and after
+//! a keyframe (a reconnect, a new phase) the next complete view is only remembered.
 //!
 //! **Its rules are data**: [`EVENT_SOUNDS`] (which feed kind sounds as what; `tests/feed_kinds.rs`
 //! holds each kind to the sim's event names) and [`VOICES`] (how many of each sound may play at
@@ -31,11 +31,11 @@ use crate::rig::{EventRow, Speaker};
 use crate::view::{Entity, EntityKind};
 
 /// Which feed kind sounds as which sound, each placed where the sim tells it: a kind not listed
-/// is not heard. (`returned_fire` is told at its target, so a hit there is the view's to hear.)
+/// is not heard. A gun's shots are the view's to hear, every one (`ViewEntity.fired`), so
+/// `fired_on_card` and `returned_fire` are not listed.
 ///
 /// PLACEHOLDER: which events are heard, and as what — OWNER, at the watch pass's demo.
 pub const EVENT_SOUNDS: &[(&str, &str)] = &[
-    ("fired_on_card", "shot"),
     ("shell_landed", "blast"),
     ("charge_detonated", "blast"),
     ("region_collapsed", "blast"),
@@ -108,7 +108,7 @@ pub struct Ear {
     /// The entities of the last complete view, by id, or `None` when the next complete view is
     /// only to be remembered.
     seen: Option<BTreeMap<String, Seen>>,
-    /// The shells and the structures going up already heard in this match, by id.
+    /// The structures going up already heard in this match, by id.
     heard_ids: BTreeSet<String>,
     /// The rows heard in this Push, oldest first, and the same as a set.
     rows_heard: VecDeque<RowKey>,
@@ -137,10 +137,10 @@ impl Ear {
         }
     }
 
-    /// A complete view came. When `hearing`: a shell not heard before in this match is a gun
-    /// fired (`shot`), a hit-point drop on the same entity since the last complete view is a
-    /// `hit`, and a structure going up not heard before in this match is a `hammer`. Whether
-    /// hearing or not, the view is remembered; after [`Ear::rebase`] it is only remembered.
+    /// A complete view came. When `hearing`, on an entity of the same kind as in the last
+    /// complete view: its weapon's having fired, as the gateway says (`shot`, at the gun), and a hit-point drop is a `hit`; and a structure going up not heard
+    /// before in this match is a `hammer`. Whether hearing or not, the view is remembered; after
+    /// [`Ear::rebase`] it is only remembered.
     pub fn view(&mut self, entities: &[Entity], hearing: bool) {
         let mut now = BTreeMap::new();
         let mut found: Vec<(&'static str, [i32; 3])> = Vec::new();
@@ -156,10 +156,12 @@ impl Ear {
                 .and_then(|before| before.get(&entity.id))
                 .filter(|was| was.kind == entity.kind)
                 .copied();
-            let shell = entity.kind == EntityKind::Shell;
             let going_up = entity.kind == EntityKind::Structure && entity.building;
-            if (shell || going_up) && self.heard_ids.insert(entity.id.clone()) && compare {
-                found.push((if shell { "shot" } else { "hammer" }, entity.at));
+            if going_up && self.heard_ids.insert(entity.id.clone()) && compare {
+                found.push(("hammer", entity.at));
+            }
+            if compare && entity.fired && was.is_some() {
+                found.push(("shot", entity.at));
             }
             if compare
                 && let (
@@ -288,6 +290,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            fired: false,
         }
     }
 
@@ -349,41 +352,35 @@ mod tests {
         ear.rows(&[landed], true);
         assert!(ear.drain().is_empty(), "skipped past, not heard later");
         ear.view(&[], true);
-        let shell = entity("sh", EntityKind::Shell, [3, 3, 9], None, false);
-        ear.view(std::slice::from_ref(&shell), false);
-        ear.view(&[shell], true);
+        let site = entity("n", EntityKind::Structure, [3, 3, 9], Some(1), true);
+        ear.view(std::slice::from_ref(&site), false);
+        ear.view(&[site], true);
         assert!(
             ear.drain().is_empty(),
-            "a shell seen while not hearing is not heard later"
+            "a site seen while not hearing is not heard later"
         );
     }
 
     #[test]
-    fn the_view_tells_a_shot_a_hit_and_a_structure_going_up_each_once() {
+    fn a_gun_is_heard_each_time_the_gateway_says_it_fired() {
         let mut ear = Ear::default();
-        let unit = entity("u", EntityKind::Unit, [1, 1, 1], Some(50), false);
-        let tower = entity("s", EntityKind::Structure, [2, 2, 2], Some(80), false);
-        ear.view(&[unit, tower], true);
-        assert!(ear.drain().is_empty(), "the first view is what is there");
-        let shell = entity("sh", EntityKind::Shell, [3, 3, 9], None, false);
-        let hurt = entity("u", EntityKind::Unit, [1, 1, 1], Some(40), false);
-        let site = entity("n", EntityKind::Structure, [4, 4, 4], Some(1), true);
-        let upgrade = entity("s", EntityKind::Structure, [2, 2, 2], Some(80), true);
-        ear.view(&[hurt, upgrade.clone(), shell.clone(), site.clone()], true);
-        assert_eq!(
-            sounds(&mut ear),
-            vec![
-                ("hammer", [2, 2, 2]),
-                ("hammer", [4, 4, 4]),
-                ("hit", [1, 1, 1]),
-                ("shot", [3, 3, 9]),
-            ]
-        );
-        // The shell and the site leave sight and come back: not heard again; a repair is no hit.
-        let repaired = entity("u", EntityKind::Unit, [1, 1, 1], Some(45), false);
-        ear.view(&[repaired.clone(), upgrade.clone()], true);
-        ear.view(&[repaired, upgrade, shell, site], true);
-        assert!(ear.drain().is_empty());
+        let gun = |fired| {
+            let mut one = entity("g", EntityKind::Structure, [7, 7, 7], Some(80), false);
+            one.fired = fired;
+            one
+        };
+        ear.view(&[gun(false)], true);
+        ear.view(&[gun(false)], true);
+        assert!(ear.drain().is_empty(), "no shot, no sound");
+        ear.view(&[gun(true)], true);
+        assert_eq!(sounds(&mut ear), vec![("shot", [7, 7, 7])]);
+        ear.view(&[gun(true)], true);
+        assert_eq!(sounds(&mut ear), vec![("shot", [7, 7, 7])], "and again");
+        ear.view(&[gun(true)], false);
+        assert!(ear.drain().is_empty(), "not while not hearing");
+        ear.rebase();
+        ear.view(&[gun(true)], true);
+        assert!(ear.drain().is_empty(), "not across a keyframe");
     }
 
     #[test]
@@ -464,7 +461,7 @@ mod tests {
         assert!(ear.drain().is_empty());
         assert_eq!(ear.unheard().merged, 1);
         ear.view(
-            &[entity("sh", EntityKind::Shell, [3, 3, 9], None, false)],
+            &[entity("n", EntityKind::Structure, [3, 3, 9], Some(1), true)],
             true,
         );
         assert!(ear.drain().is_empty(), "remembered, not heard");

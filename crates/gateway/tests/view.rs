@@ -554,6 +554,10 @@ fn no_view_ever_carries_a_destination_a_step_a_mandate_or_a_power_state() {
         "hp",
         "max_hp",
         "heading",
+        // The watch pass's W3b (decisions-log item 283): on an armed asset in a Push, that it
+        // fired since this viewer's last listing, in which it was listed too; told with the
+        // asset, so under the same fog, and never what it did before this viewer saw it.
+        "fired",
         // S3's `probw`: every entity's name in the player's words and a
         // structure's look; and, on the viewer's own assets only (or every
         // asset for a no-fog spectator), a beacon's sphere and a structure going
@@ -654,6 +658,121 @@ fn a_view_response_reports_no_count_of_what_it_withheld() {
 // ---------------------------------------------------------------------------
 // Who gets a view at all
 // ---------------------------------------------------------------------------
+
+/// `ViewEntity.fired` (the watch pass's W3b, decisions-log item 283): nothing is told in a Lull
+/// or at the Push's first listing; a seat's core, set beside another seat's commander, is told
+/// fired in at least two later listings, and only an armed asset ever is; a shot made in a gap
+/// longer than `FIRED_GAP_TICKS` in which the viewer did not look is not told, and the next shot
+/// once it looks each tick again is; and a viewer whose
+/// first listing comes after those shots, seat 1 here, is told none of them, since nothing an
+/// asset did before a viewer's last listing of it is told.
+#[test]
+fn a_gun_is_told_fired_between_two_listings_and_never_before_one() {
+    let opening = hosted(2, SEGMENT_MS, 3);
+    let (core, [cx, cy, _]) = core_beacon(&opening, 0);
+    drop(opening);
+    // A Push long enough for the fight, the gap and the look after it.
+    let mut surface = support::edited(60_000, |world| {
+        let commander = world
+            .commander_of(SeatId::new(1))
+            .expect("seat 1's commander");
+        let beside = world.standing_point([cx + 6, cy, 0]);
+        assert!(world.place_unit_directly(commander, beside));
+    });
+    let token = seat_token(&mut surface, 0);
+    let fired = |page: &Json| -> Vec<(String, String)> {
+        array_of(page, "entities")
+            .into_iter()
+            .filter(|entity| entity.get("fired").is_some())
+            .map(|entity| (text_of(&entity, "id"), text_of(&entity, "kind")))
+            .collect()
+    };
+    let (lull, _) = view(&mut surface, &token, "");
+    assert!(fired(&lull).is_empty(), "nothing is told in a Lull");
+    assert!(surface.begin_push().expect("a hosted match"), "the Push");
+    let (first, mut cursor) = view(&mut surface, &token, "");
+    assert!(
+        fired(&first).is_empty(),
+        "nothing at the Push's first listing"
+    );
+    let mut core_shots = 0;
+    for _ in 0..300 {
+        if step(&mut surface, 1) == 0 {
+            break;
+        }
+        // Paged from the last cursor each tick, as a client does: a delta, and the whole
+        // entity list.
+        let (page, next) = view(&mut surface, &token, &cursor);
+        cursor = next;
+        if core_shots >= 2 {
+            break;
+        }
+        for (id, kind) in fired(&page) {
+            assert!(
+                ["unit", "structure", "beacon"].contains(&kind.as_str()),
+                "a {kind} told fired"
+            );
+            if id == "b_00" {
+                core_shots += 1;
+            }
+            assert_eq!(
+                page.get("entities").and_then(|entities| match entities {
+                    Json::Array(items) => items
+                        .iter()
+                        .find(|entity| text_of(entity, "id") == id)
+                        .and_then(|entity| entity.get("fired").cloned()),
+                    _ => None,
+                }),
+                Some(Json::Bool(true)),
+                "fired is only ever true"
+            );
+        }
+    }
+    assert!(
+        core_shots >= 2,
+        "the core fired on the commander beside it, told in {core_shots} listing(s)"
+    );
+    // A gap longer than the bound in which this viewer does not look: the core fires in it, and
+    // the next listing tells nothing of it.
+    let ready = |surface: &Surface| -> u32 {
+        let beacons = surface.host().expect("a hosted match").world().beacons();
+        let row = beacons.row_of(core).expect("the core stands").index();
+        beacons.arms().get(row).expect("its combat memory").ready_at
+    };
+    let before = ready(&surface);
+    let gap = pharmakos_gateway::viewfeed::FIRED_GAP_TICKS + 20;
+    assert_eq!(step(&mut surface, gap), gap, "the Push runs on");
+    assert!(ready(&surface) > before, "the core fired in the gap");
+    let (after_gap, next) = view(&mut surface, &token, &cursor);
+    cursor = next;
+    assert!(
+        !fired(&after_gap).iter().any(|(id, _)| id == "b_00"),
+        "a shot in a gap this viewer did not look through is not told"
+    );
+    // Looking again within the bound tells the next shot.
+    let mut told_again = false;
+    for _ in 0..40 {
+        step(&mut surface, 1);
+        let (page, next) = view(&mut surface, &token, &cursor);
+        cursor = next;
+        if fired(&page).iter().any(|(id, _)| id == "b_00") {
+            told_again = true;
+            break;
+        }
+    }
+    assert!(
+        told_again,
+        "looking each tick again, the core's next shot is told"
+    );
+    let watcher = seat_token(&mut surface, 1);
+    step(&mut surface, 1);
+    let (first_look, _) = view(&mut surface, &watcher, "");
+    assert!(
+        fired(&first_look).is_empty(),
+        "a viewer's first listing tells nothing done before it: {:?}",
+        fired(&first_look)
+    );
+}
 
 /// `admin` covers lobby and match control and reads no seat's knowledge.
 #[test]
