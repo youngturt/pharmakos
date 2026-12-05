@@ -56,6 +56,7 @@
 
 use crate::error::Error;
 use crate::fog::{Audience, FogFilter, FogPolicy, Viewer, Vision};
+use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::said;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::tables::SeatId;
@@ -164,6 +165,32 @@ pub struct Event {
     /// The Ledger's memo this line carries (`gp.api.v1.Event.ledger_memo`), on
     /// a line of kind `ledger_memo` and no other ([`crate::probation`]).
     pub memo: Option<crate::probation::Memo>,
+    /// Where a **private** line's event happened, told to its seat with the
+    /// line (decisions-log item 279). Set only where the seat could see that
+    /// place as the line was written, or its fog was lifted: a seat's own
+    /// line can be about a place fog hides from it (a charge lost out of
+    /// sight, a raid's target, the fall of a victim its shot killed out of
+    /// sight), and a place the line told would be a sighting fog never gave.
+    /// `None` on a public line, which goes to every seat, and on a world line,
+    /// whose place is its audience's and is told to whoever fog lets see the
+    /// line ([`Event::told_at`]); [`SegmentFeed::publish`] refuses one there.
+    pub place: Option<Voxel>,
+}
+
+impl Event {
+    /// The place told with this line (`gp.api.v1.Event.at`): a world line's
+    /// own place, which fog shows only to a seat that owns the thing, saw the
+    /// place or has its fog lifted, so telling it reveals nothing the line
+    /// does not; a private line's [`Event::place`]; and nothing for a public
+    /// line.
+    #[must_use]
+    pub const fn told_at(&self) -> Option<Voxel> {
+        match self.audience {
+            Audience::World { at, .. } => Some(at),
+            Audience::Private(_) => self.place,
+            Audience::Public => None,
+        }
+    }
 }
 
 /// The seats that could see a world event as it reached the bus.
@@ -847,6 +874,12 @@ impl SegmentFeed {
                 "an event's time is game milliseconds since the segment began, never negative",
             ));
         }
+        if event.place.is_some() && !matches!(event.audience, Audience::Private(_)) {
+            return Err(Error::invalid(
+                "only a private line carries a place of its own; a world line's place is its \
+                 audience's, and a public line is told no place",
+            ));
+        }
         if let Some(last) = self.events.last()
             && event.at_ms < last.at_ms
         {
@@ -1122,6 +1155,7 @@ mod tests {
             text: format!("{name} happened"),
             audience,
             memo: None,
+            place: None,
         }
     }
 
@@ -1153,6 +1187,32 @@ mod tests {
 
     fn snapshot() -> SnapshotId {
         SnapshotId::of(SNAPSHOT_SEED, 1, 0)
+    }
+
+    /// A world line is told its audience's place and never one of its own; a
+    /// private line its own place, or none; a public line none, and
+    /// `publish` refuses a place of its own on either of the other two
+    /// (decisions-log item 279).
+    #[test]
+    fn a_line_is_told_its_place_by_its_audience() {
+        let here = Voxel { x: 7, y: 8, z: 9 };
+        let mut private = event(0, "beacon_placed", Audience::Private(SeatId::new(0)));
+        assert_eq!(private.told_at(), None);
+        private.place = Some(here);
+        assert_eq!(private.told_at(), Some(here));
+        let mut feed = SegmentFeed::new(SNAPSHOT_SEED, 1, 0);
+        put(&mut feed, private).expect("a private line may carry its own place");
+
+        let on_the_map = event(0, "beacon_placed", world(0));
+        assert_eq!(on_the_map.told_at(), Some(Voxel { x: 1, y: 2, z: 3 }));
+        assert_eq!(event(0, "beacon_placed", Audience::Public).told_at(), None);
+
+        for audience in [world(0), Audience::Public] {
+            let mut placed = event(0, "beacon_placed", audience);
+            placed.place = Some(here);
+            let refused = put(&mut feed, placed).expect_err("a place of its own");
+            assert_eq!(refused.code(), Code::InvalidArgument);
+        }
     }
 
     #[test]

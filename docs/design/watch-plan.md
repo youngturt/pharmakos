@@ -69,10 +69,13 @@ runs `cargo xtask package` before it merges (AGENTS.md section 9).
 ### W0 `place`: where each event happened (the gateway and the client's decoder; two reviews)
 
 - The feed's `Event.at` (`gateway.proto`) is declared and never filled: the gateway keeps an
-  event's place only to filter fog. W0 sends it for every kind whose place its audience may know
-  (a seat's own machine's shot, a kill, a mark, a cable cut, a shell's landing), and withholds it
-  where the place would tell the seat more than its fog allows (a shell kill in fog, an attack's
-  target).
+  event's place only to filter fog. W0 sends it wherever the viewer may know the place: a world
+  line's own place, which fog already shows only to a seat that owns the thing, saw the place or
+  has its fog lifted; and a private line's place only where its seat saw that place as the event
+  happened, or its fog is lifted. So a seat's own machine's shot, mark or challenge and its own
+  cable's cut are placed where its sensors saw them, and a kill its shell's splash made out of sight, a credit for an asset
+  destroyed far away and a charge lost at a wall it never reached are told without a place
+  (decisions-log item 279).
 - It moves the last Push's saved events (`surface/last_push.rs`; the save's format version), the
   feed and event-log goldens, and the client's `EventRow` and its decoder (security class).
 - It comes before W2, W3 and W4, which place what they draw and play at `Event.at`.

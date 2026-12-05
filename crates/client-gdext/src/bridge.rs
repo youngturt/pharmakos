@@ -2362,7 +2362,8 @@ fn status_facts_into(state: &mut VarDictionary, rig: &Rig) {
 
 /// One event-list row as a dictionary: `clock`, `kind`, `text` as the feed sent them,
 /// `ledger` (whether it is one of the Ledger's memos, which the lobby draws under the
-/// Ledger's speaker word) and `line`, the row as an ordinary event's is drawn.
+/// Ledger's speaker word), `line`, the row as an ordinary event's is drawn, and `at`, the
+/// voxel where it happened as the feed told it, present only where the feed told one.
 fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     let mut one = VarDictionary::new();
     one.set(&"clock".to_variant(), &row.clock.to_variant());
@@ -2373,6 +2374,10 @@ fn event_row_dictionary(row: &EventRow) -> VarDictionary {
         &(row.speaker == Speaker::Ledger).to_variant(),
     );
     one.set(&"line".to_variant(), &row.line().to_variant());
+    // Only where the feed told a place: an absent key is "no place told", never the origin.
+    if let Some([x, y, z]) = row.at {
+        one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+    }
     one
 }
 

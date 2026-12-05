@@ -165,7 +165,20 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// is the setting every match played before it, and each row read as written
 /// by motion in the arc, the one reading version 5's build had. A version-4
 /// or version-3 save still loads as before.
-pub const SAVE_FORMAT_VERSION: u32 = 6;
+///
+/// **7 is the watch pass's `place`** (decisions-log item 279): each line of
+/// the last Push's feed names the place told with it to its seat (`place`,
+/// three coordinates on a private line whose seat saw where it happened, or
+/// `null`), required in a version-7 save. It is **additive**: a version-6
+/// save, which holds none, still loads ([`PLACE_ABSENT`]) with every saved
+/// line's place `None`, so a resumed private line is told without a place,
+/// never with one guessed; a world line's place was always its audience's and
+/// is told as before. A version-5, 4 or 3 save still loads as before.
+pub const SAVE_FORMAT_VERSION: u32 = 7;
+
+/// The last format version written before the last Push's feed named each
+/// line's place: still read, with every line's place `None`.
+pub const PLACE_ABSENT: u32 = 6;
 
 /// The last format version written before the config carried the first
 /// round's match setting: still read, with the setting the preset's own.
@@ -443,7 +456,10 @@ impl Save {
         // Version 6's member (S4's slice 2): written by a save of that
         // version, and by no older one, as each version wrote it.
         let config = match config {
-            Json::Object(mut members) if self.stamp.format_version == SAVE_FORMAT_VERSION => {
+            Json::Object(mut members)
+                if self.stamp.format_version == SAVE_FORMAT_VERSION
+                    || self.stamp.format_version == PLACE_ABSENT =>
+            {
                 members.push((
                     String::from("first_round"),
                     self.config.first_round.map_or(Json::Null, |setting| {
@@ -508,6 +524,7 @@ impl Save {
             )));
         }
         if format_version != SAVE_FORMAT_VERSION
+            && format_version != PLACE_ABSENT
             && format_version != FIRST_ROUND_ABSENT
             && format_version != SENTRY_FIRE_ABSENT
             && format_version != LAST_PUSH_ABSENT
@@ -543,9 +560,10 @@ impl Save {
         // (version 4 without the count of Sentry fire).
         let last_push = match (format_version, root.get("last_push")) {
             (LAST_PUSH_ABSENT, None) => None,
-            (SAVE_FORMAT_VERSION | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT, Some(member)) => {
-                Some(LastPush::parse_as(member, format_version)?)
-            }
+            (
+                SAVE_FORMAT_VERSION | PLACE_ABSENT | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT,
+                Some(member),
+            ) => Some(LastPush::parse_as(member, format_version)?),
             (LAST_PUSH_ABSENT, Some(_)) => {
                 return Err(damaged(said!(
                     "it is format version {} and holds a last Push, which that version never wrote",
@@ -759,7 +777,7 @@ fn first_round_at(
     config_json: &Json,
     format_version: u32,
 ) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
-    if format_version != SAVE_FORMAT_VERSION {
+    if format_version != SAVE_FORMAT_VERSION && format_version != PLACE_ABSENT {
         if config_json.get("first_round").is_some() {
             return Err(damaged(said!(
                 "it is format version {} and names a first-round setting, which that version \
@@ -1346,17 +1364,17 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 6);
-        for other in [2_u32, 7] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 7);
+        for other in [2_u32, 8] {
             let text = save().render().replace(
-                "\"format_version\": 6",
+                "\"format_version\": 7",
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 6")
+                    && error.message().contains("reads version 7")
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1472,7 +1490,7 @@ mod tests {
     fn a_pre_s1_save_is_refused() {
         let text = save()
             .render()
-            .replace("\"format_version\": 6", "\"format_version\": 1");
+            .replace("\"format_version\": 7", "\"format_version\": 1");
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(

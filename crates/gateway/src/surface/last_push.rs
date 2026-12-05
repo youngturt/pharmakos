@@ -157,7 +157,7 @@ impl LastPush {
     /// version 4 never wrote, rather than read back without it.
     #[must_use]
     pub fn render_as(&self, format_version: u32) -> Json {
-        let feed = nullable(self.feed.as_ref(), render_feed);
+        let feed = nullable(self.feed.as_ref(), |feed| render_feed(feed, format_version));
         let recap = match &self.recap {
             SavedRecap::None => object(vec![("none", Json::Bool(true))]),
             SavedRecap::Lost(dropped) => object(vec![("lost", unsigned(*dropped))]),
@@ -192,7 +192,7 @@ impl LastPush {
     pub fn parse_as(value: &Json, format_version: u32) -> Result<LastPush, Error> {
         let feed = match member(value, "feed")? {
             Json::Null => None,
-            feed => Some(parse_feed(feed)?),
+            feed => Some(parse_feed(feed, format_version)?),
         };
         let recap_json = member(value, "recap")?;
         let recap = match recap_json {
@@ -420,6 +420,9 @@ impl Surface {
             let Some(memo) = event.memo else {
                 return Err(damaged("a memo line of its feed carries no memo"));
             };
+            if event.place.is_some() {
+                return Err(damaged("a memo line of its feed is told a place"));
+            }
             let to = match event.audience {
                 Audience::Private(seat) => seat,
                 Audience::Public | Audience::World { .. } => {
@@ -453,6 +456,9 @@ impl Surface {
             )));
         }
         if kind == SAFE_PLAYBOOK_FILED_KIND {
+            if event.place.is_some() {
+                return Err(damaged("a safe-playbook line of its feed is told a place"));
+            }
             let words = [
                 crate::strings::SAFE_PLAYBOOK_FILED,
                 crate::strings::SAFE_PLAYBOOK_FILED_ON_READY,
@@ -693,7 +699,14 @@ fn check_sentry_fire(
 // The codec
 // -------------------------------------------------------------------------
 
-fn render_feed(feed: &SavedFeed) -> Json {
+/// Whether a record of `format_version` names each line's place (version 7,
+/// decisions-log item 279).
+const fn names_places(format_version: u32) -> bool {
+    names_readings(format_version) && format_version != crate::save::PLACE_ABSENT
+}
+
+fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
+    let with_place = names_places(format_version);
     let lines: Vec<Json> = feed
         .lines
         .iter()
@@ -712,7 +725,7 @@ fn render_feed(feed: &SavedFeed) -> Json {
                     ),
                 ]),
             };
-            object(vec![
+            let mut members = vec![
                 ("at_ms", signed(event.at_ms.raw())),
                 ("kind", text(event.kind.name())),
                 ("text", Json::String(event.text.clone())),
@@ -722,7 +735,19 @@ fn render_feed(feed: &SavedFeed) -> Json {
                     Json::Array(witnesses.seats().into_iter().map(seat_json).collect()),
                 ),
                 ("memo", nullable(event.memo, |memo| text(memo.name()))),
-            ])
+            ];
+            // Nothing the record holds is left out: a place under an older
+            // stamp, which no parsed save has, is written, and that text is
+            // then refused as one its version never wrote.
+            if with_place || event.place.is_some() {
+                members.push((
+                    "place",
+                    nullable(event.place, |at| {
+                        Json::Array(vec![signed(at.x), signed(at.y), signed(at.z)])
+                    }),
+                ));
+            }
+            object(members)
         })
         .collect();
     object(vec![
@@ -734,7 +759,42 @@ fn render_feed(feed: &SavedFeed) -> Json {
     ])
 }
 
-fn parse_feed(value: &Json) -> Result<SavedFeed, Error> {
+/// A saved line's place (`place`, decisions-log item 279), and the check
+/// that the line holds no member its version does not write: in a record
+/// that names places, three coordinates or `null`, required; in an older one,
+/// none, so every line's place is `None`.
+fn parse_place(line: &Json, with_place: bool) -> Result<Option<Voxel>, Error> {
+    const LINE_KEYS: [&str; 6] = ["at_ms", "kind", "text", "audience", "witnesses", "memo"];
+    const PLACED_LINE_KEYS: [&str; 7] = [
+        "at_ms",
+        "kind",
+        "text",
+        "audience",
+        "witnesses",
+        "memo",
+        "place",
+    ];
+    if !with_place {
+        only_keys(line, &LINE_KEYS)?;
+        return Ok(None);
+    }
+    only_keys(line, &PLACED_LINE_KEYS)?;
+    match member(line, "place")? {
+        Json::Null => Ok(None),
+        Json::Array(coordinates) => match coordinates.as_slice() {
+            [x, y, z] => Ok(Some(Voxel {
+                x: i32_of(x, "place")?,
+                y: i32_of(y, "place")?,
+                z: i32_of(z, "place")?,
+            })),
+            _ => Err(damaged("a line's `place` is not three coordinates")),
+        },
+        _ => Err(damaged("a line's `place` is not three coordinates or null")),
+    }
+}
+
+fn parse_feed(value: &Json, format_version: u32) -> Result<SavedFeed, Error> {
+    let with_place = names_places(format_version);
     let mut lines: Vec<(Event, Witnesses)> = Vec::new();
     for line in array_at(value, "lines")? {
         let at_ms = Ms::new(i32_of(member(line, "at_ms")?, "at_ms")?);
@@ -792,10 +852,7 @@ fn parse_feed(value: &Json) -> Result<SavedFeed, Error> {
             }
             _ => return Err(damaged("a line's memo is not a memo's name")),
         };
-        only_keys(
-            line,
-            &["at_ms", "kind", "text", "audience", "witnesses", "memo"],
-        )?;
+        let place = parse_place(line, with_place)?;
         lines.push((
             Event {
                 at_ms,
@@ -803,6 +860,7 @@ fn parse_feed(value: &Json) -> Result<SavedFeed, Error> {
                 text: words.to_owned(),
                 audience,
                 memo,
+                place,
             },
             witnesses,
         ));
@@ -1393,6 +1451,108 @@ mod tests {
         surface
             .ended_unsaved_tripwire()
             .expect("an end that was saved passes");
+    }
+
+    /// Decisions-log item 279: a version-7 feed line names its place, a
+    /// private line's as told and every other line's as `null`, and reads
+    /// back as it was; a version-6 line names none, writes none and reads
+    /// back with none; and neither version reads the other's shape.
+    #[test]
+    fn a_lines_place_round_trips_and_version_6_holds_none() {
+        use super::{SavedFeed, parse_feed, render_feed};
+        use crate::feed::{Event, Kind, Witnesses};
+        use crate::fog::Audience;
+        use pharmakos_proto::gp::v1::Voxel;
+        use pharmakos_proto::json::Json;
+        use pharmakos_sim::math::quantity::Ms;
+        let line = |kind: &str, audience: Audience, place: Option<Voxel>| {
+            (
+                Event {
+                    at_ms: Ms::new(50),
+                    kind: Kind::new(kind).expect("a kind"),
+                    text: String::from("t"),
+                    audience,
+                    memo: None,
+                    place,
+                },
+                Witnesses::NONE,
+            )
+        };
+        let feed = |placed: bool| SavedFeed {
+            round: 1,
+            segment: 1,
+            anchor: pharmakos_sim::math::quantity::Tick::new(0),
+            lines: vec![
+                line(
+                    "fired_on_card",
+                    Audience::Private(SeatId::new(0)),
+                    placed.then_some(Voxel { x: 4, y: -5, z: 6 }),
+                ),
+                line("killing_shot", Audience::Private(SeatId::new(0)), None),
+                line("match_started", Audience::Public, None),
+            ],
+            dropped_since: 0,
+        };
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::PLACE_ABSENT;
+        let rendered = render_feed(&feed(true), now);
+        let places = |value: &Json| -> Vec<Option<Json>> {
+            match value.get("lines") {
+                Some(Json::Array(lines)) => lines
+                    .iter()
+                    .map(|line| line.get("place").cloned())
+                    .collect(),
+                _ => panic!("lines"),
+            }
+        };
+        let coordinates = |x: i32, y: i32, z: i32| {
+            Json::Array(vec![super::signed(x), super::signed(y), super::signed(z)])
+        };
+        assert_eq!(
+            places(&rendered),
+            vec![
+                Some(coordinates(4, -5, 6)),
+                Some(Json::Null),
+                Some(Json::Null)
+            ]
+        );
+        assert_eq!(
+            parse_feed(&rendered, now).expect("it reads back"),
+            feed(true)
+        );
+
+        let old = render_feed(&feed(false), before);
+        assert_eq!(places(&old), vec![None, None, None]);
+        assert_eq!(
+            parse_feed(&old, before).expect("version 6 reads"),
+            feed(false)
+        );
+        assert_eq!(
+            parse_feed(&old, now)
+                .expect_err("version 7 needs the member")
+                .code(),
+            Code::InvalidArgument
+        );
+        assert_eq!(
+            parse_feed(&rendered, before)
+                .expect_err("version 6 never wrote it")
+                .code(),
+            Code::InvalidArgument
+        );
+        // A place that is not three coordinates is refused.
+        let text = pharmakos_proto::json::write(&rendered);
+        let start = text.find("\"place\": [").expect("a place");
+        let end = start + text[start..].find(']').expect("its end") + 1;
+        let bad = pharmakos_proto::json::read(&format!(
+            "{}\"place\": [4, -5]{}",
+            &text[..start],
+            &text[end..]
+        ))
+        .expect("json");
+        assert_eq!(
+            parse_feed(&bad, now).expect_err("two coordinates").code(),
+            Code::InvalidArgument
+        );
     }
 
     /// A row of the recap's Sentry fire.

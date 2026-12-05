@@ -1269,7 +1269,7 @@ fn member_mut<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
 
 /// A save this build wrote, whose last Push holds a round's record, as format
 /// version 4 wrote it: the stamp's version, and the record without its count
-/// of Sentry fire. This build writes version 5's shape only, so the older
+/// of Sentry fire. This build writes version 7's shape only, so the older
 /// text is made from its own, member by member.
 fn as_version_4(text: &str) -> String {
     let mut root = pharmakos_proto::json::read(&older_than_6(
@@ -1294,12 +1294,46 @@ fn as_version_4(text: &str) -> String {
     pharmakos_proto::json::write(&root)
 }
 
-/// `text`, a save this build wrote, stamped `version` and without version 6's
-/// config member (S4's slice 2), which no older version wrote.
-fn older_than_6(text: &str, version: u32) -> String {
+/// `text` stamped `version`.
+fn stamped(text: &str, version: u32) -> String {
     let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
     *member_mut(member_mut(&mut root, "stamp"), "format_version") =
         Json::Number(version.to_string());
+    pharmakos_proto::json::write(&root)
+}
+
+/// `text` without version 7's place on each line of the last Push's feed
+/// (decisions-log item 279), which no older version wrote.
+fn without_places(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    let Json::Object(last_push) = member_mut(&mut root, "last_push") else {
+        panic!("the save holds a last Push");
+    };
+    let Some((_, Json::Object(feed))) = last_push.iter_mut().find(|(key, _)| key == "feed") else {
+        panic!("a Lull save's last Push holds its feed");
+    };
+    let Some((_, Json::Array(lines))) = feed.iter_mut().find(|(key, _)| key == "lines") else {
+        panic!("the feed holds its lines");
+    };
+    for line in lines {
+        let Json::Object(members) = line else {
+            panic!("a line is an object");
+        };
+        let had = members.len();
+        members.retain(|(key, _)| key != "place");
+        assert_eq!(
+            members.len().saturating_add(1),
+            had,
+            "each line's place was there to leave out"
+        );
+    }
+    pharmakos_proto::json::write(&root)
+}
+
+/// `text` without version 6's config member (S4's slice 2), which no older
+/// version wrote.
+fn without_first_round(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
     let Json::Object(config) = member_mut(&mut root, "config") else {
         panic!("the config is an object");
     };
@@ -1311,6 +1345,70 @@ fn older_than_6(text: &str, version: u32) -> String {
         "the first-round setting was there to leave out"
     );
     pharmakos_proto::json::write(&root)
+}
+
+/// `text`, a save this build wrote, stamped `version` and without version 7's
+/// places, which no older version wrote.
+fn older_than_7(text: &str, version: u32) -> String {
+    stamped(&without_places(text), version)
+}
+
+/// `text`, a save this build wrote, stamped `version` and without version 6's
+/// config member or version 7's places, which no older version wrote.
+fn older_than_6(text: &str, version: u32) -> String {
+    without_first_round(&older_than_7(text, version))
+}
+
+/// How many of the lines `token`'s feed tells, page by page, carry a place
+/// (`at`).
+fn told_places(surface: &mut Surface, token: &Token) -> usize {
+    let mut told = 0_usize;
+    let mut cursor = String::new();
+    for _ in 0..64 {
+        let answer = call(
+            surface,
+            token,
+            "get_segment_feed",
+            &format!(
+                "{{\"detail\":\"full\",\"limit\":256,\"cursor\":{}}}",
+                quote(&cursor)
+            ),
+        );
+        let page = result(&answer, "get_segment_feed");
+        cursor = match page.get("next_cursor") {
+            Some(Json::String(next)) => next.clone(),
+            other => panic!("a cursor: {other:?}"),
+        };
+        let Some(Json::Array(events)) = page.get("events") else {
+            panic!("a page's events");
+        };
+        if events.is_empty() {
+            return told;
+        }
+        told = told.saturating_add(
+            events
+                .iter()
+                .filter(|event| event.get("at").is_some())
+                .count(),
+        );
+    }
+    panic!("the feed ends within 64 pages");
+}
+
+/// Every place `surface`'s seats are told by their feeds, summed.
+fn places_told_to_the_seats(surface: &mut Surface) -> usize {
+    surface.set_limits(pharmakos_gateway::limit::Limits {
+        per_tick: 100_000,
+        per_window: 1_000_000,
+        window_ticks: 200,
+    });
+    SEATS
+        .iter()
+        .map(|seat| {
+            let token = seat_token(surface, seat.raw());
+            told_places(surface, &token)
+        })
+        .sum()
 }
 
 /// A save item 239's build wrote (format version 4, snapshot version 18),
@@ -1353,7 +1451,7 @@ fn a_version_4_save_written_before_the_wait_column_is_refused_by_its_snapshot_ve
 /// A save whose last Push holds no count of Sentry fire (format version 4,
 /// before S4's slice 1) still loads and resumes into its Lull: the format's
 /// version-5 member is additive. Its recap says the count was not kept, which
-/// the live Lull's never says; and saved again it is a version-5 file whose
+/// the live Lull's never says; and saved again it is a version-7 file whose
 /// count is written as not kept, never as an empty one.
 #[test]
 fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
@@ -1430,11 +1528,11 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 6") && again.contains("\"sentry_fire\": null"),
-        "saved again as version 6, the count still not kept"
+        again.contains("\"format_version\": 7") && again.contains("\"sentry_fire\": null"),
+        "saved again as version 7, the count still not kept"
     );
     let reread = Save::parse(&again).expect("its own file");
-    assert_eq!(reread.stamp.format_version, 6);
+    assert_eq!(reread.stamp.format_version, 7);
 
     // A version-4 text that carries a count is not one version 4 wrote, and a
     // version-5 text without one is not one this build wrote.
@@ -1446,6 +1544,185 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
         (
             text.replacen("\"format_version\": 4", "\"format_version\": 5", 1),
             "version 5 without one",
+        ),
+    ] {
+        assert_eq!(
+            Save::parse(&damaged).expect_err(why).code(),
+            Code::InvalidArgument,
+            "{why}"
+        );
+    }
+}
+
+/// A save whose last Push's feed names no line's place (format version 6,
+/// before decisions-log item 279) still loads, is written back as it was read,
+/// and resumes into its Lull; saved again it is a version-7 file whose every
+/// line's place is `null`, never one guessed. A version-6 text that names a
+/// place, and a version-7 text that leaves one out, are each refused.
+#[test]
+fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
+    const MATCH_ID: &str = "m-place-save";
+    let mut surface = new_match(MATCH_ID);
+    plan_round(&mut surface);
+    assert!(surface.begin_push().expect("the Push begins"));
+    let _ = play_push(&mut surface);
+    close_round(&mut surface);
+    let lull = surface.lull_save().expect("round 2's Lull saves");
+    let live_places = places_told_to_the_seats(&mut surface);
+    let hash = rules().rules_hash();
+    let current = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: lull,
+    }
+    .render();
+    let private_places = current.matches("\"place\": [").count();
+    assert!(
+        private_places > 0,
+        "the round told some private line its place, so leaving them out is seen"
+    );
+    let text = older_than_7(&current, pharmakos_gateway::save::PLACE_ABSENT);
+    assert!(
+        text.contains("\"format_version\": 6") && !text.contains("\"place\""),
+        "version 6's text: its stamp, and no place"
+    );
+    let save = Save::parse(&text).expect("a version-6 save reads");
+    assert_eq!(
+        Save::parse(&save.render()).expect("written back, it reads"),
+        save,
+        "a version-6 save is written back as it was read"
+    );
+    assert!(
+        !save.render().contains("\"place\""),
+        "written back, it names no place"
+    );
+    save.check(&config_of(MATCH_ID), hash)
+        .expect("the same rules, the same verifier, the same match");
+    let host = pristine();
+    let mut resumed = Surface::new(
+        MATCH_ID,
+        SEED,
+        host.rules().clone(),
+        FogPolicy::fogged(),
+        &SEATS,
+    )
+    .expect("a surface")
+    .resume(host, &save.state, CONTINUATION)
+    .expect("a version-6 save resumes");
+    assert_eq!(resumed.time().phase, Phase::Lull);
+    let resumed_places = places_told_to_the_seats(&mut resumed);
+    assert_eq!(
+        live_places.checked_sub(private_places),
+        Some(resumed_places),
+        "the resumed feeds tell every place the live ones did but the private lines' own \
+         (this match's seats are told no world line; `feed.rs`'s \
+         `a_line_is_told_its_place_by_its_audience` holds a world line's place, which a save \
+         never holds apart from its audience)"
+    );
+    let again = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: resumed.lull_save().expect("its Lull saves"),
+    }
+    .render();
+    assert!(
+        again.contains("\"format_version\": 7")
+            && again.contains("\"place\": null")
+            && !again.contains("\"place\": ["),
+        "saved again as version 7, every line told no place"
+    );
+
+    for (damaged, why) in [
+        (
+            current.replacen("\"format_version\": 7", "\"format_version\": 6", 1),
+            "version 6 with places",
+        ),
+        (
+            text.replacen("\"format_version\": 6", "\"format_version\": 7", 1),
+            "version 7 without them",
+        ),
+    ] {
+        assert_eq!(
+            Save::parse(&damaged).expect_err(why).code(),
+            Code::InvalidArgument,
+            "{why}"
+        );
+    }
+}
+
+/// A save written before the first round's match setting (format version 5,
+/// before S4's slice 2) still loads, is written back as it was read, and
+/// resumes into its Lull; saved again it is a version-7 file. A version-5 text
+/// that holds the setting, or a line's place, is refused.
+#[test]
+fn a_version_5_save_still_resumes() {
+    const MATCH_ID: &str = "m-place-save-5";
+    let mut surface = new_match(MATCH_ID);
+    plan_round(&mut surface);
+    assert!(surface.begin_push().expect("the Push begins"));
+    let _ = play_push(&mut surface);
+    close_round(&mut surface);
+    let lull = surface.lull_save().expect("round 2's Lull saves");
+    let hash = rules().rules_hash();
+    let current = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: lull,
+    }
+    .render();
+    assert!(
+        current.contains("\"sentry_fire\": []"),
+        "no Sentry fired, so the record's rows read the same in version 5"
+    );
+    let text = older_than_6(&current, pharmakos_gateway::save::FIRST_ROUND_ABSENT);
+    assert!(
+        text.contains("\"format_version\": 5")
+            && !text.contains("\"first_round\"")
+            && !text.contains("\"place\""),
+        "version 5's text: its stamp, and neither the setting nor a place"
+    );
+    let save = Save::parse(&text).expect("a version-5 save reads");
+    assert_eq!(
+        Save::parse(&save.render()).expect("written back, it reads"),
+        save,
+        "a version-5 save is written back as it was read"
+    );
+    save.check(&config_of(MATCH_ID), hash)
+        .expect("the same rules, the same verifier, the same match");
+    let host = pristine();
+    let resumed = Surface::new(
+        MATCH_ID,
+        SEED,
+        host.rules().clone(),
+        FogPolicy::fogged(),
+        &SEATS,
+    )
+    .expect("a surface")
+    .resume(host, &save.state, CONTINUATION)
+    .expect("a version-5 save resumes");
+    assert_eq!(resumed.time().phase, Phase::Lull);
+    let again = Save {
+        stamp: Stamp::current(hash),
+        config: config_of(MATCH_ID),
+        state: resumed.lull_save().expect("its Lull saves"),
+    }
+    .render();
+    assert!(
+        again.contains("\"format_version\": 7") && again.contains("\"first_round\": null"),
+        "saved again as version 7, with no setting"
+    );
+
+    for (damaged, why) in [
+        (
+            older_than_7(&current, pharmakos_gateway::save::FIRST_ROUND_ABSENT),
+            "version 5 with the setting",
+        ),
+        (
+            stamped(
+                &without_first_round(&current),
+                pharmakos_gateway::save::FIRST_ROUND_ABSENT,
+            ),
+            "version 5 with places",
         ),
     ] {
         assert_eq!(

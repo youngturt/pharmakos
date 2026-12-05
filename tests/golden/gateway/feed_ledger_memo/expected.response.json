@@ -21,7 +21,12 @@
       {
         "at_ms": 50,
         "kind": "step_started",
-        "text": "Step 1 started."
+        "text": "Step 1 started.",
+        "at": {
+          "x": 358,
+          "y": 24,
+          "z": 36
+        }
       },
       {
         "at_ms": 50,
