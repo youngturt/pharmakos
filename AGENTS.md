@@ -351,7 +351,23 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `HeldTarget.cable_to`, and the bridge's `editor_visit_row` `commission` and `strike` rows;
    and `editor.gd`'s `ITEM_COMMISSION` and `ITEM_STRIKE`, offered by the grades the view sent
    (`_visit_record`), with whether the press or the cable may be made the verifier's; and the
-   check `client_check.gd`'s `_check_the_roll_and_the_network`. The client may compose a JSON Patch from a click; a verdict, a
+   check `client_check.gd`'s `_check_the_roll_and_the_network`; and, from the watch pass's
+   `director` (decisions-log item 281), the director camera, which reads only what the gateway
+   sent this seat and decides nothing about the game: `director.rs` in full (`Director`,
+   `DirectorError`, `Rules` and `RULES`, `Sight`, `Shot`, `Director::home`; its sights are the
+   feed's rows the gateway told at a place and, between two complete views, another seat's unit
+   coming into sight, another seat's shell and a hit-point drop as sent, gathered into scenes
+   it holds and leaves by priority), `pacer.rs`'s `waited_at_least`, the one subtraction its
+   timing needs, the bridge's `director_seat`, `director_switch`, `director_on` and
+   `director_shot` (a shot put on the ground the view holds in its column) and its hand-off of
+   the feed's rows and of each complete view, `camera_rig.gd`'s `direct`, `stop_directing`,
+   `_framed` and `SIGHT_DISTANCE`, `DRIFT_DISTANCE`, `DIRECTOR_PITCH` and `DRIFT_RATE`,
+   `lobby.gd`'s Director toggle, `set_director`, `_on_director_pressed`, `_direct`,
+   `director_on`, `takes_camera` read in `_input`, `_whole_map`, its switch at each phase change
+   and its hand-back on the rig's `moved`, and `strings.gd`'s `lobby_director`; and the checks
+   `client_check.gd`'s `_check_the_director`, `watch_check.gd`'s director leg with
+   `_director_shots` and `_placed`, and `tests/director.rs`, which holds the feed kinds the
+   director watches to the sim's event names. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,

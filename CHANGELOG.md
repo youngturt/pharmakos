@@ -18,6 +18,12 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- A Director button beside Follow and Whole map, on at the start of each Push: the camera goes
+  where the action is, among the events you were told of and what came into your sight (an enemy
+  unit, an enemy shell, something hit), stays with a fight while it lasts, glides to near shots
+  and cuts to far ones, and drifts over your base when nothing happens. It shows nothing your fog
+  hides. Click, press a key or move the camera and it is yours again; switch it off with its
+  button and it stays off for the rest of the match.
 - The Ledger's arc warnings now read the rotes your playbook installs. A visit that installs a
   rote sparing your own units, such as `sentry.kin`, or vouches where the Stake's rote spares
   them, no longer leaves a Sentry warned about. Where a Sentry may run a rote that fires on your

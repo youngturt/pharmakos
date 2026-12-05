@@ -45,6 +45,7 @@ const TEXT := {
 	"lobby_ready_asking": "Asking the gateway whether you hold a seal this round...",
 	"lobby_ready_not_told": "Not told whether you hold a seal this round: the gateway refused to say ({detail}). Ready still ends your Lull.",
 	"lobby_continue": "Continue",
+	"lobby_director": "Director",
 	"lobby_follow": "Follow",
 	"lobby_whole_map": "Whole map",
 	"lobby_speed_button": "{speed}x",

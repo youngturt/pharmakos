@@ -70,6 +70,7 @@ use pharmakos_proto::json;
 
 use crate::api;
 use crate::chunks;
+use crate::director::Director;
 use crate::editor::Action;
 use crate::editor::{CardEdit, RuleEditRefusal, RuleNamed};
 use crate::editor_view::{
@@ -118,6 +119,9 @@ pub struct PharmakosBridge {
     /// Playtest mode's recorder (`crate::playtest`): off at every launch, kept across matches
     /// while on, and fed only by the lines below that call it.
     playtest: Recorder,
+    /// The director camera (`crate::director`): off until the lobby switches it on, and fed
+    /// the feed's rows and each complete view the bridge takes, on or off.
+    director: Director,
 }
 
 impl fmt::Debug for PharmakosBridge {
@@ -152,6 +156,7 @@ impl INode3D for PharmakosBridge {
             rig: None,
             wall: WallClock::start(),
             playtest: Recorder::new(),
+            director: Director::default(),
         }
     }
 
@@ -787,6 +792,10 @@ impl PharmakosBridge {
         {
             model.begin_listing();
         }
+        let now = self.wall.now_us();
+        let _ = self
+            .panics
+            .guard("director_rows", || self.director.rows(now, &events));
         let mut report = VarDictionary::new();
         report.set(&"phase".to_variant(), &phase.to_variant());
         report.set(&"phase_changed".to_variant(), &phase_changed.to_variant());
@@ -1028,6 +1037,84 @@ impl PharmakosBridge {
         let _ = self
             .panics
             .guard("playtest_focus", || self.playtest.focus(now, focused));
+    }
+
+    /// Tells the director camera this seat's name, as the view spells an owner
+    /// (`HostLink.my_seat()`): a new name starts it afresh, off. Returns `false`, changing
+    /// nothing, for an empty name.
+    #[func]
+    fn director_seat(&mut self, seat: GString) -> bool {
+        let seat = seat.to_string();
+        let told = self
+            .panics
+            .guard("director_seat", || self.director.set_seat(&seat));
+        match told {
+            Some(Ok(())) => true,
+            Some(Err(error)) => {
+                godot_error!("[pharmakos] director_seat: {error}");
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Switches the director camera on or off; either way it holds no shot. Returns whether
+    /// it is now as asked: `false` when it was switched on before `director_seat` named a
+    /// seat, and it stays off.
+    #[func]
+    fn director_switch(&mut self, on: bool) -> bool {
+        let switched = self
+            .panics
+            .guard("director_switch", || self.director.switch(on));
+        match switched {
+            Some(Ok(())) => true,
+            Some(Err(error)) => {
+                godot_error!("[pharmakos] director_switch: {error}");
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Whether the director camera is on.
+    #[func]
+    fn director_on(&self) -> bool {
+        self.director.on()
+    }
+
+    /// The director camera's next shot, as of now: `at` (the voxel to look at, in the sim's
+    /// axes, on the ground this client holds in its column, or as sent where it holds none
+    /// there), `cut` (cut there rather than glide) and `drift` (the quiet drift over the
+    /// seat's own base); empty to keep the shot on screen, and always empty while the
+    /// director is off.
+    #[func]
+    fn director_shot(&mut self) -> VarDictionary {
+        let mut report = VarDictionary::new();
+        if !self.director.on() {
+            return report;
+        }
+        let now = self.wall.now_us();
+        let view = self.view.as_ref();
+        let director = &mut self.director;
+        let shot = self
+            .panics
+            .guard("director_shot", || {
+                let home = view.and_then(|model| director.home(model.entities()));
+                director.shot(now, home)
+            })
+            .flatten();
+        if let Some(shot) = shot {
+            let [x, y, sent] = shot.at;
+            // A shell is told in the air: the camera looks at the ground under it.
+            let z = match view.and_then(|model| model.ground_at(x, y)) {
+                Some(ground) => ground,
+                None => sent,
+            };
+            report.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+            report.set(&"cut".to_variant(), &shot.cut.to_variant());
+            report.set(&"drift".to_variant(), &shot.drift.to_variant());
+        }
+        report
     }
 
     /// The tester moved the camera: `kind` is `pan`, `zoom`, `turn` or `follow`. Returns `false`,
@@ -2146,6 +2233,13 @@ impl PharmakosBridge {
                 return None;
             }
         };
+        // The director compares whole views only: a listing still coming in is part of one.
+        if applied.complete {
+            let now = self.wall.now_us();
+            let _ = self.panics.guard("director_view", || {
+                self.director.view(now, model.entities());
+            });
+        }
         // A page that changed the grid built it (`ViewModel::apply`), so the grid is there.
         if applied.grid_changed
             && let Some(grid) = model.grid()

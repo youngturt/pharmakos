@@ -22,6 +22,15 @@
 # focus, so the keys come back without a restart. Godot 4.7 keeps a text field's focus
 # through a click on empty space, which is why the rig releases it.
 #
+# THE DIRECTOR (the watch pass's W2, decisions-log item 281). `direct` takes a shot the bridge's
+# director camera chose (`crates/client-gdext/src/director.rs`) from what this seat was sent: a
+# cut frames it at once, a glide closes on it as following does, both easing to the director's
+# distance (near for a sight, farther for the drift over the base), and a drift turns slowly
+# about it. The shot is framed in the part of the window the editor's panel leaves free, as
+# `open_on` frames the commander. The rig moves; it decides nothing, and its own moves are not
+# the player's, so `moved` is not raised for them. The lobby hands the camera back to the player
+# (`lobby.gd`'s `takes_camera`).
+#
 # THE WHEEL (S2's stage demo, decisions-log item 155 (3) 4). It used to zoom about the focus,
 # the map's middle from the whole map's framing, by an eighth a notch, so a base in a corner
 # slid off screen before it grew and the demo's base kit could not be told apart. Now each
@@ -61,6 +70,13 @@ const FARTHEST := 900.0
 ## PLACEHOLDER, as above.
 const OPENING_DISTANCE := 120.0
 const OPENING_PITCH := -0.95
+## How far the director's camera sits from a sight and from the base it drifts over, how
+## steeply it looks down, and how fast it turns about the base, in radians per second.
+## PLACEHOLDER: the director's framing and drift — OWNER, at the watch pass's demo.
+const SIGHT_DISTANCE := 70.0
+const DRIFT_DISTANCE := 160.0
+const DIRECTOR_PITCH := -0.85
+const DRIFT_RATE := 0.05
 ## The heading the map opens at, in radians about the vertical: the whole map's own.
 ## PLACEHOLDER: the opening yaw — OWNER, S6.
 const OPENING_YAW := 0.8
@@ -82,6 +98,13 @@ var map_extent := Vector3.ZERO
 ## The ground under a ray, for the wheel to zoom on: called with the ray's origin and normal,
 ## answers `{"hit": bool, "at": Vector3}`. The vista binds it to the view's own pick.
 var ground_under := Callable()
+## The director's shot (the world's axes), the distance it eases to, the width in pixels of the
+## panel on the window's right edge it frames beside, and whether a shot or a drift is under way.
+var _shot_at := Vector3.ZERO
+var _shot_distance := SIGHT_DISTANCE
+var _cover := 0.0
+var _directing := false
+var _drifting := false
 ## Whether a free-look key moved the camera last frame, and whether a right-button drag is
 ## turning it: a move is said once when it starts (`moved`), not once a frame.
 var _panning := false
@@ -132,8 +155,49 @@ func open_on(point: Vector3, cover: float) -> void:
 
 ## Starts or stops following `node`.
 func follow(node: Node3D) -> void:
+	stop_directing()
 	target = node
 	moved.emit("follow")
+
+
+## Takes the director's shot at `point` (the world's axes), framed beside a panel `cover` pixels
+## wide on the window's right edge: a cut frames it at once, otherwise the camera glides to it;
+## either way the distance eases to the director's, near for a sight and farther for a `drift`,
+## which turns the view slowly about it until the next shot. Not a move of the player's: `moved`
+## is not raised. A key or a drag already held when it starts is a new move of the player's
+## (said once, `moved`), so it hands the camera back rather than fighting the director.
+func direct(point: Vector3, cut: bool, drift: bool, cover: float) -> void:
+	target = null
+	_directing = true
+	_drifting = drift
+	_shot_at = point
+	_shot_distance = DRIFT_DISTANCE if drift else SIGHT_DISTANCE
+	_cover = cover
+	_panning = false
+	_turning = false
+	if cut:
+		distance = _shot_distance
+		pitch = DIRECTOR_PITCH
+		focus = _framed(_shot_at)
+		_place()
+
+
+## Ends whatever the director set going: the camera stays where it is.
+func stop_directing() -> void:
+	_directing = false
+	_drifting = false
+
+
+## The focus that draws `point` in the middle of the part of the window the panel leaves free:
+## the point, moved to the camera's right by half the panel's width at the point's distance.
+func _framed(point: Vector3) -> Vector3:
+	if camera == null or _cover <= 0.0:
+		return point
+	var window := get_viewport().get_visible_rect().size
+	if window.y <= 0.0:
+		return point
+	var per_pixel := 2.0 * distance * tan(deg_to_rad(camera.fov) * 0.5) / window.y
+	return point + Vector3.RIGHT.rotated(Vector3.UP, yaw) * (_cover * 0.5 * per_pixel)
 
 
 func _process(delta: float) -> void:
@@ -142,6 +206,13 @@ func _process(delta: float) -> void:
 		focus = focus.lerp(target.global_position, weight)
 	else:
 		target = null
+		if _directing:
+			var weight := 1.0 - exp(-FOLLOW_RATE * delta)
+			distance = lerpf(distance, _shot_distance, weight)
+			pitch = lerpf(pitch, DIRECTOR_PITCH, weight)
+			focus = focus.lerp(_framed(_shot_at), weight)
+		if _drifting:
+			yaw += DRIFT_RATE * delta
 		var move := _key_move()
 		if move != Vector3.ZERO and not _panning:
 			moved.emit("pan")

@@ -85,9 +85,9 @@ const OTHER_MEANINGS: &[(&str, &str, usize, &str)] = &[
     (
         "bridge.rs",
         "wall",
-        8,
-        "the bridge's wall clock, read by the watch rig and by Playtest mode's calls (S3's \
-         `prob`, part 2)",
+        11,
+        "the bridge's wall clock, read by the watch rig, by Playtest mode's calls (S3's \
+         `prob`, part 2) and by the director camera's (the watch pass's W2)",
     ),
     (
         "playtest.rs",

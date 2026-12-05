@@ -132,6 +132,15 @@ fn floor_div(value: u64, unit: NonZeroU64) -> u64 {
     value.div_euclid(unit.get())
 }
 
+/// Whether at least `span_us` of wall time has gone by from `since_us` to `now_us`, two
+/// [`WallClock`] readings: the director camera's hold, freshness and quiet
+/// (`crate::director`), kept with the client's one clock so the director itself computes no
+/// time. A `since_us` later than `now_us` has waited nothing.
+#[must_use]
+pub const fn waited_at_least(now_us: u64, since_us: u64, span_us: u64) -> bool {
+    now_us.saturating_sub(since_us) >= span_us
+}
+
 /// The one wall clock the client reads.
 #[derive(Clone, Copy, Debug)]
 pub struct WallClock {

@@ -40,6 +40,11 @@
 #     Lull and one in the Push, its text equal to strings.gd's frame over that answer's
 #     four fields - nothing else is compared, because no economy value is this check's to
 #     pin;
+#   * THE DIRECTOR (the watch pass's W2, decisions-log item 281): switched on once round 1's
+#     Push is under way, the bridge's director camera, fed this seat's own feed and view from
+#     the real host, takes at least one shot before the recap (its first is the drift over the
+#     seat's own base, which the live view must show); the shots it took are said, sights
+#     apart from drifts. It is switched off at the recap and then answers no shot;
 #   * THE WIZARD, for every template `list_templates` lists (generic: no template is named
 #     but the one pinned below):
 #       - every page the gateway's answer lists is drawn, in order, with its label, its raw
@@ -255,6 +260,8 @@ var _refusals: Array[String] = []
 ## of refusals is held to this number rather than to none.
 var _asked_refusals := 0
 var _events := 0
+## The feed's rows told at a place, counted by kind, since the director's leg began.
+var _placed := {}
 var _ended := false
 var _gamectl := ""
 var _root := ""
@@ -453,8 +460,18 @@ func _run() -> void:
 		_finish()
 		return
 	vista.bridge.playtest_focus(true)
-	if not await _until(func() -> bool: return _state().get("phase", "") == "recap", PUSH_WAIT):
+	var shots := {"drift": 0, "sight": 0}
+	vista.bridge.director_seat(vista.my_seat)
+	vista.bridge.director_switch(true)
+	_placed.clear()
+	if not await _until(func() -> bool: return _director_shots(shots) and _state().get("phase", "") == "recap", PUSH_WAIT):
 		_failures.append("the Push never reached its recap")
+		_finish()
+		return
+	vista.bridge.director_switch(false)
+	print("[watch-check] the director through the Push: %d drift(s), %d sight(s); the feed's placed rows by kind: %s" % [shots["drift"], shots["sight"], _placed])
+	if shots["drift"] + shots["sight"] < 1 or not vista.bridge.director_shot().is_empty():
+		_failures.append("the director took no shot in the Push, or answered one once off: %s" % shots)
 		_finish()
 		return
 	if not await _until(func() -> bool: return _state().get("seat_settled", false), START_WAIT):
@@ -1993,6 +2010,10 @@ func _on_received(answer: Dictionary) -> void:
 	if refusal != "":
 		_refusals.append(refusal)
 	_events += (answer.get("events", []) as Array).size()
+	for row in answer.get("events", []):
+		if (row as Dictionary).has("at"):
+			var kind := String(row.get("kind", ""))
+			_placed[kind] = int(_placed.get(kind, 0)) + 1
 	if answer.has("view"):
 		if (answer["view"] as Dictionary).is_empty():
 			_failures.append("a get_view page did not decode (the reason is in the log)")
@@ -2451,6 +2472,16 @@ func _editor_until(condition: Callable, failure: String) -> bool:
 		return true
 	_failures.append("%s (editor state: %s)" % [failure, _editor()])
 	return false
+
+
+## Takes the director camera's shot for this frame, if it has one, and counts it in `shots`
+## (`drift` or `sight`). Always true, so it can stand beside a wait's own condition.
+func _director_shots(shots: Dictionary) -> bool:
+	var shot: Dictionary = vista.bridge.director_shot()
+	if shot.has("at"):
+		var kind := "drift" if shot.get("drift", false) else "sight"
+		shots[kind] = int(shots[kind]) + 1
+	return true
 
 
 ## Waits, a frame at a time, until `condition` holds or `limit` wall seconds pass.
