@@ -224,7 +224,9 @@ seat (`seats`), with times in game milliseconds:
   line) or beside it (`enemy_stray`), the seat's own shell or charge (`own_blast`) or dig
   (`own_dig`), the ground falling (`collapse`), an edit no seat's (`no_seat`), and `untold`.
   The cause is the edit that took a voxel of the cable in the cut's column; with none, the
-  ground fell. The seat itself is told only that its cable was cut, and where.
+  ground fell. The seat itself is told what cut it, and where, only where it saw the cut, and
+  then another seat's aimed and stray edits as one cause; out of sight, only that the cable's
+  link is down (decisions-log item 288).
 - `relaid`, `relay_ms`, `relay_ms_max` and `still_cut`: the cuts made whole again, the time from
   each cut to its cable's next `cable_whole`, summed and the longest (Push time; a Lull is not
   counted), and the cables still cut when the replay ends with both their Stakes standing. A

@@ -489,7 +489,7 @@ fn visible_entities<V: Vision>(
     visible_walls(views, world, &filter, viewer, &titles, &mut out)?;
     visible_wrecks(views, world, &filter, viewer, &mut out)?;
     visible_shells(views, world, &filter, viewer, &mut out)?;
-    visible_cables(views, world, viewer, &titles, &mut out)?;
+    visible_cables(views, world, &filter, viewer, &titles, &mut out)?;
     views.end_listing(viewer, now)?;
     Ok(out)
 }
@@ -777,14 +777,22 @@ fn marks_of(
 /// each with its two Stakes in walk order, whether it is whole, and where it
 /// is first cut. A cable is the seat's own knowledge, as its wall targets
 /// are: it is listed wherever its Stakes stand, as the seat's own voxels
-/// draw it.
+/// draw it, and whether it joins its Stakes is its network's link state,
+/// told wherever it lies. Where it is first missing is told only where the
+/// viewer sees that column now, by the fog filter's test for a place in the
+/// world at the ground's top there (decisions-log item 288): out of sight,
+/// the seat knows only that the link is down. This holds for a cable never
+/// yet whole as well: its first gap is where laying stands, which the seat's
+/// own drones see, but an enemy's dig behind it would move the gap to a
+/// column the seat may not see.
 ///
 /// # Errors
 ///
 /// As [`visible_entities`].
-fn visible_cables(
+fn visible_cables<V: Vision>(
     views: &mut ViewFeed,
     world: &World,
+    filter: &FogFilter<'_, V>,
     viewer: Viewer,
     titles: &Titles,
     out: &mut Vec<Json>,
@@ -827,7 +835,17 @@ fn visible_cables(
         let first = view::voxel_of(*from);
         let cut_at = match (whole, gap) {
             (true, None) => None,
-            (false, Some([x, y])) => Some(Voxel { x, y, z: first.z }),
+            (false, Some([x, y])) => {
+                let ground = view::voxel_of(world.standing_point([x, y, 0]));
+                let seen = filter.visible(
+                    viewer,
+                    &Audience::World {
+                        owner: None,
+                        at: ground,
+                    },
+                );
+                seen.then_some(Voxel { x, y, z: first.z })
+            }
             (true, Some(_)) | (false, None) => {
                 return Err(Error::internal(said!(
                     "the network reads cable {} as {} and its run says otherwise",

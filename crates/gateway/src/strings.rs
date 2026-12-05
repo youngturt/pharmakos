@@ -268,9 +268,9 @@ pub fn event_text(event: &Event) -> String {
             format!("A Stake of {seat} was put on the roll by hand.")
         }
         EventKind::StakeStruck => format!("A Stake of {seat} was struck from the roll by hand."),
-        // What cut it is the keeper's tally's (decisions-log item 274): the
-        // seat is told the cut and where, as `holdfast.md` section 8 says.
-        EventKind::CableCut => format!("A cable of {seat} was cut."),
+        // Unseen, the safe reading: the feed says the line as its seat saw it
+        // ([`cable_cut_line`]).
+        EventKind::CableCut => cable_cut_line(event, CutSight::Unseen),
         EventKind::CableWhole => {
             format!("A cable of {seat} is whole: it joins its two Stakes.")
         }
@@ -1604,6 +1604,75 @@ pub fn left_out_entry(
         pharmakos_proto::said!("{} {} left out with none of it listed", count, code)
     }
 }
+/// Whether a seat saw where its cable was cut (decisions-log item 288): the
+/// cut's column was in its sight as the line reached the bus, or its fog is
+/// lifted, by the same test as a private line's place (item 279).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CutSight {
+    /// The seat saw the cut.
+    Seen,
+    /// It did not: it knows only that a link of its network went down.
+    Unseen,
+}
+
+impl CutSight {
+    /// [`CutSight::Seen`] when `seen`, [`CutSight::Unseen`] otherwise.
+    #[must_use]
+    pub const fn of_seen(seen: bool) -> CutSight {
+        if seen {
+            CutSight::Seen
+        } else {
+            CutSight::Unseen
+        }
+    }
+}
+
+/// A `cable_cut` line as its seat may be told it (decisions-log item 288,
+/// on the owner's answer that the cause is told where the seat saw the cut,
+/// and that a cut out of sight is known by the link going down). Seen, the
+/// line says what cut the cable, and the feed tells where; unseen, it says
+/// only that the cable no longer joins its two Stakes, its link down, with no
+/// cause and no place, as a network that loses a link knows nothing else.
+/// Another seat's dig, shell or charge is one cause in the seat's words
+/// whether it landed on the cable's line or beside it: which of the two it
+/// was would tell where an unseen blast was centred. The keeper's tally keeps
+/// the split.
+#[must_use]
+pub fn cable_cut_line(event: &Event, sight: CutSight) -> String {
+    // The sim tells a cut to the cable's seat, so a line with no seat is one
+    // this build cannot read.
+    let Some(seat) = event.seat.map(|id| format!("seat {}", id.raw())) else {
+        return String::from("A cable of no seat was cut, which this build cannot read.");
+    };
+    match sight {
+        CutSight::Unseen => format!(
+            "A cable of {seat} no longer joins its two Stakes: that link of its network is down."
+        ),
+        CutSight::Seen => match pharmakos_sim::events::CableCutValue::of_value(event.value) {
+            Some(pharmakos_sim::events::CableCutValue {
+                cause: Some(cause), ..
+            }) => format!("A cable of {seat} was cut by {}.", cut_cause(cause)),
+            // A line written before causes were told (item 274) says none.
+            Some(pharmakos_sim::events::CableCutValue { cause: None, .. }) => {
+                format!("A cable of {seat} was cut.")
+            }
+            None => format!("A cable of {seat} was cut by a cause this build does not name."),
+        },
+    }
+}
+
+/// What cut a cable, in the words of a line its seat saw.
+const fn cut_cause(cause: pharmakos_sim::events::CutCause) -> &'static str {
+    use pharmakos_sim::events::CutCause;
+    match cause {
+        CutCause::EnemyAimed | CutCause::EnemyStray => "another seat's dig, shell or charge",
+        CutCause::OwnBlast => "a shell or charge of its own seat",
+        CutCause::OwnDig => "its own seat's drones digging",
+        CutCause::Collapse => "the ground falling away under it",
+        CutCause::NoSeat => "a change to the ground that is no seat's",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1626,6 +1695,52 @@ mod tests {
             at: None,
             value,
         }
+    }
+
+    /// A cut the seat saw says what cut it; one it did not says only that a
+    /// link went down, with no cause, and `event_text` says the unseen line
+    /// (decisions-log item 288).
+    #[test]
+    fn a_cut_says_its_cause_only_where_its_seat_saw_it() {
+        use super::{CutSight, cable_cut_line};
+        use pharmakos_sim::events::{CableCutValue, CutCause};
+        let far =
+            pharmakos_sim::knowledge::AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(9))
+                .expect("a beacon's asset id");
+        let cut = |cause| {
+            event(
+                EventKind::CableCut,
+                Some(0),
+                CableCutValue { far, cause }.value(),
+            )
+        };
+        assert_eq!(
+            cable_cut_line(&cut(Some(CutCause::EnemyStray)), CutSight::Seen),
+            "A cable of seat 0 was cut by another seat's dig, shell or charge."
+        );
+        assert_eq!(
+            cable_cut_line(&cut(Some(CutCause::EnemyAimed)), CutSight::Seen),
+            cable_cut_line(&cut(Some(CutCause::EnemyStray)), CutSight::Seen),
+            "aimed and stray are one cause to the seat"
+        );
+        assert_eq!(
+            cable_cut_line(&cut(None), CutSight::Seen),
+            "A cable of seat 0 was cut."
+        );
+        assert_eq!(
+            cable_cut_line(
+                &event(EventKind::CableCut, Some(0), 1 << 45),
+                CutSight::Seen
+            ),
+            "A cable of seat 0 was cut by a cause this build does not name."
+        );
+        let down =
+            "A cable of seat 0 no longer joins its two Stakes: that link of its network is down.";
+        for cause in CutCause::ALL {
+            assert_eq!(cable_cut_line(&cut(Some(cause)), CutSight::Unseen), down);
+            assert!(cable_cut_line(&cut(Some(cause)), CutSight::Seen).ends_with('.'));
+        }
+        assert_eq!(event_text(&cut(Some(CutCause::EnemyAimed))), down);
     }
 
     #[test]

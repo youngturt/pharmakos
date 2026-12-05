@@ -2010,6 +2010,23 @@ mod tests {
             usize::MAX,
             i64::MIN,
         ));
+        // A cut its seat saw, for every value shape (item 288).
+        for value in [i64::MIN, -1, 0, 1, 6_i64 << 32, i64::MAX] {
+            for seat in [None, Some(SeatId::new(u8::MAX))] {
+                lines.push(crate::strings::cable_cut_line(
+                    &SimEvent {
+                        tick: Tick::new(u32::MAX),
+                        seq: u32::MAX,
+                        kind: EventKind::CableCut,
+                        seat,
+                        subject: None,
+                        at: None,
+                        value,
+                    },
+                    crate::strings::CutSight::Seen,
+                ));
+            }
+        }
         lines.push(String::from(crate::strings::SAFE_PLAYBOOK_FILED));
         lines.push(String::from(crate::strings::SAFE_PLAYBOOK_FILED_ON_READY));
         lines.push(String::from(crate::strings::SAFE_PLAYBOOK_FILED_RAN_OUT));
