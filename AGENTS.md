@@ -1384,14 +1384,16 @@ most of them have a reserved proto seam waiting — filling the seam early is th
   servers, voting, the web spectator, the RL interface, flowing water, beacon capture (to be placed
   when S4 closes, point 37), Citations,
   grid islands, batteries, reinforced wall/gate/shield block, timed weapons, operator personalities
-  beyond Balanced, the director camera, the expert editor view (raw JSON, command palette) —
+  beyond Balanced, the expert editor view (raw JSON, command palette) —
   selectors *do* ship in v1 — translation (English, one string table), the art pass, accelerated
   player-facing AI-only matches to watch (the headless `match` and `arena` commands play fast and are not a
   spectator mode), and radio interference (overhearing, false reports, static) with
   its counters (moved into S4 "Signals" by the owner's approval of the plan's shape, decisions-log
   item 227, point 37; what of it S4 builds is S4's plan's, and nothing of it is built before that
   plan). The two clauses on beacon capture and radio interference are the main session's wording
-  of the owner's point 37 (the owner can veto).
+  of the owner's point 37 (the owner can veto). The director camera left this list on the main
+  session's reading of the owner's words of 2026-12-04, "entertaining camera work" (the owner can
+  veto; decisions-log item 277; `docs/design/watch-plan.md`).
 
 ## 12. Working conventions
 
