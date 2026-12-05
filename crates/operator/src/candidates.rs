@@ -129,7 +129,12 @@
 //! an enemy beacon by the `e_NN` the seat's own listing gives it, with a
 //! sighting inside the rules table's `verifier.reach_memory_ms`, or an enemy
 //! commander the view shows now, by its seat (`enemy_commander.seat`, the
-//! owner's answer of 2026-10-26, which pins one seat's commander). Spec
+//! owner's answer of 2026-10-26, which pins one seat's commander). A round
+//! with neither, once a Survey post stands beside the core, raids the place
+//! the seat last saw the nearest enemy beacon, as a voxel
+//! ([`RaidTarget::LastSeen`], decisions-log item 278): a voxel needs no fresh
+//! sighting, and the raiders fire on any enemy the seat sees in their reach
+//! on the way and on arrival. Spec
 //! section 14: Easy "scores enemy-commander raids like any other target", so
 //! both kinds are one list, ordered by ground distance from the core, ties to
 //! the lowest seat, then the beacon's name, cut at [`RAID_TARGETS_MAX`] and
@@ -170,7 +175,12 @@
 //! cover the post seam, so a round places one of them ([`crate::compose`]).
 //! The sequence is: a round places the post, its scouts sight the enemy, the
 //! next Lull holds a fresh sighting, a raid is weighed and the Survey post is
-//! not.
+//! not. When the post stands and a Lull still holds no fresh sighting, the
+//! raid goes to the place the seat last saw the nearest enemy beacon
+//! (decisions-log item 278). The post's scouts are what keep that place
+//! true: a scout that has a remembered place in sight and finds nothing there
+//! makes the seat forget it (`crates/sim/src/survey.rs`'s re-check), so a
+//! place whose beacon is gone stops being raided once a scout passes it.
 //!
 //! # The term that is zero at Easy, and why
 //!
@@ -282,13 +292,29 @@ pub(crate) enum RaidTarget {
         /// Where the view shows it.
         at: [i32; 3],
     },
+    /// The place the seat last saw an enemy beacon whose sighting has gone
+    /// stale (older than `verifier.reach_memory_ms`), raided as a voxel once
+    /// a Survey post stands beside the core ([`raid_goals`]): a
+    /// beacon by name needs a fresh sighting at the seal (`E0418`), and a
+    /// voxel needs none. The raiders march there and fire on any enemy the
+    /// seat sees in their reach on the way and on arrival
+    /// (`crates/sim/src/attack.rs`), so a seat that once found its enemy
+    /// keeps going to meet it (decisions-log item 278).
+    LastSeen {
+        /// The `e_NN` the seat's listing gives the beacon, for the words.
+        id: String,
+        /// Where the seat last saw it.
+        at: [i32; 3],
+    },
 }
 
 impl RaidTarget {
     /// Where it is, as the seat knows it.
     pub(crate) const fn at(&self) -> [i32; 3] {
         match self {
-            RaidTarget::Beacon { at, .. } | RaidTarget::Commander { at, .. } => *at,
+            RaidTarget::Beacon { at, .. }
+            | RaidTarget::Commander { at, .. }
+            | RaidTarget::LastSeen { at, .. } => *at,
         }
     }
 
@@ -302,6 +328,9 @@ impl RaidTarget {
                 "enemy_commander",
                 object(vec![("seat", crate::wire::number(i64::from(*seat)))]),
             )]),
+            RaidTarget::LastSeen { at, .. } => {
+                object(vec![("voxel", crate::wire::voxel_json(*at))])
+            }
         }
     }
 
@@ -312,7 +341,9 @@ impl RaidTarget {
                 "beacon_anchor",
                 object(vec![("beacon_id", string(id))]),
             )]),
-            RaidTarget::Commander { at, .. } => crate::wire::voxel_location(*at),
+            RaidTarget::Commander { at, .. } | RaidTarget::LastSeen { at, .. } => {
+                crate::wire::voxel_location(*at)
+            }
         }
     }
 }
@@ -888,9 +919,9 @@ pub(crate) fn enumerate(
     // The guard goes first, so that the cut never drops it, and the rest are
     // cut to the room it leaves.
     let guard = guard_goal(situation, tuning, post);
-    let survey = survey_goal(situation, tuning, survey);
+    let survey_post = survey_goal(situation, tuning, survey);
     let raids = if raid == Post::None {
-        raid_goals(situation, tuning)
+        raid_goals(situation, tuning, survey)
     } else {
         Vec::new()
     };
@@ -898,7 +929,7 @@ pub(crate) fn enumerate(
     // never drops them, and the rest are cut to the room they leave.
     let goals: Vec<Goal> = guard
         .into_iter()
-        .chain(survey)
+        .chain(survey_post)
         .chain(raids)
         .chain(keyed.into_iter().map(|(_, goal)| goal))
         .collect();
@@ -993,7 +1024,7 @@ fn post_beside_core(
 /// 14: the operator "places a Survey post when the enemy sightings it needs
 /// are stale or missing"): no enemy beacon the seat holds a sighting of
 /// inside `verifier.reach_memory_ms`, the window a raid's target must be
-/// sighted in (E0418), so exactly a round with no beacon to raid
+/// sighted in (E0418), so exactly a round with no beacon to raid by name
 /// ([`raid_goals`]). An enemy commander in sight is no sighting this needs:
 /// it is never remembered, so it raids only while it is in sight.
 pub(crate) fn sightings_stale(situation: &Situation, tuning: &Tuning) -> bool {
@@ -1098,10 +1129,17 @@ type RaidKey = (bool, Option<i64>, u8, String);
 /// so Easy raids only one it sees. One list, ordered by ground distance from
 /// the core, ties to the lowest seat, then a seat's commander before its
 /// beacons (its key's name is empty), then the beacon's name, cut at
-/// [`RAID_TARGETS_MAX`]. Nothing when the library lists no Raid template, the
+/// [`RAID_TARGETS_MAX`]. When the list is empty and a Survey post stands
+/// beside the core (`survey`, [`survey_post`]'s answer; the advisor, which
+/// never probes for one, passes [`Post::Unknown`] and is offered none), its
+/// one target is the place the seat last saw the nearest enemy beacon whose
+/// sighting is older, by the same order ([`RaidTarget::LastSeen`],
+/// decisions-log item 278): the ruled sequence, the post first and its
+/// scouts' sightings next, stays first, and the last-seen place is raided
+/// only when the scouts have not refreshed them. Nothing when the library lists no Raid template, the
 /// seat has no post seam, or the treasury cannot carry the beacon and its
 /// raiders.
-fn raid_goals(situation: &Situation, tuning: &Tuning) -> Vec<Goal> {
+fn raid_goals(situation: &Situation, tuning: &Tuning, survey: Post) -> Vec<Goal> {
     let (Some(core), Some(seam)) = (situation.core(), post_seam(situation)) else {
         return Vec::new();
     };
@@ -1118,11 +1156,22 @@ fn raid_goals(situation: &Situation, tuning: &Tuning) -> Vec<Goal> {
     // beacon's name): a distance that does not fit sorts after every one that
     // does.
     let mut keyed: Vec<(RaidKey, RaidTarget)> = Vec::new();
+    // The beacons the seat saw once and not lately, keyed as `keyed` is: the
+    // nearest is raided as the place it was seen when nothing fresher is.
+    let mut stale: Vec<(RaidKey, RaidTarget)> = Vec::new();
     for beacon in situation.beacons.iter().filter(|beacon| !beacon.own) {
         let Some(age) = beacon.sighting_age_ms else {
             continue;
         };
         if age > tuning.reach_memory_ms {
+            let d2 = ground(beacon.at);
+            stale.push((
+                (d2.is_none(), d2, beacon.seat, beacon.id.clone()),
+                RaidTarget::LastSeen {
+                    id: beacon.id.clone(),
+                    at: beacon.at,
+                },
+            ));
             continue;
         }
         let d2 = ground(beacon.at);
@@ -1146,6 +1195,10 @@ fn raid_goals(situation: &Situation, tuning: &Tuning) -> Vec<Goal> {
                 at: enemy.at,
             },
         ));
+    }
+    if keyed.is_empty() && survey == Post::Stands {
+        stale.sort_by(|(a, _), (b, _)| a.cmp(b));
+        keyed.extend(stale.into_iter().take(1));
     }
     keyed.sort_by(|(a, _), (b, _)| a.cmp(b));
     first(keyed, RAID_TARGETS_MAX)
