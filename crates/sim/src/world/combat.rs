@@ -177,11 +177,14 @@ pub enum CombatDrop {
     /// world's own tables disagreed about its order, its victim or an Attack
     /// row (decisions-log item 258). The death stands; only the line is lost.
     KillingShotUntold,
+    /// A shot found the tick's shot list full ([`World::shots`]), so a host
+    /// is not told it was fired. The shot stands; only its telling is lost.
+    ShotUntold,
 }
 
 impl CombatDrop {
     /// Every reason.
-    pub const ALL: [CombatDrop; 8] = [
+    pub const ALL: [CombatDrop; 9] = [
         CombatDrop::DamageQueueFull,
         CombatDrop::ShellsFull,
         CombatDrop::EditQueueFull,
@@ -190,6 +193,7 @@ impl CombatDrop {
         CombatDrop::UnknownWeapon,
         CombatDrop::BlastOffTheMap,
         CombatDrop::KillingShotUntold,
+        CombatDrop::ShotUntold,
     ];
 
     /// The reason's name.
@@ -204,6 +208,7 @@ impl CombatDrop {
             CombatDrop::UnknownWeapon => "unknown_weapon",
             CombatDrop::BlastOffTheMap => "blast_off_the_map",
             CombatDrop::KillingShotUntold => "killing_shot_untold",
+            CombatDrop::ShotUntold => "shot_untold",
         }
     }
 
@@ -217,6 +222,7 @@ impl CombatDrop {
             CombatDrop::UnknownWeapon => 5,
             CombatDrop::BlastOffTheMap => 6,
             CombatDrop::KillingShotUntold => 7,
+            CombatDrop::ShotUntold => 8,
         }
     }
 }
@@ -230,7 +236,23 @@ pub struct CombatCounts {
     shots: u64,
     shells_fired: u64,
     shells_landed: u64,
-    drops: [u64; 8],
+    drops: [u64; 9],
+}
+
+/// One shot fired on the tick just run (decisions-log item 289): the asset
+/// whose weapon fired, its seat and where the weapon stood. **Derived output,
+/// never hashed and never snapshotted**, as the event bus is: nothing in a
+/// tick reads it, so a host reads it after the tick to say who saw a gun fire
+/// ([`World::shots`]), by the same sight that stamps a world event's
+/// witnesses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shot {
+    /// The asset whose weapon fired (a unit, a structure or a core).
+    pub asset: AssetId,
+    /// Its seat.
+    pub seat: SeatId,
+    /// Where it stood as it fired.
+    pub at: [Fx; 3],
 }
 
 impl CombatCounts {
@@ -1119,6 +1141,7 @@ impl World {
             return;
         }
         self.combat.shots = self.combat.shots.saturating_add(1);
+        self.tell_shot(gun);
         let ready_at = self.tick.raw().saturating_add(gun.weapon.cooldown_ticks());
         self.set_ready_at(firer, ready_at);
         if self.set_engaged(firer, mark.asset) {
@@ -1135,6 +1158,23 @@ impl World {
                     .value(value),
             );
         }
+    }
+
+    /// Tell the tick's shot list that `gun` fired ([`Shot`]): one entry a
+    /// shot, in firing order; past the list's room the shot is counted as
+    /// [`CombatDrop::ShotUntold`] and not told, never pushed past the room.
+    /// The room is the stated one ([`super::shot_room_of`]), never the
+    /// vector's capacity, which is never state (decisions-log item 201).
+    fn tell_shot(&mut self, gun: &Gun) {
+        if self.shots.len() >= super::shot_room_of(self.unit_limit, self.beacon_limit) {
+            self.combat.drop(CombatDrop::ShotUntold);
+            return;
+        }
+        self.shots.push(Shot {
+            asset: gun.asset,
+            seat: SeatId::new(gun.seat),
+            at: gun.at,
+        });
     }
 
     /// One firer's choice and shot.
@@ -1235,6 +1275,7 @@ impl World {
             return;
         }
         self.combat.shots = self.combat.shots.saturating_add(1);
+        self.tell_shot(&gun);
         let ready_at = tick.saturating_add(gun.weapon.cooldown_ticks());
         self.set_ready_at(firer, ready_at);
         // Return fire is announced, once per engagement: the shot that opens
@@ -2908,6 +2949,8 @@ impl World {
         // Filed between ticks, the shot is the next tick's: it fires then,
         // lands a flight after it, and spends its cooldown from it, so the
         // fixture keeps the spacing the shell room is sized by (E13).
+        // Its shot is counted and not listed in [`World::shots`]: it is filed
+        // between ticks, and the list holds the shots a tick fired.
         let tick = self.tick.raw().saturating_add(1);
         if tick < arms.ready_at {
             return Err(FireRefused::CoolingDown);

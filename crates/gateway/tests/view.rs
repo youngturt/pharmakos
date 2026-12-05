@@ -659,13 +659,13 @@ fn a_view_response_reports_no_count_of_what_it_withheld() {
 // Who gets a view at all
 // ---------------------------------------------------------------------------
 
-/// `ViewEntity.fired` (the watch pass's W3b, decisions-log item 283): nothing is told in a Lull
-/// or at the Push's first listing; a seat's core, set beside another seat's commander, is told
-/// fired in at least two later listings, and only an armed asset ever is; a shot made in a gap
-/// longer than `FIRED_GAP_TICKS` in which the viewer did not look is not told, and the next shot
-/// once it looks each tick again is; and a viewer whose
-/// first listing comes after those shots, seat 1 here, is told none of them, since nothing an
-/// asset did before a viewer's last listing of it is told.
+/// `ViewEntity.fired` (decisions-log item 289, which replaced item 283's window): nothing is
+/// told in a Lull or at the Push's first listing; a seat's core, set beside another seat's
+/// commander, is told fired in at least two later listings, and only an armed asset ever is; a
+/// shot made while its own seat did not look is told at its next listing, since a shot is told
+/// by who saw it fire, not by when the viewer looked; a viewer whose first listing comes after
+/// those shots, seat 1 here, is told none of them; and seat 1, whose commander stands beside the
+/// core and so sees it, is told the core's later shots.
 #[test]
 fn a_gun_is_told_fired_between_two_listings_and_never_before_one() {
     let opening = hosted(2, SEGMENT_MS, 3);
@@ -680,13 +680,6 @@ fn a_gun_is_told_fired_between_two_listings_and_never_before_one() {
         assert!(world.place_unit_directly(commander, beside));
     });
     let token = seat_token(&mut surface, 0);
-    let fired = |page: &Json| -> Vec<(String, String)> {
-        array_of(page, "entities")
-            .into_iter()
-            .filter(|entity| entity.get("fired").is_some())
-            .map(|entity| (text_of(&entity, "id"), text_of(&entity, "kind")))
-            .collect()
-    };
     let (lull, _) = view(&mut surface, &token, "");
     assert!(fired(&lull).is_empty(), "nothing is told in a Lull");
     assert!(surface.begin_push().expect("a hosted match"), "the Push");
@@ -732,45 +725,70 @@ fn a_gun_is_told_fired_between_two_listings_and_never_before_one() {
         core_shots >= 2,
         "the core fired on the commander beside it, told in {core_shots} listing(s)"
     );
-    // A gap longer than the bound in which this viewer does not look: the core fires in it, and
-    // the next listing tells nothing of it.
+    // A gap in which this viewer does not look: the core fires in it, and its own seat is told
+    // so at its next listing, however long the gap.
     let ready = |surface: &Surface| -> u32 {
         let beacons = surface.host().expect("a hosted match").world().beacons();
         let row = beacons.row_of(core).expect("the core stands").index();
         beacons.arms().get(row).expect("its combat memory").ready_at
     };
     let before = ready(&surface);
-    let gap = pharmakos_gateway::viewfeed::FIRED_GAP_TICKS + 20;
-    assert_eq!(step(&mut surface, gap), gap, "the Push runs on");
+    assert_eq!(step(&mut surface, 30), 30, "the Push runs on");
     assert!(ready(&surface) > before, "the core fired in the gap");
-    let (after_gap, next) = view(&mut surface, &token, &cursor);
-    cursor = next;
+    let (after_gap, _) = view(&mut surface, &token, &cursor);
     assert!(
-        !fired(&after_gap).iter().any(|(id, _)| id == "b_00"),
-        "a shot in a gap this viewer did not look through is not told"
+        fired(&after_gap).iter().any(|(id, _)| id == "b_00"),
+        "a shot its own seat did not look at is still its seat's to be told"
     );
-    // Looking again within the bound tells the next shot.
-    let mut told_again = false;
-    for _ in 0..40 {
-        step(&mut surface, 1);
-        let (page, next) = view(&mut surface, &token, &cursor);
-        cursor = next;
-        if fired(&page).iter().any(|(id, _)| id == "b_00") {
-            told_again = true;
-            break;
-        }
-    }
-    assert!(
-        told_again,
-        "looking each tick again, the core's next shot is told"
-    );
-    let watcher = seat_token(&mut surface, 1);
-    step(&mut surface, 1);
-    let (first_look, _) = view(&mut surface, &watcher, "");
+    a_witness_is_told_only_the_shots_after_its_first_look(&mut surface);
+}
+
+/// Each `(id, kind)` a view page tells fired.
+fn fired(page: &Json) -> Vec<(String, String)> {
+    array_of(page, "entities")
+        .into_iter()
+        .filter(|entity| entity.get("fired").is_some())
+        .map(|entity| (text_of(&entity, "id"), text_of(&entity, "kind")))
+        .collect()
+}
+
+/// Seat 1, whose commander stands beside seat 0's core, is told none of the core's shots before
+/// its first listing and the core's later shots after it, as a witness and not as a seat whose
+/// fog was lifted.
+fn a_witness_is_told_only_the_shots_after_its_first_look(surface: &mut Surface) {
+    let watcher = seat_token(surface, 1);
+    step(surface, 1);
+    let (first_look, mut watching) = view(surface, &watcher, "");
     assert!(
         fired(&first_look).is_empty(),
         "a viewer's first listing tells nothing done before it: {:?}",
         fired(&first_look)
+    );
+    let mut seen_firing = false;
+    for _ in 0..60 {
+        step(surface, 1);
+        let (page, next) = view(surface, &watcher, &watching);
+        watching = next;
+        if fired(&page).iter().any(|(_, kind)| kind == "beacon") {
+            seen_firing = true;
+            break;
+        }
+    }
+    assert!(
+        seen_firing,
+        "seat 1's commander beside the core sees it fire, and seat 1 is told"
+    );
+    let world = surface.host().expect("a hosted match").world();
+    assert!(
+        world.commander_of(SeatId::new(1)).is_some_and(|commander| {
+            world
+                .units()
+                .row_of(commander)
+                .ok()
+                .and_then(|row| world.units().hit_points().get(row.index()).copied())
+                .is_some_and(pharmakos_sim::math::quantity::Hp::is_alive)
+        }),
+        "seat 1 was told as a witness, its commander alive, not as a seat whose fog was lifted"
     );
 }
 

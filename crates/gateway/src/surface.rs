@@ -1882,6 +1882,8 @@ impl Surface {
         if started {
             self.close_phase();
             self.views.bump();
+            let room = self.host()?.world().shot_room();
+            self.views.open_push_shots(room);
             self.persist_push(round);
         }
         self.sync_time();
@@ -2178,6 +2180,9 @@ impl Surface {
     fn after_tick(&mut self, report: Option<TickReport>) -> Result<Option<TickReport>, Error> {
         self.sync_time();
         self.absorb_events()?;
+        if report.is_some() {
+            self.note_shots()?;
+        }
 
         // Counted rather than collected, and read row by row rather than
         // gathered into a `Vec`: this is the hot path `advance_push` runs up
@@ -2608,6 +2613,45 @@ impl Surface {
                 stamp,
             )?;
             self.issue_memo(&event, at_ms, &eliminated)?;
+        }
+        Ok(())
+    }
+
+    /// Remember who saw each shot the tick just run fired (decisions-log item
+    /// 289): the seats whose sensors covered the gun's place as it fired, by
+    /// the same sight that stamps a world line's witnesses
+    /// ([`Witnesses::of`]), the gun's own seat apart, which is always told.
+    /// Read as the tick settles, as a world line's witnesses are. Nothing is
+    /// read or written on a tick that fired nothing, the tick path's common
+    /// case; only a tick that played is read, never a step outside a Push.
+    ///
+    /// # Errors
+    ///
+    /// As [`Witnesses::of`], and [`crate::error::Code::Internal`] for a shot
+    /// of an asset with no slot, or a slot past the Push's.
+    fn note_shots(&mut self) -> Result<(), Error> {
+        let Surface {
+            views, host, seats, ..
+        } = self;
+        let Some(host) = host.as_ref() else {
+            return Ok(());
+        };
+        let world = host.world();
+        if world.shots().is_empty() {
+            return Ok(());
+        }
+        let sight = WorldSight::of(world);
+        let tick = world.tick();
+        for shot in world.shots() {
+            let audience = Audience::World {
+                owner: Some(shot.seat),
+                at: crate::view::voxel_of(shot.at),
+            };
+            let witnesses = Witnesses::of(&sight, seats.iter().map(|slot| slot.seat), &audience)?;
+            let slot = world
+                .shot_slot(shot.asset)
+                .ok_or_else(|| Error::internal("the sim listed a shot of an asset with no slot"))?;
+            views.note_shot((slot, shot.asset.raw()), tick, witnesses)?;
         }
         Ok(())
     }

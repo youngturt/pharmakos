@@ -74,7 +74,7 @@ use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
 use pharmakos_sim::tables::SeatId;
 use pharmakos_sim::voxels::VoxelStore;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use pharmakos_sim::math::quantity::Tick;
 
@@ -275,16 +275,10 @@ struct ViewerState {
     /// The view's `v_N` handles for other seats' beacons a seat holds no
     /// `e_NN` for yet ([`ViewFeed::beacon_name`]).
     unnamed: Vec<(u32, String)>,
-    /// Each armed asset of this viewer's last complete listing, by its
-    /// handle, with the tick from which its weapon could fire again then
-    /// ([`ViewFeed::fired`]); and the same, being gathered for the listing
-    /// under way.
-    readiness: BTreeMap<String, u32>,
-    readiness_next: BTreeMap<String, u32>,
     /// The world's tick at this viewer's last complete listing, or `None`
-    /// before one: a listing more than [`FIRED_GAP_TICKS`] after it compares
-    /// with nothing.
-    readiness_at: Option<Tick>,
+    /// before one: a gun is told `fired` for a shot after it
+    /// ([`ViewFeed::fired`]).
+    listed_at: Option<Tick>,
 }
 
 impl ViewerState {
@@ -308,9 +302,7 @@ impl ViewerState {
             shells_minted: 0,
             beacons: Vec::new(),
             unnamed: Vec::new(),
-            readiness: BTreeMap::new(),
-            readiness_next: BTreeMap::new(),
-            readiness_at: None,
+            listed_at: None,
         }
     }
 }
@@ -357,15 +349,19 @@ struct HeldSerial {
     next: u64,
 }
 
-/// The longest gap, in world ticks, between two of a viewer's listings across
-/// which a shot is told (`ViewEntity.fired`; the watch pass's W3b,
-/// decisions-log item 283): about one view of a client watching at its
-/// fastest speed, so what is told is at most what a shot within one such view
-/// says, the granularity at which an asset's place is told already. A longer
-/// gap tells nothing.
-///
-/// PLACEHOLDER: the longest gap across which a shot is told — OWNER, at the watch pass's demo.
-pub const FIRED_GAP_TICKS: u32 = 10;
+/// The last shot of one gun in this Push, as each viewer may be told it
+/// (decisions-log item 289): the tick it last fired, and for each seat the
+/// tick it last fired where that seat's sensors covered it. One bit per seat
+/// of a witness set, so eight seats, as [`crate::feed::Witnesses`] holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct LastShot {
+    /// The asset whose weapon fired ([`pharmakos_sim::knowledge::AssetId::raw`]).
+    asset: u32,
+    /// The tick it last fired.
+    any: Tick,
+    /// For each seat id, the tick it last fired in that seat's sight.
+    seen: [Option<Tick>; 8],
+}
 
 /// The derived view state for one hosted match.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -403,6 +399,13 @@ pub struct ViewFeed {
     held: Vec<HeldEntities>,
     /// Each viewer's next held-list serial.
     held_serials: Vec<HeldSerial>,
+    /// The last shot of each gun that fired in this Push and who saw it
+    /// (decisions-log item 289), one slot an armed row
+    /// ([`pharmakos_sim::world::World::shot_slot`]): sized as the Push opens
+    /// ([`ViewFeed::open_push_shots`]), so a tick writes a shot without
+    /// allocating, and never full, since a row holds one gun at a time and a
+    /// new generation's gun takes its slot.
+    shots: Vec<Option<LastShot>>,
 }
 
 /// The standing wall voxels of one world tick of one view.
@@ -442,6 +445,7 @@ impl ViewFeed {
             wall_scans: 0,
             held: Vec::new(),
             held_serials: Vec::new(),
+            shots: Vec::new(),
         }
     }
 
@@ -542,6 +546,8 @@ impl ViewFeed {
         // Every cursor goes stale with the view, an entity cursor too.
         self.held = Vec::new();
         self.held_serials = Vec::new();
+        // No gun has fired in a view just attached.
+        self.shots = Vec::new();
         Ok(())
     }
 
@@ -962,60 +968,111 @@ impl ViewFeed {
             .ok_or_else(|| unmapped(chunk))
     }
 
-    /// A listing of entities for `viewer` begins at the world's tick `now`:
-    /// nothing is gathered for it yet, and when this viewer's last complete
-    /// listing was more than [`FIRED_GAP_TICKS`] ago it compares with nothing,
-    /// so a shot made in a gap this viewer did not look through is never told
+    /// A listing of entities for `viewer` begins. Nothing is gathered for
+    /// `fired`: a gun is told against this viewer's last complete listing
     /// ([`ViewFeed::fired`]).
     ///
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when the viewer's slot is lost.
-    pub fn begin_listing(&mut self, viewer: Viewer, now: Tick) -> Result<(), Error> {
-        let state = self.slot(viewer)?;
-        state.readiness_next.clear();
-        if state
-            .readiness_at
-            .is_none_or(|last| now.since(last) > FIRED_GAP_TICKS)
-        {
-            state.readiness.clear();
+    pub fn begin_listing(&mut self, viewer: Viewer) -> Result<(), Error> {
+        self.slot(viewer).map(|_| ())
+    }
+
+    /// A Push opens: no gun has fired in it yet, and a slot is kept for each
+    /// of `room` armed rows ([`pharmakos_sim::world::World::shot_room`]), so
+    /// remembering a shot on a tick allocates nothing.
+    pub fn open_push_shots(&mut self, room: usize) {
+        self.shots.clear();
+        self.shots.resize(room, None);
+    }
+
+    /// The gun `asset`, in its row's `slot`, fired on `tick`, seen by the
+    /// seats in `witnesses` (decisions-log item 289): its last shot, and each
+    /// witness's. A gun of a new generation in the row takes the slot.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a slot past the ones the Push
+    /// opened with: the sim and the gateway disagreeing about its rows.
+    pub fn note_shot(
+        &mut self,
+        (slot, asset): (usize, u32),
+        tick: Tick,
+        witnesses: crate::feed::Witnesses,
+    ) -> Result<(), Error> {
+        let room = self.shots.len();
+        let entry = self.shots.get_mut(slot).ok_or_else(|| {
+            Error::internal(said!(
+                "a shot's slot {} is past the {} the Push opened with",
+                slot,
+                room
+            ))
+        })?;
+        let last = match entry {
+            Some(held) if held.asset == asset => held,
+            _ => entry.insert(LastShot {
+                asset,
+                any: tick,
+                seen: [None; 8],
+            }),
+        };
+        last.any = tick;
+        for (seat, seen) in (0_u8..).zip(last.seen.iter_mut()) {
+            if witnesses.contains(SeatId::new(seat)) {
+                *seen = Some(tick);
+            }
         }
         Ok(())
     }
 
-    /// Whether the armed asset `viewer` calls `handle`, whose weapon can fire
-    /// again from the tick `ready_at`, fired since this viewer's last complete
-    /// listing: listed there too, that listing no more than
-    /// [`FIRED_GAP_TICKS`] before this one, and ready later now, since only a
-    /// shot moves an asset's readiness on (the watch pass's W3b, decisions-log
-    /// item 283). Gathered for the next listing to compare with. An asset this
-    /// viewer was not shown last time has not fired as far as it may be told.
+    /// Whether `viewer` is told that the gun `asset`, in its row's `slot` and
+    /// of seat `owner`, fired since its last complete listing
+    /// (`ViewEntity.fired`; decisions-log item 289): a shot after that
+    /// listing, at a tick when the viewer's sensors covered the gun's place
+    /// as the tick settled (a world line's witness test), or for a viewer
+    /// that owns the gun or whose fog is lifted when it is told, as a world
+    /// line is read; every shot for a spectator with no fog; none for a
+    /// spectator with fog or the admin, and none at a viewer's first listing.
     ///
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when the viewer's slot is lost.
-    pub fn fired(&mut self, viewer: Viewer, handle: &str, ready_at: u32) -> Result<bool, Error> {
-        let state = self.slot(viewer)?;
-        let fired = state
-            .readiness
-            .get(handle)
-            .is_some_and(|before| ready_at > *before);
-        state.readiness_next.insert(handle.to_owned(), ready_at);
-        Ok(fired)
+    pub fn fired(
+        &mut self,
+        viewer: Viewer,
+        (slot, asset): (usize, u32),
+        owner: Option<u8>,
+        fog: &crate::fog::FogPolicy,
+    ) -> Result<bool, Error> {
+        let Some(since) = self.slot(viewer)?.listed_at else {
+            return Ok(false);
+        };
+        let Some(Some(last)) = self.shots.get(slot) else {
+            return Ok(false);
+        };
+        if last.asset != asset {
+            return Ok(false);
+        }
+        let told = match viewer {
+            Viewer::Seat(seat) if owner == Some(seat.raw()) || fog.unfogged(seat) => Some(last.any),
+            Viewer::Seat(seat) => last.seen.get(usize::from(seat.raw())).copied().flatten(),
+            Viewer::Spectator { nofog: true } => Some(last.any),
+            Viewer::Spectator { nofog: false } | Viewer::Admin => None,
+        };
+        Ok(told.is_some_and(|tick| tick > since))
     }
 
     /// `viewer`'s listing of entities, begun at the world's tick `now`, is
-    /// complete: what it gathered is what the next listing compares with
-    /// ([`ViewFeed::fired`]). A listing counts once the gateway has built it,
-    /// whether or not the client fetches every page of it.
+    /// complete: the next listing tells shots after it ([`ViewFeed::fired`]).
+    /// A listing counts once the gateway has built it, whether or not the
+    /// client fetches every page of it.
     ///
     /// # Errors
     ///
     /// [`crate::error::Code::Internal`] when the viewer's slot is lost.
     pub fn end_listing(&mut self, viewer: Viewer, now: Tick) -> Result<(), Error> {
-        let state = self.slot(viewer)?;
-        state.readiness = core::mem::take(&mut state.readiness_next);
-        state.readiness_at = Some(now);
+        self.slot(viewer)?.listed_at = Some(now);
         Ok(())
     }
 
@@ -2319,5 +2376,113 @@ mod wall_handles {
             .wall_group_handles(viewer, &[(0, row(0, 2)), (1, row(3, 4))])
             .expect("handles");
         assert_eq!(both, ["l_3", "l_2"]);
+    }
+}
+
+#[cfg(test)]
+mod shots {
+    use super::ViewFeed;
+    use crate::fog::Viewer;
+    use pharmakos_sim::tables::SeatId;
+
+    /// Who is told a gun fired (decisions-log item 289): its own seat and a
+    /// seat whose fog is lifted, every shot after their last listing; a seat
+    /// that saw the shot, that shot; a seat that did not, nothing; a
+    /// spectator with no fog, every shot; one with fog and the admin, none;
+    /// and nobody at a first listing, or of a shot before their last one.
+    #[test]
+    fn a_shot_is_told_to_who_may_see_it_after_their_last_listing() {
+        use crate::fog::{Audience, FogPolicy, KnownVoxels};
+        use pharmakos_proto::gp::v1::Voxel;
+        use pharmakos_sim::math::quantity::Tick;
+        let mut feed = ViewFeed::new();
+        feed.open_push_shots(4);
+        let gun = (2, 7);
+        let owner = Viewer::Seat(SeatId::new(0));
+        let witness = Viewer::Seat(SeatId::new(1));
+        let blind = Viewer::Seat(SeatId::new(2));
+        let all = Viewer::Spectator { nofog: true };
+        let fogged = Viewer::Spectator { nofog: false };
+        let viewers = [owner, witness, blind, all, fogged, Viewer::Admin];
+        let fog = FogPolicy::fogged();
+        for viewer in viewers {
+            assert_eq!(
+                feed.fired(viewer, gun, Some(0), &fog).ok(),
+                Some(false),
+                "a first listing"
+            );
+            feed.end_listing(viewer, Tick::new(10)).expect("listed");
+        }
+        let at = Voxel { x: 3, y: 3, z: 3 };
+        let mut sight = KnownVoxels::default();
+        sight.see(SeatId::new(1), &at);
+        let witnesses = crate::feed::Witnesses::of(
+            &sight,
+            [0, 1, 2].map(SeatId::new),
+            &Audience::World {
+                owner: Some(SeatId::new(0)),
+                at,
+            },
+        )
+        .expect("three seats");
+        feed.note_shot(gun, Tick::new(12), witnesses)
+            .expect("a slot");
+        let told =
+            |feed: &mut ViewFeed, viewer| feed.fired(viewer, gun, Some(0), &fog).expect("a slot");
+        assert!(told(&mut feed, owner), "its own seat");
+        assert!(told(&mut feed, witness), "a seat that saw it");
+        assert!(!told(&mut feed, blind), "not a seat that did not");
+        assert!(told(&mut feed, all), "a spectator with no fog");
+        assert!(!told(&mut feed, fogged), "not a spectator with fog");
+        assert!(!told(&mut feed, Viewer::Admin), "not the admin");
+        let mut lifted = FogPolicy::fogged();
+        lifted.eliminate(SeatId::new(2));
+        assert_eq!(
+            feed.fired(blind, gun, Some(0), &lifted).ok(),
+            Some(true),
+            "a seat whose fog is lifted when it is told, as a world line is read"
+        );
+        feed.end_listing(witness, Tick::new(13)).expect("listed");
+        assert!(!told(&mut feed, witness), "nothing before its last listing");
+        feed.open_push_shots(4);
+        assert!(
+            !told(&mut feed, owner),
+            "a new Push forgets the last one's shots"
+        );
+    }
+
+    /// A row's new gun takes its slot: it is not told the old gun's shot,
+    /// and the old gun's id is told nothing once the new one has fired.
+    /// A slot past the Push's is the sim and the gateway disagreeing.
+    #[test]
+    fn a_rows_new_gun_takes_its_slot() {
+        use crate::fog::FogPolicy;
+        use pharmakos_sim::math::quantity::Tick;
+        let mut feed = ViewFeed::new();
+        feed.open_push_shots(2);
+        let owner = Viewer::Seat(SeatId::new(0));
+        let fog = FogPolicy::fogged();
+        feed.end_listing(owner, Tick::new(1)).expect("listed");
+        feed.note_shot((1, 70), Tick::new(2), crate::feed::Witnesses::NONE)
+            .expect("a slot");
+        assert!(
+            !feed.fired(owner, (1, 71), Some(0), &fog).expect("a slot"),
+            "not the new gun"
+        );
+        feed.note_shot((1, 71), Tick::new(3), crate::feed::Witnesses::NONE)
+            .expect("a slot");
+        assert!(
+            feed.fired(owner, (1, 71), Some(0), &fog).expect("a slot"),
+            "its own shot"
+        );
+        assert!(
+            !feed.fired(owner, (1, 70), Some(0), &fog).expect("a slot"),
+            "not the old gun"
+        );
+        assert!(
+            feed.note_shot((2, 72), Tick::new(4), crate::feed::Witnesses::NONE)
+                .is_err(),
+            "a slot past the room"
+        );
     }
 }

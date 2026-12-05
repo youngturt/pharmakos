@@ -133,6 +133,8 @@ to AGENTS.md section 3 rule 4)
 
 ### W3b `gunfire`: every shot is heard (the proto, the gateway and the client; two reviews)
 
+*Superseded in part by decisions-log item 289: a shot is told to a seat that saw it fire, by the witness rule, in place of the half-second window below.*
+
 - A direct-fire gun's later shots are not heard by W3, because the sim tells its opening on a
   target once and it makes no shell. A view entity gains the word that its gun fired since this
   viewer's last page, filtered by the fog as the entity is, and the client hears it as a `shot`
