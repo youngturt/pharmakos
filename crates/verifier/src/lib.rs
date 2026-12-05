@@ -458,8 +458,16 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// `0.1.0-s4.5` passed them, and the network is warned of. Its reports are
 /// not comparable with `0.1.0-s4.5`'s. `0.1.0-s4.7` prices a `cable` target
 /// (decisions-log item 270), which `0.1.0-s4.6` left unpriced, so a cable's
-/// `$` now counts in the estimate's checks.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.7";
+/// `$` now counts in the estimate's checks. `0.1.0-s4.8` reads the rotes a
+/// Stake may run for the arc warnings (decisions-log item 280): a row that
+/// installs a rote sparing the seat's own units, or a vouch under a rote that
+/// spares them at Vouched, no longer raises a warning `0.1.0-s4.7` raised, and
+/// a facing written once such a row has run is not warned on, and a warning
+/// that stands may say which rote runs until the row; an install of another
+/// machine's rote is not read, and a row at a Stake the file does not name no
+/// longer makes every Stake a hazard. Its reports are not comparable with
+/// `0.1.0-s4.7`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.8";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

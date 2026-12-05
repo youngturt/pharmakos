@@ -552,3 +552,18 @@ placed beacon's $ 60 and one cable), each against the fixture's $ 200. No other 
 gateway's `demo_*_verify`, `sighting_verify` and `save_round_one` goldens and the wizard's five
 reports moved by the version and the hash alone. `REPORT_HASH_DOMAIN` did not move. A save
 stamped by `0.1.0-s4.6` does not resume, its verifier stamp refused.
+
+**The arc warnings read the rote (`VERIFIER_VERSION` 0.1.0-s4.8; decisions-log item 280).**
+Every `report_hash` moved, by the verifier's version (input 4), because a Stake that every rote
+it may run spares the seat's own units, a rote a row of the playbook installs there included,
+no longer raises an arc warning `0.1.0-s4.7` raised, nor does a facing written once such a rote
+is installed. No case's rows moved: none installs a sparing rote at a Stake the map warns of.
+The words of `W0710`, `W0711`, `W0713` and `W0715` moved in
+`w0710_a_sentrys_arc_over_a_beacon`, `w0711_a_sentrys_arc_over_a_haul`,
+`w0713_a_sentrys_arc_over_a_build_site`, `w0715_a_sentrys_arc_over_a_cable_run`,
+`budget_128_cards` and `budget_128_sentries`, and theirs and `W0712`'s (which gained
+`{until}` and "unless its rote spares it") in the catalogue. No case here says the window's
+words; `crates/verifier/tests/holdfast.rs` holds them. The gateway's `demo_*_verify`,
+`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the
+version and the hash alone. `REPORT_HASH_DOMAIN` did not move. A save stamped by `0.1.0-s4.7`
+does not resume, its verifier stamp refused.

@@ -51,8 +51,8 @@
       "code": "W0713",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/0/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the Build site at (60, 3), or the way to it, and 26 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the Build site at (60, 3), or the way to it, and 26 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -72,8 +72,8 @@
       "code": "W0713",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face east, and the Build site at (62, 1), or the way to it, and 58 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "message": "the Sentry this target raises will face east, and the Build site at (62, 1), or the way to it, and 58 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -93,8 +93,8 @@
       "code": "W0713",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/3/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face west, and the Build site at (62, 1), or the way to it, and 13 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "message": "the Sentry this target raises will face west, and the Build site at (62, 1), or the way to it, and 13 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -114,8 +114,8 @@
       "code": "W0710",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/4/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -135,8 +135,8 @@
       "code": "W0713",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/4/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the Build site at (62, 1), or the way to it, and 125 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the Build site at (62, 1), or the way to it, and 125 more Build sites, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -156,8 +156,8 @@
       "code": "W0710",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/8/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -177,8 +177,8 @@
       "code": "W0710",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/12/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "message": "the Sentry this target raises will face north, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -198,8 +198,8 @@
       "code": "W0710",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/15/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face west, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. One of your beacons may be in front of this Sentry, and your drones come and go there.",
+      "message": "the Sentry this target raises will face west, and your beacon b_01 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face south",
@@ -219,8 +219,8 @@
       "code": "W0711",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/60/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face east",
@@ -240,8 +240,8 @@
       "code": "W0711",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/80/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
       "map_refs": [
         {
           "x": 98,
@@ -254,8 +254,8 @@
       "code": "W0711",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/100/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
       "map_refs": [
         {
           "x": 96,
@@ -268,8 +268,8 @@
       "code": "W0711",
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/120/add_build_target/target/rotation_quarter_turns",
-      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it.",
-      "beginner": "A basic Sentry fires on anything that moves in front of it, your own drones included. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
+      "message": "the Sentry this target raises will face north, and the haul between b_02 and the Scrap seam (104, 24) may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
+      "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.",
       "map_refs": [
         {
           "x": 92,
@@ -297,10 +297,10 @@
       "beginner": "Not shown: 111 more `W0713`. Deal with the ones shown, then check again to see the rest."
     }
   ],
-  "report_hash": "ll1aL4agWHg=",
+  "report_hash": "7+fmkCKU+CY=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "Ytq4y3didiI=",
-  "verifier_version": "0.1.0-s4.7",
+  "verifier_version": "0.1.0-s4.8",
   "size_units": 128,
   "size_budget": 128,
   "left_out": [

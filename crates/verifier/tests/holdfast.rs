@@ -443,29 +443,263 @@ fn a_sentry_whose_stake_spares_its_own_units_raises_no_arc_warning() {
         1,
         "a card that fires on an answer fires on the seat's own"
     );
-    // A row of this playbook installing a rote at the Stake may make it fire
-    // on them from that row on: read as a hazard.
-    let installs = playbook(&visit("v", "b_00", KIN));
-    let scope = bare().with_beacon(own("b_00", (core.x, core.y, core.z), true));
-    let (kin_vouched, _) = a_core_with_a_sentry(Some(&KIN_CARDS), true);
-    let warned = check(&installs, &scope, &kin_vouched, Depth::Full)
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.code.starts_with("W071"))
-        .count();
-    assert_eq!(warned, 1, "an install there is read as a hazard");
-    // A vouch there may wake a card that fires on an answer: read as a
-    // hazard too.
     let (asleep, core) = a_core_with_a_sentry(Some(&raw_answered), false);
     assert_eq!(arcs(&asleep, core), 0, "at Unkeyed the card is skipped");
-    let vouches = playbook(&visit("v", "b_00", VOUCH));
+}
+
+/// The arc warnings, each its message and its beginner words, of `route`
+/// against `snapshot`, whose seat 0 holds the core `b_00` at `core`.
+fn arc_words(route: &str, snapshot: &[u8], core: Voxel) -> Vec<(String, String)> {
     let scope = bare().with_beacon(own("b_00", (core.x, core.y, core.z), true));
-    let warned = check(&vouches, &scope, &asleep, Depth::Full)
+    check(&playbook(route), &scope, snapshot, Depth::Full)
         .diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.code.starts_with("W071"))
-        .count();
-    assert_eq!(warned, 1, "the vouch may wake it");
+        .map(|diagnostic| (diagnostic.message.clone(), diagnostic.beginner.clone()))
+        .collect()
+}
+
+/// A rote a row installs at a Stake is read with the rote the Stake runs
+/// now, at the grade a vouch row may raise it to (decisions-log item 280): the
+/// Stake is spared only when every rote it may run spares the seat's own
+/// units; a warning that stands on a Stake whose rote now fires, where every
+/// rote installed there spares them, says which rote it may run until the
+/// row.
+#[test]
+fn an_installed_rote_and_a_vouch_are_read_with_the_rote_the_stake_runs() {
+    let idle = r#"{"label":"wait","hold":{"ms":1000}}"#;
+    let raw_answered = [Card {
+        when: Reading::Answered,
+        act: Act::Fire,
+    }];
+
+    let (basic, core) = a_core_with_a_sentry(None, false);
+    let words = arc_words(idle, &basic, core);
+    assert_eq!(words.len(), 1, "a basic Sentry fires on the seat's own");
+    let (message, beginner) = words.first().expect("one");
+    assert!(
+        beginner.starts_with(
+            "A Sentry running the basic rote fires on anything that moves in front of it, \
+             your own drones included; a rote that challenges first, such as `sentry.kin`, \
+             spares them. "
+        ),
+        "{beginner}"
+    );
+    assert!(!message.contains(" until "), "{message}");
+
+    // The kin rote installed at a Stake that runs the basic rote: the window
+    // before the row is the warning, and it says so.
+    let words = arc_words(&visit("v", "b_00", KIN), &basic, core);
+    assert_eq!(words.len(), 1, "the basic rote fires until the row runs");
+    let (message, _) = words.first().expect("one");
+    assert!(
+        message.contains(
+            " (it may run the basic rote until a row of step 1 installs `sentry.kin` there), \
+             and your beacon"
+        ),
+        "{message}"
+    );
+
+    // The kin rote again at a Stake that runs it: spared.
+    let (kin_vouched, core) = a_core_with_a_sentry(Some(&KIN_CARDS), true);
+    assert!(
+        arc_words(&visit("v", "b_00", KIN), &kin_vouched, core).is_empty(),
+        "every rote the Stake may run spares the seat's own"
+    );
+
+    // A rote that fires on what moves, installed at a Stake that runs the
+    // kin rote: the installed rote is the hazard, and no `until` is said.
+    let words = arc_words(&visit("v", "b_00", MIXED), &kin_vouched, core);
+    assert_eq!(words.len(), 1, "the installed rote may fire on them");
+    let (message, _) = words.first().expect("one");
+    assert!(!message.contains(" until "), "{message}");
+
+    // A vouch may wake a card that fires on an answer; it wakes none in the
+    // kin rote.
+    let (asleep, core) = a_core_with_a_sentry(Some(&raw_answered), false);
+    assert_eq!(
+        arc_words(&visit("v", "b_00", VOUCH), &asleep, core).len(),
+        1,
+        "the vouch may wake it"
+    );
+    let (kin_unkeyed, core) = a_core_with_a_sentry(Some(&KIN_CARDS), false);
+    assert!(
+        arc_words(&visit("v", "b_00", VOUCH), &kin_unkeyed, core).is_empty(),
+        "at Vouched the kin rote's own units answer"
+    );
+
+    // The kin rote, installed where a vouch also wakes a card that fires on
+    // an answer in the rote the Stake runs now: the window before the row is
+    // the warning, said with the rote installed there.
+    let both = format!("{VOUCH},{KIN}");
+    let words = arc_words(&visit("v", "b_00", &both), &asleep, core);
+    assert_eq!(words.len(), 1, "the rote it runs now may fire once vouched");
+    let (message, _) = words.first().expect("one");
+    assert!(
+        message.contains(
+            " (it may run the rote installed at its Stake until a row of step 1 installs \
+             `sentry.kin` there), and"
+        ),
+        "{message}"
+    );
+}
+
+/// `sentry.kin`'s rote, as an install row writes it.
+const KIN_ROTE: &str = r#"{"id":"sentry.kin","machine":"sentry","cards":[{"when":{"unanswered_in_arc":{}},"act":{"fire":{}}},{"when":{"answered":{}},"act":{"hold_fire":{}}}]}"#;
+
+/// A rote of one raw card: fire on what moves.
+const RAW_ROTE: &str =
+    r#"{"id":"raw","machine":"sentry","cards":[{"when":{"motion_in_arc":{}},"act":{"fire":{}}}]}"#;
+
+/// An install row: `rote` when given, and a turn of the Sentry on `tower`'s
+/// column to `turns` when given.
+fn install(rote: Option<&str>, turn: Option<(Voxel, u32)>) -> String {
+    let mut fields = Vec::new();
+    if let Some(rote) = rote {
+        fields.push(format!(r#""rote":{rote}"#));
+    }
+    if let Some((tower, turns)) = turn {
+        fields.push(format!(
+            r#""turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":{turns}}}"#,
+            tower.x, tower.y, tower.z
+        ));
+    }
+    format!(r#"{{"install_rote":{{{}}}}}"#, fields.join(","))
+}
+
+/// A Build target raising a Sentry at `at`, facing `turns`.
+fn raise(at: Voxel, turns: u32) -> String {
+    format!(
+        r#"{{"add_build_target":{{"target":{{"blueprint_id":"sentry","anchor":{{"voxel":{{"x":{},"y":{},"z":{}}}}},"rotation_quarter_turns":{turns}}}}}}}"#,
+        at.x, at.y, at.z
+    )
+}
+
+/// The arc warnings of a playbook of `steps` against `snapshot`, whose seat
+/// 0 holds the core `b_00` at `core`: each its path and its message.
+fn arcs_of(steps: &[String], snapshot: &[u8], core: Voxel) -> Vec<(String, String)> {
+    let scope = bare().with_beacon(own("b_00", (core.x, core.y, core.z), true));
+    check(&playbook(&steps.join(",")), &scope, snapshot, Depth::Full)
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code.starts_with("W071"))
+        .map(|diagnostic| (diagnostic.path.clone(), diagnostic.message.clone()))
+        .collect()
+}
+
+/// Where a Stake's rote now fires on the seat's own units and a row of the
+/// route installs a rote that spares them, a facing written at that row or
+/// after it runs the sparing rote and is not warned on; one written before
+/// it is warned on, and says which row ends the window (decisions-log item
+/// 280).
+#[test]
+fn a_facing_written_once_a_sparing_rote_is_installed_is_not_warned_on() {
+    let (basic, core) = a_core_with_a_sentry(None, false);
+    // The standing Sentry's column, eight south of the core.
+    let tower = Voxel {
+        x: core.x,
+        y: core.y.saturating_sub(8),
+        z: core.z,
+    };
+    let turned = |rote: &str| {
+        (0..4)
+            .map(|turns| {
+                let row = install(Some(rote), Some((tower, turns)));
+                arcs_of(&[visit("v", "b_00", &row)], &basic, core).len()
+            })
+            .sum::<usize>()
+    };
+    assert!(
+        turned(RAW_ROTE) >= 1,
+        "a turn that installs a raw rote is warned on at a facing over the core"
+    );
+    assert_eq!(
+        turned(KIN_ROTE),
+        0,
+        "a turn in the row that installs the kin rote faces the Sentry with it"
+    );
+
+    // Turned a step before the kin rote comes: warned on, with the window.
+    let steps = [
+        visit("t", "b_00", &install(None, Some((tower, 0)))),
+        visit("k", "b_00", &install(Some(KIN_ROTE), None)),
+    ];
+    let arcs = arcs_of(&steps, &basic, core);
+    let early = arcs
+        .iter()
+        .filter(|(path, _)| path.starts_with("/declarative/route/0/"))
+        .collect::<Vec<_>>();
+    assert_eq!(early.len(), 1, "{arcs:?}");
+    let (_, message) = early.first().expect("one");
+    assert!(
+        message.contains(" (it may run the basic rote until a row of step 2 installs"),
+        "{message}"
+    );
+
+    // A Sentry raised over the core: warned on when raised before the kin
+    // rote is installed, not when raised in a later step.
+    let site = Voxel {
+        x: core.x,
+        y: core.y.saturating_sub(4),
+        z: core.z,
+    };
+    let raised = |steps: &[String]| {
+        arcs_of(steps, &basic, core)
+            .into_iter()
+            .filter(|(path, _)| path.contains("/add_build_target/"))
+            .count()
+    };
+    let raise_first = [
+        visit("r", "b_00", &raise(site, 0)),
+        visit("k", "b_00", &install(Some(KIN_ROTE), None)),
+    ];
+    assert_eq!(raised(&raise_first), 1, "raised before the kin rote comes");
+    let install_first = [
+        visit("k", "b_00", &install(Some(KIN_ROTE), None)),
+        visit("r", "b_00", &raise(site, 0)),
+    ];
+    assert_eq!(raised(&install_first), 0, "raised once the kin rote runs");
+}
+
+/// The window names the first row of the route that installs a sparing
+/// rote at the Stake.
+#[test]
+fn the_window_names_the_routes_first_install_at_the_stake() {
+    let (basic, core) = a_core_with_a_sentry(None, false);
+    let kin = install(Some(KIN_ROTE), None);
+    let steps = [
+        r#"{"label":"wait","hold":{"ms":1000}}"#.to_owned(),
+        visit("a", "b_00", &kin),
+        visit("b", "b_00", &kin),
+    ];
+    let arcs = arcs_of(&steps, &basic, core);
+    let (_, message) = arcs.first().expect("the standing Sentry's warning");
+    assert!(
+        message.contains(" until a row of step 2 installs `sentry.kin` there)"),
+        "{message}"
+    );
+}
+
+/// The rotes the library ships that spare the seat's own units, installed
+/// as the library writes them, raise no warning at a Stake that runs one.
+#[test]
+fn the_librarys_kin_and_mark_rotes_installed_raise_no_arc_warning() {
+    let (kin_vouched, core) = a_core_with_a_sentry(Some(&KIN_CARDS), true);
+    let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library/rotes");
+    for name in ["sentry.kin.jsonc", "sentry.mark.jsonc"] {
+        let text = std::fs::read_to_string(library.join(name)).expect("the library's rote");
+        let rote = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let arcs = arcs_of(
+            &[visit("v", "b_00", &install(Some(&rote), None))],
+            &kin_vouched,
+            core,
+        );
+        assert!(arcs.is_empty(), "{name}: {arcs:?}");
+    }
 }
 
 #[test]

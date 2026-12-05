@@ -389,6 +389,12 @@ fn card_needs_commissioned(card: &pharmakos_proto::gp::v1::Card) -> bool {
         .is_some_and(|card| card.needs() == pharmakos_sim::holdfast::Grade::Commissioned)
 }
 
+/// The sim's card for a playbook's card, as the compile reads it, or `None`
+/// for one with no reading or no action.
+pub(crate) fn sim_card(card: &pharmakos_proto::gp::v1::Card) -> Option<pharmakos_sim::rote::Card> {
+    wire_card::sim_card(card)
+}
+
 /// The sim's card for a playbook's card, as the compile reads it.
 mod wire_card {
     /// The card, or `None` for one with no reading or no action.

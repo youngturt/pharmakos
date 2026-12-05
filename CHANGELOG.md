@@ -18,6 +18,11 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- The Ledger's arc warnings now read the rotes your playbook installs. A visit that installs a
+  rote sparing your own units, such as `sentry.kin`, or vouches where the Stake's rote spares
+  them, no longer leaves a Sentry warned about. Where a Sentry may run a rote that fires on your
+  units before a visit installs one that spares them, the warning says so, and names the rote
+  and the step.
 - The event feed now says where each event happened, wherever you could know it: anywhere your
   sensors saw it happen, and never a place your fog hides, even for your own machines. The client
   carries the place with each event row, for the camera and captions that come next. Saves move

@@ -88,6 +88,11 @@ runs `cargo xtask package` before it merges (AGENTS.md section 9).
   runs, since the window before it is a real risk. The four warnings' words stop saying "a basic
   Sentry" where the rote is another.
 - Re-blesses the verifier report goldens, and may move Easy's goldens.
+- Built (decisions-log item 280): a row at a Stake the file does not name is read at every
+  Stake, and a rote whose cards cannot be read is read as one that may fire. The first row of
+  the route that installs a sparing rote at that Stake by its name ends the window: a facing
+  written at that row or after it is not warned on, and a warning on one that may come first
+  names the row.
 
 ### W2 `director`: a camera that finds the action (the client; two reviews, since it adds a line
 to AGENTS.md section 3 rule 4)
