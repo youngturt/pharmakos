@@ -69,8 +69,18 @@
 # the match ends, the lobby forgets it: an ended match keeps its save and its id stays
 # taken (item 113 (11)), so a finished match's last Push is not replayed from here.
 #
+# THE DIRECTOR (the watch pass's W2, decisions-log item 281): the strip's Director toggle, which
+# takes a press only in a Push. It is on at the start of each Push, unless the player switched
+# it off with the toggle earlier in this match or chose Follow, and off in every other phase.
+# While it is on, each frame asks the bridge's director camera for a shot and hands it to the
+# camera rig (`direct`). The player has the camera back at once (`takes_camera`, read in
+# `_input`, before the editor's map click can take the press): a mouse press anywhere but on a
+# control, a key that is not a modifier or a shortcut while no text field has the keys, any
+# camera move of the player's, Follow and Whole map; pressing Director turns it on again. The
+# shots are the bridge's, chosen from what this seat was sent; the lobby only carries them.
+#
 # BEFORE A MATCH (F6, decisions-log item 126 (3)): the chooser alone. The watch strip (the
-# speed buttons, Skip, Ready, Continue, Follow, Whole map) and the editor's panel are hidden
+# speed buttons, Skip, Ready, Continue, Director, Follow, Whole map) and the editor's panel are hidden
 # until the host has announced a match, and the status line names the watch speed only in
 # a Push, where speed means something.
 #
@@ -113,6 +123,13 @@ var _ready_help: Label
 var _events: Label
 var _rows: Array[String] = []
 var _follow: Button
+## The Director toggle (the watch pass's W2).
+var _director: Button
+## Whether the match is in a Push, as the last phase change said: the toggle takes a press then.
+var _in_push := false
+## Whether the player switched the director off with its toggle in this match: later Pushes then
+## start without it.
+var _director_declined := false
 var _started := false
 var _resuming := false
 ## The config line written to the host, remembered once it announces.
@@ -151,6 +168,9 @@ func _ready() -> void:
 	link.announced.connect(_on_announced)
 	editor.setup(vista)
 	editor.visible = false
+	# Any camera move of the player's hands the camera back; clicks and keys are `_input`'s.
+	vista.rig.moved.connect(func(_kind: String) -> void: set_director(false))
+	vista.bridge.director_seat(vista.my_seat)
 	_status.text = Strings.text("lobby_choose")
 	if _remembered_unreadable != "":
 		_status.text += "  " + _remembered_unreadable
@@ -203,6 +223,7 @@ func _start(line: String, resuming: bool) -> void:
 		return
 	_started = true
 	_resuming = resuming
+	_director_declined = false
 	_line = line.strip_edges()
 	_chooser.visible = false
 	_status.text = Strings.text("lobby_starting")
@@ -253,6 +274,60 @@ func _process(_delta: float) -> void:
 		_ready_help.text = ready_line(state)
 		_ready_help.accessibility_name = _ready_help.text
 	_draw_recap(String(state.get("phase", "")))
+	_direct()
+
+
+## Hands the director's shot, when it has one, to the camera rig. The bridge answers nothing
+## while the director is off.
+func _direct() -> void:
+	var shot: Dictionary = vista.bridge.director_shot()
+	if not shot.has("at"):
+		return
+	var at: Vector3i = shot["at"]
+	var cover: float = editor.PANEL_WIDTH if editor.visible else 0.0
+	# The sim's axes are x east, y north, z up; the world's are x, y up, z north.
+	vista.rig.direct(Vector3(at.x + 0.5, at.z, at.y + 0.5), bool(shot["cut"]), bool(shot["drift"]), cover)
+
+
+## Switches the director camera on or off (and the toggle with it); on only in a Push. On, it
+## stops following the commander; off, the camera stays where the director left it.
+func set_director(on: bool) -> void:
+	var wanted := on and _in_push
+	if not wanted and not vista.bridge.director_on() and not _director.button_pressed:
+		return
+	if not vista.bridge.director_switch(wanted):
+		wanted = false
+	_director.set_pressed_no_signal(wanted)
+	if wanted:
+		_follow.set_pressed_no_signal(false)
+		vista.rig.target = null
+	else:
+		vista.rig.stop_directing()
+
+
+## The player pressed the Director toggle: switching it off is remembered for the match.
+func _on_director_pressed() -> void:
+	_director_declined = not _director.button_pressed
+	set_director(_director.button_pressed)
+
+
+## Whether `event` is the player taking the camera from the director: a mouse press not on a
+## control (`over_control`), or a key press that is not a repeat, a modifier alone or a
+## shortcut with Alt or Meta held, while no text field has the keys (`typing`). Read before
+## the editor's map click takes a press, so a click on the map hands the camera back.
+static func takes_camera(event: InputEvent, over_control: bool, typing: bool) -> bool:
+	if event is InputEventMouseButton:
+		return event.pressed and not over_control
+	if event is InputEventKey:
+		if not event.pressed or event.echo or typing or event.alt_pressed or event.meta_pressed:
+			return false
+		return not (event.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META, KEY_CAPSLOCK])
+	return false
+
+
+## Whether the director camera is on, for a check to read.
+func director_on() -> bool:
+	return _director != null and _director.button_pressed and vista.bridge.director_on()
 
 
 ## The status line for the watch state `state`: the round and phase, the timer, the speed, and
@@ -434,6 +509,10 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if vista.bridge.director_on():
+		var viewport := get_viewport()
+		if takes_camera(event, viewport.gui_get_hovered_control() != null, viewport.gui_get_focus_owner() != null):
+			set_director(false)
 	if editor.log_input and event is InputEventMouseButton:
 		print("[lobby] _input: button %d %s at %s, alt_pressed %s, KEY_ALT held %s; %s" % [event.button_index, "down" if event.pressed else "up", event.position, event.alt_pressed, Input.is_key_pressed(KEY_ALT), editor.dormant_log(event.position)])
 
@@ -488,6 +567,12 @@ func _on_received(answer: Dictionary) -> void:
 				vista.frame_whole_map()
 	if answer.get("phase_changed", false) and answer.get("phase", "") == "push":
 		_rows.clear()
+	# On at the start of every Push, unless the player declined it or chose Follow; off in every
+	# other phase, where the toggle takes no press.
+	if answer.get("phase_changed", false):
+		_in_push = answer.get("phase", "") == "push"
+		_director.disabled = not _in_push
+		set_director(_in_push and not _director_declined and not _follow.button_pressed)
 	if answer.get("phase_changed", false) and answer.get("phase", "") == "ended":
 		# An ended match keeps its save and its id stays taken (item 113 (11)): the lobby
 		# forgets it, so Resume does not replay its last Push.
@@ -549,9 +634,12 @@ func _build_ui() -> void:
 	_button(buttons, Strings.text("lobby_skip"), func() -> void: vista.bridge.watch_command("skip", 0))
 	_button(buttons, Strings.text("lobby_ready"), func() -> void: vista.bridge.watch_command("ready", 0))
 	_button(buttons, Strings.text("lobby_continue"), func() -> void: vista.bridge.watch_command("end_recap", 0))
+	_director = _button(buttons, Strings.text("lobby_director"), _on_director_pressed)
+	_director.toggle_mode = true
+	_director.disabled = true
 	_follow = _button(buttons, Strings.text("lobby_follow"), _toggle_follow)
 	_follow.toggle_mode = true
-	_button(buttons, Strings.text("lobby_whole_map"), func() -> void: vista.frame_whole_map())
+	_button(buttons, Strings.text("lobby_whole_map"), _whole_map)
 	_ready_help = Label.new()
 	_ready_help.text = Strings.text("lobby_ready_help")
 	_ready_help.accessibility_name = _ready_help.text
@@ -583,7 +671,14 @@ func _show_about() -> void:
 	add_child(overlay)
 
 
+## The Whole map button: the director, when on, gives the camera back first.
+func _whole_map() -> void:
+	set_director(false)
+	vista.frame_whole_map()
+
+
 func _toggle_follow() -> void:
+	set_director(false)
 	if _follow.button_pressed:
 		vista.rig.follow(vista.my_commander())
 	else:

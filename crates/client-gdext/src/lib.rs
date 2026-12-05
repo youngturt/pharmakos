@@ -120,6 +120,7 @@
 
 pub mod api;
 pub mod chunks;
+pub mod director;
 pub mod editor;
 pub mod enums;
 pub mod error;

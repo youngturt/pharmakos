@@ -2217,7 +2217,8 @@ fn the_map_opens_on_the_seats_own_commander_clear_of_the_panel() {
         "and frames the whole map when the view has no commander: {received:?}"
     );
     assert!(
-        lobby.contains("func() -> void: vista.frame_whole_map())"),
+        lobby.contains("Strings.text(\"lobby_whole_map\"), _whole_map)")
+            && gd_code(&lobby, "_whole_map").contains(&"vista.frame_whole_map()"),
         "Whole map stays"
     );
     let vista = read("scripts/vista.gd");

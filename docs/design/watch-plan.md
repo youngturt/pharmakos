@@ -110,6 +110,11 @@ to AGENTS.md section 3 rule 4)
 - The director camera leaves AGENTS.md section 11's "Also out" list on the main session's reading
   of the owner's words (item 277; the owner can veto), and the spec's "Roadmap" line for the
   auto-director is superseded there.
+- Built (decisions-log item 281): the choice is the bridge's `director.rs`, which gathers sights
+  into scenes it holds and leaves by priority, its timing the pacer's clock and its moves the
+  camera rig's. It is on at the start of each Push unless the player switched it off earlier in
+  the match or chose Follow, and a click, a key, a camera move, Follow or Whole map hands the
+  camera back.
 
 ### W3 `sound`: the match is heard (the client; two reviews, since rule 4 gains a line)
 

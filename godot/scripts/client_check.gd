@@ -344,6 +344,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_the_remembered_line(failures)
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
+	await _check_the_director(failures)
 	await _check_playtest_off_costs_nothing(failures)
 	await _check_a_lost_release_counts_the_next_turn(failures)
 	await _check_a_bad_link_keeps_the_rig(failures)
@@ -2584,6 +2585,108 @@ func _check_the_logs(failures: Array[String]) -> void:
 	for name in left:
 		DirAccess.remove_absolute("%s/%s" % [folder, name])
 	DirAccess.remove_absolute(folder)
+
+
+## **The director camera** (the watch pass's W2, decisions-log item 281): the strip's Director
+## toggle takes no press before a Push and is on at a Push's start; given a view that shows the
+## seat's own beacon, the bridge's first shot cuts there and the lobby hands it to the rig without
+## raising `moved`, so Playtest mode does not count it as the player's. Input sent through the
+## viewport, as the engine routes it: a modifier key alone keeps it on; a key hands the camera
+## back, and so does a left-click, read before the editor's map click can take it. Follow and the
+## Push's end switch it off; switched off by its own toggle, it stays off at the next Push, and
+## a new match forgets that. `takes_camera` is read over its cases. The bridge answers no shot
+## while it is off.
+func _check_the_director(failures: Array[String]) -> void:
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var bridge: Node = lobby.vista.bridge
+	var rig: Node3D = lobby.vista.rig
+	var moves := [0]
+	rig.moved.connect(func(_kind: String) -> void: moves[0] += 1)
+	lobby.set_director(true)
+	if lobby.director_on() or bridge.director_on() or not lobby._director.disabled:
+		failures.append("the director could be switched on before any Push")
+	lobby._on_received({"phase_changed": true, "phase": "push", "events": []})
+	if not lobby.director_on() or lobby._director.disabled:
+		failures.append("the director did not switch on at a Push's start")
+	var beacon := Vector3i(-1, -1, -1)
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
+		var view: Dictionary = bridge.view_apply(line)
+		for entity in view.get("entities", []):
+			if String(entity.get("kind", "")) == "beacon" and String(entity.get("owner", "")) == lobby.vista.my_seat:
+				beacon = entity["at"]
+	if beacon == Vector3i(-1, -1, -1):
+		failures.append("the view fixture shows no beacon of %s" % lobby.vista.my_seat)
+		lobby.queue_free()
+		return
+	lobby.editor.visible = false
+	lobby._direct()
+	var shot_at: Vector3 = rig._shot_at
+	if not is_equal_approx(shot_at.x, beacon.x + 0.5) or not is_equal_approx(shot_at.z, beacon.y + 0.5) or not rig.focus.is_equal_approx(shot_at):
+		failures.append("the director's first shot did not cut to the seat's own beacon: the shot %s, the focus %s, the beacon %s" % [shot_at, rig.focus, beacon])
+	if moves[0] != 0:
+		failures.append("the director's shot was counted as a move of the player's")
+	print("[client-check] the director: its first shot at %s, the focus %s" % [shot_at, rig.focus])
+	var viewport := get_viewport()
+	var shift := InputEventKey.new()
+	shift.keycode = KEY_SHIFT
+	shift.pressed = true
+	viewport.push_input(shift)
+	await get_tree().process_frame
+	if not lobby.director_on():
+		failures.append("a modifier key alone handed the camera back")
+	var key := InputEventKey.new()
+	key.keycode = KEY_X
+	key.pressed = true
+	viewport.push_input(key)
+	await get_tree().process_frame
+	if lobby.director_on() or bridge.director_on():
+		failures.append("a key on the view did not hand the camera back")
+	if not bridge.director_shot().is_empty():
+		failures.append("the director answered a shot while off")
+	lobby.set_director(true)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(4, 4)
+	viewport.push_input(click)
+	await get_tree().process_frame
+	if lobby.director_on() or bridge.director_on():
+		failures.append("a left-click on the view did not hand the camera back")
+	var cases := [
+		[InputEventMouseButton.new(), true, false, false],
+		[InputEventKey.new(), false, false, false],
+	]
+	(cases[0][0] as InputEventMouseButton).pressed = true
+	(cases[1][0] as InputEventKey).pressed = true
+	(cases[1][0] as InputEventKey).keycode = KEY_W
+	if lobby.takes_camera(cases[0][0], true, false):
+		failures.append("a press on a control took the camera")
+	if lobby.takes_camera(cases[1][0], false, true):
+		failures.append("a key typed into a text field took the camera")
+	if not lobby.takes_camera(cases[1][0], false, false):
+		failures.append("a key on the view did not take the camera")
+	lobby.set_director(true)
+	lobby._follow.button_pressed = true
+	lobby._toggle_follow()
+	if lobby.director_on() or bridge.director_on():
+		failures.append("Follow did not switch the director off")
+	lobby._follow.button_pressed = false
+	lobby._toggle_follow()
+	lobby.set_director(true)
+	lobby._on_received({"phase_changed": true, "phase": "recap", "events": []})
+	if lobby.director_on() or bridge.director_on() or not lobby._director.disabled:
+		failures.append("the director stayed on, or took presses, after the Push")
+	lobby._on_received({"phase_changed": true, "phase": "push", "events": []})
+	lobby._director.button_pressed = false
+	lobby._on_director_pressed()
+	lobby._on_received({"phase_changed": true, "phase": "recap", "events": []})
+	lobby._on_received({"phase_changed": true, "phase": "push", "events": []})
+	if lobby.director_on():
+		failures.append("switched off by its toggle, the director came back at the next Push")
+	lobby.queue_free()
+	await get_tree().process_frame
 
 
 ## **Playtest mode in the real lobby** (S3's `prob`, part 2; the plan's E10): the chooser's check
