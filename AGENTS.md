@@ -412,7 +412,7 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `narrator_caption`, `narrator_unshown`, `watching`, the row dictionary's `caption` key, its
    hand-off of the feed's rows and its fresh narrator at `watch_begin`, `lobby.gd`'s
    `_caption`, `_draw_caption` (kept clear of the editor's panel while it is open) and
-   `CAPTION_FONT_SIZE`, `CAPTION_OUTLINE`, `CAPTION_TOP` and `CAPTION_MARGIN`, hidden by
+   `CAPTION_FONT_SIZE`, `CAPTION_OUTLINE`, `CAPTION_BOTTOM` and `CAPTION_MARGIN`, hidden by
    `_offer_chooser`; and the checks `client_check.gd`'s `_check_the_narrator`,
    `watch_check.gd`'s captions in its director leg and its ended-match leg
    (`_captions_on_screen`, `_captions_by_kind`) and `tests/feed_kinds.rs`' `every_kind_the_gateway_captions_has_a_rank`. The client may compose a JSON Patch from a click; a verdict, a

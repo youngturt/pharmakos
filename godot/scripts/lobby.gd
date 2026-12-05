@@ -111,11 +111,12 @@ const AboutScene := preload("res://scenes/credits.tscn")
 
 ## How many event rows the list keeps on screen. PLACEHOLDER, UI, OWNER at S6.
 const EVENT_ROWS := 14
-## The caption's look over the vista: its type size, outline, distance from the top and side
-## margins, in pixels (the watch pass's W4). PLACEHOLDER: the caption's look — OWNER, at the watch pass's demo.
+## The caption's look over the vista: its type size, outline, distance from the bottom and
+## side margins, in pixels (the watch pass's W4). It sits low, where a film's subtitles do, so it
+## never covers the event list or the recap, which grow down from the top left. PLACEHOLDER: the caption's look — OWNER, at the watch pass's demo.
 const CAPTION_FONT_SIZE := 30
 const CAPTION_OUTLINE := 8
-const CAPTION_TOP := 72.0
+const CAPTION_BOTTOM := 72.0
 const CAPTION_MARGIN := 160.0
 ## The one file the lobby writes: the config line of the last match it started,
 ## with no token in it. It is written whole or not at all, by the bridge's `file_write` (an
@@ -650,13 +651,16 @@ func _build_ui() -> void:
 	column.position = Vector2(12, 12)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(column)
-	# The caption: large, centred across the top of the vista, outlined so it reads over
-	# ash and ground alike, and passing the mouse through.
+	# The caption: large, centred low across the vista as a subtitle, growing upwards when it
+	# wraps, outlined so it reads over ash and ground alike, and passing the mouse through.
 	_caption = Label.new()
-	_caption.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_caption.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_caption.offset_left = CAPTION_MARGIN
 	_caption.offset_right = -CAPTION_MARGIN
-	_caption.offset_top = CAPTION_TOP
+	_caption.offset_top = -CAPTION_BOTTOM
+	_caption.offset_bottom = -CAPTION_BOTTOM
+	_caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_caption.add_theme_font_size_override("font_size", CAPTION_FONT_SIZE)

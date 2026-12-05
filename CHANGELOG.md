@@ -25,8 +25,8 @@ section collects what lands, and the next tag's own pull request renames it to t
   memos' heading, and the ones from earlier rounds are listed under "Earlier notes". Saves move to
   format version 8, which keeps each memo's round; a version-7 save still loads, its memos listed
   as earlier notes whose round was not recorded.
-- A narrator's caption over the vista in a Push: one line at a time, in large type across the
-  top, saying what just happened in your own words ("Your Sentry downed Easy's Raider.",
+- A narrator's caption over the vista in a Push: one line at a time, in large type low across
+  the screen like a subtitle, saying what just happened in your own words ("Your Sentry downed Easy's Raider.",
   "Easy's beacon is destroyed."), only ever about what your seat was shown, and picked by the
   same priorities the Director camera uses.
 - The match is heard in a Push: every shot of a gun you can see, hits, blasts, kills,
