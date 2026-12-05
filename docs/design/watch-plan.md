@@ -161,6 +161,9 @@ to AGENTS.md section 3 rule 4)
   the view model; the line from a marking Stake to the unit it marked, already drawn, pulses. A
   pulse along the cable itself waits for the view to say which cable carried a mark, since working
   that out would put a network rule in the client.
+- Built, W5c (decisions-log item 284): the ribbon lies over each column of the cable's run,
+  walked as the sim walks it, where the client holds its ground, and a mark's dashes run to the
+  unit.
 
 ### The replay of the demo
 
