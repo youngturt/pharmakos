@@ -708,7 +708,7 @@ pub enum ShotSight {
 }
 
 /// A `killing_shot` line (decisions-log item 258): "Fire from seat 0's
-/// Sentry destroyed its own seat's Mining drone." A commander is killed, and
+/// Sentry destroyed its own seat's mining drone." A commander is killed, and
 /// anything else destroyed. A victim of another seat's in a place the firer's
 /// seat did not see is not named, as its world line is fogged; a firer whose
 /// row had gone is not named either. [`event_text`] says the line unseen,
@@ -2657,8 +2657,6 @@ mod tests {
         );
     }
 
-    /// Every caption in both readers' words: its owner's ("Your") and another
-    /// seat's, titled or not (the watch pass's W4).
     /// A unit's kind inside a sentence is its label in lower case, so the
     /// view's label and the narrator's word never name two different things
     /// (decisions-log item 300 (3)).
@@ -2690,6 +2688,8 @@ mod tests {
         );
     }
 
+    /// Every caption in both readers' words: its owner's ("Your") and another
+    /// seat's, titled or not (the watch pass's W4).
     #[test]
     fn a_caption_is_written_in_the_readers_own_words() {
         use crate::caption::{Caption, Thing};
