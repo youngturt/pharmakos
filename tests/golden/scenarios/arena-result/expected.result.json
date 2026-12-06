@@ -1,5 +1,5 @@
 {
-  "format": "pharmakos.arena-result.v1",
+  "format": "pharmakos.arena-result.v2",
   "scenario": "arena-result",
   "source": "scenarios/arena/three-way.scenario.jsonc",
   "seed_file": "scenarios/nightly/fixture/two.seeds.txt",

@@ -196,8 +196,9 @@
 
 use pharmakos_proto::json::Json;
 
+use crate::doctrine::{Kind as GoalKind, Kinds, Order};
 use crate::easy::{
-    BALANCED, DEFENCE_POINTS_PER_HP_PER_SECOND, DOLLARS_PER_KW, EASY_CANDIDATES, EASY_TOP_K,
+    BALANCED, DEFENCE_POINTS_PER_HP_PER_SECOND, DOLLARS_PER_KW, EASY_CANDIDATES,
     EXPANSION_POINTS_PER_BEACON, RAID_POINTS, RAID_TARGETS_MAX, RISK_POINTS_PER_ENEMY,
     STONE_TARGETS_MAX, SURVEY_RAID_ROUNDS,
 };
@@ -873,6 +874,7 @@ pub(crate) fn enumerate(
     post: Post,
     raid: Post,
     survey: Post,
+    kinds: Kinds,
 ) -> Vec<Goal> {
     if situation.commander().is_none() {
         return Vec::new();
@@ -886,12 +888,17 @@ pub(crate) fn enumerate(
         if !feature.live || feature.covered {
             continue;
         }
+        // A seam or a vent is enumerated for its cover play, and for the
+        // stepping stone its placement turns into when no site covers it
+        // ([`stone_for`]); [`of_kinds`] keeps what the round's cards take.
+        let seams = kinds.holds(GoalKind::Mine) || kinds.holds(GoalKind::Stone);
+        let vents = kinds.holds(GoalKind::Generator) || kinds.holds(GoalKind::Stone);
         let goal = match feature.kind {
-            Kind::Seam if tuning.beacon_cost_dollars <= treasury => Goal::Mine {
+            Kind::Seam if seams && tuning.beacon_cost_dollars <= treasury => Goal::Mine {
                 seam: feature.id.clone(),
                 grade: feature.grade,
             },
-            Kind::Vent if tuning.vent_cost_dollars <= treasury => Goal::Generator {
+            Kind::Vent if vents && tuning.vent_cost_dollars <= treasury => Goal::Generator {
                 vent: feature.id.clone(),
                 grade: feature.grade,
             },
@@ -899,7 +906,7 @@ pub(crate) fn enumerate(
         };
         keyed.push(((false, travel, feature.id.clone(), String::new()), goal));
     }
-    for tap in taps {
+    for tap in taps.iter().filter(|_| kinds.holds(GoalKind::Tap)) {
         // A vent the commander has no route to still has a beacon that may
         // reach it: such a tap sorts after every travel that was answered.
         let (unreached, travel) = match tap.vent.travel_ms {
@@ -918,9 +925,10 @@ pub(crate) fn enumerate(
     keyed.sort_by(|(a, _), (b, _)| a.cmp(b));
     // The guard goes first, so that the cut never drops it, and the rest are
     // cut to the room it leaves.
-    let guard = guard_goal(situation, tuning, post);
-    let survey_post = survey_goal(situation, tuning, survey);
-    let raids = if raid == Post::None {
+    let guard = guard_goal(situation, tuning, post).filter(|_| kinds.holds(GoalKind::Guard));
+    let survey_post =
+        survey_goal(situation, tuning, survey).filter(|_| kinds.holds(GoalKind::Survey));
+    let raids = if raid == Post::None && kinds.holds(GoalKind::Raid) {
         raid_goals(situation, tuning, survey)
     } else {
         Vec::new()
@@ -1851,6 +1859,22 @@ pub(crate) fn core_threat(situation: &Situation, tuning: &Tuning) -> Option<u64>
     threat_near(situation, tuning, core.at, core.sphere_radius_voxels?)
 }
 
+/// The core's summed threat as a doctrine's `threat_at_core` reads it, in
+/// a width no sum can leave, so an overwhelming threat never reads as none:
+/// `None` only when the view shows no core, or no sphere for it.
+pub(crate) fn core_threat_whole(situation: &Situation, tuning: &Tuning) -> Option<u128> {
+    let core = situation.core()?;
+    let radius = core.sphere_radius_voxels?;
+    Some(
+        situation
+            .enemies()
+            .iter()
+            .filter(|enemy| within(core.at, enemy.at, radius))
+            .map(|enemy| u128::from(tuning.threat(enemy.asset)))
+            .sum(),
+    )
+}
+
 /// The summed threat of the other seats' assets the view shows within
 /// `radius` of `at`, in thousandths of a hit point per second (decision
 /// 12's model, as [`core_threat`] reads it); `None` when a sum does not fit.
@@ -2152,18 +2176,49 @@ fn score(
     })
 }
 
-/// The top-k by utility per second, ties to the lowest id, of every
-/// candidate worth something whose time fits `share` (fix pass 2, item 3)
-/// and that `refused` does not say the walk refuses for good (decisions-log
-/// item 252): a goal the share cannot hold, or one the walk could never
-/// fund, is no goal this round, and ranked among the top-k it would only
-/// crowd out one that fits.
-pub(crate) fn ranked(
-    candidates: &[Candidate],
-    share: i64,
-    refused: impl Fn(&Candidate) -> bool,
-) -> Vec<&Candidate> {
-    ranked_rest(candidates, share, &[], EASY_TOP_K, refused)
+/// What a walk ranks, and how ([`crate::doctrine::Walk`]): the candidates of
+/// its kinds, by its order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct By {
+    /// The kinds of goal the walk takes.
+    pub(crate) kinds: Kinds,
+    /// Its order.
+    pub(crate) order: Order,
+}
+
+/// The kind of goal `goal` is, as a doctrine's play names it.
+pub(crate) const fn kind_of(goal: &Goal) -> GoalKind {
+    match goal {
+        Goal::Mine { .. } => GoalKind::Mine,
+        Goal::Generator { .. } => GoalKind::Generator,
+        Goal::Tap { .. } => GoalKind::Tap,
+        Goal::Guard { .. } => GoalKind::Guard,
+        Goal::Raid { .. } => GoalKind::Raid,
+        Goal::Survey { .. } => GoalKind::Survey,
+        Goal::Stone { .. } => GoalKind::Stone,
+    }
+}
+
+/// Of `evaluated`, the candidates whose kind the round's cards take: a
+/// seam or a vent was enumerated for a cover play and for a stone alike
+/// ([`enumerate`]), and the one the round does not take is dropped here.
+pub(crate) fn of_kinds(evaluated: Vec<Candidate>, kinds: Kinds) -> Vec<Candidate> {
+    evaluated
+        .into_iter()
+        .filter(|candidate| kinds.holds(kind_of(&candidate.goal)))
+        .collect()
+}
+
+/// A goal's grade, for a walk that ranks the richest first; none for a post
+/// or a raid, which rank after every graded goal.
+const fn grade_of(goal: &Goal) -> Option<Richness> {
+    match goal {
+        Goal::Mine { grade, .. }
+        | Goal::Generator { grade, .. }
+        | Goal::Tap { grade, .. }
+        | Goal::Stone { grade, .. } => Some(*grade),
+        Goal::Guard { .. } | Goal::Raid { .. } | Goal::Survey { .. } => None,
+    }
 }
 
 /// The cut again, once the walk has funded something and taken its time out
@@ -2179,16 +2234,30 @@ pub(crate) fn ranked_rest<'c>(
     left: i64,
     walked: &[usize],
     slots: usize,
+    by: By,
     refused: impl Fn(&Candidate) -> bool,
 ) -> Vec<&'c Candidate> {
     let mut ranked: Vec<&Candidate> = candidates
         .iter()
+        .filter(|candidate| by.kinds.holds(kind_of(&candidate.goal)))
         .filter(|candidate| candidate.rate.is_positive())
         .filter(|candidate| candidate.time_ms <= left)
         .filter(|candidate| !walked.contains(&candidate.id))
         .filter(|candidate| !refused(candidate))
         .collect();
-    ranked.sort_by_key(|candidate| (std::cmp::Reverse(candidate.rate), candidate.id));
+    match by.order {
+        Order::BestWorthForTime => {
+            ranked.sort_by_key(|candidate| (std::cmp::Reverse(candidate.rate), candidate.id));
+        }
+        Order::Nearest => ranked.sort_by_key(|candidate| (candidate.walk_ms, candidate.id)),
+        Order::Richest => ranked.sort_by_key(|candidate| {
+            (
+                std::cmp::Reverse(grade_of(&candidate.goal)),
+                candidate.walk_ms,
+                candidate.id,
+            )
+        }),
+    }
     ranked.truncate(slots);
     ranked
 }
@@ -2228,6 +2297,27 @@ pub(crate) fn best_for<'c>(candidates: &'c [Candidate], template: &str) -> Optio
 mod cut_tests {
     use super::*;
 
+    impl By {
+        /// Easy's one walk: every kind, worth over time.
+        const EASY: By = By {
+            kinds: Kinds::all(),
+            order: Order::BestWorthForTime,
+        };
+    }
+
+    /// The top-k by utility per second, ties to the lowest id, of every
+    /// candidate worth something whose time fits `share` (fix pass 2, item
+    /// 3) and that `refused` does not say the walk refuses for good
+    /// (decisions-log item 252): [`ranked_rest`] with nothing taken yet.
+    fn ranked(
+        candidates: &[Candidate],
+        share: i64,
+        by: By,
+        refused: impl Fn(&Candidate) -> bool,
+    ) -> Vec<&Candidate> {
+        ranked_rest(candidates, share, &[], crate::easy::EASY_TOP_K, by, refused)
+    }
+
     /// A Mine candidate worth `points` over `time_ms` of route.
     fn candidate(id: usize, points: i64, time_ms: i64) -> Candidate {
         Candidate {
@@ -2263,7 +2353,10 @@ mod cut_tests {
             candidate(4, 0, 10_000),
             candidate(5, 4_000, 10_000),
         ];
-        assert_eq!(ids(&ranked(&all, 42_000, |_| false)), vec![0, 1, 3]);
+        assert_eq!(
+            ids(&ranked(&all, 42_000, By::EASY, |_| false)),
+            vec![0, 1, 3]
+        );
     }
 
     /// Decisions-log item 252: a candidate the walk refuses for good gives
@@ -2277,13 +2370,18 @@ mod cut_tests {
             candidate(5, 4_000, 10_000),
         ];
         assert_eq!(
-            ids(&ranked(&all, 42_000, |candidate| candidate.id == 1)),
+            ids(&ranked(&all, 42_000, By::EASY, |candidate| candidate.id == 1)),
             vec![0, 3, 5]
         );
         assert_eq!(
-            ids(&ranked_rest(&all, 42_000, &[0], 2, |candidate| candidate
-                .id
-                == 3)),
+            ids(&ranked_rest(
+                &all,
+                42_000,
+                &[0],
+                2,
+                By::EASY,
+                |candidate| candidate.id == 3
+            )),
             vec![1, 5]
         );
     }
@@ -2298,18 +2396,96 @@ mod cut_tests {
             candidate(4, 8_000, 17_000),
         ];
         // The first cut holds 0, 1 and 2; 0 is walked and leaves 23 s.
-        assert_eq!(ids(&ranked(&all, 42_000, |_| false)), vec![0, 1, 2]);
         assert_eq!(
-            ids(&ranked_rest(&all, 23_000, &[0], 2, |_| false)),
+            ids(&ranked(&all, 42_000, By::EASY, |_| false)),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            ids(&ranked_rest(&all, 23_000, &[0], 2, By::EASY, |_| false)),
             vec![3, 4]
         );
         // No more than the places left, and none with no place left.
-        assert_eq!(ids(&ranked_rest(&all, 23_000, &[0], 1, |_| false)), vec![3]);
-        assert!(ranked_rest(&all, 23_000, &[0], 0, |_| false).is_empty());
+        assert_eq!(
+            ids(&ranked_rest(&all, 23_000, &[0], 1, By::EASY, |_| false)),
+            vec![3]
+        );
+        assert!(ranked_rest(&all, 23_000, &[0], 0, By::EASY, |_| false).is_empty());
         // A candidate walked before the cut never comes back.
         assert_eq!(
-            ids(&ranked_rest(&all, 23_000, &[0, 3], 2, |_| false)),
+            ids(&ranked_rest(&all, 23_000, &[0, 3], 2, By::EASY, |_| false)),
             vec![4]
+        );
+    }
+
+    /// A candidate of `grade` whose walk from the core is `walk_ms`, worth
+    /// `points` over 10 s of route.
+    fn graded(id: usize, grade: Richness, walk_ms: i64, points: i64) -> Candidate {
+        Candidate {
+            goal: Goal::Mine {
+                seam: format!("seam_{id}_0"),
+                grade,
+            },
+            walk_ms,
+            ..candidate(id, points, 10_000)
+        }
+    }
+
+    /// A lone card's choosers (decisions-log item 292 (4)): the nearest by
+    /// the walk from the core, ties to the lowest id; the richest by grade,
+    /// ties to the nearer; worth over time as Easy ranks. Only the walk's
+    /// kinds are ranked, and a candidate worth nothing is not ranked by any.
+    #[test]
+    fn each_chooser_ranks_by_its_own_order() {
+        let all = [
+            graded(0, Richness::Lean, 3_000, 9_000),
+            graded(1, Richness::Rich, 9_000, 1_000),
+            graded(2, Richness::Standard, 1_000, 5_000),
+            graded(3, Richness::Rich, 5_000, 2_000),
+            graded(4, Richness::Lean, 1_000, 0),
+            Candidate {
+                goal: Goal::Guard {
+                    seam: String::from("seam_9_0"),
+                },
+                ..candidate(5, 50_000, 10_000)
+            },
+        ];
+        let mines = Kinds::default().with(crate::doctrine::Kind::Mine);
+        let by = |order: Order| By {
+            kinds: mines,
+            order,
+        };
+        assert_eq!(
+            ids(&ranked_rest(
+                &all,
+                60_000,
+                &[],
+                6,
+                by(Order::Nearest),
+                |_| false
+            )),
+            vec![2, 0, 3, 1]
+        );
+        assert_eq!(
+            ids(&ranked_rest(
+                &all,
+                60_000,
+                &[],
+                6,
+                by(Order::Richest),
+                |_| false
+            )),
+            vec![3, 1, 2, 0]
+        );
+        assert_eq!(
+            ids(&ranked_rest(
+                &all,
+                60_000,
+                &[],
+                6,
+                by(Order::BestWorthForTime),
+                |_| false
+            )),
+            vec![0, 2, 3, 1]
         );
     }
 }

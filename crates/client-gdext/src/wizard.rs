@@ -75,6 +75,11 @@ pub enum RefusedReason {
     RoteIdTaken,
     /// A rote file past the most rotes listed (decisions-log item 263).
     OverTheCount,
+    /// A file of the library's doctrine folder that is not a doctrine (S4's
+    /// plan, section 8.4).
+    NotADoctrine,
+    /// A doctrine whose id is not its file's name.
+    DoctrineNamedOtherwise,
 }
 
 impl RefusedReason {
@@ -89,6 +94,8 @@ impl RefusedReason {
             Self::RoteNamedOtherwise => "rote_named_otherwise",
             Self::RoteIdTaken => "rote_id_taken",
             Self::OverTheCount => "over_the_count",
+            Self::NotADoctrine => "not_a_doctrine",
+            Self::DoctrineNamedOtherwise => "doctrine_named_otherwise",
         }
     }
 }
@@ -347,6 +354,8 @@ pub(crate) fn refused_of(
                 Ok(Reason::RoteNamedOtherwise) => RefusedReason::RoteNamedOtherwise,
                 Ok(Reason::RoteIdTaken) => RefusedReason::RoteIdTaken,
                 Ok(Reason::OverTheCount) => RefusedReason::OverTheCount,
+                Ok(Reason::NotADoctrine) => RefusedReason::NotADoctrine,
+                Ok(Reason::DoctrineNamedOtherwise) => RefusedReason::DoctrineNamedOtherwise,
                 Ok(Reason::Unspecified) | Err(_) => {
                     return Err(unreadable_list(
                         &format!("/refused/{index}/reason"),
@@ -581,7 +590,7 @@ mod tests {
             }
         }
         // A numeric value past the schema's names is refused too, never drawn as another.
-        let numeric = r#"{"refused":[{"reason":9,"count":1}]}"#;
+        let numeric = r#"{"refused":[{"reason":2147483647,"count":1}]}"#;
         assert!(
             templates_of(&json::read(numeric).expect("json")).is_err(),
             "{numeric}"

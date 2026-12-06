@@ -139,7 +139,9 @@ each seed is played once per rotation of the contestants over the seats
 n`), so every contestant plays every seat on every seed. Each match is played
 to its end under the file's rules, `segment_lengths_ms` and `round_limit`; the
 file's assertions and golden are not read. The result says who won how often
-and from which seat (`--format json`: `pharmakos.arena-result.v1`). It is
+and from which seat (`--format json`: `pharmakos.arena-result.v2`; v2 names a
+built-in contestant's doctrine by its file and the doctrine as it was read,
+`{"path", "read"}`, where v1 named an arm). It is
 development evidence, never proof, and it has no alarm band.
 
 ## The file
@@ -194,7 +196,7 @@ that asserts something the build cannot do teaches the wrong thing twice over.)
 | `seats` | yes | One to three seats (spec §3), `seat` counting from 0 in array order. |
 | `segment_lengths_ms` | no | The match's segment length list, 1 to 8 lengths. Defaults to the lengths of `segments` — see below. |
 | `seats[].kind` | yes | `playbook` (seals the named file), `sealed` (seals a folder's `<round>.jsonc`, round by round), `safe` (files the safe playbook), `builtin` (the built-in operator, playing Easy). |
-| `seats[].arm` | no | A `builtin` seat's way of playing (decisions-log item 264): `easy`, the default; `never_vouch`, Easy that never presses a vouch; or `never_commission` (item 271), Easy that never puts a Stake on the roll. An arm is Easy with one choice changed, for the play harness's measures, not another difficulty; no other kind of seat takes the key. |
+| `seats[].doctrine` | no | The doctrine a `builtin` seat's Easy plays (S4's plan, section 8.4; decisions-log item 292): a `gp.v1.Doctrine` file, as a path from the repository root, read and checked when the scenario is read, whose `id` is its file's name less `.jsonc`. With none, the seat plays Easy's own, `library/doctrines/easy.jsonc`. The play harness's arms are doctrines under `scenarios/doctrines/` (items 264 and 271): `never_vouch.jsonc`, Easy's less its vouch card, and `never_commission.jsonc`, less its network card. An arm is Easy with one card taken out, for the play harness's measures, not another difficulty; a nightly arm's seat names none, and no other kind of seat takes the key. |
 | `seats[].playbook` | with `playbook` | Repository-relative path, by the path rule below. |
 | `seats[].sealed` | with `sealed` | Repository-relative path of a folder, by the same rule, holding `<round>.jsonc` for every round the file plays. |
 | `segments` | yes | One or more, `index` counting from 0. |

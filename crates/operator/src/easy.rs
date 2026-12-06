@@ -89,6 +89,7 @@ use pharmakos_proto::json::Json;
 
 use crate::candidates::{self, Candidate};
 use crate::compose::{self, Composed};
+use crate::doctrine::{Claim, Kind as GoalKind, Steward};
 use crate::playbook::{self, Declared};
 use crate::safe::{self, SafePlan};
 pub use crate::situation::PushUnread;
@@ -98,6 +99,7 @@ use crate::wire::{
     Call, Misread, Refused, Wire, array_of, bool_of, compact, int_of, malformed, object, string,
     text_of,
 };
+use pharmakos_proto::doctrine::Reading;
 
 // ---------------------------------------------------------------------------
 // Easy's row (spec section 14), and the thresholds with no rules row
@@ -548,6 +550,10 @@ pub struct Played {
     /// it: the Sentry's step then went without the kin-mark rows (S4's slice
     /// 2; decisions-log item 261).
     pub kin_unread: Option<Refused>,
+    /// The rote the doctrine's Sentry names for the core's grade, when the
+    /// library does not list it: the Sentry's step then went without it,
+    /// and without the vouch that rides with it (S4's plan, section 8.4).
+    pub rote_missing: Option<String>,
     /// What became of the round's network (S4's slice 3;
     /// [`crate::network`]).
     pub network: crate::NetworkRound,
@@ -664,78 +670,24 @@ pub struct Advice {
 // Easy
 // ---------------------------------------------------------------------------
 
-/// The Easy operator for one seat.
+/// The Easy operator for one seat: the mind Easy (its weights and its
+/// breadth, [`Tuning`] and the `EASY_*` constants) playing a doctrine
+/// ([`Steward`]; S4's plan, section 8.4). Easy's own doctrine is
+/// `library/doctrines/easy.jsonc`; the AI play harness's arms are doctrines
+/// too (`scenarios/doctrines/`), each Easy's with one card taken out.
 ///
 /// One instance per seat and nothing shared: it holds the rules text's rows
-/// and nothing else, so an instance carries no state from one seat or one
-/// round to the next.
+/// and its doctrine and nothing else, so an instance carries no state from
+/// one seat or one round to the next.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Easy {
     tuning: Tuning,
-    arm: Arm,
-}
-
-/// Which way of Easy's an instance plays: Easy itself, or one of the arms
-/// the AI play harness measures it against (decisions-log item 264). An arm
-/// differs from Easy in one named choice and plays the rest as Easy does.
-/// Only a scenario's seat names an arm; the lobby seats Easy.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Arm {
-    /// Easy as built.
-    #[default]
-    Easy,
-    /// Easy that never presses a vouch (S4's plan, section 7, slice 2's
-    /// "never vouch" arm): its Sentry step installs the kin-mark rote only at
-    /// a core already vouched (by the match's first-round setting), and
-    /// otherwise keeps the basic rote.
-    NeverVouch,
-    /// Easy that never puts a Stake on the roll (S4's plan, section 7, slice
-    /// 3's "never commission" arm): it vouches as Easy does, and writes no
-    /// network ([`crate::network`]).
-    NeverCommission,
-}
-
-impl Arm {
-    /// Every arm, in the order a refusal names them. `xtask`'s scenario check
-    /// holds its own copy (`SEAT_ARMS`), which `gamectl`'s tests hold to this.
-    pub const ALL: [Arm; 3] = [Arm::Easy, Arm::NeverVouch, Arm::NeverCommission];
-
-    /// The arm a scenario names, by [`Arm::name`].
-    #[must_use]
-    pub fn of_name(name: &str) -> Option<Arm> {
-        Arm::ALL.into_iter().find(|arm| arm.name() == name)
-    }
-
-    /// The arm's name, as a scenario writes it.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Arm::Easy => "easy",
-            Arm::NeverVouch => "never_vouch",
-            Arm::NeverCommission => "never_commission",
-        }
-    }
-
-    /// Whether the arm presses a vouch where Easy would.
-    #[must_use]
-    pub const fn vouches(self) -> bool {
-        matches!(self, Arm::Easy | Arm::NeverCommission)
-    }
-
-    /// Whether the arm writes Easy's network where it can
-    /// ([`crate::network`]): a commission by hand needs a vouch on the
-    /// record, so an arm that never vouches commissions only where the match's
-    /// first-round setting vouched both the core and a Stake beside it; on
-    /// the default setting no Stake but the core starts vouched, and it
-    /// writes nothing.
-    #[must_use]
-    pub const fn commissions(self) -> bool {
-        matches!(self, Arm::Easy | Arm::NeverVouch)
-    }
+    steward: Steward,
 }
 
 impl Easy {
-    /// An Easy operator scoring with the rows of this rules text.
+    /// An Easy operator scoring with the rows of this rules text and playing
+    /// Easy's own doctrine ([`Steward::easy`]).
     ///
     /// # Errors
     ///
@@ -744,21 +696,22 @@ impl Easy {
     pub fn new(rules_json: &str) -> Result<Easy, RulesError> {
         Ok(Easy {
             tuning: Tuning::read(rules_json)?,
-            arm: Arm::Easy,
+            steward: Steward::easy(),
         })
     }
 
-    /// The same operator playing `arm` ([`Arm`]).
+    /// The same mind playing `steward`: another doctrine, a ladder rung's or
+    /// a play harness arm's.
     #[must_use]
-    pub const fn with_arm(mut self, arm: Arm) -> Easy {
-        self.arm = arm;
+    pub fn playing(mut self, steward: Steward) -> Easy {
+        self.steward = steward;
         self
     }
 
-    /// The arm this instance plays.
+    /// The doctrine this instance plays.
     #[must_use]
-    pub const fn arm(&self) -> Arm {
-        self.arm
+    pub const fn steward(&self) -> &Steward {
+        &self.steward
     }
 
     /// What a route step costs on site, game milliseconds, as Easy prices
@@ -797,6 +750,7 @@ impl Easy {
             taps_unread: None,
             sentry: crate::SentryRound::NotWanted,
             kin_unread: None,
+            rote_missing: None,
             network: crate::NetworkRound::NotWanted,
         };
         match Situation::read(&mut wire, seat, Steps::Read) {
@@ -815,14 +769,81 @@ impl Easy {
         round
     }
 
+    /// The goals of the kinds some true card takes, each probe made only for
+    /// such a kind, so a doctrine never asks the gateway what it will not
+    /// play.
+    fn goals(
+        &self,
+        wire: &mut Wire<'_, '_>,
+        situation: &Situation,
+        kinds: crate::doctrine::Kinds,
+        round: &mut Played,
+    ) -> Vec<candidates::Goal> {
+        let (taps, taps_unread) = if kinds.holds(GoalKind::Tap) {
+            candidates::legal_taps(wire, situation, &self.tuning)
+        } else {
+            (Vec::new(), None)
+        };
+        round.taps_unread = taps_unread;
+        let post = if kinds.holds(GoalKind::Guard) {
+            candidates::defend_post(wire, situation)
+        } else {
+            candidates::Post::Unknown
+        };
+        let raid = if kinds.holds(GoalKind::Raid) {
+            candidates::raid_post(wire, situation)
+        } else {
+            candidates::Post::Unknown
+        };
+        // A raid on the place last seen reads whether a Survey post stands.
+        let survey = if kinds.holds(GoalKind::Survey) || kinds.holds(GoalKind::Raid) {
+            candidates::survey_post(wire, situation, &self.tuning)
+        } else {
+            candidates::Post::Unknown
+        };
+        candidates::enumerate(situation, &self.tuning, &taps, post, raid, survey, kinds)
+    }
+
+    /// The Sentry the round's card names, composed, or none: no card, or
+    /// a composition that failed, which `round` then says.
+    fn sentry(
+        &self,
+        wire: &mut Wire<'_, '_>,
+        situation: &Situation,
+        sites: &[[i32; 2]],
+        cards: &crate::doctrine::Round,
+        round: &mut Played,
+    ) -> Option<crate::sentry::Sentry> {
+        let rotes = cards.sentry.as_deref()?;
+        match crate::sentry::sentry(
+            wire,
+            situation,
+            &self.tuning,
+            sites,
+            cards.vouch,
+            rotes,
+            &mut crate::sentry::KinNotes {
+                unread: &mut round.kin_unread,
+                missing: &mut round.rote_missing,
+            },
+        ) {
+            Ok(sentry) => Some(sentry),
+            Err(why) => {
+                round.sentry = why;
+                None
+            }
+        }
+    }
+
     /// Plan and submit.
     fn plan(&self, wire: &mut Wire<'_, '_>, situation: &Situation, round: &mut Played) {
-        let (taps, taps_unread) = candidates::legal_taps(wire, situation, &self.tuning);
-        round.taps_unread = taps_unread;
-        let post = candidates::defend_post(wire, situation);
-        let raid = candidates::raid_post(wire, situation);
-        let survey = candidates::survey_post(wire, situation, &self.tuning);
-        let goals = candidates::enumerate(situation, &self.tuning, &taps, post, raid, survey);
+        // The doctrine's cards, each read against what the seat is told now:
+        // the claims on the round's purse in card order, and the rest.
+        let cards = self
+            .steward
+            .round(|reading| reads(situation, &self.tuning, reading));
+        let kinds = cards.kinds;
+        let goals = self.goals(wire, situation, kinds, round);
         // Declared before the estimates, since every candidate is priced from
         // the step it is composed as ([`crate::price`]).
         let declared = playbook::declare(wire, &situation.templates, &EASY_KNOWN_TEMPLATES);
@@ -833,14 +854,22 @@ impl Easy {
             &self.tuning,
             &declared,
             goals,
-            Some(round.failed_stones.known()),
+            // A stone is weighed only for a doctrine some true card of which
+            // takes one: a far feature is otherwise no goal.
+            kinds
+                .holds(GoalKind::Stone)
+                .then(|| round.failed_stones.known()),
         );
         round.estimates_refused.clone_from(&weighed.refused);
-        let evaluated = weighed.candidates;
+        let evaluated = candidates::of_kinds(weighed.candidates, kinds);
         round.fundable = compose::fundable(situation, &self.tuning, &evaluated, &declared);
         // No share to fill (a segment length past the arithmetic) is no goal:
         // the composition then fails and the safe playbook is submitted.
-        let spire = compose::spire(situation, &self.tuning);
+        let spire = if cards.claims.contains(&Claim::Spire) {
+            compose::spire(situation, &self.tuning)
+        } else {
+            None
+        };
         // Composed before funding, since its price is the gateway's answer;
         // funded last, from what the rest leave ([`crate::sentry`]). Its
         // ways include the site of every goal weighed, funded or not.
@@ -848,25 +877,13 @@ impl Easy {
             .iter()
             .map(|candidate| [candidate.place[0], candidate.place[1]])
             .collect();
-        let sentry = match crate::sentry::sentry(
-            wire,
-            situation,
-            &self.tuning,
-            &sites,
-            self.arm,
-            &mut round.kin_unread,
-        ) {
-            Ok(sentry) => Some(sentry),
-            Err(why) => {
-                round.sentry = why;
-                None
-            }
-        };
+        let sentry = self.sentry(wire, situation, &sites, &cards, round);
         let compose_with = |sentry: Option<&crate::sentry::Sentry>| {
             compose::compose(
                 situation,
                 &self.tuning,
                 &evaluated,
+                &cards.claims,
                 spire.as_ref(),
                 sentry,
                 &declared,
@@ -898,7 +915,8 @@ impl Easy {
                 _ => (text, round.sentry.clone()),
             };
             // Last, the network's steps ([`crate::network`]).
-            let (sealed, network) = seal_with_network(wire, situation, self.arm, &mut text);
+            let (sealed, network) =
+                seal_with_network(wire, situation, cards.network, cards.vouch, &mut text);
             round.network = network;
             round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
                 (true, true, _, true) => crate::SentryRound::Withdrawn,
@@ -950,6 +968,7 @@ impl Easy {
                 post,
                 raid,
                 candidates::Post::Unknown,
+                crate::doctrine::Kinds::all(),
             );
             let declared =
                 playbook::declare(&mut wire, &situation.templates, &EASY_KNOWN_TEMPLATES);
@@ -979,6 +998,25 @@ impl Easy {
         }
         advice.calls = wire.calls();
         advice
+    }
+}
+
+/// Whether a doctrine card's reading holds for the seat now, from what it is
+/// told ([`crate::doctrine::Reading`]).
+fn reads(situation: &Situation, tuning: &Tuning, reading: Reading) -> bool {
+    match reading {
+        Reading::Always => true,
+        // No core shown is no threat at the core; every sum is whole.
+        Reading::ThreatAtCore => {
+            candidates::core_threat_whole(situation, tuning).is_some_and(|threat| threat > 0)
+        }
+        Reading::SightingsStale => candidates::sightings_stale(situation, tuning),
+        Reading::SpireLicence => situation.spire_licensed,
+        Reading::Treasury(compare) => compare.holds(i128::from(situation.economy.treasury)),
+        // Two `i64`s apart, in `i128`: the difference always fits.
+        Reading::KwHeadroom(compare) => compare
+            .holds(i128::from(situation.economy.supply_kw) - i128::from(situation.economy.draw_kw)),
+        Reading::Round(compare) => compare.holds(i128::from(situation.round)),
     }
 }
 
@@ -1103,12 +1141,15 @@ fn arc_checked(
     sentry: &crate::sentry::Sentry,
     step: &str,
 ) -> (String, crate::SentryRound) {
-    let sealed = |facing: u32, by_fix: bool| match sentry.action {
+    let sealed = |facing: u32, by_fix: bool| match &sentry.action {
         crate::sentry::Action::Raise if by_fix => crate::SentryRound::Turned { facing },
         crate::sentry::Action::Raise => crate::SentryRound::Raised { facing },
-        crate::sentry::Action::Turn { from } => crate::SentryRound::Faced { from, facing },
+        crate::sentry::Action::Turn { from } => crate::SentryRound::Faced {
+            from: *from,
+            facing,
+        },
         crate::sentry::Action::Recycle => crate::SentryRound::Recycled { facing },
-        crate::sentry::Action::Kin(_) => crate::SentryRound::Kinned { facing },
+        crate::sentry::Action::Kin { .. } => crate::SentryRound::Kinned { facing },
     };
     let (kept, at) = match arc_warning(report) {
         Ok(None) => return (text, sealed(sentry.facing, false)),
@@ -1310,12 +1351,17 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
 fn seal_with_network(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
-    arm: Arm,
+    commissions: bool,
+    vouches: bool,
     text: &mut String,
 ) -> (bool, crate::NetworkRound) {
-    let (with, network) = match crate::network::network(wire, situation, arm) {
-        Ok(network) => networked(wire, text, network),
-        Err(why) => (None, why),
+    let (with, network) = if commissions {
+        match crate::network::network(wire, situation, vouches) {
+            Ok(network) => networked(wire, text, network),
+            Err(why) => (None, why),
+        }
+    } else {
+        (None, crate::NetworkRound::NotWanted)
     };
     let sealed = match with {
         Some(with) => {

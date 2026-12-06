@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// easy.jsonc: Easy's doctrine, the built-in opponent written as the cards it
+// plays a round by (decisions-log item 290 (1); S4's plan, section 8.4).
+//
+// A doctrine is the Steward's list: the mind that writes a seat's orders in
+// each Lull reads it from the top, and each card whose reading is true adds
+// its play's steps to the round's route while the route has room. A pool is a
+// run of cards whose plays compete for that room by worth over time. The
+// Steward never runs in the Push: what it writes is a playbook, checked by
+// the Ledger like yours.
+//
+// Card 1 queues the Resonance Spire at the core once the licence is held.
+// Card 2 is the pool: a guard post beside the core, a Survey post when what
+// it knows of its enemy has gone stale, a raid on what it has seen, the
+// seams and vents it does not cover, the vents it can tap, and a stepping
+// stone toward what it cannot reach yet. Card 3 raises a Sentry beside the
+// core, facing away from where its own units walk, on the basic rote, and on
+// the kin-mark rote once the core is vouched. Card 4 vouches for the core by
+// hand once the Ledger has entered it. Card 5 puts the core and a Stake beside
+// it on the roll and joins them by buried cable.
+//
+// How many places Easy weighs and how much of the segment its route fills are
+// the mind's, not the doctrine's: the same cards played by a harder mind look
+// further. Its weakness is whatever the arena shows.
+//
+// A file in this folder is one `gp.v1.Doctrine`. Its `id` is its file's name
+// without the extension.
+{
+  "schema_version": {"major": 1},
+  "id": "easy",
+  "title": "Easy",
+  "note": "Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.",
+  "cards": [
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "what is worth the time", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
+        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
+        {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }},
+    {"label": "a home Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [
+        {"grade": "UNKEYED", "rote": "sentry.basic"},
+        {"grade": "VOUCHED", "rote": "sentry.kin"}
+      ]
+    }}},
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}}
+  ]
+}

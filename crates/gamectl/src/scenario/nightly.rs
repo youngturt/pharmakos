@@ -343,7 +343,7 @@ pub fn play_seeds(
                 kind: if seat == arm_seat {
                     SeatKind::Playbook(arm.clone())
                 } else {
-                    SeatKind::Builtin(pharmakos_operator::Arm::Easy)
+                    SeatKind::Builtin(None)
                 },
             })
             .collect();
@@ -817,7 +817,7 @@ mod tests {
         };
         let builtin = |seat| Seat {
             seat,
-            kind: SeatKind::Builtin(pharmakos_operator::Arm::Easy),
+            kind: SeatKind::Builtin(None),
         };
         for (seats, wanted) in [
             (vec![playbook(0), builtin(1)], true),

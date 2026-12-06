@@ -284,6 +284,17 @@ pub fn operator_kin_unread(method: &str, code: &str, message: &str) -> String {
     )
 }
 
+/// A built-in seat's doctrine names a Sentry rote the library does not
+/// list, so its Sentry's step went without it (S4's plan, section 8.4).
+#[must_use]
+pub fn operator_rote_missing(rote: &str) -> String {
+    format!(
+        "The doctrine's Sentry names the rote {}, which the library does not list, so the \
+         Sentry's step neither installed it nor vouched for the core.",
+        pharmakos_proto::json::grammar::quoted(rote)
+    )
+}
+
 /// A built-in seat's network rows were not written: the gateway refused a
 /// call composing or checking them, or answered one malformed (S4's slice
 /// 3; decisions-log item 271).

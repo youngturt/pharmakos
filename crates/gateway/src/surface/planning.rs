@@ -2286,6 +2286,8 @@ const fn refused_reason(
         Refusal::RoteNamedOtherwise => Reason::RoteNamedOtherwise,
         Refusal::RoteIdTaken => Reason::RoteIdTaken,
         Refusal::OverTheCount => Reason::OverTheCount,
+        Refusal::NotADoctrine => Reason::NotADoctrine,
+        Refusal::DoctrineNamedOtherwise => Reason::DoctrineNamedOtherwise,
     }
 }
 

@@ -156,7 +156,7 @@ const MAP_KEYS: &[&str] = &["seed", "generator"];
 /// `xtask/src/scenario.rs`'s `MAX_SEGMENT_MS` holds the same number, so the two
 /// readers refuse the same files.
 pub const MAX_SEGMENT_MS: i32 = 480_000;
-const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed", "arm"];
+const SEAT_KEYS: &[&str] = &["seat", "kind", "playbook", "sealed", "doctrine"];
 const SEGMENT_KEYS: &[&str] = &["index", "length_ms", "note"];
 const EVENT_FIRED_KEYS: &[&str] = &["assert", "event", "seat", "by_tick", "note"];
 const HASH_CHAIN_KEYS: &[&str] = &["assert", "golden", "note"];
@@ -197,11 +197,27 @@ pub enum SeatKind {
     /// scenario format has no `operator` key to name another; the key waits
     /// for one.
     ///
-    /// Its optional `arm` key names one of the ways of Easy the play harness
-    /// measures it against ([`pharmakos_operator::Arm`]; decisions-log item
-    /// 264): `easy`, the default, `never_vouch` or `never_commission` (item
-    /// 271). An arm is Easy with one choice changed, not another difficulty.
-    Builtin(pharmakos_operator::Arm),
+    /// Its optional `doctrine` key names the doctrine Easy's mind plays, a
+    /// `gp.v1.Doctrine` file, as a path from the repository root, read and
+    /// checked when the scenario is read (S4's plan, section 8.4): the play
+    /// harness's arms are doctrines (`scenarios/doctrines/`, decisions-log
+    /// items 264 and 271), each Easy's with one card taken out. With none,
+    /// the seat plays Easy's own doctrine (`library/doctrines/easy.jsonc`).
+    Builtin(Option<SeatDoctrine>),
+}
+
+/// A doctrine a `builtin` seat plays: the file it was read from, as a path
+/// from the repository root, the doctrine, checked, and its canonical JSON,
+/// which a result names it by.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SeatDoctrine {
+    /// The file, as the scenario names it.
+    pub path: String,
+    /// The doctrine.
+    pub steward: pharmakos_operator::doctrine::Steward,
+    /// Its canonical proto JSON: exactly what was read, whatever the file
+    /// holds by the time a result is read.
+    pub canonical: Json,
 }
 
 /// One seat of the match.
@@ -616,10 +632,10 @@ fn check_arm_seats(seats: &[Seat], problems: &mut Problems) {
     // The nightly measures its arm against Easy itself, and its bands are
     // Easy's (decisions-log item 264).
     for (index, seat) in seats.iter().enumerate() {
-        if matches!(seat.kind, SeatKind::Builtin(arm) if arm != pharmakos_operator::Arm::Easy) {
+        if matches!(seat.kind, SeatKind::Builtin(Some(_))) {
             problems.at(
-                &format!("/seats/{index}/arm"),
-                "a nightly arm's `builtin` seat is Easy itself, so it names no other arm",
+                &format!("/seats/{index}/doctrine"),
+                "a nightly arm's `builtin` seat is Easy itself, so it names no doctrine",
             );
         }
     }
@@ -821,10 +837,10 @@ fn read_kind(root: &Path, base: &str, seat: &Json, problems: &mut Problems) -> O
             format!("a `{kind}` seat {why}, so it takes no `{key}`"),
         );
     }
-    if kind != "builtin" && seat.get("arm").is_some() {
+    if kind != "builtin" && seat.get("doctrine").is_some() {
         problems.at(
-            &format!("{base}/arm"),
-            format!("a `{kind}` seat is not the built-in operator, so it takes no `arm`"),
+            &format!("{base}/doctrine"),
+            format!("a `{kind}` seat is not the built-in operator, so it takes no `doctrine`"),
         );
     }
     match kind {
@@ -853,27 +869,101 @@ fn read_kind(root: &Path, base: &str, seat: &Json, problems: &mut Problems) -> O
             Some(SeatKind::Playbook(relative.clone()))
         }
         "safe" => Some(SeatKind::Safe),
-        _ => match seat.get("arm") {
-            None => Some(SeatKind::Builtin(pharmakos_operator::Arm::Easy)),
-            Some(Json::String(name)) if pharmakos_operator::Arm::of_name(name).is_some() => {
-                pharmakos_operator::Arm::of_name(name).map(SeatKind::Builtin)
+        _ => match seat.get("doctrine") {
+            None => Some(SeatKind::Builtin(None)),
+            Some(Json::String(relative)) => {
+                let pointer = format!("{base}/doctrine");
+                check_path(root, &pointer, relative, true, problems);
+                if leaves_the_repository(relative) || !root.join(relative).is_file() {
+                    return None;
+                }
+                if relative.strip_suffix(".jsonc").is_none() {
+                    problems.at(
+                        &pointer,
+                        "a doctrine file's name is its doctrine's id and `.jsonc`",
+                    );
+                    return None;
+                }
+                seat_doctrine(root, &pointer, relative, problems)
+                    .map(|doctrine| SeatKind::Builtin(Some(doctrine)))
             }
             Some(_) => {
-                let names: Vec<&str> = pharmakos_operator::Arm::ALL
-                    .iter()
-                    .map(|arm| arm.name())
-                    .collect();
                 problems.at(
-                    &format!("{base}/arm"),
-                    format!(
-                        "must be one of {}: the way of Easy the seat plays",
-                        names.join(", ")
-                    ),
+                    &format!("{base}/doctrine"),
+                    "a `builtin` seat's `doctrine` names a doctrine file, as a path from the \
+                     repository root",
                 );
                 None
             }
         },
     }
+}
+
+/// The doctrine at `relative`, read and checked, its Sentry's rotes each one
+/// the repository's library ships for the `sentry` machine, or the problem
+/// that says why it is not one.
+fn seat_doctrine(
+    root: &Path,
+    pointer: &str,
+    relative: &str,
+    problems: &mut Problems,
+) -> Option<SeatDoctrine> {
+    use pharmakos_plan_core::library::{DoctrineRefusal, Refusal};
+    let named = pharmakos_proto::json::grammar::escaped(relative);
+    let read = match pharmakos_plan_core::library::doctrine_file(&root.join(relative)) {
+        Ok(read) => read,
+        Err(DoctrineRefusal::Shape(refused)) => {
+            problems.at(pointer, format!("`{named}` is refused: {refused}"));
+            return None;
+        }
+        Err(DoctrineRefusal::File(refusal)) => {
+            let why = match refusal {
+                Refusal::TooLarge => "is past the size a doctrine file may have",
+                Refusal::DoctrineNamedOtherwise => {
+                    "holds a doctrine whose `id` is not its file's name less `.jsonc`"
+                }
+                Refusal::NotADoctrine
+                | Refusal::NotAPlaybook
+                | Refusal::NotARote
+                | Refusal::RoteNamedOtherwise => "is not one doctrine this build reads",
+                Refusal::Unreadable | Refusal::RoteIdTaken | Refusal::OverTheCount => {
+                    "could not be read"
+                }
+            };
+            problems.at(pointer, format!("`{named}` {why}"));
+            return None;
+        }
+    };
+    let steward = pharmakos_operator::doctrine::Steward::checked(read.checked);
+    let Ok((shipped, _refused)) = pharmakos_plan_core::library::rotes(&root.join("library")) else {
+        problems.at(
+            pointer,
+            format!("the library's rotes could not be read to check `{named}`'s Sentry"),
+        );
+        return None;
+    };
+    let mut unlisted = false;
+    for rote in steward.sentry_rotes() {
+        if !shipped
+            .iter()
+            .any(|listed| listed.id == rote && listed.machine == "sentry")
+        {
+            problems.at(
+                pointer,
+                format!(
+                    "`{named}`'s Sentry names the rote `{}`, which the library does not ship \
+                     for the Sentry",
+                    pharmakos_proto::json::grammar::escaped(rote)
+                ),
+            );
+            unlisted = true;
+        }
+    }
+    (!unlisted).then(|| SeatDoctrine {
+        path: relative.to_owned(),
+        steward,
+        canonical: read.canonical,
+    })
 }
 
 fn read_segments(json: &Json, problems: &mut Problems) -> Vec<Segment> {

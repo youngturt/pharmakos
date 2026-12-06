@@ -995,11 +995,11 @@ fn easy_for_builtin(root: &Path, scenario: &Scenario) -> Result<Option<EasyOpera
             &error.to_string(),
         ))
     })?;
-    // Each `builtin` seat plays the arm its file names (decisions-log item
-    // 264), Easy itself by default.
+    // Each `builtin` seat plays the doctrine its file names (decisions-log
+    // item 264; S4's plan, section 8.4), Easy's own by default.
     for seat in &scenario.seats {
-        if let SeatKind::Builtin(arm) = seat.kind {
-            factory.set_arm(seat.seat, arm);
+        if let SeatKind::Builtin(Some(doctrine)) = &seat.kind {
+            factory.set_doctrine(seat.seat, doctrine.steward.clone());
         }
     }
     Ok(Some(factory))

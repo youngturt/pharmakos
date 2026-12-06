@@ -121,6 +121,7 @@ use crate::tuning::Tuning;
 use crate::wire::{
     Misread, Refused, Wire, array_of, malformed, number, object, string, text_of, voxel_json,
 };
+use pharmakos_proto::doctrine::Grade;
 
 /// How many columns out from the core Easy's Sentry stands.
 ///
@@ -154,13 +155,33 @@ pub(crate) const TURN_SENTRY: &str = "turn_sentry";
 /// The recycling step's label.
 pub(crate) const RECYCLE_SENTRY: &str = "recycle_sentry";
 
-/// The step's label that installs the kin-mark rote at the core (vouching
-/// for it first when it must) alone, for a Sentry that stands facing clear.
+/// The step's label that installs the kin-mark rote, [`KIN_ROTE`], at the
+/// core (vouching for it first when it must) alone, for a Sentry that stands
+/// facing clear.
 pub(crate) const KIN_SENTRY: &str = "kin_mark";
+
+/// The same step's label for any other rote a doctrine names: `kin_mark`
+/// names the kin-mark rote's step only.
+pub(crate) const ROTE_SENTRY: &str = "sentry_rote";
 
 /// The library rote Easy installs at its core once it may be vouched
 /// (decisions-log item 261).
 pub(crate) const KIN_ROTE: &str = "sentry.kin";
+
+/// The rote every Sentry runs until another is installed: the machine's
+/// built-in default (`library/rotes/sentry.basic.jsonc`), which a doctrine's
+/// Sentry at a grade that lists it never installs.
+pub(crate) const BASIC_ROTE: &str = pharmakos_proto::doctrine::BASIC_SENTRY_ROTE;
+
+/// What a Sentry's kin rows could not be, for the round's report: the
+/// vocabulary read the gateway refused, and the rote the doctrine names that
+/// the library does not list.
+pub(crate) struct KinNotes<'round> {
+    /// The refused read ([`crate::easy::Played::kin_unread`]).
+    pub(crate) unread: &'round mut Option<Refused>,
+    /// The rote not listed ([`crate::easy::Played::rote_missing`]).
+    pub(crate) missing: &'round mut Option<String>,
+}
 
 /// What a Sentry step writes at the core for the kin-mark rote.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -171,11 +192,13 @@ pub(crate) enum Kin {
     VouchAndInstall,
 }
 
-/// The kin-mark rows, first in the Sentry's step, and which they are.
+/// The kin-mark rows, first in the Sentry's step, which they are and the
+/// rote they install.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct KinRows {
     rows: Vec<Json>,
     kin: Kin,
+    rote: String,
 }
 
 /// What became of a round's Sentry.
@@ -286,7 +309,7 @@ pub enum SentryFault {
 }
 
 /// What a round's Sentry step does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Action {
     /// Raises one beside the core.
     Raise,
@@ -297,9 +320,14 @@ pub(crate) enum Action {
     },
     /// Recycles the one that stands, hemmed in, by taking its target out.
     Recycle,
-    /// Installs the kin-mark rote at the core (vouching for it first when it
-    /// must), for the one that stands facing clear.
-    Kin(Kin),
+    /// Installs a rote at the core (vouching for it first when it must), for
+    /// the one that stands facing clear.
+    Kin {
+        /// What the rows write.
+        kin: Kin,
+        /// The rote they install.
+        rote: String,
+    },
 }
 
 /// A Sentry step composed for this round, before funding.
@@ -325,7 +353,7 @@ pub(crate) struct Sentry {
     /// draw nothing more.
     pub(crate) draw_kw: i64,
     /// The kin-mark rows its step starts with, if any.
-    pub(crate) kin: Option<Kin>,
+    pub(crate) kin: Option<(Kin, String)>,
 }
 
 /// The round's Sentry step, composed through the gateway when it raises one,
@@ -338,8 +366,9 @@ pub(crate) fn sentry(
     situation: &Situation,
     tuning: &Tuning,
     sites: &[[i32; 2]],
-    arm: crate::easy::Arm,
-    kin_unread: &mut Option<Refused>,
+    vouches: bool,
+    rotes: &[(Grade, String)],
+    notes: &mut KinNotes<'_>,
 ) -> Result<Sentry, SentryRound> {
     let arithmetic = SentryRound::NotComposed(SentryFault::Arithmetic);
     let core = situation.core().ok_or(SentryRound::NotWanted)?;
@@ -366,7 +395,7 @@ pub(crate) fn sentry(
     if let Some(standing) = situation.own_sentry_standing() {
         let [x, y, _] = standing.at;
         let clear = clear_from([x, y]).ok_or_else(|| arithmetic.clone())?;
-        let kin = kin_rows(wire, situation, arm, kin_unread);
+        let kin = kin_rows(wire, situation, vouches, rotes, notes);
         return match turned(&core.id, standing, clear, order, tuning, kin.as_ref())? {
             Some(turn) => Ok(turn),
             None => recycled(wire, &core.id, standing, clear, tuning),
@@ -395,7 +424,7 @@ pub(crate) fn sentry(
         }
     }
     let (facing, column, clear) = chosen.ok_or(SentryRound::NoClearFacing)?;
-    let kin = kin_rows(wire, situation, arm, kin_unread);
+    let kin = kin_rows(wire, situation, vouches, rotes, notes);
     let stale = sentry_targets(wire, &core.id).map_err(SentryRound::Refused)?;
     let answer = wire
         .call(
@@ -431,33 +460,48 @@ pub(crate) fn sentry(
         time_ms,
         cost_dollars: tuning.sentry_cost_dollars,
         draw_kw: tuning.sentry_draw_kw,
-        kin: kin.map(|kin| kin.kin),
+        kin: kin.map(|kin| (kin.kin, kin.rote)),
     })
 }
 
-/// The kin-mark rows for the core's step, as the core's holdfast allows:
-/// `None` when the view does not tell the core's holdfast, when the core is
-/// not yet entered (a vouch there would be refused, and the rote's cards
-/// would be skipped at an Unkeyed Stake), when the library holds no
-/// [`KIN_ROTE`], and when the vocabulary read is refused or does not read,
-/// which is put in `unread`. An arm that never vouches
-/// ([`crate::easy::Arm::NeverVouch`]) has rows only at a core vouched
-/// already.
+/// The rows that install the doctrine's rote for the core's grade
+/// (`rotes`, the doctrine's `raise_sentry` card: the rote of the highest
+/// grade listed at or below the grade in force), first in the core's step,
+/// a vouch by hand before it when the doctrine vouches (`vouches`) and the
+/// Ledger has entered the core. `None` when the view does not tell the core's
+/// holdfast; when the rote for the grade is the built-in default,
+/// [`BASIC_ROTE`], which every Sentry runs until another is installed, or
+/// none is listed (a doctrine that vouches never has either at the vouched
+/// grade: `pharmakos_proto::doctrine::check` refuses it); when the library
+/// holds no such rote, which is put in `notes.missing`; and when the
+/// vocabulary read is refused or does not read, which is put in
+/// `notes.unread`.
+/// A doctrine that never vouches (`scenarios/doctrines/never_vouch.jsonc`)
+/// has a vouched grade's rows only at a core vouched already.
 fn kin_rows(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
-    arm: crate::easy::Arm,
-    unread: &mut Option<Refused>,
+    vouches: bool,
+    rotes: &[(Grade, String)],
+    notes: &mut KinNotes<'_>,
 ) -> Option<KinRows> {
-    let kin = match situation.core_hold()? {
-        Hold::Vouched | Hold::Commissioned => Kin::Install,
-        Hold::Entered if arm.vouches() => Kin::VouchAndInstall,
-        Hold::Entered | Hold::NotEntered => return None,
+    let (kin, grade) = match situation.core_hold()? {
+        Hold::Vouched => (Kin::Install, Grade::Vouched),
+        Hold::Commissioned => (Kin::Install, Grade::Commissioned),
+        Hold::Entered if vouches => (Kin::VouchAndInstall, Grade::Vouched),
+        Hold::Entered | Hold::NotEntered => (Kin::Install, Grade::Unkeyed),
     };
-    let install = match kin_rote_row(wire) {
-        Ok(row) => row?,
+    let rote = pharmakos_proto::doctrine::rote_at(rotes, grade)
+        .filter(|rote| *rote != BASIC_ROTE)?
+        .to_owned();
+    let install = match rote_row(wire, &rote) {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            *notes.missing = Some(rote);
+            return None;
+        }
         Err(refused) => {
-            *unread = Some(refused);
+            *notes.unread = Some(refused);
             return None;
         }
     };
@@ -469,30 +513,29 @@ fn kin_rows(
         )]));
     }
     rows.push(install);
-    Some(KinRows { rows, kin })
+    Some(KinRows { rows, kin, rote })
 }
 
-/// The install row of the library's kin-mark rote ([`KIN_ROTE`]), as
-/// `get_vocabulary`'s rotes send it: `None` when the library holds no such
-/// rote.
+/// The install row of the library's rote `id`, as `get_vocabulary`'s rotes
+/// send it: `None` when the library holds no such rote.
 ///
 /// # Errors
 ///
 /// The gateway's refusal of `get_vocabulary`, or `MALFORMED` for an answer
-/// whose rotes, or whose kin-mark rote's row, do not read.
-fn kin_rote_row(wire: &mut Wire<'_, '_>) -> Result<Option<Json>, Refused> {
+/// whose rotes, or whose rote's row, do not read.
+fn rote_row(wire: &mut Wire<'_, '_>, id: &str) -> Result<Option<Json>, Refused> {
     let answer = wire.call("get_vocabulary", object(Vec::new()))?;
     let rotes = array_of(&answer, "rotes").map_err(|misread| misread.refused("get_vocabulary"))?;
     let Some(entry) = rotes
         .iter()
-        .find(|entry| text_of(entry, "name").is_ok_and(|name| name == KIN_ROTE))
+        .find(|entry| text_of(entry, "name").is_ok_and(|name| name == id))
     else {
         return Ok(None);
     };
     let row_text =
         text_of(entry, "skeleton_json").map_err(|misread| misread.refused("get_vocabulary"))?;
     let row = pharmakos_proto::json::read(row_text)
-        .map_err(|_| malformed("get_vocabulary", "the kin-mark rote's row is not JSON"))?;
+        .map_err(|_| malformed("get_vocabulary", "the rote's row is not JSON"))?;
     Ok(Some(row))
 }
 
@@ -520,19 +563,27 @@ fn turned(
                 facing: standing.facing,
             });
         };
-        let step = at_core(KIN_SENTRY, core, kin.rows.clone());
+        let label = if kin.rote == KIN_ROTE {
+            KIN_SENTRY
+        } else {
+            ROTE_SENTRY
+        };
+        let step = at_core(label, core, kin.rows.clone());
         let time_ms = crate::price::step_ms(&step, tuning)
             .ok_or(SentryRound::NotComposed(SentryFault::Unpriced))?;
         return Ok(Some(Sentry {
             core: core.to_owned(),
-            action: Action::Kin(kin.kin),
+            action: Action::Kin {
+                kin: kin.kin,
+                rote: kin.rote.clone(),
+            },
             step,
             facing: standing.facing,
             clear,
             time_ms,
             cost_dollars: 0,
             draw_kw: 0,
-            kin: Some(kin.kin),
+            kin: Some((kin.kin, kin.rote.clone())),
         }));
     }
     let Some(facing) = order.into_iter().find(|facing| open(*facing)) else {
@@ -557,7 +608,7 @@ fn turned(
         time_ms,
         cost_dollars: 0,
         draw_kw: 0,
-        kin: kin.map(|kin| kin.kin),
+        kin: kin.map(|kin| (kin.kin, kin.rote.clone())),
     }))
 }
 
@@ -905,16 +956,25 @@ const fn unit_of(facing: u32) -> [i32; 2] {
 /// PLACEHOLDER: the wording is the operator's, in English, until the one string table exists — owner, S6
 pub(crate) fn sentry_why(sentry: &Sentry) -> String {
     let said = sentry_action_why(sentry);
-    match sentry.kin {
-        Some(kin) if !matches!(sentry.action, Action::Kin(_)) => {
-            format!("{} {said}", kin_why(&sentry.core, kin))
+    match &sentry.kin {
+        Some((kin, rote)) if !matches!(sentry.action, Action::Kin { .. }) => {
+            format!("{} {said}", kin_why(&sentry.core, *kin, rote))
         }
         _ => said,
     }
 }
 
-/// The kin-mark rows' sentence (decisions-log item 261).
-fn kin_why(core: &str, kin: Kin) -> String {
+/// The rows' sentence: the kin-mark rote's own (decisions-log item 261), or
+/// another rote's install.
+fn kin_why(core: &str, kin: Kin, rote: &str) -> String {
+    if rote != KIN_ROTE {
+        return match kin {
+            Kin::VouchAndInstall => {
+                format!("Vouch for the core {core} by hand and install {rote} there.")
+            }
+            Kin::Install => format!("Install {rote} at the core {core}."),
+        };
+    }
     let first = match kin {
         Kin::VouchAndInstall => {
             format!("Vouch for the core {core} by hand and install {KIN_ROTE} there")
@@ -929,11 +989,11 @@ fn kin_why(core: &str, kin: Kin) -> String {
 
 /// The Sentry step's own sentence, before the kin-mark rows'.
 fn sentry_action_why(sentry: &Sentry) -> String {
-    match sentry.action {
-        Action::Kin(kin) => format!(
+    match &sentry.action {
+        Action::Kin { kin, rote } => format!(
             "Your Sentry stands facing {}, clear of your own ways. {}",
             facing_word(sentry.facing),
-            kin_why(&sentry.core, kin)
+            kin_why(&sentry.core, *kin, rote)
         ),
         Action::Raise => format!(
             "Raise a Sentry beside the core {}, facing {}, where none of your own units walk, \
@@ -946,7 +1006,7 @@ fn sentry_action_why(sentry: &Sentry) -> String {
         Action::Turn { from } => format!(
             "Turn your Sentry from {} to {} at the core {}, so its arc holds none of the ways \
              your own units walk.",
-            facing_word(from),
+            facing_word(*from),
             facing_word(sentry.facing),
             sentry.core
         ),

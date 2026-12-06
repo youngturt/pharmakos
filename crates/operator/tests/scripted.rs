@@ -28,13 +28,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use pharmakos_operator::doctrine::Steward;
 use pharmakos_operator::easy::{
     ARC_CALLS, CARRIED_DRAFT_ID, CORE_DIG_MAX_DEPTH, EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET,
     EASY_CANDIDATES, LAST_SEAL_CALLS, PAGES_MAX, RAID_FORCE_SIZE, RAID_TARGETS_MAX,
     SAFE_MAX_RAISED, STONE_CALLS, STONE_TARGETS_MAX, SURVEY_PROBE_CALLS, TAP_PROBE_LISTED_FLOOR,
     TAP_PROBE_VERIFIES,
 };
-use pharmakos_operator::easy::{Arm, KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
+use pharmakos_operator::easy::{KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
 use pharmakos_operator::{
     Easy, FailedStones, NetworkRound, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread,
     Submitted, TapsUnread,
@@ -5844,6 +5845,41 @@ fn a_standing_sentry_gets_the_kin_mark_rows_in_a_step_of_their_own_or_its_turn()
     assert!(!compacted.contains("VOUCH"), "{compacted}");
 }
 
+/// A doctrine's other rote, installed at a standing Sentry's core alone, is
+/// its own step, `sentry_rote`, said by the rote's name: `kin_mark` names the
+/// kin-mark rote's step only.
+#[test]
+fn another_rote_at_a_standing_sentry_is_a_step_of_its_own_name() {
+    let mut world = kin(
+        standing_at(guarded([-12, 0]), [32, 28], 49_152),
+        ("vouched", None),
+    );
+    world.rotes = Some(vec![(
+        "sentry.mark",
+        KIN_ROW.replace("sentry.kin", "sentry.mark"),
+    )]);
+    let steward = doctrine_of(
+        r#"{"when": {"always": {}}, "play": {"raise_sentry": {"site": {"kind": "CORE"}, "rotes": [{"grade": "VOUCHED", "rote": "sentry.mark"}]}}}"#,
+    );
+    let (script, played) = play_arm(world, steward);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.sentry, SentryRound::Kinned { facing: 2 });
+    assert!(steps_labelled(&script.transcript, "kin_mark").is_empty());
+    let steps = steps_labelled(&script.transcript, "sentry_rote");
+    let step = steps.first().expect("the rote's step");
+    assert_eq!(row_kinds(step), ["install_rote"]);
+    assert!(
+        compact(step).contains(r#""id": "sentry.mark""#),
+        "{}",
+        compact(step)
+    );
+    assert!(
+        played.why.contains("Install sentry.mark at the core b_00."),
+        "{}",
+        played.why
+    );
+}
+
 /// A refused vocabulary read leaves the kin-mark rows out, says so in the
 /// round's report, and costs the round nothing else: the Sentry is raised.
 /// A library with no `sentry.kin` leaves them out with nothing to say.
@@ -6104,11 +6140,42 @@ fn networked(stakes: &[(&str, [i32; 2], &'static str, Option<bool>)]) -> Script 
     world
 }
 
-/// Play one round of `arm` against a script.
-fn play_arm(mut script: Script, arm: Arm) -> (Script, pharmakos_operator::Played) {
+/// Easy's doctrine without the card labelled `label`: the play harness's
+/// arms (`scenarios/doctrines/`), read here from the library's file, its
+/// whole-line comments left out, since this crate reads no JSONC.
+fn easy_without(label: &str) -> Steward {
+    let text = include_str!("../../../library/doctrines/easy.jsonc");
+    let json: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let mut doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes");
+    let before = doctrine.cards.len();
+    doctrine.cards.retain(|card| card.label != label);
+    assert_eq!(
+        doctrine.cards.len() + 1,
+        before,
+        "Easy has a card {label:?}"
+    );
+    Steward::of(&doctrine).expect("an arm is a doctrine")
+}
+
+/// Easy's doctrine with no vouch card: the "never vouch" arm.
+fn never_vouch() -> Steward {
+    easy_without("trust the core")
+}
+
+/// Easy's doctrine with no network card: the "never commission" arm.
+fn never_commission() -> Steward {
+    easy_without("the network")
+}
+
+/// Play one round of `steward` against a script.
+fn play_arm(mut script: Script, steward: Steward) -> (Script, pharmakos_operator::Played) {
     let mut easy = Easy::new(&rules_json())
         .expect("the rules text reads")
-        .with_arm(arm);
+        .playing(steward);
     let seat = script.seat;
     let mut call = |method: &str, params: Json| script.answer(method, &params);
     let played = easy.play(seat, &mut call);
@@ -6407,18 +6474,18 @@ fn a_refused_list_read_writes_no_network() {
 fn the_arms_commission_as_named() {
     let (script, played) = play_arm(
         networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]),
-        Arm::NeverCommission,
+        never_commission(),
     );
     assert_eq!(played.network, NetworkRound::NotWanted);
     assert!(network_steps(&script.transcript).is_empty());
     let (_, played) = play_arm(
         networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]),
-        Arm::NeverVouch,
+        never_vouch(),
     );
     assert_eq!(played.network, NetworkRound::NoPartner);
     let (script, played) = play_arm(
         networked(&[("b_01", [-12, 0], "vouched", None)]),
-        Arm::NeverVouch,
+        never_vouch(),
     );
     assert_eq!(
         played.network,
@@ -6449,4 +6516,239 @@ fn a_pressed_grade_no_higher_than_the_grade_in_force_is_malformed() {
         played.refused.map(|refused| (refused.method, refused.code)),
         Some((String::from("get_view"), String::from("MALFORMED")))
     );
+}
+
+// ---------------------------------------------------------------------------
+// A doctrine's cards: lone cards, the probes a doctrine asks for, readings
+// (decisions-log item 292 (4))
+// ---------------------------------------------------------------------------
+
+/// A doctrine of `cards`, checked.
+fn doctrine_of(cards: &str) -> Steward {
+    let text = format!(
+        r#"{{"schema_version": {{"major": 1}}, "id": "t", "title": "T", "cards": [{cards}]}}"#
+    );
+    let doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&text).expect("the doctrine decodes");
+    Steward::of(&doctrine).expect("the doctrine is checked")
+}
+
+/// Two seams the seat does not cover and money for two beacons, as
+/// `easy_inserts_goals_greedily_while_the_share_and_the_treasury_allow` has.
+fn two_rich_seams() -> Script {
+    let mut rich = Script::new(0);
+    for (anchor, site) in [([40, 30], [36, 30, GROUND]), ([24, 30], [28, 30, GROUND])] {
+        let mut seam = Feature::new("seam", "rich", anchor);
+        seam.site = Some(site);
+        rich.features.push(seam);
+    }
+    rich.treasury = 500;
+    rich
+}
+
+/// Whether the round placed a second beacon after its first.
+fn a_second_placed(transcript: &[String]) -> bool {
+    op_value(&composing_ops(transcript), "add", "/declarative/route/1").is_some()
+}
+
+/// The post probes a transcript made, by the mandate each asked for.
+fn post_probes(transcript: &[String]) -> Vec<&'static str> {
+    ["DEFEND", "ATTACK", "SURVEY"]
+        .into_iter()
+        .filter(|mandate| {
+            transcript.iter().any(|line| {
+                line.starts_with("estimate_route ")
+                    && line.contains(&format!(r#""mandate": "{mandate}""#))
+            })
+        })
+        .collect()
+}
+
+/// A card outside a pool funds one goal by its chooser, where a pool of the
+/// same play funds every goal that fits; and a doctrine that takes no post
+/// makes no post probe, where Easy, which takes the guard post and the raid,
+/// does.
+#[test]
+fn a_lone_card_funds_one_goal_and_asks_only_for_what_it_plays() {
+    let (script, played) = play(two_rich_seams());
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(a_second_placed(&script.transcript), "Easy places both");
+    assert!(
+        post_probes(&script.transcript).contains(&"DEFEND"),
+        "Easy asks after its guard post"
+    );
+
+    let pooled = doctrine_of(
+        r#"{"when": {"always": {}}, "pool": {"order": "BEST_WORTH_FOR_TIME", "cards": [
+             {"when": {"always": {}}, "play": {"cover_seam": {}}}]}}"#,
+    );
+    let (script, played) = play_arm(two_rich_seams(), pooled);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(a_second_placed(&script.transcript), "a pool funds both");
+    assert_eq!(post_probes(&script.transcript), Vec::<&str>::new());
+
+    let lone = doctrine_of(
+        r#"{"when": {"always": {}}, "play": {"cover_seam": {"choose": {"kind": "NEAREST"}}}}"#,
+    );
+    let (script, played) = play_arm(two_rich_seams(), lone);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(
+        !a_second_placed(&script.transcript),
+        "a lone card funds one: {:#?}",
+        composing_ops(&script.transcript)
+    );
+    assert_eq!(post_probes(&script.transcript), Vec::<&str>::new());
+}
+
+/// One case of a reading: what it is, the world it is read in, the
+/// reading, and how the round is submitted.
+type Gate<'when> = (&'static str, fn() -> Script, &'when str, Submitted);
+
+/// Plays each case with a lone cover-seam card gated by its reading, and
+/// holds the round to how the case says it is submitted.
+fn assert_gates(cases: &[Gate<'_>]) {
+    for (what, world, when, submitted) in cases {
+        let steward = doctrine_of(&format!(
+            r#"{{"when": {when}, "play": {{"cover_seam": {{"choose": {{"kind": "NEAREST"}}}}}}}}"#
+        ));
+        let (_, played) = play_arm(world(), steward);
+        assert_eq!(played.submitted, *submitted, "{what}: {}", played.why);
+    }
+}
+
+/// Each reading a card may hold, read from what the seat is told: the card
+/// plays while it holds, and the round falls to the safe playbook while it
+/// does not.
+#[test]
+fn a_card_plays_only_while_its_reading_holds_for_the_seat() {
+    let threatened = || {
+        let mut world = two_rich_seams();
+        threaten(&mut world);
+        world
+    };
+    let licensed = || {
+        let mut world = two_rich_seams();
+        world.licences = vec![SPIRE_LICENCE];
+        world
+    };
+    assert_gates(&[
+        (
+            "rich enough",
+            two_rich_seams,
+            r#"{"treasury": {"dollars": {"op": "GE", "value": 500}}}"#,
+            Submitted::Own,
+        ),
+        (
+            "too poor",
+            two_rich_seams,
+            r#"{"treasury": {"dollars": {"op": "GT", "value": 500}}}"#,
+            Submitted::Safe,
+        ),
+        (
+            "this round",
+            two_rich_seams,
+            r#"{"round": {"round": {"op": "EQ", "value": 1}}}"#,
+            Submitted::Own,
+        ),
+        (
+            "a later round",
+            two_rich_seams,
+            r#"{"round": {"round": {"op": "GE", "value": 2}}}"#,
+            Submitted::Safe,
+        ),
+        (
+            "headroom at least none less",
+            two_rich_seams,
+            r#"{"kw_headroom": {"kw": {"op": "GE", "value": -2147483648}}}"#,
+            Submitted::Own,
+        ),
+        (
+            "headroom below the least",
+            two_rich_seams,
+            r#"{"kw_headroom": {"kw": {"op": "LT", "value": -2147483648}}}"#,
+            Submitted::Safe,
+        ),
+        (
+            "no threat",
+            two_rich_seams,
+            r#"{"threat_at_core": {}}"#,
+            Submitted::Safe,
+        ),
+        (
+            "a threat",
+            threatened,
+            r#"{"threat_at_core": {}}"#,
+            Submitted::Own,
+        ),
+        (
+            "no licence",
+            two_rich_seams,
+            r#"{"licence_held": {"licence": "RESONANCE_SPIRE"}}"#,
+            Submitted::Safe,
+        ),
+        (
+            "the licence",
+            licensed,
+            r#"{"licence_held": {"licence": "RESONANCE_SPIRE"}}"#,
+            Submitted::Own,
+        ),
+        (
+            "always",
+            two_rich_seams,
+            r#"{"always": {}}"#,
+            Submitted::Own,
+        ),
+    ]);
+}
+
+/// A reading at its edge: the headroom the seat is told, compared at exactly
+/// that number, and the sightings read stale with none held and fresh with
+/// one held inside the reach window.
+#[test]
+fn a_reading_holds_at_its_edge() {
+    let sighted = || {
+        let mut world = two_rich_seams();
+        world.beacons.push(Beacon {
+            id: String::from("e_01"),
+            at: [60, 60, GROUND],
+            owner: 1,
+            core: false,
+            powered: false,
+            priority: "",
+        });
+        world.sighting_ages.insert(String::from("e_01"), 20_000);
+        world
+    };
+    let headroom = {
+        let world = two_rich_seams();
+        world.supply - world.draw
+    };
+    let exactly = format!(r#"{{"kw_headroom": {{"kw": {{"op": "GE", "value": {headroom}}}}}}}"#);
+    let past = format!(r#"{{"kw_headroom": {{"kw": {{"op": "GT", "value": {headroom}}}}}}}"#);
+    assert_gates(&[
+        (
+            "headroom exactly the seat's",
+            two_rich_seams,
+            exactly.as_str(),
+            Submitted::Own,
+        ),
+        (
+            "headroom past the seat's",
+            two_rich_seams,
+            past.as_str(),
+            Submitted::Safe,
+        ),
+        (
+            "no sighting at all",
+            two_rich_seams,
+            r#"{"sightings_stale": {}}"#,
+            Submitted::Own,
+        ),
+        (
+            "a fresh sighting",
+            sighted,
+            r#"{"sightings_stale": {}}"#,
+            Submitted::Safe,
+        ),
+    ]);
 }

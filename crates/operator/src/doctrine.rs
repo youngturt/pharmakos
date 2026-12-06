@@ -1,0 +1,531 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later AND (MIT OR Apache-2.0)
+
+//! The Steward's doctrine (`gp.v1.Doctrine`; decisions-log item 290 (1); S4's
+//! plan, section 8.4): checked once, when a seat is given it, into a
+//! [`Steward`] the operator reads every Lull.
+//!
+//! A doctrine is the list of cards a Steward plays a round by: each card a
+//! reading of what the seat is told and a play, an engine word written once
+//! in Rust ([`crate::compose`], [`crate::sentry`], [`crate::network`]). The
+//! doctrine holds no weight and no breadth: those are the mind's
+//! ([`crate::tuning`], [`crate::easy`]). The check is the schema's
+//! ([`pharmakos_proto::doctrine::check`], which the library's reader calls
+//! too, and the gateway from S4's `doc2`, so a doctrine one takes the others
+//! take); a [`Steward`] is made only from a checked doctrine or as Easy's
+//! own, so a doctrine no check took is never played. This module reads the
+//! checked cards into each round's claims, and [`crate::easy`] plays them.
+//!
+//! # The engine's rules a doctrine cannot change (decided; the owner can
+//! veto)
+//!
+//! A doctrine reorders and gates the plays; the composition's own rules stay
+//! the engine's, as they are Easy's today ([`crate::compose`], "One
+//! ranking"): one post a round, one template a round (the first goal's), one
+//! stepping stone a round, every walk sharing them, and no candidate offered
+//! to two walks. And one machine of each kind at the core, which the check
+//! holds.
+//!
+//! This file restates `library/doctrines/easy.jsonc` in [`Steward::easy`],
+//! which a test holds equal to the file, so it carries the library's licence
+//! beside the game's (`docs/LICENSING.md`, "A file that quotes `library/`").
+
+use pharmakos_proto::doctrine::{
+    Card, Checked, Choose, Entry, Goal, Grade, Lone, Member, Play, PoolOrder, Reading,
+};
+pub use pharmakos_proto::doctrine::{DoctrineError, Place};
+use pharmakos_proto::gp::v1::Doctrine;
+
+/// A doctrine, checked: what the operator plays a round by. Made only from a
+/// [`Checked`] doctrine, which only the schema's check makes, or as Easy's
+/// own ([`Steward::easy`]), which a test holds to the library's file.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Steward {
+    id: String,
+    title: String,
+    note: String,
+    cards: Vec<Entry>,
+}
+
+impl Steward {
+    /// Check `doctrine` into a Steward ([`pharmakos_proto::doctrine::check`]).
+    ///
+    /// # Errors
+    ///
+    /// The first [`DoctrineError`] the doctrine holds.
+    pub fn of(doctrine: &Doctrine) -> Result<Steward, DoctrineError> {
+        pharmakos_proto::doctrine::check(doctrine).map(Steward::checked)
+    }
+
+    /// The Steward of a doctrine already checked: the library's reader
+    /// answers one ([`pharmakos_proto::doctrine::Checked`]).
+    #[must_use]
+    pub fn checked(checked: Checked) -> Steward {
+        let (id, title, note, cards) = checked.into_parts();
+        Steward {
+            id,
+            title,
+            note,
+            cards,
+        }
+    }
+
+    /// Easy's own doctrine, as `library/doctrines/easy.jsonc` writes it (this
+    /// module's `easy_is_the_librarys_doctrine` holds the file to this): the
+    /// Spire; one pool of the guard post, the Survey post, the raid, the
+    /// seams, the vents, the taps and the stepping stone, by worth over time;
+    /// the Sentry at the core on `sentry.basic`, and on `sentry.kin` once it
+    /// is vouched; the core's vouch; and the network. Played by Easy's mind,
+    /// it is Easy as it was built before doctrines (S4's plan, section 8.4:
+    /// no chain moves).
+    #[must_use]
+    pub fn easy() -> Steward {
+        let card = |card: usize, label: &str, play: Play| Card {
+            place: Place { card, member: None },
+            label: label.to_owned(),
+            when: Reading::Always,
+            play,
+        };
+        let pooled = |member: usize, label: &str, goal: Goal| Member {
+            place: Place {
+                card: 2,
+                member: Some(member),
+            },
+            label: label.to_owned(),
+            when: Reading::Always,
+            goal,
+        };
+        Steward {
+            id: String::from("easy"),
+            title: String::from("Easy"),
+            note: String::from(
+                "Builds, guards and raids by what is worth the time; raises a Sentry and \
+                 vouches for its core.",
+            ),
+            cards: vec![
+                Entry::Play(card(1, "the Spire", Play::Spire)),
+                Entry::Pool {
+                    place: Place {
+                        card: 2,
+                        member: None,
+                    },
+                    label: String::from("what is worth the time"),
+                    when: Reading::Always,
+                    order: PoolOrder::BestWorthForTime,
+                    cards: vec![
+                        pooled(1, "guard the core", Goal::Guard),
+                        pooled(2, "look again", Goal::Survey),
+                        pooled(3, "raid", Goal::Raid),
+                        pooled(4, "cover seams", Goal::CoverSeam),
+                        pooled(5, "cover vents", Goal::CoverVent),
+                        pooled(6, "tap vents", Goal::Tap),
+                        pooled(7, "step out", Goal::Stone),
+                    ],
+                },
+                Entry::Play(card(
+                    3,
+                    "a home Sentry",
+                    Play::Sentry(vec![
+                        (Grade::Unkeyed, String::from("sentry.basic")),
+                        (Grade::Vouched, String::from("sentry.kin")),
+                    ]),
+                )),
+                Entry::Play(card(4, "trust the core", Play::Vouch)),
+                Entry::Play(card(5, "the network", Play::Network)),
+            ],
+        }
+    }
+
+    /// The doctrine's id.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Its title.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Its note.
+    #[must_use]
+    pub fn note(&self) -> &str {
+        &self.note
+    }
+
+    /// Every Sentry rote the doctrine names, in card order: what a reader
+    /// beside the library holds to the rotes it ships.
+    #[must_use]
+    pub fn sentry_rotes(&self) -> Vec<&str> {
+        self.cards
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Play(Card {
+                    play: Play::Sentry(rotes),
+                    ..
+                }) => Some(rotes),
+                Entry::Play(_) | Entry::Pool { .. } => None,
+            })
+            .flatten()
+            .map(|(_, rote)| rote.as_str())
+            .collect()
+    }
+
+    /// What the Steward plays this round, every card's reading read by
+    /// `reads` (true when the reading holds for the seat now).
+    pub(crate) fn round(&self, reads: impl Fn(Reading) -> bool) -> Round {
+        let mut round = Round::default();
+        for entry in &self.cards {
+            match entry {
+                Entry::Play(card) => {
+                    if reads(card.when) {
+                        round.take(card);
+                    }
+                }
+                Entry::Pool {
+                    when, order, cards, ..
+                } => {
+                    if !reads(*when) {
+                        continue;
+                    }
+                    let kinds = cards
+                        .iter()
+                        .filter(|member| reads(member.when))
+                        .fold(Kinds::default(), |kinds, member| {
+                            kinds.with(Kind::of(member.goal))
+                        });
+                    if !kinds.is_empty() {
+                        round.kinds = round.kinds.union(kinds);
+                        round.claims.push(Claim::Walk(Walk {
+                            kinds,
+                            order: match order {
+                                PoolOrder::BestWorthForTime => Order::BestWorthForTime,
+                            },
+                            one: false,
+                        }));
+                    }
+                }
+            }
+        }
+        round
+    }
+}
+
+/// What a Steward plays in one round ([`Steward::round`]): the claims on the
+/// round's one purse, in card order, and what else its true cards ask.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Round {
+    /// The claims, in the order they are funded.
+    pub(crate) claims: Vec<Claim>,
+    /// Every kind of goal some walk takes: what the round enumerates.
+    pub(crate) kinds: Kinds,
+    /// The Sentry's rotes by grade, when a true card raises one.
+    pub(crate) sentry: Option<Vec<(Grade, String)>>,
+    /// Whether a true card vouches for the core.
+    pub(crate) vouch: bool,
+    /// Whether a true card writes the network.
+    pub(crate) network: bool,
+}
+
+impl Round {
+    /// Take one true card's play in its card's place.
+    fn take(&mut self, card: &Card) {
+        match &card.play {
+            Play::Spire => self.claims.push(Claim::Spire),
+            Play::Sentry(rotes) => {
+                self.sentry = Some(rotes.clone());
+                self.claims.push(Claim::Sentry);
+            }
+            Play::Vouch => self.vouch = true,
+            Play::Network => self.network = true,
+            Play::Lone(lone) => {
+                let order = match lone {
+                    Lone::CoverSeam(choose)
+                    | Lone::CoverVent(choose)
+                    | Lone::Tap(choose)
+                    | Lone::Stone(choose) => Order::of(*choose),
+                    // The schema gives these no chooser: each funds the best
+                    // of its candidates by worth over time.
+                    Lone::Guard | Lone::Survey | Lone::Raid => Order::BestWorthForTime,
+                };
+                let kinds = Kinds::default().with(Kind::of(lone.goal()));
+                self.kinds = self.kinds.union(kinds);
+                self.claims.push(Claim::Walk(Walk {
+                    kinds,
+                    order,
+                    one: true,
+                }));
+            }
+        }
+    }
+}
+
+/// One claim on the round's purse.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Claim {
+    /// The Spire at the core.
+    Spire,
+    /// A walk over the candidates of some kinds of goal.
+    Walk(Walk),
+    /// The Sentry at the core.
+    Sentry,
+}
+
+/// A walk ([`crate::compose`]'s "One ranking") over the candidates of
+/// `kinds`, ranked by `order`; a lone card's walk funds at most `one` goal.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Walk {
+    /// The kinds of goal it takes.
+    pub(crate) kinds: Kinds,
+    /// How it ranks them.
+    pub(crate) order: Order,
+    /// Whether it funds one goal at most: a card outside a pool.
+    pub(crate) one: bool,
+}
+
+/// How a walk ranks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Order {
+    /// Worth over time, as Easy ranks.
+    BestWorthForTime,
+    /// The soonest reached.
+    Nearest,
+    /// The richest, then the soonest reached.
+    Richest,
+}
+
+impl Order {
+    /// The walk's order for a card's chooser.
+    const fn of(choose: Choose) -> Order {
+        match choose {
+            Choose::Nearest => Order::Nearest,
+            Choose::Richest => Order::Richest,
+            Choose::BestWorthForTime => Order::BestWorthForTime,
+        }
+    }
+}
+
+/// A kind of goal a walk takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    /// The guard post.
+    Guard,
+    /// The Survey post.
+    Survey,
+    /// A raid.
+    Raid,
+    /// A Mine beacon on a seam.
+    Mine,
+    /// A Build beacon on a vent.
+    Generator,
+    /// A tap.
+    Tap,
+    /// A stepping stone.
+    Stone,
+}
+
+impl Kind {
+    /// The kind of goal a play offers.
+    const fn of(goal: Goal) -> Kind {
+        match goal {
+            Goal::Guard => Kind::Guard,
+            Goal::Survey => Kind::Survey,
+            Goal::Raid => Kind::Raid,
+            Goal::CoverSeam => Kind::Mine,
+            Goal::CoverVent => Kind::Generator,
+            Goal::Tap => Kind::Tap,
+            Goal::Stone => Kind::Stone,
+        }
+    }
+
+    const fn bit(self) -> u8 {
+        match self {
+            Kind::Guard => 1,
+            Kind::Survey => 1 << 1,
+            Kind::Raid => 1 << 2,
+            Kind::Mine => 1 << 3,
+            Kind::Generator => 1 << 4,
+            Kind::Tap => 1 << 5,
+            Kind::Stone => 1 << 6,
+        }
+    }
+}
+
+/// A set of [`Kind`]s.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Kinds {
+    bits: u8,
+}
+
+impl Kinds {
+    /// This set and `kind`.
+    #[must_use]
+    pub(crate) const fn with(self, kind: Kind) -> Kinds {
+        Kinds {
+            bits: self.bits | kind.bit(),
+        }
+    }
+
+    /// Both sets.
+    #[must_use]
+    pub(crate) const fn union(self, other: Kinds) -> Kinds {
+        Kinds {
+            bits: self.bits | other.bits,
+        }
+    }
+
+    /// Whether `kind` is in the set.
+    #[must_use]
+    pub(crate) const fn holds(self, kind: Kind) -> bool {
+        self.bits & kind.bit() != 0
+    }
+
+    /// Whether the set is empty.
+    #[must_use]
+    pub(crate) const fn is_empty(self) -> bool {
+        self.bits == 0
+    }
+
+    /// Every kind.
+    #[must_use]
+    pub(crate) const fn all() -> Kinds {
+        Kinds { bits: 0x7f }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Claim, Kind, Kinds, Order, Reading, Steward, Walk};
+    use pharmakos_proto::gp::v1::Doctrine;
+
+    /// The library's `easy.jsonc`, its whole-line comments left out, since
+    /// this crate reads no JSONC.
+    fn library_easy() -> Doctrine {
+        let text = include_str!("../../../library/doctrines/easy.jsonc");
+        let json: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect();
+        pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes")
+    }
+
+    /// A doctrine from its cards' JSON.
+    fn doctrine(cards: &str) -> Steward {
+        let text = format!(
+            "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"t\", \"title\": \"T\", \
+             \"cards\": [{cards}]}}"
+        );
+        let decoded: Doctrine = pharmakos_proto::json::decode(&text).expect("decodes");
+        Steward::of(&decoded).expect("checked")
+    }
+
+    fn walk(kinds: &[Kind], order: Order, one: bool) -> Claim {
+        Claim::Walk(Walk {
+            kinds: kinds
+                .iter()
+                .fold(Kinds::default(), |all, kind| all.with(*kind)),
+            order,
+            one,
+        })
+    }
+
+    /// Easy's doctrine in code and in the library are one doctrine.
+    #[test]
+    fn easy_is_the_librarys_doctrine() {
+        assert_eq!(Steward::of(&library_easy()), Ok(Steward::easy()));
+        assert_eq!(
+            Steward::easy().sentry_rotes(),
+            ["sentry.basic", "sentry.kin"]
+        );
+    }
+
+    /// Easy's round is the fixed order Easy played before doctrines: the
+    /// Spire, one walk over every kind by worth over time, the Sentry; with
+    /// the vouch and the network.
+    #[test]
+    fn easys_round_is_easy_as_built() {
+        let round = Steward::easy().round(|_| true);
+        assert_eq!(
+            round.claims,
+            vec![
+                Claim::Spire,
+                Claim::Walk(Walk {
+                    kinds: Kinds::all(),
+                    order: Order::BestWorthForTime,
+                    one: false,
+                }),
+                Claim::Sentry,
+            ]
+        );
+        assert_eq!(round.kinds, Kinds::all());
+        assert!(round.vouch && round.network);
+        assert_eq!(round.sentry.map(|rotes| rotes.len()), Some(2));
+    }
+
+    /// Each card is read by its own reading; a false pool reads none of its
+    /// cards, and a pool whose cards are all false makes no walk.
+    #[test]
+    fn a_card_plays_only_while_its_reading_holds() {
+        let steward = doctrine(
+            r#"{"when": {"threat_at_core": {}}, "play": {"guard_core": {}}},
+               {"when": {"always": {}}, "pool": {"order": "BEST_WORTH_FOR_TIME", "cards": [
+                 {"when": {"sightings_stale": {}}, "play": {"survey_post": {}}},
+                 {"when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}}]}},
+               {"when": {"sightings_stale": {}}, "pool": {"order": "BEST_WORTH_FOR_TIME", "cards": [
+                 {"when": {"always": {}}, "play": {"tap_vent": {}}}]}},
+               {"when": {"always": {}}, "pool": {"order": "BEST_WORTH_FOR_TIME", "cards": [
+                 {"when": {"threat_at_core": {}}, "play": {"cover_vent": {}}}]}}"#,
+        );
+        let calm = steward.round(|reading| reading == Reading::Always);
+        assert_eq!(
+            calm.claims,
+            vec![walk(&[Kind::Raid], Order::BestWorthForTime, false)]
+        );
+        assert_eq!(calm.kinds, Kinds::default().with(Kind::Raid));
+        assert!(calm.sentry.is_none() && !calm.vouch && !calm.network);
+
+        let all = steward.round(|_| true);
+        assert_eq!(
+            all.claims,
+            vec![
+                walk(&[Kind::Guard], Order::BestWorthForTime, true),
+                walk(&[Kind::Survey, Kind::Raid], Order::BestWorthForTime, false),
+                walk(&[Kind::Tap], Order::BestWorthForTime, false),
+                walk(&[Kind::Generator], Order::BestWorthForTime, false),
+            ]
+        );
+    }
+
+    /// A card outside a pool is a walk of one goal by its chooser, in its
+    /// card's place among the engine's plays.
+    #[test]
+    fn a_lone_card_walks_for_one_goal_by_its_chooser() {
+        let steward = doctrine(
+            r#"{"when": {"always": {}}, "play": {"cover_seam": {"choose": {"kind": "NEAREST"}}}},
+               {"when": {"always": {}}, "play": {"raise_spire": {}}},
+               {"when": {"always": {}}, "play": {"stepping_stone": {"choose": {"kind": "RICHEST"}}}},
+               {"when": {"always": {}}, "play": {"cover_vent": {"choose": {"kind": "BEST_WORTH_FOR_TIME"}}}},
+               {"when": {"always": {}}, "play": {"network": {}}}"#,
+        );
+        let round = steward.round(|_| true);
+        assert_eq!(
+            round.claims,
+            vec![
+                walk(&[Kind::Mine], Order::Nearest, true),
+                Claim::Spire,
+                walk(&[Kind::Stone], Order::Richest, true),
+                walk(&[Kind::Generator], Order::BestWorthForTime, true),
+            ]
+        );
+        assert_eq!(
+            round.kinds,
+            Kinds::default()
+                .with(Kind::Mine)
+                .with(Kind::Stone)
+                .with(Kind::Generator)
+        );
+        assert!(round.network && !round.vouch);
+        assert_eq!(steward.sentry_rotes(), Vec::<&str>::new());
+    }
+}
