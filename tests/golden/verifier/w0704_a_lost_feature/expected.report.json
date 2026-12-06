@@ -24,10 +24,10 @@
       "beginner": "Unless the map changes before this step starts, it finds nothing and fails."
     }
   ],
-  "report_hash": "JZTsvJ7mPIc=",
+  "report_hash": "VgqPfgZ7aVg=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "/X+tSarcWeo=",
-  "verifier_version": "0.1.0-s4.8",
+  "verifier_version": "0.1.0-s4.9",
   "size_units": 1,
   "size_budget": 128
 }

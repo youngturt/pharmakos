@@ -466,8 +466,12 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// that stands may say which rote runs until the row; an install of another
 /// machine's rote is not read, and a row at a Stake the file does not name no
 /// longer makes every Stake a hazard. Its reports are not comparable with
-/// `0.1.0-s4.7`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.8";
+/// `0.1.0-s4.7`'s. `0.1.0-s4.9` prices each cable a route names once, by its
+/// run's columns (none for a cable the snapshot holds as whole), within its
+/// holders' cap, where `0.1.0-s4.8` charged item 270's bound a target, and
+/// `W0602` says "up to" (decisions-log item 291): a figure `0.1.0-s4.8` warned
+/// on may now pass. Its reports are not comparable with `0.1.0-s4.8`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.9";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

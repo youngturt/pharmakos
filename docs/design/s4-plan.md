@@ -461,7 +461,8 @@ Merged, open or next; none of it is point-46 work, and none blocks M2's contract
 |---|---|---|
 | `link` | a cut out of sight is told as its link going down (item 288); merged (#324) | two |
 | `fired` | a shot is told to a seat that saw it (item 289) | two |
-| `price` | the tightest sound bound for a warning's money figure (item 287 (6)) | two (verifier report goldens) |
+| `price` | the tightest sound bound for a warning's money figure, cables first (item 287 (6); built as item 291) | two (the sim; the verifier report goldens) |
+| `price2` | the same bound for the rest of the figure: walls, structures listed again and scouts (item 291 (7)) | two (verifier report goldens) |
 | `ptflag` | Playtest mode records the Director's time on, among the rest (item 287 (8)); M4's count of drafts sealed unchanged joins it then | two (the bundle's format, AGENTS.md section 5) |
 | `deps3` | the dependency-update lane that goes first of the post-S3 lanes (item 227, point 32) | two (`Cargo.lock`) |
 | `tiers` | fast pull-request checks and the merge queue (item 227, point 29), worth landing before M3, whose lanes each move chains | two (`.github/**`) |

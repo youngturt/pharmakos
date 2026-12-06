@@ -749,3 +749,65 @@ fn a_wait_beside_another_seats_cable_is_told_at_the_depth_voxel() {
         "told at the depth voxel"
     );
 }
+
+/// The premise a seal's cable price rests on (decisions-log item 291): a run
+/// is laid one voxel a column and each voxel paid once, even with both of its
+/// Stakes laying it at once and another seat's cable at depth in one of its
+/// columns, where the two holders may choose the voxel above or below it.
+/// Every `cable_laid` is a voxel filed and paid, so the run's columns bound
+/// what the drones paid.
+#[test]
+fn two_holders_laying_one_run_beside_another_seats_cable_pay_one_voxel_a_column() {
+    let (mut world, near, far) = fixture(None, false);
+    let [x, y] = column_of(&world, near);
+    let [fx, fy] = column_of(&world, far);
+    let stand = point([fx - 1, fy + 1, top(&world, [fx - 1, fy + 1]) + 1]);
+    world
+        .field_unit(SEAT, far, UnitKind::BuildDrone, stand)
+        .expect("room for a second drone");
+    let crossing = [x + 3, y];
+    let depth = world.rules().cable().depth_voxels;
+    let theirs = [crossing[0], crossing[1], top(&world, crossing) - depth];
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    let from_far = LAY
+        .replace("\"b_00\"", "\"b_02\"")
+        .replace("\"b_01\"", "\"b_00\"")
+        .replace("\"b_02\"", "\"b_01\"");
+    let at_far = visit(&from_far)
+        .replace(
+            "{\"beacon_id\":\"b_00\"},\"rows\"",
+            "{\"beacon_id\":\"b_01\"},\"rows\"",
+        )
+        .replace("\"label\":\"cable\"", "\"label\":\"cable from b_01\"");
+    let mut runner = push(world, &format!("{},{at_far}", visit(LAY)));
+    runner
+        .world_mut()
+        .request_voxel_edit(VoxelEdit::Set {
+            at: theirs,
+            material: other,
+            by: None,
+        })
+        .expect("filed");
+    let events = run_until(&mut runner, 6_000, whole);
+    let world = runner.world();
+    assert!(whole(world), "the run is laid whole: {events:?}");
+    let run = SPAN - 1;
+    assert_eq!(
+        of_kind(&events, EventKind::CableLaid).len(),
+        usize::try_from(run).expect("a count"),
+        "one voxel paid a column"
+    );
+    let ours = Material::cable(SEAT).expect("seat 0 lays cable");
+    for dx in 1..SPAN {
+        let column = [x + dx, y];
+        let held = (0..=top(world, column))
+            .filter(|z| world.voxels().get([column[0], column[1], *z]) == Some(ours))
+            .count();
+        assert_eq!(held, 1, "one cable voxel in column {dx}");
+    }
+    assert_eq!(
+        world.voxels().get(theirs),
+        Some(other),
+        "theirs is left whole"
+    );
+}

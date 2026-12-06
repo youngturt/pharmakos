@@ -44,8 +44,8 @@
       "code": "W0602",
       "severity": "WARNING",
       "path": "/declarative/route/0",
-      "message": "committed spending of $ 6350 outruns the projected treasury of $ 200.",
-      "beginner": "This playbook spends more than the seat is likely to have."
+      "message": "committed spending of up to $ 6350 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook may spend more than the seat has."
     },
     {
       "code": "W0713",
@@ -297,10 +297,10 @@
       "beginner": "Not shown: 111 more `W0713`. Deal with the ones shown, then check again to see the rest."
     }
   ],
-  "report_hash": "7+fmkCKU+CY=",
+  "report_hash": "tSu9uIFyakE=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "Ytq4y3didiI=",
-  "verifier_version": "0.1.0-s4.8",
+  "verifier_version": "0.1.0-s4.9",
   "size_units": 128,
   "size_budget": 128,
   "left_out": [
