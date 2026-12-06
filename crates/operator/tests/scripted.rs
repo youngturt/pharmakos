@@ -524,11 +524,31 @@ impl Script {
             .and_then(|anchor| anchor.get("beacon_id"))
             .and_then(text)
             .ok_or("INVALID_ARGUMENT")?;
+        // An anchor names only the seat's own beacons, as the gateway's does:
+        // another seat's `e_NN` is `NOT_FOUND` there, so it is here.
         self.beacons
             .iter()
-            .find(|beacon| beacon.id == id)
+            .find(|beacon| beacon.id == id && beacon.owner == self.seat)
             .map(|beacon| beacon.at)
             .ok_or("NOT_FOUND")
+    }
+
+    /// The beacon a waypoint walks to, by id: a `beacon_anchor`'s own, or the
+    /// beacon standing at a `voxel` waypoint's place, for the travel and
+    /// reach overrides keyed by beacon.
+    fn beacon_at(&self, waypoint: &Json) -> Option<String> {
+        if let Some(id) = waypoint
+            .get("beacon_anchor")
+            .and_then(|a| a.get("beacon_id"))
+            .and_then(text)
+        {
+            return Some(id.to_owned());
+        }
+        let at = voxel_of(waypoint.get("voxel")?);
+        self.beacons
+            .iter()
+            .find(|beacon| beacon.at == at)
+            .map(|beacon| beacon.id.clone())
     }
 
     /// The whole call closure.
@@ -917,12 +937,7 @@ impl Script {
             let &[from, to] = pair else {
                 return Script::refuse("INTERNAL");
             };
-            let id = waypoints
-                .get(index + 1)
-                .and_then(|w| w.get("beacon_anchor"))
-                .and_then(|a| a.get("beacon_id"))
-                .and_then(text)
-                .map(str::to_owned);
+            let id = waypoints.get(index + 1).and_then(|w| self.beacon_at(w));
             let ms = id
                 .and_then(|id| self.to_beacon_ms.get(&id).copied())
                 .unwrap_or_else(|| {
@@ -946,10 +961,8 @@ impl Script {
         }
         let unreached = waypoints
             .last()
-            .and_then(|w| w.get("beacon_anchor"))
-            .and_then(|a| a.get("beacon_id"))
-            .and_then(text)
-            .is_some_and(|id| self.unreachable.contains(id));
+            .and_then(|w| self.beacon_at(w))
+            .is_some_and(|id| self.unreachable.contains(&id));
         if unreached {
             return self.ok(obj(vec![
                 ("reachable", Json::Bool(false)),
@@ -1449,6 +1462,24 @@ fn compact(value: &Json) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Whether a transcript line names `at` as a `voxel` waypoint, as a raid's
+/// estimate walks to its target: by the place the seat knows it at, never an
+/// enemy beacon's `beacon_anchor`, which the gateway answers `NOT_FOUND`.
+fn walks_to(line: &str, at: [i32; 3]) -> bool {
+    let [x, y, z] = at;
+    line.contains(&format!(r#""voxel": {{ "x": {x}, "y": {y}, "z": {z} }}"#))
+}
+
+/// Where the scripted world's beacon `id` stands.
+fn beacon_place(world: &Script, id: &str) -> [i32; 3] {
+    world
+        .beacons
+        .iter()
+        .find(|beacon| beacon.id == id)
+        .unwrap_or_else(|| panic!("the scripted world has a beacon {id}"))
+        .at
 }
 
 // ---------------------------------------------------------------------------
@@ -2124,6 +2155,7 @@ fn worst_round() -> Script {
 #[test]
 fn easy_never_exceeds_its_derived_call_budget() {
     let worst = worst_round();
+    let target = beacon_place(&worst, "e_01");
     let (script, played) = play(worst.clone());
     let estimates = script
         .transcript
@@ -2140,7 +2172,7 @@ fn easy_never_exceeds_its_derived_call_budget() {
             .iter()
             .any(|line| line.starts_with("estimate_route")
                 && line.contains("covering")
-                && line.contains("\"e_01\"")),
+                && walks_to(line, target)),
         "a raid was weighed among them"
     );
     assert!(
@@ -3466,12 +3498,13 @@ fn raid_targets_are_cut_nearest_first() {
             priority: "",
         });
     }
-    let (script, _) = play(world);
+    let (script, _) = play(world.clone());
     let estimated = |id: &str| {
+        let at = beacon_place(&world, id);
         script
             .transcript
             .iter()
-            .any(|line| line.starts_with("estimate_route") && line.contains(&format!("\"{id}\"")))
+            .any(|line| line.starts_with("estimate_route") && walks_to(line, at))
     };
     assert!(estimated("e_01") && estimated("e_02") && estimated("e_03"));
     assert!(!estimated("e_04"), "{:#?}", script.transcript);
