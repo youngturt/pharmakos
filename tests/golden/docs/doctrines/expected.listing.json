@@ -1,6 +1,21 @@
 {
   "doctrines": [
     {
+      "id": "bastion",
+      "title": "Bastion",
+      "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.",
+      "cards": [
+        "1, \"the Sentry first\": raise a Sentry at the core, running sentry.basic from the start.",
+        "2, \"guard the core\": place a Defend post beside the core, the one worth most for its time.",
+        "3, \"the Spire\": queue the Resonance Spire at the core.",
+        "4, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
+        "4.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "4.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "4.3, \"tap vents\": tap a vent a beacon of yours covers.",
+        "4.4, \"step out\": place a stepping stone toward ground further out."
+      ]
+    },
+    {
       "id": "easy",
       "title": "Easy",
       "note": "Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.",
@@ -17,6 +32,57 @@
         "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
         "4, \"trust the core\": vouch for the core by hand, at the Sentry's visit.",
         "5, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable."
+      ]
+    },
+    {
+      "id": "first.watch",
+      "title": "First Watch",
+      "note": "Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
+      "cards": [
+        "1, \"the Spire\": queue the Resonance Spire at the core.",
+        "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+        "2.1, \"guard the core\": place a Defend post beside the core.",
+        "2.2, \"look again\": place a Survey post beside the core.",
+        "2.3, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "2.4, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "2.5, \"tap vents\": tap a vent a beacon of yours covers.",
+        "2.6, \"step out\": place a stepping stone toward ground further out.",
+        "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
+        "4, \"trust the core\": vouch for the core by hand, at the Sentry's visit."
+      ]
+    },
+    {
+      "id": "network",
+      "title": "Network",
+      "note": "Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
+      "cards": [
+        "1, \"a marking Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched, then sentry.mark once commissioned.",
+        "2, \"trust the core\": vouch for the core by hand, at the Sentry's visit.",
+        "3, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
+        "4, \"the Spire\": queue the Resonance Spire at the core.",
+        "5, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+        "5.1, \"guard the core\": place a Defend post beside the core.",
+        "5.2, \"look again\": place a Survey post beside the core.",
+        "5.3, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
+        "5.4, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "5.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "5.6, \"tap vents\": tap a vent a beacon of yours covers.",
+        "5.7, \"step out\": place a stepping stone toward ground further out."
+      ]
+    },
+    {
+      "id": "raider",
+      "title": "Raider",
+      "note": "Weighs a raid before it builds, and funds one when a raid is worth its time; builds with what is left. Weakness: it guards nothing, so its own core stands open to a counter-raid.",
+      "cards": [
+        "1, \"raid first\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see, the one worth most for its time.",
+        "2, \"find them and build\": fund the cards below together, the one worth most for its time first.",
+        "2.1, \"look again\": place a Survey post beside the core.",
+        "2.2, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "2.3, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "2.4, \"tap vents\": tap a vent a beacon of yours covers.",
+        "2.5, \"step out\": place a stepping stone toward ground further out.",
+        "3, \"the Spire\": queue the Resonance Spire at the core."
       ]
     }
   ]

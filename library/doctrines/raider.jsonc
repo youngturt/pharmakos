@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// raider.jsonc: Raider, the doctrine that weighs a raid first (S4's plan,
+// section 8.4, `ladder1`; decisions-log item 296).
+//
+// Card 1 funds a raid before anything else, when one is worth its time: an
+// Attack post beside the core that raids an enemy beacon it saw within the
+// reach window or the place one was last seen, or an enemy commander in
+// sight, as every raid is weighed (its core and commander in view, a seam
+// inside the core's sphere for the post, the treasury for the post and its
+// raiders, and a target a route reaches). Card 2 is the pool: a Survey post
+// when what it knows of its enemy has gone stale, so it has a target, then
+// the seams and vents it does not cover, the vents it can tap, and a stepping
+// stone, ranked by worth over time. Card 3 queues the Resonance Spire once
+// the licence is held.
+//
+// It raises no guard post and no Sentry. That is its weakness, said in its
+// note: its own core stands open to a counter-raid.
+{
+  "schema_version": {"major": 1},
+  "id": "raider",
+  "title": "Raider",
+  "note": "Weighs a raid before it builds, and funds one when a raid is worth its time; builds with what is left. Weakness: it guards nothing, so its own core stands open to a counter-raid.",
+  "cards": [
+    {"label": "raid first", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
+    {"label": "find them and build", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }},
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}}
+  ]
+}

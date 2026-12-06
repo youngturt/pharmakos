@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// bastion.jsonc: Bastion, the doctrine that tends its home first (S4's plan,
+// section 8.4, `ladder1`; decisions-log item 296). The proposal called it
+// `turtle`; it ships as Bastion, since "Turtle" names a nightly challenge
+// scenario.
+//
+// Card 1 raises a Sentry beside the core before anything else is funded, on
+// the basic rote alone. Card 2 funds a guard post beside the core when a
+// threat inside the core's sphere makes one worth its price, as every guard
+// post is weighed. Card 3 queues the Resonance Spire once the licence is held.
+// Card 4 is the pool of what it builds with what is left: the seams and vents
+// it does not cover, the vents it can tap, and a stepping stone, ranked by
+// worth over time.
+//
+// It raids nobody, never vouches and lays no network. Its Sentry lists no
+// kin-mark rote, so it never learns which units are its own: the basic rote
+// fires on whatever moves in its arc. Its weakness, said in its note, is that
+// fire where its own units walk into the arc; the mind faces the Sentry away
+// from the ways its own units walk, which keeps them out of the arc as long
+// as their ways stay where they were.
+{
+  "schema_version": {"major": 1},
+  "id": "bastion",
+  "title": "Bastion",
+  "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.",
+  "cards": [
+    {"label": "the Sentry first", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [
+        {"grade": "UNKEYED", "rote": "sentry.basic"}
+      ]
+    }}},
+    {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "build with the rest", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }}
+  ]
+}
