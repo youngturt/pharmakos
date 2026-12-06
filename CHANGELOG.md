@@ -18,6 +18,15 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m2` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+### Fixes
+
+- **Opponents now raid the enemy beacons they have seen.** Before an opponent raids, it checks its route to the
+  target. For an enemy beacon it could see, it named that beacon in a way the game answers only
+  for a seat's own beacons, so the check was refused and the raid set aside. It now checks the
+  route to the beacon's place. In 160 test matches on the map `gamectl arena` plays, Raider now
+  raids in 33 of its 40 and Network in 31 of its 40, where before no opponent raided at all.
+  This fixes `0.4.0-m2`'s known issue (decisions-log items 297 (2) and 298).
+
 ## 0.4.0-m2
 
 S4's second milestone build (decisions-log items 278 to 297). The built-in opponent, the
