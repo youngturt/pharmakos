@@ -13,76 +13,93 @@ milestone build inside stage N, `1.0.0` is v1, and between tags `main` carries t
 built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` share the
 `0.1.0-dev+skeleton` section.
 
-## 0.4.0-dev
+## 0.4.0-m2
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
-section collects what lands, and the next tag's own pull request renames it to that tag's version.
+S4's second milestone build (decisions-log items 278 to 297). The built-in opponent, the
+**Steward**, now plays a **doctrine**: a short list of cards, each reading what its seat is told
+in a Lull and naming one play, such as raising the Spire, covering a seam or vouching for the
+core. The lobby offers five opponents, each a doctrine you can read in words before you play it.
+A Push is now worth watching: a Director camera, sounds and a narrator's captions, all drawn from
+what your seat was told and saw. Unsigned zips for Windows x86_64 and Linux x86_64, published as
+a prerelease. It holds everything `0.4.0-m1` holds; S4 closes at `0.4.0`.
 
-- Four more opponents ship: First Watch, Bastion, Raider and Network, each a doctrine whose note
-  names its weakness, offered in the lobby beside Easy.
-- The lobby has an Opponent chooser: Easy, or any doctrine the library ships, played at the
-  built-in seats; Open shows the chosen opponent's cards in words. `gamectl doctrines` prints the
-  shipped doctrines.
-- A built-in seat can play a shipped doctrine the host's config line names, in place of Easy's
-  own. The match records the doctrine it played, and a resumed match plays that record, not the
-  library's file. Saves move to format version 9; a version-8 save still loads, every built-in seat
-  playing Easy.
-- A doctrine reads in words: the gateway's vocabulary sends the shipped doctrines, each card one
-  sentence, and `gamectl docs` prints them; no screen of the game draws the list yet. The wizard
-  names the advisor's card that offers each suggestion, beneath its reason.
-- The built-in operator, the Steward, now plays a doctrine: a short list of cards, each reading
-  what its seat is told in a Lull and naming one play, such as raising the Spire, covering a
-  seam or vouching for the core. Easy plays `library/doctrines/easy.jsonc`, and plays exactly as
-  before. A scenario's built-in seat may name another doctrine file in place of Easy's own, and
-  `gamectl arena --format json` writes `pharmakos.arena-result.v2`, which names such a seat's
-  doctrine by its file and by the doctrine as it was read.
-- The Ledger prices a cable once, at its own run between its two Stakes, rather than at the
-  longest run a Stake could lay for every target that names it. A cable written at both of its
-  Stakes no longer counts twice, and one you were told is whole costs nothing, so the treasury
-  warning fires less often, and says "up to", because the figure is still the most the orders
-  may spend. Two drones laying one cable from both ends no longer pay twice for one stretch of
-  ground. A save from an earlier build of this stage does not resume.
-- A cut cable tells its seat what cut it, and where, only when the seat saw the cut. A cut out
-  of sight is told as the link going down: the feed says a cable no longer joins two of your
-  Stakes, and the map shows the cable broken, with no mark of where.
-- You hear a gun fire exactly when your seat saw it fire: a gun that slips out of sight is not
-  heard, and one that comes into sight firing is, however often the screen updates.
-- A cable is drawn as a ribbon lying over the ground it crosses, so a rise between its beacons
-  no longer hides it, dashed while it is broken; and the line from a marking Stake to the unit
-  it marked runs towards the unit.
-- The recap now says which of the Ledger's memos this settlement issued: those stay under the
-  memos' heading, and the ones from earlier rounds are listed under "Earlier notes". Saves move to
-  format version 8, which keeps each memo's round; a version-7 save still loads, its memos listed
-  as earlier notes whose round was not recorded.
-- A narrator's caption over the vista in a Push: one line at a time, in large type low across
-  the screen like a subtitle, saying what just happened in your own words ("Your Sentry downed Easy's Raider.",
-  "Easy's beacon is destroyed."), only ever about what your seat was shown, picked by the same
-  priorities the Director camera uses, and never the same line twice running.
-- The match is heard in a Push: every shot of a gun you can see, hits, blasts, kills,
-  structures going up and finished, placed beacons and cables each have a sound, played where
-  it happened, so the far side of the map is quiet. You hear only what your seat is told or
-  sees, and only what is happening now: skipping is silent. Volume and Mute sit on the watch
-  strip. Every sound is made by the game itself; none is a recording.
-- A Director button beside Follow and Whole map, on at the start of each Push: the camera goes
-  where the action is, among the events you were told of and what came into your sight (an enemy
-  unit, an enemy shell, something hit), stays with a fight while it lasts, glides to near shots
-  and cuts to far ones, and drifts over your base when nothing happens. It shows nothing your fog
-  hides. Click, press a key or move the camera and it is yours again; switch it off with its
-  button and it stays off for the rest of the match.
-- The Ledger's arc warnings now read the rotes your playbook installs. A visit that installs a
-  rote sparing your own units, such as `sentry.kin`, or vouches where the Stake's rote spares
-  them, no longer leaves a Sentry warned about. Where a Sentry may run a rote that fires on your
-  units before a visit installs one that spares them, the warning says so, and names the rote
-  and the step.
-- The event feed now says where each event happened, wherever you could know it: anywhere your
-  sensors saw it happen, and never a place your fog hides, even for your own machines. The client
-  carries the place with each event row, for the camera and captions that come next. Saves move
-  to format version 7; a version-6 save still loads, its last Push's private lines without places.
-- Easy comes to meet you. When it has seen one of your beacons before but not lately, and its
-  Survey post's scouts have not found you again, it raids the place it last saw the one nearest
-  its core, and its raiders fire on what they find there and on the way. Before, a sighting older
-  than three minutes of game time was never raided, so in ten test rounds on the lobby's map Easy
-  never reached the player.
+### Saves and replays
+
+A match saved by `0.4.0-m1` or earlier does not load in this build, and its private replay does
+not play back: the Ledger changed, and the save is refused by its stamp. Finish
+or abandon an older match before upgrading. Within this build, saves are at format version 9.
+
+### Opponents
+
+- **Five opponents.** The lobby's Opponent chooser offers Easy, First Watch, Bastion, Raider and
+  Network, each played at the built-in seats. Open shows the chosen opponent's cards, one sentence
+  each, with the weakness its note names. `gamectl doctrines` prints the same list.
+  - **First Watch** builds, guards and vouches, and raids nobody.
+  - **Bastion** raises its Sentry first, on the basic rote alone, and never vouches.
+  - **Raider** weighs a raid before it builds, and guards nothing.
+  - **Network** vouches for its core and joins it to the nearest Stake by buried cable, its
+    Sentry on the marking rote.
+- **Easy plays as before.** Easy is now the doctrine `library/doctrines/easy.jsonc` and makes the
+  same choices it made in `0.4.0-m1`.
+- **The match remembers its opponent.** A saved match records the doctrine each built-in seat
+  played, and a resumed match plays that record, not the library's file.
+- **Why a suggestion.** The wizard names the advisor's card behind each suggestion, beneath its
+  reason.
+- **Easy comes to meet you.** When it saw one of your beacons once but not lately, and its Survey
+  post's scouts have not found you again, Easy raids the place it last saw the one nearest its
+  core, and its raiders fire on what they find there and on the way.
+- For scenario authors: a scenario's built-in seat may name a doctrine file, in place of the
+  `arm` key, which is gone (the arms `never_vouch` and `never_commission` are now doctrines under
+  `scenarios/doctrines/`), and `gamectl arena --format json` writes
+  `pharmakos.arena-result.v2`, naming each such seat's doctrine.
+
+### Known issues
+
+- **The new opponents do not yet win or lose differently from Easy.** In 160 test matches, 40
+  for each of First Watch, Bastion, Raider and Network against Easy on the map `gamectl arena`
+  plays, each won about half, and neither side launched a raid, Raider included. The cause: when
+  an opponent checked its route to an enemy beacon it could see, it named that beacon in a way
+  the game answers only for a seat's own beacons, so the check was refused and the raid set
+  aside, on any map. A raid on a place, such as Easy's raid on where it last saw you (above), or
+  on an enemy commander in sight, is not affected. A fix follows in a later build (decisions-log
+  item 297 (2)).
+- **Captions call every built-in opponent "Easy"**, whichever doctrine it plays.
+
+### Watching a Push
+
+- **The Director camera.** A Director button beside Follow and Whole map, on at the start of each
+  Push. The camera goes where the action is, among the events you were told of and what came into
+  your sight; it stays with a fight while it lasts, glides to near shots, cuts to far ones and
+  drifts over your base when nothing happens. It shows nothing your fog hides. Click, press a key
+  or move the camera and it is yours again; its button switches it off for the rest of the match.
+- **Sound.** Every shot of a gun you can see, hits, blasts, kills, structures going up and
+  finished, placed beacons and cables each have a sound, played where it happened. You hear a gun
+  exactly when your seat saw it fire, and only what is happening now: skipping is silent. Volume
+  and Mute sit on the watch strip. The game makes every sound itself, and none is a recording;
+  the sounds may change.
+- **Captions.** A narrator's line low across the screen in a Push, one at a time, saying what
+  just happened in your own words ("Your Sentry downed Easy's Mining drone."), only ever about what
+  your seat was shown, and never the same line twice running.
+- **Where it happened.** The event feed says where each event happened, wherever your sensors saw
+  it, and never a place your fog hides.
+- **Cables drawn on the ground.** A cable is a ribbon lying over the ground it crosses, dashed
+  while it is broken; the line from a marking Stake to the unit it marked runs towards the unit.
+- **The recap's memos.** The memos this settlement issued stay under the memos' heading; those
+  from earlier rounds are listed under "Earlier notes".
+
+### The network and the Ledger
+
+- **A cable is priced once.** The Ledger prices a cable at its own run between its two Stakes. A
+  cable written at both of its Stakes no longer counts twice, one you were told is whole costs
+  nothing, and two drones laying one cable from both ends no longer pay twice. The treasury
+  warning fires less often, and says "up to", because the figure is the most the orders may spend.
+- **A cut told only when seen.** A cut cable tells its seat what cut it, and where, only when the
+  seat saw the cut. A cut out of sight is told as the link going down: the feed says a cable no
+  longer joins two of your Stakes, and the map shows the cable broken, with no mark of where.
+- **Arc warnings read your rotes.** A visit that installs a rote sparing your own units, such as
+  `sentry.kin`, or vouches where the Stake's rote spares them, no longer leaves a Sentry warned
+  about. Where a Sentry may run a rote that fires on your units before a visit installs one that
+  spares them, the warning says so, naming the rote and the step.
 
 ## 0.4.0-m1
 
