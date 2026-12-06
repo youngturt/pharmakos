@@ -4,8 +4,8 @@
 // An arena match-up (decisions-log item 296; scenarios/README.md): S4's plan,
 // section 8.4, `ladder1`, records each rung of the ladder against Easy. Seat
 // 0 is Easy; seat 1 plays Raider, the doctrine
-// library/doctrines/raider.jsonc, which weighs a raid before it builds and
-// guards nothing. `gamectl arena` plays them over
+// library/doctrines/raider.jsonc: a lone raid card first, with no guard or
+// Sentry card. `gamectl arena` plays them over
 // a seed file, each seed with each seat's doctrine on each seat; the result is
 // development evidence, never proof, and nothing is tuned on it (item 227,
 // point 35).

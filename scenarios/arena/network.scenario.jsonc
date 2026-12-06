@@ -4,8 +4,8 @@
 // An arena match-up (decisions-log item 296; scenarios/README.md): S4's plan,
 // section 8.4, `ladder1`, records each rung of the ladder against Easy. Seat
 // 0 is Easy; seat 1 plays Network, the doctrine
-// library/doctrines/network.jsonc, which vouches for its core and puts it on
-// the roll beside the nearest Stake, joined by buried cable. `gamectl arena` plays them over
+// library/doctrines/network.jsonc: Easy's cards with the marking rote added to
+// its Sentry's. `gamectl arena` plays them over
 // a seed file, each seed with each seat's doctrine on each seat; the result is
 // development evidence, never proof, and nothing is tuned on it (item 227,
 // point 35).
