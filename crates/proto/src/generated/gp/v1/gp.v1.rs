@@ -918,9 +918,11 @@ const NAME: &'static str = "MotionInArc";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInArc".into() }}
 /// A gun's motion sensor with no arc: a circle about it, out to its weapon's
-/// range, read as `MotionInArc` reads its quarter (motion only, and while
-/// `structures.sentry_fires_on_own_keybearer` is false the machine's own
-/// seat's Keybearer is no contact).
+/// range, read as `MotionInArc` reads its quarter (motion only). No gun fires
+/// on its own seat's Keybearer: from M3's sim lane that seat's Keybearer is no
+/// contact to any gun, as it is no contact to a Sentry today while
+/// `structures.sentry_fires_on_own_keybearer` is false (decisions-log
+/// item 299 (11)).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MotionInReach {
 }
@@ -935,8 +937,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInReach".into() 
 /// or for a gun with no arc in its reach, of any seat), and holds the
 /// challenge while the contact stays inside the arc and the reach, or the
 /// reach alone for a gun with no arc, moving or not. Every machine's
-/// challenge runs the same time (decisions-log item 299). Every unit of the machine's own seat, and
-/// its Keybearer, answers; another seat's never does. An answer, or its
+/// challenge runs the same time (decisions-log item 299). Every unit of the
+/// machine's own seat, and its Keybearer, answers; another seat's never does. An answer, or its
 /// absence, is read only once the challenge has run the rules table's
 /// `structures.sentry_challenge_ms`, and only from an earlier beat, so the
 /// order machines act in changes nothing and a fast mover may cross the arc
@@ -1007,6 +1009,11 @@ pub mod card_action {
         /// (for `motion_in_arc` and `motion_in_reach`, the nearest that moved),
         /// ties broken as every gun's are (the sim's combat rule). A mortar's
         /// shell is aimed at that contact's place and lands there, with no lead.
+        /// From M3's sim lane a shell hits everything in its blast, the seat's
+        /// own included, except that no gun fires one whose blast would hold its
+        /// own seat's Keybearer or the gun itself; a contact either rule blocks
+        /// is passed over. Until then a mortar keeps its check against a splash
+        /// that holds any of its own seat's assets (decisions-log item 301).
         #[prost(message, tag="1")]
         Fire(super::Fire),
         /// Hold fire on this beat: the machine rests, as with no true card, and
@@ -4988,12 +4995,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Units".into
         /// An armed kind's draw while its gun is stood down: while the rote it
         /// runs holds no card that fires (M3; decisions-log item 299; `study.md`
         /// section 5, "the stood-down gun"). The recorders and the sensor stay
-        /// warm, the gun does not, so it is at most `draw_kw`. Read by the sim
-        /// from M3's sim lane, which gives every armed kind its value; absent on
-        /// an unarmed kind, and 0 (canonical JSON omits it) until then. The
-        /// core's gun runs off the bore and draws nothing either way.
-        #[prost(uint32, tag="6")]
-        pub idle_draw_kw: u32,
+        /// warm, the gun does not, so it is at most `draw_kw`. Unset on an
+        /// unarmed kind. Read by the sim from M3's sim lane, which gives every
+        /// armed kind its value; until then the sim refuses a table that sets it
+        /// anywhere, since nothing would read it. The core's gun runs off the
+        /// bore and draws nothing either way.
+        #[prost(uint32, optional, tag="6")]
+        pub idle_draw_kw: ::core::option::Option<u32>,
     }
 impl ::prost::Name for StructureKind {
 const NAME: &'static str = "StructureKind";
@@ -5034,7 +5042,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.StructureKi
             /// Flight speed, in voxels per second of game time.
             #[prost(uint32, tag="1")]
             pub speed_voxels_per_second: u32,
-            /// Every enemy asset within this radius of the landing point takes the
+            /// Every asset within this radius of the landing point, the firer's
+            /// own seat's included (spec section 9's friendly fire), takes the
             /// weapon's full damage: no falloff (decision 17).
             #[prost(uint32, tag="2")]
             pub splash_radius_voxels: u32,

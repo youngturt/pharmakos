@@ -836,7 +836,7 @@
     "family": "settings and recycle",
     "severity": "ERROR",
     "emitter": "structure",
-    "message": "a rote for `{id}` reads `{reading}`, which its sensor does not read: a Sentry reads its arc, and a gun with no arc its whole reach.",
+    "message": "a rote for `{id}` reads `{reading}`, which the machine's sensor does not read: a Sentry senses its arc, and a gun with no arc its whole reach.",
     "beginner": "A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach."
   },
   {

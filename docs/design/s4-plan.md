@@ -513,11 +513,11 @@ identification and run rotes; a raw gun fires on motion and may be stood down by
 | Lane | What and where | Reviews |
 |---|---|---|
 | `gun0` the gun wire (built as decisions-log item 299) | `proto/gp/v1/playbook.proto` (`Rote.machine` checked against the blueprint catalogue plus a closed list of machines no Build target raises, today only `core`; the readings of a gun with no arc, `motion_in_reach` and `unanswered_in_reach`; `roe` read by no machine that runs a rote); `proto/gp/v1/rules.proto` (`StructureKind.idle_draw_kw`, an armed kind's draw while stood down, its values `gun1`'s; one challenge time for every machine, so no row); `gp.api.v1` (a gun's reach and blast on the view's entities and the vocabulary's blueprints, each rote's `spares` in the vocabulary); the sim's one rule for which readings a machine's sensor reads (`rote::unread_readings`), the compile's `OffTheSensor`, the verifier's `E0522` and the editor's reading chip. A card's aim is left to M5's contract and the doctrine's `arm_guns` play to `gun3` (item 299 (8)) | two |
-| `gun1` the sim | `crates/sim/src/rote.rs` (`basic()` for each gun; the core's gun's machine id, `core`); `crates/sim/src/world/combat.rs` (every gun's firer goes through `run_rote`, the Sentry's path generalised; the core gun's free fire and the mortar's clump aim give way to cards; raiders keep their writ's targeting); the lock function (level, grade, alg), one place the sim, the verifier and the vocabulary read, its alg arm answering "held" for every shipped word; a stood-down gun's idle draw; snapshot and save where the core gun's rote needs a kind id; `crates/bench` (G3′-real's alarm with every gun on cards) | two |
-| `gun2` the Ledger | `crates/verifier/src/arc.rs` (a danger area per gun: the Sentry's arc, a reach circle, a reach widened by blast for the mortar; `may_fire_on_its_own` per kind; W0710 to W0713 and W0715 for every gun, W0714 being `column_claimed`, not an arc warning; the Fix installs a sparing rote); `crates/plan-core` prose; the gateway fills the vocabulary's `spares`, `reach_voxels` and `blast_voxels` (item 299 (8)) | two (report goldens) |
+| `gun1` the sim | `crates/sim/src/rote.rs` (`basic()` for each gun; the core's gun's machine id, `core`); `crates/sim/src/world/combat.rs` (every gun's firer goes through `run_rote`, the Sentry's path generalised; the core gun's free fire and the mortar's clump aim give way to cards; raiders keep their writ's targeting); the lock function (level, grade, alg), one place the sim, the verifier and the vocabulary read, its alg arm answering "held" for every shipped word; a stood-down gun's idle draw; snapshot and save where the core gun's rote needs a kind id; `crates/bench` (G3′-real's alarm with every gun on cards); the machine a rote names as a closed type (`rote::Machine`, a structure kind or the core), the two readings of a gun with no arc mapped in `rote::card_of` (the verifier's semantics follows it), every armed kind's `idle_draw_kw` and the refusal of it lifted, no gun firing on its own seat's Keybearer, the mortar's own-splash check retired for the two blast rules (no shell whose blast holds the seat's Keybearer or the gun itself) with a blast that hits the seat's own told in the recap and counted toward the friendly-fire memo, and the Attack writ's breach shell kept as the writ's order, guarded by the breach scenarios (items 299 (11) to (13), 300 (1), 301) | two |
+| `gun2` the Ledger | `crates/verifier/src/arc.rs` (a danger area per gun: the Sentry's arc, a reach circle, a reach widened by blast for the mortar; `may_fire_on_its_own` per kind; W0710 to W0713 and W0715 for every gun, W0714 being `column_claimed`, not an arc warning; the Fix installs a sparing rote; a warning a step lower for a splash gun that never aims at the seat's own but whose blast may hit them, item 301 (4)); `crates/plan-core` prose; the gateway fills the vocabulary's `spares`, `reach_voxels` and `blast_voxels` (item 299 (8)), and refuses a `spares` list out of rising order, with a grade twice or the unset grade (item 299 (12)) | two (report goldens) |
 | `gun3` the gun rotes and Easy | `library/rotes/{autocannon,mortar,core}.{basic,kin,mark}.jsonc` and a `stand_down` rote per gun kind, each basic rote held to the sim's default by a test as `sentry.basic` is (item 242 (2)); `proto/gp/v1/doctrine.proto` and `crates/proto/src/doctrine.rs` (the `arm_guns` play: per kind of gun, its rote at each grade, checked as `raise_sentry`'s rotes are; item 299 (8)); `library/doctrines/easy.jsonc` (each machine play names the rote each gun runs at each grade); the operator's play words for every kind (`crates/operator/src/sentry.rs` generalised) | two (proto, nightly and arena re-blessed) |
-| `site` Easy's traffic rule | `crates/operator` (a siting module): Easy places, turns and keeps no gun that may fire on its own where its traffic walks now or will walk this round, reading the vocabulary's "spares" and the Ledger's warnings on its sealed playbook (the owner's rule, item 287 (3)); the rear guard kept as built (item 245 (12)); its card states the rule in words | two (nightly re-blessed) |
-| `gun4` the client | the gateway fills the view's `reach_voxels` and `blast_voxels` (item 299 (8)); `crates/client-gdext/src/view.rs` and `godot/scripts/vista.gd` (every gun's danger area drawn, `_set_arc` generalised); the rule list and install rows for guns; AGENTS.md section 3 rule 4's line | two (a decoder of the view feed) |
+| `site` Easy's traffic rule | `crates/operator` (a siting module): Easy places, turns and keeps no gun that may fire on its own where its traffic walks now or will walk this round, reading the vocabulary's "spares" and the Ledger's warnings on its sealed playbook (the owner's rule, item 287 (3)); the rear guard kept as built (item 245 (12)); its card states the rule in words; its reader of `spares` refuses a list out of rising order, with a grade twice or the unset grade (item 299 (12)) | two (nightly re-blessed) |
+| `gun4` the client | the gateway fills the view's `reach_voxels` and `blast_voxels` (item 299 (8)); `crates/client-gdext/src/view.rs` and `godot/scripts/vista.gd` (every gun's danger area drawn, `_set_arc` generalised); the rule list and install rows for guns; the client's reader of `spares` refuses a list out of rising order, with a grade twice or the unset grade (item 299 (12)); AGENTS.md section 3 rule 4's line | two (a decoder of the view feed) |
 
 Shared files sequenced: `crates/operator/src/easy.rs` and the operator's `lib.rs` (`gun3`, then
 `site`); `crates/gateway`'s vocabulary module (`gun2` fills the field `gun0` declares). The sim is
@@ -528,12 +528,15 @@ which point 51 takes away. `stand_down` is a rote installed by hand at a visit, 
 mid-Push (item 290 (3); `study.md` section 5). Raiders and other units keep their writ's targeting
 in S4: when units run cards stays held.
 
-**Held for the owner** (it changes friendly fire): the mortar's check that it never fires a splash
-holding one of its own seat's assets (`crates/sim/src/world/combat.rs`, its module comment). The
-main session reads it as identification, which point 51 takes away, with clear blast giving it
-back as an alg (M5); removing it would let a raw mortar shell its own seat, which the owner has not
-been asked. Until they answer, `gun1` keeps the check as built, and the question goes in the next
-batch.
+**Decided by the owner** (decisions-log item 301, after the study item 300 (2) asked for): the
+mortar's check that it never fires a splash holding one of its own seat's assets is retired. Every
+gun whose shell has a blast keeps two rules below its cards: no shell whose blast would hold the
+seat's own Keybearer, and none whose blast would hold the gun itself. A raw mortar hits whatever
+else stands in its blast; the kin rote at a Vouched Stake keeps it from aiming at a friend, and
+clear blast (M5) keeps it from firing with a known friend in the blast.
+
+**Decided by the owner** (decisions-log item 300 (1)): no gun fires on its own seat's Keybearer.
+`gun1` builds it for the autocannon, the mortar and the core's gun as the Sentry has it.
 
 **Playable and watchable.** Every gun's danger area is drawn on the map and in the Push; a raw gun
 fires on the seat's own drones and the recap says which card did it; the player vouches the core,
@@ -792,9 +795,9 @@ questions and PR #183's wire gaps; item 162 (8)'s stage-forecast proposal; the r
 whether the toucher is told that a machine runs no alg it holds, which reveals something of another
 seat's sealed rote); whether an enemy hand wipes a pressed grade; turning and capture; carry-over
 between matches (`study.md` section 9). Held by item 290 (16), for the owner's next batch:
-tampering as a milestone of its own, apart from radio (section 8.8); the mortar's check against a
-splash that holds an own asset (section 8.5); reading a built-in seat's sealed orders after a
-match; and the radio batch's two proposals (section 8.10).
+tampering as a milestone of its own, apart from radio (section 8.8); reading a built-in seat's
+sealed orders after a match (the mortar's check against a splash that holds an own asset is
+answered: decisions-log item 301); and the radio batch's two proposals (section 8.10).
 
 ### 8.13 Risks, and the fallbacks written now
 

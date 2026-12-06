@@ -1597,58 +1597,29 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         cards.reserve_exact(rote.cards.len());
         for card in &rote.cards {
-            let when = card
-                .when
-                .as_ref()
-                .ok_or(PlanError::MissingBlock("card.when"))?
-                .reading
-                .as_ref()
-                .ok_or(PlanError::UnsetEnum("card.when"))?;
-            let act = card
-                .act
-                .as_ref()
-                .ok_or(PlanError::MissingBlock("card.act"))?
-                .action
-                .as_ref()
-                .ok_or(PlanError::UnsetEnum("card.act"))?;
-            if let Some(reading) = crate::rote::off_the_sensor(kind, *when) {
+            // The machine's sensor first, so a card written for the other
+            // sensor is said to be that, whatever else it lacks.
+            if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
+                && let Some(unread) = crate::rote::off_the_sensor(kind, reading)
+            {
                 return Err(PlanError::OffTheSensor {
                     machine: rote.machine.clone(),
-                    reading,
+                    reading: unread.reading,
                 });
             }
-            cards.push(crate::rote::Card {
-                when: match when {
-                    gp::v1::reading::Reading::MotionInArc(_) => crate::rote::Reading::MotionInArc,
-                    gp::v1::reading::Reading::Answered(_) => crate::rote::Reading::Answered,
-                    gp::v1::reading::Reading::UnansweredInArc(_) => {
-                        crate::rote::Reading::UnansweredInArc
-                    }
-                    gp::v1::reading::Reading::MarkedInRange(_) => {
-                        crate::rote::Reading::MarkedInRange
-                    }
-                    // A gun with no arc's readings: refused above on every
-                    // machine that runs a rote, since each has an arc until
-                    // M3's sim lane (`gun1`), which reads them.
-                    gp::v1::reading::Reading::MotionInReach(_) => {
-                        return Err(PlanError::OffTheSensor {
-                            machine: rote.machine.clone(),
-                            reading: "motion_in_reach",
-                        });
-                    }
-                    gp::v1::reading::Reading::UnansweredInReach(_) => {
-                        return Err(PlanError::OffTheSensor {
-                            machine: rote.machine.clone(),
-                            reading: "unanswered_in_reach",
-                        });
-                    }
+            let card = crate::rote::card_of(card).map_err(|fault| match fault {
+                crate::rote::CardFault::NoWhen => PlanError::MissingBlock("card.when"),
+                crate::rote::CardFault::NoReading => PlanError::UnsetEnum("card.when"),
+                crate::rote::CardFault::NoAct => PlanError::MissingBlock("card.act"),
+                crate::rote::CardFault::NoAction => PlanError::UnsetEnum("card.act"),
+                // Read by no machine that runs a rote, so by none of this
+                // one's sensor either.
+                crate::rote::CardFault::ReadByNone(reading) => PlanError::OffTheSensor {
+                    machine: rote.machine.clone(),
+                    reading,
                 },
-                act: match act {
-                    gp::v1::card_action::Action::Fire(_) => crate::rote::Act::Fire,
-                    gp::v1::card_action::Action::HoldFire(_) => crate::rote::Act::HoldFire,
-                    gp::v1::card_action::Action::Mark(_) => crate::rote::Act::Mark,
-                },
-            });
+            })?;
+            cards.push(card);
         }
     }
     let turn = match install.turn.as_ref() {

@@ -1700,10 +1700,12 @@ pub struct VocabularyEntry {
     /// units, read by the verifier's one definition (`may_fire_on_its_own`,
     /// `crates/verifier/src/arc.rs`; decisions-log items 280 and 299), the
     /// definition the Ledger's warnings and the built-in operator's siting
-    /// read. Rising, each grade at most once; empty for a rote that may fire
-    /// on the seat's own at every grade (a raw gun's basic rote). A rote that
-    /// spares at a grade spares at every grade below it, since a card needs a
-    /// grade at least as high to act. Unset on every other entry.
+    /// read. It says what the rote's cards aim at, not where a shell lands:
+    /// a gun whose shell splashes may still hit one of the seat's own that
+    /// stands beside what it aims at, which `spares` does not count
+    /// (decisions-log item 299 (13)). Rising, each grade at most once; empty
+    /// for a rote that may fire on the seat's own at every grade (a raw gun's
+    /// basic rote). Unset on every other entry.
     #[prost(enumeration="view_entity::Grade", repeated, tag="10")]
     pub spares: ::prost::alloc::vec::Vec<i32>,
 }
@@ -3158,8 +3160,9 @@ pub struct Event {
     #[prost(message, optional, tag="4")]
     pub at: ::core::option::Option<super::super::v1::Voxel>,
     /// A narrator's line for this event, written to be read over the vista, in
-    /// the reading seat's own words ("Your Raider is down.", "Easy's Raider is
-    /// down."): the watch pass's W4, decisions-log item 286. It tells nothing
+    /// the reading seat's own words ("Your raider is down.", "Easy's raider is
+    /// down.", a unit's kind an ordinary word: decisions-log item 300 (3)): the
+    /// watch pass's W4, decisions-log item 286. It tells nothing
     /// the line does not already carry to that seat. Sent only to the lobby's
     /// human seat, through its own client's token, and only for the kinds that
     /// matter to a watcher; absent everywhere else, and on a line a resume

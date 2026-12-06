@@ -233,23 +233,96 @@ pub const fn unread_readings(kind: StructureKind) -> [&'static str; 2] {
     }
 }
 
-/// The JSON name of `reading` when a machine of `kind` does not read it
-/// ([`unread_readings`]), or `None` when it does.
+/// A reading a machine's sensor does not read, by its JSON name, and its
+/// twin, the reading of the other sensor that says the same thing: an arc's
+/// reading and a reach's pair one to one (decisions-log item 299).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Unread {
+    /// The reading the card wrote.
+    pub reading: &'static str,
+    /// What the machine's own sensor reads in its place: `E0522`'s fix.
+    pub twin: &'static str,
+}
+
+/// The reading a machine of `kind` does not read, with its twin
+/// ([`unread_readings`]), or `None` when it reads it.
 #[must_use]
 pub fn off_the_sensor(
     kind: StructureKind,
     reading: pharmakos_proto::gp::v1::reading::Reading,
-) -> Option<&'static str> {
+) -> Option<Unread> {
     use pharmakos_proto::gp::v1::reading::Reading as Wire;
-    let name = match reading {
-        Wire::MotionInArc(_) => "motion_in_arc",
-        Wire::UnansweredInArc(_) => "unanswered_in_arc",
-        Wire::MotionInReach(_) => "motion_in_reach",
-        Wire::UnansweredInReach(_) => "unanswered_in_reach",
+    let (reading, twin) = match reading {
+        Wire::MotionInArc(_) => ("motion_in_arc", "motion_in_reach"),
+        Wire::UnansweredInArc(_) => ("unanswered_in_arc", "unanswered_in_reach"),
+        Wire::MotionInReach(_) => ("motion_in_reach", "motion_in_arc"),
+        Wire::UnansweredInReach(_) => ("unanswered_in_reach", "unanswered_in_arc"),
         // Read by every machine's sensor: a challenge answered, a mark.
         Wire::Answered(_) | Wire::MarkedInRange(_) => return None,
     };
-    unread_readings(kind).contains(&name).then_some(name)
+    unread_readings(kind)
+        .contains(&reading)
+        .then_some(Unread { reading, twin })
+}
+
+/// Why a playbook's card has no card of the sim's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CardFault {
+    /// No `when` block.
+    NoWhen,
+    /// A `when` block with no reading set.
+    NoReading,
+    /// No `act` block.
+    NoAct,
+    /// An `act` block with no action set.
+    NoAction,
+    /// A reading no machine that runs a rote reads yet, by its JSON name: the
+    /// readings of a gun with no arc, until M3's sim lane (`gun1`) makes those
+    /// guns run rotes and maps them here (decisions-log item 299).
+    ReadByNone(&'static str),
+}
+
+/// The sim's card for a playbook's card: the one mapping the compile, the
+/// verifier and the editor's prose all read, so the three never disagree on
+/// what a card says or the grade it needs (decisions-log item 299).
+/// `card_of_maps_exactly_the_readings_a_machine_reads` fails the day a
+/// machine that runs a rote reads a reading this does not map.
+///
+/// # Errors
+///
+/// A [`CardFault`] naming the block that is missing or unset, or the reading
+/// no machine reads yet.
+pub fn card_of(card: &pharmakos_proto::gp::v1::Card) -> Result<Card, CardFault> {
+    use pharmakos_proto::gp::v1::card_action::Action as WireAct;
+    use pharmakos_proto::gp::v1::reading::Reading as Wire;
+    let reading = card
+        .when
+        .as_ref()
+        .ok_or(CardFault::NoWhen)?
+        .reading
+        .as_ref()
+        .ok_or(CardFault::NoReading)?;
+    let when = match reading {
+        Wire::MotionInArc(_) => Reading::MotionInArc,
+        Wire::Answered(_) => Reading::Answered,
+        Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
+        Wire::MarkedInRange(_) => Reading::MarkedInRange,
+        Wire::MotionInReach(_) => return Err(CardFault::ReadByNone("motion_in_reach")),
+        Wire::UnansweredInReach(_) => return Err(CardFault::ReadByNone("unanswered_in_reach")),
+    };
+    let act = match card
+        .act
+        .as_ref()
+        .ok_or(CardFault::NoAct)?
+        .action
+        .as_ref()
+        .ok_or(CardFault::NoAction)?
+    {
+        WireAct::Fire(_) => Act::Fire,
+        WireAct::HoldFire(_) => Act::HoldFire,
+        WireAct::Mark(_) => Act::Mark,
+    };
+    Ok(Card { when, act })
 }
 
 /// One stored card: the beacon and the kind of machine its rote is for, and
@@ -459,6 +532,42 @@ pub fn in_quarter(facing: QuarterTurns, from: [Fx; 3], to: [Fx; 3]) -> bool {
 mod tests {
     use super::*;
 
+    /// `card_of` maps a reading exactly when some machine that runs a rote
+    /// reads it: a machine that starts to run a rote and reads a reading
+    /// `card_of` refuses fails here, so the compile, the verifier and the
+    /// editor's prose, which all read `card_of`, move together
+    /// (decisions-log item 299).
+    #[test]
+    fn card_of_maps_exactly_the_readings_a_machine_reads() {
+        use pharmakos_proto::gp::v1 as gp;
+        use pharmakos_proto::gp::v1::reading::Reading as Wire;
+        let readings = [
+            Wire::MotionInArc(gp::MotionInArc {}),
+            Wire::Answered(gp::Answered {}),
+            Wire::UnansweredInArc(gp::UnansweredInArc {}),
+            Wire::MarkedInRange(gp::MarkedInRange {}),
+            Wire::MotionInReach(gp::MotionInReach {}),
+            Wire::UnansweredInReach(gp::UnansweredInReach {}),
+        ];
+        for reading in readings {
+            let read = StructureKind::ALL
+                .iter()
+                .any(|&kind| runs_a_rote(kind) && off_the_sensor(kind, reading).is_none());
+            let card = gp::Card {
+                when: Some(gp::Reading {
+                    reading: Some(reading),
+                }),
+                act: Some(gp::CardAction {
+                    action: Some(gp::card_action::Action::Fire(gp::Fire {})),
+                }),
+                ..gp::Card::default()
+            };
+            assert_eq!(card_of(&card).is_ok(), read, "{reading:?}");
+        }
+        let empty = gp::Card::default();
+        assert_eq!(card_of(&empty), Err(CardFault::NoWhen));
+    }
+
     /// A Sentry reads its arc and never its reach, a gun with no arc its
     /// reach and never an arc, and every machine a challenge answered and a
     /// mark (decisions-log item 299).
@@ -496,8 +605,18 @@ mod tests {
                 if *of_the_arc == arc {
                     assert_eq!(refused, None, "{kind:?} reads {name}");
                 } else {
-                    assert_eq!(refused, Some(*name), "{kind:?} does not read {name}");
+                    let Some(unread) = refused else {
+                        panic!("{kind:?} refuses {name}, the other sensor's reading");
+                    };
+                    assert_eq!(unread.reading, *name, "{kind:?} does not read {name}");
                     assert!(unread_readings(kind).contains(name));
+                    // The twin is a reading this machine reads.
+                    let Some((twin, _, _)) =
+                        readings.iter().find(|(_, other, _)| *other == unread.twin)
+                    else {
+                        panic!("{name}'s twin {} is a reading", unread.twin);
+                    };
+                    assert_eq!(off_the_sensor(kind, *twin), None, "{kind:?} reads its twin");
                 }
             }
             for shared in [

@@ -776,11 +776,12 @@ message RulesTable {
     // An armed kind's draw while its gun is stood down: while the rote it
     // runs holds no card that fires (M3; decisions-log item 299; `study.md`
     // section 5, "the stood-down gun"). The recorders and the sensor stay
-    // warm, the gun does not, so it is at most `draw_kw`. Read by the sim
-    // from M3's sim lane, which gives every armed kind its value; absent on
-    // an unarmed kind, and 0 (canonical JSON omits it) until then. The
-    // core's gun runs off the bore and draws nothing either way.
-    uint32 idle_draw_kw = 6;
+    // warm, the gun does not, so it is at most `draw_kw`. Unset on an
+    // unarmed kind. Read by the sim from M3's sim lane, which gives every
+    // armed kind its value; until then the sim refuses a table that sets it
+    // anywhere, since nothing would read it. The core's gun runs off the
+    // bore and draws nothing either way.
+    optional uint32 idle_draw_kw = 6;
   }
 
   // One weapon (spec sections 4 and 9; S2's plan, decision 17, E2 and E13).
@@ -813,7 +814,8 @@ message RulesTable {
       // Flight speed, in voxels per second of game time.
       uint32 speed_voxels_per_second = 1;
 
-      // Every enemy asset within this radius of the landing point takes the
+      // Every asset within this radius of the landing point, the firer's
+      // own seat's included (spec section 9's friendly fire), takes the
       // weapon's full damage: no falloff (decision 17).
       uint32 splash_radius_voxels = 2;
 

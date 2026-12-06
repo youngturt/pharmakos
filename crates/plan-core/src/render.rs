@@ -1539,33 +1539,15 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
 /// every card needs no grade, so the rote does the same everywhere; a card
 /// with no reading is the verifier's to refuse and needs nothing here.
 fn per_grade_words(cards: &[pharmakos_proto::gp::v1::Card]) -> Option<String> {
-    use pharmakos_proto::gp::v1::card_action::Action as WireAct;
-    use pharmakos_proto::gp::v1::reading::Reading as Wire;
     use pharmakos_sim::holdfast::Grade;
-    use pharmakos_sim::rote::{Act, Card, Reading};
     // The sim's own rule, the higher of a card's reading's and action's need
-    // (`Card::needs`); a card with neither is the verifier's to refuse.
+    // (`Card::needs`), through the sim's one mapping (`rote::card_of`); a card
+    // it refuses is the verifier's to refuse and needs nothing here.
     let needs: Vec<Grade> = cards
         .iter()
-        .map(|card| {
-            let when = match card.when.as_ref().and_then(|when| when.reading.as_ref()) {
-                // A gun with no arc's readings need what their arc's twins
-                // need (`gp.v1.Reading`'s comments): no grade, and Vouched.
-                Some(Wire::MotionInArc(_) | Wire::MotionInReach(_)) => Reading::MotionInArc,
-                Some(Wire::Answered(_)) => Reading::Answered,
-                Some(Wire::UnansweredInArc(_) | Wire::UnansweredInReach(_)) => {
-                    Reading::UnansweredInArc
-                }
-                Some(Wire::MarkedInRange(_)) => Reading::MarkedInRange,
-                None => return Grade::Unkeyed,
-            };
-            let act = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
-                Some(WireAct::Fire(_)) => Act::Fire,
-                Some(WireAct::HoldFire(_)) => Act::HoldFire,
-                Some(WireAct::Mark(_)) => Act::Mark,
-                None => return Grade::Unkeyed,
-            };
-            Card { when, act }.needs()
+        .map(|card| match pharmakos_sim::rote::card_of(card) {
+            Ok(card) => card.needs(),
+            Err(_) => Grade::Unkeyed,
         })
         .collect();
     if needs.iter().all(|need| *need == Grade::Unkeyed) {

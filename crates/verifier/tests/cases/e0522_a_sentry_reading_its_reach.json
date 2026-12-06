@@ -30,6 +30,15 @@
                       "act": {
                         "fire": {}
                       }
+                    },
+                    {
+                      "label": "near, and not answering",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "hold_fire": {}
+                      }
                     }
                   ]
                 },

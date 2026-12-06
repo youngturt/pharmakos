@@ -707,6 +707,7 @@ gp.v1.RulesTable.Power
   reserved 8 to 15
 
 gp.v1.RulesTable.StructureKind
+  oneof: _idle_draw_kw
   cost_dollars                 1   uint32
   hp                           2   uint32
   draw_kw                      3   uint32
@@ -1546,7 +1547,7 @@ E0521  ERROR  settings and recycle  raised at: semantics
   Your commander has to vouch for a Stake by hand before commissioning it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the commission, or commission it in a later round.
 
 E0522  ERROR  settings and recycle  raised at: structure
-  a rote for `{id}` reads `{reading}`, which its sensor does not read: a Sentry reads its arc, and a gun with no arc its whole reach.
+  a rote for `{id}` reads `{reading}`, which the machine's sensor does not read: a Sentry senses its arc, and a gun with no arc its whole reach.
   A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)

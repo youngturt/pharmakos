@@ -288,12 +288,22 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                 ),
                 Some(when) => {
                     if let (Some(kind), Some(reading)) = (kind, when.reading)
-                        && let Some(name) = pharmakos_sim::rote::off_the_sensor(kind, reading)
+                        && let Some(unread) = pharmakos_sim::rote::off_the_sensor(kind, reading)
                     {
+                        let at = pointer::child(&here, "when");
+                        // The twin says the same thing on the machine's own
+                        // sensor, and a reading holds nothing else.
+                        let twin =
+                            Json::Object(vec![(unread.twin.to_owned(), Json::Object(Vec::new()))]);
                         out.emit(
-                            Diag::new("E0522", pointer::child(&here, "when"))
+                            Diag::new("E0522", at.clone())
                                 .arg_text("id", &rote.machine)
-                                .arg("reading", name),
+                                .arg("reading", unread.reading)
+                                .fix(
+                                    strings::FIX_READ_THE_TWIN,
+                                    patch_replace(&at, &twin),
+                                    Applicability::MachineApplicable,
+                                ),
                         );
                     }
                 }
