@@ -43,6 +43,7 @@ fn config(match_id: &str) -> Config {
         round_limit: 2,
         preset: Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     }
 }
 

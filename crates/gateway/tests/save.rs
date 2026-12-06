@@ -58,6 +58,7 @@ fn config_of(match_id: &str) -> Config {
         round_limit: ROUNDS,
         preset: pharmakos_gateway::probation::Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     }
 }
 
@@ -74,6 +75,7 @@ fn through_the_file(match_id: &str, saved: &SavedMatch) -> SavedMatch {
     let text = Save {
         stamp: Stamp::current(hash),
         config: config.clone(),
+        doctrines: Vec::new(),
         state: saved.clone(),
     }
     .render();
@@ -961,6 +963,7 @@ fn save_text(match_id: &str, state: &SavedMatch) -> String {
     let mut text = Save {
         stamp: Stamp::current(rules().rules_hash()),
         config: config_of(match_id),
+        doctrines: Vec::new(),
         state: state.clone(),
     }
     .render();
@@ -1213,6 +1216,7 @@ fn as_version_3(match_id: &str, state: &SavedMatch) -> Save {
             ..Stamp::current(rules().rules_hash())
         },
         config: config_of(match_id),
+        doctrines: Vec::new(),
         state,
     }
     .render();
@@ -1370,10 +1374,20 @@ fn without_memo_rounds(text: &str) -> String {
     pharmakos_proto::json::write(&root)
 }
 
+/// `text` without version 9's record of the seats' doctrines (S4's `seat1`),
+/// which no older version wrote.
+fn without_doctrines(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("a save is JSON");
+    if let Json::Object(members) = &mut root {
+        members.retain(|(key, _)| key != "doctrines");
+    }
+    pharmakos_proto::json::write(&root)
+}
+
 /// `text`, a save this build wrote, stamped `version` and without version 8's
-/// memo rounds, which no older version wrote.
+/// memo rounds or version 9's doctrines, which no older version wrote.
 fn older_than_8(text: &str, version: u32) -> String {
-    stamped(&without_memo_rounds(text), version)
+    stamped(&without_memo_rounds(&without_doctrines(text)), version)
 }
 
 /// `text`, a save this build wrote, stamped `version` and without version 8's
@@ -1505,6 +1519,7 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
     let current = Save {
         stamp: Stamp::current(hash),
         config: config_of(MATCH_ID),
+        doctrines: Vec::new(),
         state: lull,
     }
     .render();
@@ -1553,15 +1568,16 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
     let again = Save {
         stamp: Stamp::current(hash),
         config: config_of(MATCH_ID),
+        doctrines: Vec::new(),
         state: resumed.lull_save().expect("its Lull saves"),
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 8") && again.contains("\"sentry_fire\": null"),
-        "saved again as version 8, the count still not kept"
+        again.contains("\"format_version\": 9") && again.contains("\"sentry_fire\": null"),
+        "saved again as version 9, the count still not kept"
     );
     let reread = Save::parse(&again).expect("its own file");
-    assert_eq!(reread.stamp.format_version, 8);
+    assert_eq!(reread.stamp.format_version, 9);
 
     // A version-4 text that carries a count is not one version 4 wrote, and a
     // version-5 text without one is not one this build wrote.
@@ -1602,6 +1618,7 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
     let current = Save {
         stamp: Stamp::current(hash),
         config: config_of(MATCH_ID),
+        doctrines: Vec::new(),
         state: lull,
     }
     .render();
@@ -1651,19 +1668,27 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
     let again = Save {
         stamp: Stamp::current(hash),
         config: config_of(MATCH_ID),
+        doctrines: Vec::new(),
         state: resumed.lull_save().expect("its Lull saves"),
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 8")
+        again.contains("\"format_version\": 9")
             && again.contains("\"place\": null")
             && !again.contains("\"place\": ["),
-        "saved again as version 8, every line told no place"
+        "saved again as version 9, every line told no place"
     );
 
     for (damaged, why) in [
         (
-            current.replacen("\"format_version\": 8", "\"format_version\": 6", 1),
+            current
+                .replacen("\"format_version\": 9", "\"format_version\": 6", 1)
+                .replacen(
+                    ",
+  \"doctrines\": []",
+                    "",
+                    1,
+                ),
             "version 6 with places",
         ),
         (
@@ -1696,6 +1721,7 @@ fn a_version_5_save_still_resumes() {
     let current = Save {
         stamp: Stamp::current(hash),
         config: config_of(MATCH_ID),
+        doctrines: Vec::new(),
         state: lull,
     }
     .render();
@@ -1733,12 +1759,13 @@ fn a_version_5_save_still_resumes() {
     let again = Save {
         stamp: Stamp::current(hash),
         config: config_of(MATCH_ID),
+        doctrines: Vec::new(),
         state: resumed.lull_save().expect("its Lull saves"),
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 8") && again.contains("\"first_round\": null"),
-        "saved again as version 8, with no setting"
+        again.contains("\"format_version\": 9") && again.contains("\"first_round\": null"),
+        "saved again as version 9, with no setting"
     );
 
     for (damaged, why) in [
@@ -1886,6 +1913,7 @@ fn each_damage_of_the_draft_rule_is_refused(match_id: &str, saved: &SavedMatch) 
         let text = Save {
             stamp: Stamp::current(rules().rules_hash()),
             config: config_of(match_id),
+            doctrines: Vec::new(),
             state: damaged,
         }
         .render();
@@ -2013,6 +2041,7 @@ fn the_save_bound_is_the_matchs_own_and_is_printed_beside_its_saves() {
         let text = Save {
             stamp: Stamp::current(rules.rules_hash()),
             config: config_of(MATCH_ID),
+            doctrines: Vec::new(),
             state: saved,
         }
         .render();
@@ -2037,4 +2066,63 @@ fn the_save_bound_is_the_matchs_own_and_is_printed_beside_its_saves() {
     let bound = Save::max_bytes(&config_of(MATCH_ID), &rules).expect("a bound");
     println!("{MATCH_ID}: largest save {largest} bytes, bound {bound} bytes");
     assert!(u64::try_from(largest).expect("small") <= bound);
+}
+
+/// The widest doctrine the check takes, in each shape its bound allows,
+/// written canonically and recorded as a save and `match.json` record it, fits
+/// `DOCTRINE_RECORD_BYTES` (S4's `seat1`): every label, the title and the note
+/// at their longest, of four-byte characters, which escape no smaller; and of
+/// quote marks, which a record escapes twice.
+#[test]
+fn a_doctrine_record_fits_its_room() {
+    use pharmakos_proto::doctrine::{
+        MAX_LABEL_CHARS, MAX_NOTE_CHARS, MAX_STEWARD_CARDS, MAX_TITLE_CHARS,
+    };
+    for wide in ["\u{1f702}", "\\\""] {
+        let text = |chars: usize| wide.repeat(chars);
+        let label = text(MAX_LABEL_CHARS);
+        let when =
+            "\"when\": {\"kw_headroom\": {\"kw\": {\"op\": \"GE\", \"value\": -2147483648}}}";
+        let rote = |letter: &str| letter.repeat(pharmakos_proto::library::MAX_ID_BYTES);
+        let mut cards = vec![format!(
+            "{{\"label\": \"{label}\", {when}, \"play\": {{\"raise_sentry\": {{\"site\": \
+             {{\"kind\": \"CORE\"}}, \"rotes\": [{{\"grade\": \"UNKEYED\", \"rote\": \"{}\"}}, \
+             {{\"grade\": \"VOUCHED\", \"rote\": \"{}\"}}, {{\"grade\": \"COMMISSIONED\", \
+             \"rote\": \"{}\"}}]}}}}}}",
+            rote("a"),
+            rote("b"),
+            rote("c")
+        )];
+        cards.extend(vec![
+            format!(
+                "{{\"label\": \"{label}\", {when}, \"play\": {{\"cover_vent\": {{\"choose\": \
+                 {{\"kind\": \"BEST_WORTH_FOR_TIME\"}}}}}}}}"
+            );
+            MAX_STEWARD_CARDS - 1
+        ]);
+        let doctrine: pharmakos_proto::gp::v1::Doctrine = pharmakos_proto::json::decode(&format!(
+            "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"widest\", \"title\": \"{}\", \
+             \"note\": \"{}\", \"cards\": [{}]}}",
+            text(MAX_TITLE_CHARS),
+            text(MAX_NOTE_CHARS),
+            cards.join(", ")
+        ))
+        .expect("the widest doctrine decodes");
+        pharmakos_proto::doctrine::check(&doctrine).expect("the check takes it");
+        let canonical = String::from_utf8(
+            pharmakos_proto::fingerprint::doctrine_canonical_input(&doctrine).expect("canonical"),
+        )
+        .expect("UTF-8");
+        let record = format!(
+            "{{\"seat\": 2, \"id\": \"widest\", \"fingerprint\": \"0123456789abcdef\", \
+             \"doctrine\": {}}}",
+            pharmakos_proto::json::write(&Json::String(canonical)).trim_end()
+        );
+        assert!(
+            record.len() <= pharmakos_gateway::save::DOCTRINE_RECORD_BYTES,
+            "{wide:?}: a record of {} bytes, past {}",
+            record.len(),
+            pharmakos_gateway::save::DOCTRINE_RECORD_BYTES
+        );
+    }
 }

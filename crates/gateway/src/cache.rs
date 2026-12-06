@@ -132,6 +132,9 @@ pub struct Header {
     pub first_round: pharmakos_sim::holdfast::FirstRound,
     /// The rules table's hash.
     pub rules_hash: u64,
+    /// The doctrines the match's built-in seats play, each its seat, id,
+    /// fingerprint and canonical text (S4's `seat1`, decisions-log item 294).
+    pub doctrines: Vec<crate::doctrine::SeatDoctrine>,
 }
 
 /// What every match folder says about itself.
@@ -304,11 +307,33 @@ impl MatchCache {
             .collect::<Vec<String>>()
             .join(", ");
         let first_round = header.first_round.name();
+        // Each built-in seat's doctrine, its canonical text written as a JSON
+        // string, so the file says exactly what each seat plays (S4's
+        // `seat1`).
+        let quote = |text: &str| {
+            pharmakos_proto::json::write(&pharmakos_proto::json::Json::String(text.to_owned()))
+                .trim_end()
+                .to_owned()
+        };
+        let doctrines = header
+            .doctrines
+            .iter()
+            .map(|played| {
+                format!(
+                    "{{\"seat\": {}, \"id\": {}, \"fingerprint\": \"{}\", \"doctrine\": {}}}",
+                    played.seat,
+                    quote(&played.id),
+                    pharmakos_sim::hex(played.fingerprint),
+                    quote(&played.canonical)
+                )
+            })
+            .collect::<Vec<String>>()
+            .join(", ");
         let text = format!(
             "{{\n  \"match_id\": \"{}\",\n  \"match_seed\": \"0x{:016x}\",\n  \
              \"seats\": {},\n  \"segment_lengths_ms\": [{lengths}],\n  \
              \"round_limit\": {},\n  \"first_round\": \"{first_round}\",\n  \
-             \"rules_hash\": \"{}\",\n  \
+             \"rules_hash\": \"{}\",\n  \"doctrines\": [{doctrines}],\n  \
              \"gateway_version\": {},\n  \"encrypted\": false\n}}\n",
             cache.match_id,
             header.match_seed,
@@ -923,6 +948,7 @@ mod tests {
             round_limit: 2,
             rules_hash: 0x0123_4567_89ab_cdef,
             first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
+            doctrines: Vec::new(),
         }
     }
 

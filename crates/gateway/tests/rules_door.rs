@@ -197,6 +197,7 @@ fn a_refused_start_writes_nothing() {
             round_limit: 2,
             preset: pharmakos_gateway::probation::Preset::Custom,
             first_round: None,
+            doctrines: Vec::new(),
         },
         resume: false,
     };

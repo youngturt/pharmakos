@@ -348,6 +348,22 @@ impl EasyOperators {
     }
 }
 
+impl EasyOperators {
+    /// Easy's mind playing `steward`, or its own doctrine for `None`, and
+    /// saying its refusals on this command's standard error.
+    fn seat(&self, steward: Option<pharmakos_operator::doctrine::Steward>) -> EasySeat {
+        let easy = match steward {
+            Some(steward) => self.easy.clone().playing(steward),
+            None => self.easy.clone(),
+        };
+        EasySeat {
+            easy,
+            said: Box::new(std::io::stderr()),
+            unsaid: std::sync::Arc::clone(&self.unsaid),
+        }
+    }
+}
+
 impl Operators for EasyOperators {
     // `Option` is the gateway's trait (`serve::Operators`); this factory
     // always answers, because the one way it could fail, a rules text Easy
@@ -355,15 +371,18 @@ impl Operators for EasyOperators {
     fn built_in(&mut self, seat: u8) -> Option<Box<dyn BuiltInSeat>> {
         // A seat no scenario named a doctrine for plays Easy's own: the
         // lobby's seats, and every `builtin` seat whose file names none.
-        let easy = match self.doctrines.get(&seat) {
-            Some(steward) => self.easy.clone().playing(steward.clone()),
-            None => self.easy.clone(),
-        };
-        Some(Box::new(EasySeat {
-            easy,
-            said: Box::new(std::io::stderr()),
-            unsaid: std::sync::Arc::clone(&self.unsaid),
-        }))
+        Some(Box::new(self.seat(self.doctrines.get(&seat).cloned())))
+    }
+
+    // The lobby's choice of a shipped doctrine (S4's `seat1`), checked by the
+    // gateway from the library or the save: Easy's mind playing it.
+    fn built_in_playing(
+        &mut self,
+        _seat: u8,
+        doctrine: &pharmakos_proto::doctrine::Checked,
+    ) -> Option<Box<dyn BuiltInSeat>> {
+        let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
+        Some(Box::new(self.seat(Some(steward))))
     }
 
     fn advisor(&mut self, _seat: u8) -> Option<Box<dyn Advisor>> {
@@ -715,6 +734,24 @@ mod tests {
     use pharmakos_operator::{Refused, Submitted};
 
     use super::*;
+
+    /// A seat the gateway gives a shipped doctrine plays that doctrine, not
+    /// Easy's own (S4's `seat1`): the seat both doors build is one builder's.
+    #[test]
+    fn a_seat_given_a_doctrine_plays_it() {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let text = std::fs::read_to_string(root.join(rules::RULES_PATH)).expect("the rules");
+        let factory = EasyOperators::new(&text).expect("the committed rules");
+        let read = pharmakos_plan_core::library::doctrine_file(
+            &root.join("scenarios/doctrines/never_vouch.jsonc"),
+        )
+        .expect("the never-vouch arm");
+        let played = factory.seat(Some(pharmakos_operator::doctrine::Steward::checked(
+            read.checked.clone(),
+        )));
+        assert_eq!(played.easy.steward().id(), "never_vouch");
+        assert_eq!(factory.seat(None).easy.steward().id(), "easy");
+    }
 
     /// E22: the factory reads the rules text once and answers for every seat
     /// it is asked about, as a built-in seat and as an advisor, with no

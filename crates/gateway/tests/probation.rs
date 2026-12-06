@@ -259,6 +259,7 @@ fn config(preset: Preset) -> Config {
         round_limit: 3,
         preset,
         first_round: None,
+        doctrines: Vec::new(),
     }
 }
 
@@ -980,6 +981,8 @@ fn as_version_7(text: &str) -> String {
     let Json::Object(members) = &mut root else {
         panic!("a save is an object");
     };
+    // Version 9's record of the seats' doctrines, which version 7 never wrote.
+    members.retain(|(key, _)| key != "doctrines");
     for (key, value) in members.iter_mut() {
         match (key.as_str(), value) {
             ("stamp", Json::Object(stamp)) => {
@@ -1051,11 +1054,13 @@ fn resume_as(
         round_limit,
         preset,
         first_round: None,
+        doctrines: Vec::new(),
     };
     let hash = rules().rules_hash();
     let text = Save {
         stamp: Stamp::current(hash),
         config: config.clone(),
+        doctrines: Vec::new(),
         state: saved.clone(),
     }
     .render();

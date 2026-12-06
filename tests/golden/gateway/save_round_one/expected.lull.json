@@ -1,7 +1,7 @@
 {
   "format": "pharmakos.save",
   "stamp": {
-    "format_version": 8,
+    "format_version": 9,
     "rules_hash": "a606cec758681481",
     "verifier_version": "0.1.0-s4.9",
     "snapshot_version": 22
@@ -86,6 +86,7 @@
     "recap": {
       "none": true
     }
-  }
+  },
+  "doctrines": []
 }
 

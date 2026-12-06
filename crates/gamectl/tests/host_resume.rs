@@ -116,6 +116,44 @@ fn ended_save(rules: &str) -> (pharmakos_gateway::save::SavedMatch, u64) {
     (saved, rules_hash)
 }
 
+/// A match cache for `match_id` under `data_root`, holding `saved` as the
+/// match `config` names saved it under `rules_hash`: no doctrine chosen, every
+/// built-in seat Easy's own.
+fn saved_cache(
+    data_root: &std::path::Path,
+    match_id: &str,
+    rules_hash: u64,
+    config: &Config,
+    saved: pharmakos_gateway::save::SavedMatch,
+) -> MatchCache {
+    let cache = MatchCache::open(
+        data_root,
+        match_id,
+        &Header {
+            match_seed: SEED,
+            seats: 2,
+            segment_lengths_ms: vec![SEGMENT_MS],
+            round_limit: 1,
+            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
+            rules_hash,
+            doctrines: Vec::new(),
+        },
+    )
+    .expect("a match cache");
+    cache
+        .write_save(
+            &Save {
+                stamp: Stamp::current(rules_hash),
+                config: config.clone(),
+                doctrines: Vec::new(),
+                state: saved,
+            }
+            .render(),
+        )
+        .expect("the save is written");
+    cache
+}
+
 #[test]
 fn the_host_refuses_to_resume_an_ended_match_and_announces_nothing() {
     let rules = std::fs::read_to_string(root().join("rules").join("rules.v1.json"))
@@ -129,6 +167,7 @@ fn the_host_refuses_to_resume_an_ended_match_and_announces_nothing() {
         round_limit: 1,
         preset: Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     };
     let (saved, rules_hash) = ended_save(&rules);
 
@@ -149,29 +188,7 @@ fn the_host_refuses_to_resume_an_ended_match_and_announces_nothing() {
             home.join(pharmakos_gateway::cache::APP_DIR_LOWER),
         )
     };
-    let cache = MatchCache::open(
-        &data_root,
-        MATCH_ID,
-        &Header {
-            match_seed: SEED,
-            seats: 2,
-            segment_lengths_ms: vec![SEGMENT_MS],
-            round_limit: 1,
-            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
-            rules_hash,
-        },
-    )
-    .expect("a match cache");
-    cache
-        .write_save(
-            &Save {
-                stamp: Stamp::current(rules_hash),
-                config: config.clone(),
-                state: saved,
-            }
-            .render(),
-        )
-        .expect("the save is written");
+    let _cache = saved_cache(&data_root, MATCH_ID, rules_hash, &config, saved);
 
     let line = ConfigLine {
         config,
@@ -264,33 +281,12 @@ fn the_host_exits_at_once_when_a_write_fails_and_says_why() {
         round_limit: 1,
         preset: Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     };
     let (saved, rules_hash) = opening_lull_save(&rules);
     let home = scratch("stopped-host");
     let (variable, data_root) = private_cache(&home);
-    let cache = MatchCache::open(
-        &data_root,
-        LULL_MATCH_ID,
-        &Header {
-            match_seed: SEED,
-            seats: 2,
-            segment_lengths_ms: vec![SEGMENT_MS],
-            round_limit: 1,
-            first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
-            rules_hash,
-        },
-    )
-    .expect("a match cache");
-    cache
-        .write_save(
-            &Save {
-                stamp: Stamp::current(rules_hash),
-                config: config.clone(),
-                state: saved,
-            }
-            .render(),
-        )
-        .expect("the save is written");
+    let cache = saved_cache(&data_root, LULL_MATCH_ID, rules_hash, &config, saved);
     let log = cache.directory().join("audit.log");
     std::fs::write(&log, format!("{}\n", pharmakos_gateway::audit::HEADER)).expect("a log");
     let mut permissions = std::fs::metadata(&log).expect("the log").permissions();
@@ -397,6 +393,7 @@ fn a_host_that_stops_after_its_announce_says_the_match_stopped() {
         round_limit: 1,
         preset: Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     };
     let home = scratch("stopped-after");
     let (variable, data_root) = private_cache(&home);

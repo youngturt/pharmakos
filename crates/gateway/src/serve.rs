@@ -19,8 +19,17 @@
 //! **Config, in**, one line on the child's standard input, tab separated:
 //!
 //! ```text
-//! <match id>\t<seed>\t<seats>\t<human seat|->\t<segment lengths|->\t<round limit>\t<preset>[\t<first round|->][\tresume]
+//! <match id>\t<seed>\t<seats>\t<human seat|->\t<segment lengths|->\t<round limit>\t<preset>[\t<first round|->][\t<doctrines|->][\tresume]
 //! ```
+//!
+//! The ninth field is optional too (S4's `seat1`, decisions-log item 294):
+//! the shipped doctrine each built-in seat plays, `<seat>:<doctrine id>`
+//! pairs joined by `,` (`1:raider,2:bastion`), or `-` for none; a seat not
+//! named plays Easy's own. A line naming doctrines writes the setting's
+//! field, `-` for the preset's own, before them. The host reads each from the
+//! library once, when the match opens, and `match.json` and the save carry
+//! the doctrine's canonical text and fingerprint: a resume plays the saved
+//! text, never the library's again, and its line repeats the ids.
 //!
 //! The seventh field is the match's **preset**, `probation` or `custom` (S3's
 //! plan, E6; [`crate::probation`]), and it is required: a line without it --
@@ -403,6 +412,20 @@ pub trait Operators: Send {
     /// playbook the gateway files. Never asked for the human's seat.
     fn built_in(&mut self, seat: u8) -> Option<Box<dyn BuiltInSeat>>;
 
+    /// The operator that plays `seat` by `doctrine`, a shipped doctrine the
+    /// config line chose for it (S4's `seat1`, decisions-log item 294), in
+    /// place of [`Operators::built_in`]'s. `None` when this factory cannot
+    /// play a doctrine, which is every factory that does not say it can: the
+    /// match is then refused at its opening, never played by another mind
+    /// than the one chosen ([`InProcessSeats::open_playing`]).
+    fn built_in_playing(
+        &mut self,
+        _seat: u8,
+        _doctrine: &pharmakos_proto::doctrine::Checked,
+    ) -> Option<Box<dyn BuiltInSeat>> {
+        None
+    }
+
     /// The operator that advises `seat`, or `None` for no advice: the seat is
     /// then shown and filed the gateway's fallback safe playbook, and its
     /// wizard is pre-filled with the templates' own values.
@@ -519,6 +542,120 @@ pub struct Config {
     /// The first round's match setting the lobby chose (S4's slice 2), or
     /// `None` for the preset's own ([`Config::first_round_in_play`]).
     pub first_round: Option<pharmakos_sim::holdfast::FirstRound>,
+    /// The shipped doctrine each built-in seat the lobby chose one for plays,
+    /// by seat, lowest first (S4's `seat1`, decisions-log item 294): a seat
+    /// not listed plays Easy's own. Never the human's seat, and a seat at
+    /// most once.
+    pub doctrines: Vec<(u8, String)>,
+}
+
+/// The config line's eighth field (S4's slice 2): the first round's setting
+/// when the line names one; `-`, nothing, or `resume` standing eighth name
+/// none (the preset's own), and anything else is refused, never dropped.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] for a name that is no setting.
+fn parse_first_round(
+    field: Option<&str>,
+) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
+    match field {
+        None | Some("" | "-" | "resume") => Ok(None),
+        Some(name) => pharmakos_sim::holdfast::FirstRound::of_name(name)
+            .map(Some)
+            .ok_or_else(|| {
+                Error::invalid(said!(
+                    "`{}` is not a first-round setting: it is `cold_start`, `home_vouched` or \
+                     `warm_start`, or `-` for the preset's own",
+                    pharmakos_proto::json::grammar::quoted(name)
+                ))
+            }),
+    }
+}
+
+/// `doctrines`, each a built-in seat's: a seat of the match that is not the
+/// person's.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] for a pair naming a seat past the
+/// match's or the person's seat.
+fn built_in_doctrines(
+    doctrines: Vec<(u8, String)>,
+    seats: u32,
+    human_seat: Option<u8>,
+) -> Result<Vec<(u8, String)>, Error> {
+    for (seat, _) in &doctrines {
+        if u32::from(*seat) >= seats {
+            return Err(Error::invalid(said!(
+                "this match has {} seats and a doctrine is chosen for seat {}",
+                seats,
+                *seat
+            )));
+        }
+        if human_seat == Some(*seat) {
+            return Err(Error::invalid(said!(
+                "seat {} is the person's, and a doctrine is chosen only for a built-in seat",
+                *seat
+            )));
+        }
+    }
+    Ok(doctrines)
+}
+
+/// The config line's doctrine field: `<seat>:<doctrine id>` pairs joined by
+/// `,`, or `-` for none. A pair always holds a `:`, so the field never reads
+/// as `resume` or a first-round setting.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] for a pair that is not a seat
+/// number, a `:` and a library name.
+fn parse_doctrines(field: &str) -> Result<Vec<(u8, String)>, Error> {
+    if field == "-" {
+        return Ok(Vec::new());
+    }
+    let mut doctrines = Vec::new();
+    for pair in field.split(',') {
+        let Some((seat, id)) = pair.split_once(':') else {
+            return Err(Error::invalid(said!(
+                "`{}` is not a seat's doctrine: it is `<seat>:<doctrine id>`, pairs joined \
+                 by `,`, or `-` for none",
+                pharmakos_proto::json::grammar::quoted(pair)
+            )));
+        };
+        // Digits only, with no sign and no leading zero, so a line reads back
+        // byte for byte as the line it renders.
+        let plain = !seat.is_empty()
+            && seat.bytes().all(|byte| byte.is_ascii_digit())
+            && (seat == "0" || !seat.starts_with('0'));
+        let seat = seat.parse::<u8>().ok().filter(|_| plain).ok_or_else(|| {
+            Error::invalid(said!(
+                "`{}` is not a seat number before a doctrine id",
+                pharmakos_proto::json::grammar::quoted(seat)
+            ))
+        })?;
+        if pharmakos_proto::library::id_fault(id).is_some() {
+            return Err(Error::invalid(said!(
+                "`{}` is not a doctrine id: a library name of `a`-`z`, `0`-`9`, `.`, `_` and \
+                 `-`",
+                pharmakos_proto::json::grammar::quoted(id)
+            )));
+        }
+        doctrines.push((seat, id.to_owned()));
+    }
+    doctrines.sort_by_key(|(seat, _)| *seat);
+    if let Some(pair) = doctrines
+        .windows(2)
+        .find(|pair| matches!(pair, [(first, _), (second, _)] if first == second))
+        && let Some((seat, _)) = pair.first()
+    {
+        return Err(Error::invalid(said!(
+            "seat {} is given two doctrines: a seat plays one",
+            *seat
+        )));
+    }
+    Ok(doctrines)
 }
 
 impl Config {
@@ -603,21 +740,7 @@ impl Config {
             }
             Some(text) => Preset::parse(text)?,
         };
-        // S4's slice 2: the first round's setting, eighth when the line names
-        // one; `-`, nothing, or `resume` standing eighth name none (the
-        // preset's own), and anything else is refused, never dropped.
-        let first_round = match fields.get(7).copied() {
-            None | Some("" | "-" | "resume") => None,
-            Some(name) => Some(
-                pharmakos_sim::holdfast::FirstRound::of_name(name).ok_or_else(|| {
-                    Error::invalid(said!(
-                        "`{}` is not a first-round setting: it is `cold_start`, \
-                         `home_vouched` or `warm_start`, or `-` for the preset's own",
-                        pharmakos_proto::json::grammar::quoted(name)
-                    ))
-                })?,
-            ),
-        };
+        let first_round = parse_first_round(fields.get(7).copied())?;
         // Decisions-log item 110 (5): v1 plays one to three seats, and a lobby
         // that asked for more is told so here, before a map is generated.
         Host::check_seats(seats)?;
@@ -630,6 +753,14 @@ impl Config {
                 seat
             )));
         }
+        // S4's `seat1`: the seats' doctrines, ninth when the line names
+        // them; `-`, nothing, or `resume` standing ninth name none.
+        // A `resume` standing eighth ends the line: what follows it is not
+        // the doctrines' field ([`ConfigLine::parse`] refuses it).
+        let doctrines = match (fields.get(7).copied(), fields.get(8).copied()) {
+            (Some("resume"), _) | (_, None | Some("resume")) => Vec::new(),
+            (_, Some(field)) => built_in_doctrines(parse_doctrines(field)?, seats, human_seat)?,
+        };
         Ok(Config {
             match_id,
             seed,
@@ -639,7 +770,20 @@ impl Config {
             round_limit,
             preset,
             first_round,
+            doctrines,
         })
+    }
+
+    /// The doctrine field's text: `<seat>:<id>` pairs joined by `,`, or `-`.
+    fn doctrines_field(&self) -> String {
+        if self.doctrines.is_empty() {
+            return String::from("-");
+        }
+        self.doctrines
+            .iter()
+            .map(|(seat, id)| format!("{seat}:{id}"))
+            .collect::<Vec<String>>()
+            .join(",")
     }
 
     /// The first round's match setting the match plays, or `None` for the
@@ -672,10 +816,14 @@ impl Config {
                 .join(",")
         };
         // No setting of its own writes no eighth field: the line a lobby
-        // wrote before S4's slice 2, read as the preset's own.
-        let setting = match self.first_round {
-            Some(setting) => format!("\t{}", setting.name()),
-            None => String::new(),
+        // wrote before S4's slice 2, read as the preset's own; and no
+        // doctrine writes no ninth, the line a lobby wrote before S4's
+        // `seat1`. A doctrine after no setting writes the setting's `-`.
+        let setting = match (self.first_round, self.doctrines.is_empty()) {
+            (Some(setting), true) => format!("\t{}", setting.name()),
+            (None, true) => String::new(),
+            (Some(setting), false) => format!("\t{}\t{}", setting.name(), self.doctrines_field()),
+            (None, false) => format!("\t-\t{}", self.doctrines_field()),
         };
         format!(
             "{}\t{}\t{}\t{human}\t{lengths}\t{}\t{}{setting}\n",
@@ -715,39 +863,46 @@ impl ConfigLine {
         let config = Config::parse(line)?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
         let fields: Vec<&str> = trimmed.split('\t').collect();
-        if fields.len() > 9 {
+        if fields.len() > 10 {
             return Err(Error::invalid(said!(
                 "the config line has {} tab-separated fields and this host reads at most \
-                 nine: the match's seven, the first round's setting, and `resume`",
+                 ten: the match's seven, the first round's setting, the seats' doctrines, \
+                 and `resume`",
                 fields.len()
             )));
         }
-        // The ninth field, after a setting or its `-`: `resume`, or nothing.
+        // The tenth field, after the doctrines or their `-`: `resume`, or
+        // nothing.
         let resume_word = |field: Option<&&str>| -> Result<bool, Error> {
             match field.copied() {
                 None => Ok(false),
                 Some("resume") => Ok(true),
                 Some(other) => Err(Error::invalid(said!(
-                    "`{}` is not a ninth config field: this host reads at most nine, the \
-                     ninth `resume` or nothing for a new match",
+                    "`{}` is not a tenth config field: this host reads at most ten, the \
+                     tenth `resume` or nothing for a new match",
                     pharmakos_proto::json::grammar::quoted(other)
                 ))),
             }
         };
-        let resume = if fields.get(7).copied() == Some("resume") {
-            // No setting, and a resume standing eighth, as a line written
-            // before S4's slice 2 has it: it ends the line.
-            if fields.len() > 8 {
-                return Err(Error::invalid(
-                    "the config line has a field after `resume`: this host reads at most \
-                     eight fields when the eighth is `resume`, which ends the line",
-                ));
+        // `resume` ends the line wherever it stands: eighth, as a line written
+        // before S4's slice 2 has it; ninth, after a setting, as one written
+        // before S4's `seat1` has it; or tenth, after the seats' doctrines.
+        let ends = |at: usize, count: &'static str| -> Result<bool, Error> {
+            if fields.len() > at.saturating_add(1) {
+                return Err(Error::invalid(said!(
+                    "the config line has a field after `resume`: this host reads at most {} \
+                     fields when the last is `resume`, which ends the line",
+                    count
+                )));
             }
-            true
+            Ok(true)
+        };
+        let resume = if fields.get(7).copied() == Some("resume") {
+            ends(7, "eight")?
+        } else if fields.get(8).copied() == Some("resume") {
+            ends(8, "nine")?
         } else {
-            // A setting `Config::parse` read, or `-` or nothing for the
-            // preset's own: a resume, when there is one, follows it.
-            resume_word(fields.get(8))?
+            resume_word(fields.get(9))?
         };
         Ok(ConfigLine { config, resume })
     }
@@ -1020,6 +1175,7 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
         seats,
         rules_hash,
         largest,
+        doctrines,
     } = open_match(&setup.rules_json, setup.library, data_root, &line)?;
     if setup.player_library {
         surface.keep_player_library(data_root.join(crate::cache::PLAYER_LIBRARY_DIR));
@@ -1032,8 +1188,13 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
     let minted = mint_tokens(&mut surface, &config)?;
     // After the config line, which is the only time the factory can know
     // which seats exist and which is the human's (item 111, H11).
-    let mut in_process =
-        InProcessSeats::open(&mut surface, &seats, config.human_seat, operators.as_mut())?;
+    let mut in_process = InProcessSeats::open_playing(
+        &mut surface,
+        &seats,
+        config.human_seat,
+        operators.as_mut(),
+        &doctrines,
+    )?;
     let announcement = Announce {
         port,
         match_id: config.match_id.clone(),
@@ -1060,6 +1221,7 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
         config,
         rules_hash,
         largest,
+        doctrines,
         drops: Some(Arc::clone(&drops)),
         hold_end: false,
         held_end: RefCell::new(None),
@@ -1127,6 +1289,9 @@ struct OpenedMatch {
     rules_hash: u64,
     /// The largest a save of this match can be ([`Save::max_bytes`]).
     largest: u64,
+    /// The doctrines its built-in seats play (S4's `seat1`): read from the
+    /// library for a new match, from the save for a resumed one.
+    doctrines: Vec<crate::doctrine::SeatDoctrine>,
 }
 
 /// Open the match a config line names, or resume the one saved under its id,
@@ -1156,7 +1321,7 @@ fn open_match(
     // The largest a save of this match can be: what a resume reads to, and
     // what the writer reads the disk to when it says what is there.
     let largest = largest_save(config, rules_json)?;
-    let (cache, mut surface, seats) = if line.resume {
+    let (cache, mut surface, seats, doctrines) = if line.resume {
         // Open and read; parse and check the save against the config line;
         // only then lay the folder out: a refused resume writes nothing.
         let cache = MatchCache::reopen(data_root, &config.match_id)?;
@@ -1168,9 +1333,14 @@ fn open_match(
         // is read as this one's, and the resumed tick starts no lower than the
         // log's last.
         let continuation = cache.continuation()?;
+        // The saved doctrines, never the library's again (S4's `seat1`).
+        let doctrines = save.doctrines.clone();
         let (surface, seats) = resume_surface(rules_json, library, config, &save, continuation)?;
-        (cache, surface, seats)
+        (cache, surface, seats, doctrines)
     } else {
+        // Each chosen doctrine read and checked before anything is written:
+        // a doctrine the library will not seat leaves no match folder behind.
+        let doctrines = crate::doctrine::from_library(library.as_deref(), &config.doctrines)?;
         let cache = MatchCache::open(
             data_root,
             &config.match_id,
@@ -1186,10 +1356,11 @@ fn open_match(
                     None => rules_hash.1,
                 },
                 rules_hash: rules_hash.0,
+                doctrines: doctrines.clone(),
             },
         )?;
         let (surface, seats) = open_surface(rules_json, library, config)?;
-        (cache, surface, seats)
+        (cache, surface, seats, doctrines)
     };
     surface.audit().continue_after(cache.last_audit_seq()?);
     if line.resume {
@@ -1204,6 +1375,7 @@ fn open_match(
         seats,
         rules_hash: rules_hash.0,
         largest,
+        doctrines,
     })
 }
 
@@ -1531,18 +1703,60 @@ impl InProcessSeats {
         human_seat: Option<u8>,
         operators: &mut dyn Operators,
     ) -> Result<InProcessSeats, Error> {
+        InProcessSeats::open_playing(surface, seats, human_seat, operators, &[])
+    }
+
+    /// [`InProcessSeats::open`], each seat `doctrines` names played by its
+    /// doctrine ([`Operators::built_in_playing`]) and every other built-in
+    /// seat by [`Operators::built_in`] (S4's `seat1`).
+    ///
+    /// # Errors
+    ///
+    /// As [`InProcessSeats::open`]; and
+    /// [`crate::error::Code::InvalidArgument`] for a doctrine named for the
+    /// human's seat, or one the factory cannot play: the match does not open
+    /// with another mind in the chosen one's place.
+    pub fn open_playing(
+        surface: &mut Surface,
+        seats: &[SeatId],
+        human_seat: Option<u8>,
+        operators: &mut dyn Operators,
+        doctrines: &[crate::doctrine::SeatDoctrine],
+    ) -> Result<InProcessSeats, Error> {
         let mut ordered: Vec<u8> = seats.iter().map(|seat| seat.raw()).collect();
         ordered.sort_unstable();
         ordered.dedup();
+        for chosen in doctrines {
+            if Some(chosen.seat) == human_seat || ordered.binary_search(&chosen.seat).is_err() {
+                return Err(Error::invalid(said!(
+                    "seat {} is given a doctrine and is no built-in seat of this match",
+                    chosen.seat
+                )));
+            }
+        }
         let minted_at = surface.time().tick;
         let match_id = surface.match_id().to_owned();
         let mut played: Vec<Played> = Vec::new();
         let mut advised: Vec<Advised> = Vec::new();
         for raw in ordered {
             let subject = Subject::Seat(SeatId::new(raw));
-            if Some(raw) != human_seat
-                && let Some(operator) = operators.built_in(raw)
-            {
+            let operator = match doctrines.iter().find(|chosen| chosen.seat == raw) {
+                Some(chosen) => Some(
+                    operators
+                        .built_in_playing(raw, &chosen.checked)
+                        .ok_or_else(|| {
+                            Error::invalid(said!(
+                                "seat {}'s doctrine `{}` cannot be played by this host's \
+                                 built-in operator",
+                                raw,
+                                pharmakos_proto::json::grammar::quoted(&chosen.id)
+                            ))
+                        })?,
+                ),
+                None if Some(raw) != human_seat => operators.built_in(raw),
+                None => None,
+            };
+            if let Some(operator) = operator {
                 let (token, handle) =
                     surface
                         .tokens()
@@ -1779,6 +1993,7 @@ impl External {
             seats,
             rules_hash,
             largest,
+            doctrines,
         } = open_match(&setup.rules_json, setup.library, data_root, line)?;
 
         let minted_at = surface.time().tick;
@@ -1804,7 +2019,13 @@ impl External {
             "external seat",
             crate::audit::Outcome::Ok,
         );
-        let in_process = InProcessSeats::open(&mut surface, &seats, Some(raw), operators.as_mut())?;
+        let in_process = InProcessSeats::open_playing(
+            &mut surface,
+            &seats,
+            Some(raw),
+            operators.as_mut(),
+            &doctrines,
+        )?;
         let mut external = External {
             surface,
             writer: Writer {
@@ -1812,6 +2033,7 @@ impl External {
                 config: line.config.clone(),
                 rules_hash,
                 largest,
+                doctrines,
                 drops: None,
                 hold_end: true,
                 held_end: RefCell::new(None),
@@ -2292,6 +2514,9 @@ struct Writer {
     /// The largest a save of this match can be ([`Save::max_bytes`]): what
     /// [`Writer::on_disk`] reads the save to.
     largest: u64,
+    /// The doctrines the match's built-in seats play (S4's `seat1`), which
+    /// every save records.
+    doctrines: Vec<crate::doctrine::SeatDoctrine>,
     /// The dispatcher's counts of the connections it dropped, written into
     /// the audit log once, as the match closes or stops. None for a host
     /// with no socket ([`External`]), which has no connection to drop and
@@ -2536,6 +2761,7 @@ impl Writer {
         let save = Save {
             stamp: Stamp::current(self.rules_hash),
             config: self.config.clone(),
+            doctrines: self.doctrines.clone(),
             state,
         };
         self.cache.write_save(&save.render())
@@ -2877,6 +3103,7 @@ mod tests {
             round_limit: 3,
             preset: Preset::Custom,
             first_round: Some(pharmakos_sim::holdfast::FirstRound::WarmStart),
+            doctrines: Vec::new(),
         };
         let line = named.render();
         assert!(line.ends_with("\tcustom\twarm_start\n"), "{line:?}");
@@ -2891,6 +3118,7 @@ mod tests {
         );
         let unnamed = Config {
             first_round: None,
+            doctrines: Vec::new(),
             ..named
         };
         assert!(unnamed.render().ends_with("\tcustom\n"));
@@ -2939,6 +3167,7 @@ mod tests {
             round_limit: 2,
             preset: Preset::Custom,
             first_round: None,
+            doctrines: Vec::new(),
         };
         let cache = MatchCache::open(
             &root,
@@ -2950,6 +3179,7 @@ mod tests {
                 round_limit: config.round_limit,
                 rules_hash: 0,
                 first_round: pharmakos_sim::holdfast::FirstRound::ColdStart,
+                doctrines: Vec::new(),
             },
         )
         .expect("a cache");
@@ -2970,6 +3200,7 @@ mod tests {
             largest: largest_save(&config, &rules_json).expect("a bound"),
             config,
             rules_hash: 0,
+            doctrines: Vec::new(),
             drops: Some(Arc::new(Drops::default())),
             hold_end: false,
             held_end: std::cell::RefCell::new(None),
@@ -3027,6 +3258,7 @@ mod tests {
             round_limit: 2,
             preset: Preset::Custom,
             first_round: None,
+            doctrines: Vec::new(),
         };
         let setup = || Setup {
             player_library: false,
@@ -3187,5 +3419,268 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The seats' doctrines ride the config line ninth (S4's `seat1`): a line
+    /// naming them writes the setting's `-` before them and reads back as
+    /// itself, as does its resume line; a pair that is not a built-in seat's
+    /// doctrine is refused, never dropped.
+    #[test]
+    fn a_configs_doctrines_survive_their_own_line_and_a_bad_pair_is_refused() {
+        let named = Config {
+            match_id: String::from("m-doctrines"),
+            seed: 20,
+            seats: 3,
+            human_seat: Some(0),
+            segment_lengths_ms: Vec::new(),
+            round_limit: 3,
+            preset: Preset::Custom,
+            first_round: None,
+            doctrines: vec![(1, String::from("easy")), (2, String::from("bastion"))],
+        };
+        let line = named.render();
+        assert!(
+            line.ends_with("\tcustom\t-\t1:easy,2:bastion\n"),
+            "{line:?}"
+        );
+        assert_eq!(Config::parse(&line).expect("its own line"), named);
+        let resume = super::ConfigLine {
+            config: named.clone(),
+            resume: true,
+        };
+        assert!(resume.render().ends_with("\t1:easy,2:bastion\tresume\n"));
+        assert_eq!(
+            super::ConfigLine::parse(&resume.render()).expect("its own line"),
+            resume
+        );
+        let set = Config {
+            first_round: Some(pharmakos_sim::holdfast::FirstRound::WarmStart),
+            ..named.clone()
+        };
+        assert!(set.render().ends_with("\twarm_start\t1:easy,2:bastion\n"));
+        assert_eq!(Config::parse(&set.render()).expect("its own line"), set);
+        let unordered = "m-x\t20\t3\t0\t-\t3\tcustom\t-\t2:bastion,1:easy\n";
+        assert_eq!(
+            Config::parse(unordered).expect("any order").doctrines,
+            named.doctrines,
+            "read by seat, lowest first"
+        );
+        for (field, why) in [
+            ("0:easy", "the person's seat"),
+            ("3:easy", "past the match's seats"),
+            ("1:easy,1:bastion", "a seat twice"),
+            ("1:Easy", "not a library name"),
+            ("easy", "no seat"),
+            ("x:easy", "no seat number"),
+            ("+1:easy", "a signed seat number"),
+            ("01:easy", "a leading zero"),
+            ("", "empty, where `-` names none"),
+        ] {
+            let line = format!("m-x\t20\t3\t0\t-\t3\tcustom\t-\t{field}\n");
+            let error = Config::parse(&line).expect_err(why);
+            assert_eq!(error.code(), Code::InvalidArgument, "{why}");
+        }
+    }
+
+    /// A scratch library holding Easy's doctrine, a data root beside it, the
+    /// shipped rules text, Easy's file's text, and a two-seat match whose
+    /// seat 1 plays Easy's doctrine by id (S4's `seat1`).
+    struct DoctrineMatch {
+        rules_json: String,
+        library: std::path::PathBuf,
+        data_root: std::path::PathBuf,
+        easy: String,
+        config: Config,
+    }
+
+    fn doctrine_match(name: &str) -> DoctrineMatch {
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let rules_json = std::fs::read_to_string(repo.join("rules").join("rules.v1.json"))
+            .expect("the shipped rules table");
+        let scratch = std::env::temp_dir()
+            .join("pharmakos-gateway-tests")
+            .join("serve")
+            .join(format!("{name}-{}", std::process::id()));
+        let _ignored = std::fs::remove_dir_all(&scratch);
+        let library = scratch.join("library");
+        std::fs::create_dir_all(library.join("doctrines")).expect("a scratch library");
+        let easy = std::fs::read_to_string(repo.join("library/doctrines/easy.jsonc"))
+            .expect("Easy's doctrine");
+        std::fs::write(library.join("doctrines/easy.jsonc"), &easy).expect("written");
+        DoctrineMatch {
+            rules_json,
+            library,
+            data_root: scratch.join("data"),
+            easy,
+            config: Config {
+                match_id: String::from("m-seat-doctrine"),
+                seed: 7,
+                seats: 2,
+                human_seat: Some(0),
+                segment_lengths_ms: vec![1_000],
+                round_limit: 2,
+                preset: Preset::Custom,
+                first_round: None,
+                doctrines: vec![(1, String::from("easy"))],
+            },
+        }
+    }
+
+    /// A doctrine the library does not hold, or one named where the host has
+    /// no library, opens no match and leaves no folder behind.
+    #[test]
+    fn a_doctrine_the_library_will_not_seat_opens_no_match() {
+        use super::{ConfigLine, open_match};
+        let DoctrineMatch {
+            rules_json,
+            library,
+            data_root,
+            config,
+            ..
+        } = doctrine_match("refused-doctrines");
+        // Refused before anything is written: a doctrine the library does not
+        // hold, and one named where the host has no library.
+        for (named, library_at, why) in [
+            (
+                String::from("hard"),
+                Some(library.clone()),
+                "not in the library",
+            ),
+            (String::from("easy"), None, "no library"),
+        ] {
+            let line = ConfigLine {
+                config: Config {
+                    match_id: String::from("m-refused-doctrine"),
+                    doctrines: vec![(1, named)],
+                    ..config.clone()
+                },
+                resume: false,
+            };
+            let error = open_match(&rules_json, library_at, &data_root, &line)
+                .map(|_| ())
+                .expect_err(why);
+            assert_eq!(
+                error.code(),
+                Code::InvalidArgument,
+                "{why}: {}",
+                error.message()
+            );
+            assert!(
+                !data_root.join("m-refused-doctrine").exists(),
+                "{why}: no match folder is left behind"
+            );
+        }
+    }
+
+    /// A match records the doctrine each built-in seat plays, its canonical
+    /// text and fingerprint, in `match.json` and the save; a resume plays the
+    /// recorded text even when the library's file has changed since; and a
+    /// factory that cannot play a doctrine is refused rather than playing
+    /// another mind.
+    #[test]
+    fn a_match_records_its_doctrines_and_a_resume_plays_the_recorded_one() {
+        use super::{ConfigLine, InProcessSeats, NoOperators, open_match};
+        let DoctrineMatch {
+            rules_json,
+            library,
+            data_root,
+            easy,
+            config,
+        } = doctrine_match("seat-doctrines");
+        let new = ConfigLine {
+            config: config.clone(),
+            resume: false,
+        };
+
+        let mut opened = open_match(&rules_json, Some(library.clone()), &data_root, &new)
+            .expect("a match against Easy's doctrine by id");
+        let [played] = opened.doctrines.as_slice() else {
+            panic!("one seat's doctrine: {:?}", opened.doctrines);
+        };
+        assert_eq!((played.seat, played.id.as_str()), (1, "easy"));
+        assert_eq!(
+            played.fingerprint,
+            pharmakos_sim::hash::doctrine_fingerprint(played.canonical.as_bytes())
+        );
+        let header = std::fs::read_to_string(opened.cache.directory().join("match.json"))
+            .expect("match.json");
+        let header = pharmakos_proto::json::read(&header).expect("match.json is JSON");
+        let recorded = header
+            .get("doctrines")
+            .and_then(|listed| match listed {
+                pharmakos_proto::json::Json::Array(listed) => listed.first().cloned(),
+                _ => None,
+            })
+            .expect("match.json records the doctrine");
+        assert_eq!(
+            recorded.get("doctrine"),
+            Some(&pharmakos_proto::json::Json::String(
+                played.canonical.clone()
+            )),
+            "the canonical text as played"
+        );
+        assert_eq!(
+            recorded.get("fingerprint"),
+            Some(&pharmakos_proto::json::Json::String(pharmakos_sim::hex(
+                played.fingerprint
+            ))),
+        );
+
+        // A factory that cannot play a doctrine is refused, never Easy's.
+        let error = InProcessSeats::open_playing(
+            &mut opened.surface,
+            &opened.seats,
+            Some(0),
+            &mut NoOperators,
+            &opened.doctrines,
+        )
+        .map(|_| ())
+        .expect_err("no doctrine played by another mind");
+        assert!(
+            error.message().contains("cannot be played"),
+            "{}",
+            error.message()
+        );
+
+        // Saved at the Lull, then the library's file changes: the resume plays
+        // the recorded text.
+        let save = crate::save::Save {
+            stamp: crate::save::Stamp::current(opened.rules_hash),
+            config: config.clone(),
+            doctrines: opened.doctrines.clone(),
+            state: opened.surface.lull_save().expect("a Lull save"),
+        };
+        opened.cache.write_save(&save.render()).expect("saved");
+        let played = played.clone();
+        drop(opened);
+        std::fs::write(
+            library.join("doctrines/easy.jsonc"),
+            easy.replacen("\"title\": \"Easy\"", "\"title\": \"Easy, changed\"", 1),
+        )
+        .expect("the library's file changes");
+        let resume = ConfigLine {
+            config: config.clone(),
+            resume: true,
+        };
+        let resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
+            .expect("the match resumes");
+        assert_eq!(
+            resumed.doctrines,
+            vec![played],
+            "the recorded doctrine, not the file's"
+        );
+
+        // A resume line that names other doctrines is refused.
+        let other = ConfigLine {
+            config: Config {
+                doctrines: Vec::new(),
+                ..config.clone()
+            },
+            resume: true,
+        };
+        let error = open_match(&rules_json, Some(library), &data_root, &other)
+            .map(|_| ())
+            .expect_err("another match than the saved one");
+        assert!(error.message().contains("doctrines"), "{}", error.message());
     }
 }

@@ -78,6 +78,29 @@ pub fn canonical_input(playbook: &Playbook) -> Result<Vec<u8>, json::Error> {
 /// refuses a path that names no singular field.
 pub const FINGERPRINT_FIELD: &[&str] = &["meta", "fingerprint"];
 
+/// The doctrine fingerprint's domain separator (S4's `seat1`, decisions-log
+/// item 294): what a match records beside the doctrine a built-in seat
+/// plays, in `match.json` and the save, so a doctrine is named by exactly
+/// what was played. Its own separator, so a doctrine's fingerprint never
+/// collides with a plan's over the same bytes.
+pub const DOCTRINE_FINGERPRINT_DOMAIN: &[u8] = b"gp.v1/doctrine-fingerprint/1";
+
+/// The bytes a doctrine's fingerprint is taken over, and the text a match
+/// records for it: the doctrine's canonical JSON ([`json::encode`]), which
+/// holds no fingerprint of its own. The arithmetic is the sim's
+/// (`pharmakos_sim::hash::doctrine_fingerprint`), xxh3-64 under its
+/// `STATE_HASH_SEED` over [`DOCTRINE_FINGERPRINT_DOMAIN`] followed by these
+/// bytes, as the plan fingerprint's is.
+///
+/// # Errors
+///
+/// If the doctrine cannot be written as canonical JSON.
+pub fn doctrine_canonical_input(
+    doctrine: &crate::gp::v1::Doctrine,
+) -> Result<Vec<u8>, json::Error> {
+    Ok(json::encode(doctrine)?.into_bytes())
+}
+
 /// A 64-bit digest as the eight big-endian bytes the field holds.
 #[must_use]
 pub fn to_field(digest: u64) -> Vec<u8> {

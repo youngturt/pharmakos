@@ -203,6 +203,7 @@ fn config(match_id: &str, human: Option<u8>) -> Config {
         round_limit: 2,
         preset: pharmakos_gateway::probation::Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     }
 }
 
@@ -440,13 +441,29 @@ fn the_two_lines_are_read_exactly_as_they_were_written() {
         let error = ConfigLine::parse(&line).expect_err("not an eighth field");
         assert_eq!(error.code(), Code::InvalidArgument, "`{seventh}`");
     }
-    // And nothing after the eighth: a ninth field is refused, not ignored,
-    // whether the eighth asks for a resume or not.
-    for tail in ["resume\tgarbage", "-\tgarbage", "\t"] {
+    // Nothing after a resume, nothing past the tenth field, and no ninth
+    // field that is not the seats' doctrines (S4's `seat1`): each refused,
+    // never ignored.
+    for tail in [
+        "resume\tgarbage",
+        "-\tresume\tgarbage",
+        "-\t-\tgarbage",
+        "-\t-\t-\t-",
+    ] {
         let line = format!("{}\t{tail}\n", plain.render().trim_end());
-        let error = ConfigLine::parse(&line).expect_err("a ninth field");
+        let error = ConfigLine::parse(&line).expect_err("a field past the line's");
         assert_eq!(error.code(), Code::InvalidArgument, "`{tail}`");
         assert!(error.message().contains("at most"), "{}", error.message());
+    }
+    for tail in ["-\tgarbage", "\t"] {
+        let line = format!("{}\t{tail}\n", plain.render().trim_end());
+        let error = ConfigLine::parse(&line).expect_err("no seat's doctrine");
+        assert_eq!(error.code(), Code::InvalidArgument, "`{tail}`");
+        assert!(
+            error.message().contains("seat's doctrine"),
+            "{}",
+            error.message()
+        );
     }
 
     let announce = Announce {
@@ -2871,7 +2888,7 @@ fn a_refused_resume_writes_nothing() {
     };
     let ended = good.replacen("\"boundary\": \"lull\"", "\"boundary\": \"ended\"", 1);
     assert_ne!(ended, good, "the boundary is spelt as the test expects");
-    let future = good.replacen("\"format_version\": 8", "\"format_version\": 99", 1);
+    let future = good.replacen("\"format_version\": 9", "\"format_version\": 99", 1);
     assert_ne!(future, good, "the version is spelt as the test expects");
     let hash = good
         .lines()

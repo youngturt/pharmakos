@@ -358,6 +358,29 @@ fn the_quantities_say_what_they_do_at_the_limit() {
     assert_eq!(Tick::new(9).since(Tick::new(4)), 5);
 }
 
+/// The doctrine fingerprint (decisions-log item 294) is the one digest over
+/// its domain and the doctrine's canonical JSON, written whole here as the
+/// reference, and its value over a fixed doctrine is pinned: a save records
+/// it, so a value that moved would refuse every save a match against a
+/// shipped doctrine wrote.
+#[test]
+fn the_doctrine_fingerprint_is_unmoved() {
+    use pharmakos_proto::fingerprint::{DOCTRINE_FINGERPRINT_DOMAIN, doctrine_canonical_input};
+    use pharmakos_proto::gp::v1::Doctrine;
+    use pharmakos_sim::hash::doctrine_fingerprint;
+    let doctrine: Doctrine = pharmakos_proto::json::decode(
+        r#"{"schema_version": {"major": 1}, "id": "pinned", "title": "Pinned",
+            "cards": [{"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}}]}"#,
+    )
+    .unwrap_or_else(|error| panic!("the doctrine decodes: {error}"));
+    let canonical = doctrine_canonical_input(&doctrine)
+        .unwrap_or_else(|error| panic!("a decoded doctrine writes: {error}"));
+    let mut whole = DOCTRINE_FINGERPRINT_DOMAIN.to_vec();
+    whole.extend_from_slice(&canonical);
+    assert_eq!(doctrine_fingerprint(&canonical), digest(&whole));
+    assert_eq!(doctrine_fingerprint(&canonical), 0x9a5e_2af3_a533_1882);
+}
+
 /// S1-42: the plan fingerprint moved into this crate's `hash` module with its
 /// value unmoved. Pinned against the fingerprints the committed verifier
 /// goldens carry for three of its cases (`tests/golden/verifier/*/
