@@ -445,7 +445,10 @@ fn target_cost(world: &World, row: usize) -> Option<Money> {
 /// `build_target_blocked` ([`crate::events::EventKind::BuildTargetBlocked`]),
 /// when it begins, and again when it changes to another reason. A seat's
 /// money and a beacon's power are not the target's site, and are told by
-/// their own: the seat's treasury, and `beacon_browned_out`.
+/// their own: the seat's treasury, and `beacon_browned_out`. Work left that
+/// its beacon's build drones cannot get to waits too, whatever the target
+/// ([`TargetBlocked::OutOfReach`]): a wall's box, a cable's run, a
+/// structure's levelling and a structure going up.
 ///
 /// The ids are the event vocabulary's (AGENTS.md section 5): a new reason
 /// takes a new id at the end, and a shipped one never changes.
@@ -476,11 +479,22 @@ pub enum TargetBlocked {
     Walled,
     /// The column holds no ground a structure can stand on.
     NoGround,
+    /// It still needs work its beacon's build drones cannot get to: every
+    /// voxel left to lay, fill or dig falls to the drone of its column's
+    /// class ([`crate::site::class_of`]), and that drone can neither stand
+    /// beside the column nor walk to a place beside it; or a structure going
+    /// up stands where none of the beacon's build drones can walk to it or
+    /// beside it. Judged on a decision tick only, with the drones where they
+    /// stand ([`crate::site::wall_blocked`], [`crate::site::cable_blocked`],
+    /// [`crate::site::levelling_blocked`], [`crate::site::raise_blocked`]),
+    /// and never while the beacon has no build drone. It is the one reason a
+    /// wall target and a structure already bought wait for.
+    OutOfReach,
 }
 
 impl TargetBlocked {
     /// Every reason, in ascending [`TargetBlocked::id`] order.
-    pub const ALL: [TargetBlocked; 9] = [
+    pub const ALL: [TargetBlocked; 10] = [
         TargetBlocked::OwnBuildingOnColumn,
         TargetBlocked::OtherBuildingOnColumn,
         TargetBlocked::OutsideSphere,
@@ -490,6 +504,7 @@ impl TargetBlocked {
         TargetBlocked::ColumnClaimed,
         TargetBlocked::Walled,
         TargetBlocked::NoGround,
+        TargetBlocked::OutOfReach,
     ];
 
     /// The reason's id, from 1: what an event's value and the target
@@ -506,6 +521,7 @@ impl TargetBlocked {
             TargetBlocked::ColumnClaimed => 7,
             TargetBlocked::Walled => 8,
             TargetBlocked::NoGround => 9,
+            TargetBlocked::OutOfReach => 10,
         }
     }
 
@@ -523,6 +539,7 @@ impl TargetBlocked {
             7 => Some(TargetBlocked::ColumnClaimed),
             8 => Some(TargetBlocked::Walled),
             9 => Some(TargetBlocked::NoGround),
+            10 => Some(TargetBlocked::OutOfReach),
             _ => None,
         }
     }
@@ -548,6 +565,7 @@ impl TargetBlocked {
             TargetBlocked::ColumnClaimed => "column_claimed",
             TargetBlocked::Walled => "walled",
             TargetBlocked::NoGround => "no_ground",
+            TargetBlocked::OutOfReach => "out_of_reach",
         }
     }
 }
@@ -567,7 +585,9 @@ pub(crate) fn buildable(world: &World, beacon: BeaconId, row: usize) -> bool {
 }
 
 /// Why the Build target at `row` of `beacon` waits, the first reason in this
-/// order, or `None` when it can be bought: it lies in one of the beacon's
+/// order, or `None` when it can be bought (its levelling still to be done,
+/// whose reach is judged on a decision tick apart,
+/// [`crate::site::levelling_blocked`]): it lies in one of the beacon's
 /// protected areas; the feature it is bound to, if any, is lost; its column
 /// holds no ground; it lies outside the beacon's sphere as it stands now
 /// (S3's plan, decision 6: a target a fallen Spire's sphere left outside

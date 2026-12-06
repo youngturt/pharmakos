@@ -382,11 +382,14 @@ pub enum EventKind {
     /// A Build target began to wait, or was not written, for a reason
     /// ([`crate::mandate::TargetBlocked`]; decisions-log item 246: nothing
     /// waits silently). `seat` is its beacon's seat, `subject` the beacon,
-    /// `at` the target's anchor, and `value` the reason's id
+    /// `at` the target's anchor, or, for a cable's gap and for work out of
+    /// its drones' reach (`out_of_reach`), the voxel or the structure the
+    /// wait is about, and `value` the reason's id
     /// ([`crate::mandate::TargetBlocked::id`]) in bits 0-7 and the target's
     /// blueprint ([`crate::tables::StructureKind::id`]) in bits 8-15.
-    /// Emitted on a decision tick when an unbought target's reason changes
-    /// to one, and so once a wait, not each tick it lasts (a wait that
+    /// Emitted on a decision tick when a target's reason changes to one (an
+    /// unbought target's, or, for `out_of_reach`, a wall's or a structure's
+    /// going up), and so once a wait, not each tick it lasts (a wait that
     /// clears and begins again is told again); and when a row or a settings
     /// edit commits a target on a column the seat already claims with a
     /// different one, in any of its beacons' lists (`column_claimed`;

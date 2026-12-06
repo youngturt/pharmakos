@@ -264,7 +264,11 @@ use serde::{Deserialize, Serialize};
 /// adds one column, one row a target: why each unbought Build target waits,
 /// a [`crate::mandate::TargetBlocked::id`] or zero (`target_blocked`), after
 /// `target_wall_done`. A version-18 file is refused rather than read, by the
-/// same rule.
+/// same rule. The column's layout is unchanged since; what it may hold has
+/// grown by additions only, each a reason a version-19 reader of an earlier
+/// build refuses rather than misreads: `walled` and `no_ground` (decisions-log
+/// item 247), and `out_of_reach`, the one reason a wall target or a structure
+/// going up stores.
 ///
 /// **Version 20 is holdfast's slice 2** (S4's plan, step 3; decisions-log item
 /// 259). It adds each beacon's pressed record (`beacon_pressed`), the match's
@@ -520,7 +524,7 @@ pub struct Snapshot {
     pub target_wall_top: Vec<i16>,
     /// Whether each wall target's box has been filled whole once, 0 or 1.
     pub target_wall_done: Vec<u8>,
-    /// Why each unbought Build target waits, a
+    /// Why each Build target waits ([`crate::tables::TargetTable::blocked`]), a
     /// [`crate::mandate::TargetBlocked::id`], or zero (snapshot version 19;
     /// decisions-log item 246).
     pub target_blocked: Vec<u8>,

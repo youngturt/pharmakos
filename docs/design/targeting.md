@@ -254,6 +254,14 @@ range narrows to 12–49.
   at the voxel over the column's ground under any wall and at that level, so no paid levelling
   ends in an `outside_sphere` wait; and a structure going up is raised, and counted as work for a
   drone, by where it stands. A column a wall tops waits `walled`, one with no ground `no_ground`.
+- **Work no drone can get to waits `out_of_reach`** (decisions-log item 298). A beacon's columns
+  are shared out among its build drones (`site::class_of`), and a drone passes over a column it
+  cannot reach: it does not stand within reach of it and cannot walk to a place beside it. On a
+  decision tick, while the beacon has a build drone, a wall, a cable, a structure's levelling or a
+  structure going up whose remaining work falls only to drones that cannot reach it waits
+  `out_of_reach`, told once at the first such voxel (a cable's at its plain depth, so the wait
+  never shows another seat's cable). A structure going up that no drone can reach is passed over,
+  so it holds up no structure after it.
 - **A seat holds one point target per column** (decisions-log item 247). A removal finds the
   target anchored at the voxel it names, or else the point target on its column at any height; a
   `recycle_structure` row finds the live structure on its column, not a target, and takes that

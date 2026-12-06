@@ -4506,7 +4506,13 @@ impl World {
             meter.rows(read);
             let (built, blocked) = carried.map_or((StructureId::NONE, 0), |old| {
                 old.kept = true;
-                (old.built, old.blocked)
+                // A wall keeps its wait only as the same wall, box and top
+                // alike, as its filled-whole flag is kept: a changed box is a
+                // new wall target, whose wait is read and told afresh.
+                let same_wall = entry
+                    .wall
+                    .is_none_or(|wall| old.wall.0 == wall.columns && old.wall.1 == wall.top);
+                (old.built, if same_wall { old.blocked } else { 0 })
             });
             if blocked != 0 {
                 self.targets.set_blocked(row, blocked);
@@ -5964,17 +5970,26 @@ impl World {
         self.requests = requests;
     }
 
-    /// Read why each unbought point Build target waits
-    /// ([`crate::mandate::blocked_by`]), store it in the target table's wait
-    /// column, and tell a wait that begins: one `build_target_blocked` event
-    /// when a row's reason changes to one (decisions-log item 246: nothing
-    /// waits silently). A wait that clears, and a target bought or no longer
-    /// to be bought, go back to zero and say nothing: a purchase is
-    /// `structure_queued`. Run on a decision tick, before the requests are
-    /// gathered, so the mandate asks on the same reading; walls are bought by
-    /// the voxel and never wait here. A cable is bought by the voxel too, and
-    /// waits where its run's first gap cannot be laid, told at that gap
-    /// ([`crate::site::cable_blocked`]; S4's slice 3). It allocates nothing.
+    /// Read why each Build target waits (an unbought point target's site,
+    /// [`crate::mandate::blocked_by`], and the work out of reach below),
+    /// store it in the target table's wait column, and tell a wait that
+    /// begins: one `build_target_blocked` event when a row's reason changes
+    /// to one (decisions-log item 246: nothing waits silently). A wait that
+    /// clears, and a target bought, finished or no longer to be built, go
+    /// back to zero and say nothing: a purchase is `structure_queued`. Run on
+    /// a decision tick, before the requests are gathered, so the mandate asks
+    /// on the same reading. A cable is bought by
+    /// the voxel, and waits where its run's first gap cannot be laid, told at
+    /// that gap ([`crate::site::cable_blocked`]; S4's slice 3).
+    ///
+    /// Work left that no build drone of the beacon can get to waits
+    /// `out_of_reach` ([`crate::mandate::TargetBlocked::OutOfReach`]), judged
+    /// with each drone's class and reach where it stands now: a cable's or a
+    /// wall's voxels left to lay or fill ([`crate::site::wall_blocked`]), an
+    /// unbought structure's levelling once nothing else holds it
+    /// ([`crate::site::levelling_blocked`]), and a structure going up
+    /// ([`crate::site::raise_blocked`]). It is the one reason a wall and a
+    /// bought structure wait for. It allocates nothing.
     fn report_build_waits(&mut self) {
         let build = crate::tables::TargetKind::Build.id();
         let tick = self.tick;
@@ -6017,18 +6032,28 @@ impl World {
                         None
                     }
                 }
-            } else if !crate::mandate::is_wall(self, here)
-                && crate::mandate::needs_buying(self, beacon, here, built)
-            {
+            } else if crate::mandate::is_wall(self, here) {
+                // A wall is filled by the voxel, and waits only where no
+                // drone can get to what is left of its box.
+                match crate::site::wall_blocked(self, beacon, here) {
+                    Ok(reason) => reason,
+                    Err(stale) => {
+                        self.stale_refs().stale(stale);
+                        None
+                    }
+                }
+            } else if crate::mandate::needs_buying(self, beacon, here, built) {
                 match crate::mandate::blocked_by(self, beacon, here) {
-                    Ok(reason) => reason.map(|reason| (reason, Some(anchor))),
+                    Ok(Some(reason)) => Some((reason, Some(anchor))),
+                    // Nothing holds it from being bought but its levelling.
+                    Ok(None) => crate::site::levelling_blocked(self, beacon, here),
                     Err(stale) => {
                         self.stale_refs().stale(stale);
                         None
                     }
                 }
             } else {
-                None
+                crate::site::raise_blocked(self, beacon, here, built)
             };
             let id = reason.map_or(0, |(reason, _)| reason.id());
             if id != held {
@@ -7820,7 +7845,7 @@ impl World {
         }
     }
 
-    /// Why each unbought Build target waits (decisions-log item 246;
+    /// Why each Build target waits (decisions-log item 246;
     /// [`crate::tables::TargetTable::blocked`]), as a block after the rote
     /// block that **writes nothing while no target waits** and otherwise
     /// writes its tag, how many rows wait, and for each in the table's order
