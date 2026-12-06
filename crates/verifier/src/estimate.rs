@@ -171,10 +171,8 @@ fn economy(body: &Declarative, input: &Input<'_>, out: &mut Builder) {
     // shortfall leaves none: every `kW` the route adds is beyond supply.
     let room = i128::from(headroom.max(0));
     let treasury = i128::from(economy.treasury.raw());
-    for (index, entry) in body.route.iter().enumerate() {
-        let Ok(orders) = projection::step_orders(entry, prices, scope) else {
-            break;
-        };
+    let route = projection::route_orders(&body.route, prices, scope);
+    for (index, orders) in route.steps.iter().enumerate() {
         // A sum that leaves `i128` stops the tally as an unpriced step does
         // (fix pass 4, item 1); the seal's price check, E0603, refuses it.
         let (Ok(more), Ok(most)) = (
@@ -253,7 +251,7 @@ fn seal_price(playbook: &Playbook, body: &Declarative, input: &Input<'_>, out: &
     let economy = scope.economy();
     let prices = input.prices();
     let int32 = i128::from(i32::MAX);
-    let refused = match projection::project(playbook, economy, prices) {
+    let refused = match projection::project(playbook, scope, prices) {
         Ok(found) => i128::from(found.spend.raw()) > int32,
         Err(projection::ProjectionError::Overflow) => true,
         Err(
@@ -272,10 +270,8 @@ fn seal_price(playbook: &Playbook, body: &Declarative, input: &Input<'_>, out: &
     let floor = i128::from(i32::MIN);
     let mut upper = Tally::ZERO;
     let mut first: Option<String> = None;
-    for (index, entry) in body.route.iter().enumerate() {
-        let Ok(orders) = projection::step_orders(entry, prices, scope) else {
-            break;
-        };
+    let route = projection::route_orders(&body.route, prices, scope);
+    for (index, orders) in route.steps.iter().enumerate() {
         // A sum past `i128` is past every line here: this step is the first.
         let Ok(most) = orders.upper().and_then(|ordered| upper.plus(ordered)) else {
             first = Some(pointer::at(ROUTE, index));

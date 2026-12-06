@@ -812,7 +812,9 @@ impl Surface {
     ///   and kW projection (Quartermaster arithmetic)") -- the figure `W0602`
     ///   compares with the treasury, summed over everything the route may
     ///   order: the **upper bound** of the seal's unpaid orders, not an exact
-    ///   figure, because a step that may order something is counted in full.
+    ///   figure, because a step that may order something is counted in full
+    ///   (each cable once a route, nothing when the seat was told it is
+    ///   whole and its whole run otherwise; decisions-log item 291).
     ///   In a Lull none of it has been paid, so "not yet paid" holds of all
     ///   of it; 0 when the seat has sealed nothing this round, which commits
     ///   nothing. A seal always prices, because `submit_plan` refuses one
@@ -947,8 +949,10 @@ impl Surface {
         };
         // Priced once, by the seal's maker, from the decode it sealed (S3's
         // `fpstream`, part 2, fix pass 2): the spend is a function of the
-        // text and the rules table alone (`projection::project`'s `spend`),
-        // and this reads no text. A seal always carries it.
+        // text, the rules table and the seat's frozen snapshot of its own
+        // Stakes and cables (`projection::project`'s `spend`, over
+        // `Surface::price_view`; decisions-log item 291), which a Lull does
+        // not change, and this reads no text. A seal always carries it.
         Ok(sealed.committed_dollars())
     }
 
@@ -997,8 +1001,13 @@ impl Surface {
     }
 
     /// What a seal of `playbook` by `seat` commits, in whole `$`, by the
-    /// verifier's projection against the seat's economy as the hosted world
-    /// has it: the figure the forecast's `committed_dollars` answers. It reads
+    /// verifier's projection over the seat's frozen snapshot as the hosted
+    /// world has it ([`Surface::price_view`]: its economy, its own Stakes and
+    /// its own cables, each with whether it was told whole; decisions-log
+    /// item 291): the figure the forecast's `committed_dollars`
+    /// answers. Every maker of one seal runs in a Lull or before the Push's
+    /// first tick, or restores the Lull's world first, so all of them read one
+    /// snapshot and carry one figure. It reads
     /// the canonical form a seal's maker decoded (S3's `vfyq2`, fix pass 1,
     /// item 3), and the maker carries the figure on the seal, so the forecast
     /// reads no text (S3's `fpstream`, part 2, fix pass 2).
@@ -1027,7 +1036,7 @@ impl Surface {
         seat: SeatId,
         playbook: &pharmakos_proto::gp::v1::Playbook,
     ) -> Result<i32, Unpriced> {
-        let economy = self.seat_economy(seat).map_err(Unpriced::Gateway)?;
+        let view = self.price_view(seat).map_err(Unpriced::Gateway)?;
         let rules = self.host().map_err(Unpriced::Gateway)?.rules();
         let prices = pharmakos_verifier::projection::Prices::from_rules(rules).map_err(|gap| {
             Unpriced::Gateway(Error::internal(said!(
@@ -1035,7 +1044,7 @@ impl Surface {
                 pharmakos_proto::json::grammar::Said::engine_error(&gap)
             )))
         })?;
-        let projection = pharmakos_verifier::projection::project(playbook, economy, &prices)
+        let projection = pharmakos_verifier::projection::project(playbook, &view, &prices)
             .map_err(|why| Unpriced::Playbook(pharmakos_plan_core::Error::from(why).said()))?;
         let spend = projection.spend.raw();
         i32::try_from(spend).map_err(|_| {

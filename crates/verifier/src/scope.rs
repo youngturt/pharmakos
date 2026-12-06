@@ -973,7 +973,9 @@ impl Scope {
     ///
     /// The first fact that does not hold, in the encoding's order:
     /// [`ScopeError::UnknownBeacon`], [`ScopeError::NotOwnBeacon`] or
-    /// [`ScopeError::RadiusNotGrown`].
+    /// [`ScopeError::RadiusNotGrown`]. A cable whose two ends are one Stake
+    /// ([`ScopeError::CableToItself`]) is refused by [`Scope::set_cable`],
+    /// the only way one enters.
     pub fn check(&self, base_radius_voxels: i32) -> Result<(), ScopeError> {
         for (beacon_id, radius) in &self.sphere_radii {
             self.own(beacon_id)?;

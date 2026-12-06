@@ -18,8 +18,8 @@
 // The playbook qualifies, with two warnings, against seat 0's own snapshot
 // on this map. The verifier's `$` projection
 // (`crates/verifier/src/projection.rs`, built by S1's `proj` #85) prices the
-// four deploys at plan time and warns W0602, "committed spending of $ 240
-// outruns the projected treasury of $ 200"; its schedule check, over the
+// four deploys at plan time and warns W0602, "committed spending of up to
+// $ 240 outruns the projected treasury of $ 200"; its schedule check, over the
 // walking lower bound (`crates/verifier/src/walking.rs`), warns W0701, "the
 // route needs at least 61000 ms if every step runs, and the coming segment is
 // 60000 ms". A warning does not stop a seal, and a verifier never runs the

@@ -27,7 +27,7 @@
 //! | A queued capability structure | its blueprint's `cost_dollars` | its draw, as above |
 //! | A Survey mandate's `scout_count` | that many `units.scout.cost_dollars` | that many `power.kw_per_unit` |
 //! | A `wall` target (S2) | its box's voxels, at most, at `structures.wall_cost_per_voxel` | none |
-//! | A `cable` target (S4's slice 3) | the most columns a run is laid on inside one holding, at `structures.cable_cost_per_voxel` ([`Prices::cable_run_most`]) | none |
+//! | A `cable` target (S4's slice 3) | once a route for each pair of Stakes it joins, nothing for a cable the frozen snapshot holds as whole, otherwise every column of the run, at most `4r + 1` for each holder that names it, at `structures.cable_cost_per_voxel` (below, "A cable's run"); a target whose ends the snapshot does not place as the seat's own, the most columns a run is laid on inside one holding ([`Prices::cable_run_most`]) | none |
 //! | A Defend mandate's `picket_scouts` (S2) | as Survey's scouts | as Survey's scouts |
 //! | An Attack mandate with `breach_allowed` (S2) | one `structures.demolition_charge_cost_dollars` a launch, as a possible order only | none |
 //!
@@ -62,8 +62,32 @@
 //! 11's one FULL error, so the error is never raised on draw the route may not
 //! add; and the two piles together against the warnings (`W0604` for power,
 //! `W0602` for money), so an upper bound errs towards a warning and never
-//! towards silence. [`project`] and [`step_cost`], which `plan-core` re-exports,
-//! sum both piles: they are the upper bound.
+//! towards silence. [`project`], which `plan-core` re-exports, sums both piles:
+//! it is the upper bound.
+//!
+//! # A cable's run (decisions-log items 270 and 287 (6))
+//!
+//! A cable is laid one voxel a column, in the columns between its two Stakes
+//! that hold none of the seat's cable, and each holder lays only inside its
+//! holding, at most `4r + 1` columns of a run. So a cable target whose two ends
+//! the frozen snapshot places as the seat's own Stakes is priced **once a
+//! route** for its pair of ends, at the first step that names it: nothing for
+//! a cable the snapshot holds as whole (`KnownCable::whole`, the link state
+//! the seat is told wherever the cable lies), and otherwise every column of
+//! the run, whether the sim has named the cable or not, capped at `4r + 1`
+//! for each distinct holder in the route whose Build list names the pair. A
+//! cable not whole is priced at its whole run and not at the columns it lacks
+//! now: those can fall by digging or shelling the seat never saw, and the
+//! price is told to the seat, so it reads only what the seat is told (the fog
+//! rule of decisions-log item 288). The figure is never above item 270's, one bound a
+//! target. A target whose ends the snapshot does not place (only a harness's
+//! seal or the door's defence reaches one) keeps item 270's bound, per target.
+//!
+//! **What "upper bound" means here**, written once: the figure bounds what the
+//! route's orders pay against the world as frozen at the Lull. What the
+//! Push's destruction adds is never counted (below): a cut length laid again,
+//! and a crater opened under a wall's box before the wall is laid, which the
+//! wall then fills below its box's floor.
 //!
 //! A Build target is not money that leaves at the seal — the mandate builds
 //! "the highest-order affordable target" over the segment, and an unaffordable
@@ -86,12 +110,16 @@
 //! * **Voxels laid again after they are destroyed.** A wall's box and a
 //!   cable's run are priced once; a length cut or broken in the Push is laid
 //!   again (until the work has been whole once, and after that only under
-//!   `rebuild_destroyed`) and paid again, which depends on what happens.
+//!   `rebuild_destroyed`) and paid again, which depends on what happens. So
+//!   is a wall over a crater opened under its box in the Push: the wall fills
+//!   from the ground as it then lies, below the box's floor.
 //! * **Handler bodies and the fallback.** A handler fires at most
 //!   `max_fires` times and may not fire at all; counting it would be the same
 //!   claim about the future.
 //!
 //! Every price is a row in `gp.v1.RulesTable`, never a constant.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::{
@@ -105,7 +133,7 @@ use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::tables::StructureKind;
 
 use crate::limits::RulesGap;
-use crate::scope::Scope;
+use crate::scope::{Ownership, Scope};
 
 /// The blueprints the rules table prices, by the id a playbook writes.
 ///
@@ -295,8 +323,8 @@ pub enum ProjectionError {
     UnknownBlueprint(String),
     /// A figure left the sim's `$` or `kW` type. One `scout_count` near the
     /// top of its `u32` is enough, and costs one size unit, so a playbook
-    /// inside the size budget can reach it: [`project`] and [`step_cost`]
-    /// refuse it rather than wrap. The estimate stage never meets it, because
+    /// inside the size budget can reach it: [`project`] refuses it rather
+    /// than wrap. The estimate stage never meets it, because
     /// it sums in [`Tally`].
     Overflow,
     /// A `wall` target with no box, a half-written one (a corner missing) or
@@ -508,40 +536,241 @@ impl Prices {
     }
 }
 
-/// What one route step orders, as one upper bound in the sim's types.
-///
-/// # Errors
-///
-/// As [`Prices::blueprint`], and [`ProjectionError::Overflow`] when the step's
-/// orders leave the sim's `$` or `kW` type.
-pub fn step_cost(entry: &Step, prices: &Prices) -> Result<Cost, ProjectionError> {
-    orders(entry, prices, None)?.upper()?.narrow()
+/// What each step of a route orders, sorted into what it adds and what it may
+/// add (the module doc, "How sure it is"), exactly, with each cable priced
+/// once (the module doc, "A cable's run").
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct RouteOrders {
+    /// One entry a route step, in route order, up to the first step the
+    /// projection cannot price.
+    pub steps: Vec<Orders>,
+    /// That step's place in the route and why, when one could not be priced.
+    pub refused: Option<(usize, ProjectionError)>,
 }
 
-/// What one route step orders, sorted into what it adds and what it may add
-/// (the module doc, "How sure it is"), exactly.
+/// What each step of `route` orders over the seat's frozen snapshot `scope`,
+/// which says which writ a beacon named by id is on (so a `set_mandate` row
+/// can be told apart from a switch) and which of the seat's cables are laid.
 ///
-/// `scope` is the seat's view, which says which writ a beacon named by id is
-/// on, so a `set_mandate` row can be told apart from a switch.
-///
-/// # Errors
-///
-/// As [`Prices::blueprint`]: a blueprint the rules table does not price;
-/// [`ProjectionError::UnpricedWall`] for a wall with no whole box; and
-/// [`ProjectionError::Overflow`] only for a wall whose box's price leaves
-/// `i128` (see [`Tally`]). Every other order a [`Tally`] holds exactly.
-pub fn step_orders(
+/// A step that cannot be priced ends the list there, and is named in
+/// [`RouteOrders::refused`]: a blueprint the rules table does not price
+/// ([`ProjectionError::UnknownBlueprint`]), a wall with no whole box
+/// ([`ProjectionError::UnpricedWall`]), or a wall whose box's price leaves
+/// `i128` ([`ProjectionError::Overflow`], see [`Tally`]). Every other order a
+/// [`Tally`] holds exactly.
+#[must_use]
+pub fn route_orders(route: &[Step], prices: &Prices, scope: &Scope) -> RouteOrders {
+    let mut found = RouteOrders::default();
+    let walked = walk_route(route, prices, scope, |step| {
+        found.steps.push(step);
+        Ok::<(), core::convert::Infallible>(())
+    });
+    found.refused = match walked {
+        Ok(refused) => refused,
+        Err(never) => match never {},
+    };
+    found
+}
+
+/// Hands each step's orders to `each`, in route order, up to the first step
+/// the projection cannot price, which it answers with its place; an error
+/// `each` returns ends the walk and is returned. It holds no list of its own,
+/// so a projection that only sums (`project`) takes no room a step.
+fn walk_route<E>(
+    route: &[Step],
+    prices: &Prices,
+    scope: &Scope,
+    mut each: impl FnMut(Orders) -> Result<(), E>,
+) -> Result<Option<(usize, ProjectionError)>, E> {
+    let mut cables = Cables::of(route, scope);
+    for (index, entry) in route.iter().enumerate() {
+        match orders(entry, prices, scope, &mut cables) {
+            Ok(step) => each(step)?,
+            Err(error) => return Ok(Some((index, error))),
+        }
+    }
+    Ok(None)
+}
+
+/// Who lays a cable target a route writes: the beacon a visit names by
+/// handle, or the step itself, for a visit to a beacon a description names
+/// and for a deploy (each its own holder, since the route cannot say which
+/// beacon it will be).
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Holder {
+    /// A beacon named by its handle.
+    Named(String),
+    /// The beacon a step at this place in the route deploys or describes.
+    Step(usize),
+}
+
+/// A route's cables, for pricing each pair of Stakes once (the module doc, "A
+/// cable's run"): for each pair of handles, ascending, the distinct holders
+/// whose Build list names it, and the pairs already priced.
+struct Cables<'a> {
+    scope: &'a Scope,
+    holders: BTreeMap<[String; 2], BTreeSet<Holder>>,
+    priced: BTreeSet<[String; 2]>,
+}
+
+impl<'a> Cables<'a> {
+    /// Every pair the route's top-level steps name, with its holders.
+    fn of(route: &[Step], scope: &'a Scope) -> Cables<'a> {
+        let mut holders: BTreeMap<[String; 2], BTreeSet<Holder>> = BTreeMap::new();
+        for (index, entry) in route.iter().enumerate() {
+            each_target(entry, |target| {
+                if let Some((one, other)) = crate::network::cable_handles(target) {
+                    holders
+                        .entry(sorted_pair(one, other))
+                        .or_default()
+                        .insert(holder_of(entry, index));
+                }
+            });
+        }
+        Cables {
+            scope,
+            holders,
+            priced: BTreeSet::new(),
+        }
+    }
+
+    /// What one cable target is charged: the columns of its run, at its
+    /// first naming in the route, and none after; or item 270's bound per
+    /// target, for a target whose ends the snapshot does not place as the
+    /// seat's own.
+    ///
+    /// # Errors
+    ///
+    /// [`ProjectionError::Overflow`] when a count or the holders' cap leaves
+    /// `i128`, which no map the sim generates reaches, and which is said
+    /// rather than priced at a looser bound.
+    fn charge(
+        &mut self,
+        target: &BuildTarget,
+        run_most: i64,
+    ) -> Result<CableCharge, ProjectionError> {
+        let Some((one, other)) = crate::network::cable_handles(target) else {
+            return Ok(CableCharge::PerTarget);
+        };
+        let (Some(near), Some(far)) = (self.own_column(one), self.own_column(other)) else {
+            return Ok(CableCharge::PerTarget);
+        };
+        let pair = sorted_pair(one, other);
+        // The pass over the route walks the same top-level targets the
+        // projection prices, so it found this target's own holder at least;
+        // a pair it did not find is priced per target, as an unknown end is.
+        let Some(holders) = self.holders.get(&pair) else {
+            return Ok(CableCharge::PerTarget);
+        };
+        let columns = match self.scope.cable(one, other) {
+            // Told whole: nothing left to lay.
+            Some(known) if known.whole => 0,
+            // Not whole, or not named by the sim yet: every column of the
+            // run, which the sim's own walk gives (its count is the same from
+            // either end), and never the columns it lacks now, which the seat
+            // is not told.
+            Some(_) | None => i128::try_from(pharmakos_sim::cable::laid_columns(near, far).count())
+                .map_err(|_| ProjectionError::Overflow)?,
+        };
+        let cap = i128::try_from(holders.len())
+            .ok()
+            .and_then(|count| i128::from(run_most).checked_mul(count))
+            .ok_or(ProjectionError::Overflow)?;
+        // Charged at the pair's first naming only, once the figure is known.
+        Ok(CableCharge::Columns(if self.priced.insert(pair) {
+            columns.min(cap)
+        } else {
+            0
+        }))
+    }
+
+    /// The column of the seat's own Stake `handle` in the frozen snapshot.
+    fn own_column(&self, handle: &str) -> Option<[i32; 2]> {
+        let known = self.scope.beacon(handle)?;
+        (known.side == Ownership::Own).then_some([known.at.x, known.at.y])
+    }
+}
+
+/// What a cable target is charged ([`Cables::charge`]).
+enum CableCharge {
+    /// These columns, exactly: none for a cable told whole, otherwise the
+    /// run's columns, within its holders' cap, at the pair's first naming,
+    /// and none at a later naming.
+    Columns(i128),
+    /// Item 270's bound, the most columns one run is laid on inside the
+    /// widest holding, for this target alone: its ends are not both the
+    /// seat's own Stakes in the snapshot, so its run is unknown.
+    PerTarget,
+}
+
+/// The two handles in ascending order.
+fn sorted_pair(one: &str, other: &str) -> [String; 2] {
+    if one <= other {
+        [one.to_owned(), other.to_owned()]
+    } else {
+        [other.to_owned(), one.to_owned()]
+    }
+}
+
+/// Who lays the Build targets a top-level route step writes ([`Holder`]).
+fn holder_of(entry: &Step, index: usize) -> Holder {
+    match entry.kind.as_ref() {
+        Some(step::Kind::Interface(visit)) => {
+            match visit.beacon.as_ref().and_then(|at| at.r#ref.as_ref()) {
+                Some(beacon_ref::Ref::BeaconId(id)) => Holder::Named(id.clone()),
+                _ => Holder::Step(index),
+            }
+        }
+        _ => Holder::Step(index),
+    }
+}
+
+/// Hands `each` every Build target a top-level route step writes: a deploy's
+/// first Build list, and a visit's rows that set a Build list or add to one.
+fn each_target<'r>(entry: &'r Step, mut each: impl FnMut(&'r BuildTarget)) {
+    fn build<'r>(settings: Option<&'r MandateSettings>, each: &mut impl FnMut(&'r BuildTarget)) {
+        if let Some(mandate_settings::Mandate::Build(build)) =
+            settings.and_then(|settings| settings.mandate.as_ref())
+        {
+            build.targets.iter().for_each(each);
+        }
+    }
+    match entry.kind.as_ref() {
+        Some(step::Kind::PlaceBeacon(place)) => build(
+            place
+                .initial
+                .as_ref()
+                .and_then(|initial| initial.mandate.as_ref()),
+            &mut each,
+        ),
+        Some(step::Kind::Interface(visit)) => {
+            for row in &visit.rows {
+                match row.row.as_ref() {
+                    Some(
+                        interface_row::Row::SetMandate(settings)
+                        | interface_row::Row::SetMandateSettings(settings),
+                    ) => build(Some(settings), &mut each),
+                    Some(interface_row::Row::AddBuildTarget(add)) => {
+                        if let Some(target) = add.target.as_ref() {
+                            each(target);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What one route step orders, sorted into its two piles; a cable is charged
+/// through `cables`, once a pair.
+fn orders(
     entry: &Step,
     prices: &Prices,
     scope: &Scope,
+    cables: &mut Cables<'_>,
 ) -> Result<Orders, ProjectionError> {
-    orders(entry, prices, Some(scope))
-}
-
-/// [`step_orders`], with or without a view. Without one, no `set_mandate` row
-/// can be shown to be a switch, so it is counted in the upper pile; the sum of
-/// the two piles is the same either way.
-fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders, ProjectionError> {
     match entry.kind.as_ref() {
         Some(step::Kind::PlaceBeacon(place)) => {
             // A new beacon fields nothing yet, so everything its initial
@@ -551,7 +780,7 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
                 .as_ref()
                 .and_then(|initial| initial.mandate.as_ref())
             {
-                Some(settings) => settings_tally(settings, prices)?,
+                Some(settings) => settings_tally(settings, prices, cables)?,
                 None => Orders::default(),
             };
             Ok(Orders {
@@ -564,7 +793,7 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
             for row in &visit.rows {
                 match row.row.as_ref() {
                     Some(interface_row::Row::SetMandate(settings)) => {
-                        let ordered = settings_tally(settings, prices)?;
+                        let ordered = settings_tally(settings, prices, cables)?;
                         if is_a_switch(visit, settings, scope) {
                             found.adds = found.adds.plus(ordered.adds)?;
                             found.at_most = found.at_most.plus(ordered.at_most)?;
@@ -575,11 +804,12 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
                     Some(interface_row::Row::SetMandateSettings(settings)) => {
                         found.at_most = found
                             .at_most
-                            .plus(settings_tally(settings, prices)?.upper()?)?;
+                            .plus(settings_tally(settings, prices, cables)?.upper()?)?;
                     }
                     Some(interface_row::Row::AddBuildTarget(add)) => {
                         if let Some(target) = add.target.as_ref() {
-                            found.adds = found.adds.plus(target_tally(target, prices)?)?;
+                            found.adds =
+                                found.adds.plus(target_tally(target, prices, cables)?)?;
                         }
                     }
                     Some(interface_row::Row::QueueStructure(queue)) => {
@@ -619,10 +849,7 @@ fn orders(entry: &Step, prices: &Prices, scope: Option<&Scope>) -> Result<Orders
 /// beacon is named by an id the view knows, and the view says it is on a
 /// different writ. A beacon named by a description, or one already on the
 /// writ the row names, may already field what the row orders.
-fn is_a_switch(visit: &InterfaceStep, settings: &MandateSettings, scope: Option<&Scope>) -> bool {
-    let Some(scope) = scope else {
-        return false;
-    };
+fn is_a_switch(visit: &InterfaceStep, settings: &MandateSettings, scope: &Scope) -> bool {
     let Some(beacon_ref::Ref::BeaconId(id)) =
         visit.beacon.as_ref().and_then(|at| at.r#ref.as_ref())
     else {
@@ -643,7 +870,11 @@ fn is_a_switch(visit: &InterfaceStep, settings: &MandateSettings, scope: Option<
 }
 
 /// What a settings block orders: its Build targets, or its scouts.
-fn settings_tally(settings: &MandateSettings, prices: &Prices) -> Result<Orders, ProjectionError> {
+fn settings_tally(
+    settings: &MandateSettings,
+    prices: &Prices,
+    cables: &mut Cables<'_>,
+) -> Result<Orders, ProjectionError> {
     let ordered = |adds: Tally| Orders {
         adds,
         at_most: Tally::ZERO,
@@ -652,7 +883,7 @@ fn settings_tally(settings: &MandateSettings, prices: &Prices) -> Result<Orders,
         Some(mandate_settings::Mandate::Build(build)) => {
             let mut total = Tally::ZERO;
             for target in &build.targets {
-                total = total.plus(target_tally(target, prices)?)?;
+                total = total.plus(target_tally(target, prices, cables)?)?;
             }
             Ok(ordered(total))
         }
@@ -701,7 +932,11 @@ fn settings_tally(settings: &MandateSettings, prices: &Prices) -> Result<Orders,
 ///
 /// As [`Prices::blueprint`], and [`ProjectionError::UnpricedWall`] for a
 /// wall with no box, or an inside-out one, which `E0101` and `E0406` name.
-fn target_tally(target: &BuildTarget, prices: &Prices) -> Result<Tally, ProjectionError> {
+fn target_tally(
+    target: &BuildTarget,
+    prices: &Prices,
+    cables: &mut Cables<'_>,
+) -> Result<Tally, ProjectionError> {
     if target.blueprint_id == WALL {
         let voxels = wall_voxels(target).ok_or(ProjectionError::UnpricedWall)?;
         // Checked, never saturated: a box near the map's `i32` corners holds
@@ -712,12 +947,17 @@ fn target_tally(target: &BuildTarget, prices: &Prices) -> Result<Tally, Projecti
             .ok_or(ProjectionError::Overflow)?;
         return Ok(Tally { spend, draw: 0 });
     }
-    // A cable is priced by the most columns a run is laid on (S4's slice 3),
-    // whichever two Stakes it names, which the view may not place yet: at
-    // most what the playbook commits the seat to, as a wall's box is.
+    // A cable is priced once a route for its pair of Stakes, by what the
+    // frozen snapshot tells the seat of it (the module doc, "A cable's run");
+    // one whose ends the snapshot does not place as the seat's own keeps
+    // item 270's bound, the most columns a run is laid on, per target.
     if target.blueprint_id == CABLE {
+        let columns = match cables.charge(target, prices.cable_run_most())? {
+            CableCharge::Columns(columns) => columns,
+            CableCharge::PerTarget => i128::from(prices.cable_run_most()),
+        };
         let spend = i128::from(prices.cable_voxel().raw())
-            .checked_mul(i128::from(prices.cable_run_most()))
+            .checked_mul(columns)
             .ok_or(ProjectionError::Overflow)?;
         return Ok(Tally { spend, draw: 0 });
     }
@@ -771,23 +1011,31 @@ impl Projection {
     }
 }
 
-/// Projects a playbook's route against the seat's economy.
+/// Projects a playbook's route against the seat's frozen snapshot `scope`: its
+/// economy, and its own Stakes and cables, which a cable's price reads (the
+/// module doc, "A cable's run").
 ///
 /// # Errors
 ///
-/// As [`step_cost`], and [`ProjectionError::Overflow`] when the treasury or
-/// the headroom left would not fit its type — reported rather than saturated,
-/// because a treasury that silently clamps is a wrong answer in the
-/// reassuring direction (AGENTS.md section 4.1).
+/// The first step [`route_orders`] cannot price, and
+/// [`ProjectionError::Overflow`] when the sums, or the treasury or the headroom
+/// left, would not fit their type — reported rather than saturated, because a
+/// treasury that silently clamps is a wrong answer in the reassuring direction
+/// (AGENTS.md section 4.1).
 pub fn project(
     playbook: &Playbook,
-    economy: SeatEconomy,
+    scope: &Scope,
     prices: &Prices,
 ) -> Result<Projection, ProjectionError> {
+    let economy: SeatEconomy = scope.economy();
     let mut wide = Tally::ZERO;
     if let Some(body) = playbook.declarative.as_ref() {
-        for entry in &body.route {
-            wide = wide.plus(orders(entry, prices, None)?.upper()?)?;
+        let refused = walk_route(&body.route, prices, scope, |step| {
+            wide = wide.plus(step.upper()?)?;
+            Ok(())
+        })?;
+        if let Some((_, error)) = refused {
+            return Err(error);
         }
     }
     let total = wide.narrow()?;
@@ -810,7 +1058,9 @@ pub fn project(
 
 #[cfg(test)]
 mod tests {
-    use super::{Cost, Prices, ProjectionError, Tally, project};
+    use super::{Cost, Prices, ProjectionError, Tally, project, route_orders};
+    use crate::scope::{KnownBeacon, KnownCable, Ownership, Scope};
+    use pharmakos_proto::gp::v1::{BeaconRef, Location, Voxel, beacon_ref, location};
     use pharmakos_proto::gp::v1::{
         BuildSettings, BuildTarget, Declarative, InitialSettings, InterfaceRow, InterfaceStep,
         MandateSettings, PlaceBeaconStep, Playbook, QueueStructureRow, Step, SurveySettings,
@@ -819,6 +1069,7 @@ mod tests {
     use pharmakos_sim::knowledge::SeatEconomy;
     use pharmakos_sim::math::quantity::{Kw, Money};
     use pharmakos_sim::rules::RulesTable;
+    use pharmakos_sim::tables::SeatId;
 
     fn rules() -> RulesTable {
         RulesTable::load(std::path::Path::new("../../rules/rules.v1.json"))
@@ -835,6 +1086,74 @@ mod tests {
             supply: Kw::new(10),
             draw: Kw::new(2),
         }
+    }
+
+    /// The seat's frozen snapshot with no Stake and no cable: the economy
+    /// alone.
+    fn scope() -> Scope {
+        Scope::new(SeatId::new(0), economy())
+    }
+
+    /// The seat's own Stake `id` standing at column `(x, 0)`.
+    fn stake(id: &str, x: i32) -> KnownBeacon {
+        KnownBeacon {
+            beacon_id: id.to_owned(),
+            owner: SeatId::new(0),
+            side: Ownership::Own,
+            mandate: pharmakos_proto::gp::v1::beacon_filter::MandateKind::Build,
+            tags: Vec::new(),
+            at: Voxel { x, y: 0, z: 4 },
+            is_core: id == "b_00",
+        }
+    }
+
+    /// A snapshot holding `b_00` at column 0 and `b_01` at column `far`.
+    fn stakes(far: i32) -> Scope {
+        let mut scope = scope();
+        scope.push_beacon(stake("b_00", 0));
+        scope.push_beacon(stake("b_01", far));
+        scope
+    }
+
+    /// A reference to the beacon `id`.
+    fn handle(id: &str) -> BeaconRef {
+        BeaconRef {
+            r#ref: Some(beacon_ref::Ref::BeaconId(id.to_owned())),
+        }
+    }
+
+    /// A cable target from `from` to `to`.
+    fn cable(from: &str, to: &str) -> BuildTarget {
+        BuildTarget {
+            blueprint_id: String::from("cable"),
+            anchor: Some(Location {
+                place: Some(location::Place::BeaconAnchor(handle(from))),
+            }),
+            cable_to: Some(handle(to)),
+            ..BuildTarget::default()
+        }
+    }
+
+    /// A visit to `holder` adding `target` to its Build list.
+    fn lay(holder: &str, target: BuildTarget) -> Step {
+        Step {
+            kind: Some(step::Kind::Interface(InterfaceStep {
+                beacon: Some(handle(holder)),
+                rows: vec![InterfaceRow {
+                    row: Some(interface_row::Row::AddBuildTarget(
+                        pharmakos_proto::gp::v1::AddBuildTargetRow {
+                            target: Some(target),
+                        },
+                    )),
+                }],
+            })),
+            ..Step::default()
+        }
+    }
+
+    /// One cable voxel's price.
+    fn voxel() -> i64 {
+        prices().cable_voxel().raw()
     }
 
     fn playbook(route: Vec<Step>) -> Playbook {
@@ -891,7 +1210,7 @@ mod tests {
     #[test]
     fn a_deploy_costs_a_beacon_and_adds_no_draw() {
         let projection =
-            project(&playbook(vec![place(None)]), economy(), &prices()).expect("priced");
+            project(&playbook(vec![place(None)]), &scope(), &prices()).expect("priced");
         assert_eq!(projection.spend, Money::new(60));
         assert_eq!(projection.treasury_after, Money::new(140));
         assert_eq!(projection.draw_added, Kw::new(0));
@@ -911,7 +1230,7 @@ mod tests {
             })
         };
         let deploy =
-            project(&playbook(vec![place(Some(build()))]), economy(), &prices()).expect("priced");
+            project(&playbook(vec![place(Some(build()))]), &scope(), &prices()).expect("priced");
         assert_eq!(deploy.spend, Money::new(60 + 2 * 80));
         assert_eq!(deploy.draw_added, Kw::new(0));
         assert!(deploy.overspends());
@@ -922,7 +1241,7 @@ mod tests {
                     target: Some(generator()),
                 },
             ))]),
-            economy(),
+            &scope(),
             &prices(),
         )
         .expect("priced");
@@ -938,7 +1257,7 @@ mod tests {
             clear_probe_areas: false,
         });
         let projection =
-            project(&playbook(vec![place(Some(survey))]), economy(), &prices()).expect("priced");
+            project(&playbook(vec![place(Some(survey))]), &scope(), &prices()).expect("priced");
         assert_eq!(projection.spend, Money::new(60 + 9 * 10));
         assert_eq!(projection.draw_added, Kw::new(9));
         assert_eq!(projection.headroom_after, Kw::new(-1));
@@ -953,12 +1272,12 @@ mod tests {
             }))
         };
         let mortar =
-            project(&playbook(vec![queue("mortar")]), economy(), &prices()).expect("priced");
+            project(&playbook(vec![queue("mortar")]), &scope(), &prices()).expect("priced");
         assert_eq!(mortar.spend, Money::new(90));
         assert_eq!(mortar.draw_added, Kw::new(3));
         // An autocannon runs off the deep bore, outside the grid.
         let cannon =
-            project(&playbook(vec![queue("autocannon")]), economy(), &prices()).expect("priced");
+            project(&playbook(vec![queue("autocannon")]), &scope(), &prices()).expect("priced");
         assert_eq!(cannon.draw_added, Kw::new(0));
     }
 
@@ -973,14 +1292,14 @@ mod tests {
             ..BuildSettings::default()
         });
         assert_eq!(
-            project(&playbook(vec![place(Some(build))]), economy(), &prices()),
+            project(&playbook(vec![place(Some(build))]), &scope(), &prices()),
             Err(ProjectionError::UnknownBlueprint("death_ray".to_owned()))
         );
     }
 
     #[test]
     fn a_route_that_orders_nothing_spends_nothing() {
-        let projection = project(&playbook(Vec::new()), economy(), &prices()).expect("priced");
+        let projection = project(&playbook(Vec::new()), &scope(), &prices()).expect("priced");
         assert_eq!(projection.spend, Money::new(0));
         assert_eq!(projection.treasury_after, Money::new(200));
     }
@@ -1007,7 +1326,7 @@ mod tests {
         });
         let playbook = playbook(vec![place(Some(survey))]);
         assert_eq!(
-            project(&playbook, economy(), &prices()),
+            project(&playbook, &scope(), &prices()),
             Err(ProjectionError::Overflow)
         );
         let tally = Tally::times(prices().scout(), u32::MAX);
@@ -1015,13 +1334,11 @@ mod tests {
         assert_eq!(tally.spend, 10 * i128::from(u32::MAX));
     }
 
-    /// A `cable` target is priced (S4's slice 3; decisions-log item 270): at
-    /// the most columns one run is laid on inside the widest holding, at the
-    /// cable's price per voxel, and no draw. Before, it was a blueprint the
-    /// table did not price, and `submit_plan` refused every playbook that
-    /// wrote one.
+    /// A `cable` target whose ends the snapshot does not place keeps item
+    /// 270's bound: the most columns one run is laid on inside the widest
+    /// holding, at the cable's price per voxel, per target, and no draw.
     #[test]
-    fn a_cable_target_is_priced_at_its_longest_run() {
+    fn a_cable_with_an_end_the_snapshot_does_not_place_is_priced_at_its_longest_run() {
         let cable = BuildTarget {
             blueprint_id: String::from("cable"),
             ..BuildTarget::default()
@@ -1031,7 +1348,7 @@ mod tests {
             ..BuildSettings::default()
         });
         let projection =
-            project(&playbook(vec![place(Some(build))]), economy(), &prices()).expect("priced");
+            project(&playbook(vec![place(Some(build))]), &scope(), &prices()).expect("priced");
         let rules = rules();
         let cost = rules
             .message()
@@ -1046,6 +1363,198 @@ mod tests {
             Money::new(prices().beacon().spend.raw() + cost * most)
         );
         assert_eq!(projection.draw_added, Kw::new(0), "a cable draws nothing");
+    }
+
+    /// Decisions-log item 287 (6): one cable named twice, from each of its
+    /// Stakes, across two steps, is priced once, at the first step, at its
+    /// run's columns, the same whichever end a target writes first.
+    #[test]
+    fn a_cable_named_twice_is_priced_once_at_its_run() {
+        let route = vec![
+            lay("b_00", cable("b_00", "b_01")),
+            lay("b_01", cable("b_01", "b_00")),
+        ];
+        let found = route_orders(&route, &prices(), &stakes(6));
+        assert_eq!(found.refused, None);
+        let spends: Vec<i128> = found
+            .steps
+            .iter()
+            .map(|orders| orders.upper().expect("sums").spend)
+            .collect();
+        // Columns 1 to 5 lie between the two Stakes.
+        assert_eq!(spends, vec![i128::from(5 * voxel()), 0]);
+        let reversed = vec![lay("b_01", cable("b_01", "b_00"))];
+        assert_eq!(
+            project(&playbook(reversed), &stakes(6), &prices())
+                .expect("priced")
+                .spend,
+            Money::new(5 * voxel()),
+            "the same from the other end"
+        );
+    }
+
+    /// A cable the snapshot holds is priced by what the seat is told of it:
+    /// nothing for one told whole, and its whole run for one that is not,
+    /// however much of it lies laid.
+    #[test]
+    fn a_known_cable_is_priced_by_whether_it_is_told_whole() {
+        for (whole, columns) in [(true, 0_i64), (false, 5)] {
+            let scope = stakes(6)
+                .with_cable(KnownCable {
+                    from: "b_00".to_owned(),
+                    to: "b_01".to_owned(),
+                    whole,
+                    laid_by: vec!["b_00".to_owned()],
+                })
+                .expect("a cable of the seat's");
+            let spend = project(
+                &playbook(vec![lay("b_00", cable("b_00", "b_01"))]),
+                &scope,
+                &prices(),
+            )
+            .expect("priced")
+            .spend;
+            assert_eq!(spend, Money::new(columns * voxel()), "whole: {whole}");
+        }
+    }
+
+    /// A run longer than one holding is capped at `4r + 1` columns for each
+    /// distinct holder that names it, and never priced above item 270's
+    /// figure for the same route.
+    #[test]
+    fn a_long_run_is_capped_by_its_holders() {
+        let most = prices().cable_run_most();
+        let far = i32::try_from(4 * most).expect("a column");
+        let one = vec![lay("b_00", cable("b_00", "b_01"))];
+        assert_eq!(
+            project(&playbook(one), &stakes(far), &prices())
+                .expect("priced")
+                .spend,
+            Money::new(most * voxel()),
+            "one holder lays at most its holding's run"
+        );
+        let both = vec![
+            lay("b_00", cable("b_00", "b_01")),
+            lay("b_01", cable("b_00", "b_01")),
+        ];
+        assert_eq!(
+            project(&playbook(both.clone()), &stakes(far), &prices())
+                .expect("priced")
+                .spend,
+            Money::new(2 * most * voxel()),
+            "two holders, twice"
+        );
+        assert_eq!(
+            project(&playbook(both), &scope(), &prices())
+                .expect("priced")
+                .spend,
+            Money::new(2 * most * voxel()),
+            "item 270's figure, with no Stake placed"
+        );
+    }
+
+    /// An end the snapshot does not hold as the seat's own Stake (another
+    /// seat's, or none) keeps item 270's bound per target, with no pricing
+    /// once.
+    #[test]
+    fn a_cable_to_a_stake_not_the_seats_keeps_the_bound_per_target() {
+        let mut scope = stakes(6);
+        scope.push_beacon(KnownBeacon {
+            beacon_id: "e_00".to_owned(),
+            owner: SeatId::new(1),
+            side: Ownership::EnemyKnown,
+            ..stake("e_00", 9)
+        });
+        let route = vec![
+            lay("b_00", cable("b_00", "e_00")),
+            lay("b_00", cable("b_00", "e_00")),
+        ];
+        assert_eq!(
+            project(&playbook(route), &scope, &prices())
+                .expect("priced")
+                .spend,
+            Money::new(2 * prices().cable_run_most() * voxel())
+        );
+    }
+
+    /// Over generated routes and snapshots: the tight figure is never above
+    /// item 270's (each cable target at the longest run, which is what the
+    /// projection gives with no Stake placed), it is equal when no cable is
+    /// named, and the steps [`route_orders`] lists sum to [`project`]'s spend.
+    #[test]
+    fn the_tight_figure_never_passes_item_270s_over_generated_routes() {
+        // A seeded xorshift, so every run is the same run.
+        let mut state: u64 = 0x5eed_0287_0006_0001;
+        let mut next = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        let most = prices().cable_run_most();
+        let span = u64::try_from(3 * most).expect("a span");
+        let ends = ["b_00", "b_01", "b_02", "e_00"];
+        for _ in 0..2_000 {
+            let far = [
+                i32::try_from(1 + next(span)).expect("a column"),
+                i32::try_from(1 + next(span)).expect("a column"),
+            ];
+            let mut scope = stakes(far[0]);
+            scope.push_beacon(stake("b_02", far[1]));
+            if next(2) == 0 {
+                scope
+                    .set_cable(KnownCable {
+                        from: "b_00".to_owned(),
+                        to: "b_01".to_owned(),
+                        whole: next(2) == 0,
+                        laid_by: Vec::new(),
+                    })
+                    .expect("a cable of the seat's");
+            }
+            let mut route = Vec::new();
+            let mut named = false;
+            for _ in 0..=next(6) {
+                match next(3) {
+                    0 => {
+                        let mut end = |among: u64| {
+                            ends.get(usize::try_from(next(among)).expect("an index"))
+                                .copied()
+                                .expect("one of the ends")
+                        };
+                        let (one, other, holder) = (end(4), end(4), end(3));
+                        named = true;
+                        route.push(lay(holder, cable(one, other)));
+                    }
+                    1 => route.push(place(None)),
+                    _ => route.push(visit(interface_row::Row::QueueStructure(
+                        QueueStructureRow {
+                            blueprint_id: "mortar".to_owned(),
+                        },
+                    ))),
+                }
+            }
+            let tight = project(&playbook(route.clone()), &scope, &prices())
+                .expect("priced")
+                .spend;
+            let loose = project(&playbook(route.clone()), &self::scope(), &prices())
+                .expect("priced")
+                .spend;
+            assert!(tight <= loose, "{tight:?} past {loose:?}");
+            if !named {
+                assert_eq!(tight, loose, "no cable, one figure");
+            }
+            let steps = route_orders(&route, &prices(), &scope);
+            assert_eq!(steps.refused, None);
+            let mut sum = Tally::ZERO;
+            for step in &steps.steps {
+                sum = sum.plus(step.upper().expect("sums")).expect("sums");
+            }
+            assert_eq!(
+                sum.spend,
+                i128::from(tight.raw()),
+                "the steps sum to the projection"
+            );
+        }
     }
 
     #[test]

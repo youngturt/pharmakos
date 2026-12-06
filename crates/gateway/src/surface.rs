@@ -3668,16 +3668,9 @@ impl Surface {
     /// As [`Surface::host`] and [`crate::targeting::feature_reads`].
     pub(crate) fn verifier_scope(&self, seat: SeatId) -> Result<VerifierScope, Error> {
         let world = self.host()?.world();
-        let seats = world.seats();
-        let row = seats
-            .seats()
-            .iter()
-            .position(|held| *held == seat.raw())
-            .ok_or_else(|| Error::not_found(said!("this match has no seat {}", seat.raw())))?;
-        let economy = self.seat_economy(seat)?;
-        let mut scope = VerifierScope::new(seat, economy);
-
-        push_own_beacons(world, seat, row, &mut scope)?;
+        // The price's facts first, so the report's `W0602` and the figure a
+        // seal carries read one set of them.
+        let mut scope = self.price_view(seat)?;
         let mut sighted: Vec<(String, SeatId)> = Vec::new();
         for (sighting, owner) in self.verifier_sightings(seat)? {
             if let pharmakos_verifier::Sighted::Beacon(handle) = &sighting.what {
@@ -3709,6 +3702,33 @@ impl Surface {
         scope.set_commander(
             crate::targeting::commander_point(world, seat).map(crate::view::voxel_of),
         );
+        Ok(scope)
+    }
+
+    /// What a seal is priced over (decisions-log item 291): the seat's
+    /// economy, its own beacons and its own cables, each with whether it was
+    /// told whole, as the hosted world holds them, which in a Lull is the
+    /// frozen snapshot. [`Surface::verifier_scope`] starts from it, so the
+    /// report's figure and the seal's are read from the same facts; and it
+    /// holds nothing the price does not read: no sighting, which a resume has
+    /// not named yet when it prices its restored seals, so every maker of one
+    /// seal reads one input.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`] and [`Surface::verifier_scope`].
+    pub(crate) fn price_view(&self, seat: SeatId) -> Result<VerifierScope, Error> {
+        let world = self.host()?.world();
+        let row = world
+            .seats()
+            .seats()
+            .iter()
+            .position(|held| *held == seat.raw())
+            .ok_or_else(|| Error::not_found(said!("this match has no seat {}", seat.raw())))?;
+        let mut scope = VerifierScope::new(seat, self.seat_economy(seat)?);
+        push_own_beacons(world, seat, row, &mut scope)?;
+        push_own_cables(world, seat, &own_stake_names(world, seat)?, &mut scope)
+            .map_err(|error| scope_refused(&error))?;
         Ok(scope)
     }
 
@@ -4555,20 +4575,12 @@ fn push_own_licence_facts(
     seat: SeatId,
     scope: &mut VerifierScope,
 ) -> Result<(), Error> {
-    let refused = |error: pharmakos_verifier::ScopeError| {
-        Error::internal(said!(
-            "the verifier scope refused the sim's licence facts: {}",
-            pharmakos_proto::json::grammar::Said::engine_error(&error)
-        ))
-    };
+    let refused = |error: pharmakos_verifier::ScopeError| scope_refused(&error);
     for licence in world.licences().held_by(seat) {
         scope.grant_licence(licence).map_err(refused)?;
     }
     let base = world.rules().sphere_radius_voxels();
     let beacons = world.beacons();
-    // Each living own Stake's handle by its id, for its cables below.
-    let mut names: std::collections::BTreeMap<pharmakos_sim::tables::BeaconId, String> =
-        std::collections::BTreeMap::new();
     for index in 0..beacons.ids().len() {
         if beacons.seats().get(index).copied() != Some(seat.raw())
             || !column_of(beacons.hit_points(), index, "hit points")?.is_alive()
@@ -4623,18 +4635,61 @@ fn push_own_licence_facts(
             },
         };
         scope.set_holdfast(&name, facts).map_err(refused)?;
-        names.insert(beacon, name);
     }
     scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
-    push_own_cables(world, seat, &names, scope).map_err(refused)
+    Ok(())
+}
+
+/// The verifier scope's refusal of a fact the sim handed it, which a world
+/// that loaded cannot hold.
+fn scope_refused(error: &pharmakos_verifier::ScopeError) -> Error {
+    Error::internal(said!(
+        "the verifier scope refused a fact the sim handed it: {}",
+        pharmakos_proto::json::grammar::Said::engine_error(error)
+    ))
+}
+
+/// Each of `seat`'s living own Stakes' handle, by its id, for its cables.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the beacon table lacks a column for
+/// one of the seat's rows.
+fn own_stake_names(
+    world: &pharmakos_sim::world::World,
+    seat: SeatId,
+) -> Result<std::collections::BTreeMap<pharmakos_sim::tables::BeaconId, String>, Error> {
+    let beacons = world.beacons();
+    let mut names = std::collections::BTreeMap::new();
+    for index in 0..beacons.ids().len() {
+        if beacons.seats().get(index).copied() != Some(seat.raw())
+            || !column_of(beacons.hit_points(), index, "hit points")?.is_alive()
+        {
+            continue;
+        }
+        let (Some(id), Some(ordinal)) = (
+            beacons.ids().get(index).copied(),
+            beacons.ordinals().get(index).copied(),
+        ) else {
+            return Err(Error::internal(said!(
+                "the beacon table has no id or ordinal in row {}",
+                index
+            )));
+        };
+        names.insert(
+            pharmakos_sim::tables::BeaconId::new(id),
+            pharmakos_sim::tables::own_beacon_name(ordinal),
+        );
+    }
+    Ok(names)
 }
 
 /// The verifier scope's cables (S4's slice 3; decisions-log item 268 (1)),
-/// after [`push_own_licence_facts`] has named each living own Stake: each of
-/// the seat's own cables between two of its living Stakes, its run's ends in
-/// the order the sim walks it, whether it was whole when last reported and
-/// the living Stakes whose Build list lays it
-/// ([`pharmakos_verifier::Scope::set_cable`]).
+/// after its own beacons: each of the seat's own cables between two of its
+/// living Stakes (`names`, [`own_stake_names`]), its run's ends in the order
+/// the sim walks it, whether it was whole when last reported (what a seal's
+/// price reads; decisions-log item 291) and the living Stakes whose Build
+/// list lays it ([`pharmakos_verifier::Scope::set_cable`]).
 ///
 /// # Errors
 ///

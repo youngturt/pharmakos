@@ -239,10 +239,10 @@
       "beginner": "Not shown: 4 more `W0711`. Deal with the ones shown, then check again to see the rest."
     }
   ],
-  "report_hash": "5Z5Q/emREIk=",
+  "report_hash": "ovRvPY+Bh6o=",
   "rules_hash": "pgbOx1hoFIE=",
   "plan_fingerprint": "Hh8G82VMxfA=",
-  "verifier_version": "0.1.0-s4.8",
+  "verifier_version": "0.1.0-s4.9",
   "size_units": 128,
   "size_budget": 128,
   "left_out": [

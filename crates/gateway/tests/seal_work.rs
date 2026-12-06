@@ -671,10 +671,13 @@ fn a_forecast_with_a_seal_reads_no_text() {
 /// here again, when it is submitted, when it is read back by a resume, and
 /// when it is advised and filed for a seat that sealed nothing; and the
 /// gateway's fallback carries its own text's. The spend is a function of the
-/// text and the rules table alone (`pharmakos_verifier::projection::project`'s
-/// `spend`), so the economy the reference is projected against does not move
-/// it. At least one of the sealed texts costs money, so a price off by one at
-/// any of the makers is red.
+/// text, the rules table and the seat's frozen snapshot of its own Stakes and
+/// cables (`pharmakos_verifier::projection::project`'s `spend`); none of these
+/// texts names a cable, so a snapshot of the economy alone prices them, and
+/// the economy does not move the spend
+/// (`a_cable_seal_is_priced_once_at_its_run` holds the
+/// snapshot's part). At least one of the sealed texts costs money, so a price
+/// off by one at any of the makers is red.
 #[test]
 fn the_carried_price_is_the_projection_of_the_sealed_text() {
     use pharmakos_sim::knowledge::SeatEconomy;
@@ -687,9 +690,14 @@ fn the_carried_price_is_the_projection_of_the_sealed_text() {
         supply: Kw::ZERO,
         draw: Kw::ZERO,
     };
+    let scope = pharmakos_verifier::Scope::new(SeatId::new(0), economy);
     let projected = |text: &str| {
         let canonical = pharmakos_plan_core::decode_jsonc(text).expect("a canonical form");
-        project(canonical.decoded().message(), economy, &prices)
+        assert!(
+            !text.contains("cable_to"),
+            "a committed text names a cable: the reference needs the seat's Stakes"
+        );
+        project(canonical.decoded().message(), &scope, &prices)
             .expect("a seal prices")
             .spend
             .raw()
@@ -778,6 +786,138 @@ fn the_carried_price_is_the_projection_of_the_sealed_text() {
         projected(filed.playbook_jsonc()),
         "the fallback"
     );
+}
+
+/// A cable's price reads the seat's frozen snapshot (decisions-log item 287
+/// (6)): a playbook that names one cable twice, from each of its two Stakes,
+/// is priced once, at the columns of its run, which the sim has not named yet
+/// so none is laid; at every maker of the seal (submitted, read back by a
+/// resume, advised and filed), and not at item 270's bound of `4r + 1` columns
+/// a target, which a maker priced without the snapshot would carry.
+#[test]
+fn a_cable_seal_is_priced_once_at_its_run() {
+    let rules = support::rules();
+    let prices =
+        pharmakos_verifier::projection::Prices::from_rules(&rules).expect("the rules price");
+    let mut surface = support::edited(60_000, a_stake_six_east_of_the_core);
+    let columns = run_columns(&surface);
+    assert!(columns > 0, "the run has columns to lay");
+    let tight = prices.cable_voxel().raw() * columns;
+    let loose = 2 * prices.cable_voxel().raw() * prices.cable_run_most();
+    assert!(tight < loose, "the snapshot's figure is the tighter");
+    let text = cable_named_twice();
+    // Submitted.
+    let token = seat_token(&mut surface, 0);
+    let mut left = FIRST_LULL_MS;
+    let answer = result(
+        &call_in_lull(
+            &mut surface,
+            &token,
+            &mut left,
+            "submit_plan",
+            &format!("{{\"playbook_jsonc\":{}}}", quote(&text)),
+        ),
+        "submit_plan",
+    );
+    assert_eq!(
+        answer.get("accepted"),
+        Some(&Json::Bool(true)),
+        "the cable text seals: {answer:?}"
+    );
+    assert_eq!(
+        i64::from(seal_of(&surface, SeatId::new(0)).committed_dollars()),
+        tight,
+        "submitted"
+    );
+    // Read back by a resume.
+    let saved = surface.lull_save().expect("a Lull saves");
+    let resumed = resume(support::MATCH, &saved);
+    assert_eq!(
+        i64::from(seal_of(&resumed, SeatId::new(0)).committed_dollars()),
+        tight,
+        "resumed"
+    );
+    // Advised, and filed for a seat that sealed nothing.
+    let mut advised = support::edited(60_000, a_stake_six_east_of_the_core);
+    advised
+        .file_advice(
+            SeatId::new(0),
+            pharmakos_gateway::advice::Advice {
+                safe_playbook_jsonc: text.clone(),
+                suggestions: Vec::new(),
+                start_here: None,
+            },
+        )
+        .expect("filed");
+    let one = walk_east(&advised, 1, 3, 1);
+    submit(&mut advised, 1, &one);
+    assert!(advised.begin_push().expect("the Push begins"));
+    let filed = seal_of(&advised, SeatId::new(0));
+    assert!(filed.filed_by_the_gateway());
+    assert_eq!(
+        i64::from(filed.committed_dollars()),
+        tight,
+        "advised and filed"
+    );
+}
+
+/// Seat 0's second Stake, `b_01`, driven six columns east of its core.
+fn a_stake_six_east_of_the_core(world: &mut pharmakos_sim::world::World) {
+    use pharmakos_sim::math::fixed::Fx;
+    let seat = SeatId::new(0);
+    let core = world
+        .beacons()
+        .row_of_ordinal(seat, 0)
+        .and_then(|row| world.beacons().positions().get(row).copied())
+        .expect("seat 0 has a core");
+    let [x, y, _] = core.map(Fx::floor_voxels);
+    let far = [x + 6, y];
+    let top = world.voxels().top_solid_z(far[0], far[1]).expect("ground");
+    world
+        .place_beacon_directly(
+            seat,
+            [far[0], far[1], top + 1]
+                .map(|axis| Fx::from_voxels(i16::try_from(axis).expect("on the map"))),
+            pharmakos_sim::seams::MandateKind::Build,
+            pharmakos_sim::tables::PRIORITY_NORMAL,
+        )
+        .expect("room for a Stake");
+}
+
+/// The columns of the run between seat 0's `b_00` and `b_01`, by the sim's
+/// own walk.
+fn run_columns(surface: &Surface) -> i64 {
+    let world = surface.host().expect("hosted").world();
+    let column = |ordinal: u32| {
+        let [x, y, _] = world
+            .beacons()
+            .row_of_ordinal(SeatId::new(0), ordinal)
+            .and_then(|row| world.beacons().positions().get(row).copied())
+            .expect("a Stake");
+        [x.floor_voxels(), y.floor_voxels()]
+    };
+    i64::try_from(pharmakos_sim::cable::laid_columns(column(0), column(1)).count()).expect("a run")
+}
+
+/// A playbook naming the cable between `b_00` and `b_01` at each of them.
+fn cable_named_twice() -> String {
+    let lay = |from: &str, to: &str| {
+        format!(
+            "{{\"label\": \"lay from {from}\", \"interface\": {{\"beacon\": {{\"beacon_id\": \"{from}\"}}, \"rows\": [{{\"add_build_target\": {{\"target\": {{\"blueprint_id\": \"cable\", \"anchor\": {{\"beacon_anchor\": {{\"beacon_id\": \"{from}\"}}}}, \"cable_to\": {{\"beacon_id\": \"{to}\"}}}}}}}}]}}, \"timeout_ms\": 120000, \"on_fail\": {{\"action\": \"SKIP\"}}}}"
+        )
+    };
+    format!(
+        concat!(
+            "// Lay one cable, named at both of its Stakes.\n",
+            "{{\"schema_version\": {{\"major\": 1}},\n",
+            " \"meta\": {{\"title\": \"Cable\", \"author_kind\": \"HUMAN\"}},\n",
+            " \"declarative\": {{\"route\": [{}, {}]}},\n",
+            " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},\n",
+            " \"kind\": \"PLAYBOOK\"}}\n"
+        ),
+        lay("b_00", "b_01"),
+        lay("b_01", "b_00")
+    )
 }
 
 /// The scenario harness's door holds a seal to the rules every other door

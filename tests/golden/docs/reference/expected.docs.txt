@@ -1460,8 +1460,8 @@ W0601  WARNING  economy, power and messaging  raised at: estimate
   The power the seat has is already less than the power it is using.
 
 W0602  WARNING  economy, power and messaging  raised at: estimate
-  committed spending of {found} outruns the projected treasury of {available}.
-  This playbook spends more than the seat is likely to have.
+  committed spending of up to {found} outruns the projected treasury of {available}.
+  This playbook may spend more than the seat has.
 
 W0603  WARNING  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; `allow_dormant_beacons` accepts it, and the beacons past the supply stay dormant.
