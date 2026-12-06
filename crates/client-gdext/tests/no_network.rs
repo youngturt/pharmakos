@@ -760,7 +760,13 @@ fn godot_offences(name: &str, text: &str) -> Vec<String> {
         for why in door_offences(&squeezed) {
             out.push(format!("line {number}: {why}"));
         }
-        if squeezed.contains("OS.execute(") && name != "watch_check.gd" {
+        // `host_link.gd` runs one process to its end besides the host it
+        // spawns: `gamectl doctrines`, the same binary, with its literal
+        // arguments (S4's `seat1b`, decisions-log item 295).
+        if squeezed.contains("OS.execute(")
+            && name != "watch_check.gd"
+            && !(name == "host_link.gd" && squeezed == format!("varcode:={GAMECTL_DOCTRINES}"))
+        {
             out.push(format!(
                 "line {number}: a process run outside watch_check.gd"
             ));
@@ -803,6 +809,18 @@ fn the_godot_project_opens_no_network_but_the_hosts_link() {
 /// Lines each rule must trip, as `(file, line)`.
 const GODOT_MUST_TRIP: &[(&str, &str)] = &[
     ("playtest.gd", "var request := HTTPRequest.new()"),
+    (
+        "host_link.gd",
+        "var code := OS.execute(\"curl\", PackedStringArray([url]), output, false)",
+    ),
+    (
+        "host_link.gd",
+        "var code := OS.execute(gamectl, PackedStringArray([\"doctrines\", \"--root\", root]), output, false); OS.execute(\"curl\", PackedStringArray([url]), output, false)",
+    ),
+    (
+        "host_link.gd",
+        "var code := OS.execute(gamectl, PackedStringArray([\"host\", \"--root\", root]), output, false)",
+    ),
     ("playtest.gd", "var client := HTTPClient.new()"),
     ("lobby.gd", "var peer := PacketPeerUDP.new()"),
     ("lobby.gd", "var tls := StreamPeerTLS.new()"),
@@ -884,8 +902,17 @@ const GODOT_MUST_TRIP: &[(&str, &str)] = &[
     ("lobby.gd", "var s = load(path)"),
 ];
 
+/// The one process `host_link.gd` runs to its end, its whitespace squeezed:
+/// `gamectl doctrines` with its literal arguments.
+const GAMECTL_DOCTRINES: &str =
+    "OS.execute(gamectl,PackedStringArray([\"doctrines\",\"--root\",root]),output,false)";
+
 /// Lines no rule may trip, as `(file, line)`.
 const GODOT_MUST_PASS: &[(&str, &str)] = &[
+    (
+        "host_link.gd",
+        "var code := OS.execute(gamectl, PackedStringArray([\"doctrines\", \"--root\", root]), output, false)",
+    ),
     (
         "host_link.gd",
         "var error := peer.connect_to_url(\"ws://127.0.0.1:%d/\" % _port)",

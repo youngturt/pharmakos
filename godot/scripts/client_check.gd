@@ -341,6 +341,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	stage.queue_free()
 	_check_the_recap_words(failures)
 	await _check_the_lobby_after_a_failure(failures)
+	await _check_the_opponents(failures)
 	await _check_the_remembered_line(failures)
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
@@ -3223,3 +3224,55 @@ func _check_export_after_a_stopped_match(failures: Array[String]) -> void:
 	lobby.queue_free()
 	await get_tree().process_frame
 	print("[client-check] Playtest mode: Export offered with no match running, hidden while one runs, offered and written after its host stopped")
+
+
+## **The lobby's opponents** (S4's `seat1b`): `gamectl doctrines`' listing through the bridge's
+## own decode, the chooser's rows (Easy's own first, then every shipped doctrine but Easy's
+## twin), the chosen doctrine written at every built-in seat, and Open's words as sent.
+func _check_the_opponents(failures: Array[String]) -> void:
+	var bridge := get_node("Bridge")
+	var listing := JSON.stringify({"doctrines": [
+		{"id": "bastion", "title": "Bastion", "note": "Holds.", "cards": ["1: b.", "2: c."]},
+		{"id": "easy", "title": "Easy", "cards": ["1: a."]},
+	]})
+	var read: Dictionary = bridge.lobby_opponents_of_output(listing)
+	if read.has("failed") or (read.get("doctrines", []) as Array).size() != 2:
+		failures.append("the bridge read the opponents' listing as %s" % [read])
+		return
+	if not (bridge.lobby_opponents_of_output("{\"doctrines\": [{\"title\": \"No id\"}]}") as Dictionary).has("failed"):
+		failures.append("the bridge drew a listed doctrine with no id")
+	if HostLink.doctrines_field("bastion", 3) != "1:bastion,2:bastion" or HostLink.doctrines_field("") != "":
+		failures.append("the doctrine field is `%s`" % HostLink.doctrines_field("bastion", 3))
+	var line := HostLink.config_line("m-x", "-", 2, "0x1", "custom", "-", "1:bastion")
+	if not line.ends_with("\tcustom\t-\t1:bastion\n") or not HostLink.config_line("m-x", "-").ends_with("\t-\n"):
+		failures.append("the config line with an opponent is `%s`" % line)
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	lobby._opponents = read["doctrines"]
+	lobby.fill_opponents()
+	if lobby._opponent.item_count != 2 or lobby._opponent.get_item_text(1) != "Bastion" or lobby._opponent.get_item_text(0) != Strings.text("lobby_opponent_easy"):
+		failures.append("the opponent chooser's rows are %d" % lobby._opponent.item_count)
+	if lobby.opponent_chosen() != "" or lobby.opponent_words() != "Easy\n1: a.":
+		failures.append("Easy's own is chosen first and shown by its twin's words, not `%s`" % lobby.opponent_words())
+	lobby._opponent.select(1)
+	if lobby.opponent_chosen() != "bastion" or lobby.opponent_words() != "Bastion\nHolds.\n1: b.\n2: c.":
+		failures.append("Bastion chosen: `%s`, words `%s`" % [lobby.opponent_chosen(), lobby.opponent_words()])
+	lobby._toggle_opponent_words()
+	if not lobby._opponent_words.visible or lobby._opponent_words.text != lobby.opponent_words():
+		failures.append("Open did not show the chosen opponent's words")
+	if not lobby.new_match_line().ends_with("\t1:bastion\n"):
+		failures.append("New match writes `%s`, not Bastion at the built-in seat" % lobby.new_match_line().strip_edges())
+	lobby._opponent.select(0)
+	if lobby.new_match_line().split("\t").size() != 8:
+		failures.append("Easy's own writes a ninth field: `%s`" % lobby.new_match_line().strip_edges())
+	# A listing that failed leaves Easy's own alone and says why; a listing that left files out
+	# says them in the template list's words.
+	lobby.take_opponents({"failed": "a reason"})
+	if lobby._opponent.item_count != 1 or not lobby._opponents_unread.contains("a reason"):
+		failures.append("a failed listing left %d rows, said `%s`" % [lobby._opponent.item_count, lobby._opponents_unread])
+	lobby.take_opponents({"doctrines": read["doctrines"], "refused": [{"reason": "not_a_doctrine", "count": 2}]})
+	if not lobby._opponents_unread.contains(Strings.text("library_refused_not_a_doctrine", {"count": 2})):
+		failures.append("the files left out were said as `%s`" % lobby._opponents_unread)
+	lobby.queue_free()
+	await get_tree().process_frame

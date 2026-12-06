@@ -269,6 +269,8 @@ path = [
     "tests/golden/gateway/get_vocabulary/**",
     "godot/fixtures/vocabulary.json",
     "tests/golden/docs/reference/expected.docs.txt",
+    # S4's `seat1b` (decisions-log item 295): `gamectl doctrines`' listing.
+    "tests/golden/docs/doctrines/expected.listing.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Pharmakos contributors"

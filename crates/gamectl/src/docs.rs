@@ -206,6 +206,59 @@ fn diagnostics(text: &mut String) {
     }
 }
 
+/// `gamectl doctrines` (S4's `seat1b`): the library's shipped doctrines in
+/// words, as one canonical `gp.api.v1.GetVocabularyResponse` whose
+/// `doctrines` and `doctrines_refused` alone are set, the same summaries and
+/// counts the gateway's vocabulary sends: what the lobby offers at a
+/// built-in seat before any host is running.
+///
+/// # Errors
+///
+/// [`crate::exit::Exit::Input`] when the library's doctrines folder exists
+/// and cannot be read at all, and [`crate::exit::Exit::Internal`] for a
+/// listing that does not encode.
+pub fn doctrines_json(root: &Path) -> Result<String, Failure> {
+    use pharmakos_proto::gp::api::v1::{GetVocabularyResponse, RefusedTemplates};
+    let library = root.join(crate::host::LIBRARY_PATH);
+    let (listed, refused) = pharmakos_plan_core::library::doctrines(&library).map_err(|error| {
+        Failure::input(
+            pharmakos_proto::said!(
+                "the library's doctrines could not be read: {}",
+                error.said()
+            )
+            .into_string(),
+        )
+    })?;
+    let counts: Vec<RefusedTemplates> =
+        pharmakos_plan_core::library::refused_counts(refused.iter().map(|(_, reason)| *reason))
+            .map_err(|_| {
+                Failure::internal("the library refused more doctrine files than a count holds")
+            })?
+            .into_iter()
+            .map(|(reason, count)| RefusedTemplates {
+                reason: i32::from(reason.wire()),
+                count,
+            })
+            .collect();
+    let listing = GetVocabularyResponse {
+        doctrines: listed
+            .iter()
+            .map(|read| pharmakos_plan_core::doctrine::summary(&read.checked))
+            .collect(),
+        doctrines_refused: counts,
+        ..GetVocabularyResponse::default()
+    };
+    pharmakos_proto::json::encode(&listing).map_err(|error| {
+        Failure::internal(
+            pharmakos_proto::said!(
+                "the doctrine listing does not encode: {}",
+                pharmakos_proto::json::grammar::Said::engine_error(&error)
+            )
+            .into_string(),
+        )
+    })
+}
+
 /// The library's doctrines, each its id, title and note, then its cards in
 /// words, and every file the library refused, by name and reason.
 fn doctrines(text: &mut String, root: &Path) -> Result<(), Failure> {

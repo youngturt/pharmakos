@@ -156,6 +156,17 @@ var _line := ""
 var _chooser: HBoxContainer
 ## The chooser's first-round setting (S4's slice 2), read by `first_round_chosen`.
 var _first_round: OptionButton = null
+## The chooser's opponent (S4's `seat1b`), read by `opponent_chosen`; its rows' doctrine ids are
+## `_opponent_ids`, "" for Easy's own.
+var _opponent: OptionButton = null
+var _opponent_ids: Array[String] = [""]
+## The shipped doctrines as the bridge read them from `gamectl doctrines`, each `id`, `title`,
+## `note` and `cards`.
+var _opponents: Array = []
+## Why the shipped doctrines could not be listed, said on the status line; "" when they were.
+var _opponents_unread := ""
+## The chosen opponent's words, shown by Open.
+var _opponent_words: Label = null
 ## The chooser's Resume button, shown only while a line is remembered.
 var _resume_button: Button = null
 ## Whether the host announced a match: a failure before it is a refused start.
@@ -182,6 +193,7 @@ func _ready() -> void:
 	vista.my_seat = HostLink.my_seat()
 	vista.configure()
 	link.bridge = vista.bridge
+	_load_opponents()
 	link.failed.connect(_on_failed)
 	link.received.connect(_on_received)
 	link.announced.connect(_on_announced)
@@ -193,6 +205,8 @@ func _ready() -> void:
 	_status.text = Strings.text("lobby_choose")
 	if _remembered_unreadable != "":
 		_status.text += "  " + _remembered_unreadable
+	if _opponents_unread != "":
+		_status.text += "  " + _opponents_unread
 	_playtest_ready()
 	_sound = preload("res://scripts/sound.gd").new()
 	_sound.name = "Sound"
@@ -223,7 +237,105 @@ func remembered_line() -> String:
 ## Starts a new match under a fresh id, under HostLink.PRESET, which the bridge then holds the
 ## gateway's `get_status` answer to.
 func new_match() -> void:
-	_start(HostLink.config_line(HostLink.match_id("local"), HostLink.LADDER, HostLink.MATCH_SEATS, HostLink.MATCH_SEED, HostLink.PRESET, first_round_chosen()), false)
+	_start(new_match_line(), false)
+
+
+## The config line New match writes: the lobby's match, the chooser's first-round setting and
+## the chosen opponent at every built-in seat.
+func new_match_line() -> String:
+	return HostLink.config_line(HostLink.match_id("local"), HostLink.LADDER, HostLink.MATCH_SEATS, HostLink.MATCH_SEED, HostLink.PRESET, first_round_chosen(), HostLink.doctrines_field(opponent_chosen(), HostLink.MATCH_SEATS))
+
+
+## The opponent the chooser holds (S4's `seat1b`): the picked row's doctrine id, "" for Easy's
+## own or before anything is picked. A choice, written as chosen; the host seats it.
+func opponent_chosen() -> String:
+	if _opponent == null or _opponent.selected < 0 or _opponent.selected >= _opponent_ids.size():
+		return ""
+	return _opponent_ids[_opponent.selected]
+
+
+## The shipped doctrines, read once as the lobby opens: `gamectl doctrines`' output through the
+## bridge. Any failure leaves Easy's own the one opponent offered, and says why.
+func _load_opponents() -> void:
+	var listed := HostLink.list_opponents(HostLink.find_gamectl(), HostLink.find_root())
+	if int(listed["code"]) != 0:
+		take_opponents({"failed": Strings.text("lobby_opponents_exit", {"code": int(listed["code"])})})
+	else:
+		take_opponents(vista.bridge.lobby_opponents_of_output(String(listed["text"])))
+
+
+## The chooser from one listing as the bridge read it: its doctrines, and the files it left out
+## said on the status line; or, for a listing that `failed`, Easy's own alone and why.
+func take_opponents(read: Dictionary) -> void:
+	_opponents = []
+	if read.has("failed"):
+		_opponents_unread = Strings.text("lobby_opponents_unread", {"why": String(read["failed"])})
+	else:
+		_opponents = read.get("doctrines", [])
+		_opponents_unread = refused_words(read.get("refused", []))
+	fill_opponents()
+
+
+## The doctrine files the listing left out, said by reason and count in the template list's
+## words (`library_refused_<reason>`), or "" when none was.
+static func refused_words(refused: Array) -> String:
+	var said := PackedStringArray()
+	for entry in refused:
+		var reason := String(entry.get("reason", ""))
+		var key := "lobby_opponents_refused_" + reason
+		if not Strings.TEXT.has(key):
+			key = "library_refused_" + reason
+		said.append(Strings.text(key, {"count": int(entry.get("count", 0))}))
+	if said.is_empty():
+		return ""
+	return Strings.text("lobby_opponents_refused", {"files": " ".join(said)})
+
+
+## The opponent chooser's rows from `_opponents`: Easy's own first, then every shipped doctrine
+## but Easy's twin, by its title as sent.
+func fill_opponents() -> void:
+	if _opponent == null:
+		return
+	_opponent.clear()
+	_opponent_ids = [""]
+	_opponent.add_item(Strings.text("lobby_opponent_easy"))
+	for doctrine in _opponents:
+		var id := String(doctrine.get("id", ""))
+		if id == HostLink.DEFAULT_OPPONENT:
+			continue
+		_opponent_ids.append(id)
+		_opponent.add_item(String(doctrine.get("title", "")))
+	_opponent.selected = 0
+	if _opponent_words != null:
+		_opponent_words.visible = false
+
+
+## The chosen opponent's words as sent: its title, its note and its cards, one sentence a line.
+## Easy's own is shown by its shipped twin's words; "" when the listing has none.
+func opponent_words() -> String:
+	var id := opponent_chosen()
+	if id == "":
+		id = HostLink.DEFAULT_OPPONENT
+	for doctrine in _opponents:
+		if String(doctrine.get("id", "")) != id:
+			continue
+		var lines := PackedStringArray([String(doctrine.get("title", ""))])
+		var note := String(doctrine.get("note", ""))
+		if note != "":
+			lines.append(note)
+		for card in doctrine.get("cards", PackedStringArray()):
+			lines.append(String(card))
+		return "\n".join(lines)
+	return ""
+
+
+## Open: shows or hides the chosen opponent's words.
+func _toggle_opponent_words() -> void:
+	if _opponent_words == null:
+		return
+	var words := opponent_words()
+	_opponent_words.text = words if words != "" else Strings.text("lobby_opponent_no_words")
+	_opponent_words.visible = not _opponent_words.visible
 
 
 ## The first round's setting the chooser holds, as the config line spells it (S4's slice 2):
@@ -251,6 +363,7 @@ func _start(line: String, resuming: bool) -> void:
 	_director_declined = false
 	_line = line.strip_edges()
 	_chooser.visible = false
+	_opponent_words.visible = false
 	_status.text = Strings.text("lobby_starting")
 	var written := HostLink.resume_line(line) if resuming else line
 	if link.start(HostLink.find_gamectl(), HostLink.find_root(), written):
@@ -607,6 +720,8 @@ func _offer_chooser(resume_too: bool) -> void:
 	_resume_button.visible = resume_too and remembered_line() != ""
 	if _remembered_unreadable != "":
 		_status.text += "  " + _remembered_unreadable
+	if _opponents_unread != "":
+		_status.text += "  " + _opponents_unread
 	_chooser.visible = true
 
 
@@ -679,6 +794,11 @@ func _build_ui() -> void:
 	_chooser = HBoxContainer.new()
 	_chooser.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_chooser)
+	_opponent_words = Label.new()
+	_opponent_words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_opponent_words.custom_minimum_size = Vector2(560, 0)
+	_opponent_words.visible = false
+	column.add_child(_opponent_words)
 	_button(_chooser, new_match_text(), new_match)
 	# The first round's setting New match writes (S4's slice 2): the config line's words, named
 	# through the string table; the preset's own first.
@@ -690,6 +810,17 @@ func _build_ui() -> void:
 	_first_round.accessibility_name = Strings.text("lobby_first_round")
 	_first_round.tooltip_text = Strings.text("lobby_first_round")
 	_chooser.add_child(_first_round)
+	# The opponent at the built-in seats (S4's `seat1b`): Easy's own, then the shipped doctrines
+	# `gamectl doctrines` lists, filled by `_load_opponents`; Open shows the chosen one's words.
+	_opponent = OptionButton.new()
+	_opponent.focus_mode = Control.FOCUS_NONE
+	_opponent.add_item(Strings.text("lobby_opponent_easy"))
+	_opponent.selected = 0
+	_opponent.accessibility_name = Strings.text("lobby_opponent")
+	_opponent.tooltip_text = Strings.text("lobby_opponent")
+	_opponent.item_selected.connect(func(_index: int) -> void: _opponent_words.visible = false)
+	_chooser.add_child(_opponent)
+	_button(_chooser, Strings.text("lobby_opponent_open"), _toggle_opponent_words)
 	_resume_button = _button(_chooser, Strings.text("lobby_resume"), resume_match)
 	_resume_button.visible = remembered_line() != ""
 	_button(_chooser, Strings.text("lobby_about"), _show_about)
@@ -759,6 +890,7 @@ func _show_about() -> void:
 	var overlay: CanvasLayer = AboutScene.instantiate()
 	overlay.closed.connect(func() -> void: _chooser.visible = true)
 	_chooser.visible = false
+	_opponent_words.visible = false
 	add_child(overlay)
 
 

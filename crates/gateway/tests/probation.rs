@@ -330,10 +330,11 @@ fn the_lobbys_line_is_one_this_gateway_reads() {
     };
     assert!(
         script.contains(
-            "return \"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\t%s\\n\" % [match_id, seed, seats, \
+            "var line := \"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\t%s\" % [match_id, seed, seats, \
              HUMAN_SEAT, ladder, round_limit(), preset, first_round]"
-        ),
-        "the format this test fills"
+        ) && script.contains("line += \"\\t\" + doctrines")
+            && script.contains("return line + \"\\n\""),
+        "the format this test fills, the seats' doctrines ninth when chosen (S4's `seat1b`)"
     );
     let line_with = |first_round: &str| {
         format!(
@@ -378,6 +379,25 @@ fn the_lobbys_line_is_one_this_gateway_reads() {
     assert_eq!(read.config.preset.name(), constant("PRESET"));
     let resumed = format!("{}\tresume\n", line.trim_end());
     assert!(ConfigLine::parse(&resumed).expect("its resume line").resume);
+
+    // The opponent the lobby chose, a shipped doctrine, at every built-in
+    // seat, as `doctrines_field` writes it (S4's `seat1b`): ninth, and its
+    // resume line tenth.
+    let seats: u8 = constant("MATCH_SEATS").parse().expect("a seat count");
+    let human: u8 = constant("HUMAN_SEAT").parse().expect("a seat");
+    let field = (0..seats)
+        .filter(|seat| *seat != human)
+        .map(|seat| format!("{seat}:bastion"))
+        .collect::<Vec<String>>()
+        .join(",");
+    let chosen = format!("{}\t{field}\n", line.trim_end());
+    let read = ConfigLine::parse(&chosen).expect("the lobby's line with an opponent");
+    assert!(!read.resume);
+    assert_eq!(read.config.doctrines, vec![(1, String::from("bastion"))]);
+    let resumed = format!("{}\tresume\n", chosen.trim_end());
+    let read = ConfigLine::parse(&resumed).expect("its resume line");
+    assert!(read.resume);
+    assert_eq!(read.config.doctrines, vec![(1, String::from("bastion"))]);
 }
 
 // ---------------------------------------------------------------------------

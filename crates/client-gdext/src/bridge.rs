@@ -2186,6 +2186,48 @@ impl PharmakosBridge {
         }
     }
 
+    /// The lobby's opponents from `gamectl doctrines`' output (S4's `seat1b`), read as sent:
+    /// `doctrines`, each `id`, `title`, `note` and `cards` (its sentences), and `refused`, the
+    /// files the listing left out, as the template list's are; or `failed`, the client's
+    /// refusal of a listing it cannot draw, and no doctrines.
+    #[func]
+    fn lobby_opponents_of_output(&mut self, text: GString) -> VarDictionary {
+        let text = text.to_string();
+        let mut out = VarDictionary::new();
+        match self.panics.guard("lobby_opponents_of_output", || {
+            crate::opponents::opponents_of_text(&text)
+        }) {
+            Some(Ok(listing)) => {
+                let mut doctrines = VarArray::new();
+                for doctrine in &listing.doctrines {
+                    let mut one = VarDictionary::new();
+                    one.set(&"id".to_variant(), &doctrine.id.to_variant());
+                    one.set(&"title".to_variant(), &doctrine.title.to_variant());
+                    one.set(&"note".to_variant(), &doctrine.note.to_variant());
+                    let cards: godot::prelude::PackedStringArray =
+                        doctrine.cards.iter().map(GString::from).collect();
+                    one.set(&"cards".to_variant(), &cards.to_variant());
+                    doctrines.push(&one.to_variant());
+                }
+                out.set(&"doctrines".to_variant(), &doctrines.to_variant());
+                out.set(
+                    &"refused".to_variant(),
+                    &crate::editor_view::library_refused_array(&listing.refused).to_variant(),
+                );
+            }
+            Some(Err(error)) => {
+                out.set(&"failed".to_variant(), &error.to_string().to_variant());
+            }
+            None => {
+                out.set(
+                    &"failed".to_variant(),
+                    &"the opponents' listing could not be read".to_variant(),
+                );
+            }
+        }
+        out
+    }
+
     /// The template list from one `list_templates` answer's text (a whole JSON-RPC answer, or
     /// its result) with no gateway behind it, in the shape of the editor state's `templates`:
     /// what the hostless template-list shot draws. An empty array means the list was empty or

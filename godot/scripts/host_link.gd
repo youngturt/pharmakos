@@ -83,6 +83,10 @@ const LADDER := "-"
 ## check keeps `custom` for its main legs (its Lulls carry the countdown it drives) and plays
 ## this preset on the lobby's own line in its last leg.
 const PRESET := "probation"
+## The shipped doctrine whose built-in twin the lobby offers first, as "Easy (built in)", which
+## writes no doctrine field (S4's `seat1b`): the config's default, as PRESET is, and only a
+## name; what Easy plays is the host's.
+const DEFAULT_OPPONENT := "easy"
 
 ## The config line's eighth field, the first round's match setting (S4's slice 2; decisions-log
 ## items 259 and 262): `-` for the preset's own, or the gateway's name of a setting. These are
@@ -205,8 +209,39 @@ static func find_root() -> String:
 ## when the launch gave none. The preset is the seventh field, from S3 (S3's plan, E6): a
 ## line the lobby remembered before it has six, and the gateway refuses it naming the field
 ## rather than guess one (AGENTS.md section 5).
-static func config_line(match_id: String, ladder: String, seats: int = MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET, first_round: String = FIRST_ROUND) -> String:
-	return "%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s\n" % [match_id, seed, seats, HUMAN_SEAT, ladder, round_limit(), preset, first_round]
+##
+## `doctrines`, when it is not empty, is the ninth field (S4's `seat1b`): the seats' doctrines as
+## `doctrines_field` writes them. Empty writes no ninth field, every built-in seat Easy's own.
+static func config_line(match_id: String, ladder: String, seats: int = MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET, first_round: String = FIRST_ROUND, doctrines: String = "") -> String:
+	var line := "%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s" % [match_id, seed, seats, HUMAN_SEAT, ladder, round_limit(), preset, first_round]
+	if doctrines != "":
+		line += "\t" + doctrines
+	return line + "\n"
+
+
+## The config line's doctrine field for the opponent `id` at every built-in seat of a match of
+## `seats` (S4's `seat1b`): `<seat>:<id>` for each seat but the person's, joined by `,`; empty
+## for "" (Easy's own). A choice written as chosen; whether the host seats it is the host's.
+static func doctrines_field(id: String, seats: int = MATCH_SEATS) -> String:
+	if id == "":
+		return ""
+	var pairs := PackedStringArray()
+	for seat in seats:
+		if seat != HUMAN_SEAT:
+			pairs.append("%d:%s" % [seat, id])
+	return ",".join(pairs)
+
+
+## `gamectl doctrines`' output (S4's `seat1b`): the library's shipped doctrines in words, which
+## the bridge reads (`lobby_opponents_of_output`). `code` is the command's exit code and `text`
+## what it printed; the lobby offers Easy's own alone when the code is not 0.
+static func list_opponents(gamectl: String, root: String) -> Dictionary:
+	var output: Array = []
+	var code := OS.execute(gamectl, PackedStringArray(["doctrines", "--root", root]), output, false)
+	var text := ""
+	for piece in output:
+		text += String(piece)
+	return {"code": code, "text": text}
 
 
 ## What this launch said about `--rounds`: `given` (whether it said anything), `text` (the

@@ -150,6 +150,7 @@ fn dispatch(invocation: &cli::Invocation) -> Result<String, Failure> {
         } => verify::run(root, path, *depth, *view, *format),
         Command::Schema { part } => schema::run(part),
         Command::Docs => docs::run(root),
+        Command::Doctrines => docs::doctrines_json(root),
         Command::ScenarioRun { path, options } => scenario::run::command(root, path, options),
         Command::Arena { path, options } => scenario::arena::run(root, path, options),
         Command::SeatDoctor => doctor::run(root),

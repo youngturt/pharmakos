@@ -27,6 +27,10 @@ use std::path::{Path, PathBuf};
 /// The committed copy, and therefore the fresh one beside it.
 const GOLDEN: &str = "tests/golden/docs/reference/expected.docs.txt";
 
+/// `gamectl doctrines`' committed listing (S4's `seat1b`), which the client's
+/// decoder reads too.
+const DOCTRINES_GOLDEN: &str = "tests/golden/docs/doctrines/expected.listing.json";
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -141,6 +145,94 @@ fn a_doctrine_file_left_out_is_named_with_its_reason() {
     assert!(
         outcome.out.contains("\nrefused  broken  not_a_doctrine\n"),
         "the broken file is named with the wire's reason: {}",
+        outcome.out
+    );
+}
+
+/// `gamectl doctrines` (S4's `seat1b`) prints the library's shipped doctrines
+/// in the words the gateway's vocabulary sends, as one canonical listing, and
+/// counts each file it left out by the wire's reason.
+#[test]
+fn the_doctrines_command_lists_the_shipped_doctrines_in_words() {
+    let outcome = run(["doctrines"], &root());
+    assert_eq!(outcome.code, Exit::Ok, "{}", outcome.err);
+    // The committed copy the client's decoder reads
+    // (`crates/client-gdext/src/opponents.rs`), so the two never drift.
+    let fresh = target_dir()
+        .expect("an integration test runs from a cargo target directory")
+        .join("golden")
+        .join("docs")
+        .join("doctrines")
+        .join("actual.listing.json");
+    if let Some(parent) = fresh.parent() {
+        std::fs::create_dir_all(parent)
+            .unwrap_or_else(|error| panic!("creating {}: {error}", parent.display()));
+    }
+    std::fs::write(&fresh, outcome.out.as_bytes())
+        .unwrap_or_else(|error| panic!("writing {}: {error}", fresh.display()));
+    let committed = std::fs::read_to_string(root().join(DOCTRINES_GOLDEN))
+        .unwrap_or_else(|error| panic!("reading {DOCTRINES_GOLDEN}: {error}"));
+    assert_eq!(
+        committed.replace("\r\n", "\n"),
+        outcome.out,
+        "the shipped doctrines' listing moved: re-bless {DOCTRINES_GOLDEN} and say which doctrine \
+         or which words moved it"
+    );
+    let listing = pharmakos_proto::json::read(&outcome.out).expect("one JSON object");
+    let Some(pharmakos_proto::json::Json::Array(doctrines)) = listing.get("doctrines") else {
+        panic!("a listing of doctrines: {}", outcome.out);
+    };
+    let easy = doctrines
+        .iter()
+        .find(|doctrine| {
+            doctrine.get("id") == Some(&pharmakos_proto::json::Json::String(String::from("easy")))
+        })
+        .expect("Easy's doctrine is listed");
+    assert_eq!(
+        easy.get("cards").and_then(|cards| match cards {
+            pharmakos_proto::json::Json::Array(cards) => cards.first().cloned(),
+            _ => None,
+        }),
+        Some(pharmakos_proto::json::Json::String(String::from(
+            "1, \"the Spire\": queue the Resonance Spire at the core."
+        )))
+    );
+
+    let scratch = target_dir()
+        .expect("an integration test runs from a cargo target directory")
+        .join("scratch")
+        .join("doctrines-command");
+    let _ignored = std::fs::remove_dir_all(&scratch);
+    let folder = scratch.join("library").join("doctrines");
+    std::fs::create_dir_all(&folder).expect("a scratch library");
+    std::fs::write(folder.join("broken.jsonc"), "{ \"id\": ").expect("a broken file");
+    let outcome = run(
+        [
+            "doctrines",
+            "--root",
+            &scratch.join("nothing").to_string_lossy(),
+        ],
+        &root(),
+    );
+    assert_eq!(outcome.code, Exit::Ok, "{}", outcome.err);
+    assert_eq!(
+        outcome.out.trim(),
+        "{}",
+        "a root with no library lists no doctrine"
+    );
+    let outcome = run(["doctrines", "extra"], &root());
+    assert_ne!(outcome.code, Exit::Ok, "the command takes no operand");
+    let outcome = run(["doctrines", "--root", &scratch.to_string_lossy()], &root());
+    assert_eq!(outcome.code, Exit::Ok, "{}", outcome.err);
+    assert!(
+        outcome.out.contains("\"doctrines_refused\""),
+        "the field's own name, as the client's decoder reads it: {}",
+        outcome.out
+    );
+    assert!(
+        outcome.out.contains("\"reason\": \"NOT_A_DOCTRINE\"")
+            && outcome.out.contains("\"count\": 1"),
+        "{}",
         outcome.out
     );
 }

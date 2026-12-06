@@ -70,7 +70,7 @@ crates/plan-core/      verify · estimate · render · patch · canonicalise (in
 crates/verifier/       seal inspection: QUICK and FULL pipelines, diagnostics, report_hash
 crates/operator/       the built-in operator: generate, file the safe playbook, execute
 crates/gateway/        Seat Gateway: tokens · scopes · fog filter · rate limits · event bus · snapshots
-crates/gamectl/        CLI: verify, schema, docs, scenarios, seat doctor
+crates/gamectl/        CLI: verify, schema, docs, doctrines, scenarios, seat doctor
 crates/mesher/         walled greedy mesher: integer chunk data and .vox in, vertex buffers out;
                        links without gdext, so CI and the headless proxy reuse the real thing
 crates/client-gdext/   thin gdext crate; the Godot 4.7 client's GDScript side is views and editor only
