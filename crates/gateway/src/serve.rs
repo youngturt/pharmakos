@@ -1740,7 +1740,8 @@ impl InProcessSeats {
         let mut advised: Vec<Advised> = Vec::new();
         for raw in ordered {
             let subject = Subject::Seat(SeatId::new(raw));
-            let operator = match doctrines.iter().find(|chosen| chosen.seat == raw) {
+            let chosen = doctrines.iter().find(|chosen| chosen.seat == raw);
+            let operator = match chosen {
                 Some(chosen) => Some(
                     operators
                         .built_in_playing(raw, &chosen.checked)
@@ -1768,7 +1769,14 @@ impl InProcessSeats {
                         scratch_view: false,
                     },
                 );
-                surface.set_seat_title(SeatId::new(raw), operator.title());
+                // A seat is called by the doctrine the lobby chose for it, as
+                // its chooser showed it, and by its operator's own title only
+                // when none was chosen.
+                let title = chosen.map_or_else(
+                    || operator.title(),
+                    |chosen| crate::strings::SeatTitle::of_doctrine(&chosen.checked),
+                );
+                surface.set_seat_title(SeatId::new(raw), title);
                 played.push(Played {
                     seat: raw,
                     token,
@@ -3523,6 +3531,98 @@ mod tests {
                 first_round: None,
                 doctrines: vec![(1, String::from("easy"))],
             },
+        }
+    }
+
+    /// A factory whose every built-in seat, chosen doctrine or not, does
+    /// nothing and calls itself Easy, as `gamectl host`'s does.
+    struct EasyEverywhere;
+
+    struct Idle;
+
+    impl super::BuiltInSeat for Idle {
+        fn plan(&mut self, _seat: u8, _call: &mut dyn FnMut(&super::Request) -> super::Json) {}
+
+        fn title(&self) -> crate::strings::SeatTitle {
+            crate::strings::SeatTitle::Easy
+        }
+    }
+
+    impl super::Operators for EasyEverywhere {
+        fn built_in(&mut self, _seat: u8) -> Option<Box<dyn super::BuiltInSeat>> {
+            Some(Box::new(Idle))
+        }
+
+        fn built_in_playing(
+            &mut self,
+            _seat: u8,
+            _doctrine: &pharmakos_proto::doctrine::Checked,
+        ) -> Option<Box<dyn super::BuiltInSeat>> {
+            Some(Box::new(Idle))
+        }
+
+        fn advisor(&mut self, _seat: u8) -> Option<Box<dyn super::Advisor>> {
+            None
+        }
+    }
+
+    /// A built-in seat is called in captions by the doctrine the lobby chose
+    /// for it, as its chooser showed it, whatever its operator calls itself;
+    /// a seat with none chosen keeps its operator's title; and two seats whose
+    /// titles say the same words are told apart by their numbers, a doctrine
+    /// titled "Easy" and Easy's own included.
+    #[test]
+    fn a_built_in_seat_is_named_by_the_doctrine_chosen_for_it() {
+        use super::{ConfigLine, InProcessSeats, open_match};
+        let DoctrineMatch {
+            rules_json,
+            library,
+            data_root,
+            config,
+            ..
+        } = doctrine_match("titled-doctrines");
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bastion = std::fs::read_to_string(repo.join("library/doctrines/bastion.jsonc"))
+            .expect("Bastion's doctrine");
+        std::fs::write(library.join("doctrines/bastion.jsonc"), bastion).expect("written");
+        for (name, doctrines, want) in [
+            (
+                "m-titled-one",
+                vec![(1, String::from("bastion"))],
+                ["Bastion", "Easy"],
+            ),
+            (
+                "m-titled-two",
+                vec![(1, String::from("bastion")), (2, String::from("bastion"))],
+                ["Bastion (Seat 1)", "Bastion (Seat 2)"],
+            ),
+            (
+                "m-titled-easy",
+                vec![(1, String::from("easy"))],
+                ["Easy (Seat 1)", "Easy (Seat 2)"],
+            ),
+        ] {
+            let line = ConfigLine {
+                config: Config {
+                    match_id: String::from(name),
+                    seats: 3,
+                    doctrines,
+                    ..config.clone()
+                },
+                resume: false,
+            };
+            let mut opened = open_match(&rules_json, Some(library.clone()), &data_root, &line)
+                .expect("a match with its doctrines");
+            let _seated = InProcessSeats::open_playing(
+                &mut opened.surface,
+                &opened.seats,
+                Some(0),
+                &mut EasyEverywhere,
+                &opened.doctrines,
+            )
+            .expect("every built-in seat seated");
+            let said = [1, 2].map(|seat| opened.surface.seat_title(SeatId::new(seat)));
+            assert_eq!(said, want, "{name}");
         }
     }
 

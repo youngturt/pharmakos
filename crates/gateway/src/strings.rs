@@ -560,21 +560,40 @@ pub const VIEW_WRECK: &str = "Wreck";
 
 /// What a seat played by a built-in operator is called in a caption (the
 /// watch pass's W4, decisions-log item 286). A seat with no title is "Seat N".
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SeatTitle {
-    /// The built-in operator's Easy.
+    /// The built-in operator's Easy, playing its own doctrine.
     Easy,
+    /// A seat playing the shipped doctrine the config line chose for it (S4's
+    /// `seat1`, decisions-log item 294): called by that doctrine's title, as
+    /// the lobby's chooser showed it.
+    Doctrine(DoctrineTitle),
 }
 
 impl SeatTitle {
+    /// The title of a seat that plays `doctrine`.
+    #[must_use]
+    pub fn of_doctrine(doctrine: &pharmakos_proto::doctrine::Checked) -> SeatTitle {
+        SeatTitle::Doctrine(DoctrineTitle(doctrine.title().to_owned()))
+    }
+
     /// The title's words.
     #[must_use]
-    pub const fn words(self) -> &'static str {
+    pub fn words(&self) -> &str {
         match self {
             SeatTitle::Easy => "Easy",
+            SeatTitle::Doctrine(title) => &title.0,
         }
     }
 }
+
+/// A checked doctrine's title, made only from a
+/// [`pharmakos_proto::doctrine::Checked`]: one line of at most
+/// [`pharmakos_proto::doctrine::MAX_TITLE_CHARS`] characters holding no
+/// character of [`pharmakos_proto::json::grammar::HIDDEN`], so a caption can
+/// say it as written, and nothing that is not a doctrine's title can be one.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrineTitle(String);
 
 /// A firer a caption names that is a beacon.
 pub const CAPTION_BEACON: &str = "beacon";
@@ -660,7 +679,7 @@ pub fn untitled_seat(seat: SeatId) -> String {
 /// A titled seat's name in a caption: its title ("Easy"), with its number
 /// when `shared`, another seat holding the same title ("Easy (Seat 2)").
 #[must_use]
-pub fn titled_seat(title: SeatTitle, seat: SeatId, shared: bool) -> String {
+pub fn titled_seat(title: &SeatTitle, seat: SeatId, shared: bool) -> String {
     if shared {
         format!("{} ({})", title.words(), untitled_seat(seat))
     } else {
@@ -2673,13 +2692,29 @@ mod tests {
             "The match is over."
         );
         assert_eq!(
-            super::titled_seat(super::SeatTitle::Easy, SeatId::new(2), true),
+            super::titled_seat(&super::SeatTitle::Easy, SeatId::new(2), true),
             "Easy (Seat 2)",
             "two seats of one title are told apart"
         );
         assert_eq!(
-            super::titled_seat(super::SeatTitle::Easy, SeatId::new(2), false),
+            super::titled_seat(&super::SeatTitle::Easy, SeatId::new(2), false),
             "Easy"
+        );
+        let raider = pharmakos_plan_core::library::doctrine_text(
+            "raider",
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../library/doctrines/raider.jsonc"),
+            )
+            .expect("Raider's doctrine"),
+        )
+        .expect("Raider's doctrine is checked");
+        let raider = super::SeatTitle::of_doctrine(&raider.checked);
+        assert_eq!(raider.words(), "Raider", "the doctrine's title, as written");
+        assert_eq!(super::titled_seat(&raider, SeatId::new(1), false), "Raider");
+        assert_eq!(
+            super::titled_seat(&raider, SeatId::new(1), true),
+            "Raider (Seat 1)"
         );
     }
 
