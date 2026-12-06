@@ -574,7 +574,9 @@ impl SeatTitle {
     /// The title of a seat that plays `doctrine`.
     #[must_use]
     pub fn of_doctrine(doctrine: &pharmakos_proto::doctrine::Checked) -> SeatTitle {
-        SeatTitle::Doctrine(DoctrineTitle(doctrine.title().to_owned()))
+        SeatTitle::Doctrine(DoctrineTitle(pharmakos_proto::json::grammar::escaped(
+            doctrine.title(),
+        )))
     }
 
     /// The title's words.
@@ -582,18 +584,23 @@ impl SeatTitle {
     pub fn words(&self) -> &str {
         match self {
             SeatTitle::Easy => "Easy",
-            SeatTitle::Doctrine(title) => &title.0,
+            SeatTitle::Doctrine(title) => title.0.as_str(),
         }
     }
 }
 
 /// A checked doctrine's title, made only from a
-/// [`pharmakos_proto::doctrine::Checked`]: one line of at most
-/// [`pharmakos_proto::doctrine::MAX_TITLE_CHARS`] characters holding no
-/// character of [`pharmakos_proto::json::grammar::HIDDEN`], so a caption can
-/// say it as written, and nothing that is not a doctrine's title can be one.
+/// [`pharmakos_proto::doctrine::Checked`] and kept as
+/// [`pharmakos_proto::json::grammar::escaped`] writes it, so a caption that
+/// says it says it quoted (AGENTS.md section 7). The check already holds a
+/// title to one line of at most [`pharmakos_proto::doctrine::MAX_TITLE_CHARS`]
+/// characters with no character of [`pharmakos_proto::json::grammar::HIDDEN`],
+/// so a shipped doctrine's title reads as written; the escaping keeps that
+/// true by itself once a player's own doctrine can sit at a built-in seat
+/// (decisions-log item 294). Two titles are the same seat's name when their
+/// [`SeatTitle::words`] are equal, which is how the surface compares them.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct DoctrineTitle(String);
+pub struct DoctrineTitle(pharmakos_proto::json::grammar::Quoted);
 
 /// A firer a caption names that is a beacon.
 pub const CAPTION_BEACON: &str = "beacon";
@@ -604,7 +611,8 @@ pub const CAPTION_COMMANDER: &str = "commander";
 /// A caption's words for the seat `viewer` that reads it (the watch pass's W4,
 /// decisions-log item 286): "Your Raider is down." to the Raider's owner,
 /// "Easy's Raider is down." to a seat that watched it fall. `title` names
-/// another seat ("Easy", or "Seat 2" for one with no title).
+/// another seat (its [`SeatTitle`]'s words, "Easy" or a chosen doctrine's
+/// title such as "Bastion", or "Seat 2" for one with no title).
 #[must_use]
 pub fn caption(
     caption: crate::caption::Caption,

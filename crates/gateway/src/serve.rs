@@ -372,8 +372,11 @@ pub trait BuiltInSeat: Send {
     /// Plan this seat's round.
     fn plan(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json);
 
-    /// What captions call the seat this operator plays ("Easy"; the watch
-    /// pass's W4, decisions-log item 286).
+    /// What captions call the seat this operator plays when the config line
+    /// chose no doctrine for it ("Easy"; the watch pass's W4, decisions-log
+    /// item 286). A seat the config line chose a shipped doctrine for is
+    /// called by that doctrine's title instead (`InProcessSeats::open_playing`,
+    /// decisions-log item 294).
     fn title(&self) -> crate::strings::SeatTitle;
 }
 
@@ -3566,6 +3569,28 @@ mod tests {
         }
     }
 
+    /// Writes Easy's doctrine `easy` into the scratch `library` under `title`.
+    fn retitle_easy(library: &std::path::Path, easy: &str, title: &str) {
+        let retitled = easy.replacen("\"title\": \"Easy\"", &format!("\"title\": \"{title}\""), 1);
+        assert_ne!(retitled, easy, "Easy's doctrine names its title");
+        std::fs::write(library.join("doctrines/easy.jsonc"), retitled).expect("written");
+    }
+
+    /// What captions call seat 1 once `opened`'s built-in seats play, each by
+    /// an operator that calls itself Easy.
+    fn seat_one_is_called(opened: &mut super::OpenedMatch) -> String {
+        super::InProcessSeats::open_playing(
+            &mut opened.surface,
+            &opened.seats,
+            Some(0),
+            &mut EasyEverywhere,
+            &opened.doctrines,
+        )
+        .map(|_| ())
+        .expect("the built-in seats play");
+        opened.surface.seat_title(SeatId::new(1))
+    }
+
     /// A built-in seat is called in captions by the doctrine the lobby chose
     /// for it, as its chooser showed it, whatever its operator calls itself;
     /// a seat with none chosen keeps its operator's title; and two seats whose
@@ -3687,6 +3712,9 @@ mod tests {
             easy,
             config,
         } = doctrine_match("seat-doctrines");
+        // The match is played under a title of its own, so the resume below
+        // can tell the recorded title from the library's and from Easy's.
+        retitle_easy(&library, &easy, "Easy, as played");
         let new = ConfigLine {
             config: config.clone(),
             resume: false,
@@ -3753,22 +3781,22 @@ mod tests {
         opened.cache.write_save(&save.render()).expect("saved");
         let played = played.clone();
         drop(opened);
-        std::fs::write(
-            library.join("doctrines/easy.jsonc"),
-            easy.replacen("\"title\": \"Easy\"", "\"title\": \"Easy, changed\"", 1),
-        )
-        .expect("the library's file changes");
+        retitle_easy(&library, &easy, "Easy, changed");
         let resume = ConfigLine {
             config: config.clone(),
             resume: true,
         };
-        let resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
+        let mut resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
             .expect("the match resumes");
         assert_eq!(
             resumed.doctrines,
             vec![played],
             "the recorded doctrine, not the file's"
         );
+        // Its captions call the seat by the recorded doctrine's title too, not
+        // the library's or the operator's.
+        assert_eq!(seat_one_is_called(&mut resumed), "Easy, as played");
+        drop(resumed);
 
         // A resume line that names other doctrines is refused.
         let other = ConfigLine {
