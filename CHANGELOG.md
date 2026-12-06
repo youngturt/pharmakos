@@ -13,6 +13,11 @@ milestone build inside stage N, `1.0.0` is v1, and between tags `main` carries t
 built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` share the
 `0.1.0-dev+skeleton` section.
 
+## 0.4.0-dev
+
+S4, Signals, in progress: builds from `main` between the `v0.4.0-m2` tag and S4's next tag. This
+section collects what lands, and the next tag's own pull request renames it to that tag's version.
+
 ## 0.4.0-m2
 
 S4's second milestone build (decisions-log items 278 to 297). The built-in opponent, the
