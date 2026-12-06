@@ -48,7 +48,7 @@ use crate::gp::v1::{
 /// The most cards a doctrine holds, every card counted: a pool's own card
 /// and each card in it.
 ///
-/// PLACEHOLDER: the doctrine card cap, 16 — owner, at M2's tag.
+/// Settled at 16 by the owner at M2's close (decisions-log item 297 (3)).
 pub const MAX_STEWARD_CARDS: usize = 16;
 
 /// The longest label a card may carry, in characters.
