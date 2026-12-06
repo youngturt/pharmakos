@@ -1555,6 +1555,151 @@ fn a_suggested_raid_qualifies_through_the_real_verifier() {
     }
 }
 
+/// Decisions-log item 297 (2): the gateway answers a `beacon_anchor` only for
+/// the seat's own beacons, so a raid's estimate that walked to an enemy
+/// beacon by its `e_NN` was `NOT_FOUND`, and every raid on a beacon was
+/// dropped before it was weighed. Easy walks its estimate to the place it
+/// knows the beacon at, a `voxel`, which the real gateway answers; the
+/// operator's scripted gateway (`crates/operator/tests/scripted.rs`) refuses
+/// an enemy beacon by name the same way, and this pins the real one to it.
+/// Then Easy itself, advising seat 0 through the real gateway, prices a raid
+/// on that beacon by walking to its place, and the gateway answers: before
+/// the fix the advisor named the beacon by its id, and the estimate was
+/// refused before the raid was weighed.
+#[test]
+fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
+    let rules = rules_json();
+    let mut surface = open_under(
+        &match_id("raid-place"),
+        SCENARIO_SEED,
+        2,
+        &rules,
+        3,
+        FogPolicy::casual(),
+    );
+    let token = in_process_token(&mut surface, 0);
+    let listed = result(
+        &call(&mut surface, &token, "list_beacons", params("{}")),
+        "list_beacons",
+    );
+    let Some(Json::Array(beacons)) = listed.get("beacons") else {
+        panic!("a beacon list: {listed:?}");
+    };
+    let text = |value: &Json, key: &str| match value.get(key) {
+        Some(Json::String(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let enemy = beacons
+        .iter()
+        .find(|beacon| text(beacon, "owner") == "seat.1")
+        .unwrap_or_else(|| panic!("casual fog shows seat 1's beacon: {listed:?}"));
+    let id = text(enemy, "beacon_id");
+    let at = enemy.get("at").cloned().expect("the enemy beacon's place");
+    let own = beacons
+        .iter()
+        .find(|beacon| text(beacon, "owner") == "seat.0")
+        .map(|beacon| text(beacon, "beacon_id"))
+        .expect("seat 0's own beacon");
+    let anchor = |beacon: &str| {
+        Json::Object(vec![(
+            String::from("beacon_anchor"),
+            Json::Object(vec![(
+                String::from("beacon_id"),
+                Json::String(beacon.to_owned()),
+            )]),
+        )])
+    };
+    let estimate = |surface: &mut Surface, last: Json| {
+        call(
+            surface,
+            &token,
+            "estimate_route",
+            Json::Object(vec![(
+                String::from("waypoints"),
+                Json::Array(vec![anchor(&own), last]),
+            )]),
+        )
+    };
+    let by_name = estimate(&mut surface, anchor(&id));
+    let code = by_name
+        .get("error")
+        .and_then(|error| error.get("data"))
+        .and_then(|data| data.get("code"));
+    assert_eq!(
+        code,
+        Some(&Json::String(String::from("NOT_FOUND"))),
+        "an enemy beacon by name is no waypoint: {by_name:?}"
+    );
+    let by_place = estimate(
+        &mut surface,
+        Json::Object(vec![(String::from("voxel"), at.clone())]),
+    );
+    let answered = result(&by_place, "an estimate to the enemy beacon's place");
+    assert_eq!(
+        answered.get("reachable"),
+        Some(&Json::Bool(true)),
+        "{answered:?}"
+    );
+    let (by_name_calls, answered_at_place) =
+        easys_estimates_to(&mut surface, &token, &rules, &id, &at);
+    assert_eq!(by_name_calls, 0, "Easy never names {id} as a waypoint");
+    assert!(
+        answered_at_place > 0,
+        "Easy prices a raid on {id} at its place, and the gateway answers"
+    );
+}
+
+/// Runs Easy's advisor for seat 0 and counts its `estimate_route` calls that
+/// end on beacon `id` by name, and those that end at `at`, the beacon's place,
+/// and are answered.
+fn easys_estimates_to(
+    surface: &mut Surface,
+    token: &Token,
+    rules: &str,
+    id: &str,
+    at: &Json,
+) -> (u32, u32) {
+    let at_place = |waypoint: &Json| {
+        waypoint.get("voxel").is_some_and(|voxel| {
+            ["x", "y", "z"]
+                .iter()
+                .all(|axis| voxel.get(axis) == at.get(axis))
+        })
+    };
+    let mut by_name_calls = 0_u32;
+    let mut answered_at_place = 0_u32;
+    {
+        let mut advisor = Easy::new(rules).expect("the rules text");
+        let mut bridged = |method: &str, params: Json| {
+            let last = match params.get("waypoints") {
+                Some(Json::Array(waypoints)) if method == "estimate_route" => {
+                    waypoints.last().cloned()
+                }
+                _ => None,
+            };
+            let answer = call(surface, token, method, params);
+            if let Some(last) = last {
+                if beacon_target(
+                    "estimate_route",
+                    &Json::Object(vec![(
+                        String::from("waypoints"),
+                        Json::Array(vec![last.clone()]),
+                    )]),
+                ) == Some(id.to_owned())
+                {
+                    by_name_calls += 1;
+                }
+                if at_place(&last) && answer.get("result").is_some() {
+                    answered_at_place += 1;
+                }
+            }
+            answer
+        };
+        advisor.advise(0, &mut bridged);
+    }
+    (by_name_calls, answered_at_place)
+}
+
 /// Probation's own seed (decisions-log items 154 (1) and 156 (1)): its rich
 /// features lie beyond the first sphere, which no `covering` site reaches, so
 /// Easy reaches toward them with stepping stones (S3's `opr3`; the register's

@@ -335,17 +335,13 @@ impl RaidTarget {
         }
     }
 
-    /// The waypoint an estimate walks to.
+    /// The waypoint an estimate walks to: the place the seat knows the
+    /// target at, as a voxel. An enemy beacon is never a `beacon_anchor`: an
+    /// anchor resolves only the seat's own beacons, and the gateway answers
+    /// another seat's `NOT_FOUND`, which dropped every raid on a beacon before
+    /// it was weighed (decisions-log item 297 (2)).
     fn waypoint(&self) -> Json {
-        match self {
-            RaidTarget::Beacon { id, .. } => object(vec![(
-                "beacon_anchor",
-                object(vec![("beacon_id", string(id))]),
-            )]),
-            RaidTarget::Commander { at, .. } | RaidTarget::LastSeen { at, .. } => {
-                crate::wire::voxel_location(*at)
-            }
-        }
+        crate::wire::voxel_location(self.at())
     }
 }
 
