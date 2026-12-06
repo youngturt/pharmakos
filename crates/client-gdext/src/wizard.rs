@@ -143,6 +143,9 @@ pub struct Instance {
     pub pages: Vec<Page>,
     /// The operator's reason, as it came; empty when there is none.
     pub why: String,
+    /// The card of the advising doctrine the suggestion came from, as it
+    /// came (`2.5, "cover vents"`); empty when no card gave it.
+    pub why_card: String,
 }
 
 /// The wizard as the editor holds it: which template, what the player typed, and the
@@ -240,6 +243,14 @@ pub fn instantiate_params(template_id: &str, explicit: &[(String, String)]) -> J
 pub fn instance_of(result: &Json) -> Result<Instance, BridgeError> {
     let response: InstantiateTemplateResponse =
         json::decode_json(&body(result, "gp.api.v1.InstantiateTemplateResponse"))?;
+    // The card is empty when the why is (the schema's comment): a card with no
+    // reason beside it is an answer this client cannot draw as sent.
+    if response.why.is_empty() && !response.why_card.is_empty() {
+        return Err(unreadable_list(
+            "/why_card",
+            "a suggestion names the card it came from with no sentence saying why",
+        ));
+    }
     Ok(Instance {
         playbook_jsonc: response.playbook_jsonc,
         pages: response
@@ -253,6 +264,7 @@ pub fn instance_of(result: &Json) -> Result<Instance, BridgeError> {
             })
             .collect(),
         why: response.why,
+        why_card: response.why_card,
     })
 }
 
@@ -596,5 +608,31 @@ mod tests {
             "{numeric}"
         );
         assert_eq!(RefusedReason::NotAPlaybook.name(), "not_a_playbook");
+    }
+
+    /// The card a suggestion came from is carried as sent beside its why, and
+    /// a card sent with no why is refused at its field.
+    #[test]
+    fn a_card_is_carried_beside_its_why_and_refused_without_one() {
+        let answer = |why: &str, card: &str| {
+            json::read(&format!(
+                r#"{{"playbook_jsonc": "{{}}", "parameters": [], "why": {}, "why_card": {}}}"#,
+                json::write(&Json::String(why.to_owned())).trim_end(),
+                json::write(&Json::String(card.to_owned())).trim_end()
+            ))
+            .expect("JSON")
+        };
+        let carried = instance_of(&answer("Because.", "2.5, \"cover vents\"")).expect("drawn");
+        assert_eq!(carried.why_card, "2.5, \"cover vents\"");
+        match instance_of(&answer("", "2.5")) {
+            Err(BridgeError::Schema { pointer, .. }) => assert_eq!(pointer, "/why_card"),
+            other => panic!("refused at the card, not {other:?}"),
+        }
+        assert_eq!(
+            instance_of(&answer("", ""))
+                .expect("no reason, no card")
+                .why_card,
+            ""
+        );
     }
 }

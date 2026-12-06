@@ -362,6 +362,21 @@ fn the_wizards_live_suggestion_qualifies_and_is_goldened_for_every_template() {
             why.starts_with("Easy, seat 0, round 1, told no seed (Easy draws nothing at random)."),
             "{template}: Easy's why opens with its seed line, told none (E18): {why}"
         );
+        // The card of Easy's doctrine each suggestion came from (S4's plan,
+        // section 8.4): the pool's card that offers its goal; none for the safe
+        // playbook, which no card gives, nor for a template with nothing to
+        // offer this round (no seam and no raid is worth a beacon in round 1,
+        // as their whys say).
+        let why_card = text_of(&answer, "why_card");
+        let card = match template {
+            "defend_the_core" => "2.1, \"guard the core\"",
+            "hold_and_build" => "2.5, \"cover vents\"",
+            _ => "",
+        };
+        assert_eq!(
+            why_card, card,
+            "{template}: the card its suggestion came from"
+        );
         let Some(Json::Array(parameters)) = answer.get("parameters") else {
             panic!("{template}: the answer lists its parameters");
         };
@@ -404,6 +419,7 @@ fn the_wizards_live_suggestion_qualifies_and_is_goldened_for_every_template() {
         let declared = without_status(&Json::Object(vec![
             (String::from("parameters"), Json::Array(parameters.clone())),
             (String::from("why"), Json::String(why.clone())),
+            (String::from("why_card"), Json::String(why_card)),
         ]));
         write_golden(template, "playbook.jsonc", &playbook);
         write_golden(

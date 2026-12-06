@@ -1688,3 +1688,23 @@ I0006  INFO  information  raised at: structure
 I0007  INFO  information  raised at: the report builder
   {count} more `{code}` not listed: a report lists at most {max} of one code one by one{budget}.{verdict}
   Not shown: {count} more `{code}`. {next}
+
+## Shipped doctrines (library/doctrines)
+
+The doctrines a built-in seat's Steward may play, each card in the words
+get_vocabulary sends. A file left out is named with its reason.
+
+easy  Easy
+  Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.
+  1, "the Spire": queue the Resonance Spire at the core.
+  2, "what is worth the time": fund the cards below together, the one worth most for its time first.
+  2.1, "guard the core": place a Defend post beside the core.
+  2.2, "look again": place a Survey post beside the core.
+  2.3, "raid": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.
+  2.4, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  2.5, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  2.6, "tap vents": tap a vent a beacon of yours covers.
+  2.7, "step out": place a stepping stone toward ground further out.
+  3, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
+  4, "trust the core": vouch for the core by hand, at the Sentry's visit.
+  5, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.

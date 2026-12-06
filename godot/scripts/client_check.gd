@@ -853,6 +853,33 @@ func _check_the_value_field(stage: SubViewport, editor: CanvasLayer, failures: A
 		failures.append("the wizard page's click, keys and Send asked %s, not [[\"/seed\", \"30\"]]" % [asked])
 	pages.queue_free()
 
+	# The card behind a suggestion, through the bridge's own decode of an answer and drawn as
+	# sent on its own line beneath the why, and nothing when none came (S4's plan, section 8.4).
+	var carded := VBoxContainer.new()
+	stage.add_child(carded)
+	var card := "2.5, \"cover vents\""
+	var answer := JSON.stringify({"result": {"playbook_jsonc": "{}", "parameters": [], "why": "Because.", "why_card": card}})
+	var decoded: Dictionary = (get_node("Bridge") as Node).editor_wizard_of_response(answer)
+	if String(decoded.get("why_card", "")) != card:
+		failures.append("the bridge carried the suggestion's card as `%s`" % String(decoded.get("why_card", "")))
+	decoded["answered"] = true
+	decoded["current"] = true
+	Wizard.fill(carded, "", decoded, func(_pointer: String, _text: String) -> void: pass, func() -> void: pass, func() -> void: pass)
+	if Wizard.why_card_text(carded) != Strings.text("wizard_why_card", {"card": card}):
+		failures.append("the wizard drew the suggestion's card as `%s`" % Wizard.why_card_text(carded))
+	var order: Array[String] = []
+	for child in carded.get_children():
+		if child.has_meta("why"):
+			order.append("why")
+		elif child.has_meta("why_card"):
+			order.append("card")
+	if order != ["why", "card"]:
+		failures.append("the wizard drew the why and the card as %s, not the card beneath the why" % [order])
+	Wizard.fill(carded, "", {"answered": true, "current": true, "why": "Because.", "pages": []}, func(_pointer: String, _text: String) -> void: pass, func() -> void: pass, func() -> void: pass)
+	if Wizard.why_card_text(carded) != "":
+		failures.append("the wizard drew a card no suggestion named: `%s`" % Wizard.why_card_text(carded))
+	carded.queue_free()
+
 
 ## A click into `field` as a person makes it, then `text` typed key by key: the old value goes.
 func _type_into(viewport: Viewport, field: LineEdit, text: String) -> void:

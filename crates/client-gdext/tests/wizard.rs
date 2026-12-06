@@ -132,6 +132,11 @@ fn the_pages_are_the_fixtures_parameters_as_they_came() {
         "the why as it came"
     );
     assert_eq!(
+        instance.why_card,
+        text_of(result.get("why_card")),
+        "the card as it came"
+    );
+    assert_eq!(
         instance.playbook_jsonc,
         text_of(result.get("playbook_jsonc")),
         "the playbook byte for byte"
@@ -169,6 +174,10 @@ fn the_pages_are_the_fixtures_parameters_as_they_came() {
         instance.why,
         "A Build beacon at the edge of your core's sphere holds the heat vent nearest your core \
          in its own."
+    );
+    assert_eq!(
+        instance.why_card, "",
+        "no card gave the fixture's suggestion"
     );
 }
 

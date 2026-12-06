@@ -10,9 +10,8 @@
 //! in Rust ([`crate::compose`], [`crate::sentry`], [`crate::network`]). The
 //! doctrine holds no weight and no breadth: those are the mind's
 //! ([`crate::tuning`], [`crate::easy`]). The check is the schema's
-//! ([`pharmakos_proto::doctrine::check`], which the library's reader calls
-//! too, and the gateway from S4's `doc2`, so a doctrine one takes the others
-//! take); a [`Steward`] is made only from a checked doctrine or as Easy's
+//! ([`pharmakos_proto::doctrine::check`], which the library's reader and
+//! the gateway call too, so a doctrine one takes the others take); a [`Steward`] is made only from a checked doctrine or as Easy's
 //! own, so a doctrine no check took is never played. This module reads the
 //! checked cards into each round's claims, and [`crate::easy`] plays them.
 //!
@@ -170,6 +169,45 @@ impl Steward {
             .flatten()
             .map(|(_, rote)| rote.as_str())
             .collect()
+    }
+
+    /// The card a goal of `kind` that the advisor ranked by worth over time
+    /// comes from this round, by its name
+    /// ([`pharmakos_proto::doctrine::card_name`]: `2.4, "cover seams"`): the
+    /// first card in list order, a pool's cards in their pool's place, whose
+    /// reading holds (and its pool's), that offers `kind` and that ranks its
+    /// candidates by worth over time as the advisor does (a pool, or a lone
+    /// card whose chooser is worth over time or that takes none). A lone card
+    /// that chooses the nearest or the richest would fund another goal than
+    /// the advisor's, so it is not named. `None` when no such card holds, so
+    /// a suggestion no card gave names none.
+    pub(crate) fn card_for(&self, kind: Kind, reads: impl Fn(Reading) -> bool) -> Option<String> {
+        let by_worth = |lone: &Lone| match lone {
+            Lone::Guard | Lone::Survey | Lone::Raid => true,
+            Lone::CoverSeam(choose)
+            | Lone::CoverVent(choose)
+            | Lone::Tap(choose)
+            | Lone::Stone(choose) => *choose == Choose::BestWorthForTime,
+        };
+        self.cards
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Play(Card {
+                    place,
+                    label,
+                    when,
+                    play: Play::Lone(lone),
+                }) if Kind::of(lone.goal()) == kind && by_worth(lone) && reads(*when) => {
+                    Some((*place, label))
+                }
+                Entry::Play(_) => None,
+                Entry::Pool { when, cards, .. } => cards
+                    .iter()
+                    .filter(|_| reads(*when))
+                    .find(|member| Kind::of(member.goal) == kind && reads(member.when))
+                    .map(|member| (member.place, &member.label)),
+            })
+            .map(|(place, label)| pharmakos_proto::doctrine::card_name(place, label).into_string())
     }
 
     /// What the Steward plays this round, every card's reading read by
@@ -494,6 +532,58 @@ mod tests {
                 walk(&[Kind::Tap], Order::BestWorthForTime, false),
                 walk(&[Kind::Generator], Order::BestWorthForTime, false),
             ]
+        );
+    }
+
+    /// A goal's card is the first true card in list order that offers its
+    /// kind, named as the wizard is sent it: a pool's card by its pool's place
+    /// and its own, and none when no true card offers the kind.
+    #[test]
+    fn a_goals_card_is_the_first_true_card_that_offers_it() {
+        let easy = Steward::easy();
+        let always = |_: Reading| true;
+        assert_eq!(
+            easy.card_for(Kind::Generator, always).as_deref(),
+            Some("2.5, \"cover vents\"")
+        );
+        assert_eq!(
+            easy.card_for(Kind::Guard, always).as_deref(),
+            Some("2.1, \"guard the core\"")
+        );
+        assert_eq!(easy.card_for(Kind::Mine, |_| false), None, "no card holds");
+        let lone_first = doctrine(
+            r#"{"when": {"threat_at_core": {}}, "play": {"cover_seam": {"choose": {"kind": "BEST_WORTH_FOR_TIME"}}}},
+               {"label": "worth", "when": {"always": {}}, "pool": {"order": "BEST_WORTH_FOR_TIME",
+                "cards": [{"when": {"always": {}}, "play": {"cover_seam": {}}}]}}"#,
+        );
+        let nearest_first = doctrine(
+            r#"{"when": {"always": {}}, "play": {"cover_seam": {"choose": {"kind": "NEAREST"}}}},
+               {"when": {"always": {}}, "pool": {"order": "BEST_WORTH_FOR_TIME",
+                "cards": [{"when": {"always": {}}, "play": {"cover_seam": {}}}]}}"#,
+        );
+        assert_eq!(
+            nearest_first.card_for(Kind::Mine, always).as_deref(),
+            Some("2.1"),
+            "a lone card that funds the nearest is not the advisor's best by worth"
+        );
+        assert_eq!(
+            lone_first
+                .card_for(Kind::Mine, |reading| reading == Reading::ThreatAtCore)
+                .as_deref(),
+            Some("1"),
+            "an unlabelled card is its place alone"
+        );
+        assert_eq!(
+            lone_first
+                .card_for(Kind::Mine, |reading| reading == Reading::Always)
+                .as_deref(),
+            Some("2.1"),
+            "the lone card's reading does not hold, so the pool's card gave it"
+        );
+        assert_eq!(
+            lone_first.card_for(Kind::Tap, always),
+            None,
+            "no card offers it"
         );
     }
 

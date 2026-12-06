@@ -297,6 +297,14 @@ const POLICY: &str = "a refused or unreadable answer is a plan, candidate or pro
 /// exactly, how many lines it is, the rule)`.
 const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     (
+        "src/easy.rs",
+        "why_card: offered.and_then(card).unwrap_or_default(),",
+        1,
+        "a suggestion no card of the doctrine gave names no card, which \
+         `InstantiateTemplateResponse.why_card` writes empty: the safe playbook, a template with \
+         nothing to offer, or a goal no true card offers",
+    ),
+    (
         "src/price.rs",
         "let step: Step = pharmakos_proto::json::decode_json(step).ok()?;",
         1,

@@ -168,6 +168,7 @@ const TEXT := {
 	"wizard_page_value": "{label}",
 	"wizard_mark": "suggested by the built-in operator",
 	"wizard_why": "Why: {why}",
+	"wizard_why_card": "The advisor's card that offers it: {card}.",
 	"wizard_send": "Send this value",
 	"wizard_use": "Use this playbook",
 	"wizard_close": "Close",

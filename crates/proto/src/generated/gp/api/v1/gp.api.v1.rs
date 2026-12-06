@@ -1594,8 +1594,8 @@ pub struct GetVocabularyResponse {
     /// Static, the same for every seat: a shipped doctrine is no seat's
     /// secret. At most a bounded count is listed, as rotes are, so the answer
     /// stays within its bound: the files past it are OVER_THE_COUNT in
-    /// `doctrines_refused`. Empty, as `doctrines_refused` is, until S4's `doc2`
-    /// fills it.
+    /// `doctrines_refused`. Only the shipped library's: a player's own library
+    /// holds no doctrine.
     #[prost(message, repeated, tag="9")]
     pub doctrines: ::prost::alloc::vec::Vec<DoctrineSummary>,
     /// The doctrine files `doctrines` left out, by reason and count, as
@@ -1971,10 +1971,12 @@ pub struct InstantiateTemplateResponse {
     /// its place in its list from 1, a pool's card as the pool's place and the
     /// card's own ("2.3"), then its label, quoted as `DoctrineSummary.cards`
     /// quotes it, when it has one (`2.3, "cover seams"`).
-    /// Empty when `why` is, and beside a `why` that no card of a doctrine
-    /// gave: until the advisor names its cards (S4's plan, section 8.4: the
-    /// wizard's "why" names the card behind each suggestion), it is empty for
-    /// every suggestion.
+    /// The first card in list order whose reading holds, that offers the
+    /// suggested goal's kind and that ranks its candidates by worth over time,
+    /// as the advisor ranks them (a pool, or a card outside one whose chooser is
+    /// worth over time or that takes none). Empty when `why` is, and beside a
+    /// `why` that no such card gave: the safe playbook, a template with nothing
+    /// to offer this round, or a goal no such card offers.
     #[prost(string, tag="4")]
     pub why_card: ::prost::alloc::string::String,
 }

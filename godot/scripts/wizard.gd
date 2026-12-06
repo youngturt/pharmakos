@@ -41,7 +41,7 @@ const PAGE_GAP := 10
 
 
 ## Replaces what `container` shows with `wizard` (the bridge's wizard dictionary: `pages`,
-## `why`, `current`, `refusal`, `answered`). `title`, when there is one, heads it.
+## `why`, `why_card`, `current`, `refusal`, `answered`). `title`, when there is one, heads it.
 ## `on_send` is called with a page's pointer and the text in its field when that page's
 ## Send is pressed; `on_use` and `on_close` when Use and Close are.
 static func fill(container: Container, title: String, wizard: Dictionary, on_send: Callable, on_use: Callable, on_close: Callable) -> void:
@@ -75,6 +75,15 @@ static func fill(container: Container, title: String, wizard: Dictionary, on_sen
 		said.custom_minimum_size = Vector2(TEXT_WIDTH, 0)
 		said.set_meta("why", why)
 		container.add_child(said)
+	var why_card := String(wizard.get("why_card", ""))
+	if why_card != "":
+		var card := Label.new()
+		card.text = Strings.text("wizard_why_card", {"card": why_card})
+		card.accessibility_name = card.text
+		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card.custom_minimum_size = Vector2(TEXT_WIDTH, 0)
+		card.set_meta("why_card", why_card)
+		container.add_child(card)
 	var refusal := String(wizard.get("refusal", ""))
 	if refusal != "":
 		var refused := Label.new()
@@ -117,6 +126,14 @@ static func use_button(container: Container) -> Button:
 static func why_text(container: Container) -> String:
 	for child in container.get_children():
 		if child.has_meta("why"):
+			return (child as Label).text
+	return ""
+
+
+## The card behind the suggestion as drawn, or "" when none is.
+static func why_card_text(container: Container) -> String:
+	for child in container.get_children():
+		if child.has_meta("why_card"):
 			return (child as Label).text
 	return ""
 

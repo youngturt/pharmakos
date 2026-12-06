@@ -112,3 +112,35 @@ fn the_reference_publishes_no_api() {
          llms.txt, the agent guide and the published schema docs ship with v1.1"
     );
 }
+
+/// The shipped doctrines section names every file the library left out, by
+/// its name and the wire's reason, beside the doctrines it lists (S4's plan,
+/// section 8.4).
+#[test]
+fn a_doctrine_file_left_out_is_named_with_its_reason() {
+    let scratch = target_dir()
+        .expect("an integration test runs from a cargo target directory")
+        .join("scratch")
+        .join("docs-doctrines");
+    let _ignored = std::fs::remove_dir_all(&scratch);
+    let doctrines = scratch.join("library").join("doctrines");
+    std::fs::create_dir_all(&doctrines).expect("a scratch library");
+    std::fs::copy(
+        root().join("library/doctrines/easy.jsonc"),
+        doctrines.join("easy.jsonc"),
+    )
+    .expect("Easy's doctrine");
+    std::fs::write(doctrines.join("broken.jsonc"), "{ \"id\": ").expect("a broken file");
+    let outcome = run(["docs", "--root", &scratch.to_string_lossy()], &root());
+    assert_eq!(outcome.code, Exit::Ok, "{}", outcome.err);
+    assert!(
+        outcome.out.contains("\neasy  Easy\n"),
+        "Easy is listed: {}",
+        outcome.out
+    );
+    assert!(
+        outcome.out.contains("\nrefused  broken  not_a_doctrine\n"),
+        "the broken file is named with the wire's reason: {}",
+        outcome.out
+    );
+}

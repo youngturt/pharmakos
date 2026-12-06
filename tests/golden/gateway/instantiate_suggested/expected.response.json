@@ -18,6 +18,7 @@
       }
     ],
     "why": "A Build beacon at the edge of your core's sphere holds the heat vent nearest your core in its own.",
+    "why_card": "",
     "_status": {
       "phase": "lull",
       "phase_remaining_ms": 600000,

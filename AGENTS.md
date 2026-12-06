@@ -91,8 +91,8 @@ sealed: its only output is a playbook, which the Ledger checks as it checks a pl
 doctrine can do nothing a playbook cannot. It holds no weight and no breadth: those are the mind's
 (Easy's today). Easy is the mind Easy playing its own doctrine, which a test holds equal to
 `library/doctrines/easy.jsonc`. One check holds every doctrine to the schema's rules
-(`pharmakos_proto::doctrine::check`): the operator and the library's reader call it, and the
-gateway will from S4's `doc2`, which lists the library's doctrines (decisions-log item 292).
+(`pharmakos_proto::doctrine::check`): the operator, the library's reader and the gateway, which
+lists the library's doctrines in words, all call it (decisions-log items 292 and 293).
 
 Consequences that bind every change you make:
 
@@ -119,7 +119,7 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
 
 | Crate | Does | May depend on |
 |---|---|---|
-| `crates/proto` — `pharmakos-proto` | Generated prost types for `gp.v1` (playbooks, templates) and `gp.api.v1` (gateway), the canonical JSON mapping with the one JSON grammar (`json::grammar`) that the codec, the direct reader and plan-core's JSONC reader go through, and the quoting door (`Quoted`, `Said`) through which proto, plan-core, the verifier and the gateway build every sentence that carries a player's text, and the voxel run-length codec (`chunk_rle`) the gateway's view feed encodes with and the client decodes with, and the transport's message bounds (`transport`: the largest request, `MAX_MESSAGE_BYTES`, the largest answer, `MAX_ANSWER_BYTES`, a server frame's header, `SERVER_FRAME_HEADER_BYTES`, the largest frame, `MAX_ANSWER_FRAME_BYTES`, and the longest request id, `MAX_ID_BYTES`) that the gateway holds itself to and the client sizes its buffers from, and the doctrine's one check (`doctrine`) with the names a library file may carry (`library`), which the operator and plan-core call, and the gateway from S4's `doc2` (decisions-log item 292). The single schema source. Licensed `MIT OR Apache-2.0`, unlike the rest. | `prost` |
+| `crates/proto` — `pharmakos-proto` | Generated prost types for `gp.v1` (playbooks, templates) and `gp.api.v1` (gateway), the canonical JSON mapping with the one JSON grammar (`json::grammar`) that the codec, the direct reader and plan-core's JSONC reader go through, and the quoting door (`Quoted`, `Said`) through which proto, plan-core, the verifier and the gateway build every sentence that carries a player's text, and the voxel run-length codec (`chunk_rle`) the gateway's view feed encodes with and the client decodes with, and the transport's message bounds (`transport`: the largest request, `MAX_MESSAGE_BYTES`, the largest answer, `MAX_ANSWER_BYTES`, a server frame's header, `SERVER_FRAME_HEADER_BYTES`, the largest frame, `MAX_ANSWER_FRAME_BYTES`, and the longest request id, `MAX_ID_BYTES`) that the gateway holds itself to and the client sizes its buffers from, and the doctrine's one check (`doctrine`) with the names a library file may carry (`library`), which the operator, plan-core and the gateway call (decisions-log items 292 and 293). The single schema source. Licensed `MIT OR Apache-2.0`, unlike the rest. | `prost` |
 | `crates/sim` — `pharmakos-sim` | The deterministic sim: 20 Hz fixed tick, integer maths, SoA tables, 32³ copy-on-write chunks, runner (Lull/Push/recap), playbook interpreter, mandates, programs, Quartermaster, power grid, combat, kill-credit counters, pathing/ETA, map generation, snapshot/restore, replay, per-tick xxh3 state hash. `fork` lives **here and nowhere else**, behind `feature = "research"`. | `pharmakos-proto`, and the determinism crates (`xxh3`, `imbl`, `postcard`/`rkyv`, pathfinding primitives) |
 | `crates/plan-core` — `pharmakos-plan-core` | Playbook core: canonical form, JSONC round-trip (comments survive), JSON Patch (a dialect stricter than RFC 6902, whose inverse is an exact `undo` form), `render_plan` prose, the interface-time and `$`/`kW` arithmetic re-exported from the verifier, travel estimates through the `TravelEstimator` seam its caller binds, and `stack`, the stated stack (`PLAYER_TEXT_STACK`) of every thread of `gamectl` and the gateway that reads player text. In process with the gateway. | `pharmakos-proto`, `pharmakos-verifier`, `pharmakos-sim` *only* as `default-features = false` |
 | `crates/verifier` — `pharmakos-verifier` | Seal inspection: decode → structure → resolve → semantics (QUICK) → estimate → lint (FULL). Diagnostic catalogue, `report_hash`, and the rules table's door (`read_rules`: its limits, interface rates, prices and walking rows; the bound of an interface row against the sim's `i32` is the sim loader's, `RulesError::RowPastTheSim`, decisions-log item 169). Spec §5's interface-time arithmetic (`interface.rs`) and the `$`/`kW` projection (`projection.rs`), moved down from plan-core in S1 and re-exported by it, and the walking lower bound (`walking.rs`), new in S1 (decisions-log item 133). | `pharmakos-proto`, `pharmakos-sim` *only* as `default-features = false` |
@@ -429,7 +429,12 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    `CAPTION_FONT_SIZE`, `CAPTION_OUTLINE`, `CAPTION_BOTTOM` and `CAPTION_MARGIN`, hidden by
    `_offer_chooser`; and the checks `client_check.gd`'s `_check_the_narrator`,
    `watch_check.gd`'s captions in its director leg and its ended-match leg
-   (`_captions_on_screen`, `_captions_by_kind`) and `tests/feed_kinds.rs`' `every_kind_the_gateway_captions_has_a_rank`. The client may compose a JSON Patch from a click; a verdict, a
+   (`_captions_on_screen`, `_captions_by_kind`) and `tests/feed_kinds.rs`' `every_kind_the_gateway_captions_has_a_rank`; and, from S4's `doc2`
+   (decisions-log item 293), the wizard's card: `wizard.rs`' `Instance.why_card`, carried as
+   sent, with its refusal of a card sent with no why, `editor_view.rs`' `why_card` key, and
+   `wizard.gd`'s card line with `why_card_text`, drawn beneath the why as sent and only when
+   sent, in `strings.gd`'s `wizard_why_card` words, with the check in `client_check.gd`'s
+   `_check_the_value_field`. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,

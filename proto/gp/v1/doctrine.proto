@@ -30,8 +30,8 @@
 // doctrine with a field this build does not name is refused, never stripped.
 // Every rule these comments state is checked in one place,
 // `pharmakos_proto::doctrine::check`, whose refusal names the card: the
-// operator and the library's reader call it, and the gateway from S4's
-// `doc2`, which lists the library's doctrines.
+// operator, the library's reader and the gateway, which lists the library's
+// doctrines, all call it.
 //
 // THE GRAMMAR. A doctrine is a list of cards, read from the top once a Lull.
 // A card has a label, one reading (`when`) and one act: a play, or a pool of

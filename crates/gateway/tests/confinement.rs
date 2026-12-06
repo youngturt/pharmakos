@@ -2938,6 +2938,11 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
         "with no suggestion there is no reason for one, which proto3 writes empty",
     ),
     (
+        "planning.rs",
+        "suggestion.map_or_else(String::new, |suggestion| suggestion.why_card.clone());",
+        "with no suggestion there is no card it came from, which proto3 writes empty",
+    ),
+    (
         "feed.rs",
         "at.raw().max(0).div_euclid(DIGEST_PERIOD.raw())",
         "the feed stamps events from the segment's own epoch, so a time before it is the first window's",

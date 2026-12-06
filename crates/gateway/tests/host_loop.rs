@@ -1731,6 +1731,7 @@ impl Advisor for Guiding {
                 template_id: String::from("hold_and_build"),
                 parameters: Vec::new(),
                 why: String::from("Bookkeeping for hold_and_build."),
+                why_card: String::new(),
             }],
             start_here: Some(pharmakos_gateway::advice::StartHere {
                 template_id: String::from("hold_and_build"),
