@@ -1775,10 +1775,10 @@ impl InProcessSeats {
                 // A seat is called by the doctrine the lobby chose for it, as
                 // its chooser showed it, and by its operator's own title only
                 // when none was chosen.
-                let title = chosen.map_or_else(
-                    || operator.title(),
-                    |chosen| crate::strings::SeatTitle::of_doctrine(&chosen.checked),
-                );
+                let title = match chosen {
+                    Some(chosen) => crate::strings::SeatTitle::of_doctrine(&chosen.checked),
+                    None => operator.title(),
+                };
                 surface.set_seat_title(SeatId::new(raw), title);
                 played.push(Played {
                     seat: raw,
