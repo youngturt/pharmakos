@@ -53,6 +53,11 @@ pub struct Suggestion {
     pub parameters: Vec<SuggestedValue>,
     /// Why, in one sentence of English (spec section 13's "why" note).
     pub why: String,
+    /// The card of the advising Steward's doctrine the suggestion came from,
+    /// by its name (`2.4, "cover seams"`), as
+    /// `InstantiateTemplateResponse.why_card` sends it. Empty for a
+    /// suggestion no card gave.
+    pub why_card: String,
 }
 
 /// What the operator advises one seat for one round.

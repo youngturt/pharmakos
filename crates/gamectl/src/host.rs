@@ -579,6 +579,7 @@ fn advice_of(advice: pharmakos_operator::Advice) -> Advice {
                     })
                     .collect(),
                 why: suggestion.why,
+                why_card: suggestion.why_card,
             })
             .collect(),
         start_here: advice.start_here.map(|start| StartHere {

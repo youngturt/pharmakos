@@ -186,6 +186,7 @@ fn hold_and_build(anchor: [i32; 3], why: &str) -> Suggestion {
             value: format!(r#"{{"feature_id":"vent_{}_{}"}}"#, anchor[0], anchor[1]),
         }],
         why: why.to_owned(),
+        why_card: String::new(),
     }
 }
 
@@ -289,6 +290,38 @@ fn advice_of(surface: &Surface, seat: u8) -> Option<pharmakos_gateway::surface::
 // The wizard's suggestion
 // ---------------------------------------------------------------------------
 
+/// The card a suggestion came from is sent as the advisor filed it, beside
+/// its why, to the seat it was filed for (S4's plan, section 8.4).
+#[test]
+fn a_suggestions_card_is_sent_as_filed() {
+    let mut surface = hosted();
+    let human = support::seat_token(&mut surface, 0);
+    let mut suggestion = hold_and_build([150, 13, 118], "Because.");
+    suggestion.why_card = String::from("2.5, \"cover vents\"");
+    let _seats = run_seats(
+        &mut surface,
+        Given::default().advises(
+            0,
+            fixed_advisor(Advice {
+                safe_playbook_jsonc: safe_playbook().expect("the fallback"),
+                suggestions: vec![suggestion],
+                start_here: None,
+            }),
+        ),
+    );
+    let answer = result(
+        &support::call(
+            &mut surface,
+            &human,
+            "instantiate_template",
+            r#"{"template_id":"hold_and_build","suggested":true}"#,
+        ),
+        "instantiate_template",
+    );
+    assert_eq!(text_of(&answer, "why"), "Because.");
+    assert_eq!(text_of(&answer, "why_card"), "2.5, \"cover vents\"");
+}
+
 /// Decision C2: `instantiate_template{suggested}` lists every declared
 /// parameter, in the template's order, with the value applied and where it
 /// came from, and carries the operator's "why".
@@ -367,6 +400,7 @@ fn a_suggested_instantiation_reports_every_declared_parameter_in_order() {
         "A Build beacon at the edge of your core's sphere holds the heat vent nearest your core \
          in its own."
     );
+    assert_eq!(text_of(&answer, "why_card"), "", "no card gave this one");
     let playbook = text_of(&answer, "playbook_jsonc");
     assert!(
         playbook.contains(r#""feature_id":"vent_150_13""#),
@@ -389,6 +423,7 @@ fn a_suggested_instantiation_reports_every_declared_parameter_in_order() {
         "instantiate_template",
     );
     assert_eq!(text_of(&plain, "why"), "");
+    assert_eq!(text_of(&plain, "why_card"), "");
     assert!(
         support::array_of(&plain, "parameters")
             .iter()
@@ -1093,11 +1128,13 @@ fn a_suggestion_that_would_not_instantiate_is_dropped_and_audited() {
             value: String::from("30s"),
         }],
         why: String::from("Not JSON."),
+        why_card: String::new(),
     };
     let nowhere = Suggestion {
         template_id: String::from("no_such_template"),
         parameters: Vec::new(),
         why: String::from("No such template."),
+        why_card: String::new(),
     };
     let good = hold_and_build([7, 12, 9], "A good one.");
     for (suggestion, code) in [

@@ -267,6 +267,7 @@ impl Surface {
             .player_library_for(subject, host_minted)
             .map(std::path::Path::to_path_buf);
         let (rotes, rotes_refused) = self.library_rotes(player.as_deref())?;
+        let (doctrines, doctrines_refused) = self.library_doctrines()?;
         let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
             Json::Array(entries.iter().map(vocabulary_entry).collect())
         };
@@ -328,7 +329,53 @@ impl Surface {
                 ),
             ),
             (String::from("rotes_refused"), Json::Array(rotes_refused)),
+            (
+                String::from("doctrines"),
+                Json::Array(doctrines.iter().map(doctrine_summary).collect()),
+            ),
+            (
+                String::from("doctrines_refused"),
+                Json::Array(doctrines_refused),
+            ),
         ]))
+    }
+
+    /// The shipped library's doctrines for `get_vocabulary` (S4's plan,
+    /// section 8.4), read and never stored, as the rotes are, each file the
+    /// read refused counted by its reason. A folder that cannot be read at
+    /// all is one unreadable file, said and counted, and the rest of the
+    /// vocabulary stands. Static, the same for every seat: a player's own
+    /// library holds no doctrine.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::host`], and [`crate::error::Code::Internal`] for a count
+    /// past a `uint32`.
+    fn library_doctrines(
+        &mut self,
+    ) -> Result<(Vec<pharmakos_plan_core::library::DoctrineFile>, Vec<Json>), Error> {
+        // No library is no doctrine, which is not a refusal; a folder that
+        // cannot be read at all is one unreadable file, said and counted.
+        let (doctrines, refused) = match self
+            .host()?
+            .library()
+            .map(pharmakos_plan_core::library::doctrines)
+        {
+            None => (Vec::new(), Vec::new()),
+            Some(Ok(listed)) => listed,
+            Some(Err(_)) => (
+                Vec::new(),
+                vec![(
+                    String::new(),
+                    pharmakos_plan_core::library::Refusal::Unreadable,
+                )],
+            ),
+        };
+        for (_, reason) in &refused {
+            self.audit.library_refused(*reason);
+        }
+        let refused = refused_counts(refused.iter().map(|(_, reason)| *reason))?;
+        Ok((doctrines, refused))
     }
 
     /// The library's rotes for `get_vocabulary` (decisions-log item 255), read
@@ -675,6 +722,8 @@ impl Surface {
                     .collect()
             });
         let why = suggestion.map_or_else(String::new, |suggestion| suggestion.why.clone());
+        let why_card =
+            suggestion.map_or_else(String::new, |suggestion| suggestion.why_card.clone());
 
         let made = pharmakos_plan_core::instantiate(&text, &parameters, &offered)
             .map_err(|error| Error::invalid(error.shown()))?;
@@ -700,6 +749,7 @@ impl Surface {
             ),
             (String::from("parameters"), Json::Array(filled)),
             (String::from("why"), Json::String(why)),
+            (String::from("why_card"), Json::String(why_card)),
         ]))
     }
 
@@ -2270,27 +2320,6 @@ fn resolved_json(resolved: &crate::targeting::Resolved) -> Result<Json, Error> {
     Ok(Json::Object(entries))
 }
 
-/// The wire's reason for a library refusal: one value per reason, by an
-/// exhaustive match, so a reason `plan-core` adds fails to compile here rather
-/// than being sent as another.
-const fn refused_reason(
-    reason: pharmakos_plan_core::library::Refusal,
-) -> pharmakos_proto::gp::api::v1::refused_templates::Reason {
-    use pharmakos_plan_core::library::Refusal;
-    use pharmakos_proto::gp::api::v1::refused_templates::Reason;
-    match reason {
-        Refusal::Unreadable => Reason::Unreadable,
-        Refusal::TooLarge => Reason::TooLarge,
-        Refusal::NotAPlaybook => Reason::NotAPlaybook,
-        Refusal::NotARote => Reason::NotARote,
-        Refusal::RoteNamedOtherwise => Reason::RoteNamedOtherwise,
-        Refusal::RoteIdTaken => Reason::RoteIdTaken,
-        Refusal::OverTheCount => Reason::OverTheCount,
-        Refusal::NotADoctrine => Reason::NotADoctrine,
-        Refusal::DoctrineNamedOtherwise => Reason::DoctrineNamedOtherwise,
-    }
-}
-
 /// `ListTemplatesResponse.refused` for `listed`: one entry per reason that
 /// refused a file, in the enum's order (`Refusal::ALL` is declared in it),
 /// each a reason and a count, never a file's name or path (S3's `leftout`).
@@ -2328,13 +2357,40 @@ fn refused_counts(
                 String::from("reason"),
                 Json::String(pharmakos_proto::scope::wire_name(
                     "gp.api.v1.RefusedTemplates.Reason",
-                    refused_reason(reason).as_str_name(),
+                    reason.wire().as_str_name(),
                 )),
             ),
             (String::from("count"), Json::Number(count.to_string())),
         ]));
     }
     Ok(entries)
+}
+
+/// One `gp.api.v1.DoctrineSummary`: a shipped doctrine's id, title and note,
+/// and its cards in words, one sentence a card
+/// (`pharmakos_plan_core::doctrine::render_doctrine`).
+fn doctrine_summary(read: &pharmakos_plan_core::library::DoctrineFile) -> Json {
+    let doctrine = &read.checked;
+    Json::Object(vec![
+        (String::from("id"), Json::String(doctrine.id().to_owned())),
+        (
+            String::from("title"),
+            Json::String(doctrine.title().to_owned()),
+        ),
+        (
+            String::from("note"),
+            Json::String(doctrine.note().to_owned()),
+        ),
+        (
+            String::from("cards"),
+            Json::Array(
+                pharmakos_plan_core::doctrine::render_doctrine(doctrine)
+                    .into_iter()
+                    .map(|sentence| Json::String(sentence.into_string()))
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 /// One `gp.api.v1.VerifyReport` as JSON.

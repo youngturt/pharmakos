@@ -1116,6 +1116,7 @@ pub(crate) fn instance_dictionary(instance: &Instance) -> VarDictionary {
     }
     out.set(&"pages".to_variant(), &pages.to_variant());
     out.set(&"why".to_variant(), &instance.why.to_variant());
+    out.set(&"why_card".to_variant(), &instance.why_card.to_variant());
     out.set(
         &"playbook_jsonc".to_variant(),
         &instance.playbook_jsonc.to_variant(),

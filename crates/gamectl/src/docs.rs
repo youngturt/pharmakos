@@ -11,7 +11,11 @@
 //! diagnostics section is [`pharmakos_verifier::catalogue::CATALOGUE`] and the
 //! verifier's own string table; and the command, option and exit-code sections
 //! are [`crate::cli::COMMANDS`], [`crate::cli::OPTIONS`] and
-//! [`crate::exit::Exit::ALL`], which are also what `--help` prints. A field
+//! [`crate::exit::Exit::ALL`], which are also what `--help` prints. The
+//! shipped doctrines section is the library's own `library/doctrines/`, read
+//! and checked as a built-in seat reads them and put in words by
+//! [`pharmakos_plan_core::doctrine::render_doctrine`], the sentences
+//! `get_vocabulary` sends (S4's plan, section 8.4). A field
 //! added to `gp.v1`, a diagnostic added to the catalogue or a command or flag
 //! added to the parser appears here the moment the tree is regenerated, and the
 //! golden moves in the pull request that added it.
@@ -32,6 +36,9 @@
 //! The gateway's own `get_schema` draws the same line and says why.
 
 use std::fmt::Write as _;
+use std::path::Path;
+
+use pharmakos_proto::json::grammar::escaped;
 
 use pharmakos_proto::descriptor::{Field, Message, ScalarKind, schema};
 use pharmakos_verifier::catalogue::{CATALOGUE, severity_name};
@@ -43,14 +50,16 @@ use crate::strings;
 /// The package the vocabulary section documents.
 const PACKAGE: &str = "gp.v1.";
 
-/// Render the reference.
+/// Render the reference, its shipped doctrines read from the library under
+/// `root`.
 ///
 /// # Errors
 ///
 /// [`crate::exit::Exit::Internal`] when the checked-in descriptor set carries
 /// no `gp.v1` at all, which would mean the generated tree in `crates/proto` and
-/// this build disagree.
-pub fn run() -> Result<String, Failure> {
+/// this build disagree; [`crate::exit::Exit::Input`] when the library's
+/// doctrines folder exists and cannot be read at all.
+pub fn run(root: &Path) -> Result<String, Failure> {
     let schema = schema();
     let mut messages: Vec<&Message> = schema
         .messages()
@@ -70,6 +79,7 @@ pub fn run() -> Result<String, Failure> {
     vocabulary(&mut text, &messages);
     enums(&mut text, schema);
     diagnostics(&mut text);
+    doctrines(&mut text, root)?;
     Ok(text)
 }
 
@@ -194,6 +204,53 @@ fn diagnostics(text: &mut String) {
         let _ = writeln!(text, "  {}", entry.message());
         let _ = writeln!(text, "  {}", entry.beginner());
     }
+}
+
+/// The library's doctrines, each its id, title and note, then its cards in
+/// words, and every file the library refused, by name and reason.
+fn doctrines(text: &mut String, root: &Path) -> Result<(), Failure> {
+    let library = root.join(crate::host::LIBRARY_PATH);
+    let (listed, refused) = pharmakos_plan_core::library::doctrines(&library).map_err(|error| {
+        Failure::input(
+            pharmakos_proto::said!(
+                "the library's doctrines could not be read: {}",
+                error.said()
+            )
+            .into_string(),
+        )
+    })?;
+    text.push_str(
+        "\n## Shipped doctrines (library/doctrines)\n\nThe doctrines a built-in seat's Steward \
+         may play, each card in the words\nget_vocabulary sends. A file left out is named with \
+         its reason.\n",
+    );
+    for read in &listed {
+        let doctrine = &read.checked;
+        let _ = writeln!(
+            text,
+            "\n{}  {}",
+            escaped(doctrine.id()),
+            escaped(doctrine.title())
+        );
+        for line in doctrine.note().lines() {
+            let _ = writeln!(text, "  {}", escaped(line));
+        }
+        for sentence in pharmakos_plan_core::doctrine::render_doctrine(doctrine) {
+            let _ = writeln!(text, "  {}", sentence.as_str());
+        }
+    }
+    for (name, reason) in &refused {
+        let _ = writeln!(
+            text,
+            "\nrefused  {}  {}",
+            escaped(name),
+            pharmakos_proto::scope::wire_name(
+                "gp.api.v1.RefusedTemplates.Reason",
+                reason.wire().as_str_name()
+            )
+        );
+    }
+    Ok(())
 }
 
 /// How the reference spells one field's type.

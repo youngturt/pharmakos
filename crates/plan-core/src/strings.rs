@@ -932,3 +932,82 @@ pub const CHOICE_SEAM_SAFEST: &str = "the safest seam";
 pub const CHOICE_PACE_DIRECT: &str = "directly";
 /// `MoveStep.Pace.AVOID_KNOWN_THREATS`.
 pub const CHOICE_PACE_AVOID: &str = "avoiding known threats";
+
+/// A doctrine's cards in words ([`crate::doctrine::render_doctrine`]; S4's
+/// plan, section 8.4): what each play does and when a card waits, in the
+/// words of `docs/design/terms.md`.
+pub mod doctrine {
+    /// A pool's own card.
+    pub const POOL_BY_WORTH: &str =
+        "fund the cards below together, the one worth most for its time first";
+    /// `raise_spire`.
+    pub const SPIRE: &str = "queue the Resonance Spire at the core";
+    /// `raise_sentry`, before its rotes.
+    pub const SENTRY: &str = "raise a Sentry at the core";
+    /// Between the Sentry and its rotes.
+    pub const RUNNING: &str = ", running ";
+    /// A rote at the Unkeyed grade: it runs from the start.
+    pub const FROM_THE_START: &str = "from the start";
+    /// A rote at the Vouched grade.
+    pub const ONCE_VOUCHED: &str = "once vouched";
+    /// A rote at the Commissioned grade.
+    pub const ONCE_COMMISSIONED: &str = "once commissioned";
+    /// Between a rote and the next, which takes over at its grade.
+    pub const THEN: &str = ", then ";
+    /// `vouch`.
+    pub const VOUCH: &str = "vouch for the core by hand, at the Sentry's visit";
+    /// `network`.
+    pub const NETWORK: &str =
+        "put the core and the Stake nearest it on your roll, joined by buried cable";
+    /// `guard_core`.
+    pub const GUARD: &str = "place a Defend post beside the core";
+    /// `survey_post`.
+    pub const SURVEY: &str = "place a Survey post beside the core";
+    /// `raid`.
+    pub const RAID: &str = "place an Attack post beside the core to raid an enemy beacon you \
+                            know of, or an enemy commander you see";
+    /// `cover_seam`.
+    pub const COVER_SEAM: &str = "place a Mine beacon on a seam no beacon of yours covers";
+    /// `cover_vent`.
+    pub const COVER_VENT: &str =
+        "place a Build beacon on a vent no beacon of yours covers, a Generator first";
+    /// `tap_vent`.
+    pub const TAP: &str = "tap a vent a beacon of yours covers";
+    /// `stepping_stone`.
+    pub const STONE: &str = "place a stepping stone toward ground further out";
+    /// The chooser `NEAREST`.
+    pub const CHOSEN_NEAREST: &str = "the nearest";
+    /// The chooser `RICHEST`.
+    pub const CHOSEN_RICHEST: &str = "the richest";
+    /// The chooser `BEST_WORTH_FOR_TIME`, and a lone guard, survey or raid.
+    pub const CHOSEN_BY_WORTH: &str = "the one worth most for its time";
+    /// `threat_at_core`.
+    pub const THREAT_AT_CORE: &str = "while an enemy you see threatens your core";
+    /// `sightings_stale`.
+    pub const SIGHTINGS_STALE: &str =
+        "while what you know of your enemies' beacons is stale or missing";
+    /// `licence_held`.
+    pub const SPIRE_LICENCE: &str = "while you hold the Resonance Spire's licence";
+    /// `treasury`, before its comparison.
+    pub const TREASURY: &str = "while your treasury is ";
+    /// `kw_headroom`, before its comparison.
+    pub const KW_HEADROOM: &str = "while your supply less your draw is ";
+    /// Before a treasury's figure, as `render_plan` writes money.
+    pub const DOLLARS: &str = "$";
+    /// After a headroom's figure.
+    pub const KW: &str = " kW";
+    /// `round`, before its comparison.
+    pub const ROUND: &str = "while the round is ";
+    /// `LT`.
+    pub const BELOW: &str = "below";
+    /// `LE`.
+    pub const AT_MOST: &str = "at most";
+    /// `EQ`.
+    pub const EXACTLY: &str = "exactly";
+    /// `NE`.
+    pub const NOT: &str = "not";
+    /// `GE`.
+    pub const AT_LEAST: &str = "at least";
+    /// `GT`.
+    pub const ABOVE: &str = "above";
+}

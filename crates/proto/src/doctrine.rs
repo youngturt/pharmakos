@@ -3,10 +3,11 @@
 
 //! The doctrine's one check (`gp.v1.Doctrine`; decisions-log item 290 (1);
 //! S4's plan, section 8.4): every rule `proto/gp/v1/doctrine.proto` states,
-//! checked in one place, which the built-in operator and the library's reader
-//! call, and the gateway from S4's `doc2`, which lists the library's
-//! doctrines, so a doctrine the gateway lists is one the operator plays and
-//! the other way round.
+//! checked in one place, which the built-in operator, the library's reader
+//! and the gateway, which lists the library's doctrines, all call, so a
+//! doctrine the gateway lists is one the operator plays and the other way
+//! round. [`card_name`] is a card's name as a player is shown it, in the
+//! doctrine's words and the wizard's "why" alike.
 //!
 //! [`check`] reads a decoded message into a [`Checked`] doctrine, a list of
 //! [`Entry`]s whose readings, plays and grades are closed enums, or refuses
@@ -128,6 +129,32 @@ impl core::fmt::Display for Place {
             None => write!(formatter, "{}", self.card),
         }
     }
+}
+
+/// A card as a player is shown it: its place, then its label in quote marks,
+/// when it has one (`2.3, "cover seams"`). The label's own quote marks and
+/// backslashes are escaped inside them (`\"`, `\\`), so one label never reads
+/// as two, and it is escaped by the one rule besides
+/// ([`crate::json::grammar::escaped`]). Every sentence of
+/// `gp.api.v1.DoctrineSummary.cards` leads with it, and
+/// `InstantiateTemplateResponse.why_card` is it, so the two always agree.
+#[must_use]
+pub fn card_name(place: Place, label: &str) -> crate::json::grammar::Said {
+    let at = match place.member {
+        Some(member) => crate::said!("{}.{}", place.card, member),
+        None => crate::json::grammar::Said::from(place.card),
+    };
+    if label.is_empty() {
+        return at;
+    }
+    let mut inside = String::with_capacity(label.len());
+    for character in label.chars() {
+        if matches!(character, '"' | '\\') {
+            inside.push('\\');
+        }
+        inside.push(character);
+    }
+    crate::said!("{}, \"{}\"", at, crate::json::grammar::escaped(&inside))
 }
 
 /// One card of the list: a play, or a pool of plays.

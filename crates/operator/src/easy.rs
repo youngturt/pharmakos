@@ -627,6 +627,13 @@ pub struct Suggestion {
     pub parameters: Vec<SuggestedValue>,
     /// Why, in one sentence.
     pub why: String,
+    /// The card of the advising Steward's doctrine the suggestion came from,
+    /// by its name (`2.4, "cover seams"`;
+    /// [`pharmakos_proto::doctrine::card_name`]): the first card whose
+    /// reading holds that offers the suggested goal's kind. Empty for a
+    /// suggestion no card gave: the safe playbook, a template with nothing
+    /// to offer, or a goal no true card of the doctrine offers.
+    pub why_card: String,
 }
 
 /// The guided first pick: which template, and why to start with it.
@@ -977,12 +984,17 @@ impl Easy {
             advice.estimates_refused = weighed.refused;
             let evaluated = weighed.candidates;
             let safe = safe::safe_playbook(&mut wire, &situation, &declared);
+            let card = |kind: GoalKind| {
+                self.steward
+                    .card_for(kind, |reading| reads(&situation, &self.tuning, reading))
+            };
             advice.suggestions = suggestions(
                 &situation,
                 &self.tuning,
                 &evaluated,
                 &declared,
                 safe.as_ref(),
+                &card,
             );
             advice.start_here = advice
                 .suggestions
@@ -1605,11 +1617,14 @@ fn suggestions(
     evaluated: &[Candidate],
     declared: &[Declared],
     safe: Option<&SafePlan>,
+    card: &dyn Fn(GoalKind) -> Option<String>,
 ) -> Vec<Suggestion> {
     let fill = compose::fill_ms(situation);
     let mut out: Vec<Suggestion> = Vec::new();
     for template in declared {
         let mut parameters: Vec<SuggestedValue> = Vec::new();
+        // The goal the suggestion offers, whose card names it.
+        let mut offered: Option<GoalKind> = None;
         let mut put = |pointer: Option<&str>, value: String| {
             if let Some(pointer) = pointer {
                 parameters.push(SuggestedValue {
@@ -1622,6 +1637,7 @@ fn suggestions(
         let why = match template.template_id.as_str() {
             EXPAND_AND_MINE => match (candidates::best_for(evaluated, EXPAND_AND_MINE), fill) {
                 (Some(best), Some(fill)) => {
+                    offered = Some(candidates::kind_of(&best.goal));
                     put(covering, named_text(best.goal.feature()));
                     compose::why_for(best, 1, fill)
                 }
@@ -1629,6 +1645,7 @@ fn suggestions(
             },
             HOLD_AND_BUILD => match (candidates::best_for(evaluated, HOLD_AND_BUILD), fill) {
                 (Some(best), Some(fill)) => {
+                    offered = Some(candidates::kind_of(&best.goal));
                     put(covering, named_text(best.goal.feature()));
                     // The wizard's playbook is the template alone, with no
                     // step at the core, so nothing is held back for one. The
@@ -1646,6 +1663,7 @@ fn suggestions(
             // would weigh.
             DEFEND_THE_CORE => match (candidates::guard_site(evaluated), fill) {
                 (Some(site), Some(fill)) => {
+                    offered = Some(candidates::kind_of(&site.goal));
                     put(covering, named_text(site.goal.feature()));
                     if let Some(hold) = compose::hold_left(site, fill, 0) {
                         put(template.pointer_ending("/hold/ms"), hold.to_string());
@@ -1662,6 +1680,7 @@ fn suggestions(
             // round, as the guard's site is offered: the person decides.
             RAID_AN_ENEMY_BEACON => match (candidates::raid_site(evaluated), fill) {
                 (Some(site), Some(fill)) => {
+                    offered = Some(candidates::kind_of(&site.goal));
                     if let candidates::Goal::Raid { seam, target } = &site.goal {
                         put(covering, named_text(seam));
                         put(
@@ -1695,6 +1714,7 @@ fn suggestions(
             template_id: template.template_id.clone(),
             parameters,
             why: compose::with_seed(situation, &why),
+            why_card: offered.and_then(card).unwrap_or_default(),
         });
     }
     out

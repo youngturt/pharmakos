@@ -90,7 +90,8 @@ pub enum Refusal {
     RoteIdTaken,
     /// In either [`ROTES_FOLDER`]: a rote past the [`MAX_LISTED_ROTES`]
     /// listed, in file-name order, the shipped library's first
-    /// (decisions-log item 263).
+    /// (decisions-log item 263); in [`DOCTRINES_FOLDER`], a doctrine past
+    /// the [`MAX_LISTED_DOCTRINES`] listed, in file-name order.
     OverTheCount,
     /// In [`DOCTRINES_FOLDER`], or a doctrine file a scenario names: it was
     /// read and is not one `gp.v1.Doctrine` that
@@ -113,6 +114,26 @@ impl Refusal {
         Refusal::NotADoctrine,
         Refusal::DoctrineNamedOtherwise,
     ];
+
+    /// The wire's reason for it (`gp.api.v1.RefusedTemplates.Reason`): one
+    /// value per reason, by an exhaustive match, so a reason added here fails
+    /// to compile until it has one, rather than being sent as another. The
+    /// gateway's listings and `gamectl docs` both name a refusal by it.
+    #[must_use]
+    pub const fn wire(self) -> pharmakos_proto::gp::api::v1::refused_templates::Reason {
+        use pharmakos_proto::gp::api::v1::refused_templates::Reason;
+        match self {
+            Refusal::Unreadable => Reason::Unreadable,
+            Refusal::TooLarge => Reason::TooLarge,
+            Refusal::NotAPlaybook => Reason::NotAPlaybook,
+            Refusal::NotARote => Reason::NotARote,
+            Refusal::RoteNamedOtherwise => Reason::RoteNamedOtherwise,
+            Refusal::RoteIdTaken => Reason::RoteIdTaken,
+            Refusal::OverTheCount => Reason::OverTheCount,
+            Refusal::NotADoctrine => Reason::NotADoctrine,
+            Refusal::DoctrineNamedOtherwise => Reason::DoctrineNamedOtherwise,
+        }
+    }
 }
 
 /// The library as listed: the summaries, in `template_id` order, and each
@@ -524,6 +545,47 @@ impl DoctrineRefusal {
             DoctrineRefusal::Shape(_) => Refusal::NotADoctrine,
         }
     }
+}
+
+/// The most doctrines `get_vocabulary` lists (S4's plan, section 8.4): a
+/// folder is a place anyone can drop files in and the vocabulary is sent
+/// whole, so past this the files are refused as [`Refusal::OverTheCount`],
+/// counted and said, never dropped unsaid. It bounds, with
+/// [`MAX_DOCTRINE_FILE_BYTES`], what the vocabulary sends: see
+/// `crates/gateway/tests/doctrine_list.rs`, which holds the fullest listing,
+/// with the rotes' fullest beside it, under the answer's cap.
+pub const MAX_LISTED_DOCTRINES: usize = 32;
+
+/// The library's doctrines, in file-name order, and each file refused, by
+/// name and reason ([`doctrines`]).
+pub type DoctrineListing = (Vec<DoctrineFile>, Vec<(String, Refusal)>);
+
+/// The doctrines of the library at `folder`, from its [`DOCTRINES_FOLDER`],
+/// in file-name order, each read and checked, and each file refused by name
+/// and reason: a library with no [`DOCTRINES_FOLDER`] holds no doctrine, which
+/// is not a refusal, and the files past [`MAX_LISTED_DOCTRINES`] are
+/// [`Refusal::OverTheCount`].
+///
+/// # Errors
+///
+/// When the folder exists and cannot be read at all, as [`listing`].
+pub fn doctrines(folder: &Path) -> Result<DoctrineListing, Error> {
+    let mut found = Vec::new();
+    let mut refused = Vec::new();
+    let doctrines = folder.join(DOCTRINES_FOLDER);
+    if !doctrines.is_dir() {
+        return Ok((found, refused));
+    }
+    for id in file_stems(&doctrines)? {
+        match doctrine(folder, &id) {
+            Ok(_) if found.len() >= MAX_LISTED_DOCTRINES => {
+                refused.push((id, Refusal::OverTheCount));
+            }
+            Ok(read) => found.push(read),
+            Err(refusal) => refused.push((id, refusal.reason())),
+        }
+    }
+    Ok((found, refused))
 }
 
 /// The doctrine `id` of the library at `folder`, from its

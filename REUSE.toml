@@ -264,6 +264,11 @@ path = [
     "godot/fixtures/rule_list_render.json",
     "godot/fixtures/list_templates_guided.json",
     "tests/golden/determinism/hold_and_build.playbook.json",
+    # S4's `doc2` (decisions-log item 293): the vocabulary and the reference
+    # send Easy's doctrine's note, library/doctrines/easy.jsonc's own words.
+    "tests/golden/gateway/get_vocabulary/**",
+    "godot/fixtures/vocabulary.json",
+    "tests/golden/docs/reference/expected.docs.txt",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Pharmakos contributors"

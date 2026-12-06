@@ -20,7 +20,7 @@
 //! | [`json`] | Canonical proto3 JSON, encode **and** decode |
 //! | [`chunk_rle`] | The voxel run-length codec `gp.api.v1.ViewChunk` carries |
 //! | [`descriptor`] | The schema, read back out of the checked-in descriptor set |
-//! | [`doctrine`] | The doctrine's one check, which the operator and the library's reader call, and the gateway from S4's `doc2` |
+//! | [`doctrine`] | The doctrine's one check, which the operator, the library's reader and the gateway call, and a card's name as a player is shown it |
 //! | [`scope`] | The method/scope table, and the JSON-RPC wire spellings |
 //! | [`fingerprint`] | The plan fingerprint's rule (the arithmetic is the sim's) |
 //! | [`transport`] | The gateway's transport limits, which client and gateway both read |

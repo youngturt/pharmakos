@@ -1105,6 +1105,7 @@ fn advice(start: Option<&str>, templates: &[&str]) -> Advice {
                 template_id: (*template).to_owned(),
                 parameters: Vec::new(),
                 why: format!("Bookkeeping for {template}."),
+                why_card: String::new(),
             })
             .collect(),
         start_here: start.map(|template| StartHere {
