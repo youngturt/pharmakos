@@ -1726,8 +1726,9 @@ impl TargetTable {
         }
     }
 
-    /// Why each unbought Build target waits, as the last decision tick read
-    /// it: a [`crate::mandate::TargetBlocked::id`], or zero for a row that
+    /// Why each Build target waits, as the last decision tick read it (an
+    /// unbought target's site, or work out of its drones' reach, the one
+    /// reason a wall or a structure going up waits for): a [`crate::mandate::TargetBlocked::id`], or zero for a row that
     /// does not wait (decisions-log item 246). Hashed, as a block that writes
     /// nothing while every row is zero.
     #[must_use]
@@ -1970,6 +1971,20 @@ impl TargetTable {
         }
     }
 
+    /// Whether a restored row may hold the wait `id`: none, or one stored on a
+    /// Build target for a reason a decision tick reads (`column_claimed` is
+    /// told at commit, of a target never written), a wall's being
+    /// `out_of_reach` alone. A file holding any other describes no table this
+    /// sim builds.
+    fn stored_wait_fits(id: u8, kind: u8, top: i16) -> bool {
+        id == 0
+            || (kind == TargetKind::Build.id()
+                && crate::mandate::TargetBlocked::from_id(id).is_some_and(|reason| {
+                    reason.is_stored()
+                        && (top == NO_WALL || reason == crate::mandate::TargetBlocked::OutOfReach)
+                }))
+    }
+
     /// Replace the whole table from a restored snapshot. Same contract as
     /// [`UnitTable::restore`], plus: every kind byte must name a kind this
     /// build defines, for the reason the match phase's byte must.
@@ -2037,21 +2052,11 @@ impl TargetTable {
         if !done_on_walls {
             return false;
         }
-        // A wait is stored only on a point Build target, and only for a
-        // reason a decision tick reads (`column_claimed` is told at commit,
-        // of a target never written): a file holding any other describes no
-        // table this sim builds.
         let waits_agree = columns
             .blocked
             .iter()
             .zip(columns.kind.iter().zip(&columns.wall_top))
-            .all(|(reason, (kind, top))| {
-                *reason == 0
-                    || (*kind == TargetKind::Build.id()
-                        && *top == NO_WALL
-                        && crate::mandate::TargetBlocked::from_id(*reason)
-                            .is_some_and(crate::mandate::TargetBlocked::is_stored))
-            });
+            .all(|(id, (kind, top))| Self::stored_wait_fits(*id, *kind, *top));
         if !waits_agree {
             return false;
         }
@@ -2135,7 +2140,8 @@ pub struct TargetColumns {
     pub wall_top: Vec<i16>,
     /// Whether each wall target's box has been filled whole once.
     pub wall_done: Vec<bool>,
-    /// Why each unbought Build target waits, or zero.
+    /// Why each Build target waits, or zero
+    /// ([`TargetTable::blocked`]).
     pub blocked: Vec<u8>,
     /// Each cable target's two ends as written, or [`NO_CABLE`].
     pub cable: Vec<[BeaconId; 2]>,

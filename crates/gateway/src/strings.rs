@@ -327,6 +327,10 @@ pub const fn target_wait(reason: pharmakos_sim::mandate::TargetBlocked) -> &'sta
         }
         TargetBlocked::Walled => "a wall tops its column, and a structure stands only on ground",
         TargetBlocked::NoGround => "its column holds no ground a structure can stand on",
+        TargetBlocked::OutOfReach => {
+            "the build drones its remaining work falls to cannot walk to it, nor to a place \
+             beside it"
+        }
     }
 }
 

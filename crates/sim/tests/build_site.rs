@@ -643,8 +643,9 @@ fn a_wait_is_hashed_saved_and_restored() {
 }
 
 /// A snapshot holding a reason no decision tick stores (`column_claimed`), an
-/// id no reason holds, or a wait on a row that cannot wait (a wall), is
-/// refused; a stored reason on a point target restores.
+/// id no reason holds, or a wall row's wait for anything but `out_of_reach`,
+/// is refused; a stored reason on a point target, and `out_of_reach` on a
+/// wall, restore.
 #[test]
 fn a_snapshot_with_an_impossible_wait_is_refused() {
     let mut world = fixture(Terraform::None);
@@ -683,7 +684,12 @@ fn a_snapshot_with_an_impossible_wait_is_refused() {
     snapshot.target_blocked = vec![TargetBlocked::OutsideSphere.id()];
     assert!(
         snapshot.restore_into(&mut self::world()).is_err(),
-        "a wall row never waits"
+        "a wall row waits for out_of_reach alone"
+    );
+    snapshot.target_blocked = vec![TargetBlocked::OutOfReach.id()];
+    assert!(
+        snapshot.restore_into(&mut self::world()).is_ok(),
+        "a wall row may wait out_of_reach"
     );
 }
 

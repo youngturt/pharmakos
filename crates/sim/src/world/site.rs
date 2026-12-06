@@ -1214,20 +1214,20 @@ fn cable_voxel(
     None
 }
 
-/// A cable target's wait: its reason, and the voxel at its first gap where
-/// that is a point ([`cable_blocked`]).
-pub(crate) type CableWait = (crate::mandate::TargetBlocked, Option<[Fx; 3]>);
+/// A Build target's wait at its site: its reason, and where it is told, where
+/// that is a point ([`cable_blocked`], [`wall_blocked`],
+/// [`levelling_blocked`], [`raise_blocked`]).
+pub(crate) type SiteWait = (crate::mandate::TargetBlocked, Option<[Fx; 3]>);
 
 /// Why the cable target at `row` of `beacon` waits (S4's slice 3; decisions-log
-/// item 246: nothing waits silently), and where: `Ok(None)` while its drones
-/// have a voxel to lay ([`cable_voxel`]), while its cable is whole, and once
-/// it was whole and the writ does not rebuild. Otherwise every column left to
-/// lay was refused, and the reason told is the run's first gap's, from the
-/// near end ([`cable_gap`]).
-///
-/// The run is judged without its drones' reach, as a wall's box and a
-/// structure's levelling are: a column no stand of whose class's drone can
-/// reach is passed over by that drone ([`Drone::reaches`]) and is no wait.
+/// item 246: nothing waits silently), and where: `Ok(None)` while one of its
+/// drones has a voxel to lay ([`cable_voxel`]), while its cable is whole, and
+/// once it was whole and the writ does not rebuild. While voxels are left to
+/// lay and no drone of the beacon takes any of them, because each falls to a
+/// drone that cannot get to it ([`Drone::reaches`]), it waits
+/// [`crate::mandate::TargetBlocked::OutOfReach`] at the first of them
+/// ([`out_of_reach`]). Otherwise every column left to lay was refused, and the
+/// reason told is the run's first gap's, from the near end ([`cable_gap`]).
 ///
 /// # Errors
 ///
@@ -1237,12 +1237,23 @@ pub(crate) fn cable_blocked(
     world: &World,
     beacon: BeaconId,
     row: usize,
-) -> Result<Option<CableWait>, crate::ids::StaleRef> {
+) -> Result<Option<SiteWait>, crate::ids::StaleRef> {
     let stale = crate::ids::StaleRef::TargetBeacon;
     let seat = seat_of(world, beacon).ok_or(stale)?;
     let site = settings_of(world, beacon).ok_or(stale)?;
-    if cable_voxel(world, beacon, seat, row, site.settings, None).is_some() {
-        return Ok(None);
+    if let Some(first) = cable_voxel(world, beacon, seat, row, site.settings, None) {
+        // Told at the plain depth voxel, never at a crossing's, as every
+        // cable wait is ([`cable_gap`]): a wait's point never shows where
+        // another seat's cable lies.
+        let [x, y, _] = first.at;
+        let told = world
+            .voxels()
+            .top_solid_z(x, y)
+            .and_then(|top| top.checked_sub(world.rules().cable().depth_voxels))
+            .and_then(|z| voxel_point([x, y, z]));
+        return Ok(out_of_reach(world, beacon, (first.at, told), |drone| {
+            cable_voxel(world, beacon, seat, row, site.settings, Some(drone)).is_some()
+        }));
     }
     let ends = world
         .targets()
@@ -1293,7 +1304,7 @@ fn cable_gap(
     (beacon, seat): (BeaconId, SeatId),
     sphere: &crate::mandate::Sphere,
     gap: [i32; 2],
-) -> CableWait {
+) -> SiteWait {
     use crate::mandate::TargetBlocked;
     let [x, y] = gap;
     let Some(top) = world.voxels().top_solid_z(x, y) else {
@@ -1412,7 +1423,9 @@ fn refill_voxel(world: &World, beacon: BeaconId, class: Option<Drone>) -> Option
 /// levelled first, under the beacon's `terraform`, by the drone of its column's
 /// class (a Generator is never levelled: it stands on its vent as the vent
 /// lies), and the Build mandate buys it only once it is level; a structure
-/// going up is raised by any drone. Then, under `FILL` or `BOTH`, the refill.
+/// going up is raised by any drone that can get to it or beside it. Work out
+/// of the drone's reach is passed over, so it never holds up the work after
+/// it. Then, under `FILL` or `BOTH`, the refill.
 #[must_use]
 pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
     let home = world.units().homes().get(unit).copied()?;
@@ -1494,6 +1507,13 @@ pub fn build_job(world: &World, unit: usize) -> Option<BuildJob> {
         // anchor the author wrote (decisions-log item 247).
         let at = structures.positions().get(index).copied()?;
         if !going_up || !crate::mandate::inside_sphere(world, home, at) {
+            continue;
+        }
+        // A structure the drone cannot get to, nor to a place beside it, is
+        // passed over, as a voxel out of its reach is: a drone that took it
+        // would stand parked for good and leave the work after it undone
+        // ([`raise_blocked`] tells the wait).
+        if !drone.reaches_site(world, at) {
             continue;
         }
         return Some(BuildJob::Raise {
@@ -2946,6 +2966,186 @@ impl Drone {
     fn reaches(self, world: &World, x: i32, y: i32) -> bool {
         beside(world, self.here, x, y) || stand_beside(world, self.here, x, y).is_some()
     }
+
+    /// Whether the drone can raise a structure standing at `site`
+    /// ([`raise`]): it is at work there already, or it can walk to the
+    /// structure's column, or to a stand beside it ([`go_to_work`]).
+    fn reaches_site(self, world: &World, site: [Fx; 3]) -> bool {
+        let [x, y] = crate::targeting::column_of(site);
+        at_work(world, self.here, site)
+            || reachable(world, self.here, x, y)
+            || stand_beside(world, self.here, x, y).is_some()
+    }
+}
+
+/// The live build drones of `beacon`'s rows in the unit table, in its order:
+/// where each stands.
+fn build_drone_places(world: &World, beacon: BeaconId) -> impl Iterator<Item = [Fx; 3]> + '_ {
+    let units = world.units();
+    let kind = UnitKind::BuildDrone.id();
+    units
+        .kinds()
+        .iter()
+        .zip(units.homes())
+        .zip(units.hit_points().iter().zip(units.positions()))
+        .filter(move |((of, homed), (hp, _))| **of == kind && **homed == beacon && hp.is_alive())
+        .map(|(_, (_, here))| *here)
+}
+
+/// How many live build drones `beacon` has, as [`rank_of`] counts them.
+fn build_drone_count(world: &World, beacon: BeaconId) -> u32 {
+    build_drone_places(world, beacon).fold(0_u32, |count, _| count.saturating_add(1))
+}
+
+/// The live build drones of `beacon`, `count` of them
+/// ([`build_drone_count`]), in the unit table's order, each with its class
+/// among them and where it stands: the drones [`build_job`] gives work to,
+/// ranked as [`rank_of`] ranks them. One read of the unit table; allocates
+/// nothing.
+fn build_drones(world: &World, beacon: BeaconId, count: u32) -> impl Iterator<Item = Drone> + '_ {
+    build_drone_places(world, beacon).scan(0_u32, move |rank, here| {
+        let drone = Drone {
+            rank: *rank,
+            count,
+            here,
+        };
+        *rank = rank.saturating_add(1);
+        Some(drone)
+    })
+}
+
+/// The `out_of_reach` wait of a Build target that has work left, `first`
+/// being the first voxel of it as the work is judged with no class and no
+/// reach: told at `told` when no build drone of `beacon` takes any of the
+/// work, each drone asked by `takes`, which runs that drone's own search, by
+/// its class and its reach ([`Drone::reaches`]). `None` while some drone
+/// takes work, and while the beacon has no build drone: its fabricator
+/// answers the work (decisions-log item 22), and no drone's reach can be
+/// judged.
+///
+/// The drone `first`'s column falls to is asked first, whether it reaches
+/// that column, which answers in the usual case at the cost of two reads of
+/// the unit table and one reach; only a target that does wait is searched
+/// drone by drone.
+fn out_of_reach(
+    world: &World,
+    beacon: BeaconId,
+    (first, told): ([i32; 3], Option<[Fx; 3]>),
+    takes: impl Fn(Drone) -> bool,
+) -> Option<SiteWait> {
+    let [x, y, _] = first;
+    let count = build_drone_count(world, beacon);
+    if count == 0 {
+        return None;
+    }
+    let class = class_of(x, y, count);
+    let owner_reaches = build_drones(world, beacon, count)
+        .find(|drone| drone.rank == class)
+        .is_some_and(|drone| drone.reaches(world, x, y));
+    if owner_reaches || build_drones(world, beacon, count).any(takes) {
+        return None;
+    }
+    Some((crate::mandate::TargetBlocked::OutOfReach, told))
+}
+
+/// Why the wall target at `row` of `beacon` waits, and where (decisions-log
+/// item 246: nothing waits silently): [`crate::mandate::TargetBlocked::OutOfReach`]
+/// while its box has a voxel left to fill ([`wall_voxel`] with no class) and
+/// no build drone of the beacon takes any, each column falling to a drone
+/// that cannot get to it ([`out_of_reach`]), told at the first such voxel.
+/// `Ok(None)` otherwise: while a drone has a voxel to fill, once the box
+/// holds nothing more to fill, and while [`build_job`] passes the target
+/// over (its anchor protected, or filled whole once under a beacon that does
+/// not rebuild).
+///
+/// # Errors
+///
+/// [`crate::ids::StaleRef::TargetBeacon`] for a row or a beacon the tables no
+/// longer hold, which the caller counts.
+pub(crate) fn wall_blocked(
+    world: &World,
+    beacon: BeaconId,
+    row: usize,
+) -> Result<Option<SiteWait>, crate::ids::StaleRef> {
+    let stale = crate::ids::StaleRef::TargetBeacon;
+    let seat = seat_of(world, beacon).ok_or(stale)?;
+    let site = settings_of(world, beacon).ok_or(stale)?;
+    let targets = world.targets();
+    let (Some(anchor), Some(columns), Some(top)) = (
+        targets.anchors().get(row).copied(),
+        targets.areas().get(row).copied(),
+        targets.wall_tops().get(row).copied(),
+    ) else {
+        return Err(stale);
+    };
+    if top == NO_WALL
+        || crate::mandate::protected(world, beacon, anchor)
+        || wall_rebuild_barred(world, row, site.settings)
+    {
+        return Ok(None);
+    }
+    let Some(first) = wall_voxel(world, beacon, seat, columns, top, None) else {
+        return Ok(None);
+    };
+    Ok(out_of_reach(
+        world,
+        beacon,
+        (first.at, voxel_point(first.at)),
+        |drone| wall_voxel(world, beacon, seat, columns, top, Some(drone)).is_some(),
+    ))
+}
+
+/// Why the unbought structure target at `row` of `beacon`, which nothing else
+/// holds waiting ([`crate::mandate::blocked_by`]), waits on its levelling:
+/// [`crate::mandate::TargetBlocked::OutOfReach`] while a voxel of it is due
+/// under the beacon's terraform ([`levelling_due`]) and the drone its column
+/// falls to cannot get to it ([`out_of_reach`]), told at that voxel. The
+/// Build mandate buys the target only once it is level, so until then it is
+/// neither levelled nor bought. `None` otherwise, and while the beacon has no
+/// build drone.
+pub(crate) fn levelling_blocked(world: &World, beacon: BeaconId, row: usize) -> Option<SiteWait> {
+    let terraform = settings_of(world, beacon)?.settings.terraform;
+    let job = levelling_due(world, row, terraform)?;
+    let [x, y, _] = job.at;
+    out_of_reach(world, beacon, (job.at, voxel_point(job.at)), |drone| {
+        class_of(x, y, drone.count) == drone.rank && drone.reaches(world, x, y)
+    })
+}
+
+/// Why the bought structure target at `row` of `beacon`, linked to
+/// `built`, waits while it goes up: [`crate::mandate::TargetBlocked::OutOfReach`]
+/// while no build drone of the beacon can get to it or beside it
+/// ([`Drone::reaches_site`]), told where it stands. Any of the beacon's
+/// drones raises a structure ([`build_job`]), so the wait holds only while
+/// none can. `None` while it is not going up, while [`build_job`] passes it
+/// over (its anchor protected, or standing outside the beacon's sphere), and
+/// while the beacon has no build drone.
+pub(crate) fn raise_blocked(
+    world: &World,
+    beacon: BeaconId,
+    row: usize,
+    built: StructureId,
+) -> Option<SiteWait> {
+    let anchor = world.targets().anchors().get(row).copied()?;
+    if crate::mandate::protected(world, beacon, anchor) {
+        return None;
+    }
+    let index = world.structures().row_of(built).ok()?.index();
+    let structures = world.structures();
+    let going_up = structures.building().get(index).copied() == Some(true)
+        && structures
+            .hit_points()
+            .get(index)
+            .is_some_and(|hp| hp.is_alive());
+    let at = structures.positions().get(index).copied()?;
+    if !going_up || !crate::mandate::inside_sphere(world, beacon, at) {
+        return None;
+    }
+    let count = build_drone_count(world, beacon);
+    if count == 0 || build_drones(world, beacon, count).any(|drone| drone.reaches_site(world, at)) {
+        return None;
+    }
+    Some((crate::mandate::TargetBlocked::OutOfReach, Some(at)))
 }
 
 /// Why a drone's finished voxel was not filed, or a structure was not

@@ -581,6 +581,9 @@ const GROWS: &[&str] = &[
     "sim:world/site.rs::cable_gap",
     "sim:world/site.rs::refill_voxel",
     "sim:world/site.rs::build_job",
+    // Item 298: a structure going up waits `out_of_reach` only inside the
+    // holding `build_job` raises it in, which grows with a Spire.
+    "sim:world/site.rs::raise_blocked",
     "sim:world/site.rs::nearest_patient",
     "sim:world/site.rs::cracked_wall",
     "sim:world/site.rs::ruin_in_sphere",
