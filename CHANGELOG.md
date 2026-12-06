@@ -26,6 +26,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   route to the beacon's place. In 160 test matches on the map `gamectl arena` plays, Raider now
   raids in 33 of its 40 and Network in 31 of its 40, where before no opponent raided at all.
   This fixes `0.4.0-m2`'s known issue (decisions-log items 297 (2) and 298).
+- **Captions name an opponent by the doctrine it plays.** A built-in seat seated with Bastion,
+  First Watch, Network or Raider was called "Easy" in every caption. It is now called by the title
+  the lobby's chooser showed: "Bastion's Raider is down." Two seats with the same title are told
+  apart by their seat numbers, and a resumed match keeps the title the match was played under.
 
 ## 0.4.0-m2
 
