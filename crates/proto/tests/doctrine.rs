@@ -1,0 +1,639 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The doctrine's one check (`pharmakos_proto::doctrine::check`): every
+//! refusal reached from a doctrine one change away from a good one, and a
+//! seeded walk over many changed doctrines in which only the typed refusal
+//! ever escapes (the decoder rule: a decoder of outside input caps every
+//! length and count, and only its typed error escapes it).
+
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::unnecessary_wraps,
+    reason = "a test: a panic is its failure report, its indexes are into the fixed doctrine \
+              above, and its one table of changes is read as one list"
+)]
+
+use pharmakos_proto::doctrine::{
+    BASIC_SENTRY_ROTE, DoctrineError, Grade, MAX_LABEL_CHARS, MAX_NOTE_CHARS, MAX_STEWARD_CARDS,
+    MAX_TITLE_CHARS, Place, check, rote_at,
+};
+use pharmakos_proto::gp::v1::{
+    Doctrine, SchemaVersion, StewardCard, StewardPlay, StewardPool, situation_reading,
+    steward_card, steward_play,
+};
+
+/// A good doctrine of every shape the grammar has: a play, a pool, a lone
+/// cover with a chooser, the Sentry, the vouch and the network.
+const GOOD: &str = r#"{
+  "schema_version": {"major": 1},
+  "id": "bastion",
+  "title": "Bastion",
+  "note": "Guards first.\nThen the rest.",
+  "cards": [
+    {"label": "the Spire", "when": {"licence_held": {"licence": "RESONANCE_SPIRE"}}, "play": {"raise_spire": {}}},
+    {"label": "", "when": {"threat_at_core": {}}, "play": {"guard_core": {}}},
+    {"label": "the rest", "when": {"round": {"round": {"op": "GE", "value": 2}}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "raid", "when": {"sightings_stale": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
+        {"label": "taps", "when": {"kw_headroom": {"kw": {"op": "LT", "value": 5}}}, "play": {"tap_vent": {}}}
+      ]
+    }},
+    {"label": "the nearest seam", "when": {"treasury": {"dollars": {"op": "GT", "value": 100}}}, "play": {"cover_seam": {"choose": {"kind": "NEAREST"}}}},
+    {"label": "a Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [{"grade": "UNKEYED", "rote": "sentry.basic"}, {"grade": "VOUCHED", "rote": "sentry.kin"}]
+    }}},
+    {"label": "vouch", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "network", "when": {"always": {}}, "play": {"network": {}}}
+  ]
+}"#;
+
+fn good() -> Doctrine {
+    let json = pharmakos_proto::json::read(GOOD).expect("the good doctrine is JSON");
+    pharmakos_proto::json::decode_json(&json).expect("the good doctrine decodes")
+}
+
+fn card(doctrine: &mut Doctrine, index: usize) -> &mut StewardCard {
+    doctrine.cards.get_mut(index).expect("a card there")
+}
+
+fn play(card: &mut StewardCard) -> &mut steward_play::Play {
+    match card.act.as_mut() {
+        Some(steward_card::Act::Play(play)) => play.play.as_mut().expect("a play"),
+        _ => panic!("a play card"),
+    }
+}
+
+fn pool(card: &mut StewardCard) -> &mut StewardPool {
+    match card.act.as_mut() {
+        Some(steward_card::Act::Pool(pool)) => pool,
+        _ => panic!("a pool card"),
+    }
+}
+
+fn sentry(doctrine: &mut Doctrine) -> &mut steward_play::RaiseSentry {
+    match play(card(doctrine, 4)) {
+        steward_play::Play::RaiseSentry(sentry) => sentry,
+        _ => panic!("card 5 raises the Sentry"),
+    }
+}
+
+fn at(card: usize, member: Option<usize>) -> Place {
+    Place { card, member }
+}
+
+fn always() -> Option<pharmakos_proto::gp::v1::SituationReading> {
+    Some(pharmakos_proto::gp::v1::SituationReading {
+        reading: Some(situation_reading::Reading::Always(
+            situation_reading::Always {},
+        )),
+    })
+}
+
+fn play_card(play: steward_play::Play) -> StewardCard {
+    StewardCard {
+        label: String::new(),
+        when: always(),
+        act: Some(steward_card::Act::Play(StewardPlay { play: Some(play) })),
+    }
+}
+
+/// The variant's name, by an exhaustive match: a variant added to the
+/// refusals fails to build here until the table below reaches it.
+fn variant(error: &DoctrineError) -> &'static str {
+    match error {
+        DoctrineError::Version => "Version",
+        DoctrineError::Id => "Id",
+        DoctrineError::Title => "Title",
+        DoctrineError::Note => "Note",
+        DoctrineError::NoCard => "NoCard",
+        DoctrineError::TooManyCards => "TooManyCards",
+        DoctrineError::Label(_) => "Label",
+        DoctrineError::Reading(_) => "Reading",
+        DoctrineError::NoAct(_) => "NoAct",
+        DoctrineError::NoPlay(_) => "NoPlay",
+        DoctrineError::PoolInPool(_) => "PoolInPool",
+        DoctrineError::Pool(_) => "Pool",
+        DoctrineError::NotInAPool(_) => "NotInAPool",
+        DoctrineError::Chooser(_) => "Chooser",
+        DoctrineError::RaidTarget(_) => "RaidTarget",
+        DoctrineError::Site(_) => "Site",
+        DoctrineError::SentryRotes(_) => "SentryRotes",
+        DoctrineError::Twice(_) => "Twice",
+        DoctrineError::UnknownValue(..) => "UnknownValue",
+        DoctrineError::VouchWithoutSentry(_) => "VouchWithoutSentry",
+        DoctrineError::VouchReadsApart(_) => "VouchReadsApart",
+        DoctrineError::VouchUncarried(_) => "VouchUncarried",
+    }
+}
+
+const VARIANTS: usize = 22;
+
+type Change = fn(&mut Doctrine);
+
+/// One change away from the good doctrine, for every refusal.
+fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
+    vec![
+        (
+            "no version",
+            |d| d.schema_version = None,
+            DoctrineError::Version,
+        ),
+        (
+            "a later minor",
+            |d| {
+                d.schema_version = Some(SchemaVersion { major: 1, minor: 1 });
+            },
+            DoctrineError::Version,
+        ),
+        ("a device id", |d| d.id = "con".into(), DoctrineError::Id),
+        ("a leading dash", |d| d.id = "-x".into(), DoctrineError::Id),
+        ("no title", |d| d.title = " ".into(), DoctrineError::Title),
+        (
+            "a title of two lines",
+            |d| d.title = "Bas\ntion".into(),
+            DoctrineError::Title,
+        ),
+        (
+            "a long title",
+            |d| d.title = "é".repeat(MAX_TITLE_CHARS + 1),
+            DoctrineError::Title,
+        ),
+        (
+            "a long note",
+            |d| d.note = "a".repeat(MAX_NOTE_CHARS + 1),
+            DoctrineError::Note,
+        ),
+        (
+            "a note with a tab",
+            |d| d.note = "a\tb".into(),
+            DoctrineError::Note,
+        ),
+        ("no card", |d| d.cards.clear(), DoctrineError::NoCard),
+        (
+            "too many cards",
+            |d| {
+                let spare = play_card(steward_play::Play::GuardCore(steward_play::GuardCore {}));
+                d.cards.resize(MAX_STEWARD_CARDS, spare);
+            },
+            DoctrineError::TooManyCards,
+        ),
+        (
+            "a long label",
+            |d| card(d, 1).label = "a".repeat(MAX_LABEL_CHARS + 1),
+            DoctrineError::Label(at(2, None)),
+        ),
+        (
+            "a label of two lines",
+            |d| pool(card(d, 2)).cards[1].label = "taps\nmore".into(),
+            DoctrineError::Label(at(3, Some(2))),
+        ),
+        (
+            "a label broken by a line separator",
+            |d| card(d, 1).label = "guard\u{2028}more".into(),
+            DoctrineError::Label(at(2, None)),
+        ),
+        (
+            "a title turned by a direction override",
+            |d| d.title = "Bas\u{202e}tion".into(),
+            DoctrineError::Title,
+        ),
+        (
+            "a note holding a paragraph separator",
+            |d| d.note = "Guards first.\u{2029}Then the rest.".into(),
+            DoctrineError::Note,
+        ),
+        (
+            "an empty pool past the bound",
+            |d| {
+                let spare = play_card(steward_play::Play::GuardCore(steward_play::GuardCore {}));
+                // Sixteen cards counted, the pool's own and its two among
+                // them; then one empty pool, which counts as a card.
+                d.cards.resize(MAX_STEWARD_CARDS - 2, spare);
+                let mut empty = d.cards[2].clone();
+                pool(&mut empty).cards.clear();
+                d.cards.push(empty);
+            },
+            DoctrineError::TooManyCards,
+        ),
+        (
+            "no reading",
+            |d| card(d, 0).when = None,
+            DoctrineError::Reading(at(1, None)),
+        ),
+        (
+            "an unset licence",
+            |d| {
+                card(d, 0).when = Some(pharmakos_proto::gp::v1::SituationReading {
+                    reading: Some(situation_reading::Reading::LicenceHeld(
+                        situation_reading::LicenceHeld { licence: 0 },
+                    )),
+                });
+            },
+            DoctrineError::Reading(at(1, None)),
+        ),
+        (
+            "no act",
+            |d| card(d, 1).act = None,
+            DoctrineError::NoAct(at(2, None)),
+        ),
+        (
+            "no play",
+            |d| {
+                card(d, 1).act = Some(steward_card::Act::Play(StewardPlay { play: None }));
+            },
+            DoctrineError::NoPlay(at(2, None)),
+        ),
+        (
+            "a pool in a pool",
+            |d| {
+                let inner = StewardCard {
+                    label: String::new(),
+                    when: always(),
+                    act: Some(steward_card::Act::Pool(StewardPool {
+                        order: 1,
+                        cards: Vec::new(),
+                    })),
+                };
+                pool(card(d, 2)).cards.push(inner);
+            },
+            DoctrineError::PoolInPool(at(3, Some(3))),
+        ),
+        (
+            "an empty pool",
+            |d| pool(card(d, 2)).cards.clear(),
+            DoctrineError::Pool(at(3, None)),
+        ),
+        (
+            "a pool with no order",
+            |d| pool(card(d, 2)).order = 0,
+            DoctrineError::Pool(at(3, None)),
+        ),
+        (
+            "the network in a pool",
+            |d| {
+                let network = play_card(steward_play::Play::Network(steward_play::Network {}));
+                pool(card(d, 2)).cards.push(network);
+            },
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
+            "no chooser outside a pool",
+            |d| {
+                if let steward_play::Play::CoverSeam(cover) = play(card(d, 3)) {
+                    cover.choose = None;
+                }
+            },
+            DoctrineError::Chooser(at(4, None)),
+        ),
+        (
+            "a chooser inside a pool",
+            |d| {
+                let pooled = &mut pool(card(d, 2)).cards[1];
+                if let steward_play::Play::TapVent(tap) = play(pooled) {
+                    tap.choose = Some(steward_play::Chooser { kind: 1 });
+                }
+            },
+            DoctrineError::Chooser(at(3, Some(2))),
+        ),
+        (
+            "a raid with no target",
+            |d| {
+                let pooled = &mut pool(card(d, 2)).cards[0];
+                if let steward_play::Play::Raid(raid) = play(pooled) {
+                    raid.target = 0;
+                }
+            },
+            DoctrineError::RaidTarget(at(3, Some(1))),
+        ),
+        (
+            "a Sentry with no site",
+            |d| sentry(d).site = None,
+            DoctrineError::Site(at(5, None)),
+        ),
+        (
+            "a vouch at no site",
+            |d| {
+                if let steward_play::Play::Vouch(vouch) = play(card(d, 5)) {
+                    vouch.site = Some(steward_play::Site { kind: 0 });
+                }
+            },
+            DoctrineError::Site(at(6, None)),
+        ),
+        (
+            "a Sentry with no rote",
+            |d| sentry(d).rotes.clear(),
+            DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "grades falling",
+            |d| sentry(d).rotes.reverse(),
+            DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "a rote that is no name",
+            |d| sentry(d).rotes[1].rote = "Sentry Kin".into(),
+            DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "the basic rote listed above another",
+            |d| {
+                sentry(d).rotes[0].rote = "sentry.kin".into();
+                sentry(d).rotes[1].rote = BASIC_SENTRY_ROTE.into();
+            },
+            DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "four rotes",
+            |d| {
+                let one = sentry(d).rotes[0].clone();
+                sentry(d).rotes.extend([one.clone(), one]);
+            },
+            DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "a second Spire",
+            |d| {
+                let spire = d.cards[0].clone();
+                d.cards.push(spire);
+            },
+            DoctrineError::Twice(at(8, None)),
+        ),
+        (
+            "a number no value names",
+            |d| sentry(d).rotes[0].grade = 7,
+            DoctrineError::UnknownValue(at(5, None), 7),
+        ),
+        (
+            "a vouch with no Sentry",
+            |d| {
+                d.cards.remove(4);
+            },
+            DoctrineError::VouchWithoutSentry(at(5, None)),
+        ),
+        (
+            "a vouch apart from its Sentry",
+            |d| card(d, 4).when = card(d, 1).when,
+            DoctrineError::VouchReadsApart(at(6, None)),
+        ),
+        (
+            "a vouch with only the basic rote to ride with",
+            |d| {
+                sentry(d).rotes.truncate(1);
+            },
+            DoctrineError::VouchUncarried(at(6, None)),
+        ),
+        (
+            "a vouch beside a Sentry that skips the vouched grade",
+            |d| sentry(d).rotes[1].grade = 3,
+            DoctrineError::VouchUncarried(at(6, None)),
+        ),
+    ]
+}
+
+#[test]
+fn the_good_doctrine_is_taken() {
+    let checked = check(&good()).expect("taken");
+    assert_eq!(checked.id(), "bastion");
+    assert_eq!(checked.cards().len(), 7);
+}
+
+#[test]
+fn every_refusal_is_reached_one_change_away() {
+    let mut reached = std::collections::BTreeSet::new();
+    for (what, change, refused) in changes() {
+        let mut doctrine = good();
+        change(&mut doctrine);
+        assert_eq!(check(&doctrine), Err(refused.clone()), "{what}");
+        reached.insert(variant(&refused));
+        // Each refusal says itself in a sentence that names its card.
+        let said = refused.to_string();
+        assert!(!said.is_empty(), "{what}");
+    }
+    assert_eq!(reached.len(), VARIANTS, "{reached:?}");
+}
+
+#[test]
+fn a_vouch_rides_with_the_sentry_when_both_read_alike() {
+    let mut doctrine = good();
+    let threat = card(&mut doctrine, 1).when;
+    card(&mut doctrine, 4).when = threat;
+    card(&mut doctrine, 5).when = threat;
+    assert!(check(&doctrine).is_ok());
+}
+
+#[test]
+fn the_rote_at_a_grade_is_the_highest_listed_at_or_below_it() {
+    let rotes = vec![
+        (Grade::Unkeyed, String::from(BASIC_SENTRY_ROTE)),
+        (Grade::Commissioned, String::from("sentry.mark")),
+    ];
+    assert_eq!(rote_at(&rotes, Grade::Unkeyed), Some(BASIC_SENTRY_ROTE));
+    assert_eq!(rote_at(&rotes, Grade::Vouched), Some(BASIC_SENTRY_ROTE));
+    assert_eq!(rote_at(&rotes, Grade::Commissioned), Some("sentry.mark"));
+    assert_eq!(rote_at(&rotes[1..], Grade::Vouched), None);
+}
+
+/// A small seeded generator: the walk is the same on every run and every
+/// system.
+struct Seeded(u64);
+
+impl Seeded {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 >> 33
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound.max(1)).expect("small")).expect("small")
+    }
+
+    fn number(&mut self) -> i32 {
+        i32::try_from(self.below(10)).expect("small") - 2
+    }
+}
+
+/// One random change, of the kinds the table makes and more.
+fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
+    let cards = doctrine.cards.len();
+    match rng.below(14) {
+        0 => {
+            if cards > 0 {
+                doctrine.cards.remove(rng.below(cards));
+            }
+        }
+        1 => {
+            if cards > 0 {
+                let copy = doctrine.cards[rng.below(cards)].clone();
+                let place = rng.below(cards + 1);
+                doctrine.cards.insert(place, copy);
+            }
+        }
+        2 => {
+            if cards > 1 {
+                doctrine.cards.swap(rng.below(cards), rng.below(cards));
+            }
+        }
+        3 => {
+            if cards > 0 {
+                let index = rng.below(cards);
+                let moved = doctrine.cards.remove(index);
+                let pooled = doctrine
+                    .cards
+                    .iter_mut()
+                    .find_map(|card| match card.act.as_mut() {
+                        Some(steward_card::Act::Pool(pool)) => Some(pool),
+                        _ => None,
+                    });
+                if let Some(pool) = pooled {
+                    pool.cards.push(moved);
+                }
+            }
+        }
+        4 => {
+            if cards > 0 {
+                let index = rng.below(cards);
+                doctrine.cards[index].when = match rng.below(3) {
+                    0 => None,
+                    1 => always(),
+                    _ => doctrine.cards[rng.below(cards)].when,
+                };
+            }
+        }
+        5 => {
+            if cards > 0 {
+                let index = rng.below(cards);
+                let label = match rng.below(4) {
+                    0 => String::new(),
+                    1 => "a\u{7}b".into(),
+                    2 => "x".repeat(MAX_LABEL_CHARS + rng.below(3)),
+                    _ => "a label".into(),
+                };
+                doctrine.cards[index].label = label;
+            }
+        }
+        6 => {
+            let number = rng.number();
+            for card in &mut doctrine.cards {
+                if let Some(steward_card::Act::Pool(pool)) = card.act.as_mut() {
+                    pool.order = number;
+                }
+            }
+        }
+        7 => {
+            let number = rng.number();
+            let index = rng.below(3);
+            for card in &mut doctrine.cards {
+                if let Some(steward_card::Act::Play(StewardPlay {
+                    play: Some(steward_play::Play::RaiseSentry(sentry)),
+                })) = card.act.as_mut()
+                    && let Some(rote) = sentry.rotes.get_mut(index)
+                {
+                    rote.grade = number;
+                }
+            }
+        }
+        8 => {
+            for card in &mut doctrine.cards {
+                if let Some(steward_card::Act::Play(StewardPlay {
+                    play: Some(steward_play::Play::RaiseSentry(sentry)),
+                })) = card.act.as_mut()
+                {
+                    match rng.below(4) {
+                        0 => sentry.rotes.clear(),
+                        1 => sentry.rotes.truncate(1),
+                        2 => sentry.rotes.reverse(),
+                        _ => {
+                            if let Some(rote) = sentry.rotes.last_mut() {
+                                rote.rote = "-bad".into();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        9 => {
+            let plays = [
+                steward_play::Play::RaiseSpire(steward_play::RaiseSpire {}),
+                steward_play::Play::Vouch(steward_play::Vouch {
+                    site: Some(steward_play::Site { kind: 1 }),
+                }),
+                steward_play::Play::Network(steward_play::Network {}),
+                steward_play::Play::CoverVent(steward_play::CoverVent { choose: None }),
+                steward_play::Play::SteppingStone(steward_play::SteppingStone {
+                    choose: Some(steward_play::Chooser { kind: rng.number() }),
+                }),
+                steward_play::Play::Raid(steward_play::Raid {
+                    target: rng.number(),
+                }),
+                steward_play::Play::SurveyPost(steward_play::SurveyPost {}),
+            ];
+            let play = plays[rng.below(plays.len())].clone();
+            let place = rng.below(cards + 1);
+            doctrine.cards.insert(place, play_card(play));
+        }
+        10 => {
+            doctrine.schema_version = match rng.below(3) {
+                0 => None,
+                1 => Some(SchemaVersion {
+                    major: 1,
+                    minor: u32::try_from(rng.below(3)).expect("small"),
+                }),
+                _ => Some(SchemaVersion { major: 2, minor: 0 }),
+            };
+        }
+        11 => {
+            doctrine.id = ["easy", "", "aux", "x.", "A", "a.b-c"][rng.below(6)].into();
+        }
+        12 => {
+            if cards > 0 {
+                let index = rng.below(cards);
+                doctrine.cards[index].act = match rng.below(3) {
+                    0 => None,
+                    1 => Some(steward_card::Act::Play(StewardPlay { play: None })),
+                    _ => Some(steward_card::Act::Pool(StewardPool {
+                        order: 1,
+                        cards: vec![doctrine.cards[rng.below(cards)].clone()],
+                    })),
+                };
+            }
+        }
+        _ => {
+            let long = "t".repeat(MAX_TITLE_CHARS + 1);
+            doctrine.title = ["", "T", "a\nb", long.as_str()][rng.below(4)].into();
+        }
+    }
+}
+
+#[test]
+fn only_the_typed_refusal_escapes() {
+    let mut rng = Seeded(0x5eed_d0c7);
+    let mut reached = std::collections::BTreeSet::new();
+    let mut taken = 0_u32;
+    for _ in 0..40_000 {
+        let mut doctrine = good();
+        for _ in 0..=rng.below(4) {
+            change_at_random(&mut doctrine, &mut rng);
+        }
+        match check(&doctrine) {
+            Ok(checked) => {
+                taken += 1;
+                // A doctrine taken is taken again, unchanged.
+                assert_eq!(check(&doctrine), Ok(checked));
+            }
+            Err(refused) => {
+                reached.insert(variant(&refused));
+            }
+        }
+    }
+    assert!(taken > 0, "the walk takes some doctrines");
+    // The walk reaches nearly every refusal; the table above reaches all.
+    assert!(reached.len() >= VARIANTS - 4, "{reached:?}");
+}

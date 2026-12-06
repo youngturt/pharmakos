@@ -1,0 +1,412 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// CONTRACT FILE: changes need owner approval.
+//
+// The doctrine: the Steward's list (decisions-log item 290 (1); S4's plan,
+// section 8.4, lane `doc0`). One card grammar runs at three clocks: a
+// machine's rote every beat of a Push (`Rote`, in playbook.proto), the
+// Keybearer's playbook over a Push (`Playbook`), and the Steward's doctrine
+// once a Lull, here. "The Steward" is the spec's in-world name for the
+// operator: the mind that writes a seat's orders for the round.
+//
+// A doctrine is data with a closed vocabulary, as a playbook and a rote are
+// (AGENTS.md sections 2 and 7): no verb in it reads a path, opens a socket or
+// loads code. It is read by the built-in operator in a Lull and never by the
+// sim, and it is never sealed: its only output is a playbook, which is
+// checked by the Ledger at FULL depth through `submit_plan`, as a player's
+// is. So a doctrine can do nothing a playbook cannot. It holds no weight, no
+// breadth and no safe value: the operator's weights, how many candidates it
+// weighs and how much of the segment a route fills are the mind's (Easy's,
+// and from S5 Normal's, Hard's and a commander's rank), and the safe
+// playbook stays outside every doctrine.
+//
+// On disk a doctrine is a JSONC file, canonical proto JSON for `Doctrine`
+// plus comments, as a rote is: `library/doctrines/<id>.jsonc` ships the
+// built-in opponents (Easy among them), and the file's name less `.jsonc` is
+// its `id`. The conventions of playbook.proto's header hold here: enums are
+// nested and their zero values are errors, never defaults; every field the
+// comments call required is refused when missing, never defaulted; a
+// doctrine with a field this build does not name is refused, never stripped.
+// Every rule these comments state is checked in one place,
+// `pharmakos_proto::doctrine::check`, whose refusal names the card: the
+// operator and the library's reader call it, and the gateway from S4's
+// `doc2`, which lists the library's doctrines.
+//
+// THE GRAMMAR. A doctrine is a list of cards, read from the top once a Lull.
+// A card has a label, one reading (`when`) and one act: a play, or a pool of
+// cards. Each true card's play is funded from the round's one purse in card
+// order, while the route has room (the mind's share of the segment): the
+// Steward's one channel is the route, as a gun's two channels are fire and
+// signal. A pool is a run of cards whose plays compete for the room by the
+// pool's order (Easy's "best worth for time", spec section 14); the winners
+// take the pool's place in the list. A list with no pool is a strict
+// priority list, the teaching form.
+//
+// A PLAY KNOWS WHEN IT HAS NOTHING TO DO. Each play is one engine word,
+// written once in Rust in the operator, with the preconditions of its own
+// kind built in: the Spire play queues nothing without the licence or with a
+// Spire standing, a guard post is not placed twice, a feature already
+// covered is not covered again. A card's `when` is the author's own gate on
+// top of that. `always` is the reading of a card the author does not gate.
+//
+// THE THREE LOCKS (S4's plan, section 8; proposal section 3.2). A word's
+// level (may a doctrine use it at all) is this schema's: a reading or play
+// that is not here is refused at load. A play whose machine needs a grade of
+// holdfast the Stake has not reached writes nothing there, as a rote's card
+// above the grade is skipped. A word the seat has not earned (research, M5)
+// arrives with M5, additively.
+//
+// THE BOUNDS. At most 16 cards, every card counted, a pool's own card and
+// each card in it; a label of at most 120 characters and a title of at most
+// 64, each one line; a note of at most 2,000 characters. A line holds no
+// character a quote of a player's text escapes (the control characters, the
+// line and paragraph separators, the marks that reorder text and the
+// characters that hide it: `pharmakos_proto::json::grammar::HIDDEN`), and a
+// note holds none but the line break.
+// The card bound is a value the owner settles at M2's tag (the marker beside
+// `MAX_STEWARD_CARDS`).
+//
+// Fields are added, never renumbered or reused (AGENTS.md section 5). A new
+// reading or play takes the next number in its oneof.
+
+syntax = "proto3";
+
+package gp.v1;
+
+import "gp/v1/playbook.proto";
+
+// The whole file: one Steward's list.
+message Doctrine {
+  // Required: major 1, and a minor no later than this build's (0). Rejected
+  // otherwise, as a playbook's is.
+  SchemaVersion schema_version = 1;
+
+  // The doctrine's name: its file's name less `.jsonc`, a name the library
+  // may hold, as a rote's (decisions-log item 263): 1 to 48 of `a`-`z`,
+  // `0`-`9`, `.`, `_` and `-`, starting with a letter or a digit, not ending
+  // in `.`, and not a Windows device name. Required.
+  string id = 2;
+
+  // A short title for the lobby's chooser and the editor: "Easy",
+  // "Bastion". Required.
+  string title = 3;
+
+  // What the doctrine does, and its weakness, in the player's words, shown
+  // where its cards are. May be empty.
+  string note = 4;
+
+  // The cards, read from the top. At least one.
+  repeated StewardCard cards = 5;
+}
+
+// One card of the Steward's list: "when this reading, do that".
+message StewardCard {
+  // The author's label, shown in the editor and in the advice's "why". May
+  // be empty: a card is always also named by its place in its list, from 1.
+  string label = 1;
+
+  // The reading that makes the card act. Required.
+  SituationReading when = 2;
+
+  // What the card does. Required: one of the two. A oneof's name is not a
+  // member in canonical JSON, so a card writes its play or its pool
+  // directly: `{"label": "the Spire", "when": {"always": {}}, "play":
+  // {"raise_spire": {}}}`.
+  oneof act {
+    // One play.
+    StewardPlay play = 3;
+
+    // A run of cards whose plays compete for the route's room by the pool's
+    // order. A pool holds no pool: one inside another is refused at load.
+    StewardPool pool = 4;
+  }
+}
+
+// A run of cards ranked together (spec section 14's candidates). Only the
+// plays that offer candidates may stand in a pool: `guard_core`,
+// `survey_post`, `raid`, `cover_seam`, `cover_vent`, `tap_vent` and
+// `stepping_stone`. The engine's plays at the core (`raise_spire`,
+// `raise_sentry`, `vouch`, `network`) offer none to rank, and one in a pool
+// is refused at load.
+message StewardPool {
+  // How the pool's candidates are ranked. Required.
+  Order order = 1;
+
+  // The cards, at least one. Each true card's play offers its candidates
+  // (every seam a cover play could cover, every raid target a raid could
+  // take), and the pool funds them in its order while the route has room.
+  repeated StewardCard cards = 2;
+
+  enum Order {
+    ORDER_UNSPECIFIED = 0;
+
+    // Worth over time: what a candidate earns, per game millisecond of the
+    // route it takes (spec section 14, Easy's ranking). The weights it reads
+    // are the mind's, never the doctrine's.
+    BEST_WORTH_FOR_TIME = 1;
+  }
+}
+
+// What a Steward card reads: only what the seat is told in the Lull, as the
+// operator reads it through the gateway (its own feed, its own view, its
+// sightings). One oneof, extended at the end. Where a reading means what a
+// playbook predicate means, it is that predicate, with its name and words.
+message SituationReading {
+  oneof reading {
+    // Always true: the card is gated only by its play's own preconditions.
+    Always always = 1;
+
+    // An enemy the seat sees threatens its core: armed enemy units or
+    // structures in the seat's sightings near enough to the core to strike
+    // it (the operator's `core_threat`, its threat points above none).
+    ThreatAtCore threat_at_core = 2;
+
+    // The seat's sightings of every enemy beacon it has seen are older than
+    // the rules table's `verifier.reach_memory_ms`, or it has none: what it
+    // knows of where its enemy stands has gone stale.
+    SightingsStale sightings_stale = 3;
+
+    // The seat holds this licence (the Ledger's grant at a settlement).
+    LicenceHeld licence_held = 4;
+
+    // The seat's treasury, in whole $, as the playbook predicate reads it.
+    Treasury treasury = 5;
+
+    // Supply less draw, in whole kW, as the playbook predicate reads it.
+    KwHeadroom kw_headroom = 6;
+
+    // The round about to be played, from 1.
+    RoundNumber round = 7;
+  }
+
+  // Always true.
+  message Always {}
+
+  // True while the seat's core is threatened by an enemy it sees.
+  message ThreatAtCore {}
+
+  // True while what the seat knows of its enemies' beacons is stale or
+  // missing.
+  message SightingsStale {}
+
+  // True while the seat holds `licence`.
+  message LicenceHeld {
+    // Required.
+    Licence licence = 1;
+  }
+
+  // The round about to be played, compared with a whole number.
+  message RoundNumber {
+    // Required.
+    IntCompare round = 1;
+  }
+}
+
+// One play: an engine word that adds steps to the round's route. One oneof,
+// extended at the end. Each play's own preconditions are its own (the header,
+// "A play knows when it has nothing to do").
+message StewardPlay {
+  oneof play {
+    // Queue the Resonance Spire at the core: only while the seat holds the
+    // licence, no Spire of the seat's stands or is going up, and the grid's
+    // headroom carries its draw. Funded in its card's place, as every play
+    // is. At most one card of a doctrine raises the Spire.
+    RaiseSpire raise_spire = 1;
+
+    // Place a Defend post beside the core that guards it and the commander
+    // (the Defend the Core template): only while no Defend beacon of the
+    // seat's stands inside the core's sphere. It takes no chooser: outside a
+    // pool, as inside one, it is ranked by worth over time.
+    GuardCore guard_core = 2;
+
+    // Place a Survey post beside the core whose scouts look over the ground
+    // away from it (spec section 14's Survey post): only while what the seat
+    // knows of its enemies' beacons is stale or missing, and no Survey
+    // beacon of the seat's stands beside the core. It takes no chooser, as
+    // `guard_core`.
+    SurveyPost survey_post = 3;
+
+    // Place an Attack post beside the core whose raiders raid a target the
+    // seat knows (the Raid an Enemy Beacon template). It takes no chooser:
+    // outside a pool its card funds the target worth most over time.
+    Raid raid = 4;
+
+    // Place a Mine beacon covering a live seam no beacon of the seat's
+    // covers.
+    CoverSeam cover_seam = 5;
+
+    // Place a Build beacon covering a live vent no beacon of the seat's
+    // covers, its first Build target a Generator on the vent.
+    CoverVent cover_vent = 6;
+
+    // Add a Generator on a vent an own beacon's sphere covers to that
+    // beacon's Build list.
+    TapVent tap_vent = 7;
+
+    // Place a beacon toward a far feature no site the seat's spheres allow
+    // covers yet, so a later round covers it from there.
+    SteppingStone stepping_stone = 8;
+
+    // Raise a Sentry, sited where the seat's own units do not walk, on the
+    // rote its Stake's grade allows. At most one card of a doctrine raises
+    // the Sentry.
+    RaiseSentry raise_sentry = 9;
+
+    // Vouch by hand for a Stake the Ledger has entered, at a visit. At most
+    // one card of a doctrine vouches; see `Vouch` for what it needs.
+    Vouch vouch = 10;
+
+    // Join the core and one Stake beside it on the seat's roll and by buried
+    // cable: commission both, and lay the cable from the core. At most one
+    // card of a doctrine networks.
+    Network network = 11;
+  }
+
+  // A choice among a play's candidates, for a card outside a pool. Inside a
+  // pool the pool's order ranks them, and a chooser there is refused at
+  // load.
+  message Chooser {
+    // Required.
+    Kind kind = 1;
+
+    enum Kind {
+      KIND_UNSPECIFIED = 0;
+
+      // The candidate the commander reaches soonest (the gateway's
+      // `estimate_route`).
+      NEAREST = 1;
+
+      // The richest feature; ties to the nearest.
+      RICHEST = 2;
+
+      // Worth over time, as a pool of this one play ranks.
+      BEST_WORTH_FOR_TIME = 3;
+    }
+  }
+
+  // Where a play acts.
+  message Site {
+    // Required.
+    Kind kind = 1;
+
+    enum Kind {
+      KIND_UNSPECIFIED = 0;
+
+      // At the seat's core. Other sites (every Stake, a Stake by handle) are
+      // added as values when the operator places machines away from its
+      // core.
+      CORE = 1;
+    }
+  }
+
+  // Queue the Spire at the core.
+  message RaiseSpire {}
+
+  // A Defend post beside the core.
+  message GuardCore {}
+
+  // A Survey post beside the core.
+  message SurveyPost {}
+
+  // A raid.
+  message Raid {
+    // Which target. Required.
+    Target target = 1;
+
+    enum Target {
+      TARGET_UNSPECIFIED = 0;
+
+      // An enemy beacon the seat sees freshly, or an enemy commander it sees
+      // now; once a Survey post stands beside the core, the place the seat
+      // last saw an enemy beacon whose sighting has gone stale (decisions-log
+      // item 278). Easy's raid.
+      FRESH_OR_LAST_SEEN = 1;
+    }
+  }
+
+  // Cover a seam with a Mine beacon.
+  message CoverSeam {
+    // Outside a pool, which seam. Required there; refused inside a pool.
+    Chooser choose = 1;
+  }
+
+  // Cover a vent with a Build beacon and a Generator.
+  message CoverVent {
+    // Outside a pool, which vent. Required there; refused inside a pool.
+    Chooser choose = 1;
+  }
+
+  // Tap a covered vent.
+  message TapVent {
+    // Outside a pool, which vent. Required there; refused inside a pool.
+    Chooser choose = 1;
+  }
+
+  // A stepping stone toward a far feature.
+  message SteppingStone {
+    // Outside a pool, toward which feature. Required there; refused inside
+    // a pool.
+    Chooser choose = 1;
+  }
+
+  // Raise a Sentry.
+  message RaiseSentry {
+    // Where. Required.
+    Site site = 1;
+
+    // The rote the Sentry runs at each grade of holdfast its Stake may hold,
+    // by the library's rote id: at least one, the grades set and rising, the
+    // first at the lowest grade listed. A Sentry at a Stake whose grade in
+    // force has a rote here is installed with it, the highest grade at or
+    // below the grade in force; a Sentry whose grade names none keeps the
+    // rote it runs. `sentry.basic` is never installed: every Sentry runs it
+    // until another is, so it is listed, if at all, only first; listed above
+    // another it could never be, and is refused at load. Each id is a name
+    // the library may hold, and where a
+    // doctrine is read beside the library (a scenario's seat), a rote it
+    // ships for the `sentry` machine.
+    repeated GradeRote rotes = 2;
+  }
+
+  // One grade's rote.
+  message GradeRote {
+    // The grade, as the holdfast record reads it. Required.
+    Grade grade = 1;
+
+    // The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`.
+    // Required.
+    string rote = 2;
+
+    enum Grade {
+      GRADE_UNSPECIFIED = 0;
+
+      // No grade pressed: the machine's built-in default (holdfast.md
+      // section 3).
+      UNKEYED = 1;
+
+      // A vouch by hand stands in the Stake's record.
+      VOUCHED = 2;
+
+      // The Stake is on the seat's roll.
+      COMMISSIONED = 3;
+    }
+  }
+
+  // Vouch by hand, at a visit, once the Ledger has entered the Stake and
+  // while its record holds no vouch. The vouch is written in the Sentry's
+  // visit to the core, beside the rote it installs there, so a doctrine
+  // that vouches has a `raise_sentry` card that reads `always` or reads as
+  // the vouch's card does, and whose rote at the vouched grade (the highest
+  // listed at or below VOUCHED) is one other than `sentry.basic`. Refused
+  // at load otherwise: a vouch that could never be written.
+  message Vouch {
+    // Where. Required.
+    Site site = 1;
+  }
+
+  // The core and its partner on the roll, joined by cable (decisions-log
+  // item 271): the partner is the seat's own Stake nearest the core within
+  // its sphere whose record holds a vouch or which the Ledger has entered.
+  message Network {}
+}

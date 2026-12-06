@@ -60,7 +60,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-132 messages. A field's name is the one the canonical form writes, which is
+156 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -270,6 +270,13 @@ gp.v1.DefendSettings
   reserved 6
   reserved 7 to 15
   reserved auto_fortify, unit_mix
+
+gp.v1.Doctrine
+  schema_version               1   gp.v1.SchemaVersion
+  id                           2   string
+  title                        3   string
+  note                         4   string
+  cards                        5   repeated gp.v1.StewardCard
 
 gp.v1.EnemyBeaconKnown
   freshness                    1   gp.v1.Freshness
@@ -778,6 +785,28 @@ gp.v1.SeamPick
 gp.v1.SegmentElapsed
   ms                           1   gp.v1.IntCompare
 
+gp.v1.SituationReading
+  oneof: reading
+  always                       1   gp.v1.SituationReading.Always
+  threat_at_core               2   gp.v1.SituationReading.ThreatAtCore
+  sightings_stale              3   gp.v1.SituationReading.SightingsStale
+  licence_held                 4   gp.v1.SituationReading.LicenceHeld
+  treasury                     5   gp.v1.Treasury
+  kw_headroom                  6   gp.v1.KwHeadroom
+  round                        7   gp.v1.SituationReading.RoundNumber
+
+gp.v1.SituationReading.Always
+
+gp.v1.SituationReading.LicenceHeld
+  licence                      1   gp.v1.Licence
+
+gp.v1.SituationReading.RoundNumber
+  round                        1   gp.v1.IntCompare
+
+gp.v1.SituationReading.SightingsStale
+
+gp.v1.SituationReading.ThreatAtCore
+
 gp.v1.Step
   oneof: kind
   label                        1   string
@@ -802,6 +831,71 @@ gp.v1.Step
 
 gp.v1.StepReached
   label                        1   string
+
+gp.v1.StewardCard
+  oneof: act
+  label                        1   string
+  when                         2   gp.v1.SituationReading
+  play                         3   gp.v1.StewardPlay
+  pool                         4   gp.v1.StewardPool
+
+gp.v1.StewardPlay
+  oneof: play
+  raise_spire                  1   gp.v1.StewardPlay.RaiseSpire
+  guard_core                   2   gp.v1.StewardPlay.GuardCore
+  survey_post                  3   gp.v1.StewardPlay.SurveyPost
+  raid                         4   gp.v1.StewardPlay.Raid
+  cover_seam                   5   gp.v1.StewardPlay.CoverSeam
+  cover_vent                   6   gp.v1.StewardPlay.CoverVent
+  tap_vent                     7   gp.v1.StewardPlay.TapVent
+  stepping_stone               8   gp.v1.StewardPlay.SteppingStone
+  raise_sentry                 9   gp.v1.StewardPlay.RaiseSentry
+  vouch                        10  gp.v1.StewardPlay.Vouch
+  network                      11  gp.v1.StewardPlay.Network
+
+gp.v1.StewardPlay.Chooser
+  kind                         1   gp.v1.StewardPlay.Chooser.Kind
+
+gp.v1.StewardPlay.CoverSeam
+  choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.CoverVent
+  choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.GradeRote
+  grade                        1   gp.v1.StewardPlay.GradeRote.Grade
+  rote                         2   string
+
+gp.v1.StewardPlay.GuardCore
+
+gp.v1.StewardPlay.Network
+
+gp.v1.StewardPlay.Raid
+  target                       1   gp.v1.StewardPlay.Raid.Target
+
+gp.v1.StewardPlay.RaiseSentry
+  site                         1   gp.v1.StewardPlay.Site
+  rotes                        2   repeated gp.v1.StewardPlay.GradeRote
+
+gp.v1.StewardPlay.RaiseSpire
+
+gp.v1.StewardPlay.Site
+  kind                         1   gp.v1.StewardPlay.Site.Kind
+
+gp.v1.StewardPlay.SteppingStone
+  choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.SurveyPost
+
+gp.v1.StewardPlay.TapVent
+  choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.Vouch
+  site                         1   gp.v1.StewardPlay.Site
+
+gp.v1.StewardPool
+  order                        1   gp.v1.StewardPool.Order
+  cards                        2   repeated gp.v1.StewardCard
 
 gp.v1.SurveySettings
   oneof: _scout_count
@@ -846,7 +940,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-24 of them. JSON spells an enum by value name.
+29 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -994,6 +1088,30 @@ gp.v1.RulesTable.Match.FirstRound
   COLD_START                       1
   HOME_VOUCHED                     2
   WARM_START                       3
+
+gp.v1.StewardPlay.Chooser.Kind
+  KIND_UNSPECIFIED                 0
+  NEAREST                          1
+  RICHEST                          2
+  BEST_WORTH_FOR_TIME              3
+
+gp.v1.StewardPlay.GradeRote.Grade
+  GRADE_UNSPECIFIED                0
+  UNKEYED                          1
+  VOUCHED                          2
+  COMMISSIONED                     3
+
+gp.v1.StewardPlay.Raid.Target
+  TARGET_UNSPECIFIED               0
+  FRESH_OR_LAST_SEEN               1
+
+gp.v1.StewardPlay.Site.Kind
+  KIND_UNSPECIFIED                 0
+  CORE                             1
+
+gp.v1.StewardPool.Order
+  ORDER_UNSPECIFIED                0
+  BEST_WORTH_FOR_TIME              1
 
 
 ## Diagnostics
