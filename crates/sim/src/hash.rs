@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The plan fingerprint (decisions-log item 77; the register's S1-42).
+//! The plan fingerprint (decisions-log item 77; the register's S1-42), and
+//! beside it the doctrine fingerprint ([`doctrine_fingerprint`], decisions-log
+//! item 294), the same digest over a domain of its own.
 //!
 //! `gp.v1.Meta.fingerprint` is
 //!
@@ -34,7 +36,7 @@
 //! `meta.fingerprint` left out, which is [`canonical_input`]'s clearing, and
 //! each piece of them is hashed as it is written
 //! ([`json::write_wire_into`]), so the fingerprint takes a fixed amount of
-//! memory whatever the playbook's size. It is the only fingerprint
+//! memory whatever the playbook's size. It is the only plan fingerprint
 //! function: a message-encoding `plan_fingerprint(&Playbook)` stood beside it
 //! until S3's `fpstream` part 2, and was deleted once no shipped code called
 //! it, so a caller holding only a message cannot take a fingerprint without
@@ -74,6 +76,22 @@ impl core::fmt::Display for FingerprintError {
 }
 
 impl std::error::Error for FingerprintError {}
+
+/// The doctrine fingerprint (S4's `seat1`, decisions-log item 294): xxh3-64
+/// at the project's one seed over
+/// [`pharmakos_proto::fingerprint::DOCTRINE_FINGERPRINT_DOMAIN`] followed by
+/// `canonical`, the doctrine's canonical JSON
+/// ([`pharmakos_proto::fingerprint::doctrine_canonical_input`]). The same
+/// digest as the plan fingerprint's and the state hash's, with a domain of
+/// its own; `tests/vectors.rs`' `the_doctrine_fingerprint_is_unmoved` holds
+/// its value, which a save written with it records.
+#[must_use]
+pub fn doctrine_fingerprint(canonical: &[u8]) -> u64 {
+    let mut digest = StreamingDigest::new();
+    digest.update(pharmakos_proto::fingerprint::DOCTRINE_FINGERPRINT_DOMAIN);
+    digest.update(canonical);
+    digest.finish()
+}
 
 /// The fingerprint's digest, begun with [`PLAN_FINGERPRINT_DOMAIN`]: a sink for
 /// the canonical text, each piece hashed as it is handed over.

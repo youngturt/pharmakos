@@ -184,6 +184,7 @@ fn config_of(match_id: &str) -> Config {
         round_limit: ROUNDS,
         preset: pharmakos_gateway::probation::Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     }
 }
 
@@ -195,6 +196,7 @@ fn through_the_file(match_id: &str, saved: &SavedMatch) -> SavedMatch {
     let text = Save {
         stamp: Stamp::current(hash),
         config: config.clone(),
+        doctrines: Vec::new(),
         state: saved.clone(),
     }
     .render();

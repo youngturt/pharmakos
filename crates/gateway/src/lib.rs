@@ -136,6 +136,7 @@ pub mod audit;
 pub mod cache;
 pub mod caption;
 pub mod detail;
+pub mod doctrine;
 pub mod error;
 pub mod feed;
 pub mod fog;

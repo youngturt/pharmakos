@@ -530,6 +530,12 @@ impl core::fmt::Display for DoctrineError {
 
 impl std::error::Error for DoctrineError {}
 
+// Its words are the engine's: places, numbers and this crate's own names,
+// never a label or any other text read from the doctrine (S4's `seat1`: the
+// gateway says why a recorded doctrine is refused).
+impl crate::json::grammar::EngineWords for DoctrineError {}
+impl crate::json::grammar::door::EngineSeal for DoctrineError {}
+
 /// Check `doctrine`.
 ///
 /// # Errors

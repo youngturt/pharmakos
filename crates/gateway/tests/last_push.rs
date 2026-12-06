@@ -649,11 +649,13 @@ fn an_ended_match_leaves_an_ended_save_that_does_not_resume() {
         round_limit: ROUNDS,
         preset: pharmakos_gateway::probation::Preset::Custom,
         first_round: None,
+        doctrines: Vec::new(),
     };
     let hash = support::rules().rules_hash();
     let text = Save {
         stamp: Stamp::current(hash),
         config: config.clone(),
+        doctrines: Vec::new(),
         state: ended.clone(),
     }
     .render();

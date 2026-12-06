@@ -182,7 +182,18 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// **additive**: a version-7 or older save still loads ([`MEMO_ROUND_ABSENT`])
 /// with every memo's round `None`, which a version-8 save writes as `null`
 /// and the recap tells as no round, never one guessed.
-pub const SAVE_FORMAT_VERSION: u32 = 8;
+///
+/// **9 is S4's `seat1`** (decisions-log item 294): a save records the
+/// doctrine each built-in seat the lobby chose one for plays, `doctrines`,
+/// each its seat, its id, its fingerprint and its canonical text, and a
+/// resume plays that text, never the library's again. It is **additive**: a
+/// version-8 or older save still loads ([`DOCTRINE_ABSENT`]) with no
+/// doctrine, every built-in seat Easy's own, as every such match was.
+pub const SAVE_FORMAT_VERSION: u32 = 9;
+
+/// The last format version written before a save recorded the built-in
+/// seats' doctrines: still read, every built-in seat playing Easy's own.
+pub const DOCTRINE_ABSENT: u32 = 8;
 
 /// The last format version written before each memo carried its round:
 /// still read, with every memo's round `None`.
@@ -421,6 +432,9 @@ pub struct Save {
     pub stamp: Stamp,
     /// The config line the match was hosted with.
     pub config: Config,
+    /// The doctrines its built-in seats play, by seat (S4's `seat1`): what a
+    /// resume plays, never the library's again. Empty before version 9.
+    pub doctrines: Vec<crate::doctrine::SeatDoctrine>,
     /// The match itself.
     pub state: SavedMatch,
 }
@@ -470,6 +484,7 @@ impl Save {
         let config = match config {
             Json::Object(mut members)
                 if self.stamp.format_version == SAVE_FORMAT_VERSION
+                    || self.stamp.format_version == DOCTRINE_ABSENT
                     || self.stamp.format_version == MEMO_ROUND_ABSENT
                     || self.stamp.format_version == PLACE_ABSENT =>
             {
@@ -510,6 +525,28 @@ impl Save {
         if let Some(last_push) = &self.state.last_push {
             entries.push(("last_push", last_push.render_as(self.stamp.format_version)));
         }
+        // Version 9's member (S4's `seat1`): written by a save of that
+        // version, and by an older one only if it holds a doctrine, which no
+        // older version wrote: written rather than dropped, it is refused
+        // when the save is read.
+        if self.stamp.format_version == SAVE_FORMAT_VERSION || !self.doctrines.is_empty() {
+            entries.push((
+                "doctrines",
+                Json::Array(
+                    self.doctrines
+                        .iter()
+                        .map(|played| {
+                            object(vec![
+                                ("seat", number(played.seat)),
+                                ("id", Json::String(played.id.clone())),
+                                ("fingerprint", hex64(played.fingerprint)),
+                                ("doctrine", Json::String(played.canonical.clone())),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ));
+        }
         json::write(&object(entries))
     }
 
@@ -542,6 +579,7 @@ impl Save {
             )));
         }
         if format_version != SAVE_FORMAT_VERSION
+            && format_version != DOCTRINE_ABSENT
             && format_version != MEMO_ROUND_ABSENT
             && format_version != PLACE_ABSENT
             && format_version != FIRST_ROUND_ABSENT
@@ -563,7 +601,12 @@ impl Save {
             snapshot_version: u32_at(stamp_json, "snapshot_version")?,
         };
 
-        let config = parse_config(member(&root, "config")?, format_version)?;
+        let mut config = parse_config(member(&root, "config")?, format_version)?;
+        let doctrines = parse_doctrines(&root, format_version, &config)?;
+        config.doctrines = doctrines
+            .iter()
+            .map(|played| (played.seat, played.id.clone()))
+            .collect();
 
         let boundary = Boundary::from_name(string_at(&root, "boundary")?)
             .ok_or_else(|| damaged("its boundary is not `sealed`, `lull` or `ended`"))?;
@@ -580,8 +623,8 @@ impl Save {
         let last_push = match (format_version, root.get("last_push")) {
             (LAST_PUSH_ABSENT, None) => None,
             (
-                SAVE_FORMAT_VERSION | MEMO_ROUND_ABSENT | PLACE_ABSENT | FIRST_ROUND_ABSENT
-                | SENTRY_FIRE_ABSENT,
+                SAVE_FORMAT_VERSION | DOCTRINE_ABSENT | MEMO_ROUND_ABSENT | PLACE_ABSENT
+                | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT,
                 Some(member),
             ) => Some(LastPush::parse_as(member, format_version)?),
             (LAST_PUSH_ABSENT, Some(_)) => {
@@ -593,35 +636,11 @@ impl Save {
             (_, _) => return Err(damaged("it has no `last_push`")),
         };
         let round = u32_at(&root, "round")?;
-        // A memo is issued in a Push (or the drain that closes it), so at a
-        // `sealed` or `lull` boundary, which open a round before its Push,
-        // every memo is an earlier round's; at `ended` the last round's Push
-        // has run, so it may be the save's own round.
-        let last = match boundary {
-            Boundary::Ended => round,
-            Boundary::Sealed | Boundary::Lull => round.saturating_sub(1),
-        };
-        for seat in &seats {
-            for issued in &seat.memos {
-                if let Some(issued_in) = issued.round
-                    && !(1..=last).contains(&issued_in)
-                {
-                    return Err(damaged(said!(
-                        "seat {}'s memo `{}` names round {}, and a `{}` save of round {} holds \
-                         memos of rounds 1 to {} only",
-                        seat.seat,
-                        issued.memo.name(),
-                        issued_in,
-                        boundary.name(),
-                        round,
-                        last
-                    )));
-                }
-            }
-        }
+        check_memo_rounds(&seats, boundary, round)?;
         Ok(Save {
             stamp,
             config,
+            doctrines,
             state: SavedMatch {
                 boundary,
                 round,
@@ -757,6 +776,32 @@ impl Save {
                 show(config.first_round),
             ));
         }
+        // S4's `seat1`: the same doctrine ids at the same seats. The saved
+        // text is what the match plays; the line only repeats the names.
+        if saved.doctrines != config.doctrines {
+            let show = |doctrines: &[(u8, String)]| {
+                if doctrines.is_empty() {
+                    return String::from("-");
+                }
+                doctrines
+                    .iter()
+                    .map(|(seat, id)| format!("{seat}:{id}"))
+                    .collect::<Vec<String>>()
+                    .join(",")
+            };
+            return Err(differs(
+                "doctrines",
+                show(&saved.doctrines),
+                show(&config.doctrines),
+            ));
+        }
+        self.check_memo_seats()
+    }
+
+    /// The Ledger's memos are the person's seat's in a Probation match, and
+    /// nobody else's (S3's plan, E5).
+    fn check_memo_seats(&self) -> Result<(), Error> {
+        let saved = &self.config;
         // The Ledger's memos go to the person's seat of a Probation match and
         // to nobody else (S3's plan, E5): a save holding one anywhere else is
         // not one this gateway wrote.
@@ -780,6 +825,91 @@ impl Save {
         }
         Ok(())
     }
+}
+
+/// Every memo a save holds was issued in a round the save has played
+/// through: at a `sealed` or `lull` boundary an earlier round's, at `ended`
+/// any round up to its own.
+fn check_memo_rounds(seats: &[SavedSeat], boundary: Boundary, round: u32) -> Result<(), Error> {
+    // A memo is issued in a Push (or the drain that closes it), so at a
+    // `sealed` or `lull` boundary, which open a round before its Push,
+    // every memo is an earlier round's; at `ended` the last round's Push
+    // has run, so it may be the save's own round.
+    let last = match boundary {
+        Boundary::Ended => round,
+        Boundary::Sealed | Boundary::Lull => round.saturating_sub(1),
+    };
+    for seat in seats {
+        for issued in &seat.memos {
+            if let Some(issued_in) = issued.round
+                && !(1..=last).contains(&issued_in)
+            {
+                return Err(damaged(said!(
+                    "seat {}'s memo `{}` names round {}, and a `{}` save of round {} holds \
+                     memos of rounds 1 to {} only",
+                    seat.seat,
+                    issued.memo.name(),
+                    issued_in,
+                    boundary.name(),
+                    round,
+                    last
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether a save of `format_version` writes each memo with its round:
+/// version 8 and later (decisions-log item 285).
+const fn memos_carry_rounds(format_version: u32) -> bool {
+    format_version == SAVE_FORMAT_VERSION || format_version == DOCTRINE_ABSENT
+}
+
+/// The built-in seats' doctrines a save recorded (S4's `seat1`): required
+/// from version 9, each read back through the one check and its fingerprint
+/// taken again ([`crate::doctrine::SeatDoctrine::from_record`]), by seat,
+/// each seat at most once and no seat the person's or past the match's;
+/// absent before it, where every built-in seat played Easy's own.
+fn parse_doctrines(
+    root: &Json,
+    format_version: u32,
+    config: &Config,
+) -> Result<Vec<crate::doctrine::SeatDoctrine>, Error> {
+    if format_version != SAVE_FORMAT_VERSION {
+        if root.get("doctrines").is_some() {
+            return Err(damaged(said!(
+                "it is format version {} and records the seats' doctrines, which that version \
+                 never wrote",
+                format_version
+            )));
+        }
+        return Ok(Vec::new());
+    }
+    let mut doctrines: Vec<crate::doctrine::SeatDoctrine> = Vec::new();
+    for recorded in array_at(root, "doctrines")? {
+        let seat = u8::try_from(integer(member(recorded, "seat")?, "seat")?)
+            .map_err(|_| damaged("a doctrine's seat is not a seat"))?;
+        if u32::from(seat) >= config.seats || config.human_seat == Some(seat) {
+            return Err(damaged(said!(
+                "it records a doctrine for seat {}, which is no built-in seat of the match",
+                seat
+            )));
+        }
+        if doctrines.iter().any(|played| played.seat == seat) {
+            return Err(damaged(said!("it records two doctrines for seat {}", seat)));
+        }
+        let played = crate::doctrine::SeatDoctrine::from_record(
+            seat,
+            string_at(recorded, "id")?,
+            string_at(recorded, "doctrine")?,
+            hex64_at(recorded, "fingerprint")?,
+        )
+        .map_err(|error| damaged(error.said()))?;
+        doctrines.push(played);
+    }
+    doctrines.sort_by_key(|played| played.seat);
+    Ok(doctrines)
 }
 
 /// A save's config: the match's values, as the config line spells them, and
@@ -814,6 +944,7 @@ fn parse_config(config_json: &Json, format_version: u32) -> Result<Config, Error
         preset: Preset::parse(string_at(config_json, "preset")?)
             .map_err(|error| damaged(error.said()))?,
         first_round: first_round_at(config_json, format_version)?,
+        doctrines: Vec::new(),
     })
 }
 
@@ -825,6 +956,7 @@ fn first_round_at(
     format_version: u32,
 ) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
     if format_version != SAVE_FORMAT_VERSION
+        && format_version != DOCTRINE_ABSENT
         && format_version != MEMO_ROUND_ABSENT
         && format_version != PLACE_ABSENT
     {
@@ -894,7 +1026,7 @@ fn seat_json(seat: &SavedSeat, format_version: u32) -> Json {
         .iter()
         .map(|issued| {
             let name = Json::String(String::from(issued.memo.name()));
-            if format_version == SAVE_FORMAT_VERSION {
+            if memos_carry_rounds(format_version) {
                 object(vec![
                     ("memo", name),
                     (
@@ -1001,13 +1133,13 @@ fn parse_memos(value: &Json, seat: u8, format_version: u32) -> Result<Vec<Issued
     for held in array_at(value, "memos")? {
         // Version 8 saves each memo with its round, `memo` and `round`; an
         // older version saved its name alone, read with no round.
-        let (name, round) = if format_version == SAVE_FORMAT_VERSION {
+        let (name, round) = if memos_carry_rounds(format_version) {
             if !matches!(held, Json::Object(_)) {
                 return Err(damaged(said!(
                     "seat {}'s memo is not an object, and a version-{} save writes each memo as \
                      its `memo` and its `round`",
                     seat,
-                    SAVE_FORMAT_VERSION
+                    format_version
                 )));
             }
             let round = match member(held, "round")? {
@@ -1241,6 +1373,19 @@ const BYTES_PER_CHAR: u64 = 6;
 /// PLACEHOLDER: a save's size bound that does not bound in practice (781 MB for a 7 KB save, 63.6 GB on the 8-minute ladder): its snapshot term at 16 bytes a map voxel, the sim giving no ceiling of its encoding, and its feed term at what the live feed retains, a tuning question — OWNER, at hardening.
 const SNAPSHOT_BYTES_PER_VOXEL: u64 = 16;
 
+/// The most bytes one seat's recorded doctrine takes in a save or in
+/// `match.json` (S4's `seat1`): its canonical text written as a JSON string,
+/// with its seat, id and fingerprint. It is room for the widest doctrine the
+/// check takes (`pharmakos_proto::doctrine::check`'s bounds: at most
+/// `MAX_STEWARD_CARDS` cards, their labels, the title and the note, none
+/// holding a character the quoting rule escapes but the note's line break)
+/// written canonically and then escaped, which
+/// `a_doctrine_record_fits_its_room` (`tests/save.rs`) holds to it. A
+/// doctrine file's cap doubled, for the escaping a JSON string adds to its
+/// quote marks and backslashes, and a record's keys.
+pub const DOCTRINE_RECORD_BYTES: usize =
+    pharmakos_plan_core::library::MAX_DOCTRINE_FILE_BYTES * 2 + 256;
+
 /// The fixed part of a save: its keys, stamp, config line and counts.
 const FIXED_BYTES: u64 = 64 * 1024;
 
@@ -1330,7 +1475,12 @@ impl Save {
             voxels = mul(voxels, side)?;
         }
         let snapshot = mul(voxels, SNAPSHOT_BYTES_PER_VOXEL)?;
-        add(add(add(FIXED_BYTES, seats)?, feed)?, snapshot)
+        // Each built-in seat's doctrine record (S4's `seat1`).
+        let doctrines = mul(u64::from(config.seats), count(DOCTRINE_RECORD_BYTES)?)?;
+        add(
+            add(add(add(FIXED_BYTES, seats)?, feed)?, snapshot)?,
+            doctrines,
+        )
     }
 }
 
@@ -1400,6 +1550,7 @@ mod tests {
             round_limit: 3,
             preset: Preset::Probation,
             first_round: None,
+            doctrines: Vec::new(),
         }
     }
 
@@ -1407,6 +1558,7 @@ mod tests {
         Save {
             stamp: Stamp::current(0x0123_4567_89ab_cdef),
             config: config(),
+            doctrines: Vec::new(),
             state: SavedMatch {
                 boundary: Boundary::Sealed,
                 round: 2,
@@ -1471,17 +1623,17 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 8);
-        for other in [2_u32, 9] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 9);
+        for other in [2_u32, 10] {
             let text = save().render().replace(
-                "\"format_version\": 8",
+                "\"format_version\": 9",
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 8")
+                    && error.message().contains("reads version 9")
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1597,7 +1749,7 @@ mod tests {
     fn a_pre_s1_save_is_refused() {
         let text = save()
             .render()
-            .replace("\"format_version\": 8", "\"format_version\": 1");
+            .replace("\"format_version\": 9", "\"format_version\": 1");
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(
@@ -1736,7 +1888,10 @@ mod tests {
     #[test]
     fn memos_carry_their_round_from_version_8_and_an_older_save_reads_none() {
         use pharmakos_proto::json::{self, Json};
-        let current = save();
+        // A version-8 save, the first to carry each memo's round: what this
+        // test is about, before version 9 recorded the seats' doctrines.
+        let mut current = save();
+        current.stamp.format_version = super::DOCTRINE_ABSENT;
         let text = current.render();
         assert!(
             text.contains("\"memo\": \"first_death\"") && text.contains("\"round\": 1"),
@@ -1960,5 +2115,94 @@ mod tests {
             }
         }
         assert!(taken > 0 && refused > 0, "{taken} taken, {refused} refused");
+    }
+
+    /// `text` with `played`'s recorded doctrine written with other spacing,
+    /// the same doctrine, and its fingerprint taken again over the new text:
+    /// a record a hand edited, not one this gateway wrote.
+    fn respaced(text: &str, played: &crate::doctrine::SeatDoctrine) -> String {
+        use pharmakos_proto::json::{self, Json};
+        let spaced = played.canonical.replacen('{', "{ ", 1);
+        let quote = |value: &str| {
+            json::write(&Json::String(value.to_owned()))
+                .trim_end()
+                .to_owned()
+        };
+        text.replacen(&quote(&played.canonical), &quote(&spaced), 1)
+            .replacen(
+                &pharmakos_sim::hex(played.fingerprint),
+                &pharmakos_sim::hex(pharmakos_sim::hash::doctrine_fingerprint(spaced.as_bytes())),
+                1,
+            )
+    }
+
+    /// Easy's doctrine for seat 1, as a match records it.
+    fn easy_at_seat_1() -> crate::doctrine::SeatDoctrine {
+        let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
+        crate::doctrine::SeatDoctrine::from_library(&library, 1, "easy").expect("Easy's doctrine")
+    }
+
+    /// A version-9 save records each built-in seat's doctrine and reads back
+    /// as itself, its config naming the doctrines it records; a recorded
+    /// doctrine whose text is not its fingerprint's, one for the person's
+    /// seat, one for a seat past the match's, and one a version-8 save holds
+    /// are each refused, never played.
+    #[test]
+    fn a_save_records_its_doctrines_and_a_damaged_record_is_refused() {
+        let mut written = save();
+        written.doctrines = vec![easy_at_seat_1()];
+        written.config.doctrines = vec![(1, String::from("easy"))];
+        let text = written.render();
+        assert!(text.contains("\"doctrines\": ["), "{text}");
+        assert_eq!(Save::parse(&text).expect("its own file"), written);
+
+        let played = easy_at_seat_1();
+        let fingerprint = format!("\"{}\"", pharmakos_sim::hex(played.fingerprint));
+        for (damaged, why) in [
+            (
+                text.replacen(&fingerprint, "\"0000000000000000\"", 1),
+                "a fingerprint that is not the text's",
+            ),
+            (
+                text.replacen(
+                    "\"seat\": 1,\n      \"id\": \"easy\"",
+                    "\"seat\": 0,\n      \"id\": \"easy\"",
+                    1,
+                ),
+                "the person's seat",
+            ),
+            (
+                text.replacen(
+                    "\"seat\": 1,\n      \"id\": \"easy\"",
+                    "\"seat\": 5,\n      \"id\": \"easy\"",
+                    1,
+                ),
+                "a seat past the match's",
+            ),
+            (
+                text.replacen("\"id\": \"easy\"", "\"id\": \"hard\"", 1),
+                "a text that is another doctrine",
+            ),
+            (
+                text.replacen("\"format_version\": 9", "\"format_version\": 8", 1),
+                "a version-8 save that records doctrines",
+            ),
+            (
+                respaced(&text, &played),
+                "a text not written canonically, its fingerprint taken again",
+            ),
+        ] {
+            assert_ne!(damaged, text, "{why}: the fixture holds what is damaged");
+            let error = Save::parse(&damaged).expect_err(why);
+            assert_eq!(error.code(), Code::InvalidArgument, "{why}");
+        }
+
+        let mut older = save();
+        older.stamp.format_version = super::DOCTRINE_ABSENT;
+        let read = Save::parse(&older.render()).expect("a version-8 save loads");
+        assert!(
+            read.doctrines.is_empty() && read.config.doctrines.is_empty(),
+            "every seat Easy's"
+        );
     }
 }

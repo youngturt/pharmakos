@@ -734,11 +734,17 @@ to full quality once and changed only with the owner's explicit approval.
   `PINNED_TOOLS` in `xtask/src/resolved.rs`) by tests that read the file strictly, and
   `rust-toolchain.toml` is read the same way (decisions-log item 165)
 - Determinism code: the state hash, the plan fingerprint (`pharmakos_sim::hash`, which a save
-  stamps beside every seal; decisions-log item 136), the RNG stream enum, the fixed-point types,
+  stamps beside every seal; decisions-log item 136) and the doctrine fingerprint beside it (which a
+  save and `match.json` record beside each built-in seat's doctrine; decisions-log item 294), the
+  RNG stream enum, the fixed-point types,
   the snapshot and replay formats, the tick loop, the `research` feature and the `fork`
   implementation
 - The formats a match leaves on a player's disk: the save container (`save.json`,
-  `crates/gateway/src/save.rs`), at format version 8: a version-7 save still loads, each memo it
+  `crates/gateway/src/save.rs`), at format version 9, which records the doctrine of each built-in
+  seat the config line chose one for, its id, fingerprint and canonical text, and resumes it from
+  that text, never the library's (decisions-log item 294): a version-8 save still loads, every
+  built-in seat Easy's own, a
+  version-7 save still loads, each memo it
   holds without the round that issued it (decisions-log item 285), a version-6 save still loads,
   without the place told with each private line of the last Push's feed (decisions-log item 279), a version-5
   save still loads, without the
@@ -746,15 +752,17 @@ to full quality once and changed only with the owner's explicit approval.
   item 259), a version-4 save without the last
   Push's count of Sentry fire (`sentry_fire`, decisions-log item 240), a version-3 save without the last
   Push (`last_push`, decisions-log item 177 (5)), and its third boundary, `ended`, is written when a
-  match ends and never resumed (item 202); the private replay's inputs — `match.json` (the seed, the settings
-  and the rules hash, written by `crates/gateway/src/cache.rs`),
+  match ends and never resumed (item 202); the private replay's inputs — `match.json` (the seed, the settings,
+  the rules hash and, from S4's `seat1`, the doctrines the built-in seats play, written by
+  `crates/gateway/src/cache.rs`),
   `seats/<seat>/sealed/<round>.jsonc`, and `replay/<round>.hashes.txt` in the scenario hash-file
   format, which therefore lives on players' disks as well as under `tests/golden`; the audit log's
   leading sequence and tick fields, which a resume reads back (`MatchCache::continuation`); and,
   from T19 PR 2, the config line the lobby remembers in `user://last_match.txt`: the seven
   `serve::Config` fields that `serve::ConfigLine` reads (the seventh is the preset) and, from S4's
-  slice 2, an optional eighth, the first round's match setting (decisions-log item 259), without
-  `resume`, and no token
+  slice 2, an optional eighth, the first round's match setting (decisions-log item 259), and, from
+  S4's `seat1`, an optional ninth, the built-in seats' shipped doctrines as `<seat>:<doctrine id>`
+  pairs (decisions-log item 294), without `resume`, and no token
   (decisions-log items 113 and 114; the file is replaced atomically from a temporary file beside it,
   `.last_match.txt.<pid>.<count>.pharmakos-write`, while it is written, and its format is
   unchanged: item 197). The external seat's own three files in a match's folder
@@ -1470,7 +1478,10 @@ most of them have a reserved proto seam waiting — filling the seam early is th
   servers, voting, the web spectator, the RL interface, flowing water, beacon capture (to be placed
   when S4 closes, point 37), Citations,
   grid islands, batteries, reinforced wall/gate/shield block, timed weapons, operator personalities
-  beyond Balanced, the expert editor view (raw JSON, command palette) —
+  other than a shipped doctrine (a built-in seat of a hosted match plays Easy or a doctrine the
+  library ships, and a player's own doctrine at one waits for S5, as the owner ruled:
+  decisions-log items 290 (1) and 294; scenarios and the arena seat test doctrines by path, item
+  292 (6)), the expert editor view (raw JSON, command palette) —
   selectors *do* ship in v1 — translation (English, one string table), the art pass, accelerated
   player-facing AI-only matches to watch (the headless `match` and `arena` commands play fast and are not a
   spectator mode), and radio interference (overhearing, false reports, static) with

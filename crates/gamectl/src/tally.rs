@@ -130,9 +130,16 @@ const SEALED_DIR: &str = "sealed";
 const HEADER_FILE: &str = "match.json";
 const HEADER_RULES_HASH: &str = "rules_hash";
 
-/// The most of [`HEADER_FILE`] that is read: the header is a few hundred
-/// bytes, and a longer file is not one.
-const HEADER_CAP: usize = 64 * 1024;
+/// The most of [`HEADER_FILE`] that is read: its fixed fields, a few hundred
+/// bytes, and from S4's `seat1` each built-in seat's recorded doctrine
+/// (`pharmakos_gateway::save::DOCTRINE_RECORD_BYTES`) for as many seats as a
+/// match may hold; a longer file is not one.
+const HEADER_CAP: usize = 64 * 1024 + pharmakos_gateway::save::DOCTRINE_RECORD_BYTES * HEADER_SEATS;
+
+/// The most seats a match holds (`pharmakos_gateway::host::MAX_SEATS`), each
+/// of which may record a doctrine in [`HEADER_FILE`]: this module's tests hold
+/// the two equal.
+const HEADER_SEATS: usize = 3;
 
 /// The longest line of a chain file: a ten-digit tick, a tab, sixteen hex
 /// digits and a line ending of two bytes.
@@ -608,6 +615,16 @@ mod tests {
     use super::{Count, TALLY_FORMAT, Tally, counts_of, first_difference, render};
     use crate::scenario::run::{Eliminated, Fired};
     use pharmakos_proto::json::{self, Json};
+
+    /// The header's cap counts a recorded doctrine for every seat a match may
+    /// hold.
+    #[test]
+    fn the_header_cap_counts_every_seat_a_match_may_hold() {
+        assert_eq!(
+            u32::try_from(super::HEADER_SEATS).ok(),
+            Some(pharmakos_gateway::host::MAX_SEATS)
+        );
+    }
 
     /// The eliminated seats are a member of their own, a line a seat with its
     /// tick, in the order given (the world's seat order), and an empty list
