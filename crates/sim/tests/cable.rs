@@ -750,64 +750,54 @@ fn a_wait_beside_another_seats_cable_is_told_at_the_depth_voxel() {
     );
 }
 
-/// `World::unlaid_columns`, what the verifier prices a cable's remainder by
-/// (decisions-log item 287 (6)): the whole run's columns before any is laid,
-/// never rising as the drones lay it, 0 exactly when the cable is told whole;
-/// and a column the seat's cable already holds, laid by another run, counts
-/// as laid.
+/// The premise a seal's cable price rests on (decisions-log item 291): a run
+/// is laid one voxel a column and each voxel paid once, even with both of its
+/// Stakes laying it at once and another seat's cable at depth in one of its
+/// columns, where the two holders may choose the voxel above or below it.
+/// Every `cable_laid` is a voxel filed and paid, so the run's columns bound
+/// what the drones paid.
 #[test]
-fn a_cables_unlaid_columns_count_down_to_none_when_it_is_whole() {
-    let (world, near, _) = fixture(None, false);
+fn two_holders_laying_one_run_beside_another_seats_cable_pay_one_voxel_a_column() {
+    let (mut world, near, far) = fixture(None, false);
     let [x, y] = column_of(&world, near);
+    let [fx, fy] = column_of(&world, far);
+    let stand = point([fx - 1, fy + 1, top(&world, [fx - 1, fy + 1]) + 1]);
+    world
+        .field_unit(SEAT, far, UnitKind::BuildDrone, stand)
+        .expect("room for a second drone");
     let crossing = [x + 3, y];
     let depth = world.rules().cable().depth_voxels;
-    let ours = Material::cable(SEAT).expect("seat 0 lays cable");
-    let laid = [crossing[0], crossing[1], top(&world, crossing) - depth];
-    let mut runner = push(world, &visit(LAY));
+    let theirs = [crossing[0], crossing[1], top(&world, crossing) - depth];
+    let other = Material::cable(SeatId::new(1)).expect("seat 1 lays cable");
+    let from_far = LAY
+        .replace("\"b_00\"", "\"b_02\"")
+        .replace("\"b_01\"", "\"b_00\"")
+        .replace("\"b_02\"", "\"b_01\"");
+    let at_far = visit(&from_far)
+        .replace(
+            "{\"beacon_id\":\"b_00\"},\"rows\"",
+            "{\"beacon_id\":\"b_01\"},\"rows\"",
+        )
+        .replace("\"label\":\"cable\"", "\"label\":\"cable from b_01\"");
+    let mut runner = push(world, &format!("{},{at_far}", visit(LAY)));
     runner
         .world_mut()
         .request_voxel_edit(VoxelEdit::Set {
-            at: laid,
-            material: ours,
+            at: theirs,
+            material: other,
             by: None,
         })
         .expect("filed");
-    let mut seen = Vec::new();
-    for _ in 0..4_000 {
-        if runner.step().unwrap().is_none() {
-            break;
-        }
-        runner.clear_events();
-        let world = runner.world();
-        if world.cables().rows().is_empty() {
-            continue;
-        }
-        let unlaid = world.unlaid_columns(0).expect("a named cable");
-        assert_eq!(
-            unlaid == 0,
-            world.is_cable_whole(0),
-            "none left exactly when it is whole"
-        );
-        seen.push(unlaid);
-        if unlaid == 0 {
-            break;
-        }
-    }
-    let run = u32::try_from(SPAN - 1).expect("a run");
-    assert_eq!(
-        seen.first().copied(),
-        Some(run - 1),
-        "the run less the column already laid: {seen:?}"
-    );
-    assert!(
-        seen.windows(2).all(|pair| pair[1] <= pair[0]),
-        "never rising: {seen:?}"
-    );
-    assert_eq!(seen.last().copied(), Some(0), "laid whole: {seen:?}");
-    assert_eq!(runner.world().unlaid_columns(1), None, "no such cable");
-    // One voxel a column, so the price of the columns left to lay bounds
-    // what the drones paid.
+    let events = run_until(&mut runner, 6_000, whole);
     let world = runner.world();
+    assert!(whole(world), "the run is laid whole: {events:?}");
+    let run = SPAN - 1;
+    assert_eq!(
+        of_kind(&events, EventKind::CableLaid).len(),
+        usize::try_from(run).expect("a count"),
+        "one voxel paid a column"
+    );
+    let ours = Material::cable(SEAT).expect("seat 0 lays cable");
     for dx in 1..SPAN {
         let column = [x + dx, y];
         let held = (0..=top(world, column))
@@ -815,4 +805,9 @@ fn a_cables_unlaid_columns_count_down_to_none_when_it_is_whole() {
             .count();
         assert_eq!(held, 1, "one cable voxel in column {dx}");
     }
+    assert_eq!(
+        world.voxels().get(theirs),
+        Some(other),
+        "theirs is left whole"
+    );
 }

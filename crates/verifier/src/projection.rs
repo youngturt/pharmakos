@@ -27,7 +27,7 @@
 //! | A queued capability structure | its blueprint's `cost_dollars` | its draw, as above |
 //! | A Survey mandate's `scout_count` | that many `units.scout.cost_dollars` | that many `power.kw_per_unit` |
 //! | A `wall` target (S2) | its box's voxels, at most, at `structures.wall_cost_per_voxel` | none |
-//! | A `cable` target (S4's slice 3) | once a route for each pair of Stakes it joins, the run's columns the frozen snapshot shows unlaid, at most `4r + 1` for each holder that names it, at `structures.cable_cost_per_voxel` (below, "A cable's run"); a target whose ends the snapshot does not place as the seat's own, the most columns a run is laid on inside one holding ([`Prices::cable_run_most`]) | none |
+//! | A `cable` target (S4's slice 3) | once a route for each pair of Stakes it joins, nothing for a cable the frozen snapshot holds as whole, otherwise every column of the run, at most `4r + 1` for each holder that names it, at `structures.cable_cost_per_voxel` (below, "A cable's run"); a target whose ends the snapshot does not place as the seat's own, the most columns a run is laid on inside one holding ([`Prices::cable_run_most`]) | none |
 //! | A Defend mandate's `picket_scouts` (S2) | as Survey's scouts | as Survey's scouts |
 //! | An Attack mandate with `breach_allowed` (S2) | one `structures.demolition_charge_cost_dollars` a launch, as a possible order only | none |
 //!
@@ -71,11 +71,15 @@
 //! that hold none of the seat's cable, and each holder lays only inside its
 //! holding, at most `4r + 1` columns of a run. So a cable target whose two ends
 //! the frozen snapshot places as the seat's own Stakes is priced **once a
-//! route** for its pair of ends, at the first step that names it: the run's
-//! columns the snapshot shows unlaid (`KnownCable::unlaid`, 0 for a cable it
-//! holds whole), or every column of the run for a cable the sim has not named
-//! yet, capped at `4r + 1` for each distinct holder in the route whose Build
-//! list names the pair. The figure is never above item 270's, one bound a
+//! route** for its pair of ends, at the first step that names it: nothing for
+//! a cable the snapshot holds as whole (`KnownCable::whole`, the link state
+//! the seat is told wherever the cable lies), and otherwise every column of
+//! the run, whether the sim has named the cable or not, capped at `4r + 1`
+//! for each distinct holder in the route whose Build list names the pair. A
+//! cable not whole is priced at its whole run and not at the columns it lacks
+//! now: those can fall by digging or shelling the seat never saw, and the
+//! price is told to the seat, so it reads only what the seat is told (the fog
+//! rule of decisions-log item 288). The figure is never above item 270's, one bound a
 //! target. A target whose ends the snapshot does not place (only a harness's
 //! seal or the door's defence reaches one) keeps item 270's bound, per target.
 //!
@@ -659,10 +663,13 @@ impl<'a> Cables<'a> {
             return Ok(CableCharge::PerTarget);
         };
         let columns = match self.scope.cable(one, other) {
-            Some(known) => i128::from(known.unlaid),
-            // Not named by the sim yet: every column of the run, which the
-            // sim's own walk gives (its count is the same from either end).
-            None => i128::try_from(pharmakos_sim::cable::laid_columns(near, far).count())
+            // Told whole: nothing left to lay.
+            Some(known) if known.whole => 0,
+            // Not whole, or not named by the sim yet: every column of the
+            // run, which the sim's own walk gives (its count is the same from
+            // either end), and never the columns it lacks now, which the seat
+            // is not told.
+            Some(_) | None => i128::try_from(pharmakos_sim::cable::laid_columns(near, far).count())
                 .map_err(|_| ProjectionError::Overflow)?,
         };
         let cap = i128::try_from(holders.len())
@@ -686,8 +693,9 @@ impl<'a> Cables<'a> {
 
 /// What a cable target is charged ([`Cables::charge`]).
 enum CableCharge {
-    /// These columns, exactly: the run's columns left to lay at the pair's
-    /// first naming, within its holders' cap, and none at a later naming.
+    /// These columns, exactly: none for a cable told whole, otherwise the
+    /// run's columns, within its holders' cap, at the pair's first naming,
+    /// and none at a later naming.
     Columns(i128),
     /// Item 270's bound, the most columns one run is laid on inside the
     /// widest holding, for this target alone: its ends are not both the
@@ -939,10 +947,10 @@ fn target_tally(
             .ok_or(ProjectionError::Overflow)?;
         return Ok(Tally { spend, draw: 0 });
     }
-    // A cable is priced once a route for its pair of Stakes, at the columns
-    // the frozen snapshot shows left to lay (the module doc, "A cable's
-    // run"); one whose ends the snapshot does not place as the seat's own
-    // keeps item 270's bound, the most columns a run is laid on, per target.
+    // A cable is priced once a route for its pair of Stakes, by what the
+    // frozen snapshot tells the seat of it (the module doc, "A cable's run");
+    // one whose ends the snapshot does not place as the seat's own keeps
+    // item 270's bound, the most columns a run is laid on, per target.
     if target.blueprint_id == CABLE {
         let columns = match cables.charge(target, prices.cable_run_most())? {
             CableCharge::Columns(columns) => columns,
@@ -1385,17 +1393,17 @@ mod tests {
         );
     }
 
-    /// A cable the snapshot holds is priced at the columns it shows unlaid:
-    /// nothing for one it holds whole, the remainder for one partly laid.
+    /// A cable the snapshot holds is priced by what the seat is told of it:
+    /// nothing for one told whole, and its whole run for one that is not,
+    /// however much of it lies laid.
     #[test]
-    fn a_known_cable_is_priced_at_what_is_left_to_lay() {
-        for unlaid in [0_u32, 2, 5] {
+    fn a_known_cable_is_priced_by_whether_it_is_told_whole() {
+        for (whole, columns) in [(true, 0_i64), (false, 5)] {
             let scope = stakes(6)
                 .with_cable(KnownCable {
                     from: "b_00".to_owned(),
                     to: "b_01".to_owned(),
-                    whole: unlaid == 0,
-                    unlaid,
+                    whole,
                     laid_by: vec!["b_00".to_owned()],
                 })
                 .expect("a cable of the seat's");
@@ -1406,11 +1414,7 @@ mod tests {
             )
             .expect("priced")
             .spend;
-            assert_eq!(
-                spend,
-                Money::new(i64::from(unlaid) * voxel()),
-                "{unlaid} left"
-            );
+            assert_eq!(spend, Money::new(columns * voxel()), "whole: {whole}");
         }
     }
 
@@ -1498,16 +1502,14 @@ mod tests {
             let mut scope = stakes(far[0]);
             scope.push_beacon(stake("b_02", far[1]));
             if next(2) == 0 {
-                let run = u64::from(far[0].unsigned_abs().saturating_sub(1));
                 scope
                     .set_cable(KnownCable {
                         from: "b_00".to_owned(),
                         to: "b_01".to_owned(),
-                        whole: false,
-                        unlaid: u32::try_from(next(run + 1)).expect("a count"),
+                        whole: next(2) == 0,
                         laid_by: Vec::new(),
                     })
-                    .expect("within its run");
+                    .expect("a cable of the seat's");
             }
             let mut route = Vec::new();
             let mut named = false;

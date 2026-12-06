@@ -381,16 +381,6 @@ pub fn first_gap(
     laid_columns(from, to).find(|column| !column_holds(voxels, seat, *column))
 }
 
-/// How many columns of the run from `from` to `to` hold none of `seat`'s
-/// cable ([`laid_columns`]): 0 exactly when [`first_gap`] is `None`. `None`
-/// only for a count past `u32`, which no map holds.
-#[must_use]
-pub fn gaps(voxels: &VoxelStore, seat: SeatId, from: [i32; 2], to: [i32; 2]) -> Option<u32> {
-    laid_columns(from, to)
-        .filter(|column| !column_holds(voxels, seat, *column))
-        .try_fold(0_u32, |count, _| count.checked_add(1))
-}
-
 /// A beacon row the network joins to no other ([`Network::component`]).
 pub const NO_COMPONENT: u32 = u32::MAX;
 

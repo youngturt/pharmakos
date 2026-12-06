@@ -675,7 +675,7 @@ fn a_forecast_with_a_seal_reads_no_text() {
 /// cables (`pharmakos_verifier::projection::project`'s `spend`); none of these
 /// texts names a cable, so a snapshot of the economy alone prices them, and
 /// the economy does not move the spend
-/// (`a_cable_seal_is_priced_at_the_columns_its_run_leaves_to_lay` holds the
+/// (`a_cable_seal_is_priced_once_at_its_run` holds the
 /// snapshot's part). At least one of the sealed texts costs money, so a price
 /// off by one at any of the makers is red.
 #[test]
@@ -795,7 +795,7 @@ fn the_carried_price_is_the_projection_of_the_sealed_text() {
 /// resume, advised and filed), and not at item 270's bound of `4r + 1` columns
 /// a target, which a maker priced without the snapshot would carry.
 #[test]
-fn a_cable_seal_is_priced_at_the_columns_its_run_leaves_to_lay() {
+fn a_cable_seal_is_priced_once_at_its_run() {
     let rules = support::rules();
     let prices =
         pharmakos_verifier::projection::Prices::from_rules(&rules).expect("the rules price");
@@ -903,23 +903,17 @@ fn run_columns(surface: &Surface) -> i64 {
 fn cable_named_twice() -> String {
     let lay = |from: &str, to: &str| {
         format!(
-            "{{\"label\": \"lay from {from}\", \"interface\": {{\"beacon\": {{\"beacon_id\": \"{from}\"}},              \"rows\": [{{\"add_build_target\": {{\"target\": {{\"blueprint_id\": \"cable\", \"anchor\":              {{\"beacon_anchor\": {{\"beacon_id\": \"{from}\"}}}}, \"cable_to\": {{\"beacon_id\": \"{to}\"}}}}}}}}]}},              \"timeout_ms\": 120000, \"on_fail\": {{\"action\": \"SKIP\"}}}}"
+            "{{\"label\": \"lay from {from}\", \"interface\": {{\"beacon\": {{\"beacon_id\": \"{from}\"}}, \"rows\": [{{\"add_build_target\": {{\"target\": {{\"blueprint_id\": \"cable\", \"anchor\": {{\"beacon_anchor\": {{\"beacon_id\": \"{from}\"}}}}, \"cable_to\": {{\"beacon_id\": \"{to}\"}}}}}}}}]}}, \"timeout_ms\": 120000, \"on_fail\": {{\"action\": \"SKIP\"}}}}"
         )
     };
     format!(
         concat!(
-            "// Lay one cable, named at both of its Stakes.
-",
-            "{{\"schema_version\": {{\"major\": 1}},
-",
-            " \"meta\": {{\"title\": \"Cable\", \"author_kind\": \"HUMAN\"}},
-",
-            " \"declarative\": {{\"route\": [{}, {}]}},
-",
-            " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},
-",
-            " \"kind\": \"PLAYBOOK\"}}
-"
+            "// Lay one cable, named at both of its Stakes.\n",
+            "{{\"schema_version\": {{\"major\": 1}},\n",
+            " \"meta\": {{\"title\": \"Cable\", \"author_kind\": \"HUMAN\"}},\n",
+            " \"declarative\": {{\"route\": [{}, {}]}},\n",
+            " \"fallback\": {{\"hold\": {{\"at\": {{\"beacon_anchor\": {{\"safest\": {{}}}}}}}}}},\n",
+            " \"kind\": \"PLAYBOOK\"}}\n"
         ),
         lay("b_00", "b_01"),
         lay("b_01", "b_00")

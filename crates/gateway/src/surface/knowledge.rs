@@ -813,8 +813,8 @@ impl Surface {
     ///   compares with the treasury, summed over everything the route may
     ///   order: the **upper bound** of the seal's unpaid orders, not an exact
     ///   figure, because a step that may order something is counted in full
-    ///   (each cable once, at the columns its run leaves to lay in the frozen
-    ///   snapshot; decisions-log item 291).
+    ///   (each cable once a route, nothing when the seat was told it is
+    ///   whole and its whole run otherwise; decisions-log item 291).
     ///   In a Lull none of it has been paid, so "not yet paid" holds of all
     ///   of it; 0 when the seat has sealed nothing this round, which commits
     ///   nothing. A seal always prices, because `submit_plan` refuses one
@@ -1003,8 +1003,8 @@ impl Surface {
     /// What a seal of `playbook` by `seat` commits, in whole `$`, by the
     /// verifier's projection over the seat's frozen snapshot as the hosted
     /// world has it ([`Surface::price_view`]: its economy, its own Stakes and
-    /// its own cables, each with the columns its run leaves to lay;
-    /// decisions-log item 291): the figure the forecast's `committed_dollars`
+    /// its own cables, each with whether it was told whole; decisions-log
+    /// item 291): the figure the forecast's `committed_dollars`
     /// answers. Every maker of one seal runs in a Lull or before the Push's
     /// first tick, or restores the Lull's world first, so all of them read one
     /// snapshot and carry one figure. It reads

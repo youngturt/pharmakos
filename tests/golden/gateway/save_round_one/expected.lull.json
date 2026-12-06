@@ -31,7 +31,7 @@
         "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 362, \"y\": 22, \"z\": 36}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
         "round": 1,
         "filed_by_the_gateway": false,
-        "report_hash": "4906a28807d894ca",
+        "report_hash": "d092f5a2c41acc69",
         "plan_fingerprint": "d1351838b896f30e"
       },
       "handles": [],
@@ -45,7 +45,7 @@
         "playbook_jsonc": "// Walk east, then stand.\n{\"schema_version\": {\"major\": 1},\n \"meta\": {\"title\": \"East\", \"author_kind\": \"HUMAN\"},\n \"declarative\": {\"route\": [{\"label\": \"wait0\", \"hold\": {\"ms\": 250}}, {\"label\": \"east\", \"move\": {\"to\": {\"voxel\": {\"x\": 360, \"y\": 357, \"z\": 29}}, \"pace\": \"DIRECT\"}, \"timeout_ms\": 60000, \"on_fail\": {\"action\": \"SKIP\"}}]},\n \"fallback\": {\"hold\": {\"at\": {\"beacon_anchor\": {\"safest\": {}}}}},\n \"kind\": \"PLAYBOOK\"}\n",
         "round": 1,
         "filed_by_the_gateway": false,
-        "report_hash": "9993b9985b6f430f",
+        "report_hash": "c032f36d5577440a",
         "plan_fingerprint": "9ee8fe8250f5fc51"
       },
       "handles": [],

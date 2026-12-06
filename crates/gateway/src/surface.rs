@@ -3668,16 +3668,9 @@ impl Surface {
     /// As [`Surface::host`] and [`crate::targeting::feature_reads`].
     pub(crate) fn verifier_scope(&self, seat: SeatId) -> Result<VerifierScope, Error> {
         let world = self.host()?.world();
-        let seats = world.seats();
-        let row = seats
-            .seats()
-            .iter()
-            .position(|held| *held == seat.raw())
-            .ok_or_else(|| Error::not_found(said!("this match has no seat {}", seat.raw())))?;
-        let economy = self.seat_economy(seat)?;
-        let mut scope = VerifierScope::new(seat, economy);
-
-        push_own_beacons(world, seat, row, &mut scope)?;
+        // The price's facts first, so the report's `W0602` and the figure a
+        // seal carries read one set of them.
+        let mut scope = self.price_view(seat)?;
         let mut sighted: Vec<(String, SeatId)> = Vec::new();
         for (sighting, owner) in self.verifier_sightings(seat)? {
             if let pharmakos_verifier::Sighted::Beacon(handle) = &sighting.what {
@@ -3712,11 +3705,12 @@ impl Surface {
         Ok(scope)
     }
 
-    /// What a seal is priced over (decisions-log item 287 (6)): the seat's
-    /// economy, its own beacons and its own cables, each with the columns of
-    /// its run left to lay, as the hosted world holds them, which in a Lull is
-    /// the frozen snapshot. The same facts as [`Surface::verifier_scope`]'s,
-    /// and nothing the price does not read: no sighting, which a resume has
+    /// What a seal is priced over (decisions-log item 291): the seat's
+    /// economy, its own beacons and its own cables, each with whether it was
+    /// told whole, as the hosted world holds them, which in a Lull is the
+    /// frozen snapshot. [`Surface::verifier_scope`] starts from it, so the
+    /// report's figure and the seal's are read from the same facts; and it
+    /// holds nothing the price does not read: no sighting, which a resume has
     /// not named yet when it prices its restored seals, so every maker of one
     /// seal reads one input.
     ///
@@ -4643,14 +4637,14 @@ fn push_own_licence_facts(
         scope.set_holdfast(&name, facts).map_err(refused)?;
     }
     scope.set_enters_at_once(world.match_state().first_round().enters_at_once());
-    push_own_cables(world, seat, &own_stake_names(world, seat)?, scope).map_err(refused)
+    Ok(())
 }
 
 /// The verifier scope's refusal of a fact the sim handed it, which a world
 /// that loaded cannot hold.
 fn scope_refused(error: &pharmakos_verifier::ScopeError) -> Error {
     Error::internal(said!(
-        "the verifier scope refused the sim's licence facts: {}",
+        "the verifier scope refused a fact the sim handed it: {}",
         pharmakos_proto::json::grammar::Said::engine_error(error)
     ))
 }
@@ -4693,11 +4687,9 @@ fn own_stake_names(
 /// The verifier scope's cables (S4's slice 3; decisions-log item 268 (1)),
 /// after its own beacons: each of the seat's own cables between two of its
 /// living Stakes (`names`, [`own_stake_names`]), its run's ends in the order
-/// the sim walks it, whether it was whole when last reported, its run's
-/// columns that hold none of the seat's cable now
-/// ([`pharmakos_sim::world::World::unlaid_columns`], what a seal's price
-/// reads; decisions-log item 287 (6)) and the living Stakes whose Build list
-/// lays it ([`pharmakos_verifier::Scope::set_cable`]).
+/// the sim walks it, whether it was whole when last reported (what a seal's
+/// price reads; decisions-log item 291) and the living Stakes whose Build
+/// list lays it ([`pharmakos_verifier::Scope::set_cable`]).
 ///
 /// # Errors
 ///
@@ -4712,13 +4704,11 @@ fn push_own_cables(
     // A cable one of whose ends is gone joins nothing and is
     // laid by nobody (the sim forgets its targets), so it is not the view's.
     let targets = world.targets();
-    for (at, cable) in world.cables().rows().iter().enumerate() {
-        // Both ends live, so the sim walks its run.
-        let (true, Some(from), Some(to), Some(unlaid)) = (
+    for cable in world.cables().rows() {
+        let (true, Some(from), Some(to)) = (
             cable.seat == seat.raw(),
             names.get(&cable.ends[0]),
             names.get(&cable.ends[1]),
-            world.unlaid_columns(at),
         ) else {
             continue;
         };
@@ -4739,7 +4729,6 @@ fn push_own_cables(
             from: from.clone(),
             to: to.clone(),
             whole: cable.reported_whole,
-            unlaid,
             laid_by,
         })?;
     }

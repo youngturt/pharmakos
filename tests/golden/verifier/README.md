@@ -568,17 +568,18 @@ words; `crates/verifier/tests/holdfast.rs` holds them. The gateway's `demo_*_ver
 version and the hash alone. `REPORT_HASH_DOMAIN` did not move. A save stamped by `0.1.0-s4.7`
 does not resume, its verifier stamp refused.
 
-**A cable is priced at what is left to lay (`VERIFIER_VERSION` 0.1.0-s4.9; decisions-log item
-291).** Every `report_hash` moved, by the verifier's version (input 4) and by
-`REPORT_HASH_DOMAIN`, now `gp.api.v1/report/7`, because the snapshot's encoding (input 3) gained
-each known cable's `unlaid` columns. A cable the route names is priced once, at its first naming,
-at the columns its run leaves to lay in the snapshot (every column of the run when the sim has
-not named the cable yet), within `4r + 1` columns for each distinct holder; a target whose ends
-are not both the seat's own Stakes keeps item 270's bound. So `two_build_stakes_lay_one_cable`
-loses its `W0602` row: its one cable, written at both Stakes, now costs its run's columns, under
-the fixture's $ 200. `W0602`'s words move to "committed spending of up to ..." and "This playbook
-may spend more than the seat has." in `e0519_a_cable_joining_one_stake`,
-`e0603_a_seal_the_ledger_cannot_price`, `w0602_spending_outruns_the_treasury` and the other cases
-that raise it, the catalogue and the docs reference. The gateway's `demo_*_verify`,
-`sighting_verify` and `save_round_one` goldens and the wizard's five reports moved by the version
-and the hash alone. A save stamped by `0.1.0-s4.8` does not resume, its verifier stamp refused.
+**A cable is priced once, at its run (`VERIFIER_VERSION` 0.1.0-s4.9; decisions-log item 291).**
+Every `report_hash` moved, by the verifier's version (input 4); `REPORT_HASH_DOMAIN` did not
+move, and the snapshot's encoding is unchanged. A cable the route names is priced once, at its
+first naming: nothing when the snapshot holds it as whole, and otherwise every column of its run,
+within `4r + 1` columns for each distinct holder that names it; a target whose ends are not both
+the seat's own Stakes keeps item 270's bound. So `two_build_stakes_lay_one_cable` loses its
+`W0602` row: its one cable, written at both Stakes, now costs its run's columns, under the
+fixture's $ 200. `W0602`'s words move to "committed spending of up to ..." and "This playbook may
+spend more than the seat has." in the seven cases that raise it (`budget_128_sentries`,
+`e0508_more_scouts_than_a_beacon_holds`, `e0513_a_second_spire_at_one_beacon`,
+`e0519_a_cable_joining_one_stake`, `e0601_a_scout_count_past_every_supply`,
+`e0603_a_seal_the_ledger_cannot_price` and `w0602_spending_outruns_the_treasury`), the catalogue
+and the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and `save_round_one`
+goldens and the wizard's five reports moved by the version and the hash alone. A save stamped by
+`0.1.0-s4.8` does not resume, its verifier stamp refused.

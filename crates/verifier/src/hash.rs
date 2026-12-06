@@ -88,7 +88,7 @@ use crate::scope::Scope;
 /// a Stake the moment it is driven. `/6` from S4's slice 3 (decisions-log
 /// item 268): the view gained each own Stake's place on the roll and the
 /// seat's own cables, which `E0520` reads.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/7";
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/6";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past
