@@ -963,11 +963,11 @@ fn a_sealed_seat_and_a_segment_length_list_are_held_to_their_rules() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// A `builtin` seat may name an arm of Easy's (decisions-log item 264); an
-/// arm nobody built is refused, and so is an arm on a seat that is not the
-/// built-in operator.
+/// A `builtin` seat may name a doctrine file (decisions-log item 264; S4's
+/// plan, section 8.4); a file that is not there is refused, and so is a
+/// doctrine on a seat that is not the built-in operator.
 #[test]
-fn an_arm_is_a_builtin_seats_and_one_the_operator_has() {
+fn a_doctrine_is_a_builtin_seats_and_a_file_that_is_there() {
     let path = scratch("malformed-arm");
     std::fs::write(
         &path,
@@ -982,9 +982,9 @@ fn an_arm_is_a_builtin_seats_and_one_the_operator_has() {
 ",
             "  \"seats\": [
 ",
-            "    { \"seat\": 0, \"kind\": \"builtin\", \"arm\": \"hard\" },
+            "    { \"seat\": 0, \"kind\": \"builtin\", \"doctrine\": \"scenarios/doctrines/hard.jsonc\" },
 ",
-            "    { \"seat\": 1, \"kind\": \"safe\", \"arm\": \"easy\" }
+            "    { \"seat\": 1, \"kind\": \"safe\", \"doctrine\": \"library/doctrines/easy.jsonc\" }
 ",
             "  ],
 ",
@@ -1006,10 +1006,10 @@ fn an_arm_is_a_builtin_seats_and_one_the_operator_has() {
     let outcome = gamectl(&["scenario", "run", &named]);
     assert_eq!(outcome.code, Exit::Input, "{}", outcome.err);
     for wanted in [
-        "/seats/0/arm",
-        "must be one of easy, never_vouch, never_commission",
-        "/seats/1/arm",
-        "takes no `arm`",
+        "/seats/0/doctrine",
+        "is not a file in this repository",
+        "/seats/1/doctrine",
+        "takes no `doctrine`",
     ] {
         assert!(
             outcome.err.contains(wanted),
@@ -1482,24 +1482,141 @@ fn the_survey_scenario_pins_its_beats() {
     );
 }
 
-/// The arms `xtask`'s scenario check accepts are the operator's arms, in
-/// the operator's order, so the two readers never disagree on a file
-/// (decisions-log item 264).
+/// A scratch scenario of two seats whose `builtin` seat names the doctrine
+/// file `file` under the scratch root's `doctrines/`.
+fn case_scenario(file: &str) -> String {
+    format!(
+        "{{\"format\": \"pharmakos.scenario.v1\", \"name\": \"case\", \
+         \"map\": {{\"seed\": \"0x0000000000000232\", \"generator\": \"skeleton\"}}, \
+         \"seats\": [{{\"seat\": 0, \"kind\": \"builtin\", \"doctrine\": \"doctrines/{file}\"}}, \
+         {{\"seat\": 1, \"kind\": \"safe\"}}], \
+         \"segments\": [{{\"index\": 0, \"length_ms\": 60000}}], \
+         \"assertions\": [{{\"assert\": \"event_fired\", \"event\": \"push_started\", \"by_tick\": 1}}, \
+         {{\"assert\": \"hash_chain_equals\", \"golden\": \"tests/golden/scenarios/case/expected.hashes.txt\"}}]}}\n"
+    )
+}
+
+/// A doctrine file a `builtin` seat names is read and checked when the
+/// scenario is: each way it can fail is said with its own reason, a
+/// doctrine the check refuses with the card it refuses, and a Sentry rote
+/// the library does not ship for the Sentry by its name. The scenario is
+/// read against a scratch root, so the bad files never sit in the
+/// repository.
 #[test]
-fn xtasks_list_of_arms_is_the_operators() {
-    let source = std::fs::read_to_string(root().join("xtask/src/scenario.rs"))
-        .expect("xtask's scenario check");
-    let line = source
-        .lines()
-        .find(|line| line.starts_with("const SEAT_ARMS: &[&str] = &["))
-        .expect("xtask names its arms on one line");
-    let written: Vec<String> = pharmakos_operator::Arm::ALL
-        .iter()
-        .map(|arm| format!("\"{}\"", arm.name()))
-        .collect();
+fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
+    let base = pharmakos_gamectl::target_dir()
+        .expect("an integration test runs from a cargo target directory")
+        .join("scratch")
+        .join("doctrine-root");
+    let _ignored = std::fs::remove_dir_all(&base);
+    let rotes = base.join("library").join("rotes");
+    std::fs::create_dir_all(&rotes).expect("the scratch library");
+    for rote in ["sentry.basic", "sentry.kin"] {
+        std::fs::copy(
+            root().join(format!("library/rotes/{rote}.jsonc")),
+            rotes.join(format!("{rote}.jsonc")),
+        )
+        .expect("a shipped rote");
+    }
+    let rules = base.join("rules");
+    std::fs::create_dir_all(&rules).expect("the scratch rules folder");
+    std::fs::copy(
+        root().join("rules/rules.v1.json"),
+        rules.join("rules.v1.json"),
+    )
+    .expect("the rules table");
+    let golden = base.join("tests/golden/scenarios/case");
+    std::fs::create_dir_all(&golden).expect("the scratch golden folder");
+    std::fs::write(golden.join("expected.hashes.txt"), "").expect("a scratch golden");
+    let doctrines = base.join("doctrines");
+    std::fs::create_dir_all(&doctrines).expect("the scratch doctrines");
+    let easy = std::fs::read_to_string(root().join("library/doctrines/easy.jsonc"))
+        .expect("Easy's doctrine");
+    let files = [
+        ("easy.jsonc", easy.clone()),
+        ("misnamed.jsonc", easy.clone()),
+        ("broken.jsonc", String::from("{ \"id\": ")),
+        ("easy.json", easy.clone()),
+        (
+            "stray.jsonc",
+            easy.replacen("\"id\": \"easy\"", "\"id\": \"stray\"", 1)
+                .replacen("\"cards\": [", "\"cards\": [], \"unused\": [", 1),
+        ),
+        (
+            "twice.jsonc",
+            easy.replacen("\"id\": \"easy\"", "\"id\": \"twice\"", 1)
+                .replacen(
+                "{\"label\": \"the network\"",
+                "{\"label\": \"again\", \"when\": {\"always\": {}}, \"play\": {\"network\": {}}}, \
+                 {\"label\": \"the network\"",
+                1,
+            ),
+        ),
+        (
+            "marked.jsonc",
+            easy.replacen("\"id\": \"easy\"", "\"id\": \"marked\"", 1)
+                .replacen("\"sentry.kin\"", "\"sentry.mark\"", 1),
+        ),
+    ];
+    for (name, text) in &files {
+        std::fs::write(doctrines.join(name), text).expect("a scratch doctrine");
+    }
+    let load = |file: &str| {
+        let text = case_scenario(file);
+        std::fs::write(base.join("case.scenario.jsonc"), text).expect("the scratch scenario");
+        scenario::load(&base, Path::new("case.scenario.jsonc"))
+    };
+    let loaded = load("easy.jsonc").expect("Easy's doctrine reads");
+    let Some(scenario::SeatKind::Builtin(Some(doctrine))) =
+        loaded.seats.first().map(|seat| &seat.kind)
+    else {
+        panic!("seat 0 plays a doctrine");
+    };
+    assert_eq!(doctrine.path, "doctrines/easy.jsonc");
     assert_eq!(
-        line,
-        format!("const SEAT_ARMS: &[&str] = &[{}];", written.join(", ")),
-        "xtask's SEAT_ARMS and pharmakos_operator::Arm::ALL"
+        doctrine.steward,
+        pharmakos_operator::doctrine::Steward::easy()
+    );
+    for (file, wanted) in [
+        ("misnamed.jsonc", "whose `id` is not its file's name"),
+        ("broken.jsonc", "is not one doctrine this build reads"),
+        (
+            "easy.json",
+            "a doctrine file's name is its doctrine's id and `.jsonc`",
+        ),
+        ("stray.jsonc", "is not one doctrine this build reads"),
+        (
+            "twice.jsonc",
+            "is refused: card 6 plays what an earlier card already plays",
+        ),
+        (
+            "marked.jsonc",
+            "names the rote `sentry.mark`, which the library does not ship",
+        ),
+    ] {
+        let refused = load(file).expect_err(file).message;
+        assert!(refused.contains("/seats/0/doctrine"), "{file}: {refused}");
+        assert!(refused.contains(wanted), "{file}: {refused}");
+    }
+}
+
+/// The keys a seat may hold are one list in `xtask`'s scenario check and in
+/// this crate's reader, so the two readers never disagree on a file
+/// (decisions-log item 264; S4's plan, section 8.4, which put `doctrine` in
+/// `arm`'s place).
+#[test]
+fn xtasks_seat_keys_are_the_readers() {
+    let line_of = |path: &str| {
+        std::fs::read_to_string(root().join(path))
+            .expect("the scenario reader")
+            .lines()
+            .find(|line| line.starts_with("const SEAT_KEYS: &[&str] = &["))
+            .map(str::to_owned)
+            .expect("the seat keys on one line")
+    };
+    assert_eq!(
+        line_of("xtask/src/scenario.rs"),
+        line_of("crates/gamectl/src/scenario.rs"),
+        "xtask's SEAT_KEYS and gamectl's"
     );
 }

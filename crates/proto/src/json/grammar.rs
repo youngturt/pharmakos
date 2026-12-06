@@ -1066,9 +1066,12 @@ pub const HIDDEN: &[(char, char)] = &[
     ('\u{10FFFE}', '\u{10FFFF}'), // noncharacter
 ];
 
-/// Whether `character` is shown escaped rather than as itself: in
-/// [`HIDDEN`], by binary search over its ascending ranges.
-fn shown_escaped(character: char) -> bool {
+/// Whether `character` is in [`HIDDEN`], by binary search over its
+/// ascending ranges: what [`quoted`] and [`escaped`] show escaped, and what
+/// a one-line text of the doctrine's may not hold
+/// ([`crate::doctrine::check`]).
+#[must_use]
+pub fn hidden(character: char) -> bool {
     HIDDEN
         .binary_search_by(|(low, high)| {
             if *high < character {
@@ -1134,7 +1137,7 @@ fn shown(text: &str, cap: Option<usize>) -> Quoted {
             out.push('…');
             break;
         }
-        if shown_escaped(character) {
+        if hidden(character) {
             for unit in character.encode_utf16(&mut [0; 2]) {
                 let _infallible = write!(out, "\\u{unit:04x}");
             }

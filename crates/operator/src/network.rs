@@ -6,8 +6,9 @@
 //! (`holdfast.md`, sections 6 and 8). S4's plan, section 5, leaves whether
 //! Easy commissions to slice 3's lane, which decides: it does, in the plainest
 //! way a player can, with the same rows and no more, and the "never
-//! commission" arm ([`crate::easy::Arm::NeverCommission`]) measures what that
-//! is worth. Easy is recorded, not tuned (item 227, point 35).
+//! commission" doctrine (`scenarios/doctrines/never_commission.jsonc`, Easy
+//! with no `network` card) measures what that is worth. Easy is recorded,
+//! not tuned (item 227, point 35).
 //!
 //! # Which Stake
 //!
@@ -65,7 +66,8 @@ const CABLE_BLUEPRINT: &str = "cable";
 /// What became of a round's network.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum NetworkRound {
-    /// None was asked for: the arm never commissions, or the seat is shown
+    /// None was asked for: the doctrine has no true network card (as
+    /// `scenarios/doctrines/never_commission.jsonc`), or the seat is shown
     /// no core, no complete view or no sphere of its core.
     NotWanted,
     /// The core's record holds no vouch yet, so no commission can hold.
@@ -112,9 +114,9 @@ pub(crate) struct Network {
 pub(crate) fn network(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
-    arm: crate::easy::Arm,
+    vouches: bool,
 ) -> Result<Network, NetworkRound> {
-    if !arm.commissions() || !situation.view_complete() {
+    if !situation.view_complete() {
         return Err(NetworkRound::NotWanted);
     }
     let core = situation.core().ok_or(NetworkRound::NotWanted)?;
@@ -123,7 +125,7 @@ pub(crate) fn network(
     if !matches!(core_hold, Hold::Vouched | Hold::Commissioned) {
         return Err(NetworkRound::CoreNotVouched);
     }
-    let partner = partner(situation, core.at, radius, arm).ok_or(NetworkRound::NoPartner)?;
+    let partner = partner(situation, core.at, radius, vouches).ok_or(NetworkRound::NoPartner)?;
     let list = core_list(wire, &core.id, &partner.0).map_err(NetworkRound::Refused)?;
     if !list.building {
         return Err(NetworkRound::CoreNotBuilding);
@@ -165,7 +167,7 @@ fn partner(
     situation: &Situation,
     core: [i32; 3],
     radius: i64,
-    arm: crate::easy::Arm,
+    vouches: bool,
 ) -> Option<(String, Hold)> {
     let reach = radius.checked_mul(radius)?;
     let mut best: Option<(i64, String, Hold)> = None;
@@ -175,7 +177,7 @@ fn partner(
         };
         let may = match hold {
             Hold::Vouched | Hold::Commissioned => true,
-            Hold::Entered => arm.vouches(),
+            Hold::Entered => vouches,
             Hold::NotEntered => false,
         };
         if !may {

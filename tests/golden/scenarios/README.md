@@ -51,7 +51,7 @@ tests/golden/scenarios/arena-result/expected.result.json
 
 **Item 233 added `arena-result/expected.result.json`**, the second golden here
 that is neither a hash chain nor an event log: the JSON result
-(`pharmakos.arena-result.v1`) that `gamectl arena <file> --seeds <file>
+(`pharmakos.arena-result.v2`) that `gamectl arena <file> --seeds <file>
 --format json` writes, for the match-up
 `scenarios/arena/three-way.scenario.jsonc` (Easy, the placeholder playbook and
 the safe playbook) over `scenarios/nightly/fixture/two.seeds.txt`: six
@@ -59,7 +59,8 @@ matches, each seed under each of the three rotations.
 `crates/gamectl/tests/arena.rs` produces it and compares it in the same test.
 It holds the contestants (each its number and its kind; a playbook's path and
 `plan_fingerprint`, the fingerprint of what it sealed; a built-in contestant's
-`operator`); a match a line, with the seed, `rotation`, `contestant_by_seat`
+`operator`, and its `doctrine`, the file's `path` and the doctrine as it was
+`read`, where it plays one other than Easy's own); a match a line, with the seed, `rotation`, `contestant_by_seat`
 (at each seat's index, the contestant that sat there), `winners` (seats, as
 the nightly result's are), `winning_contestants`, the end reason, the end
 tick, the rounds, `launches` and `hunts_unlaunched` by seat as the nightly

@@ -18,13 +18,18 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- The built-in operator, the Steward, now plays a doctrine: a short list of cards, each reading
+  what its seat is told in a Lull and naming one play, such as raising the Spire, covering a
+  seam or vouching for the core. Easy plays `library/doctrines/easy.jsonc`, and plays exactly as
+  before. A scenario's built-in seat may name another doctrine file in place of Easy's own, and
+  `gamectl arena --format json` writes `pharmakos.arena-result.v2`, which names such a seat's
+  doctrine by its file and by the doctrine as it was read.
 - The Ledger prices a cable once, at its own run between its two Stakes, rather than at the
   longest run a Stake could lay for every target that names it. A cable written at both of its
   Stakes no longer counts twice, and one you were told is whole costs nothing, so the treasury
   warning fires less often, and says "up to", because the figure is still the most the orders
   may spend. Two drones laying one cable from both ends no longer pay twice for one stretch of
   ground. A save from an earlier build of this stage does not resume.
-
 - A cut cable tells its seat what cut it, and where, only when the seat saw the cut. A cut out
   of sight is told as the link going down: the feed says a cable no longer joins two of your
   Stakes, and the map shows the cable broken, with no mark of where.

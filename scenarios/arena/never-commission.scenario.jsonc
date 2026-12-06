@@ -5,11 +5,13 @@
 // section 7, asks the play harness for the win rate of a "never commission"
 // arm before slice 3 closes. Seat 0 is Easy, which once its core is vouched
 // puts the core and the nearest Stake beside it on the roll and lays buried
-// cable between them; seat 1 is Easy's `never_commission` arm, which plays
-// every other choice as Easy does, vouching included, and never presses a
-// commission or lays a cable. `gamectl arena` plays them over a seed file,
-// each seed with each arm on each seat; the result is development evidence,
-// never proof, and nothing is tuned on it (item 227, point 35).
+// cable between them; seat 1 is Easy's `never_commission` arm, the doctrine
+// scenarios/doctrines/never_commission.jsonc: Easy's own less its network
+// card, so it plays every other choice as Easy does, vouching included, and
+// never presses a commission or lays a cable. `gamectl arena` plays them
+// over a seed file, each seed with each arm on each seat; the result is
+// development evidence, never proof, and nothing is tuned on it (item 227,
+// point 35).
 //
 // What a result depends on: Easy (crates/operator), the template library
 // (library/), the rules table and the seed file.
@@ -27,7 +29,7 @@
 
   "seats": [
     { "seat": 0, "kind": "builtin" },
-    { "seat": 1, "kind": "builtin", "arm": "never_commission" }
+    { "seat": 1, "kind": "builtin", "doctrine": "scenarios/doctrines/never_commission.jsonc" }
   ],
 
   // The rules table's own 3 / 5 / 8 ladder: rounds past the third play the

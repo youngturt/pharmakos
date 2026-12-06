@@ -106,6 +106,7 @@
 use pharmakos_proto::json::Json;
 
 use crate::candidates::{Candidate, Goal, NoVent, RaidTarget, core_threat, route_index, tap_step};
+use crate::doctrine::{Claim, Walk};
 use crate::easy::{
     CORE_DIG_MAX_DEPTH, DEFEND_THE_CORE, EASY_ROUTE_FILL_PERCENT, SAFE_PLAYBOOK, SURVEY_SCOUT_COUNT,
 };
@@ -355,6 +356,7 @@ pub(crate) fn fundable(
                 tuning,
                 declared,
                 std::slice::from_ref(*candidate),
+                &[Claim::Walk(EASY_WALK)],
                 None,
                 None,
                 fill,
@@ -364,15 +366,30 @@ pub(crate) fn fundable(
         .count()
 }
 
-/// Fund the round from one budget (module docs, "One ranking"): the Spire
-/// first, as ruled, then the top-k of the rest in rank order, its unwalked
-/// places cut again once a post is funded. `None` when the headroom does not
-/// fit the arithmetic.
+/// Easy's one walk: every kind of goal, worth over time, as many as fit.
+pub(crate) const EASY_WALK: Walk = Walk {
+    kinds: crate::doctrine::Kinds::all(),
+    order: crate::doctrine::Order::BestWorthForTime,
+    one: false,
+};
+
+/// Fund the round from one budget (module docs, "One ranking"), claim by
+/// claim in the doctrine's order ([`crate::doctrine::Round`]): the Spire
+/// where its card stands, each walk's top-k in rank order, its unwalked
+/// places cut again once it funds something, and the Sentry where its card
+/// stands. Easy's doctrine claims the Spire, one walk over every kind and the
+/// Sentry, in that order, which is the order this function funded in before
+/// doctrines. `None` when the headroom does not fit the arithmetic.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the round's inputs, each read once; a struct would only rename them"
+)]
 fn fund<'a>(
     situation: &Situation,
     tuning: &Tuning,
     declared: &[Declared],
     evaluated: &'a [Candidate],
+    claims: &[Claim],
     spire: Option<&'a Spire>,
     sentry: Option<&'a Sentry>,
     fill: i64,
@@ -392,27 +409,80 @@ fn fund<'a>(
         sentry: None,
         goals: Vec::new(),
     };
-    // Its step is at the core the route opens at, so a seat shown no core
-    // queues no Spire; its time comes out of the hold, as the core's step's
-    // does, rather than the share.
     let core = situation.core().map(|core| core.id.as_str());
-    funded.spire = spire
-        .filter(|spire| core == Some(spire.core.as_str()))
-        .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
-    // The walk uses the top-k's places one by one. When it funds anything,
-    // the places it has left are cut again against what is left of the
-    // budget, leaving out what the walk would now refuse for good (module
-    // docs, "One ranking").
     let ground = Ground {
         segment_ms: situation.segment_ms,
         tuning,
         declared,
         defend,
     };
-    let list = crate::candidates::ranked(evaluated, purse.share, |candidate| {
-        refused_for_good(candidate, &funded, &purse, &ground)
-    });
-    let mut walked: Vec<usize> = Vec::with_capacity(list.len());
+    // Every walk's candidates, so a candidate one walk weighed is never
+    // weighed again by the next.
+    let mut walked: Vec<usize> = Vec::new();
+    for claim in claims {
+        match claim {
+            // Its step is at the core the route opens at, so a seat shown no
+            // core queues no Spire; its time comes out of the hold, as the
+            // core's step's does, rather than the share.
+            Claim::Spire => {
+                funded.spire = spire
+                    .filter(|spire| core == Some(spire.core.as_str()))
+                    .filter(|spire| purse.spend(0, spire.cost_dollars, spire.draw_kw));
+            }
+            Claim::Walk(walk) => walk_claim(
+                situation,
+                tuning,
+                &ground,
+                evaluated,
+                walk,
+                &mut walked,
+                &mut purse,
+                &mut funded,
+            ),
+            // Its time comes out of the hold, as the core's other steps'
+            // does, so it spends none of the share.
+            Claim::Sentry => {
+                funded.sentry = sentry
+                    .filter(|sentry| core == Some(sentry.core.as_str()))
+                    .filter(|sentry| purse.spend(0, sentry.cost_dollars, sentry.draw_kw));
+            }
+        }
+    }
+    Some(funded)
+}
+
+/// One walk of [`fund`]: it uses the top-k's places one by one, and when it
+/// funds anything, the places it has left are cut again against what is left
+/// of the budget, leaving out what the walk would now refuse for good (module
+/// docs, "One ranking"). A lone card's walk stops at its first funded goal.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the walk's inputs and the round's running state, each its own"
+)]
+fn walk_claim<'a>(
+    situation: &Situation,
+    tuning: &Tuning,
+    ground: &Ground<'_>,
+    evaluated: &'a [Candidate],
+    walk: &Walk,
+    walked: &mut Vec<usize>,
+    purse: &mut Purse,
+    funded: &mut Funded<'a>,
+) {
+    let declared = ground.declared;
+    let defend = ground.defend;
+    let by = crate::candidates::By {
+        kinds: walk.kinds,
+        order: walk.order,
+    };
+    let list = crate::candidates::ranked_rest(
+        evaluated,
+        purse.share,
+        walked,
+        crate::easy::EASY_TOP_K,
+        by,
+        |candidate| refused_for_good(candidate, funded, purse, ground),
+    );
     let mut rest = list.into_iter();
     while let Some(candidate) = rest.next() {
         walked.push(candidate.id);
@@ -420,14 +490,7 @@ fn fund<'a>(
         match candidate.goal {
             Goal::Guard { .. } | Goal::Survey { .. } => {
                 if defend {
-                    fund_post(
-                        situation,
-                        tuning,
-                        declared,
-                        &mut purse,
-                        &mut funded,
-                        candidate,
-                    );
+                    fund_post(situation, tuning, declared, purse, funded, candidate);
                 }
             }
             Goal::Mine { .. }
@@ -435,17 +498,13 @@ fn fund<'a>(
             | Goal::Tap { .. }
             | Goal::Raid { .. }
             | Goal::Stone { .. } => {
-                fund_goal(
-                    situation,
-                    tuning,
-                    declared,
-                    &mut purse,
-                    &mut funded,
-                    candidate,
-                );
+                fund_goal(situation, tuning, declared, purse, funded, candidate);
             }
         }
         if held != (funded.post.is_some(), funded.goals.len()) {
+            if walk.one {
+                return;
+            }
             // Every reason a cut leaves a candidate out only hardens as the
             // walk funds more, so every candidate this cut can hold passed the
             // filters of the cut before, and none ranks above one already
@@ -457,19 +516,14 @@ fn fund<'a>(
             rest = crate::candidates::ranked_rest(
                 evaluated,
                 purse.share,
-                &walked,
+                walked,
                 places,
-                |candidate| refused_for_good(candidate, &funded, &purse, &ground),
+                by,
+                |candidate| refused_for_good(candidate, funded, purse, ground),
             )
             .into_iter();
         }
     }
-    // Last, from what the rest leave: its time comes out of the hold, as the
-    // core's other steps' does, so it spends none of the share.
-    funded.sentry = sentry
-        .filter(|sentry| core == Some(sentry.core.as_str()))
-        .filter(|sentry| purse.spend(0, sentry.cost_dollars, sentry.draw_kw));
-    Some(funded)
 }
 
 /// What the walk judges by and never changes while it walks: the segment,
@@ -683,6 +737,7 @@ pub(crate) fn compose(
     situation: &Situation,
     tuning: &Tuning,
     evaluated: &[Candidate],
+    claims: &[Claim],
     spire: Option<&Spire>,
     sentry: Option<&Sentry>,
     declared: &[Declared],
@@ -694,7 +749,9 @@ pub(crate) fn compose(
         spire,
         sentry,
         goals,
-    } = fund(situation, tuning, declared, evaluated, spire, sentry, fill)?;
+    } = fund(
+        situation, tuning, declared, evaluated, claims, spire, sentry, fill,
+    )?;
     // The walk to the core: one estimate's first leg, the same for every
     // candidate, the largest taken so no reading of it is under-held.
     let lead = goals

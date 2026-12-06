@@ -3307,6 +3307,602 @@ impl Licence {
         }
     }
 }
+/// The whole file: one Steward's list.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Doctrine {
+    /// Required: major 1, and a minor no later than this build's (0). Rejected
+    /// otherwise, as a playbook's is.
+    #[prost(message, optional, tag="1")]
+    pub schema_version: ::core::option::Option<SchemaVersion>,
+    /// The doctrine's name: its file's name less `.jsonc`, a name the library
+    /// may hold, as a rote's (decisions-log item 263): 1 to 48 of `a`-`z`,
+    /// `0`-`9`, `.`, `_` and `-`, starting with a letter or a digit, not ending
+    /// in `.`, and not a Windows device name. Required.
+    #[prost(string, tag="2")]
+    pub id: ::prost::alloc::string::String,
+    /// A short title for the lobby's chooser and the editor: "Easy",
+    /// "Bastion". Required.
+    #[prost(string, tag="3")]
+    pub title: ::prost::alloc::string::String,
+    /// What the doctrine does, and its weakness, in the player's words, shown
+    /// where its cards are. May be empty.
+    #[prost(string, tag="4")]
+    pub note: ::prost::alloc::string::String,
+    /// The cards, read from the top. At least one.
+    #[prost(message, repeated, tag="5")]
+    pub cards: ::prost::alloc::vec::Vec<StewardCard>,
+}
+impl ::prost::Name for Doctrine {
+const NAME: &'static str = "Doctrine";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.Doctrine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Doctrine".into() }}
+/// One card of the Steward's list: "when this reading, do that".
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardCard {
+    /// The author's label, shown in the editor and in the advice's "why". May
+    /// be empty: a card is always also named by its place in its list, from 1.
+    #[prost(string, tag="1")]
+    pub label: ::prost::alloc::string::String,
+    /// The reading that makes the card act. Required.
+    #[prost(message, optional, tag="2")]
+    pub when: ::core::option::Option<SituationReading>,
+    /// What the card does. Required: one of the two. A oneof's name is not a
+    /// member in canonical JSON, so a card writes its play or its pool
+    /// directly: `{"label": "the Spire", "when": {"always": {}}, "play":
+    /// {"raise_spire": {}}}`.
+    #[prost(oneof="steward_card::Act", tags="3, 4")]
+    pub act: ::core::option::Option<steward_card::Act>,
+}
+/// Nested message and enum types in `StewardCard`.
+pub mod steward_card {
+    /// What the card does. Required: one of the two. A oneof's name is not a
+    /// member in canonical JSON, so a card writes its play or its pool
+    /// directly: `{"label": "the Spire", "when": {"always": {}}, "play":
+    /// {"raise_spire": {}}}`.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Act {
+        /// One play.
+        #[prost(message, tag="3")]
+        Play(super::StewardPlay),
+        /// A run of cards whose plays compete for the route's room by the pool's
+        /// order. A pool holds no pool: one inside another is refused at load.
+        #[prost(message, tag="4")]
+        Pool(super::StewardPool),
+    }
+}
+impl ::prost::Name for StewardCard {
+const NAME: &'static str = "StewardCard";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardCard".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardCard".into() }}
+/// A run of cards ranked together (spec section 14's candidates). Only the
+/// plays that offer candidates may stand in a pool: `guard_core`,
+/// `survey_post`, `raid`, `cover_seam`, `cover_vent`, `tap_vent` and
+/// `stepping_stone`. The engine's plays at the core (`raise_spire`,
+/// `raise_sentry`, `vouch`, `network`) offer none to rank, and one in a pool
+/// is refused at load.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardPool {
+    /// How the pool's candidates are ranked. Required.
+    #[prost(enumeration="steward_pool::Order", tag="1")]
+    pub order: i32,
+    /// The cards, at least one. Each true card's play offers its candidates
+    /// (every seam a cover play could cover, every raid target a raid could
+    /// take), and the pool funds them in its order while the route has room.
+    #[prost(message, repeated, tag="2")]
+    pub cards: ::prost::alloc::vec::Vec<StewardCard>,
+}
+/// Nested message and enum types in `StewardPool`.
+pub mod steward_pool {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Order {
+        Unspecified = 0,
+        /// Worth over time: what a candidate earns, per game millisecond of the
+        /// route it takes (spec section 14, Easy's ranking). The weights it reads
+        /// are the mind's, never the doctrine's.
+        BestWorthForTime = 1,
+    }
+    impl Order {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "ORDER_UNSPECIFIED",
+                Self::BestWorthForTime => "BEST_WORTH_FOR_TIME",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ORDER_UNSPECIFIED" => Some(Self::Unspecified),
+                "BEST_WORTH_FOR_TIME" => Some(Self::BestWorthForTime),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for StewardPool {
+const NAME: &'static str = "StewardPool";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPool".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPool".into() }}
+/// What a Steward card reads: only what the seat is told in the Lull, as the
+/// operator reads it through the gateway (its own feed, its own view, its
+/// sightings). One oneof, extended at the end. Where a reading means what a
+/// playbook predicate means, it is that predicate, with its name and words.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SituationReading {
+    #[prost(oneof="situation_reading::Reading", tags="1, 2, 3, 4, 5, 6, 7")]
+    pub reading: ::core::option::Option<situation_reading::Reading>,
+}
+/// Nested message and enum types in `SituationReading`.
+pub mod situation_reading {
+    /// Always true.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Always {
+    }
+impl ::prost::Name for Always {
+const NAME: &'static str = "Always";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.Always".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.Always".into() }}
+    /// True while the seat's core is threatened by an enemy it sees.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct ThreatAtCore {
+    }
+impl ::prost::Name for ThreatAtCore {
+const NAME: &'static str = "ThreatAtCore";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.ThreatAtCore".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.ThreatAtCore".into() }}
+    /// True while what the seat knows of its enemies' beacons is stale or
+    /// missing.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SightingsStale {
+    }
+impl ::prost::Name for SightingsStale {
+const NAME: &'static str = "SightingsStale";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.SightingsStale".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.SightingsStale".into() }}
+    /// True while the seat holds `licence`.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct LicenceHeld {
+        /// Required.
+        #[prost(enumeration="super::Licence", tag="1")]
+        pub licence: i32,
+    }
+impl ::prost::Name for LicenceHeld {
+const NAME: &'static str = "LicenceHeld";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.LicenceHeld".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.LicenceHeld".into() }}
+    /// The round about to be played, compared with a whole number.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct RoundNumber {
+        /// Required.
+        #[prost(message, optional, tag="1")]
+        pub round: ::core::option::Option<super::IntCompare>,
+    }
+impl ::prost::Name for RoundNumber {
+const NAME: &'static str = "RoundNumber";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.RoundNumber".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.RoundNumber".into() }}
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Reading {
+        /// Always true: the card is gated only by its play's own preconditions.
+        #[prost(message, tag="1")]
+        Always(Always),
+        /// An enemy the seat sees threatens its core: armed enemy units or
+        /// structures in the seat's sightings near enough to the core to strike
+        /// it (the operator's `core_threat`, its threat points above none).
+        #[prost(message, tag="2")]
+        ThreatAtCore(ThreatAtCore),
+        /// The seat's sightings of every enemy beacon it has seen are older than
+        /// the rules table's `verifier.reach_memory_ms`, or it has none: what it
+        /// knows of where its enemy stands has gone stale.
+        #[prost(message, tag="3")]
+        SightingsStale(SightingsStale),
+        /// The seat holds this licence (the Ledger's grant at a settlement).
+        #[prost(message, tag="4")]
+        LicenceHeld(LicenceHeld),
+        /// The seat's treasury, in whole $, as the playbook predicate reads it.
+        #[prost(message, tag="5")]
+        Treasury(super::Treasury),
+        /// Supply less draw, in whole kW, as the playbook predicate reads it.
+        #[prost(message, tag="6")]
+        KwHeadroom(super::KwHeadroom),
+        /// The round about to be played, from 1.
+        #[prost(message, tag="7")]
+        Round(RoundNumber),
+    }
+}
+impl ::prost::Name for SituationReading {
+const NAME: &'static str = "SituationReading";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading".into() }}
+/// One play: an engine word that adds steps to the round's route. One oneof,
+/// extended at the end. Each play's own preconditions are its own (the header,
+/// "A play knows when it has nothing to do").
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardPlay {
+    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
+    pub play: ::core::option::Option<steward_play::Play>,
+}
+/// Nested message and enum types in `StewardPlay`.
+pub mod steward_play {
+    /// A choice among a play's candidates, for a card outside a pool. Inside a
+    /// pool the pool's order ranks them, and a chooser there is refused at
+    /// load.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Chooser {
+        /// Required.
+        #[prost(enumeration="chooser::Kind", tag="1")]
+        pub kind: i32,
+    }
+    /// Nested message and enum types in `Chooser`.
+    pub mod chooser {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum Kind {
+            Unspecified = 0,
+            /// The candidate the commander reaches soonest (the gateway's
+            /// `estimate_route`).
+            Nearest = 1,
+            /// The richest feature; ties to the nearest.
+            Richest = 2,
+            /// Worth over time, as a pool of this one play ranks.
+            BestWorthForTime = 3,
+        }
+        impl Kind {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Unspecified => "KIND_UNSPECIFIED",
+                    Self::Nearest => "NEAREST",
+                    Self::Richest => "RICHEST",
+                    Self::BestWorthForTime => "BEST_WORTH_FOR_TIME",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "KIND_UNSPECIFIED" => Some(Self::Unspecified),
+                    "NEAREST" => Some(Self::Nearest),
+                    "RICHEST" => Some(Self::Richest),
+                    "BEST_WORTH_FOR_TIME" => Some(Self::BestWorthForTime),
+                    _ => None,
+                }
+            }
+        }
+    }
+impl ::prost::Name for Chooser {
+const NAME: &'static str = "Chooser";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Chooser".into() }}
+    /// Where a play acts.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Site {
+        /// Required.
+        #[prost(enumeration="site::Kind", tag="1")]
+        pub kind: i32,
+    }
+    /// Nested message and enum types in `Site`.
+    pub mod site {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum Kind {
+            Unspecified = 0,
+            /// At the seat's core. Other sites (every Stake, a Stake by handle) are
+            /// added as values when the operator places machines away from its
+            /// core.
+            Core = 1,
+        }
+        impl Kind {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Unspecified => "KIND_UNSPECIFIED",
+                    Self::Core => "CORE",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "KIND_UNSPECIFIED" => Some(Self::Unspecified),
+                    "CORE" => Some(Self::Core),
+                    _ => None,
+                }
+            }
+        }
+    }
+impl ::prost::Name for Site {
+const NAME: &'static str = "Site";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Site".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Site".into() }}
+    /// Queue the Spire at the core.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct RaiseSpire {
+    }
+impl ::prost::Name for RaiseSpire {
+const NAME: &'static str = "RaiseSpire";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseSpire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseSpire".into() }}
+    /// A Defend post beside the core.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct GuardCore {
+    }
+impl ::prost::Name for GuardCore {
+const NAME: &'static str = "GuardCore";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.GuardCore".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.GuardCore".into() }}
+    /// A Survey post beside the core.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SurveyPost {
+    }
+impl ::prost::Name for SurveyPost {
+const NAME: &'static str = "SurveyPost";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.SurveyPost".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.SurveyPost".into() }}
+    /// A raid.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Raid {
+        /// Which target. Required.
+        #[prost(enumeration="raid::Target", tag="1")]
+        pub target: i32,
+    }
+    /// Nested message and enum types in `Raid`.
+    pub mod raid {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum Target {
+            Unspecified = 0,
+            /// An enemy beacon the seat sees freshly, or an enemy commander it sees
+            /// now; once a Survey post stands beside the core, the place the seat
+            /// last saw an enemy beacon whose sighting has gone stale (decisions-log
+            /// item 278). Easy's raid.
+            FreshOrLastSeen = 1,
+        }
+        impl Target {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Unspecified => "TARGET_UNSPECIFIED",
+                    Self::FreshOrLastSeen => "FRESH_OR_LAST_SEEN",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "TARGET_UNSPECIFIED" => Some(Self::Unspecified),
+                    "FRESH_OR_LAST_SEEN" => Some(Self::FreshOrLastSeen),
+                    _ => None,
+                }
+            }
+        }
+    }
+impl ::prost::Name for Raid {
+const NAME: &'static str = "Raid";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Raid".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Raid".into() }}
+    /// Cover a seam with a Mine beacon.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct CoverSeam {
+        /// Outside a pool, which seam. Required there; refused inside a pool.
+        #[prost(message, optional, tag="1")]
+        pub choose: ::core::option::Option<Chooser>,
+    }
+impl ::prost::Name for CoverSeam {
+const NAME: &'static str = "CoverSeam";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.CoverSeam".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.CoverSeam".into() }}
+    /// Cover a vent with a Build beacon and a Generator.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct CoverVent {
+        /// Outside a pool, which vent. Required there; refused inside a pool.
+        #[prost(message, optional, tag="1")]
+        pub choose: ::core::option::Option<Chooser>,
+    }
+impl ::prost::Name for CoverVent {
+const NAME: &'static str = "CoverVent";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.CoverVent".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.CoverVent".into() }}
+    /// Tap a covered vent.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct TapVent {
+        /// Outside a pool, which vent. Required there; refused inside a pool.
+        #[prost(message, optional, tag="1")]
+        pub choose: ::core::option::Option<Chooser>,
+    }
+impl ::prost::Name for TapVent {
+const NAME: &'static str = "TapVent";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.TapVent".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.TapVent".into() }}
+    /// A stepping stone toward a far feature.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SteppingStone {
+        /// Outside a pool, toward which feature. Required there; refused inside
+        /// a pool.
+        #[prost(message, optional, tag="1")]
+        pub choose: ::core::option::Option<Chooser>,
+    }
+impl ::prost::Name for SteppingStone {
+const NAME: &'static str = "SteppingStone";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.SteppingStone".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.SteppingStone".into() }}
+    /// Raise a Sentry.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct RaiseSentry {
+        /// Where. Required.
+        #[prost(message, optional, tag="1")]
+        pub site: ::core::option::Option<Site>,
+        /// The rote the Sentry runs at each grade of holdfast its Stake may hold,
+        /// by the library's rote id: at least one, the grades set and rising, the
+        /// first at the lowest grade listed. A Sentry at a Stake whose grade in
+        /// force has a rote here is installed with it, the highest grade at or
+        /// below the grade in force; a Sentry whose grade names none keeps the
+        /// rote it runs. `sentry.basic` is never installed: every Sentry runs it
+        /// until another is, so it is listed, if at all, only first; listed above
+        /// another it could never be, and is refused at load. Each id is a name
+        /// the library may hold, and where a
+        /// doctrine is read beside the library (a scenario's seat), a rote it
+        /// ships for the `sentry` machine.
+        #[prost(message, repeated, tag="2")]
+        pub rotes: ::prost::alloc::vec::Vec<GradeRote>,
+    }
+impl ::prost::Name for RaiseSentry {
+const NAME: &'static str = "RaiseSentry";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseSentry".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseSentry".into() }}
+    /// One grade's rote.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct GradeRote {
+        /// The grade, as the holdfast record reads it. Required.
+        #[prost(enumeration="grade_rote::Grade", tag="1")]
+        pub grade: i32,
+        /// The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`.
+        /// Required.
+        #[prost(string, tag="2")]
+        pub rote: ::prost::alloc::string::String,
+    }
+    /// Nested message and enum types in `GradeRote`.
+    pub mod grade_rote {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum Grade {
+            Unspecified = 0,
+            /// No grade pressed: the machine's built-in default (holdfast.md
+            /// section 3).
+            Unkeyed = 1,
+            /// A vouch by hand stands in the Stake's record.
+            Vouched = 2,
+            /// The Stake is on the seat's roll.
+            Commissioned = 3,
+        }
+        impl Grade {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Unspecified => "GRADE_UNSPECIFIED",
+                    Self::Unkeyed => "UNKEYED",
+                    Self::Vouched => "VOUCHED",
+                    Self::Commissioned => "COMMISSIONED",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "GRADE_UNSPECIFIED" => Some(Self::Unspecified),
+                    "UNKEYED" => Some(Self::Unkeyed),
+                    "VOUCHED" => Some(Self::Vouched),
+                    "COMMISSIONED" => Some(Self::Commissioned),
+                    _ => None,
+                }
+            }
+        }
+    }
+impl ::prost::Name for GradeRote {
+const NAME: &'static str = "GradeRote";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.GradeRote".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.GradeRote".into() }}
+    /// Vouch by hand, at a visit, once the Ledger has entered the Stake and
+    /// while its record holds no vouch. The vouch is written in the Sentry's
+    /// visit to the core, beside the rote it installs there, so a doctrine
+    /// that vouches has a `raise_sentry` card that reads `always` or reads as
+    /// the vouch's card does, and whose rote at the vouched grade (the highest
+    /// listed at or below VOUCHED) is one other than `sentry.basic`. Refused
+    /// at load otherwise: a vouch that could never be written.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Vouch {
+        /// Where. Required.
+        #[prost(message, optional, tag="1")]
+        pub site: ::core::option::Option<Site>,
+    }
+impl ::prost::Name for Vouch {
+const NAME: &'static str = "Vouch";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Vouch".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Vouch".into() }}
+    /// The core and its partner on the roll, joined by cable (decisions-log
+    /// item 271): the partner is the seat's own Stake nearest the core within
+    /// its sphere whose record holds a vouch or which the Ledger has entered.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Network {
+    }
+impl ::prost::Name for Network {
+const NAME: &'static str = "Network";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Network".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Network".into() }}
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Play {
+        /// Queue the Resonance Spire at the core: only while the seat holds the
+        /// licence, no Spire of the seat's stands or is going up, and the grid's
+        /// headroom carries its draw. Funded in its card's place, as every play
+        /// is. At most one card of a doctrine raises the Spire.
+        #[prost(message, tag="1")]
+        RaiseSpire(RaiseSpire),
+        /// Place a Defend post beside the core that guards it and the commander
+        /// (the Defend the Core template): only while no Defend beacon of the
+        /// seat's stands inside the core's sphere. It takes no chooser: outside a
+        /// pool, as inside one, it is ranked by worth over time.
+        #[prost(message, tag="2")]
+        GuardCore(GuardCore),
+        /// Place a Survey post beside the core whose scouts look over the ground
+        /// away from it (spec section 14's Survey post): only while what the seat
+        /// knows of its enemies' beacons is stale or missing, and no Survey
+        /// beacon of the seat's stands beside the core. It takes no chooser, as
+        /// `guard_core`.
+        #[prost(message, tag="3")]
+        SurveyPost(SurveyPost),
+        /// Place an Attack post beside the core whose raiders raid a target the
+        /// seat knows (the Raid an Enemy Beacon template). It takes no chooser:
+        /// outside a pool its card funds the target worth most over time.
+        #[prost(message, tag="4")]
+        Raid(Raid),
+        /// Place a Mine beacon covering a live seam no beacon of the seat's
+        /// covers.
+        #[prost(message, tag="5")]
+        CoverSeam(CoverSeam),
+        /// Place a Build beacon covering a live vent no beacon of the seat's
+        /// covers, its first Build target a Generator on the vent.
+        #[prost(message, tag="6")]
+        CoverVent(CoverVent),
+        /// Add a Generator on a vent an own beacon's sphere covers to that
+        /// beacon's Build list.
+        #[prost(message, tag="7")]
+        TapVent(TapVent),
+        /// Place a beacon toward a far feature no site the seat's spheres allow
+        /// covers yet, so a later round covers it from there.
+        #[prost(message, tag="8")]
+        SteppingStone(SteppingStone),
+        /// Raise a Sentry, sited where the seat's own units do not walk, on the
+        /// rote its Stake's grade allows. At most one card of a doctrine raises
+        /// the Sentry.
+        #[prost(message, tag="9")]
+        RaiseSentry(RaiseSentry),
+        /// Vouch by hand for a Stake the Ledger has entered, at a visit. At most
+        /// one card of a doctrine vouches; see `Vouch` for what it needs.
+        #[prost(message, tag="10")]
+        Vouch(Vouch),
+        /// Join the core and one Stake beside it on the seat's roll and by buried
+        /// cable: commission both, and lay the cable from the core. At most one
+        /// card of a doctrine networks.
+        #[prost(message, tag="11")]
+        Network(Network),
+    }
+}
+impl ::prost::Name for StewardPlay {
+const NAME: &'static str = "StewardPlay";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay".into() }}
 /// A value that varies with the richness of the feature it is read off
 /// (decisions-log item 90). Three rows rather than a proto map: lean, standard
 /// and rich are the whole domain — spec sections 7 and 9 name those three

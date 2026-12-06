@@ -92,11 +92,17 @@ pub enum Refusal {
     /// listed, in file-name order, the shipped library's first
     /// (decisions-log item 263).
     OverTheCount,
+    /// In [`DOCTRINES_FOLDER`], or a doctrine file a scenario names: it was
+    /// read and is not one `gp.v1.Doctrine` that
+    /// [`pharmakos_proto::doctrine::check`] takes (S4's plan, section 8.4).
+    NotADoctrine,
+    /// A doctrine whose `id` is not its file's name.
+    DoctrineNamedOtherwise,
 }
 
 impl Refusal {
     /// Every reason, in declared order.
-    pub const ALL: [Refusal; 7] = [
+    pub const ALL: [Refusal; 9] = [
         Refusal::Unreadable,
         Refusal::TooLarge,
         Refusal::NotAPlaybook,
@@ -104,6 +110,8 @@ impl Refusal {
         Refusal::RoteNamedOtherwise,
         Refusal::RoteIdTaken,
         Refusal::OverTheCount,
+        Refusal::NotADoctrine,
+        Refusal::DoctrineNamedOtherwise,
     ];
 }
 
@@ -210,6 +218,8 @@ pub struct LibraryRote {
     pub id: String,
     /// The rote in the prose's words ([`crate::render::rote_words`]).
     pub title: String,
+    /// The kind of machine it is for, by its blueprint id: `sentry`.
+    pub machine: String,
     /// The `install_rote` row that installs it, as compact JSON text:
     /// `{"install_rote":{"rote":{...}}}`, which a client appends to a visit
     /// as it is.
@@ -236,8 +246,9 @@ pub const MAX_ROTE_FILE_BYTES: usize = 8 * 1024;
 /// unsaid.
 pub const MAX_LISTED_ROTES: usize = 64;
 
-/// The longest name a rote may be saved under (decisions-log item 263).
-pub const MAX_ROTE_ID_BYTES: usize = 48;
+/// The longest name a rote may be saved under (decisions-log item 263): a
+/// library name's ([`pharmakos_proto::library`]).
+pub const MAX_ROTE_ID_BYTES: usize = pharmakos_proto::library::MAX_ID_BYTES;
 
 /// The library's rotes, in file-name order, and each file it could not
 /// read, by name and reason: [`rotes_in`] with no player's library.
@@ -336,55 +347,37 @@ fn read_rote_file(folder: &Path, id: &str) -> Result<String, Refusal> {
 }
 
 /// Why `id` is not a name a rote may be saved under, or `None` when it is one
-/// (decisions-log item 263): 1 to [`MAX_ROTE_ID_BYTES`] of `a`-`z`, `0`-`9`,
-/// `.`, `_` and `-`, starting with a letter or a digit, not ending in `.`, and
-/// not a Win32 device name. A file stem on all three systems, the same answer
-/// on each, as [`read`]'s path rule gives.
+/// (decisions-log item 263): a library name, the one grammar a rote's and a
+/// doctrine's id share ([`pharmakos_proto::library::id_fault`]): 1 to
+/// [`MAX_ROTE_ID_BYTES`] of `a`-`z`, `0`-`9`, `.`, `_` and `-`, starting with
+/// a letter or a digit, not ending in `.`, and not a Win32 device name. A file
+/// stem on all three systems, the same answer on each, as [`read`]'s path
+/// rule gives.
 #[must_use]
 pub fn rote_id_refusal(id: &str) -> Option<pharmakos_proto::json::grammar::Said> {
+    use pharmakos_proto::library::IdFault;
     let quoted = pharmakos_proto::json::grammar::quoted(id);
-    if id.is_empty() || id.len() > MAX_ROTE_ID_BYTES {
-        return Some(pharmakos_proto::said!(
+    Some(match pharmakos_proto::library::id_fault(id)? {
+        IdFault::Length => pharmakos_proto::said!(
             "`{}` is not a rote's name: a name is 1 to {} characters",
             quoted,
             MAX_ROTE_ID_BYTES
-        ));
-    }
-    let allowed = |byte: u8| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
-    };
-    if !id.bytes().all(allowed) {
-        return Some(pharmakos_proto::said!(
+        ),
+        IdFault::Letters => pharmakos_proto::said!(
             "`{}` is not a rote's name: a name is made of the letters a to z, the digits, \
              `.`, `_` and `-`",
             quoted
-        ));
-    }
-    let starts_well = id
-        .bytes()
-        .next()
-        .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
-    if !starts_well || id.ends_with('.') {
-        return Some(pharmakos_proto::said!(
+        ),
+        IdFault::Ends => pharmakos_proto::said!(
             "`{}` is not a rote's name: a name starts with a letter or a digit and does not \
              end in `.`",
             quoted
-        ));
-    }
-    let stem = match id.split_once('.') {
-        Some((stem, _)) => stem,
-        None => id,
-    };
-    if DEVICE_NAMES
-        .iter()
-        .any(|device| stem.eq_ignore_ascii_case(device))
-    {
-        return Some(pharmakos_proto::said!(
+        ),
+        IdFault::Device => pharmakos_proto::said!(
             "`{}` is not a rote's name: it names a device on Windows",
             quoted
-        ));
-    }
-    None
+        ),
+    })
 }
 
 /// A saved rote file (decisions-log item 263): the rote at `pointer` in the
@@ -482,8 +475,128 @@ fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
     Ok(LibraryRote {
         id: id.to_owned(),
         title: crate::render::rote_words(&rote),
+        machine: rote.machine.clone(),
         row_json: compact(&row),
     })
+}
+
+/// The library's folder of doctrines, beside its templates and its rotes
+/// (S4's plan, section 8.4): the Stewards a built-in seat may play.
+pub const DOCTRINES_FOLDER: &str = "doctrines";
+
+/// The most bytes a doctrine file may hold: 32 KiB, which holds the largest
+/// doctrine [`pharmakos_proto::doctrine::check`] takes, in its plain UTF-8
+/// spelling (about 18 KiB at its widest), with 8 KiB to spare for its
+/// comments (`tests/doctrine_library.rs` holds the one to the other). The
+/// same doctrine spelled with `\u` escapes for its characters may not fit.
+/// A file past it is refused at its length, before it is read whole.
+pub const MAX_DOCTRINE_FILE_BYTES: usize = 32 * 1024;
+
+/// A doctrine file read and checked: the doctrine, and its canonical JSON,
+/// which names exactly what was read wherever a result must say which
+/// doctrine it measured.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrineFile {
+    /// The doctrine, checked.
+    pub checked: pharmakos_proto::doctrine::Checked,
+    /// Its canonical proto JSON, comments and spacing gone.
+    pub canonical: Json,
+}
+
+/// Why a doctrine file is not one a seat may play: the library's reason,
+/// which a listing counts, and for a doctrine the check refused, the card
+/// it refused.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DoctrineRefusal {
+    /// The file, as the library refuses one.
+    File(Refusal),
+    /// A doctrine [`pharmakos_proto::doctrine::check`] refuses, counted as
+    /// [`Refusal::NotADoctrine`].
+    Shape(pharmakos_proto::doctrine::DoctrineError),
+}
+
+impl DoctrineRefusal {
+    /// The reason a listing counts it under.
+    #[must_use]
+    pub const fn reason(&self) -> Refusal {
+        match self {
+            DoctrineRefusal::File(refusal) => *refusal,
+            DoctrineRefusal::Shape(_) => Refusal::NotADoctrine,
+        }
+    }
+}
+
+/// The doctrine `id` of the library at `folder`, from its
+/// [`DOCTRINES_FOLDER`]: `<folder>/doctrines/<id>.jsonc`.
+///
+/// # Errors
+///
+/// As [`doctrine_file`]; and [`Refusal::Unreadable`] when `id` is not a plain
+/// file name.
+pub fn doctrine(folder: &Path, id: &str) -> Result<DoctrineFile, DoctrineRefusal> {
+    let path = resolve(&folder.join(DOCTRINES_FOLDER), id)
+        .map_err(|_| DoctrineRefusal::File(Refusal::Unreadable))?;
+    doctrine_file(&path)
+}
+
+/// The doctrine in the JSONC file at `path`, whose `id` must be the file's
+/// name less `.jsonc`, as a rote's is: decoded, named and checked
+/// ([`pharmakos_proto::doctrine::check`]).
+///
+/// # Errors
+///
+/// [`Refusal::Unreadable`] when the file cannot be read or its name is not
+/// text ending in `.jsonc`; [`Refusal::TooLarge`] past
+/// [`MAX_DOCTRINE_FILE_BYTES`]; and otherwise as [`doctrine_text`].
+pub fn doctrine_file(path: &Path) -> Result<DoctrineFile, DoctrineRefusal> {
+    use std::io::Read as _;
+    let file_refusal = DoctrineRefusal::File;
+    let stem = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".jsonc"))
+        .ok_or(file_refusal(Refusal::Unreadable))?;
+    let file = std::fs::File::open(path).map_err(|_| file_refusal(Refusal::Unreadable))?;
+    let declared = file
+        .metadata()
+        .map_err(|_| file_refusal(Refusal::Unreadable))?
+        .len();
+    let cap =
+        u64::try_from(MAX_DOCTRINE_FILE_BYTES).map_err(|_| file_refusal(Refusal::TooLarge))?;
+    if declared > cap {
+        return Err(file_refusal(Refusal::TooLarge));
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| file_refusal(Refusal::Unreadable))?;
+    if bytes.len() > MAX_DOCTRINE_FILE_BYTES {
+        return Err(file_refusal(Refusal::TooLarge));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| file_refusal(Refusal::NotADoctrine))?;
+    doctrine_text(stem, &text)
+}
+
+/// The doctrine `text` holds, which must be named `id`: [`doctrine_file`]
+/// past the file's reading, for a caller that holds the text.
+///
+/// # Errors
+///
+/// [`Refusal::NotADoctrine`] for text that is not JSONC or not one
+/// `gp.v1.Doctrine` (a field this build does not name included);
+/// [`Refusal::DoctrineNamedOtherwise`] for a doctrine whose `id` is not
+/// `id`; and [`DoctrineRefusal::Shape`] for one the check refuses.
+pub fn doctrine_text(id: &str, text: &str) -> Result<DoctrineFile, DoctrineRefusal> {
+    let not_one = || DoctrineRefusal::File(Refusal::NotADoctrine);
+    let json = Document::parse(text).map_err(|_| not_one())?.to_json();
+    let doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode_json(&json).map_err(|_| not_one())?;
+    if doctrine.id != id {
+        return Err(DoctrineRefusal::File(Refusal::DoctrineNamedOtherwise));
+    }
+    let checked = pharmakos_proto::doctrine::check(&doctrine).map_err(DoctrineRefusal::Shape)?;
+    let canonical = pharmakos_proto::json::encode_json(&doctrine).map_err(|_| not_one())?;
+    Ok(DoctrineFile { checked, canonical })
 }
 
 /// The most bytes a library file may hold: a text at the playbook's cap,
@@ -605,10 +718,7 @@ fn read_within_classified(
 /// id that spells one is refused **on every platform**: the three operating
 /// systems have to answer a malformed id identically or the gateway's behaviour is
 /// host-dependent, which is the same argument the listing order makes above.
-const DEVICE_NAMES: [&str; 24] = [
-    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-    "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
+const DEVICE_NAMES: [&str; 24] = pharmakos_proto::library::DEVICE_NAMES;
 
 /// Turns a `template_id` into a path inside the folder, refusing anything that
 /// is not a plain name.

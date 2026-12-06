@@ -1,0 +1,855 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The doctrine's one check (`gp.v1.Doctrine`; decisions-log item 290 (1);
+//! S4's plan, section 8.4): every rule `proto/gp/v1/doctrine.proto` states,
+//! checked in one place, which the built-in operator and the library's reader
+//! call, and the gateway from S4's `doc2`, which lists the library's
+//! doctrines, so a doctrine the gateway lists is one the operator plays and
+//! the other way round.
+//!
+//! [`check`] reads a decoded message into a [`Checked`] doctrine, a list of
+//! [`Entry`]s whose readings, plays and grades are closed enums, or refuses
+//! it with a [`DoctrineError`] naming the card ([`Place`]). Never a panic and
+//! never a default in a missing field's place: the proto's header says unset
+//! is an error. The bounds are checked before anything is walked or kept.
+//!
+//! Only [`check`] makes a [`Checked`], whose fields are private, so a
+//! doctrine no check took cannot be played; and the types hold what the
+//! check holds: a card outside a pool that names a chooser carries one
+//! ([`Lone`]), and a pool's card carries none and is one of the plays that
+//! offer candidates ([`Goal`]).
+//!
+//! # The rules beyond the fields' own
+//!
+//! - **One of each engine play at the core**: at most one card of each of
+//!   `raise_spire`, `raise_sentry`, `vouch` and `network`, since the engine
+//!   raises one Spire and one Sentry at the core and writes one network. A
+//!   second would be a card that never acts ([`DoctrineError::Twice`]).
+//! - **Only plays that offer candidates stand in a pool**: those four offer
+//!   none to rank ([`DoctrineError::NotInAPool`]).
+//! - **A vouch is written in the Sentry's visit** to the core, beside the
+//!   rote installed there, so a doctrine that vouches raises a Sentry
+//!   ([`DoctrineError::VouchWithoutSentry`]) whose card reads `always` or
+//!   reads as the vouch's does ([`DoctrineError::VouchReadsApart`]) and whose
+//!   rote at the vouched grade is one other than [`BASIC_SENTRY_ROTE`]
+//!   ([`DoctrineError::VouchUncarried`]). Each refuses a vouch that could
+//!   never be written.
+//! - **[`BASIC_SENTRY_ROTE`] only first**: a Sentry lists it, if at all, as
+//!   its first rote, since it is what every Sentry runs until another is
+//!   installed; listed above another it could never be installed
+//!   ([`DoctrineError::SentryRotes`]).
+
+use crate::gp::v1::{
+    self as gp, int_compare, situation_reading, steward_card, steward_play, steward_pool,
+};
+
+/// The most cards a doctrine holds, every card counted: a pool's own card
+/// and each card in it.
+///
+/// PLACEHOLDER: the doctrine card cap, 16 — owner, at M2's tag.
+pub const MAX_STEWARD_CARDS: usize = 16;
+
+/// The longest label a card may carry, in characters.
+pub const MAX_LABEL_CHARS: usize = 120;
+
+/// The longest title, in characters.
+pub const MAX_TITLE_CHARS: usize = 64;
+
+/// The longest note, in characters.
+pub const MAX_NOTE_CHARS: usize = 2_000;
+
+/// The schema major a doctrine is read at.
+pub const DOCTRINE_MAJOR: u32 = 1;
+
+/// The latest schema minor this build reads.
+pub const DOCTRINE_MINOR: u32 = 0;
+
+/// The rote every Sentry runs until another is installed (holdfast.md
+/// section 3): a doctrine's Sentry never installs it, and a vouch needs a
+/// rote other than it to ride with.
+pub const BASIC_SENTRY_ROTE: &str = "sentry.basic";
+
+/// A doctrine, checked: what [`check`] answers, and only [`check`] makes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Checked {
+    id: String,
+    title: String,
+    note: String,
+    cards: Vec<Entry>,
+}
+
+impl Checked {
+    /// Its id, a library name ([`crate::library`]).
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Its title.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Its note.
+    #[must_use]
+    pub fn note(&self) -> &str {
+        &self.note
+    }
+
+    /// Its cards, in list order.
+    #[must_use]
+    pub fn cards(&self) -> &[Entry] {
+        &self.cards
+    }
+
+    /// Its id, title, note and cards, for a mind that keeps them as its own.
+    #[must_use]
+    pub fn into_parts(self) -> (String, String, String, Vec<Entry>) {
+        (self.id, self.title, self.note, self.cards)
+    }
+}
+
+/// Where a card stands: its place in the doctrine from 1, and inside a pool
+/// its place in the pool from 1 too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Place {
+    /// The card's place, or its pool's, from 1.
+    pub card: usize,
+    /// Inside a pool, the card's place in the pool, from 1.
+    pub member: Option<usize>,
+}
+
+impl core::fmt::Display for Place {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.member {
+            Some(member) => write!(formatter, "{}.{member}", self.card),
+            None => write!(formatter, "{}", self.card),
+        }
+    }
+}
+
+/// One card of the list: a play, or a pool of plays.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Entry {
+    /// One card and its play.
+    Play(Card),
+    /// A pool: its own card's place, label and reading, its order and its
+    /// cards.
+    Pool {
+        /// The pool's own card.
+        place: Place,
+        /// Its label.
+        label: String,
+        /// Its reading: when false, none of its cards is read.
+        when: Reading,
+        /// How it ranks its cards' candidates.
+        order: PoolOrder,
+        /// Its cards, each a play that offers candidates.
+        cards: Vec<Member>,
+    },
+}
+
+/// One card that plays, outside a pool.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Card {
+    /// Where it stands.
+    pub place: Place,
+    /// Its label, perhaps empty.
+    pub label: String,
+    /// When it acts.
+    pub when: Reading,
+    /// What it does.
+    pub play: Play,
+}
+
+/// One card of a pool: a play that offers candidates, ranked by the pool's
+/// order.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Member {
+    /// Where it stands.
+    pub place: Place,
+    /// Its label, perhaps empty.
+    pub label: String,
+    /// When it acts.
+    pub when: Reading,
+    /// What it offers.
+    pub goal: Goal,
+}
+
+/// What a card reads (`gp.v1.SituationReading`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reading {
+    /// Always true.
+    Always,
+    /// The core is threatened by an enemy the seat sees.
+    ThreatAtCore,
+    /// What the seat knows of its enemies' beacons is stale or missing.
+    SightingsStale,
+    /// The seat holds the Resonance Spire's licence, the one licence there is.
+    SpireLicence,
+    /// The treasury, in whole $.
+    Treasury(Compare),
+    /// Supply less draw, in whole kW.
+    KwHeadroom(Compare),
+    /// The round about to be played.
+    Round(Compare),
+}
+
+/// A comparison with a whole number, as `gp.v1.IntCompare` reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Compare {
+    /// The comparison.
+    pub op: Op,
+    /// The card's number.
+    pub value: i64,
+}
+
+/// A comparison's operator (`gp.v1.IntCompare.Op`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Op {
+    /// Less than.
+    Lt,
+    /// At most.
+    Le,
+    /// Equal.
+    Eq,
+    /// Not equal.
+    Ne,
+    /// At least.
+    Ge,
+    /// More than.
+    Gt,
+}
+
+impl Compare {
+    /// Whether `left` compares so with the card's number. Wide, so that a
+    /// figure the seat is told, a difference of two `i64`s included, is
+    /// compared whole and never falls back to an answer.
+    #[must_use]
+    pub fn holds(self, left: i128) -> bool {
+        let right = i128::from(self.value);
+        match self.op {
+            Op::Lt => left < right,
+            Op::Le => left <= right,
+            Op::Eq => left == right,
+            Op::Ne => left != right,
+            Op::Ge => left >= right,
+            Op::Gt => left > right,
+        }
+    }
+}
+
+/// A card's play outside a pool (`gp.v1.StewardPlay`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Play {
+    /// Queue the Spire at the core.
+    Spire,
+    /// A play that offers candidates, of which the card funds one.
+    Lone(Lone),
+    /// Raise the Sentry at the core, with the rote for each grade, lowest
+    /// first.
+    Sentry(Vec<(Grade, String)>),
+    /// Vouch for the core by hand.
+    Vouch,
+    /// The core and its partner on the roll, joined by cable.
+    Network,
+}
+
+/// A play that offers candidates, on a card outside a pool: the four
+/// feature plays with the chooser the card names, which the schema requires
+/// there; the guard post, the Survey post and the raid with none, since the
+/// schema gives them none (each funds the best of its candidates by worth
+/// over time, `gp.v1.StewardPlay`'s words).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lone {
+    /// A Defend post beside the core.
+    Guard,
+    /// A Survey post beside the core.
+    Survey,
+    /// A raid on a fresh target, or the place last seen.
+    Raid,
+    /// Cover a seam, chosen so.
+    CoverSeam(Choose),
+    /// Cover a vent, chosen so.
+    CoverVent(Choose),
+    /// Tap a covered vent, chosen so.
+    Tap(Choose),
+    /// A stepping stone, chosen so.
+    Stone(Choose),
+}
+
+impl Lone {
+    /// What it offers.
+    #[must_use]
+    pub const fn goal(self) -> Goal {
+        match self {
+            Lone::Guard => Goal::Guard,
+            Lone::Survey => Goal::Survey,
+            Lone::Raid => Goal::Raid,
+            Lone::CoverSeam(_) => Goal::CoverSeam,
+            Lone::CoverVent(_) => Goal::CoverVent,
+            Lone::Tap(_) => Goal::Tap,
+            Lone::Stone(_) => Goal::Stone,
+        }
+    }
+}
+
+/// A play that offers candidates to rank, the only kind a pool holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Goal {
+    /// A Defend post beside the core.
+    Guard,
+    /// A Survey post beside the core.
+    Survey,
+    /// A raid on a fresh target, or the place last seen.
+    Raid,
+    /// Cover a seam.
+    CoverSeam,
+    /// Cover a vent.
+    CoverVent,
+    /// Tap a covered vent.
+    Tap,
+    /// A stepping stone.
+    Stone,
+}
+
+/// A chooser among one play's candidates (`gp.v1.StewardPlay.Chooser`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Choose {
+    /// The one the commander reaches soonest.
+    Nearest,
+    /// The richest; ties to the nearest.
+    Richest,
+    /// Worth over time.
+    BestWorthForTime,
+}
+
+/// How a pool ranks (`gp.v1.StewardPool.Order`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PoolOrder {
+    /// Worth over time.
+    BestWorthForTime,
+}
+
+/// A grade of holdfast a Sentry's rote is chosen by
+/// (`gp.v1.StewardPlay.GradeRote.Grade`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Grade {
+    /// No grade pressed.
+    Unkeyed,
+    /// A vouch stands.
+    Vouched,
+    /// On the roll.
+    Commissioned,
+}
+
+/// The rote `rotes` installs at `grade`: the one listed for the highest grade
+/// at or below it, or none when no grade so low is listed. [`BASIC_SENTRY_ROTE`]
+/// is answered as listed; whether to install it is the caller's.
+#[must_use]
+pub fn rote_at(rotes: &[(Grade, String)], grade: Grade) -> Option<&str> {
+    rotes
+        .iter()
+        .rev()
+        .find(|(listed, _)| *listed <= grade)
+        .map(|(_, rote)| rote.as_str())
+}
+
+/// Why a doctrine is refused. Each names the card it is about, where there is
+/// one, by its [`Place`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DoctrineError {
+    /// No `schema_version`, a major this build does not read, or a minor
+    /// later than [`DOCTRINE_MINOR`].
+    Version,
+    /// The id is not a library name ([`crate::library::id_fault`]).
+    Id,
+    /// No title, one past [`MAX_TITLE_CHARS`], or one that is not one line
+    /// (it holds a character of [`crate::json::grammar::HIDDEN`]).
+    Title,
+    /// A note past [`MAX_NOTE_CHARS`], or holding a character of
+    /// [`crate::json::grammar::HIDDEN`] other than the line break.
+    Note,
+    /// No card.
+    NoCard,
+    /// Past [`MAX_STEWARD_CARDS`] cards, every card counted, a pool's own
+    /// card among them.
+    TooManyCards,
+    /// A label past [`MAX_LABEL_CHARS`], or one that is not one line.
+    Label(Place),
+    /// A card with no reading, or a reading with a field unset.
+    Reading(Place),
+    /// A card with no act.
+    NoAct(Place),
+    /// A card with a play whose oneof is unset.
+    NoPlay(Place),
+    /// A pool inside a pool.
+    PoolInPool(Place),
+    /// A pool with no card, or no order.
+    Pool(Place),
+    /// One of the engine's plays at the core in a pool, which offers no
+    /// candidate to rank.
+    NotInAPool(Place),
+    /// A chooser missing outside a pool, or written inside one.
+    Chooser(Place),
+    /// A raid with no target.
+    RaidTarget(Place),
+    /// A play with no site.
+    Site(Place),
+    /// A Sentry with no rote, a grade unset or out of order, a rote id that
+    /// is not a library name, or [`BASIC_SENTRY_ROTE`] listed other than
+    /// first.
+    SentryRotes(Place),
+    /// A second card of a play the engine plays once a round at the core.
+    Twice(Place),
+    /// An enum field holding a number the schema does not name: only a
+    /// message built from bytes can, since the JSON reader refuses a name
+    /// it does not know.
+    UnknownValue(Place, i32),
+    /// A `vouch` card in a doctrine with no `raise_sentry` card.
+    VouchWithoutSentry(Place),
+    /// A `vouch` card whose reading is not its Sentry card's, beside a
+    /// Sentry card that does not read `always`: the vouch could be true in a
+    /// round the Sentry, whose visit it rides in, is not raised.
+    VouchReadsApart(Place),
+    /// A `vouch` card beside a Sentry whose rote at the vouched grade is
+    /// [`BASIC_SENTRY_ROTE`] or none: its visit installs nothing for the
+    /// vouch to ride with.
+    VouchUncarried(Place),
+}
+
+impl core::fmt::Display for DoctrineError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Version => write!(
+                formatter,
+                "the doctrine has no schema version this build reads (major \
+                 {DOCTRINE_MAJOR}, minor at most {DOCTRINE_MINOR})"
+            ),
+            Self::Id => write!(
+                formatter,
+                "the doctrine's id is not a name the library may hold: 1 to {} characters of \
+                 a to z, 0 to 9, `.`, `_` and `-`, starting with a letter or a digit, not \
+                 ending in `.`, and not a Windows device name",
+                crate::library::MAX_ID_BYTES
+            ),
+            Self::Title => write!(
+                formatter,
+                "the doctrine needs a title of one line, at most {MAX_TITLE_CHARS} characters"
+            ),
+            Self::Note => write!(
+                formatter,
+                "the doctrine's note is past {MAX_NOTE_CHARS} characters, or holds a character \
+                 that is hidden, reorders the text or breaks it other than a line break"
+            ),
+            Self::NoCard => write!(formatter, "the doctrine has no card"),
+            Self::TooManyCards => write!(
+                formatter,
+                "the doctrine has more than {MAX_STEWARD_CARDS} cards"
+            ),
+            Self::Label(at) => write!(
+                formatter,
+                "card {at}'s label is not one line of at most {MAX_LABEL_CHARS} characters"
+            ),
+            Self::Reading(at) => write!(formatter, "card {at} has no reading, or one unfilled"),
+            Self::NoAct(at) => write!(formatter, "card {at} has no play and no pool"),
+            Self::NoPlay(at) => write!(formatter, "card {at}'s play names no play"),
+            Self::PoolInPool(at) => write!(formatter, "card {at} is a pool inside a pool"),
+            Self::Pool(at) => write!(formatter, "card {at}'s pool has no card or no order"),
+            Self::NotInAPool(at) => write!(
+                formatter,
+                "card {at} plays at the core, which offers nothing for a pool to rank"
+            ),
+            Self::Chooser(at) => write!(
+                formatter,
+                "card {at} needs a chooser outside a pool and takes none inside one"
+            ),
+            Self::RaidTarget(at) => write!(formatter, "card {at}'s raid names no target"),
+            Self::Site(at) => write!(formatter, "card {at}'s play names no site"),
+            Self::SentryRotes(at) => write!(
+                formatter,
+                "card {at}'s Sentry needs a rote for at least one grade, the grades set and \
+                 rising, each rote a name the library may hold, and `{BASIC_SENTRY_ROTE}` \
+                 only as the first"
+            ),
+            Self::Twice(at) => write!(
+                formatter,
+                "card {at} plays what an earlier card already plays once a round at the core"
+            ),
+            Self::UnknownValue(at, value) => write!(
+                formatter,
+                "card {at} holds {value}, which names no value of its field"
+            ),
+            Self::VouchWithoutSentry(at) => write!(
+                formatter,
+                "card {at} vouches for the core, which is written in the Sentry's visit, and \
+                 the doctrine raises no Sentry"
+            ),
+            Self::VouchReadsApart(at) => write!(
+                formatter,
+                "card {at} vouches in rounds its Sentry's card may not raise the Sentry: the \
+                 Sentry's card must read `always`, or as the vouch's does"
+            ),
+            Self::VouchUncarried(at) => write!(
+                formatter,
+                "card {at} vouches for the core, and the Sentry installs no rote other than \
+                 `{BASIC_SENTRY_ROTE}` at the vouched grade for the vouch to ride with"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DoctrineError {}
+
+/// Check `doctrine`.
+///
+/// # Errors
+///
+/// The first [`DoctrineError`] the doctrine holds: its bounds first, then its
+/// header, then the cards in order, then the rules across cards.
+pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
+    // The bounds, before anything is walked or kept: a message is held whole
+    // by its decoder, and nothing here keeps more of it than they allow.
+    let mut counted = 0_usize;
+    for card in &doctrine.cards {
+        // Every card counts, a pool's own card with its cards, so an empty
+        // pool is a card too and nothing below sizes past the bound.
+        let more = match &card.act {
+            Some(steward_card::Act::Pool(pool)) => pool.cards.len().saturating_add(1),
+            Some(steward_card::Act::Play(_)) | None => 1,
+        };
+        counted = counted
+            .checked_add(more)
+            .ok_or(DoctrineError::TooManyCards)?;
+        if counted > MAX_STEWARD_CARDS {
+            return Err(DoctrineError::TooManyCards);
+        }
+    }
+    if doctrine
+        .schema_version
+        .as_ref()
+        .is_none_or(|version| version.major != DOCTRINE_MAJOR || version.minor > DOCTRINE_MINOR)
+    {
+        return Err(DoctrineError::Version);
+    }
+    if crate::library::id_fault(&doctrine.id).is_some() {
+        return Err(DoctrineError::Id);
+    }
+    if doctrine.title.trim().is_empty() || !one_line(&doctrine.title, MAX_TITLE_CHARS) {
+        return Err(DoctrineError::Title);
+    }
+    if !lines(&doctrine.note, MAX_NOTE_CHARS) {
+        return Err(DoctrineError::Note);
+    }
+    if doctrine.cards.is_empty() {
+        return Err(DoctrineError::NoCard);
+    }
+    let mut seen = Seen::default();
+    let mut cards = Vec::with_capacity(doctrine.cards.len());
+    for (index, card) in doctrine.cards.iter().enumerate() {
+        let place = Place {
+            card: index.checked_add(1).ok_or(DoctrineError::TooManyCards)?,
+            member: None,
+        };
+        let label = label_of(card, place)?;
+        let when = reading_of(card.when.as_ref(), place)?;
+        let entry = match card.act.as_ref() {
+            None => return Err(DoctrineError::NoAct(place)),
+            Some(steward_card::Act::Play(play)) => {
+                let play = lone_of(play, place)?;
+                seen.mark(&play, place, when)?;
+                Entry::Play(Card {
+                    place,
+                    label,
+                    when,
+                    play,
+                })
+            }
+            Some(steward_card::Act::Pool(pool)) => pool_of(pool, place, label, when)?,
+        };
+        cards.push(entry);
+    }
+    seen.vouch_is_carried()?;
+    Ok(Checked {
+        id: doctrine.id.clone(),
+        title: doctrine.title.clone(),
+        note: doctrine.note.clone(),
+        cards,
+    })
+}
+
+/// A pool's card, its own `place`, `label` and `when` read: its order and
+/// its cards, each a play that offers candidates.
+fn pool_of(
+    pool: &gp::StewardPool,
+    place: Place,
+    label: String,
+    when: Reading,
+) -> Result<Entry, DoctrineError> {
+    let order = match named(pool.order, place)? {
+        steward_pool::Order::BestWorthForTime => PoolOrder::BestWorthForTime,
+        steward_pool::Order::Unspecified => return Err(DoctrineError::Pool(place)),
+    };
+    if pool.cards.is_empty() {
+        return Err(DoctrineError::Pool(place));
+    }
+    let mut members = Vec::with_capacity(pool.cards.len());
+    for (inner, member) in pool.cards.iter().enumerate() {
+        let at = Place {
+            card: place.card,
+            member: Some(inner.checked_add(1).ok_or(DoctrineError::TooManyCards)?),
+        };
+        let member_label = label_of(member, at)?;
+        let member_when = reading_of(member.when.as_ref(), at)?;
+        let goal = match member.act.as_ref() {
+            None => return Err(DoctrineError::NoAct(at)),
+            Some(steward_card::Act::Pool(_)) => return Err(DoctrineError::PoolInPool(at)),
+            Some(steward_card::Act::Play(play)) => member_of(play, at)?,
+        };
+        members.push(Member {
+            place: at,
+            label: member_label,
+            when: member_when,
+            goal,
+        });
+    }
+    Ok(Entry::Pool {
+        place,
+        label,
+        when,
+        order,
+        cards: members,
+    })
+}
+
+/// Whether `text` is one line of at most `most` characters: no character of
+/// [`crate::json::grammar::HIDDEN`], the table every quote of a player's
+/// text escapes (the control characters, the line and paragraph separators,
+/// the marks that reorder text and the characters that hide it), so a title
+/// or a label drawn as sent can neither break its line nor reorder or hide
+/// what stands beside it.
+fn one_line(text: &str, most: usize) -> bool {
+    text.chars().count() <= most && !text.chars().any(crate::json::grammar::hidden)
+}
+
+/// Whether `text` is at most `most` characters whose only character of
+/// [`crate::json::grammar::HIDDEN`] is the line break.
+fn lines(text: &str, most: usize) -> bool {
+    text.chars().count() <= most
+        && !text
+            .chars()
+            .any(|character| character != '\n' && crate::json::grammar::hidden(character))
+}
+
+/// The Sentry's card, as it is seen: its reading and its rotes.
+struct SeenSentry {
+    when: Reading,
+    rotes: Vec<(Grade, String)>,
+}
+
+/// The engine's plays at the core, as they are seen, with each one's place
+/// and reading.
+#[derive(Default)]
+struct Seen {
+    spire: Option<Place>,
+    sentry: Option<SeenSentry>,
+    vouch: Option<(Place, Reading)>,
+    network: Option<Place>,
+}
+
+impl Seen {
+    /// Mark `play` at `place`, reading `when`, or refuse a second of its
+    /// kind.
+    fn mark(&mut self, play: &Play, place: Place, when: Reading) -> Result<(), DoctrineError> {
+        let taken = match play {
+            Play::Spire => self.spire.replace(place).is_some(),
+            Play::Sentry(rotes) => self
+                .sentry
+                .replace(SeenSentry {
+                    when,
+                    rotes: rotes.clone(),
+                })
+                .is_some(),
+            Play::Vouch => self.vouch.replace((place, when)).is_some(),
+            Play::Network => self.network.replace(place).is_some(),
+            Play::Lone(_) => false,
+        };
+        if taken {
+            return Err(DoctrineError::Twice(place));
+        }
+        Ok(())
+    }
+
+    /// Refuse a vouch the Sentry's visit could never carry.
+    fn vouch_is_carried(&self) -> Result<(), DoctrineError> {
+        let Some((vouch, vouch_reads)) = self.vouch else {
+            return Ok(());
+        };
+        let Some(sentry) = &self.sentry else {
+            return Err(DoctrineError::VouchWithoutSentry(vouch));
+        };
+        if sentry.when != Reading::Always && sentry.when != vouch_reads {
+            return Err(DoctrineError::VouchReadsApart(vouch));
+        }
+        match rote_at(&sentry.rotes, Grade::Vouched) {
+            Some(rote) if rote != BASIC_SENTRY_ROTE => Ok(()),
+            Some(_) | None => Err(DoctrineError::VouchUncarried(vouch)),
+        }
+    }
+}
+
+/// An enum field's value as the schema names it, or the card's refusal of
+/// the number ([`DoctrineError::UnknownValue`]), which keeps the number.
+fn named<T: TryFrom<i32>>(value: i32, place: Place) -> Result<T, DoctrineError> {
+    T::try_from(value).map_err(|_| DoctrineError::UnknownValue(place, value))
+}
+
+fn label_of(card: &gp::StewardCard, place: Place) -> Result<String, DoctrineError> {
+    if !one_line(&card.label, MAX_LABEL_CHARS) {
+        return Err(DoctrineError::Label(place));
+    }
+    Ok(card.label.clone())
+}
+
+fn reading_of(
+    reading: Option<&gp::SituationReading>,
+    place: Place,
+) -> Result<Reading, DoctrineError> {
+    let refused = DoctrineError::Reading(place);
+    let compare = |compare: Option<&gp::IntCompare>| -> Result<Compare, DoctrineError> {
+        let compare = compare.ok_or_else(|| refused.clone())?;
+        let op = match named(compare.op, place)? {
+            int_compare::Op::Lt => Op::Lt,
+            int_compare::Op::Le => Op::Le,
+            int_compare::Op::Eq => Op::Eq,
+            int_compare::Op::Ne => Op::Ne,
+            int_compare::Op::Ge => Op::Ge,
+            int_compare::Op::Gt => Op::Gt,
+            int_compare::Op::Unspecified => return Err(refused.clone()),
+        };
+        Ok(Compare {
+            op,
+            value: i64::from(compare.value),
+        })
+    };
+    match reading.and_then(|reading| reading.reading.as_ref()) {
+        None => Err(refused.clone()),
+        Some(situation_reading::Reading::Always(_)) => Ok(Reading::Always),
+        Some(situation_reading::Reading::ThreatAtCore(_)) => Ok(Reading::ThreatAtCore),
+        Some(situation_reading::Reading::SightingsStale(_)) => Ok(Reading::SightingsStale),
+        Some(situation_reading::Reading::LicenceHeld(held)) => match named(held.licence, place)? {
+            gp::Licence::ResonanceSpire => Ok(Reading::SpireLicence),
+            gp::Licence::Unspecified => Err(refused.clone()),
+        },
+        Some(situation_reading::Reading::Treasury(treasury)) => {
+            Ok(Reading::Treasury(compare(treasury.dollars.as_ref())?))
+        }
+        Some(situation_reading::Reading::KwHeadroom(headroom)) => {
+            Ok(Reading::KwHeadroom(compare(headroom.kw.as_ref())?))
+        }
+        Some(situation_reading::Reading::Round(round)) => {
+            Ok(Reading::Round(compare(round.round.as_ref())?))
+        }
+    }
+}
+
+/// A card's play outside a pool: an engine play, or a play that offers
+/// candidates with the chooser the schema requires of a feature play there.
+fn lone_of(play: &gp::StewardPlay, place: Place) -> Result<Play, DoctrineError> {
+    let choose = |chooser: Option<&steward_play::Chooser>| -> Result<Choose, DoctrineError> {
+        let chooser = chooser.ok_or(DoctrineError::Chooser(place))?;
+        match named(chooser.kind, place)? {
+            steward_play::chooser::Kind::Nearest => Ok(Choose::Nearest),
+            steward_play::chooser::Kind::Richest => Ok(Choose::Richest),
+            steward_play::chooser::Kind::BestWorthForTime => Ok(Choose::BestWorthForTime),
+            steward_play::chooser::Kind::Unspecified => Err(DoctrineError::Chooser(place)),
+        }
+    };
+    Ok(match wired(play, place)? {
+        Wired::Engine(play) => play,
+        Wired::Offers(Goal::Guard, _) => Play::Lone(Lone::Guard),
+        Wired::Offers(Goal::Survey, _) => Play::Lone(Lone::Survey),
+        Wired::Offers(Goal::Raid, _) => Play::Lone(Lone::Raid),
+        Wired::Offers(Goal::CoverSeam, chooser) => Play::Lone(Lone::CoverSeam(choose(chooser)?)),
+        Wired::Offers(Goal::CoverVent, chooser) => Play::Lone(Lone::CoverVent(choose(chooser)?)),
+        Wired::Offers(Goal::Tap, chooser) => Play::Lone(Lone::Tap(choose(chooser)?)),
+        Wired::Offers(Goal::Stone, chooser) => Play::Lone(Lone::Stone(choose(chooser)?)),
+    })
+}
+
+/// A pool's card's play: one that offers candidates, with no chooser.
+fn member_of(play: &gp::StewardPlay, place: Place) -> Result<Goal, DoctrineError> {
+    match wired(play, place)? {
+        Wired::Engine(_) => Err(DoctrineError::NotInAPool(place)),
+        Wired::Offers(_, Some(_)) => Err(DoctrineError::Chooser(place)),
+        Wired::Offers(goal, None) => Ok(goal),
+    }
+}
+
+/// A play as the wire writes it, its own fields checked: an engine play, or
+/// a play that offers candidates with the chooser it names, if any.
+enum Wired<'p> {
+    Engine(Play),
+    Offers(Goal, Option<&'p steward_play::Chooser>),
+}
+
+fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineError> {
+    use steward_play::Play as Wire;
+    let core = |site: Option<&steward_play::Site>| -> Result<(), DoctrineError> {
+        let site = site.ok_or(DoctrineError::Site(place))?;
+        match named(site.kind, place)? {
+            steward_play::site::Kind::Core => Ok(()),
+            steward_play::site::Kind::Unspecified => Err(DoctrineError::Site(place)),
+        }
+    };
+    Ok(match play.play.as_ref() {
+        None => return Err(DoctrineError::NoPlay(place)),
+        Some(Wire::RaiseSpire(_)) => Wired::Engine(Play::Spire),
+        Some(Wire::GuardCore(_)) => Wired::Offers(Goal::Guard, None),
+        Some(Wire::SurveyPost(_)) => Wired::Offers(Goal::Survey, None),
+        Some(Wire::Raid(raid)) => match named(raid.target, place)? {
+            steward_play::raid::Target::FreshOrLastSeen => Wired::Offers(Goal::Raid, None),
+            steward_play::raid::Target::Unspecified => {
+                return Err(DoctrineError::RaidTarget(place));
+            }
+        },
+        Some(Wire::CoverSeam(cover)) => Wired::Offers(Goal::CoverSeam, cover.choose.as_ref()),
+        Some(Wire::CoverVent(cover)) => Wired::Offers(Goal::CoverVent, cover.choose.as_ref()),
+        Some(Wire::TapVent(tap)) => Wired::Offers(Goal::Tap, tap.choose.as_ref()),
+        Some(Wire::SteppingStone(stone)) => Wired::Offers(Goal::Stone, stone.choose.as_ref()),
+        Some(Wire::RaiseSentry(sentry)) => {
+            core(sentry.site.as_ref())?;
+            // One rote a grade at most, the grades rising: three.
+            if sentry.rotes.is_empty() || sentry.rotes.len() > 3 {
+                return Err(DoctrineError::SentryRotes(place));
+            }
+            let mut rotes: Vec<(Grade, String)> = Vec::with_capacity(sentry.rotes.len());
+            for rote in &sentry.rotes {
+                let grade = match named(rote.grade, place)? {
+                    steward_play::grade_rote::Grade::Unkeyed => Grade::Unkeyed,
+                    steward_play::grade_rote::Grade::Vouched => Grade::Vouched,
+                    steward_play::grade_rote::Grade::Commissioned => Grade::Commissioned,
+                    steward_play::grade_rote::Grade::Unspecified => {
+                        return Err(DoctrineError::SentryRotes(place));
+                    }
+                };
+                let rising = rotes.last().is_none_or(|(before, _)| *before < grade);
+                // The basic rote is what a Sentry runs until another is
+                // installed: listed above another, it could never be.
+                let basic_later = !rotes.is_empty() && rote.rote == BASIC_SENTRY_ROTE;
+                if !rising || basic_later || crate::library::id_fault(&rote.rote).is_some() {
+                    return Err(DoctrineError::SentryRotes(place));
+                }
+                rotes.push((grade, rote.rote.clone()));
+            }
+            Wired::Engine(Play::Sentry(rotes))
+        }
+        Some(Wire::Vouch(vouch)) => {
+            core(vouch.site.as_ref())?;
+            Wired::Engine(Play::Vouch)
+        }
+        Some(Wire::Network(_)) => Wired::Engine(Play::Network),
+    })
+}

@@ -20,9 +20,11 @@
 //! | [`json`] | Canonical proto3 JSON, encode **and** decode |
 //! | [`chunk_rle`] | The voxel run-length codec `gp.api.v1.ViewChunk` carries |
 //! | [`descriptor`] | The schema, read back out of the checked-in descriptor set |
+//! | [`doctrine`] | The doctrine's one check, which the operator and the library's reader call, and the gateway from S4's `doc2` |
 //! | [`scope`] | The method/scope table, and the JSON-RPC wire spellings |
 //! | [`fingerprint`] | The plan fingerprint's rule (the arithmetic is the sim's) |
 //! | [`transport`] | The gateway's transport limits, which client and gateway both read |
+//! | [`library`] | The names a library file may carry, a rote's and a doctrine's |
 //!
 //! # Regenerating the checked-in tree
 //!
@@ -168,8 +170,10 @@ pub mod gp {
 
 pub mod chunk_rle;
 pub mod descriptor;
+pub mod doctrine;
 pub mod fingerprint;
 pub mod json;
+pub mod library;
 pub mod scope;
 pub mod transport;
 

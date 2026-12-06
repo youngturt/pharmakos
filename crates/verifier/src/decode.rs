@@ -627,7 +627,12 @@ mod tests {
     /// module is for.
     fn reserved_in_the_schema() -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
-        for file in ["playbook.proto", "rules.proto", "seams.proto"] {
+        for file in [
+            "playbook.proto",
+            "rules.proto",
+            "seams.proto",
+            "doctrine.proto",
+        ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("..")
                 .join("..")

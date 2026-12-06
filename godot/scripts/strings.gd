@@ -158,6 +158,8 @@ const TEXT := {
 	"library_refused_rote_named_otherwise": "Rote files not listed, each naming a rote other than its file's name: {count}.",
 	"library_refused_rote_id_taken": "Your saved rotes not listed, each named as a rote the game ships: {count}.",
 	"library_refused_over_the_count": "Rote files not listed, past the most rotes the list holds: {count}.",
+	"library_refused_not_a_doctrine": "Doctrine files not listed, which are not doctrines this game reads: {count}.",
+	"library_refused_doctrine_named_otherwise": "Doctrine files not listed, each naming a doctrine other than its file's name: {count}.",
 	"entry_list_none": "Nothing to choose here.",
 	"library_refused_unread": "The list of library files the gateway refused could not be read, so it is not shown.",
 	"template_button": "{title}",

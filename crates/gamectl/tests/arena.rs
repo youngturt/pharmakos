@@ -380,7 +380,7 @@ fn a_refused_playbook_fails_the_run_and_names_the_seating() {
     std::fs::write(&broken, "{ \"format\": \"nothing\" }\n").expect("the broken playbook");
     let loaded = scenario::load(&root(), Path::new(ARM)).expect("the arm");
     let contestants = [
-        Contestant::Builtin(pharmakos_operator::Arm::Easy),
+        Contestant::Builtin(None),
         Contestant::Playbook(broken.to_string_lossy().into_owned()),
     ];
     let seeds = [Listed {
@@ -460,6 +460,50 @@ fn a_refused_seed_file_is_an_input_error() {
     assert_eq!(missing.code, Exit::Input, "{}", missing.err);
 }
 
+/// The play harness's arm `name`, as its match-up's seat names it: the
+/// doctrine file under `scenarios/doctrines/`, read and checked.
+fn arm_doctrine(name: &str) -> scenario::SeatDoctrine {
+    let path = format!("scenarios/doctrines/{name}.jsonc");
+    let read = pharmakos_plan_core::library::doctrine_file(&root().join(&path))
+        .expect("the arm's doctrine reads and is checked");
+    scenario::SeatDoctrine {
+        path,
+        steward: pharmakos_operator::doctrine::Steward::checked(read.checked),
+        canonical: read.canonical,
+    }
+}
+
+/// Each arm is Easy's own doctrine less one card, by its label, so an arm's
+/// result measures that one card: the never-vouch arm lacks "trust the
+/// core" and the never-commission arm "the network", every other card as
+/// Easy's, in Easy's order.
+#[test]
+fn each_arm_is_easys_doctrine_less_one_card() {
+    let cards = |path: &str| {
+        let read = pharmakos_plan_core::library::doctrine_file(&root().join(path))
+            .unwrap_or_else(|refused| panic!("{path}: {refused:?}"));
+        match read.canonical.get("cards") {
+            Some(pharmakos_proto::json::Json::Array(cards)) => cards.clone(),
+            other => panic!("{path}: cards, not {other:?}"),
+        }
+    };
+    let easy = cards("library/doctrines/easy.jsonc");
+    for (arm, left_out) in [
+        ("scenarios/doctrines/never_vouch.jsonc", "trust the core"),
+        ("scenarios/doctrines/never_commission.jsonc", "the network"),
+    ] {
+        let less: Vec<_> = easy
+            .iter()
+            .filter(|card| {
+                card.get("label") != Some(&pharmakos_proto::json::Json::String(left_out.to_owned()))
+            })
+            .cloned()
+            .collect();
+        assert_eq!(less.len() + 1, easy.len(), "Easy has one card {left_out:?}");
+        assert_eq!(cards(arm), less, "{arm}");
+    }
+}
+
 /// The never-vouch arm presses no vouch, and Easy across the table does
 /// (decisions-log item 264): played on the file's own seed, its three rounds.
 #[test]
@@ -468,8 +512,8 @@ fn the_never_vouch_arm_presses_no_vouch_and_easy_does() {
     assert_eq!(
         arena::contestants_of(&loaded).expect("two contestants"),
         vec![
-            Contestant::Builtin(pharmakos_operator::Arm::Easy),
-            Contestant::Builtin(pharmakos_operator::Arm::NeverVouch),
+            Contestant::Builtin(None),
+            Contestant::Builtin(Some(arm_doctrine("never_vouch"))),
         ]
     );
     let played = scenario::run::play(&root(), &loaded).expect("the match-up plays");
@@ -494,8 +538,8 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
     assert_eq!(
         arena::contestants_of(&loaded).expect("two contestants"),
         vec![
-            Contestant::Builtin(pharmakos_operator::Arm::Easy),
-            Contestant::Builtin(pharmakos_operator::Arm::NeverCommission),
+            Contestant::Builtin(None),
+            Contestant::Builtin(Some(arm_doctrine("never_commission"))),
         ]
     );
     let played = scenario::run::play(&root(), &loaded).expect("the match-up plays");
@@ -518,4 +562,62 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
         "the arm commissions nothing"
     );
     assert_eq!(fired("cable_whole", 1), 0, "the arm lays no cable");
+}
+
+/// A seat that plays a doctrine is named by it in both of the arena's
+/// writings (S4's plan, section 8.4): the JSON names the file and the
+/// doctrine as it was read (`pharmakos.arena-result.v2`), the text names the
+/// file, and the seat that plays Easy's own names neither.
+#[test]
+fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
+    let loaded = scenario::load(&root(), Path::new(NEVER_VOUCH)).expect("a valid match-up");
+    let contestants = arena::contestants_of(&loaded).expect("two contestants");
+    let seeds = [Listed {
+        seed: 0x0102_0304_0506_0708,
+        line: 1,
+    }];
+    let result = arena::play_seeds(
+        &root(),
+        &loaded,
+        &contestants,
+        &seeds,
+        Operator::Easy,
+        "one seed",
+    )
+    .expect("the match-up plays");
+
+    let json = arena::render_json(&result).expect("the result as JSON");
+    let read = pharmakos_proto::json::read(&json).expect("the result reads");
+    assert_eq!(
+        read.get("format"),
+        Some(&pharmakos_proto::json::Json::String(String::from(
+            "pharmakos.arena-result.v2"
+        )))
+    );
+    let listed = match read.get("contestants") {
+        Some(pharmakos_proto::json::Json::Array(listed)) => listed,
+        other => panic!("a list of contestants, not {other:?}"),
+    };
+    let doctrine = |index: usize| listed.get(index).and_then(|entry| entry.get("doctrine"));
+    assert_eq!(doctrine(0), None, "Easy's own doctrine is not named");
+    let arm = arm_doctrine("never_vouch");
+    let named = doctrine(1).expect("the arm's doctrine is named");
+    assert_eq!(
+        named.get("path"),
+        Some(&pharmakos_proto::json::Json::String(arm.path.clone()))
+    );
+    assert_eq!(named.get("read"), Some(&arm.canonical));
+
+    let text = arena::render_text(&result);
+    assert!(
+        text.contains(&format!(
+            "contestant 1: the built-in operator (easy), doctrine {}",
+            arm.path
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("contestant 0: the built-in operator (easy)\n"),
+        "{text}"
+    );
 }

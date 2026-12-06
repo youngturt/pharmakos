@@ -27,6 +27,7 @@ use pharmakos_proto::json::{Json, read};
 const SOURCES: &[&str] = &[
     "src/candidates.rs",
     "src/compose.rs",
+    "src/doctrine.rs",
     "src/easy.rs",
     "src/lib.rs",
     "src/network.rs",

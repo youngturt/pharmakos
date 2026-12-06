@@ -117,9 +117,10 @@ use crate::{rules, strings};
 pub struct EasyOperators {
     easy: Easy,
     unsaid: std::sync::Arc<Unsaid>,
-    /// The arm each seat plays where it is not Easy itself
-    /// ([`pharmakos_operator::Arm`]): only a scenario's seat names one.
-    arms: std::collections::BTreeMap<u8, pharmakos_operator::Arm>,
+    /// The doctrine each seat plays where it is not Easy's own
+    /// ([`pharmakos_operator::doctrine::Steward`]): only a scenario's seat
+    /// names one.
+    doctrines: std::collections::BTreeMap<u8, pharmakos_operator::doctrine::Steward>,
 }
 
 /// Why a built-in seat's line was not written to standard error.
@@ -326,14 +327,15 @@ impl EasyOperators {
         Ok(EasyOperators {
             easy: Easy::new(rules_json)?,
             unsaid: std::sync::Arc::default(),
-            arms: std::collections::BTreeMap::new(),
+            doctrines: std::collections::BTreeMap::new(),
         })
     }
 
-    /// Seat `seat`'s built-in operator plays `arm` (decisions-log item 264).
-    /// Its advisor, which no scenario seats, is Easy.
-    pub fn set_arm(&mut self, seat: u8, arm: pharmakos_operator::Arm) {
-        self.arms.insert(seat, arm);
+    /// Seat `seat`'s built-in operator plays `steward`, a doctrine a
+    /// scenario names (decisions-log item 264; S4's plan, section 8.4). Its
+    /// advisor, which no scenario seats, plays Easy's own.
+    pub fn set_doctrine(&mut self, seat: u8, steward: pharmakos_operator::doctrine::Steward) {
+        self.doctrines.insert(seat, steward);
     }
 
     /// The lines this host's built-in seats could not write, by reason, not
@@ -351,14 +353,14 @@ impl Operators for EasyOperators {
     // always answers, because the one way it could fail, a rules text Easy
     // cannot read, was refused when it was made.
     fn built_in(&mut self, seat: u8) -> Option<Box<dyn BuiltInSeat>> {
-        // A seat no scenario named an arm for plays Easy itself: the lobby's
-        // seats, and every `builtin` seat whose file names none.
-        let arm = match self.arms.get(&seat) {
-            Some(arm) => *arm,
-            None => pharmakos_operator::Arm::Easy,
+        // A seat no scenario named a doctrine for plays Easy's own: the
+        // lobby's seats, and every `builtin` seat whose file names none.
+        let easy = match self.doctrines.get(&seat) {
+            Some(steward) => self.easy.clone().playing(steward.clone()),
+            None => self.easy.clone(),
         };
         Some(Box::new(EasySeat {
-            easy: self.easy.clone().with_arm(arm),
+            easy,
             said: Box::new(std::io::stderr()),
             unsaid: std::sync::Arc::clone(&self.unsaid),
         }))
@@ -470,6 +472,10 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
     let kin = played.kin_unread.as_ref().map(|refused| {
         strings::operator_kin_unread(&refused.method, &refused.code, &refused.message)
     });
+    let rote = played
+        .rote_missing
+        .as_deref()
+        .map(strings::operator_rote_missing);
     let network = match &played.network {
         pharmakos_operator::NetworkRound::Refused(refused) => Some(
             strings::operator_network_refused(&refused.method, &refused.code, &refused.message),
@@ -490,6 +496,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         .chain(taps)
         .chain(sentry)
         .chain(kin)
+        .chain(rote)
         .chain(network)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
@@ -750,8 +757,25 @@ mod tests {
             taps_unread: None,
             sentry: SentryRound::NotWanted,
             kin_unread: None,
+            rote_missing: None,
             network: pharmakos_operator::NetworkRound::NotWanted,
         }
+    }
+
+    /// A Sentry rote the doctrine names and the library does not list is
+    /// said by its name (S4's plan, section 8.4).
+    #[test]
+    fn a_rote_the_library_does_not_list_is_said() {
+        let mut round = played(None, Vec::new());
+        round.rote_missing = Some(String::from("sentry.mark"));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The doctrine's Sentry names the rote sentry.mark, which the library does \
+                 not list, so the Sentry's step neither installed it nor vouched for the core."
+            ),
+            "{said}"
+        );
     }
 
     /// A refused read of the kin-mark rote is said with its code

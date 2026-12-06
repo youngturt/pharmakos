@@ -79,6 +79,7 @@
 //!
 //! PLACEHOLDER: Easy's chatter and target spread — owner, S5, with Normal and Hard
 
+pub mod doctrine;
 pub mod easy;
 pub mod wire;
 
@@ -141,7 +142,7 @@ pub mod steps {
 }
 pub use candidates::TapsUnread;
 pub use easy::{
-    Advice, Arm, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
+    Advice, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,
 };
 pub use network::NetworkRound;

@@ -1486,8 +1486,18 @@ message RefusedTemplates {
     ROTE_ID_TAKEN = 6;
 
     // A rote file past the most rotes `get_vocabulary` lists, counted in
-    // file-name order, the shipped library first (decisions-log item 263).
+    // file-name order, the shipped library first (decisions-log item 263);
+    // and a doctrine file past the most doctrines it lists, counted the same
+    // way (S4's plan, section 8.4).
     OVER_THE_COUNT = 7;
+
+    // A file of the library's doctrine folder that was read and is not one
+    // `gp.v1.Doctrine` that `pharmakos_proto::doctrine::check` takes (S4's
+    // plan, section 8.4).
+    NOT_A_DOCTRINE = 8;
+
+    // A doctrine whose `id` is not its file's name.
+    DOCTRINE_NAMED_OTHERWISE = 9;
   }
 }
 
@@ -1562,6 +1572,38 @@ message GetVocabularyResponse {
   // listing's. A folder that cannot be read at all is one UNREADABLE, and
   // `rotes` is then empty while the rest of the answer stands.
   repeated RefusedTemplates rotes_refused = 8;
+
+  // The library's doctrines (`library/doctrines/`), the Stewards a built-in
+  // seat may play, one entry per file in file-name order, each one that
+  // `pharmakos_proto::doctrine::check` takes (S4's plan, section 8.4).
+  // Static, the same for every seat: a shipped doctrine is no seat's
+  // secret. At most a bounded count is listed, as rotes are, so the answer
+  // stays within its bound: the files past it are OVER_THE_COUNT in
+  // `doctrines_refused`. Empty, as `doctrines_refused` is, until S4's `doc2`
+  // fills it.
+  repeated DoctrineSummary doctrines = 9;
+
+  // The doctrine files `doctrines` left out, by reason and count, as
+  // `rotes_refused` says the rote folder's.
+  repeated RefusedTemplates doctrines_refused = 10;
+}
+
+// One doctrine of the library, as the lobby's chooser and its "Open" show
+// it (S4's plan, section 8.4).
+message DoctrineSummary {
+  // The doctrine's id, its file's name less `.jsonc`.
+  string id = 1;
+
+  // Its title.
+  string title = 2;
+
+  // Its note, in the player's words. May be empty.
+  string note = 3;
+
+  // Its cards in the player's words, one sentence a card in list order, a
+  // pool's cards after the pool's own sentence, each led by the card's
+  // place ("2.3"). A card's label is quoted in it, never laid bare.
+  repeated string cards = 4;
 }
 
 message VocabularyFamily {
@@ -1783,6 +1825,16 @@ message InstantiateTemplateResponse {
   // PLACEHOLDER: the wording — owner, S6, the operator's, from the one string
   // table.
   string why = 3;
+
+  // The card of the advising Steward's doctrine the suggestion came from:
+  // its place in its list from 1, a pool's card as the pool's place and the
+  // card's own ("2.3"), then its label, quoted as `DoctrineSummary.cards`
+  // quotes it, when it has one (`2.3, "cover seams"`).
+  // Empty when `why` is, and beside a `why` that no card of a doctrine
+  // gave: until the advisor names its cards (S4's plan, section 8.4: the
+  // wizard's "why" names the card behind each suggestion), it is empty for
+  // every suggestion.
+  string why_card = 4;
 }
 
 // One declared parameter, filled.

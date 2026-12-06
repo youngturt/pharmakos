@@ -5,8 +5,9 @@
 // section 7, asks the play harness for the win rate of a "never vouch" arm
 // before slice 2 closes. Seat 0 is Easy, which vouches for its core once the
 // Ledger has entered it and installs the kin-mark rote there; seat 1 is
-// Easy's `never_vouch` arm, which plays every other choice as Easy does and
-// never presses a vouch, so its Sentry keeps the basic rote.
+// Easy's `never_vouch` arm, the doctrine scenarios/doctrines/never_vouch.jsonc:
+// Easy's own less its vouch card, so it plays every other choice as Easy does
+// and never presses a vouch, and its Sentry keeps the basic rote.
 // `gamectl arena` plays them over a seed file, each seed with each arm on
 // each seat; the result is development evidence, never proof, and nothing is
 // tuned on it (item 227, point 35).
@@ -27,7 +28,7 @@
 
   "seats": [
     { "seat": 0, "kind": "builtin" },
-    { "seat": 1, "kind": "builtin", "arm": "never_vouch" }
+    { "seat": 1, "kind": "builtin", "doctrine": "scenarios/doctrines/never_vouch.jsonc" }
   ],
 
   // The rules table's own 3 / 5 / 8 ladder: rounds past the third play the

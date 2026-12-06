@@ -1451,8 +1451,16 @@ pub mod refused_templates {
         /// means two rotes (decisions-log item 263).
         RoteIdTaken = 6,
         /// A rote file past the most rotes `get_vocabulary` lists, counted in
-        /// file-name order, the shipped library first (decisions-log item 263).
+        /// file-name order, the shipped library first (decisions-log item 263);
+        /// and a doctrine file past the most doctrines it lists, counted the same
+        /// way (S4's plan, section 8.4).
         OverTheCount = 7,
+        /// A file of the library's doctrine folder that was read and is not one
+        /// `gp.v1.Doctrine` that `pharmakos_proto::doctrine::check` takes (S4's
+        /// plan, section 8.4).
+        NotADoctrine = 8,
+        /// A doctrine whose `id` is not its file's name.
+        DoctrineNamedOtherwise = 9,
     }
     impl Reason {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1469,6 +1477,8 @@ pub mod refused_templates {
                 Self::RoteNamedOtherwise => "ROTE_NAMED_OTHERWISE",
                 Self::RoteIdTaken => "ROTE_ID_TAKEN",
                 Self::OverTheCount => "OVER_THE_COUNT",
+                Self::NotADoctrine => "NOT_A_DOCTRINE",
+                Self::DoctrineNamedOtherwise => "DOCTRINE_NAMED_OTHERWISE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1482,6 +1492,8 @@ pub mod refused_templates {
                 "ROTE_NAMED_OTHERWISE" => Some(Self::RoteNamedOtherwise),
                 "ROTE_ID_TAKEN" => Some(Self::RoteIdTaken),
                 "OVER_THE_COUNT" => Some(Self::OverTheCount),
+                "NOT_A_DOCTRINE" => Some(Self::NotADoctrine),
+                "DOCTRINE_NAMED_OTHERWISE" => Some(Self::DoctrineNamedOtherwise),
                 _ => None,
             }
         }
@@ -1576,11 +1588,48 @@ pub struct GetVocabularyResponse {
     /// `rotes` is then empty while the rest of the answer stands.
     #[prost(message, repeated, tag="8")]
     pub rotes_refused: ::prost::alloc::vec::Vec<RefusedTemplates>,
+    /// The library's doctrines (`library/doctrines/`), the Stewards a built-in
+    /// seat may play, one entry per file in file-name order, each one that
+    /// `pharmakos_proto::doctrine::check` takes (S4's plan, section 8.4).
+    /// Static, the same for every seat: a shipped doctrine is no seat's
+    /// secret. At most a bounded count is listed, as rotes are, so the answer
+    /// stays within its bound: the files past it are OVER_THE_COUNT in
+    /// `doctrines_refused`. Empty, as `doctrines_refused` is, until S4's `doc2`
+    /// fills it.
+    #[prost(message, repeated, tag="9")]
+    pub doctrines: ::prost::alloc::vec::Vec<DoctrineSummary>,
+    /// The doctrine files `doctrines` left out, by reason and count, as
+    /// `rotes_refused` says the rote folder's.
+    #[prost(message, repeated, tag="10")]
+    pub doctrines_refused: ::prost::alloc::vec::Vec<RefusedTemplates>,
 }
 impl ::prost::Name for GetVocabularyResponse {
 const NAME: &'static str = "GetVocabularyResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetVocabularyResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetVocabularyResponse".into() }}
+/// One doctrine of the library, as the lobby's chooser and its "Open" show
+/// it (S4's plan, section 8.4).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DoctrineSummary {
+    /// The doctrine's id, its file's name less `.jsonc`.
+    #[prost(string, tag="1")]
+    pub id: ::prost::alloc::string::String,
+    /// Its title.
+    #[prost(string, tag="2")]
+    pub title: ::prost::alloc::string::String,
+    /// Its note, in the player's words. May be empty.
+    #[prost(string, tag="3")]
+    pub note: ::prost::alloc::string::String,
+    /// Its cards in the player's words, one sentence a card in list order, a
+    /// pool's cards after the pool's own sentence, each led by the card's
+    /// place ("2.3"). A card's label is quoted in it, never laid bare.
+    #[prost(string, repeated, tag="4")]
+    pub cards: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+impl ::prost::Name for DoctrineSummary {
+const NAME: &'static str = "DoctrineSummary";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.DoctrineSummary".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.DoctrineSummary".into() }}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct VocabularyFamily {
     /// A stable id, lower_snake_case: "own_beacon".
@@ -1918,6 +1967,16 @@ pub struct InstantiateTemplateResponse {
     /// table.
     #[prost(string, tag="3")]
     pub why: ::prost::alloc::string::String,
+    /// The card of the advising Steward's doctrine the suggestion came from:
+    /// its place in its list from 1, a pool's card as the pool's place and the
+    /// card's own ("2.3"), then its label, quoted as `DoctrineSummary.cards`
+    /// quotes it, when it has one (`2.3, "cover seams"`).
+    /// Empty when `why` is, and beside a `why` that no card of a doctrine
+    /// gave: until the advisor names its cards (S4's plan, section 8.4: the
+    /// wizard's "why" names the card behind each suggestion), it is empty for
+    /// every suggestion.
+    #[prost(string, tag="4")]
+    pub why_card: ::prost::alloc::string::String,
 }
 impl ::prost::Name for InstantiateTemplateResponse {
 const NAME: &'static str = "InstantiateTemplateResponse";

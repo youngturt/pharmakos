@@ -37,6 +37,7 @@ library's notes, commit messages, pull request bodies, review briefs, and questi
 | radio is treated as untrusted input | what radio carries is an unconfirmed report: it informs and never commands | The rule itself is unchanged. |
 | IFF, friend-or-foe, an IFF transponder | the kin mark | A Keybearer carries it, and everything that came from that Keybearer knows it. |
 | `sentry.iff` (a planned rote) | `sentry.kin` | Not shipped yet, so its name can still change. |
+| the operator's script, a bot's AI, a strategy file | the Steward's **doctrine**: its cards, each a reading and a **play** | A doctrine is data the operator reads in a Lull, never code (`AGENTS.md` section 2; item 290 (1)). "The Steward" is the operator in the game's words. |
 | the birthright is unhackable and unjammable, and prevents betrayal | in practice the birthright cannot be forged or drowned out, and it is the last-line failsafe that keeps a Keybearer's own units and deployments from turning on it directly | Item 237 (1) records the ruling. |
 | a deployment betraying its master | a deployment turning on its Keybearer | |
 | the security phase | the trust phase | The radio batch in S4's second half. |

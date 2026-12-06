@@ -54,7 +54,7 @@
 //! # The result
 //!
 //! `--format text` (the default) is for a person; `--format json` is one
-//! document, `pharmakos.arena-result.v1`, a match per line. Two numberings
+//! document, `pharmakos.arena-result.v2`, a match per line. Two numberings
 //! run through it and each key says which it counts in: `contestant_by_seat`
 //! holds, at each seat's index, the contestant that sat there;
 //! `winning_contestants` and the standings count in contestants; `winners`,
@@ -79,16 +79,16 @@ use crate::scenario::{Scenario, Seat, SeatKind};
 use crate::strings;
 
 /// The value of the result's `format` key. A new shape is a new string.
-pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v1";
+pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v2";
 
 /// What a contestant plays.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Contestant {
     /// The named playbook file, sealed through `submit_plan` every round.
     Playbook(String),
-    /// The built-in operator, playing the arm its seat names
-    /// ([`pharmakos_operator::Arm`]; decisions-log item 264).
-    Builtin(pharmakos_operator::Arm),
+    /// The built-in operator, playing the doctrine its seat names, or Easy's
+    /// own (decisions-log item 264; S4's plan, section 8.4).
+    Builtin(Option<crate::scenario::SeatDoctrine>),
     /// Nothing: the gateway files its safe playbook.
     Safe,
 }
@@ -107,7 +107,7 @@ impl Contestant {
     fn seat_kind(&self) -> SeatKind {
         match self {
             Contestant::Playbook(path) => SeatKind::Playbook(path.clone()),
-            Contestant::Builtin(arm) => SeatKind::Builtin(*arm),
+            Contestant::Builtin(doctrine) => SeatKind::Builtin(doctrine.clone()),
             Contestant::Safe => SeatKind::Safe,
         }
     }
@@ -256,7 +256,7 @@ pub fn contestants_of(scenario: &Scenario) -> Result<Vec<Contestant>, Failure> {
         .iter()
         .map(|seat| match &seat.kind {
             SeatKind::Playbook(path) => Ok(Contestant::Playbook(path.clone())),
-            SeatKind::Builtin(arm) => Ok(Contestant::Builtin(*arm)),
+            SeatKind::Builtin(doctrine) => Ok(Contestant::Builtin(doctrine.clone())),
             SeatKind::Safe => Ok(Contestant::Safe),
             SeatKind::Sealed(_) => Err(refused()),
         })
@@ -534,7 +534,7 @@ fn match_json(played: &MatchResult) -> Json {
     ])
 }
 
-/// The result as one JSON document, `pharmakos.arena-result.v1`: the header
+/// The result as one JSON document, `pharmakos.arena-result.v2`: the header
 /// keys, a contestant per line, a match per line and a standing per line, LF
 /// endings and a trailing newline, so a golden of it diffs match by match.
 ///
@@ -572,11 +572,19 @@ pub fn render_json(result: &ArenaResult) -> Result<String, Failure> {
                     }
                 }
                 // The operator is said where one played, and nowhere else;
-                // its arm where it is not Easy itself (item 264).
-                Contestant::Builtin(arm) => {
+                // its doctrine where it is not Easy's own (item 264): the
+                // file, and the doctrine as it was read, so a file changed
+                // since names no other result.
+                Contestant::Builtin(doctrine) => {
                     members.push((String::from("operator"), text(result.operator.name())));
-                    if *arm != pharmakos_operator::Arm::Easy {
-                        members.push((String::from("arm"), text(arm.name())));
+                    if let Some(doctrine) = doctrine {
+                        members.push((
+                            String::from("doctrine"),
+                            Json::Object(vec![
+                                (String::from("path"), text(&doctrine.path)),
+                                (String::from("read"), doctrine.canonical.clone()),
+                            ]),
+                        ));
                     }
                 }
                 Contestant::Safe => {}
@@ -653,13 +661,13 @@ fn contestant_text(result: &ArenaResult, index: usize, contestant: &Contestant) 
             ),
             None => format!("the playbook {path}"),
         },
-        Contestant::Builtin(pharmakos_operator::Arm::Easy) => {
+        Contestant::Builtin(None) => {
             format!("the built-in operator ({})", result.operator.name())
         }
-        Contestant::Builtin(arm) => format!(
-            "the built-in operator ({}), arm {}",
+        Contestant::Builtin(Some(doctrine)) => format!(
+            "the built-in operator ({}), doctrine {}",
             result.operator.name(),
-            arm.name()
+            doctrine.path
         ),
         Contestant::Safe => String::from("the safe playbook"),
     }
@@ -865,21 +873,21 @@ mod tests {
         };
         let fine = scenario(vec![
             SeatKind::Playbook(String::from("a.jsonc")),
-            SeatKind::Builtin(pharmakos_operator::Arm::Easy),
+            SeatKind::Builtin(None),
             SeatKind::Safe,
         ]);
         assert_eq!(
             contestants_of(&fine).expect("three contestants"),
             vec![
                 Contestant::Playbook(String::from("a.jsonc")),
-                Contestant::Builtin(pharmakos_operator::Arm::Easy),
+                Contestant::Builtin(None),
                 Contestant::Safe
             ]
         );
         for refused in [
-            scenario(vec![SeatKind::Builtin(pharmakos_operator::Arm::Easy)]),
+            scenario(vec![SeatKind::Builtin(None)]),
             scenario(vec![
-                SeatKind::Builtin(pharmakos_operator::Arm::Easy),
+                SeatKind::Builtin(None),
                 SeatKind::Sealed(String::from("folder")),
             ]),
         ] {
@@ -936,7 +944,7 @@ mod tests {
         };
         let json = render_json(&result).expect("json");
         assert!(
-            json.contains("\"format\": \"pharmakos.arena-result.v1\""),
+            json.contains("\"format\": \"pharmakos.arena-result.v2\""),
             "{json}"
         );
         assert!(
@@ -964,10 +972,7 @@ mod tests {
         assert!(!text.contains("operator"), "{text}");
 
         let with_easy = ArenaResult {
-            contestants: vec![
-                Contestant::Builtin(pharmakos_operator::Arm::Easy),
-                Contestant::Safe,
-            ],
+            contestants: vec![Contestant::Builtin(None), Contestant::Safe],
             fingerprints: vec![None, None],
             ..result
         };
