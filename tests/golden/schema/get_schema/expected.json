@@ -3695,6 +3695,12 @@
       "additionalProperties": false,
       "properties": {}
     },
+    "MotionInReach": {
+      "type": "object",
+      "description": "gp.v1.MotionInReach",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "MoveStep": {
       "type": "object",
       "description": "gp.v1.MoveStep",
@@ -3948,6 +3954,12 @@
         },
         "marked_in_range": {
           "$ref": "#/$defs/MarkedInRange"
+        },
+        "motion_in_reach": {
+          "$ref": "#/$defs/MotionInReach"
+        },
+        "unanswered_in_reach": {
+          "$ref": "#/$defs/UnansweredInReach"
         }
       },
       "allOf": [
@@ -3978,6 +3990,22 @@
         {
           "not": {
             "required": [
+              "motion_in_arc",
+              "motion_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_arc",
+              "unanswered_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "answered",
               "unanswered_in_arc"
             ]
@@ -3994,8 +4022,64 @@
         {
           "not": {
             "required": [
+              "answered",
+              "motion_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "answered",
+              "unanswered_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_arc",
               "marked_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_arc",
+              "motion_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_arc",
+              "unanswered_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "marked_in_range",
+              "motion_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "marked_in_range",
+              "unanswered_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_reach",
+              "unanswered_in_reach"
             ]
           }
         }
@@ -4338,6 +4422,12 @@
     "UnansweredInArc": {
       "type": "object",
       "description": "gp.v1.UnansweredInArc",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "UnansweredInReach": {
+      "type": "object",
+      "description": "gp.v1.UnansweredInReach",
       "additionalProperties": false,
       "properties": {}
     },

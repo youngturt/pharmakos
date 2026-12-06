@@ -797,7 +797,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.PressRow".into() }fn t
 /// S4's slice 1 has one kind of machine that runs a rote, the Sentry, one
 /// reading and one action. Later slices add readings and actions to the
 /// oneofs below, each with the grade of holdfast its word needs; they never
-/// change a number or a name already here.
+/// change a number or a name already here. From M3 every gun runs one (the
+/// owner's point 51, decisions-log items 229 and 299): the Sentry, the
+/// autocannon, the mortar and the core's gun, which then have no behaviour
+/// of their own and no rules of engagement.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Rote {
     /// The rote's name: a shipped rote's id (`sentry.basic`, which the library
@@ -809,9 +812,12 @@ pub struct Rote {
     pub id: ::prost::alloc::string::String,
     /// The kind of machine the rote is for, by its blueprint id, spelled
     /// exactly as `BuildTarget.blueprint_id` spells it and checked against the
-    /// same catalogue. A string for good, as that field is. `sentry` is the
-    /// only one a rote may name until every gun moves onto cards (S4's second
-    /// half).
+    /// same catalogue, together with a closed list of machines no Build target
+    /// raises: today only `core`, the gun every seat's core carries
+    /// (decisions-log item 299). A string for good, as that field is. The
+    /// machines that run a rote are the guns: `sentry`, and from M3's sim lane
+    /// `autocannon`, `mortar` and `core` (S4's plan, section 8.5); until that
+    /// lane the verifier refuses any but `sentry`, as the sim does.
     #[prost(string, tag="2")]
     pub machine: ::prost::alloc::string::String,
     /// The cards, in the order they are read. At least one.
@@ -847,7 +853,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -881,6 +887,19 @@ pub mod reading {
         /// holdfast.md, sections 6 and 12). Needs Commissioned.
         #[prost(message, tag="4")]
         MarkedInRange(super::MarkedInRange),
+        /// Something moved inside the machine's reach on this beat, in any
+        /// direction: `motion_in_arc` for a gun with no arc (M3; decisions-log
+        /// item 299). Read by a gun whose sensor covers its whole reach, the
+        /// autocannon, the mortar and the core's gun, and refused on a machine
+        /// with an arc, the Sentry, whose sensor sees only its quarter; as
+        /// `motion_in_arc` is refused on a gun with no arc. Needs no grade.
+        #[prost(message, tag="5")]
+        MotionInReach(super::MotionInReach),
+        /// Something moved inside the reach on this beat and has not answered
+        /// the machine's challenge: `unanswered_in_arc` for a gun with no arc,
+        /// refused on the Sentry as `motion_in_reach` is. Needs Vouched.
+        #[prost(message, tag="6")]
+        UnansweredInReach(super::UnansweredInReach),
     }
 }
 impl ::prost::Name for Reading {
@@ -898,13 +917,28 @@ impl ::prost::Name for MotionInArc {
 const NAME: &'static str = "MotionInArc";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInArc".into() }}
+/// A gun's motion sensor with no arc: a circle about it, out to its weapon's
+/// range, read as `MotionInArc` reads its quarter (motion only). No gun fires
+/// on its own seat's Keybearer: from M3's sim lane that seat's Keybearer is no
+/// contact to any gun, as it is no contact to a Sentry today while
+/// `structures.sentry_fires_on_own_keybearer` is false (decisions-log
+/// item 299 (11)).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MotionInReach {
+}
+impl ::prost::Name for MotionInReach {
+const NAME: &'static str = "MotionInReach";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInReach".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInReach".into() }}
 /// The challenge (holdfast.md, section 4): a short sealed question and
 /// answer between a machine and what its sensor sees, through the sim's sight
 /// seam, which is radius-only. A machine at a Vouched beacon challenges each
 /// contact its motion sensor reads (a unit or commander that moved in the arc,
-/// of any seat), and holds the challenge while the contact stays inside the
-/// arc and the reach, moving or not. Every unit of the machine's own seat, and
-/// its Keybearer, answers; another seat's never does. An answer, or its
+/// or for a gun with no arc in its reach, of any seat), and holds the
+/// challenge while the contact stays inside the arc and the reach, or the
+/// reach alone for a gun with no arc, moving or not. Every machine's
+/// challenge runs the same time (decisions-log item 299). Every unit of the
+/// machine's own seat, and its Keybearer, answers; another seat's never does. An answer, or its
 /// absence, is read only once the challenge has run the rules table's
 /// `structures.sentry_challenge_ms`, and only from an earlier beat, so the
 /// order machines act in changes nothing and a fast mover may cross the arc
@@ -929,6 +963,15 @@ impl ::prost::Name for UnansweredInArc {
 const NAME: &'static str = "UnansweredInArc";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnansweredInArc".into() }}
+/// `UnansweredInArc` for a gun with no arc: a contact that moved in the
+/// reach on this beat.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnansweredInReach {
+}
+impl ::prost::Name for UnansweredInReach {
+const NAME: &'static str = "UnansweredInReach";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInReach".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnansweredInReach".into() }}
 /// A mark (holdfast.md, section 4): data a machine posts about a contact,
 /// never an order. A machine at a Commissioned Stake posts one with `mark`,
 /// and it reaches every Stake the seat's network joins to that Stake, by
@@ -963,8 +1006,14 @@ pub mod card_action {
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Action {
         /// Fire the machine's weapon at the nearest contact the reading found
-        /// (for `motion_in_arc`, the nearest that moved),
-        /// ties broken as every gun's are (the sim's combat rule).
+        /// (for `motion_in_arc` and `motion_in_reach`, the nearest that moved),
+        /// ties broken as every gun's are (the sim's combat rule). A mortar's
+        /// shell is aimed at that contact's place and lands there, with no lead.
+        /// From M3's sim lane a shell hits everything in its blast, the seat's
+        /// own included, except that no gun fires one whose blast would hold its
+        /// own seat's Keybearer or the gun itself; a contact either rule blocks
+        /// is passed over. Until then a mortar keeps its check against a splash
+        /// that holds any of its own seat's assets (decisions-log item 301).
         #[prost(message, tag="1")]
         Fire(super::Fire),
         /// Hold fire on this beat: the machine rests, as with no true card, and
@@ -2616,7 +2665,10 @@ pub struct MandateSettings {
     /// reads by writ with an I-level note: RETURN_FIRE on Build, Mine and
     /// Survey, FREE_FIRE on Defend and Attack; one of the five named defaults in
     /// this file's header (decisions-log item 144 (11), S2's plan's decision 4,
-    /// and item 148 (2)).
+    /// and item 148 (2)). A machine that runs a rote reads none: everything it
+    /// does is on its cards (holdfast.md, section 2). That is the Sentry, and
+    /// from M3's sim lane every gun, so from then `roe` governs the beacon's
+    /// armed units alone (decisions-log item 299).
     #[prost(enumeration="mandate_settings::Roe", tag="1")]
     pub roe: i32,
     /// A unit below this percentage of its HP retreats, following the rules of
@@ -4940,6 +4992,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Units".into
         /// mortar and the Sentry). Absent on every other structure.
         #[prost(message, optional, tag="5")]
         pub weapon: ::core::option::Option<Weapon>,
+        /// An armed kind's draw while its gun is stood down: while the rote it
+        /// runs holds no card that fires (M3; decisions-log item 299; `study.md`
+        /// section 5, "the stood-down gun"). The recorders and the sensor stay
+        /// warm, the gun does not, so it is at most `draw_kw`. Unset on an
+        /// unarmed kind. Read by the sim from M3's sim lane, which gives every
+        /// armed kind its value; until then the sim refuses a table that sets it
+        /// anywhere, since nothing would read it. The core's gun runs off the
+        /// bore and draws nothing either way.
+        #[prost(uint32, optional, tag="6")]
+        pub idle_draw_kw: ::core::option::Option<u32>,
     }
 impl ::prost::Name for StructureKind {
 const NAME: &'static str = "StructureKind";
@@ -4980,7 +5042,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.StructureKi
             /// Flight speed, in voxels per second of game time.
             #[prost(uint32, tag="1")]
             pub speed_voxels_per_second: u32,
-            /// Every enemy asset within this radius of the landing point takes the
+            /// Every asset within this radius of the landing point, the firer's
+            /// own seat's included (spec section 9's friendly fire), takes the
             /// weapon's full damage: no falloff (decision 17).
             #[prost(uint32, tag="2")]
             pub splash_radius_voxels: u32,
@@ -5173,7 +5236,11 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// one, is read, in game milliseconds (S4's slice 2; holdfast.md,
         /// sections 4 and 6: "a challenge takes time to answer, so a fast mover can
         /// cross the arc before the answer is read"). The sim reads it at load,
-        /// refused unless it is a positive whole number of ticks.
+        /// refused unless it is a positive whole number of ticks. The name is the
+        /// Sentry's, the first machine that challenged: from M3 every gun that
+        /// runs a rote challenges, and every one runs this time (decisions-log
+        /// item 299), since the challenge is the key's question and answer, not
+        /// the gun's.
         ///
         /// PLACEHOLDER: tuning — owner, at the three towers' close.
         ///

@@ -1019,6 +1019,16 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // M3's `gun0` (decisions-log item 299): a card that reads what its
+    // machine's sensor does not, the reach on a machine with an arc or the
+    // arc on one without (`PlanError::OffTheSensor`). A question about the
+    // file alone.
+    Entry {
+        code: "E0522",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until

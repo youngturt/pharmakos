@@ -395,27 +395,15 @@ pub(crate) fn sim_card(card: &pharmakos_proto::gp::v1::Card) -> Option<pharmakos
     wire_card::sim_card(card)
 }
 
-/// The sim's card for a playbook's card, as the compile reads it.
+/// The sim's card for a playbook's card, through the sim's one mapping
+/// (`pharmakos_sim::rote::card_of`), which the compile reads too.
 mod wire_card {
-    /// The card, or `None` for one with no reading or no action.
+    /// The card, or `None` for one the structure stage refuses: no reading,
+    /// no action, or a reading no machine that runs a rote reads (`E0522`).
     pub(super) fn sim_card(
         card: &pharmakos_proto::gp::v1::Card,
     ) -> Option<pharmakos_sim::rote::Card> {
-        use pharmakos_proto::gp::v1::card_action::Action as WireAct;
-        use pharmakos_proto::gp::v1::reading::Reading as Wire;
-        use pharmakos_sim::rote::{Act, Reading};
-        let when = match card.when.as_ref()?.reading.as_ref()? {
-            Wire::MotionInArc(_) => Reading::MotionInArc,
-            Wire::Answered(_) => Reading::Answered,
-            Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
-            Wire::MarkedInRange(_) => Reading::MarkedInRange,
-        };
-        let act = match card.act.as_ref()?.action.as_ref()? {
-            WireAct::Fire(_) => Act::Fire,
-            WireAct::HoldFire(_) => Act::HoldFire,
-            WireAct::Mark(_) => Act::Mark,
-        };
-        Some(pharmakos_sim::rote::Card { when, act })
+        pharmakos_sim::rote::card_of(card).ok()
     }
 }
 

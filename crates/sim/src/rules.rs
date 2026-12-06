@@ -390,6 +390,33 @@ struct KindRows {
     decision_tick_ms: i32,
 }
 
+impl StructureRow {
+    /// Read one structure kind's row, refusing a missing row, a value past
+    /// the sim's type for it, zero hit points and a field this build reads
+    /// nothing from.
+    fn read(
+        name: &'static str,
+        row: Option<gp::v1::rules_table::StructureKind>,
+    ) -> Result<StructureRow, RulesError> {
+        let row = row.ok_or(RulesError::MissingBlock(name))?;
+        // A stood-down gun's draw is read from M3's sim lane; a value set
+        // before then would move the rules hash and be read by nothing
+        // (decisions-log item 299 (5)).
+        if row.idle_draw_kw.is_some() {
+            return Err(RulesError::Unread {
+                block: name,
+                field: "idle_draw_kw",
+            });
+        }
+        Ok(StructureRow {
+            cost: Money::new(i64::from(row.cost_dollars)),
+            hp: hit_points(name, row.hp)?,
+            vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
+            weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
+        })
+    }
+}
+
 impl KindRows {
     /// Read every kind row, refusing a missing block or row, a value past the
     /// sim's type for it, and zero hit points.
@@ -427,17 +454,7 @@ impl KindRows {
                 weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
             })
         };
-        let structure = |name: &'static str,
-                         row: Option<gp::v1::rules_table::StructureKind>|
-         -> Result<StructureRow, RulesError> {
-            let row = row.ok_or(RulesError::MissingBlock(name))?;
-            Ok(StructureRow {
-                cost: Money::new(i64::from(row.cost_dollars)),
-                hp: hit_points(name, row.hp)?,
-                vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
-                weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
-            })
-        };
+        let structure = StructureRow::read;
         let sentry = structure("structures.sentry", structures.sentry)?;
         // A Sentry is a gun, and one that fires direct: a card's `fire` lands
         // in the tick it is dealt, so a shell's flight and splash would be
@@ -1688,6 +1705,14 @@ pub enum RulesError {
     /// A block the sim reads is absent. Proto3 cannot tell that from a block of
     /// zeroes, so the sim refuses rather than guesses.
     MissingBlock(&'static str),
+    /// A field this build reads nothing from is set: a value that would move
+    /// the rules hash and change nothing (decisions-log item 299 (5)).
+    Unread {
+        /// The block that sets it.
+        block: &'static str,
+        /// The field.
+        field: &'static str,
+    },
     /// A value is out of the range the sim's own type for it allows.
     OutOfRange {
         /// The field's path in the message.
@@ -1725,6 +1750,11 @@ impl fmt::Display for RulesError {
                 f,
                 "the `{name}` block is missing; the sim reads it and will not \
                  substitute zeroes for it"
+            ),
+            RulesError::Unread { block, field } => write!(
+                f,
+                "`{block}` sets `{field}`, which this build reads nothing from; \
+                 leave it unset"
             ),
             RulesError::OutOfRange { field, value } => {
                 write!(f, "field `{field}`: `{value}` is out of range")

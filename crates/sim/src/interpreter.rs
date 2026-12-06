@@ -1572,8 +1572,10 @@ fn compile_row(
 /// Refused, each with its own error: a row with neither part; a rote for a
 /// kind of machine that runs none; a rote of no card or of more than
 /// [`crate::rote::MAX_ROTE_CARDS`]; a card without its reading or its
-/// action; a turn without its tower, with a tower off the map or with a
-/// rotation past three quarter turns.
+/// action; a card whose reading its machine's sensor does not read (a
+/// reading of the reach on a machine with an arc; decisions-log item 299);
+/// a turn without its tower, with a tower off the map or with a rotation
+/// past three quarter turns.
 fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
     if install.rote.is_none() && install.turn.is_none() {
         return Err(PlanError::MissingBlock("install_rote.rote"));
@@ -1595,37 +1597,29 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         cards.reserve_exact(rote.cards.len());
         for card in &rote.cards {
-            let when = card
-                .when
-                .as_ref()
-                .ok_or(PlanError::MissingBlock("card.when"))?
-                .reading
-                .as_ref()
-                .ok_or(PlanError::UnsetEnum("card.when"))?;
-            let act = card
-                .act
-                .as_ref()
-                .ok_or(PlanError::MissingBlock("card.act"))?
-                .action
-                .as_ref()
-                .ok_or(PlanError::UnsetEnum("card.act"))?;
-            cards.push(crate::rote::Card {
-                when: match when {
-                    gp::v1::reading::Reading::MotionInArc(_) => crate::rote::Reading::MotionInArc,
-                    gp::v1::reading::Reading::Answered(_) => crate::rote::Reading::Answered,
-                    gp::v1::reading::Reading::UnansweredInArc(_) => {
-                        crate::rote::Reading::UnansweredInArc
-                    }
-                    gp::v1::reading::Reading::MarkedInRange(_) => {
-                        crate::rote::Reading::MarkedInRange
-                    }
+            // The machine's sensor first, so a card written for the other
+            // sensor is said to be that, whatever else it lacks.
+            if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
+                && let Some(unread) = crate::rote::off_the_sensor(kind, reading)
+            {
+                return Err(PlanError::OffTheSensor {
+                    machine: rote.machine.clone(),
+                    reading: unread.reading,
+                });
+            }
+            let card = crate::rote::card_of(card).map_err(|fault| match fault {
+                crate::rote::CardFault::NoWhen => PlanError::MissingBlock("card.when"),
+                crate::rote::CardFault::NoReading => PlanError::UnsetEnum("card.when"),
+                crate::rote::CardFault::NoAct => PlanError::MissingBlock("card.act"),
+                crate::rote::CardFault::NoAction => PlanError::UnsetEnum("card.act"),
+                // Read by no machine that runs a rote, so by none of this
+                // one's sensor either.
+                crate::rote::CardFault::ReadByNone(reading) => PlanError::OffTheSensor {
+                    machine: rote.machine.clone(),
+                    reading,
                 },
-                act: match act {
-                    gp::v1::card_action::Action::Fire(_) => crate::rote::Act::Fire,
-                    gp::v1::card_action::Action::HoldFire(_) => crate::rote::Act::HoldFire,
-                    gp::v1::card_action::Action::Mark(_) => crate::rote::Act::Mark,
-                },
-            });
+            })?;
+            cards.push(card);
         }
     }
     let turn = match install.turn.as_ref() {
@@ -3406,6 +3400,14 @@ pub enum PlanError {
     /// A rote names a kind of machine that runs no rote (S4's slice 1): only
     /// the Sentry does, until every gun moves onto cards.
     RoteMachine(String),
+    /// A card of a rote reads what its machine's sensor does not read
+    /// ([`crate::rote::off_the_sensor`]; decisions-log item 299).
+    OffTheSensor {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The reading, as the playbook's JSON names it.
+        reading: &'static str,
+    },
     /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
     TooManyCards {
         /// What the rote holds.
@@ -3729,6 +3731,11 @@ impl core::fmt::Display for PlanError {
             PlanError::RoteMachine(machine) => write!(
                 f,
                 "a rote names the machine `{machine}`, which runs no rote; only `sentry` does"
+            ),
+            PlanError::OffTheSensor { machine, reading } => write!(
+                f,
+                "a card of a rote for `{machine}` reads `{reading}`, which its sensor does not \
+                 read: a Sentry reads its arc, and a gun with no arc its whole reach"
             ),
             PlanError::TooManyCards { found, limit } => {
                 write!(f, "a rote holds {found} cards; the ceiling is {limit}")

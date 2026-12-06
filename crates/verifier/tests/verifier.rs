@@ -3411,6 +3411,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0519", Carries::Engine),
     ("E0520", Carries::Engine),
     ("E0521", Carries::Engine),
+    // A machine that runs a rote, so a name the catalogue resolves.
+    ("E0522", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

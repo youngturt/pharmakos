@@ -114,6 +114,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::TooManySteps { .. } => ("TooManySteps", Row::Refused(&["E0114"])),
         PlanError::TooManyHandlers { .. } => ("TooManyHandlers", Row::Refused(&["E0113"])),
         PlanError::RoteMachine(_) => ("RoteMachine", Row::Refused(&["E0516"])),
+        PlanError::OffTheSensor { .. } => ("OffTheSensor", Row::Refused(&["E0522"])),
         PlanError::TooManyCards { .. } => ("TooManyCards", Row::Refused(&["E0115"])),
         PlanError::NotAtThisStage { .. } => (
             "NotAtThisStage",
@@ -127,7 +128,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 46;
+pub(crate) const VARIANTS: usize = 47;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -210,6 +211,7 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0010_a_blueprint_other_than_the_generator",
         "e0115_a_rote_of_more_cards_than_this_build_compiles",
         "e0516_a_rote_for_a_machine_that_runs_none",
+        "e0522_a_sentry_reading_its_reach",
         "e0518_a_far_end_on_a_target_that_is_not_a_cable",
         "e0519_a_cable_joining_one_stake",
     ]
@@ -286,6 +288,10 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             why: ClearRefusal::BesideAList,
         },
         PlanError::RoteMachine(String::new()),
+        PlanError::OffTheSensor {
+            machine: String::new(),
+            reading: "x",
+        },
         PlanError::TooManyCards { found: 0, limit: 0 },
         PlanError::RotationOutOfRange { found: 0 },
         PlanError::WallBoxOffAWall {
@@ -368,6 +374,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::RetreatOutOfRange { .. }
         | PlanError::ClearRefused { .. }
         | PlanError::RoteMachine(_)
+        | PlanError::OffTheSensor { .. }
         | PlanError::TooManyCards { .. }
         | PlanError::RotationOutOfRange { .. }
         | PlanError::WallBoxOffAWall { .. }

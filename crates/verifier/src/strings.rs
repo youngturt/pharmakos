@@ -685,6 +685,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    the vouch before the commission, or commission it in a later round.",
     },
     Text {
+        code: "E0522",
+        message: "a rote for `{id}` reads `{reading}`, which the machine's sensor does not \
+                  read: a Sentry senses its arc, and a gun with no arc its whole reach.",
+        beginner: "A Sentry's sensor sees only the quarter in front of it, so its cards read \
+                   its arc; a gun with no arc sees all round it, so its cards read its reach.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1309,6 +1316,9 @@ pub(crate) const CABLE_TURNED: &str = "a cable is not turned";
 
 /// `E0509`'s Fix: a box only a `wall` target fills.
 pub const FIX_DROP_WALL_BOX: &str = "Leave the box out";
+
+/// `E0522`'s fix: the same reading on the machine's own sensor.
+pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's sensor";
 /// E0601's Fix: accept the shortfall, so the beacons past the supply stay
 /// dormant.
 pub const FIX_ALLOW_DORMANT: &str = "Allow dormant beacons";

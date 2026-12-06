@@ -246,8 +246,10 @@ fn budget(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
 /// rote with no card or with a card missing its reading or its action
 /// (`E0101`, and `E0111` for a block that says nothing), more cards than the
 /// sim compiles (`E0115`, the ceiling the sim's own `MAX_ROTE_CARDS`), a rote
-/// for a machine that runs none (`E0516`), and a turn that names no tower
-/// (`E0101`). The turn's rotation and its tower's place on the map are the
+/// for a machine that runs none (`E0516`), a card that reads what its
+/// machine's sensor does not read (`E0522`, by the sim's own
+/// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), and a turn that
+/// names no tower (`E0101`). The turn's rotation and its tower's place on the map are the
 /// semantic stage's (`E0505`, `E0402`).
 fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out: &mut Builder) {
     if install.rote.is_none() && install.turn.is_none() {
@@ -256,9 +258,9 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
     }
     if let Some(rote) = install.rote.as_ref() {
         let rote_at = pointer::child(at, "rote");
-        let runs = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .is_some_and(pharmakos_sim::rote::runs_a_rote);
-        if !runs {
+        let kind = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
+            .filter(|&kind| pharmakos_sim::rote::runs_a_rote(kind));
+        if kind.is_none() {
             out.emit(
                 Diag::new("E0516", pointer::child(&rote_at, "machine"))
                     .arg_text("id", &rote.machine),
@@ -284,7 +286,27 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                 Some(when) if when.reading.is_none() => out.emit(
                     Diag::new("E0111", pointer::child(&here, "when")).arg("field", "reading"),
                 ),
-                Some(_) => {}
+                Some(when) => {
+                    if let (Some(kind), Some(reading)) = (kind, when.reading)
+                        && let Some(unread) = pharmakos_sim::rote::off_the_sensor(kind, reading)
+                    {
+                        let at = pointer::child(&here, "when");
+                        // The twin says the same thing on the machine's own
+                        // sensor, and a reading holds nothing else.
+                        let twin =
+                            Json::Object(vec![(unread.twin.to_owned(), Json::Object(Vec::new()))]);
+                        out.emit(
+                            Diag::new("E0522", at.clone())
+                                .arg_text("id", &rote.machine)
+                                .arg("reading", unread.reading)
+                                .fix(
+                                    strings::FIX_READ_THE_TWIN,
+                                    patch_replace(&at, &twin),
+                                    Applicability::MachineApplicable,
+                                ),
+                        );
+                    }
+                }
             }
             match card.act.as_ref() {
                 None => {
