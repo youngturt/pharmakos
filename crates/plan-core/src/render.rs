@@ -402,6 +402,10 @@ enum Spec {
     Choice(&'static str),
     /// The arms of a oneof, by message and oneof name ([`Shape::arms`]).
     Arms(&'static str, &'static str),
+    /// A rote card's readings that its machine's sensor reads
+    /// ([`Shape::arms_except`]); every reading for a machine that runs no
+    /// rote, which the verifier refuses (`E0516`).
+    Readings(Option<pharmakos_sim::tables::StructureKind>),
     /// A blueprint id, a choice over the kinds the verifier takes in that
     /// slot ([`crate::vocabulary::blueprints_by_slot`]).
     Blueprint(Slot),
@@ -856,6 +860,21 @@ impl Pending {
                             pharmakos_proto::json::grammar::Said::engine_error(&error),
                         )
                     })?,
+                    Spec::Readings(kind) => {
+                        // A rote for a machine that runs none is the
+                        // verifier's to refuse (`E0516`); its chip offers
+                        // every reading, as a card outside a rote's would.
+                        let unread: &[&str] = match kind {
+                            Some(kind) => &pharmakos_sim::rote::unread_readings(kind),
+                            None => &[],
+                        };
+                        Shape::arms_except("gp.v1.Reading", "reading", unread).map_err(|error| {
+                            Error::at(
+                                placed.pointer.clone(),
+                                pharmakos_proto::json::grammar::Said::engine_error(&error),
+                            )
+                        })?
+                    }
                     Spec::Blueprint(slot) => slot.shape(kinds),
                 };
                 let value_json = placed.value.json()?;
@@ -1478,9 +1497,13 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
             text.push(" ");
             text.push(s::ROTE_NO_CARDS);
         }
+        // The machine whose sensor its cards' reading chips offer, when it
+        // is one that runs a rote.
+        let machine = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
+            .filter(|&kind| pharmakos_sim::rote::runs_a_rote(kind));
         for ((index, card), place) in rote.cards.iter().enumerate().zip(1_u32..) {
             text.push(if place == 1 { ": " } else { "; " });
-            text.push(card_words(card, place, &at(&list_at, index)));
+            text.push(card_words(card, place, &at(&list_at, index), machine));
         }
         if let Some(grades) = per_grade_words(&rote.cards) {
             text.push(" (");
@@ -1516,29 +1539,15 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
 /// every card needs no grade, so the rote does the same everywhere; a card
 /// with no reading is the verifier's to refuse and needs nothing here.
 fn per_grade_words(cards: &[pharmakos_proto::gp::v1::Card]) -> Option<String> {
-    use pharmakos_proto::gp::v1::card_action::Action as WireAct;
-    use pharmakos_proto::gp::v1::reading::Reading as Wire;
     use pharmakos_sim::holdfast::Grade;
-    use pharmakos_sim::rote::{Act, Card, Reading};
     // The sim's own rule, the higher of a card's reading's and action's need
-    // (`Card::needs`); a card with neither is the verifier's to refuse.
+    // (`Card::needs`), through the sim's one mapping (`rote::card_of`); a card
+    // it refuses is the verifier's to refuse and needs nothing here.
     let needs: Vec<Grade> = cards
         .iter()
-        .map(|card| {
-            let when = match card.when.as_ref().and_then(|when| when.reading.as_ref()) {
-                Some(Wire::MotionInArc(_)) => Reading::MotionInArc,
-                Some(Wire::Answered(_)) => Reading::Answered,
-                Some(Wire::UnansweredInArc(_)) => Reading::UnansweredInArc,
-                Some(Wire::MarkedInRange(_)) => Reading::MarkedInRange,
-                None => return Grade::Unkeyed,
-            };
-            let act = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
-                Some(WireAct::Fire(_)) => Act::Fire,
-                Some(WireAct::HoldFire(_)) => Act::HoldFire,
-                Some(WireAct::Mark(_)) => Act::Mark,
-                None => return Grade::Unkeyed,
-            };
-            Card { when, act }.needs()
+        .map(|card| match pharmakos_sim::rote::card_of(card) {
+            Ok(card) => card.needs(),
+            Err(_) => Grade::Unkeyed,
         })
         .collect();
     if needs.iter().all(|need| *need == Grade::Unkeyed) {
@@ -1580,7 +1589,12 @@ fn per_grade_words(cards: &[pharmakos_proto::gp::v1::Card]) -> Option<String> {
 /// One card of a rote at `card_at`, the `place`-th: "card 1, <label>: when
 /// <reading>, <action>", its label, reading and action each a chip
 /// (decisions-log item 255).
-fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -> Text {
+fn card_words(
+    card: &pharmakos_proto::gp::v1::Card,
+    place: u32,
+    card_at: &str,
+    machine: Option<pharmakos_sim::tables::StructureKind>,
+) -> Text {
     use pharmakos_proto::gp::v1::{card_action, reading};
     let mut text = Text::default();
     text.push(format!("{} {place}, ", s::ROTE_CARD));
@@ -1607,28 +1621,20 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
     let when_at = at(card_at, "when");
     text.push(
         match card.when.as_ref().map(|when| (when, when.reading.as_ref())) {
-            Some((when, Some(reading::Reading::MotionInArc(_)))) => chip(
-                s::READING_MOTION_IN_ARC,
+            Some((when, Some(reading))) => chip(
+                match reading {
+                    reading::Reading::MotionInArc(_) => s::READING_MOTION_IN_ARC,
+                    reading::Reading::Answered(_) => s::READING_ANSWERED,
+                    reading::Reading::UnansweredInArc(_) => s::READING_UNANSWERED_IN_ARC,
+                    reading::Reading::MarkedInRange(_) => s::READING_MARKED_IN_RANGE,
+                    reading::Reading::MotionInReach(_) => s::READING_MOTION_IN_REACH,
+                    reading::Reading::UnansweredInReach(_) => s::READING_UNANSWERED_IN_REACH,
+                },
                 when_at,
-                Spec::Arms("gp.v1.Reading", "reading"),
-                Value::Reading(*when),
-            ),
-            Some((when, Some(reading::Reading::Answered(_)))) => chip(
-                s::READING_ANSWERED,
-                when_at,
-                Spec::Arms("gp.v1.Reading", "reading"),
-                Value::Reading(*when),
-            ),
-            Some((when, Some(reading::Reading::UnansweredInArc(_)))) => chip(
-                s::READING_UNANSWERED_IN_ARC,
-                when_at,
-                Spec::Arms("gp.v1.Reading", "reading"),
-                Value::Reading(*when),
-            ),
-            Some((when, Some(reading::Reading::MarkedInRange(_)))) => chip(
-                s::READING_MARKED_IN_RANGE,
-                when_at,
-                Spec::Arms("gp.v1.Reading", "reading"),
+                // The readings its machine's sensor reads (decisions-log
+                // item 299): one it does not is shown as outside them, and
+                // the verifier refuses it (`E0522`).
+                Spec::Readings(machine),
                 Value::Reading(*when),
             ),
             // No reading: the verifier refuses the card (E0101), and the
@@ -1637,7 +1643,7 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
                 s::READING_NOTHING,
                 card.when.is_some(),
                 when_at,
-                ("gp.v1.Reading", "reading"),
+                Spec::Readings(machine),
             ),
         },
     );
@@ -1667,7 +1673,7 @@ fn card_words(card: &pharmakos_proto::gp::v1::Card, place: u32, card_at: &str) -
                 s::ACT_NOTHING,
                 card.act.is_some(),
                 act_at,
-                ("gp.v1.CardAction", "action"),
+                Spec::Arms("gp.v1.CardAction", "action"),
             ),
         },
     );
@@ -1710,13 +1716,8 @@ fn facing_chip(quarters: u32, pointer: String) -> Text {
 /// arm of the oneof `arms` in its place: one the file writes as an empty
 /// message (`present`) is replaced, one it leaves out is added. Its value,
 /// `{}`, is none of the choice's, so the chip says it is outside.
-fn absent_arm_chip(
-    words: &str,
-    present: bool,
-    pointer: String,
-    arms: (&'static str, &'static str),
-) -> Text {
-    let (spec, value) = (Spec::Arms(arms.0, arms.1), Value::Json(String::from("{}")));
+fn absent_arm_chip(words: &str, present: bool, pointer: String, spec: Spec) -> Text {
+    let value = Value::Json(String::from("{}"));
     if present {
         chip(words, pointer, spec, value)
     } else {

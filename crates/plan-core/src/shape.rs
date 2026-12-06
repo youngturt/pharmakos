@@ -148,6 +148,9 @@ pub enum UnknownEnum {
     /// A value of this enum, by its name, that [`choice_title`] has no words
     /// for.
     Untitled(&'static str, String),
+    /// A name to leave out of a oneof's arms that is none of them
+    /// ([`Shape::arms_except`]), which would leave in an arm meant out.
+    NoSuchArm(&'static str, String),
 }
 
 /// The enum's name is the schema's, a `&'static str`, and a value's name is
@@ -163,6 +166,9 @@ impl core::fmt::Display for UnknownEnum {
                 formatter,
                 "the schema's enum `{name}` declares `{value}`, which has no words here"
             ),
+            UnknownEnum::NoSuchArm(oneof, arm) => {
+                write!(formatter, "the schema's oneof `{oneof}` has no arm `{arm}`")
+            }
         }
     }
 }
@@ -369,6 +375,21 @@ impl Shape {
     /// oneof, and [`UnknownEnum::Untitled`] for an arm [`arm_title`] has no
     /// words for.
     pub fn arms(full_name: &'static str, oneof: &'static str) -> Result<Shape, UnknownEnum> {
+        Shape::arms_except(full_name, oneof, &[])
+    }
+
+    /// [`Shape::arms`] less the arms named in `except`: a rote card's
+    /// readings, less those its machine's sensor does not read
+    /// (`pharmakos_sim::rote::unread_readings`; decisions-log item 299).
+    ///
+    /// # Errors
+    ///
+    /// As [`Shape::arms`].
+    pub fn arms_except(
+        full_name: &'static str,
+        oneof: &'static str,
+        except: &[&str],
+    ) -> Result<Shape, UnknownEnum> {
         let message = schema()
             .message(full_name)
             .ok_or(UnknownEnum::Enum(full_name))?;
@@ -378,11 +399,22 @@ impl Shape {
             .position(|name| name == oneof)
             .ok_or(UnknownEnum::Enum(oneof))?;
         let index = i32::try_from(position).map_err(|_| UnknownEnum::Enum(oneof))?;
+        if let Some(missing) = except.iter().find(|name| {
+            !message.fields.iter().any(|field| {
+                field.is_arm() && field.oneof_index == Some(index) && field.name == **name
+            })
+        }) {
+            return Err(UnknownEnum::NoSuchArm(oneof, (*missing).to_owned()));
+        }
         Ok(Shape::Choice {
             options: message
                 .fields
                 .iter()
-                .filter(|field| field.is_arm() && field.oneof_index == Some(index))
+                .filter(|field| {
+                    field.is_arm()
+                        && field.oneof_index == Some(index)
+                        && !except.contains(&field.name.as_str())
+                })
                 .map(|field| {
                     arm_title(full_name, &field.name)
                         .map(|title| Choice::new(format!("{{\"{}\":{{}}}}", field.name), title))
@@ -589,6 +621,8 @@ pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
         ("gp.v1.Reading", "answered") => Some(s::READING_ANSWERED),
         ("gp.v1.Reading", "unanswered_in_arc") => Some(s::READING_UNANSWERED_IN_ARC),
         ("gp.v1.Reading", "marked_in_range") => Some(s::READING_MARKED_IN_RANGE),
+        ("gp.v1.Reading", "motion_in_reach") => Some(s::READING_MOTION_IN_REACH),
+        ("gp.v1.Reading", "unanswered_in_reach") => Some(s::READING_UNANSWERED_IN_REACH),
         ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
         ("gp.v1.CardAction", "hold_fire") => Some(s::ACT_HOLD_FIRE),
         ("gp.v1.CardAction", "mark") => Some(s::ACT_MARK),
@@ -818,6 +852,39 @@ mod tests {
             Err(UnknownEnum::Untitled(
                 "gp.v1.BeaconFilter.Side",
                 String::from("OWN")
+            ))
+        );
+    }
+
+    /// A card's reading chip for a gun with no arc offers what its sensor
+    /// reads (the sim's `unread_readings`) and nothing else, and a name to
+    /// leave out that is no arm is refused rather than leaving in the arm it
+    /// meant (decisions-log item 299).
+    #[test]
+    fn a_reading_chip_offers_what_the_machines_sensor_reads() {
+        use pharmakos_sim::tables::StructureKind;
+        let unread = pharmakos_sim::rote::unread_readings(StructureKind::Autocannon);
+        let Ok(Shape::Choice { options }) = Shape::arms_except("gp.v1.Reading", "reading", &unread)
+        else {
+            panic!("a choice");
+        };
+        assert_eq!(
+            options
+                .iter()
+                .map(|option| option.json.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "{\"answered\":{}}",
+                "{\"marked_in_range\":{}}",
+                "{\"motion_in_reach\":{}}",
+                "{\"unanswered_in_reach\":{}}"
+            ]
+        );
+        assert_eq!(
+            Shape::arms_except("gp.v1.Reading", "reading", &["motion_in_arc", "in_the_arc"]),
+            Err(UnknownEnum::NoSuchArm(
+                "reading",
+                String::from("in_the_arc")
             ))
         );
     }

@@ -1685,6 +1685,29 @@ pub struct VocabularyEntry {
     /// Unset on every other entry.
     #[prost(uint32, optional, tag="7")]
     pub arc_reach_voxels: ::core::option::Option<u32>,
+    /// On an entry of GetVocabularyResponse.blueprints for a gun with no arc
+    /// (the autocannon, the mortar), its reach in whole voxels, as
+    /// ViewEntity.reach_voxels says it, and on one whose shell bursts its
+    /// splash, as ViewEntity.blast_voxels: so the editor draws a planned gun's
+    /// danger area (M3; decisions-log item 299). Unset on every other entry.
+    #[prost(uint32, optional, tag="8")]
+    pub reach_voxels: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag="9")]
+    pub blast_voxels: ::core::option::Option<u32>,
+    /// On an entry of GetVocabularyResponse.rotes, the grades of holdfast in
+    /// force at which the rote spares the seat's own: at which it holds no
+    /// card its machine may act on that may fire on one of the seat's own
+    /// units, read by the verifier's one definition (`may_fire_on_its_own`,
+    /// `crates/verifier/src/arc.rs`; decisions-log items 280 and 299), the
+    /// definition the Ledger's warnings and the built-in operator's siting
+    /// read. It says what the rote's cards aim at, not where a shell lands:
+    /// a gun whose shell splashes may still hit one of the seat's own that
+    /// stands beside what it aims at, which `spares` does not count
+    /// (decisions-log item 299 (13)). Rising, each grade at most once; empty
+    /// for a rote that may fire on the seat's own at every grade (a raw gun's
+    /// basic rote). Unset on every other entry.
+    #[prost(enumeration="view_entity::Grade", repeated, tag="10")]
+    pub spares: ::prost::alloc::vec::Vec<i32>,
 }
 /// Nested message and enum types in `VocabularyEntry`.
 pub mod vocabulary_entry {
@@ -3137,8 +3160,9 @@ pub struct Event {
     #[prost(message, optional, tag="4")]
     pub at: ::core::option::Option<super::super::v1::Voxel>,
     /// A narrator's line for this event, written to be read over the vista, in
-    /// the reading seat's own words ("Your Raider is down.", "Easy's Raider is
-    /// down."): the watch pass's W4, decisions-log item 286. It tells nothing
+    /// the reading seat's own words ("Your raider is down.", "Easy's raider is
+    /// down.", a unit's kind an ordinary word: decisions-log item 300 (3)): the
+    /// watch pass's W4, decisions-log item 286. It tells nothing
     /// the line does not already carry to that seat. Sent only to the lobby's
     /// human seat, through its own client's token, and only for the kinds that
     /// matter to a watcher; absent everywhere else, and on a line a resume
@@ -3576,6 +3600,23 @@ pub struct ViewEntity {
     /// else; the gateway never writes it false.
     #[prost(bool, optional, tag="27")]
     pub fired: ::core::option::Option<bool>,
+    /// A gun with no arc, its reach in whole voxels: its weapon's range from
+    /// the rules table, on an autocannon, a mortar and a core this viewer is
+    /// sent (M3; decisions-log item 299), so a client draws a circle about it
+    /// that it never computes, as `arc_reach_voxels` draws a Sentry's quarter.
+    /// The reach is a distance in three dimensions, the sim's range test, as
+    /// the arc's is. Every viewer that sees the gun is told it: the reach is
+    /// the rules table's, and says nothing of the rote the gun runs. Unset on
+    /// a Sentry, which is told `arc_reach_voxels`, and on everything else.
+    #[prost(uint32, optional, tag="28")]
+    pub reach_voxels: ::core::option::Option<u32>,
+    /// A gun whose shell bursts, its splash in whole voxels (the rules table's
+    /// `weapon.projectile.splash_radius_voxels`): a mortar. A shell aimed at
+    /// the edge of the reach still damages everything within this distance of
+    /// where it lands, so the gun's danger area is its reach widened by this.
+    /// Set exactly where `reach_voxels` is set on such a gun; unset elsewhere.
+    #[prost(uint32, optional, tag="29")]
+    pub blast_voxels: ::core::option::Option<u32>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {

@@ -204,6 +204,12 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             "a rote names the machine `{}`, which runs no rote; only `sentry` does",
             quoted(machine)
         ),
+        E::OffTheSensor { machine, reading } => said!(
+            "a card of a rote for `{}` reads `{}`, which its sensor does not read: a Sentry \
+             reads its arc, and a gun with no arc its whole reach",
+            quoted(machine),
+            *reading
+        ),
         E::TooManyCards { found, limit } => {
             said!("a rote holds {} cards; the ceiling is {}", *found, *limit)
         }
