@@ -15,6 +15,7 @@ tests/golden/docs/reference/expected.docs.txt.
 verify <playbook.jsonc>     inspect a playbook and print its report and report_hash
 schema [--part <name>]      print the JSON Schema a seat authors against, generated from gp.v1
 docs                        print the generated reference: the schema's shape and every diagnostic
+doctrines                   print the library's shipped doctrines in words, as one JSON object: what the lobby offers at a built-in seat
 scenario run <file>         play a scenario headless and check its assertions on events and hashes; with --seeds, play an arm over a seed set and write a result instead
 arena <file> --seeds <file> play a scenario's seats against each other as contestants over the seed file --seeds names, every seed once from every seat, each match to its end, and write who won how often
 seat doctor                 check this installation and report what is wrong

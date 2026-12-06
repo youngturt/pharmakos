@@ -551,7 +551,14 @@ fn the_lobby_remembers_one_line_and_no_token() {
 fn the_lobby_names_and_resumes_only_through_host_links_helpers() {
     let text = read("scripts/lobby.gd");
     let code = lobby_code(&text);
-    let new_match = gd_function(&text, "new_match");
+    // New match starts the line `new_match_line` builds (S4's `seat1b`).
+    assert!(
+        gd_function(&text, "new_match")
+            .iter()
+            .any(|line| line.contains("_start(new_match_line(), false)")),
+        "New match starts the line new_match_line builds"
+    );
+    let new_match = gd_function(&text, "new_match_line");
     assert!(
         new_match
             .iter()
@@ -1072,17 +1079,23 @@ fn the_lobby_hosts_a_three_round_match() {
         line.iter().any(|row| row.contains(
             "static func config_line(match_id: String, ladder: String, seats: int = \
              MATCH_SEATS, seed: String = MATCH_SEED, preset: String = PRESET, first_round: \
-             String = FIRST_ROUND) -> String:"
+             String = FIRST_ROUND, doctrines: String = \"\") -> String:"
         )),
         "the lobby's line is its own seed and preset unless a caller names others: {line:?}"
     );
     assert!(
         line.iter().any(|row| row.contains(
-            "\"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\t%s\\n\" % [match_id, seed, seats, \
+            "\"%s\\t%s\\t%d\\t%d\\t%s\\t%s\\t%s\\t%s\" % [match_id, seed, seats, \
              HUMAN_SEAT, ladder, round_limit(), preset, first_round]"
         )),
         "the config line's eight fields, the round limit sixth, the preset seventh and the \
-         first round's setting last: {line:?}"
+         first round's setting eighth: {line:?}"
+    );
+    assert!(
+        line.iter()
+            .any(|row| row.contains("line += \"\\t\" + doctrines"))
+            && line.iter().any(|row| row.contains("return line + \"\\n\"")),
+        "the seats' doctrines ninth, when the lobby chose one (S4's `seat1b`): {line:?}"
     );
     let presets: Vec<&str> = text
         .lines()

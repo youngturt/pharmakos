@@ -49,6 +49,22 @@ pub fn render_doctrine(doctrine: &Checked) -> Vec<Said> {
     sentences
 }
 
+/// A doctrine as a listing sends it (`gp.api.v1.DoctrineSummary`): its id,
+/// title and note, and its cards in words ([`render_doctrine`]). The one
+/// builder the gateway's vocabulary and `gamectl doctrines` both use.
+#[must_use]
+pub fn summary(doctrine: &Checked) -> pharmakos_proto::gp::api::v1::DoctrineSummary {
+    pharmakos_proto::gp::api::v1::DoctrineSummary {
+        id: doctrine.id().to_owned(),
+        title: doctrine.title().to_owned(),
+        note: doctrine.note().to_owned(),
+        cards: render_doctrine(doctrine)
+            .into_iter()
+            .map(Said::into_string)
+            .collect(),
+    }
+}
+
 /// One card outside a pool.
 fn card_sentence(card: &Card) -> Said {
     sentence(

@@ -546,7 +546,7 @@ fn the_preset_s_match_is_the_one_the_lobby_opens() {
     let lobby = read("godot/scripts/host_link.gd");
     assert!(
         read("godot/scripts/lobby.gd")
-            .contains("HostLink.config_line(HostLink.match_id(\"local\"), HostLink.LADDER, HostLink.MATCH_SEATS, HostLink.MATCH_SEED, HostLink.PRESET, first_round_chosen())"),
+            .contains("HostLink.config_line(HostLink.match_id(\"local\"), HostLink.LADDER, HostLink.MATCH_SEATS, HostLink.MATCH_SEED, HostLink.PRESET, first_round_chosen(), HostLink.doctrines_field(opponent_chosen(), HostLink.MATCH_SEATS))"),
         "the lobby's call is the one this test reads"
     );
     // `config_line`'s `return`: a format string, then `% [`, its fields in

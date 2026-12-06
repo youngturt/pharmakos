@@ -136,6 +136,29 @@ impl Refusal {
     }
 }
 
+/// How many files a listing refused for each reason, in [`Refusal::ALL`]'s
+/// order, each reason that refused none left out: what the gateway's
+/// listings and `gamectl doctrines` send as `RefusedTemplates` (one builder,
+/// so the two agree).
+///
+/// # Errors
+///
+/// A count past a `u32`.
+pub fn refused_counts(
+    reasons: impl Iterator<Item = Refusal>,
+) -> Result<Vec<(Refusal, u32)>, std::num::TryFromIntError> {
+    let reasons: Vec<Refusal> = reasons.collect();
+    let mut counts = Vec::new();
+    for reason in Refusal::ALL {
+        let count = reasons.iter().filter(|held| **held == reason).count();
+        if count == 0 {
+            continue;
+        }
+        counts.push((reason, u32::try_from(count)?));
+    }
+    Ok(counts)
+}
+
 /// The library as listed: the summaries, in `template_id` order, and each
 /// file it could not list, by id and reason.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]

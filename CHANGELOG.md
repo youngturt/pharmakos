@@ -18,6 +18,9 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- The lobby has an Opponent chooser: Easy, or any doctrine the library ships, played at the
+  built-in seats; Open shows the chosen opponent's cards in words. `gamectl doctrines` prints the
+  shipped doctrines.
 - A built-in seat can play a shipped doctrine the host's config line names, in place of Easy's
   own. The match records the doctrine it played, and a resumed match plays that record, not the
   library's file. Saves move to format version 9; a version-8 save still loads, every built-in seat

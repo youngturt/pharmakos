@@ -77,6 +77,12 @@ pub const COMMANDS: &[CommandRow] = &[
         about: "print the generated reference: the schema's shape and every diagnostic",
     },
     CommandRow {
+        name: "doctrines",
+        usage: "doctrines",
+        about: "print the library's shipped doctrines in words, as one JSON object: what the \
+                lobby offers at a built-in seat",
+    },
+    CommandRow {
         name: "scenario",
         usage: "scenario run <file>",
         about: "play a scenario headless and check its assertions on events and hashes; with \
@@ -406,6 +412,8 @@ pub enum Command {
     },
     /// Print the generated reference documentation.
     Docs,
+    /// Print the library's shipped doctrines in words (S4's `seat1b`).
+    Doctrines,
     /// Play one scenario file.
     ScenarioRun {
         /// The `.scenario.jsonc` file to play.
@@ -741,6 +749,10 @@ fn command_of(
         "docs" => {
             no_operands("docs", rest)?;
             Ok(Command::Docs)
+        }
+        "doctrines" => {
+            no_operands("doctrines", rest)?;
+            Ok(Command::Doctrines)
         }
         "scenario" => scenario_command(rest, options),
         "arena" => {

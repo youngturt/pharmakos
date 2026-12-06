@@ -2339,19 +2339,11 @@ fn refused_json(listed: &pharmakos_plan_core::library::Listing) -> Result<Vec<Js
 fn refused_counts(
     reasons: impl Iterator<Item = pharmakos_plan_core::library::Refusal>,
 ) -> Result<Vec<Json>, Error> {
-    let reasons: Vec<pharmakos_plan_core::library::Refusal> = reasons.collect();
+    let counts = pharmakos_plan_core::library::refused_counts(reasons).map_err(|_| {
+        Error::internal("the library refused more files for one reason than a uint32 counts")
+    })?;
     let mut entries = Vec::new();
-    for reason in pharmakos_plan_core::library::Refusal::ALL {
-        let count = reasons.iter().filter(|held| **held == reason).count();
-        if count == 0 {
-            continue;
-        }
-        let count = u32::try_from(count).map_err(|_| {
-            Error::internal(said!(
-                "the library refused {} files for one reason, past a uint32",
-                count
-            ))
-        })?;
+    for (reason, count) in counts {
         entries.push(Json::Object(vec![
             (
                 String::from("reason"),
@@ -2370,25 +2362,14 @@ fn refused_counts(
 /// and its cards in words, one sentence a card
 /// (`pharmakos_plan_core::doctrine::render_doctrine`).
 fn doctrine_summary(read: &pharmakos_plan_core::library::DoctrineFile) -> Json {
-    let doctrine = &read.checked;
+    let summary = pharmakos_plan_core::doctrine::summary(&read.checked);
     Json::Object(vec![
-        (String::from("id"), Json::String(doctrine.id().to_owned())),
-        (
-            String::from("title"),
-            Json::String(doctrine.title().to_owned()),
-        ),
-        (
-            String::from("note"),
-            Json::String(doctrine.note().to_owned()),
-        ),
+        (String::from("id"), Json::String(summary.id)),
+        (String::from("title"), Json::String(summary.title)),
+        (String::from("note"), Json::String(summary.note)),
         (
             String::from("cards"),
-            Json::Array(
-                pharmakos_plan_core::doctrine::render_doctrine(doctrine)
-                    .into_iter()
-                    .map(|sentence| Json::String(sentence.into_string()))
-                    .collect(),
-            ),
+            Json::Array(summary.cards.into_iter().map(Json::String).collect()),
         ),
     ])
 }
