@@ -64,8 +64,8 @@
 // line and paragraph separators, the marks that reorder text and the
 // characters that hide it: `pharmakos_proto::json::grammar::HIDDEN`), and a
 // note holds none but the line break.
-// The card bound is a value the owner settles at M2's tag (the marker beside
-// `MAX_STEWARD_CARDS`).
+// The card bound, 16, was settled by the owner at M2's close (decisions-log
+// item 297 (3)).
 //
 // Fields are added, never renumbered or reused (AGENTS.md section 5). A new
 // reading or play takes the next number in its oneof.

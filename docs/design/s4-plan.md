@@ -485,7 +485,7 @@ Shared files sequenced: `crates/client-gdext/src/bridge.rs` and `crates/gateway/
 
 **Decided here.** The rung the proposal called `turtle` ships as **`bastion`**: "Turtle" already
 names a nightly challenge scenario (`scenarios/nightly/turtle.scenario.jsonc`). The doctrine card
-cap is 16, a `PLACEHOLDER` for the owner at M2's tag. The config line carries a shipped id only;
+cap is 16, settled by the owner at M2's close (item 297 (3)). The config line carries a shipped id only;
 the bytes a match plays are those `match.json` and the save carry, never a re-read of the library.
 
 **Playable and watchable.** The lobby offers Easy, Bastion, Raider and Network at a built-in seat;
