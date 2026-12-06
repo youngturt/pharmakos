@@ -15,7 +15,7 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 
 ## 0.4.0-m2
 
-S4's second milestone build (decisions-log items 290 and 292 to 297). The built-in opponent, the
+S4's second milestone build (decisions-log items 278 to 297). The built-in opponent, the
 **Steward**, now plays a **doctrine**: a short list of cards, each reading what its seat is told
 in a Lull and naming one play, such as raising the Spire, covering a seam or vouching for the
 core. The lobby offers five opponents, each a doctrine you can read in words before you play it.
@@ -26,15 +26,8 @@ a prerelease. It holds everything `0.4.0-m1` holds; S4 closes at `0.4.0`.
 ### Saves and replays
 
 A match saved by `0.4.0-m1` or earlier does not load in this build, and its private replay does
-not play back: the Ledger prices cables differently, and the save is refused by its stamp. Finish
+not play back: the Ledger changed, and the save is refused by its stamp. Finish
 or abandon an older match before upgrading. Within this build, saves are at format version 9.
-
-### Known issue
-
-The four new opponents do not yet play differently from Easy. Over 160 test matches against
-Easy on the test map, each won about half, and no raid was launched by either side, Raider's
-included: a raid on an enemy beacon was dropped before it was weighed. The fix is the next
-change after this build (decisions-log item 297 (2)).
 
 ### Opponents
 
@@ -55,9 +48,22 @@ change after this build (decisions-log item 297 (2)).
 - **Easy comes to meet you.** When it saw one of your beacons once but not lately, and its Survey
   post's scouts have not found you again, Easy raids the place it last saw the one nearest its
   core, and its raiders fire on what they find there and on the way.
-- For scenario authors: a scenario's built-in seat may name a doctrine file, and
-  `gamectl arena --format json` writes `pharmakos.arena-result.v2`, naming each such seat's
-  doctrine.
+- For scenario authors: a scenario's built-in seat may name a doctrine file, in place of the
+  `arm` key, which is gone (the arms `never_vouch` and `never_commission` are now doctrines under
+  `scenarios/doctrines/`), and `gamectl arena --format json` writes
+  `pharmakos.arena-result.v2`, naming each such seat's doctrine.
+
+### Known issues
+
+- **The new opponents do not yet win or lose differently from Easy.** In 160 test matches, 40
+  for each of First Watch, Bastion, Raider and Network against Easy on the map `gamectl arena`
+  plays, each won about half, and neither side launched a raid, Raider included. The cause: when
+  an opponent checked its route to an enemy beacon it could see, it named that beacon in a way
+  the game answers only for a seat's own beacons, so the check was refused and the raid set
+  aside, on any map. A raid on a place, such as Easy's raid on where it last saw you (above), or
+  on an enemy commander in sight, is not affected. A fix follows in a later build (decisions-log
+  item 297 (2)).
+- **Captions call every built-in opponent "Easy"**, whichever doctrine it plays.
 
 ### Watching a Push
 
@@ -69,10 +75,10 @@ change after this build (decisions-log item 297 (2)).
 - **Sound.** Every shot of a gun you can see, hits, blasts, kills, structures going up and
   finished, placed beacons and cables each have a sound, played where it happened. You hear a gun
   exactly when your seat saw it fire, and only what is happening now: skipping is silent. Volume
-  and Mute sit on the watch strip. The game makes every sound itself; these are placeholders
-  until a fuller audio system.
+  and Mute sit on the watch strip. The game makes every sound itself, and none is a recording;
+  the sounds may change.
 - **Captions.** A narrator's line low across the screen in a Push, one at a time, saying what
-  just happened in your own words ("Your Sentry downed Easy's Raider."), only ever about what
+  just happened in your own words ("Your Sentry downed Easy's Mining drone."), only ever about what
   your seat was shown, and never the same line twice running.
 - **Where it happened.** The event feed says where each event happened, wherever your sensors saw
   it, and never a place your fog hides.
