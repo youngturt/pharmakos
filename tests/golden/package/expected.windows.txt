@@ -16,7 +16,11 @@ Pharmakos/library/
 Pharmakos/library/LICENSE
 Pharmakos/library/defend_the_core.jsonc
 Pharmakos/library/doctrines/
+Pharmakos/library/doctrines/bastion.jsonc
 Pharmakos/library/doctrines/easy.jsonc
+Pharmakos/library/doctrines/first.watch.jsonc
+Pharmakos/library/doctrines/network.jsonc
+Pharmakos/library/doctrines/raider.jsonc
 Pharmakos/library/expand_and_mine.jsonc
 Pharmakos/library/hold_and_build.jsonc
 Pharmakos/library/raid_an_enemy_beacon.jsonc

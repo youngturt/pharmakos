@@ -69,7 +69,11 @@ fn every_committed_doctrine_reads_and_is_checked() {
             read += 1;
         }
     }
-    assert_eq!(read, 3, "easy, never_vouch and never_commission");
+    assert_eq!(
+        read, 7,
+        "the library's easy, first.watch, bastion, raider and network, and the arms never_vouch \
+         and never_commission"
+    );
     let by_id = doctrine(&root().join("library"), "easy").expect("Easy by its id");
     assert_eq!(by_id.checked.title(), "Easy");
     assert_eq!(

@@ -18,6 +18,8 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m1` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- Four more opponents ship: First Watch, Bastion, Raider and Network, each a doctrine whose note
+  names its weakness, offered in the lobby beside Easy.
 - The lobby has an Opponent chooser: Easy, or any doctrine the library ships, played at the
   built-in seats; Open shows the chosen opponent's cards in words. `gamectl doctrines` prints the
   shipped doctrines.

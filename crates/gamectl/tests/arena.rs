@@ -31,7 +31,22 @@ use pharmakos_gamectl::scenario::{self, Home};
 /// Every match-up under `scenarios/arena/`. Written out, as the nightly's
 /// arms are; `the_match_ups_are_the_whole_set` checks the directory against
 /// it.
-const MATCH_UPS: &[&str] = &[NEVER_COMMISSION, NEVER_VOUCH, THREE_WAY];
+const MATCH_UPS: &[&str] = &[
+    NEVER_COMMISSION,
+    NEVER_VOUCH,
+    THREE_WAY,
+    FIRST_WATCH,
+    BASTION,
+    RAIDER,
+    NETWORK,
+];
+
+/// Easy against each rung of the shipped ladder (S4's `ladder1`,
+/// decisions-log item 296).
+const FIRST_WATCH: &str = "scenarios/arena/first-watch.scenario.jsonc";
+const BASTION: &str = "scenarios/arena/bastion.scenario.jsonc";
+const RAIDER: &str = "scenarios/arena/raider.scenario.jsonc";
+const NETWORK: &str = "scenarios/arena/network.scenario.jsonc";
 
 /// The three kinds of contestant: Easy, the placeholder playbook and the safe
 /// playbook, two one-minute rounds. The result golden's match-up.

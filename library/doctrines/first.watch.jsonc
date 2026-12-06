@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// first.watch.jsonc: First Watch, the plainest doctrine the library ships
+// (S4's plan, section 8.4, `ladder1`; decisions-log item 296): the first rung
+// of the opponents the lobby offers, and the draft a player's own Steward
+// starts from (S4's plan, section 8.6).
+//
+// Card 1 queues the Resonance Spire at the core once the licence is held.
+// Card 2 is the pool: a guard post beside the core, a Survey post when what it
+// knows of its enemy has gone stale, the seams and vents it does not cover,
+// the vents it can tap, and a stepping stone, ranked by worth over time. Card
+// 3 raises a Sentry beside the core on the basic rote, and on the kin-mark
+// rote once the core is vouched. Card 4 vouches for the core by hand.
+//
+// It raids nobody and lays no network. Its weakness, said in its note: an
+// opponent that builds faster is never set back by it.
+{
+  "schema_version": {"major": 1},
+  "id": "first.watch",
+  "title": "First Watch",
+  "note": "Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
+  "cards": [
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "what is worth the time", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
+        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }},
+    {"label": "a home Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [
+        {"grade": "UNKEYED", "rote": "sentry.basic"},
+        {"grade": "VOUCHED", "rote": "sentry.kin"}
+      ]
+    }}},
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}}
+  ]
+}

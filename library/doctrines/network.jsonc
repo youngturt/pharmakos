@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// network.jsonc: Network, the doctrine that puts its home on the roll (S4's
+// plan, section 8.4, `ladder1`; decisions-log item 296).
+//
+// Card 1 raises a Sentry beside the core on the basic rote, on the kin-mark
+// rote once the core is vouched, and on the marking rote once it is on the
+// roll. Card 2 vouches for the core by hand, at the Sentry's visit. Card 3
+// puts the core and the Stake nearest it on the roll and joins them by buried
+// cable; as every network is, its steps are written at the end of the round's
+// route, after what the round funds, so they never displace a goal. Card 4
+// queues the Resonance Spire once the licence is held. Card 5 is Easy's pool.
+//
+// Its weakness, said in its note: the marking rote shares what its Sentry sees
+// only with other Sentries on the same network, and its one Sentry stands at
+// the core, so the marks reach nobody; and a cut sets its Stake apart.
+{
+  "schema_version": {"major": 1},
+  "id": "network",
+  "title": "Network",
+  "note": "Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
+  "cards": [
+    {"label": "a marking Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [
+        {"grade": "UNKEYED", "rote": "sentry.basic"},
+        {"grade": "VOUCHED", "rote": "sentry.kin"},
+        {"grade": "COMMISSIONED", "rote": "sentry.mark"}
+      ]
+    }}},
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "what is worth the time", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
+        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
+        {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }}
+  ]
+}

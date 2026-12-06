@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// An arena match-up (decisions-log item 296; scenarios/README.md): S4's plan,
+// section 8.4, `ladder1`, records each rung of the ladder against Easy. Seat
+// 0 is Easy; seat 1 plays Bastion, the doctrine
+// library/doctrines/bastion.jsonc, which raises its Sentry first on the basic
+// rote alone, never vouches and raids nobody. `gamectl arena` plays them over
+// a seed file, each seed with each seat's doctrine on each seat; the result is
+// development evidence, never proof, and nothing is tuned on it (item 227,
+// point 35).
+//
+// What a result depends on: Easy's mind (crates/operator), the two doctrines,
+// the template library (library/), the rules table and the seed file.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "bastion",
+  "summary": "Easy against Bastion, under the rules table's own 3 / 5 / 8 ladder to the default round limit: one rung of the shipped ladder, recorded.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+
+  "seats": [
+    { "seat": 0, "kind": "builtin" },
+    { "seat": 1, "kind": "builtin", "doctrine": "library/doctrines/bastion.jsonc" }
+  ],
+
+  // The rules table's own 3 / 5 / 8 ladder: rounds past the third play the
+  // last length, and the match ends at the default round limit of six. A run
+  // on the file's own seed plays the three rounds listed.
+  "segments": [
+    { "index": 0, "length_ms": 180000, "note": "Round 1: 3 600 ticks." },
+    { "index": 1, "length_ms": 300000, "note": "Round 2: 6 000 ticks." },
+    { "index": 2, "length_ms": 480000, "note": "Round 3 and every round after it: 9 600 ticks." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "plan_sealed", "seat": 1, "by_tick": 1,
+      "note": "Bastion sealed its own playbook." },
+    { "assert": "event_fired", "event": "structure_completed", "seat": 1, "by_tick": 19200,
+      "note": "Bastion finished a structure. An assertion says only what fired: that it never vouches is its doctrine's, and whether its Sentry fires on its own units no result counts (decisions-log item 296 (3))." }
+  ]
+}
