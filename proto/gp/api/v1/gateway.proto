@@ -1655,6 +1655,26 @@ message VocabularyEntry {
   // Unset on every other entry.
   optional uint32 arc_reach_voxels = 7;
 
+  // On an entry of GetVocabularyResponse.blueprints for a gun with no arc
+  // (the autocannon, the mortar), its reach in whole voxels, as
+  // ViewEntity.reach_voxels says it, and on one whose shell bursts its
+  // splash, as ViewEntity.blast_voxels: so the editor draws a planned gun's
+  // danger area (M3; decisions-log item 299). Unset on every other entry.
+  optional uint32 reach_voxels = 8;
+  optional uint32 blast_voxels = 9;
+
+  // On an entry of GetVocabularyResponse.rotes, the grades of holdfast in
+  // force at which the rote spares the seat's own: at which it holds no
+  // card its machine may act on that may fire on one of the seat's own
+  // units, read by the verifier's one definition (`may_fire_on_its_own`,
+  // `crates/verifier/src/arc.rs`; decisions-log items 280 and 299), the
+  // definition the Ledger's warnings and the built-in operator's siting
+  // read. Rising, each grade at most once; empty for a rote that may fire
+  // on the seat's own at every grade (a raw gun's basic rote). A rote that
+  // spares at a grade spares at every grade below it, since a card needs a
+  // grade at least as high to act. Unset on every other entry.
+  repeated ViewEntity.Grade spares = 10;
+
   enum AnchorShape {
     ANCHOR_SHAPE_UNSPECIFIED = 0;
     // One place: a voxel, or `on` a feature.
@@ -3062,6 +3082,23 @@ message ViewEntity {
   // in every phase but a Push, on an asset with no weapon, and on everything
   // else; the gateway never writes it false.
   optional bool fired = 27;
+
+  // A gun with no arc, its reach in whole voxels: its weapon's range from
+  // the rules table, on an autocannon, a mortar and a core this viewer is
+  // sent (M3; decisions-log item 299), so a client draws a circle about it
+  // that it never computes, as `arc_reach_voxels` draws a Sentry's quarter.
+  // The reach is a distance in three dimensions, the sim's range test, as
+  // the arc's is. Every viewer that sees the gun is told it: the reach is
+  // the rules table's, and says nothing of the rote the gun runs. Unset on
+  // a Sentry, which is told `arc_reach_voxels`, and on everything else.
+  optional uint32 reach_voxels = 28;
+
+  // A gun whose shell bursts, its splash in whole voxels (the rules table's
+  // `weapon.projectile.splash_radius_voxels`): a mortar. A shell aimed at
+  // the edge of the reach still damages everything within this distance of
+  // where it lands, so the gun's danger area is its reach widened by this.
+  // Set exactly where `reach_voxels` is set on such a gun; unset elsewhere.
+  optional uint32 blast_voxels = 29;
 
   // A grade of holdfast (holdfast.md, section 6). Values are added at the
   // end as the ladder is built: Commissioned with S4's slice 3.

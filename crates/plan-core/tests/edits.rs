@@ -143,6 +143,18 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
         }
     );
     assert!(!when.outside);
+    // A Sentry's chip offers only its arc's readings: one of a whole reach,
+    // which its sensor does not read, is shown outside them (`E0522`;
+    // decisions-log item 299).
+    let reaching = A_ROTE.replacen(
+        r#"{"when": {"motion_in_arc": {}}"#,
+        r#"{"when": {"motion_in_reach": {}}"#,
+        1,
+    );
+    assert_ne!(reaching, A_ROTE);
+    let off = chip_at(&reaching, &format!("{cards}/0/when"));
+    assert_eq!(off.shape, when.shape);
+    assert!(off.outside);
     let act = chip_at(A_ROTE, &format!("{cards}/0/act"));
     assert_eq!(
         act.shape,

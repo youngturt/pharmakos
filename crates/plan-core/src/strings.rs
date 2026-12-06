@@ -183,6 +183,11 @@ pub const READING_UNANSWERED_IN_ARC: &str =
 /// `gp.v1.Reading.marked_in_range` (S4's slice 3).
 pub const READING_MARKED_IN_RANGE: &str =
     "a contact the network marked is within its reach, in any direction";
+/// `gp.v1.Reading.motion_in_reach` (M3; decisions-log item 299).
+pub const READING_MOTION_IN_REACH: &str = "something moves within its reach";
+/// `gp.v1.Reading.unanswered_in_reach` (M3; decisions-log item 299).
+pub const READING_UNANSWERED_IN_REACH: &str =
+    "something moves within its reach that has not answered its challenge";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
 /// Before the cards a rote may act on at a Commissioned Stake (S4's slice 3).

@@ -832,6 +832,14 @@
     "beginner": "Your commander has to vouch for a Stake by hand before commissioning it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the commission, or commission it in a later round."
   },
   {
+    "code": "E0522",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a rote for `{id}` reads `{reading}`, which its sensor does not read: a Sentry reads its arc, and a gun with no arc its whole reach.",
+    "beginner": "A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",

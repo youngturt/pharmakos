@@ -772,6 +772,15 @@ message RulesTable {
     // The structure's weapon, on an armed kind only (the autocannon, the
     // mortar and the Sentry). Absent on every other structure.
     Weapon weapon = 5;
+
+    // An armed kind's draw while its gun is stood down: while the rote it
+    // runs holds no card that fires (M3; decisions-log item 299; `study.md`
+    // section 5, "the stood-down gun"). The recorders and the sensor stay
+    // warm, the gun does not, so it is at most `draw_kw`. Read by the sim
+    // from M3's sim lane, which gives every armed kind its value; absent on
+    // an unarmed kind, and 0 (canonical JSON omits it) until then. The
+    // core's gun runs off the bore and draws nothing either way.
+    uint32 idle_draw_kw = 6;
   }
 
   // One weapon (spec sections 4 and 9; S2's plan, decision 17, E2 and E13).
@@ -958,7 +967,11 @@ message RulesTable {
     // one, is read, in game milliseconds (S4's slice 2; holdfast.md,
     // sections 4 and 6: "a challenge takes time to answer, so a fast mover can
     // cross the arc before the answer is read"). The sim reads it at load,
-    // refused unless it is a positive whole number of ticks.
+    // refused unless it is a positive whole number of ticks. The name is the
+    // Sentry's, the first machine that challenged: from M3 every gun that
+    // runs a rote challenges, and every one runs this time (decisions-log
+    // item 299), since the challenge is the key's question and answer, not
+    // the gun's.
     //
     // PLACEHOLDER: tuning — owner, at the three towers' close.
     uint32 sentry_challenge_ms = 14;          // 1000

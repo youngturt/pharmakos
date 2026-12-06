@@ -397,7 +397,8 @@ pub(crate) fn sim_card(card: &pharmakos_proto::gp::v1::Card) -> Option<pharmakos
 
 /// The sim's card for a playbook's card, as the compile reads it.
 mod wire_card {
-    /// The card, or `None` for one with no reading or no action.
+    /// The card, or `None` for one with no reading or no action, or one whose
+    /// reading no machine that runs a rote reads (the reach's, `E0522`).
     pub(super) fn sim_card(
         card: &pharmakos_proto::gp::v1::Card,
     ) -> Option<pharmakos_sim::rote::Card> {
@@ -409,6 +410,7 @@ mod wire_card {
             Wire::Answered(_) => Reading::Answered,
             Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
             Wire::MarkedInRange(_) => Reading::MarkedInRange,
+            Wire::MotionInReach(_) | Wire::UnansweredInReach(_) => return None,
         };
         let act = match card.act.as_ref()?.action.as_ref()? {
             WireAct::Fire(_) => Act::Fire,

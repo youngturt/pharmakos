@@ -1572,8 +1572,10 @@ fn compile_row(
 /// Refused, each with its own error: a row with neither part; a rote for a
 /// kind of machine that runs none; a rote of no card or of more than
 /// [`crate::rote::MAX_ROTE_CARDS`]; a card without its reading or its
-/// action; a turn without its tower, with a tower off the map or with a
-/// rotation past three quarter turns.
+/// action; a card whose reading its machine's sensor does not read (a
+/// reading of the reach on a machine with an arc; decisions-log item 299);
+/// a turn without its tower, with a tower off the map or with a rotation
+/// past three quarter turns.
 fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
     if install.rote.is_none() && install.turn.is_none() {
         return Err(PlanError::MissingBlock("install_rote.rote"));
@@ -1609,6 +1611,12 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                 .action
                 .as_ref()
                 .ok_or(PlanError::UnsetEnum("card.act"))?;
+            if let Some(reading) = crate::rote::off_the_sensor(kind, *when) {
+                return Err(PlanError::OffTheSensor {
+                    machine: rote.machine.clone(),
+                    reading,
+                });
+            }
             cards.push(crate::rote::Card {
                 when: match when {
                     gp::v1::reading::Reading::MotionInArc(_) => crate::rote::Reading::MotionInArc,
@@ -1618,6 +1626,21 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                     }
                     gp::v1::reading::Reading::MarkedInRange(_) => {
                         crate::rote::Reading::MarkedInRange
+                    }
+                    // A gun with no arc's readings: refused above on every
+                    // machine that runs a rote, since each has an arc until
+                    // M3's sim lane (`gun1`), which reads them.
+                    gp::v1::reading::Reading::MotionInReach(_) => {
+                        return Err(PlanError::OffTheSensor {
+                            machine: rote.machine.clone(),
+                            reading: "motion_in_reach",
+                        });
+                    }
+                    gp::v1::reading::Reading::UnansweredInReach(_) => {
+                        return Err(PlanError::OffTheSensor {
+                            machine: rote.machine.clone(),
+                            reading: "unanswered_in_reach",
+                        });
                     }
                 },
                 act: match act {
@@ -3406,6 +3429,14 @@ pub enum PlanError {
     /// A rote names a kind of machine that runs no rote (S4's slice 1): only
     /// the Sentry does, until every gun moves onto cards.
     RoteMachine(String),
+    /// A card of a rote reads what its machine's sensor does not read
+    /// ([`crate::rote::off_the_sensor`]; decisions-log item 299).
+    OffTheSensor {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The reading, as the playbook's JSON names it.
+        reading: &'static str,
+    },
     /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
     TooManyCards {
         /// What the rote holds.
@@ -3729,6 +3760,11 @@ impl core::fmt::Display for PlanError {
             PlanError::RoteMachine(machine) => write!(
                 f,
                 "a rote names the machine `{machine}`, which runs no rote; only `sentry` does"
+            ),
+            PlanError::OffTheSensor { machine, reading } => write!(
+                f,
+                "a card of a rote for `{machine}` reads `{reading}`, which its sensor does not \
+                 read: a Sentry reads its arc, and a gun with no arc its whole reach"
             ),
             PlanError::TooManyCards { found, limit } => {
                 write!(f, "a rote holds {found} cards; the ceiling is {limit}")

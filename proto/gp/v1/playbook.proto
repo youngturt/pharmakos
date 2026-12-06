@@ -718,7 +718,10 @@ message PressRow {
 // S4's slice 1 has one kind of machine that runs a rote, the Sentry, one
 // reading and one action. Later slices add readings and actions to the
 // oneofs below, each with the grade of holdfast its word needs; they never
-// change a number or a name already here.
+// change a number or a name already here. From M3 every gun runs one (the
+// owner's point 51, decisions-log items 229 and 299): the Sentry, the
+// autocannon, the mortar and the core's gun, which then have no behaviour
+// of their own and no rules of engagement.
 message Rote {
   // The rote's name: a shipped rote's id (`sentry.basic`, which the library
   // will hold from slice 1's library lane) or the player's own name for one
@@ -729,9 +732,12 @@ message Rote {
 
   // The kind of machine the rote is for, by its blueprint id, spelled
   // exactly as `BuildTarget.blueprint_id` spells it and checked against the
-  // same catalogue. A string for good, as that field is. `sentry` is the
-  // only one a rote may name until every gun moves onto cards (S4's second
-  // half).
+  // same catalogue, together with a closed list of machines no Build target
+  // raises: today only `core`, the gun every seat's core carries
+  // (decisions-log item 299). A string for good, as that field is. The
+  // machines that run a rote are the guns: `sentry`, and from M3's sim lane
+  // `autocannon`, `mortar` and `core` (S4's plan, section 8.5); until that
+  // lane the verifier refuses any but `sentry`, as the sim does.
   string machine = 2;
 
   // The cards, in the order they are read. At least one.
@@ -784,6 +790,19 @@ message Reading {
     // lies inside this machine's reach, in any direction (S4's slice 3;
     // holdfast.md, sections 6 and 12). Needs Commissioned.
     MarkedInRange marked_in_range = 4;
+
+    // Something moved inside the machine's reach on this beat, in any
+    // direction: `motion_in_arc` for a gun with no arc (M3; decisions-log
+    // item 299). Read by a gun whose sensor covers its whole reach, the
+    // autocannon, the mortar and the core's gun, and refused on a machine
+    // with an arc, the Sentry, whose sensor sees only its quarter; as
+    // `motion_in_arc` is refused on a gun with no arc. Needs no grade.
+    MotionInReach motion_in_reach = 5;
+
+    // Something moved inside the reach on this beat and has not answered
+    // the machine's challenge: `unanswered_in_arc` for a gun with no arc,
+    // refused on the Sentry as `motion_in_reach` is. Needs Vouched.
+    UnansweredInReach unanswered_in_reach = 6;
   }
 }
 
@@ -793,12 +812,20 @@ message Reading {
 // a card that reads a nearer distance is a field added here.
 message MotionInArc {}
 
+// A gun's motion sensor with no arc: a circle about it, out to its weapon's
+// range, read as `MotionInArc` reads its quarter (motion only, and while
+// `structures.sentry_fires_on_own_keybearer` is false the machine's own
+// seat's Keybearer is no contact).
+message MotionInReach {}
+
 // The challenge (holdfast.md, section 4): a short sealed question and
 // answer between a machine and what its sensor sees, through the sim's sight
 // seam, which is radius-only. A machine at a Vouched beacon challenges each
 // contact its motion sensor reads (a unit or commander that moved in the arc,
-// of any seat), and holds the challenge while the contact stays inside the
-// arc and the reach, moving or not. Every unit of the machine's own seat, and
+// or for a gun with no arc in its reach, of any seat), and holds the
+// challenge while the contact stays inside the arc and the reach, or the
+// reach alone for a gun with no arc, moving or not. Every machine's
+// challenge runs the same time (decisions-log item 299). Every unit of the machine's own seat, and
 // its Keybearer, answers; another seat's never does. An answer, or its
 // absence, is read only once the challenge has run the rules table's
 // `structures.sentry_challenge_ms`, and only from an earlier beat, so the
@@ -813,6 +840,10 @@ message Answered {}
 // contact. A contact still being challenged is neither answered nor
 // unanswered.
 message UnansweredInArc {}
+
+// `UnansweredInArc` for a gun with no arc: a contact that moved in the
+// reach on this beat.
+message UnansweredInReach {}
 
 // A mark (holdfast.md, section 4): data a machine posts about a contact,
 // never an order. A machine at a Commissioned Stake posts one with `mark`,
@@ -836,8 +867,9 @@ message MarkedInRange {}
 message CardAction {
   oneof action {
     // Fire the machine's weapon at the nearest contact the reading found
-    // (for `motion_in_arc`, the nearest that moved),
-    // ties broken as every gun's are (the sim's combat rule).
+    // (for `motion_in_arc` and `motion_in_reach`, the nearest that moved),
+    // ties broken as every gun's are (the sim's combat rule). A mortar's
+    // shell is aimed at that contact's place and lands there, with no lead.
     Fire fire = 1;
 
     // Hold fire on this beat: the machine rests, as with no true card, and
@@ -1910,7 +1942,10 @@ message MandateSettings {
   // reads by writ with an I-level note: RETURN_FIRE on Build, Mine and
   // Survey, FREE_FIRE on Defend and Attack; one of the five named defaults in
   // this file's header (decisions-log item 144 (11), S2's plan's decision 4,
-  // and item 148 (2)).
+  // and item 148 (2)). A machine that runs a rote reads none: everything it
+  // does is on its cards (holdfast.md, section 2). That is the Sentry, and
+  // from M3's sim lane every gun, so from then `roe` governs the beacon's
+  // armed units alone (decisions-log item 299).
   Roe roe = 1;
 
   // A unit below this percentage of its HP retreats, following the rules of

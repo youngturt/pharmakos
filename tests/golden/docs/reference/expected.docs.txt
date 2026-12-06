@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-156 messages. A field's name is the one the canonical form writes, which is
+158 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -444,6 +444,8 @@ gp.v1.MostThreatened
 
 gp.v1.MotionInArc
 
+gp.v1.MotionInReach
+
 gp.v1.MoveStep
   to                           1   gp.v1.Location
   pace                         2   gp.v1.MoveStep.Pace
@@ -517,6 +519,8 @@ gp.v1.Reading
   answered                     2   gp.v1.Answered
   unanswered_in_arc            3   gp.v1.UnansweredInArc
   marked_in_range              4   gp.v1.MarkedInRange
+  motion_in_reach              5   gp.v1.MotionInReach
+  unanswered_in_reach          6   gp.v1.UnansweredInReach
 
 gp.v1.RecycleRow
 
@@ -708,6 +712,7 @@ gp.v1.RulesTable.StructureKind
   draw_kw                      3   uint32
   vision_radius_voxels         4   uint32
   weapon                       5   gp.v1.RulesTable.Weapon
+  idle_draw_kw                 6   uint32
 
 gp.v1.RulesTable.Structures
   beacon                       1   gp.v1.RulesTable.StructureKind
@@ -922,6 +927,8 @@ gp.v1.Treasury
 
 gp.v1.UnansweredInArc
 
+gp.v1.UnansweredInReach
+
 gp.v1.VentPick
   rank                         1   gp.v1.FeatureRef.Rank
   coverage                     2   gp.v1.FeatureRef.Coverage
@@ -1117,7 +1124,7 @@ gp.v1.StewardPool.Order
 
 ## Diagnostics
 
-142 codes. A code is language-neutral, append-only and never
+143 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1537,6 +1544,10 @@ E0520  ERROR  settings and recycle  raised at: semantics
 E0521  ERROR  settings and recycle  raised at: semantics
   `{id}` holds no hand vouch, and {why}, so a commission there fails; a Stake goes on the roll only once the commander has vouched for it by hand.
   Your commander has to vouch for a Stake by hand before commissioning it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the commission, or commission it in a later round.
+
+E0522  ERROR  settings and recycle  raised at: structure
+  a rote for `{id}` reads `{reading}`, which its sensor does not read: a Sentry reads its arc, and a gun with no arc its whole reach.
+  A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

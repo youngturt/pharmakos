@@ -210,6 +210,48 @@ pub const fn runs_a_rote(kind: StructureKind) -> bool {
     !basic(kind).is_empty()
 }
 
+/// Whether a machine of `kind` senses through an arc: a quarter in front of
+/// it, which its readings of the arc read (`gp.v1.MotionInArc`), and never
+/// its whole reach (`gp.v1.MotionInReach`, refused on it; decisions-log item
+/// 299). The Sentry alone.
+#[must_use]
+pub const fn has_arc(kind: StructureKind) -> bool {
+    matches!(kind, StructureKind::Sentry)
+}
+
+/// The `gp.v1.Reading` arms, by their JSON names, that a machine of `kind`
+/// does not read: a machine with an arc reads its arc and never its whole
+/// reach, and a gun with no arc the other way round (decisions-log item
+/// 299). The one rule the compile ([`off_the_sensor`]), the verifier
+/// (`E0522`) and the editor's reading chip read.
+#[must_use]
+pub const fn unread_readings(kind: StructureKind) -> [&'static str; 2] {
+    if has_arc(kind) {
+        ["motion_in_reach", "unanswered_in_reach"]
+    } else {
+        ["motion_in_arc", "unanswered_in_arc"]
+    }
+}
+
+/// The JSON name of `reading` when a machine of `kind` does not read it
+/// ([`unread_readings`]), or `None` when it does.
+#[must_use]
+pub fn off_the_sensor(
+    kind: StructureKind,
+    reading: pharmakos_proto::gp::v1::reading::Reading,
+) -> Option<&'static str> {
+    use pharmakos_proto::gp::v1::reading::Reading as Wire;
+    let name = match reading {
+        Wire::MotionInArc(_) => "motion_in_arc",
+        Wire::UnansweredInArc(_) => "unanswered_in_arc",
+        Wire::MotionInReach(_) => "motion_in_reach",
+        Wire::UnansweredInReach(_) => "unanswered_in_reach",
+        // Read by every machine's sensor: a challenge answered, a mark.
+        Wire::Answered(_) | Wire::MarkedInRange(_) => return None,
+    };
+    unread_readings(kind).contains(&name).then_some(name)
+}
+
 /// One stored card: the beacon and the kind of machine its rote is for, and
 /// the card.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -416,6 +458,56 @@ pub fn in_quarter(facing: QuarterTurns, from: [Fx; 3], to: [Fx; 3]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Sentry reads its arc and never its reach, a gun with no arc its
+    /// reach and never an arc, and every machine a challenge answered and a
+    /// mark (decisions-log item 299).
+    #[test]
+    fn each_machine_reads_only_what_its_sensor_sees() {
+        use pharmakos_proto::gp::v1 as gp;
+        use pharmakos_proto::gp::v1::reading::Reading as Wire;
+        let readings = [
+            (Wire::MotionInArc(gp::MotionInArc {}), "motion_in_arc", true),
+            (
+                Wire::UnansweredInArc(gp::UnansweredInArc {}),
+                "unanswered_in_arc",
+                true,
+            ),
+            (
+                Wire::MotionInReach(gp::MotionInReach {}),
+                "motion_in_reach",
+                false,
+            ),
+            (
+                Wire::UnansweredInReach(gp::UnansweredInReach {}),
+                "unanswered_in_reach",
+                false,
+            ),
+        ];
+        for kind in [
+            StructureKind::Sentry,
+            StructureKind::Autocannon,
+            StructureKind::Mortar,
+        ] {
+            let arc = has_arc(kind);
+            assert_eq!(arc, kind == StructureKind::Sentry, "{kind:?}");
+            for (reading, name, of_the_arc) in &readings {
+                let refused = off_the_sensor(kind, *reading);
+                if *of_the_arc == arc {
+                    assert_eq!(refused, None, "{kind:?} reads {name}");
+                } else {
+                    assert_eq!(refused, Some(*name), "{kind:?} does not read {name}");
+                    assert!(unread_readings(kind).contains(name));
+                }
+            }
+            for shared in [
+                Wire::Answered(gp::Answered {}),
+                Wire::MarkedInRange(gp::MarkedInRange {}),
+            ] {
+                assert_eq!(off_the_sensor(kind, shared), None, "{kind:?}");
+            }
+        }
+    }
 
     fn at(x: i16, y: i16) -> [Fx; 3] {
         [Fx::from_voxels(x), Fx::from_voxels(y), Fx::from_voxels(0)]

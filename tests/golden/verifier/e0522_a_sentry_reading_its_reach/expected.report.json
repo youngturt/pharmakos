@@ -1,0 +1,33 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0522",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when",
+      "message": "a rote for `sentry` reads `motion_in_reach`, which its sensor does not read: a Sentry reads its arc, and a gun with no arc its whole reach.",
+      "beginner": "A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "i9TMjUJ1abE=",
+  "rules_hash": "pgbOx1hoFIE=",
+  "plan_fingerprint": "uSWRV+YwpI4=",
+  "verifier_version": "0.1.0-s4.9",
+  "size_units": 2,
+  "size_budget": 128
+}
+

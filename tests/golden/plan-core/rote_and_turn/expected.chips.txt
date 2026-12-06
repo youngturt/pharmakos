@@ -61,7 +61,7 @@
     = "says nothing" (typed says nothing), replace
   5:184-214 "nothing the file names happens"
     /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/when
-    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact the network marked is within its reach, in any direction)
+    choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact the network marked is within its reach, in any direction) | {"motion_in_reach":{}} (something moves within its reach) | {"unanswered_in_reach":{}} (something moves within its reach that has not answered its challenge)
     = {}, outside, add
   5:216-241 "do nothing the file names"
     /declarative/route/1/interface/rows/1/install_rote/rote/cards/0/act

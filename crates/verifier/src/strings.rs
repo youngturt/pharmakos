@@ -685,6 +685,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    the vouch before the commission, or commission it in a later round.",
     },
     Text {
+        code: "E0522",
+        message: "a rote for `{id}` reads `{reading}`, which its sensor does not read: a \
+                  Sentry reads its arc, and a gun with no arc its whole reach.",
+        beginner: "A Sentry's sensor sees only the quarter in front of it, so its cards read \
+                   its arc; a gun with no arc sees all round it, so its cards read its reach.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
