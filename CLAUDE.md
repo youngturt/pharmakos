@@ -10,10 +10,12 @@ includes AGENTS.md rather than repeating it.
 
 @AGENTS.md
 
-Read that file before your first edit, and before your first edit in an area, the area doc under
-`docs/agents/` that it names for that area: part of the same rules and not imported here. In this
-repository's own checkout `.claude/rules/` also names it when you open that area's files; in any
-other worktree, read it yourself. What follows is only the Claude Code-specific part.
+Read that file before your first edit. Read the area docs under `docs/agents/` that its map names
+for the paths you touch or the action you take: before your first edit there, before that action,
+and before you review a pull request whose diff touches those paths or takes that action. They are
+part of the same rules and not imported here. In this repository's own checkout `.claude/rules/`
+also names them when you open that area's files; in any other worktree, read them yourself.
+What follows is only the Claude Code-specific part.
 
 ## Before you touch anything
 
