@@ -240,7 +240,7 @@ pub fn event_text(event: &Event) -> String {
                 .ok()
                 .and_then(pharmakos_sim::tables::UnitKind::from_id);
             let target = match kind {
-                Some(kind) => unit_title(kind).to_owned(),
+                Some(kind) => unit_noun(kind).to_owned(),
                 None => String::from("a unit this build does not name"),
             };
             let own = event
@@ -396,7 +396,7 @@ fn card_skipped_line(event: &Event) -> String {
         );
     };
     let contact = match pharmakos_sim::tables::UnitKind::from_id(skipped.contact_kind) {
-        Some(kind) => unit_title(kind).to_owned(),
+        Some(kind) => unit_noun(kind).to_owned(),
         None => String::from("a unit this build does not name"),
     };
     let whose = if event.seat == Some(skipped.contact_seat) {
@@ -430,7 +430,7 @@ fn challenge_read_line(event: &Event) -> String {
         );
     };
     let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
-        Some(kind) => unit_title(kind).to_owned(),
+        Some(kind) => unit_noun(kind).to_owned(),
         None => String::from("a unit this build does not name"),
     };
     let whose = if event.seat == Some(read.contact_seat) {
@@ -447,7 +447,7 @@ fn challenge_read_line(event: &Event) -> String {
 }
 
 /// A `mark_posted` line (S4's slice 3): "A Sentry of seat 0 marked another
-/// seat's Raider for its network." The contact was seen by the Sentry's
+/// seat's raider for its network." The contact was seen by the Sentry's
 /// seat, as every contact it marks is, so its kind is told.
 fn mark_posted_line(event: &Event) -> String {
     let seat = match event.seat {
@@ -462,7 +462,7 @@ fn mark_posted_line(event: &Event) -> String {
         );
     };
     let contact = match pharmakos_sim::tables::UnitKind::from_id(read.contact_kind) {
-        Some(kind) => unit_title(kind).to_owned(),
+        Some(kind) => unit_noun(kind).to_owned(),
         None => String::from("a unit this build does not name"),
     };
     let whose = if event.seat == Some(read.contact_seat) {
@@ -560,21 +560,47 @@ pub const VIEW_WRECK: &str = "Wreck";
 
 /// What a seat played by a built-in operator is called in a caption (the
 /// watch pass's W4, decisions-log item 286). A seat with no title is "Seat N".
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SeatTitle {
-    /// The built-in operator's Easy.
+    /// The built-in operator's Easy, playing its own doctrine.
     Easy,
+    /// A seat playing the shipped doctrine the config line chose for it (S4's
+    /// `seat1`, decisions-log item 294): called by that doctrine's title, as
+    /// the lobby's chooser showed it.
+    Doctrine(DoctrineTitle),
 }
 
 impl SeatTitle {
+    /// The title of a seat that plays `doctrine`.
+    #[must_use]
+    pub fn of_doctrine(doctrine: &pharmakos_proto::doctrine::Checked) -> SeatTitle {
+        SeatTitle::Doctrine(DoctrineTitle(pharmakos_proto::json::grammar::escaped(
+            doctrine.title(),
+        )))
+    }
+
     /// The title's words.
     #[must_use]
-    pub const fn words(self) -> &'static str {
+    pub fn words(&self) -> &str {
         match self {
             SeatTitle::Easy => "Easy",
+            SeatTitle::Doctrine(title) => title.0.as_str(),
         }
     }
 }
+
+/// A checked doctrine's title, made only from a
+/// [`pharmakos_proto::doctrine::Checked`] and kept as
+/// [`pharmakos_proto::json::grammar::escaped`] writes it, so a caption that
+/// says it says it quoted (AGENTS.md section 7). The check already holds a
+/// title to one line of at most [`pharmakos_proto::doctrine::MAX_TITLE_CHARS`]
+/// characters with no character of [`pharmakos_proto::json::grammar::HIDDEN`],
+/// so a shipped doctrine's title reads as written; the escaping keeps that
+/// true by itself once a player's own doctrine can sit at a built-in seat
+/// (decisions-log item 294). Two titles are the same seat's name when their
+/// [`SeatTitle::words`] are equal, which is how the surface compares them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrineTitle(pharmakos_proto::json::grammar::Quoted);
 
 /// A firer a caption names that is a beacon.
 pub const CAPTION_BEACON: &str = "beacon";
@@ -583,9 +609,12 @@ pub const CAPTION_BEACON: &str = "beacon";
 pub const CAPTION_COMMANDER: &str = "commander";
 
 /// A caption's words for the seat `viewer` that reads it (the watch pass's W4,
-/// decisions-log item 286): "Your Raider is down." to the Raider's owner,
-/// "Easy's Raider is down." to a seat that watched it fall. `title` names
-/// another seat ("Easy", or "Seat 2" for one with no title).
+/// decisions-log item 286): "Your raider is down." to the raider's owner,
+/// "Easy's raider is down." to a seat that watched it fall, a unit's kind an
+/// ordinary word ([`unit_noun`]; decisions-log item 300 (3)), "Raider's
+/// raider is down." where a seat plays the doctrine Raider. `title` names
+/// another seat (its [`SeatTitle`]'s words, "Easy" or a chosen doctrine's
+/// title such as "Bastion", or "Seat 2" for one with no title).
 #[must_use]
 pub fn caption(
     caption: crate::caption::Caption,
@@ -660,7 +689,7 @@ pub fn untitled_seat(seat: SeatId) -> String {
 /// A titled seat's name in a caption: its title ("Easy"), with its number
 /// when `shared`, another seat holding the same title ("Easy (Seat 2)").
 #[must_use]
-pub fn titled_seat(title: SeatTitle, seat: SeatId, shared: bool) -> String {
+pub fn titled_seat(title: &SeatTitle, seat: SeatId, shared: bool) -> String {
     if shared {
         format!("{} ({})", title.words(), untitled_seat(seat))
     } else {
@@ -679,7 +708,7 @@ pub enum ShotSight {
 }
 
 /// A `killing_shot` line (decisions-log item 258): "Fire from seat 0's
-/// Sentry destroyed its own seat's Mining drone." A commander is killed, and
+/// Sentry destroyed its own seat's mining drone." A commander is killed, and
 /// anything else destroyed. A victim of another seat's in a place the firer's
 /// seat did not see is not named, as its world line is fogged; a firer whose
 /// row had gone is not named either. [`event_text`] says the line unseen,
@@ -734,7 +763,8 @@ pub(crate) enum Title {
 }
 
 /// An asset's name in the player's words, by its id's table and its kind: a
-/// unit's ([`unit_title`]), a structure's (its blueprint's), a beacon's.
+/// unit's ([`unit_noun`], a word inside a sentence), a structure's (its
+/// blueprint's), a beacon's.
 pub(crate) fn asset_title(
     asset: Option<pharmakos_sim::knowledge::AssetId>,
     kind: Option<core::num::NonZeroU8>,
@@ -752,7 +782,7 @@ pub(crate) fn asset_title(
         };
     };
     let named = match asset.tag() {
-        AssetId::TAG_UNIT => UnitKind::from_id(kind.get()).map(unit_title),
+        AssetId::TAG_UNIT => UnitKind::from_id(kind.get()).map(unit_noun),
         AssetId::TAG_STRUCTURE => {
             StructureKind::from_id(kind.get()).map(pharmakos_plan_core::vocabulary::blueprint_title)
         }
@@ -776,6 +806,26 @@ pub const fn unit_title(kind: pharmakos_sim::tables::UnitKind) -> &'static str {
         UnitKind::RepairDrone => "Repair drone",
         UnitKind::Raider => "Raider",
         UnitKind::Scout => "Scout",
+    }
+}
+
+/// A unit kind's name inside a sentence, an ordinary word: "Raider's raider
+/// is down." (the owner's answer, decisions-log item 300 (3)). A seat's name
+/// keeps its capital; a unit's kind does not, in a caption or in a feed line.
+/// [`unit_title`] stays the label the view draws beside a unit.
+/// `a_units_word_in_a_sentence_is_its_title_in_lower_case` holds the two
+/// together. Exhaustive over the sim's kinds, so a new kind is a compile
+/// error here.
+#[must_use]
+pub const fn unit_noun(kind: pharmakos_sim::tables::UnitKind) -> &'static str {
+    use pharmakos_sim::tables::UnitKind;
+    match kind {
+        UnitKind::Commander => "commander",
+        UnitKind::BuildDrone => "build drone",
+        UnitKind::MiningDrone => "mining drone",
+        UnitKind::RepairDrone => "repair drone",
+        UnitKind::Raider => "raider",
+        UnitKind::Scout => "scout",
     }
 }
 
@@ -1954,11 +2004,11 @@ mod tests {
         let drone = AssetId::of_unit(UnitId::new(9)).expect("an id");
         assert_eq!(
             line(drone, 0, NonZeroU8::new(UnitKind::MiningDrone.id())),
-            "Fire from seat 0's Sentry destroyed its own seat's Mining drone."
+            "Fire from seat 0's Sentry destroyed its own seat's mining drone."
         );
         assert_eq!(
             line(drone, 1, NonZeroU8::new(UnitKind::Commander.id())),
-            "Fire from seat 0's Sentry killed another seat's Commander."
+            "Fire from seat 0's Sentry killed another seat's commander."
         );
         let beacon = AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(2)).expect("an id");
         assert_eq!(
@@ -1999,11 +2049,11 @@ mod tests {
         );
         assert_eq!(
             unseen(drone, 0, sentry_kind),
-            "Fire from seat 0's Sentry destroyed its own seat's Raider."
+            "Fire from seat 0's Sentry destroyed its own seat's raider."
         );
         assert_eq!(
             unseen(drone, 0, None),
-            "Fire from seat 0 destroyed its own seat's Raider.",
+            "Fire from seat 0 destroyed its own seat's raider.",
             "a firer whose row had gone"
         );
         assert_eq!(
@@ -2057,7 +2107,7 @@ mod tests {
                 Some(0),
                 1 | (6 << 8) | (1 << 24)
             )),
-            "A Sentry of seat 0 fired on card 1 (motion in arc) at its own seat's Scout."
+            "A Sentry of seat 0 fired on card 1 (motion in arc) at its own seat's scout."
         );
         assert_eq!(
             event_text(&event(
@@ -2065,7 +2115,7 @@ mod tests {
                 Some(0),
                 1 | (5 << 8) | (1 << 16) | (1 << 24)
             )),
-            "A Sentry of seat 0 fired on card 1 (motion in arc) at another seat's Raider."
+            "A Sentry of seat 0 fired on card 1 (motion in arc) at another seat's raider."
         );
     }
 
@@ -2607,6 +2657,37 @@ mod tests {
         );
     }
 
+    /// A unit's kind inside a sentence is its label in lower case, so the
+    /// view's label and the narrator's word never name two different things
+    /// (decisions-log item 300 (3)).
+    #[test]
+    fn a_units_word_in_a_sentence_is_its_title_in_lower_case() {
+        for kind in pharmakos_sim::tables::UnitKind::ALL {
+            let (title, noun) = (super::unit_title(kind), super::unit_noun(kind));
+            assert_eq!(noun, title.to_lowercase(), "{kind:?}");
+            assert_ne!(noun, title, "{kind:?}'s word is lower-cased");
+        }
+    }
+
+    /// A seat named by the doctrine Raider loses a raider: the seat's name
+    /// keeps its capital and the unit's kind reads as an ordinary word (the
+    /// owner's answer, decisions-log item 300 (3)).
+    #[test]
+    fn a_seat_named_as_a_unit_is_told_apart_from_its_unit() {
+        use crate::caption::{Caption, Thing};
+        let (you, them) = (SeatId::new(1), SeatId::new(0));
+        let title = |_: SeatId| String::from("Raider");
+        let lost = Caption::Lost {
+            owner: them,
+            what: Thing::Unit(super::unit_noun(pharmakos_sim::tables::UnitKind::Raider)),
+            told_by: None,
+        };
+        assert_eq!(
+            super::caption(lost, you, &title),
+            "Raider's raider is down."
+        );
+    }
+
     /// Every caption in both readers' words: its owner's ("Your") and another
     /// seat's, titled or not (the watch pass's W4).
     #[test]
@@ -2627,12 +2708,12 @@ mod tests {
             told_by: None,
         };
         assert_eq!(
-            words(lost(Thing::Unit("Raider")), you),
-            "Easy's Raider is down."
+            words(lost(Thing::Unit("raider")), you),
+            "Easy's raider is down."
         );
         assert_eq!(
-            words(lost(Thing::Unit("Raider")), them),
-            "Your Raider is down."
+            words(lost(Thing::Unit("raider")), them),
+            "Your raider is down."
         );
         assert_eq!(
             words(lost(Thing::Structure("Sentry")), you),
@@ -2673,13 +2754,29 @@ mod tests {
             "The match is over."
         );
         assert_eq!(
-            super::titled_seat(super::SeatTitle::Easy, SeatId::new(2), true),
+            super::titled_seat(&super::SeatTitle::Easy, SeatId::new(2), true),
             "Easy (Seat 2)",
             "two seats of one title are told apart"
         );
         assert_eq!(
-            super::titled_seat(super::SeatTitle::Easy, SeatId::new(2), false),
+            super::titled_seat(&super::SeatTitle::Easy, SeatId::new(2), false),
             "Easy"
+        );
+        let raider = pharmakos_plan_core::library::doctrine_text(
+            "raider",
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../library/doctrines/raider.jsonc"),
+            )
+            .expect("Raider's doctrine"),
+        )
+        .expect("Raider's doctrine is checked");
+        let raider = super::SeatTitle::of_doctrine(&raider.checked);
+        assert_eq!(raider.words(), "Raider", "the doctrine's title, as written");
+        assert_eq!(super::titled_seat(&raider, SeatId::new(1), false), "Raider");
+        assert_eq!(
+            super::titled_seat(&raider, SeatId::new(1), true),
+            "Raider (Seat 1)"
         );
     }
 
@@ -2702,27 +2799,27 @@ mod tests {
             victim,
         };
         assert_eq!(
-            words(downed(Some("Sentry"), them, Thing::Unit("Raider")), you),
-            "Your Sentry downed Easy's Raider."
+            words(downed(Some("Sentry"), them, Thing::Unit("raider")), you),
+            "Your Sentry downed Easy's raider."
         );
         assert_eq!(
-            words(downed(None, you, Thing::Unit("Mining drone")), you),
-            "Your fire downed your own Mining drone."
+            words(downed(None, you, Thing::Unit("mining drone")), you),
+            "Your fire downed your own mining drone."
         );
         assert_eq!(
-            words(downed(Some("Raider"), them, Thing::Commander), you),
-            "Your Raider killed Easy's commander."
+            words(downed(Some("raider"), them, Thing::Commander), you),
+            "Your raider killed Easy's commander."
         );
         assert_eq!(
-            words(downed(Some("Raider"), them, Thing::Beacon), you),
-            "Your Raider destroyed Easy's beacon."
+            words(downed(Some("raider"), them, Thing::Beacon), you),
+            "Your raider destroyed Easy's beacon."
         );
         assert_eq!(
             words(
-                downed(Some("Raider"), them, Thing::Structure("Generator")),
+                downed(Some("raider"), them, Thing::Structure("Generator")),
                 you
             ),
-            "Your Raider destroyed Easy's Generator."
+            "Your raider destroyed Easy's Generator."
         );
         assert_eq!(
             words(

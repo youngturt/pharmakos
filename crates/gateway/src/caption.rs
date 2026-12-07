@@ -8,7 +8,7 @@
 //! is (the built-in operator reads `text`). Its facts are kept on the line
 //! when it is published ([`Caption`]), and its words are written when the
 //! line is read, for the seat that reads it ([`crate::strings::caption`]):
-//! "Your Raider is down." to its owner, "Easy's Raider is down." to the seat
+//! "Your raider is down." to its owner, "Easy's raider is down." to the seat
 //! that watched it fall. A caption tells nothing its line does not already
 //! carry to that seat: a line's audience is unchanged, and every fact a
 //! caption names is one the line's reader had in sight (its own asset, or one
@@ -230,7 +230,7 @@ fn thing_of(asset: AssetId, kind: Option<core::num::NonZeroU8>) -> Option<Thing>
         (AssetId::TAG_BEACON, _) => Some(Thing::Beacon),
         (AssetId::TAG_UNIT, Some(kind)) => match UnitKind::from_id(kind.get())? {
             UnitKind::Commander => Some(Thing::Commander),
-            other => Some(Thing::Unit(crate::strings::unit_title(other))),
+            other => Some(Thing::Unit(crate::strings::unit_noun(other))),
         },
         (AssetId::TAG_STRUCTURE, Some(kind)) => Some(Thing::Structure(
             pharmakos_plan_core::vocabulary::blueprint_title(StructureKind::from_id(kind.get())?),
@@ -243,7 +243,7 @@ fn thing_of(asset: AssetId, kind: Option<core::num::NonZeroU8>) -> Option<Thing>
 /// kind, whose line's `text` the string table writes for itself.
 fn unit_name(value: i64) -> Option<&'static str> {
     match u8::try_from(value) {
-        Ok(id) => UnitKind::from_id(id).map(crate::strings::unit_title),
+        Ok(id) => UnitKind::from_id(id).map(crate::strings::unit_noun),
         Err(_) => None,
     }
 }
@@ -288,7 +288,7 @@ mod tests {
             Caption::of(&event(EventKind::UnitDestroyed, Some(1), raider), seen),
             Some(Caption::Lost {
                 owner: SeatId::new(1),
-                what: Thing::Unit("Raider"),
+                what: Thing::Unit("raider"),
                 told_by: None,
             })
         );
@@ -368,7 +368,7 @@ mod tests {
             Some(Caption::Downed {
                 firer,
                 victim_seat: SeatId::new(1),
-                victim: Thing::Unit("Raider"),
+                victim: Thing::Unit("raider"),
             })
         };
         let seen = ShotSight::Seen;
