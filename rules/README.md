@@ -199,6 +199,16 @@ nightly result's with it. The slice moves every chain on its own account, since
 every match that reaches a settlement now enters its Stakes (holdfast.md,
 section 17).
 
+Revision 14 (M3, every gun on cards; S4's plan, section 8.5, `gun1`;
+decisions-log items 299 (5) and 302) adds two rows and moves no other value:
+`structures.mortar.idle_draw_kw` 1 and `structures.sentry.idle_draw_kw` 1, what
+a charged gun draws while it is stood down, that is while the rote it runs
+holds no card that fires (`study.md` section 5). The sim refuses an idle draw
+above the kind's `draw_kw`, on a kind with no gun, and on the autocannon, which
+runs off the core's bore and draws nothing either way. The rows move
+`rules_hash`; `gun1` moves every chain on its own account, since every gun now
+runs a rote.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -342,7 +352,8 @@ so it is the first place the omission is visible.
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at the three towers' close. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
 | `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at the three towers' close. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
-| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28 | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
+| `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at M3's close. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |
+| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28; every gun and its blast from M3 (items 300 (1) and 301 (2)) | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
 
 ## Editing it
 

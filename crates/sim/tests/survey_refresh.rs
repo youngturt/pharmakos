@@ -392,6 +392,18 @@ fn live_scouts(world: &World, of: SeatId) -> usize {
 /// toward seat 1's, two scouts, and the far half of the map its probe area.
 fn surveyed_world(rules: RulesTable, seed: u64, seats: u32) -> World {
     let mut world = world_on(rules, seed, seats, vec![180_000, 300_000, 480_000], ROUNDS);
+    // Seat 1's core is armed, as a visit's rote would arm it: a core's gun
+    // starts a match stood down (decisions-log item 303), and these matches
+    // are about the scouts seat 0 loses to it. Seat 0's stays stood down, so
+    // its own scouts walk out past it.
+    let their_core = core(&world, seat(1));
+    world
+        .install_rote(
+            their_core,
+            pharmakos_sim::rote::Machine::Core,
+            &pharmakos_sim::rote::REACH_BASIC,
+        )
+        .expect("the rote table has room");
     let mine = beacon_at(&world, core(&world, seat(0)));
     let theirs = beacon_at(&world, core(&world, seat(1)));
     let [mx, my] = column(mine);
@@ -727,7 +739,7 @@ fn seed_29_loses_the_commander_behind_the_core_to_its_third_scout() {
     );
     assert_eq!(
         third.fielded,
-        vec![(4706, 4104, true), (9046, 8200, true), (9346, 4105, true)],
+        vec![(4706, 12295, true), (9046, 16391, true), (9346, 4104, true)],
         "a replacement after each death, sent off on its first decision"
     );
     assert_eq!(
@@ -746,7 +758,7 @@ fn seed_29_loses_the_commander_behind_the_core_to_its_third_scout() {
         .as_ref()
         .unwrap_or_else(|why| panic!("not excused: {why}"));
     assert!(
-        how == "a scout lost on 9337; on 9341, 259 ticks before the Lull, no scout could reach it (walks [3182, 3474])",
+        how == "a scout lost on 9337; on 9341, 259 ticks before the Lull, no scout could reach it (walks [3174, 3474])",
         "{how}"
     );
     assert!(
@@ -806,7 +818,7 @@ fn seed_29_at_the_committed_sight() {
         vec![
             (vec![], vec![]),
             (vec![], vec![]),
-            (vec![14203], vec![(14211, 4105, true)]),
+            (vec![14203], vec![(14211, 16391, true)]),
         ],
         "no scout lost in rounds 2 and 3, and one in round 4, replaced and sent off at once"
     );
@@ -1574,6 +1586,17 @@ fn never_turned_on_the_spot(walked: &[Vec<(u32, [i32; 2])>]) -> usize {
 #[test]
 fn a_walking_scout_is_never_turned_on_the_spot_at_the_edge_of_its_sight() {
     let mut world = world(0x0000_0000_CA5C_ADED, 2, vec![300_000, 480_000], 2);
+    // Seat 1's core gun is armed, as a visit's rote would arm it (a core's
+    // gun starts a match stood down, decisions-log item 303): the case is
+    // the cells under it.
+    let their_core = core(&world, seat(1));
+    world
+        .install_rote(
+            their_core,
+            pharmakos_sim::rote::Machine::Core,
+            &pharmakos_sim::rote::REACH_BASIC,
+        )
+        .expect("the rote table has room");
     let theirs = beacon_at(&world, core(&world, seat(1)));
     let post_at = world.standing_point([360, 30, 0]);
     let post = survey_post(&mut world, post_at);

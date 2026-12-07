@@ -3394,8 +3394,8 @@ pub enum PlanError {
         /// [`MAX_ROUTE_STEPS`].
         limit: usize,
     },
-    /// A rote names a kind of machine that runs no rote (S4's slice 1): only
-    /// the Sentry does, until every gun moves onto cards.
+    /// A rote names a machine that runs no rote: the Sentry, the autocannon,
+    /// the mortar and the core's gun run one (S4's slice 1; M3's `gun1`).
     RoteMachine(String),
     /// A card of a rote reads what its machine's sensor does not read
     /// ([`crate::rote::off_the_sensor`]; decisions-log item 299).
@@ -3727,7 +3727,7 @@ impl core::fmt::Display for PlanError {
             }
             PlanError::RoteMachine(machine) => write!(
                 f,
-                "a rote names the machine `{machine}`, which runs no rote; only `sentry` does"
+                "a rote names the machine `{machine}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do"
             ),
             PlanError::OffTheSensor { machine, reading } => write!(
                 f,

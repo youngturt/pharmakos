@@ -18,6 +18,26 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m2` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+### Every gun on cards
+
+- **Every gun runs a rote.** The autocannon, the mortar and each beacon's core gun now fire by the
+  cards of the rote installed for them, as the Sentry does. A gun with no rote installed runs its
+  basic rote: it fires on anything that moves within its reach, your own units included, so a
+  raw gun is a danger to your own side until you give it cards that spare them. The core gun and
+  the autocannon read all the way round; the Sentry keeps its quarter.
+- **The core gun starts stood down.** It fires on nothing until a visit to the core installs a
+  rote for it.
+- **No gun fires on your Keybearer, and no shell lands with your Keybearer or the gun itself in
+  its blast.** A contact either rule would put in the blast is passed over for the next one. A
+  mortar no longer holds its fire because one of your other assets would be in the blast: that
+  is now the rote's job.
+- **A gun with no card that fires stands down** and draws less power: 1 kW for a Sentry or a
+  mortar. The autocannon and the core gun run off the core and draw nothing either way.
+- **The feed and the recap name the gun**, "An Autocannon of seat 0", "A core gun of seat 1",
+  and the recap tells when your own shells' blasts hit your own assets. Either is the friendly
+  fire notice's trigger in Probation.
+- **Saves are format version 10.** A version-9 or older save still loads.
+
 ### Fixes
 
 - **Opponents now raid the enemy beacons they have seen.** Before an opponent raids, it checks its route to the

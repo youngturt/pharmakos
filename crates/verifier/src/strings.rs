@@ -644,9 +644,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0516",
-        message: "a rote names the machine `{id}`, which runs no rote; only `sentry` does.",
-        beginner: "A rote is written for one kind of machine. In this build the Sentry is the \
-                   only machine that runs one.",
+        message: "a rote names the machine `{id}`, which runs no rote; `sentry`, \
+                  `autocannon`, `mortar` and `core` do.",
+        beginner: "A rote is written for one kind of machine. In this build the guns run one: \
+                   the Sentry, the autocannon, the mortar and the core's gun.",
     },
     Text {
         code: "E0517",

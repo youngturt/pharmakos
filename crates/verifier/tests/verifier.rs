@@ -3398,7 +3398,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0515", Carries::Engine),
     (
         "E0516",
-        Carries::Player("e0516_a_rote_for_a_machine_that_runs_none", "autocannon"),
+        Carries::Player("e0516_a_rote_for_a_machine_that_runs_none", "generator"),
     ),
     ("E0517", Carries::Engine),
     (

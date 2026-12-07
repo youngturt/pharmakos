@@ -1523,8 +1523,8 @@ E0515  ERROR  settings and recycle  raised at: structure
   A `clear_` setting empties a list the beacon already holds, so it goes in a Change settings row on its own: not beside entries of the same list, and not where the beacon or its new mandate starts with no list at all.
 
 E0516  ERROR  settings and recycle  raised at: structure
-  a rote names the machine `{id}`, which runs no rote; only `sentry` does.
-  A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one.
+  a rote names the machine `{id}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do.
+  A rote is written for one kind of machine. In this build the guns run one: the Sentry, the autocannon, the mortar and the core's gun.
 
 E0517  ERROR  settings and recycle  raised at: semantics
   `{id}` has not been entered in the Ledger's books, so a vouch there fails; the Ledger enters every standing Stake at each settlement.

@@ -948,6 +948,19 @@ fn a_beacon_destroyed_issues_the_dark_stake_memo() {
             issued.round = None;
         }
     }
+    // Version 7 wrote no gun fire members (format version 10), so its last
+    // Push reads back as the record without them.
+    roundless.last_push = saved.last_push.as_ref().map(|push| {
+        let wrapped = format!(
+            "{{\"last_push\":{}}}",
+            pharmakos_proto::json::write(&push.render())
+        );
+        let stripped =
+            pharmakos_proto::json::read(&without_gun_names(&wrapped)).expect("the record is JSON");
+        let record = stripped.get("last_push").expect("the record is kept");
+        pharmakos_gateway::surface::last_push::LastPush::parse_as(record, 7)
+            .expect("the last Push as version 7 wrote it reads")
+    });
     let mut resumed = resume_as(
         "m-stake",
         &saved,
@@ -994,10 +1007,52 @@ fn a_brownout_issues_the_shortfall_memo_and_a_recycle_is_no_dark_stake() {
     }
 }
 
-/// A save's text as format version 7 wrote it: stamped 7, and each memo its
-/// name alone, with no round (decisions-log item 285).
-fn as_version_7(text: &str) -> String {
+/// `text` without version 10's gun fire members (M3), which no older
+/// version wrote: the record's own blasts (`blast_own`), and each Sentry
+/// fire row's machine, since every row an older version wrote was a
+/// Sentry's.
+fn without_gun_names(text: &str) -> String {
     let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    if let Json::Object(save) = &mut root
+        && let Some((_, Json::Object(last_push))) =
+            save.iter_mut().find(|(key, _)| key == "last_push")
+        && let Some((_, Json::Object(recap))) = last_push.iter_mut().find(|(key, _)| key == "recap")
+        && let Some((_, Json::Object(facts))) = recap.iter_mut().find(|(key, _)| key == "facts")
+    {
+        let had = facts.len();
+        facts.retain(|(key, _)| key != "blast_own");
+        assert_eq!(
+            facts.len().saturating_add(1),
+            had,
+            "the record's own blasts were there to leave out"
+        );
+        if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
+        {
+            for row in rows {
+                let Json::Object(members) = row else {
+                    panic!("a fire row is an object");
+                };
+                let machine = members
+                    .iter()
+                    .find(|(key, _)| key == "machine")
+                    .map(|(_, value)| value.clone());
+                assert_eq!(
+                    machine,
+                    Some(Json::Number(String::from("7"))),
+                    "a row an older version can hold is a Sentry's"
+                );
+                members.retain(|(key, _)| key != "machine");
+            }
+        }
+    }
+    pharmakos_proto::json::write(&root)
+}
+
+/// A save's text as format version 7 wrote it: stamped 7, each memo its
+/// name alone, with no round (decisions-log item 285), and none of version
+/// 10's gun fire members.
+fn as_version_7(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(&without_gun_names(text)).expect("the save is JSON");
     let Json::Object(members) = &mut root else {
         panic!("a save is an object");
     };

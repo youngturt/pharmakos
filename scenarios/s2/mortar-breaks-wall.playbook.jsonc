@@ -6,6 +6,11 @@
 // outside every sphere of the seat and read as neutral, then switch the core
 // to Attack with `breach_allowed`, aimed at the walled ground. See
 // mortar-breaks-wall.scenario.jsonc for what is asserted, and why.
+//
+// M3's `gun1`: the first row stands the mortar down. A raw gun fires on
+// whatever moves, the seat's own raiders among them (decisions-log items 290
+// (3) and 302 (12)); the breach shell is the Attack writ's order and not the
+// rote's, so a stood-down mortar still shells the wall (item 302 (3)).
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Mortar breaks wall", "author_kind": "HUMAN"},
@@ -14,6 +19,8 @@
     "route": [
       {"label": "arm",
         "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"install_rote": {"rote": {"id": "mortar.stand_down", "machine": "mortar", "cards": [
+            {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}]}}},
           {"set_mandate_settings": {"roe": "FREE_FIRE", "build": {
             "targets": [
               {"blueprint_id": "mortar", "anchor": {"voxel": {"x": 361, "y": 40, "z": 36}}}

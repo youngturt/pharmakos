@@ -672,12 +672,26 @@ fn a_gun_is_told_fired_between_two_listings_and_never_before_one() {
     let (core, [cx, cy, _]) = core_beacon(&opening, 0);
     drop(opening);
     // A Push long enough for the fight, the gap and the look after it.
+    // The core's gun starts stood down (decisions-log item 303), so the test arms it with
+    // its raw rote, which fires on what moves: seat 1's commander walks off from beside it.
     let mut surface = support::edited(60_000, |world| {
         let commander = world
             .commander_of(SeatId::new(1))
             .expect("seat 1's commander");
         let beside = world.standing_point([cx + 6, cy, 0]);
         assert!(world.place_unit_directly(commander, beside));
+        let row = world
+            .beacons()
+            .row_of_ordinal(SeatId::new(0), 0)
+            .expect("seat 0's core");
+        let core = pharmakos_sim::tables::BeaconId::new(u32::try_from(row).expect("a beacon row"));
+        world
+            .install_rote(
+                core,
+                pharmakos_sim::rote::Machine::Core,
+                &pharmakos_sim::rote::REACH_BASIC,
+            )
+            .expect("room for the rote");
     });
     let token = seat_token(&mut surface, 0);
     let (lull, _) = view(&mut surface, &token, "");
@@ -1779,6 +1793,32 @@ impl Vision for Everything {
 /// 0's core on the golden seed (`scenarios/s2/base-kit-at-the-core`).
 const BASE_KIT: &str = "scenarios/s2/base-kit-at-the-core.playbook.jsonc";
 
+/// The base kit's playbook as these tests seal it: [`BASE_KIT`] with two rows
+/// first in its visit that stand its guns down. A gun a Build target raises
+/// runs its raw rote, which fires on whatever moves, the seat's own drones
+/// among them (decisions-log items 290 (3) and 302 (12)), and these tests are
+/// about the wall the drones fill and the mortar they raise, not the guns.
+fn base_kit_text() -> String {
+    let text = fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let rows = r#""rows": ["#;
+    let stand_down = |machine: &str| {
+        format!(
+            r#"{{"install_rote": {{"rote": {{"id": "{machine}.stand_down", "machine": "{machine}", "cards": [{{"label": "hold", "when": {{"motion_in_reach": {{}}}}, "act": {{"hold_fire": {{}}}}}}]}}}}}},"#
+        )
+    };
+    let stood = text.replacen(
+        rows,
+        &format!(
+            "{rows}\n          {}\n          {}",
+            stand_down("autocannon"),
+            stand_down("mortar")
+        ),
+        1,
+    );
+    assert_ne!(stood, text, "the base kit has one visit's rows");
+    stood
+}
+
 /// Its segment: long enough for the autocannon and the wall.
 const KIT_SEGMENT_MS: i32 = 60_000;
 
@@ -1787,7 +1827,7 @@ const KIT_SEGMENT_MS: i32 = 60_000;
 /// playbook.
 fn base_kit(policy: FogPolicy, rebuild: bool) -> Surface {
     let mut surface = hosted_as(MATCH, policy, 2, KIT_SEGMENT_MS, 1);
-    let text = fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let text = base_kit_text();
     let text = if rebuild {
         text
     } else {
@@ -2450,8 +2490,7 @@ fn built_world() -> Surface {
 fn built_scene() -> (Surface, Token) {
     let mut surface = built_world();
     let token = seat_token(&mut surface, 0);
-    let scenario =
-        fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let scenario = base_kit_text();
     seal_and_push(&mut surface, &token, FIRST_LULL_MS, &scenario);
     while let Some(report) = surface.step().expect("a tick") {
         if report.segment_ended {
@@ -2569,8 +2608,7 @@ fn seeing(voxels: &[[i32; 3]]) -> pharmakos_gateway::fog::KnownVoxels {
 fn walled_lull() -> (Surface, Token) {
     let mut surface = built_world();
     let token = seat_token(&mut surface, 0);
-    let scenario =
-        fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let scenario = base_kit_text();
     seal_and_push(&mut surface, &token, FIRST_LULL_MS, &scenario);
     while let Some(report) = surface.step().expect("a tick") {
         if report.segment_ended {
@@ -2596,8 +2634,7 @@ fn after_a_settings_change(edit: &dyn Fn(&str) -> String) -> [(Vec<Json>, Vec<[i
     let seen = seeing(&voxels);
     let before_box = wall_box(&surface);
     let mut theirs = Watcher::new(seat_token(&mut surface, 1));
-    let scenario =
-        fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let scenario = base_kit_text();
     let text = edit(&scenario);
     assert_ne!(text, scenario, "the edit applies");
     seal_and_push(&mut surface, &token, support::LULL_MS, &text);
@@ -2654,8 +2691,7 @@ fn another_seats_wall_never_moves_with_its_owners_settings() {
 fn one_set_of_wall_voxels_is_one_wall_whatever_the_targets() {
     let mut surface = built_world();
     let token = seat_token(&mut surface, 0);
-    let scenario =
-        fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let scenario = base_kit_text();
     let second = ROUND1_WALL
         .replace(
             r#""x": 358, "y": 32, "z": 36"#,
@@ -2745,8 +2781,7 @@ fn another_seats_walls_are_a_function_of_the_voxels_it_sees() {
 #[test]
 fn an_own_wall_with_no_target_is_still_a_wall() {
     let (mut surface, token) = walled_lull();
-    let scenario =
-        fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
+    let scenario = base_kit_text();
     let text = scenario.replace(&format!(",\n              {ROUND1_WALL}"), "");
     assert_ne!(text, scenario);
     let voxels = wall_voxels(&surface);
@@ -2828,7 +2863,13 @@ fn resumed_from(saved: &pharmakos_gateway::save::SavedMatch) -> Surface {
 #[test]
 fn the_wall_voxels_are_read_once_a_tick_for_every_viewer() {
     let mut surface = base_kit(FogPolicy::fogged(), true);
-    step(&mut surface, 600);
+    // Stepped until a wall voxel stands, within the Push.
+    for _ in 0..1_000 {
+        if !wall_voxels(&surface).is_empty() {
+            break;
+        }
+        step(&mut surface, 1);
+    }
     assert!(!wall_voxels(&surface).is_empty(), "a wall stands");
     let tokens = [
         seat_token(&mut surface, 0),

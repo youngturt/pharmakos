@@ -2701,8 +2701,11 @@ fn the_expand_east_column_asks_each_seats_estimate_route() {
 /// short match staged to fight, so that the readers are shown to count what
 /// the check's own matches did not do. Six raiders of seat 1 are laid out in
 /// the lobby on an Attack beacon 3 voxels from seat 0's core (an unset `roe`
-/// reads `FREE_FIRE` on an Attack beacon), inside their own reach of it and
-/// the core's autocannon's of them, and the Push plays 30 s.
+/// reads `FREE_FIRE` on an Attack beacon), inside their own reach of it, and
+/// six of seat 0's guard a Defend beacon 3 voxels the other side, inside reach
+/// of seat 1's; the Push plays 30 s. The core's gun starts stood down
+/// (decisions-log item 303), so the killing is the raiders', whose fire their
+/// rules of engagement govern (item 299 (6)).
 #[test]
 fn the_combat_readers_count_a_staged_fight() {
     use pharmakos_sim::runner::{Layout, LayoutBeacon};
@@ -2736,14 +2739,22 @@ fn the_combat_readers_count_a_staged_fight() {
     };
     let [x, y] = [core_at[0].floor_voxels(), core_at[1].floor_voxels()];
     host.seed_layout(&Layout {
-        beacons: vec![LayoutBeacon {
-            seat: SeatId::new(1),
-            column: [x.saturating_add(3), y],
-            mandate: MandateKind::Attack,
-            units: vec![(UnitKind::Raider, 6)],
-        }],
+        beacons: vec![
+            LayoutBeacon {
+                seat: SeatId::new(1),
+                column: [x.saturating_add(3), y],
+                mandate: MandateKind::Attack,
+                units: vec![(UnitKind::Raider, 6)],
+            },
+            LayoutBeacon {
+                seat: SeatId::new(0),
+                column: [x.saturating_sub(3), y],
+                mandate: MandateKind::Defend,
+                units: vec![(UnitKind::Raider, 6)],
+            },
+        ],
     })
-    .expect("the raid is laid out");
+    .expect("the raid and its answer are laid out");
     let mut surface = Surface::new(
         &match_id("staged-fight"),
         SCENARIO_SEED,
@@ -2781,6 +2792,6 @@ fn the_combat_readers_count_a_staged_fight() {
     );
     assert!(
         core.kills > 0 && raid.losses > 0,
-        "the core's autocannon killed raiders and the tally counted it: {combat:?}"
+        "seat 0's raiders killed raiders and the tally counted it: {combat:?}"
     );
 }
