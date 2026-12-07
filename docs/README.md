@@ -53,7 +53,9 @@ whole: `CONTRIBUTING.md` and `DCO.txt` (how to contribute and the sign-off), `LI
 (which licence covers which directory, and the REUSE manifest), and `spikes/` (the stack
 spike write-ups — G4 determinism first), `placeholders.md` (the register of every `PLACEHOLDER`
 in the tree, by the stage that settles it) and `demo/` (the stage demos' run sheets and the
-records of their reviews, first the walking skeleton's).
+records of their reviews, first the walking skeleton's). `agents/` holds AGENTS.md's area docs, the
+detail of its §3 and §9 moved there verbatim: part of its rules and a contract like it, not a
+design record.
 
 ## Where new documents go
 
@@ -63,7 +65,8 @@ records of their reviews, first the walking skeleton's).
 - Anything generated — schema docs, the diagnostic catalogue, `llms.txt` — is produced from
   the Protobuf schema by `gamectl docs` so it cannot drift, and is not hand-written here.
 - Developer-facing instructions (`AGENTS.md`, `CLAUDE.md`) live at the repository root, not
-  in this tree; they arrive with harness part 1.
+  in this tree, except AGENTS.md's area docs, which live in `agents/` (above); they arrive with
+  harness part 1.
 
 Contract files — `.proto`, the lints, determinism code — need owner approval to change.
 That rule covers the documents that define them too.

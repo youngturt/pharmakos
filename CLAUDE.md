@@ -5,11 +5,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # CLAUDE.md — Pharmakos
 
-The project's rules live in one file, so this one includes it rather than repeating it.
+The project's rules live in AGENTS.md and the area docs it names under `docs/agents/`; this file
+includes AGENTS.md rather than repeating it.
 
 @AGENTS.md
 
-Read that file before your first edit. What follows is only the Claude Code-specific part.
+Read that file before your first edit, and before your first edit in an area, the area doc under
+`docs/agents/` that it names for that area: part of the same rules and not imported here. In this
+repository's own checkout `.claude/rules/` also names it when you open that area's files; in any
+other worktree, read it yourself. What follows is only the Claude Code-specific part.
 
 ## Before you touch anything
 
@@ -155,7 +159,7 @@ git worktree add ../pharmakos-<task> -b feat/<crate>-<task>
 ```
 
 `cargo xtask ci` is the single entry point for the suite; the required `package` jobs run
-`cargo xtask package` instead, and the `clean launch` jobs run its zip (AGENTS.md §9). In CI each
+`cargo xtask package` instead, and the `clean launch` jobs run its zip (AGENTS.md §9; in full in `docs/agents/xtask-ci.md`). In CI each
 operating system's leg is three `cargo xtask ci shard <n> (<os>)` jobs, each running
 `cargo xtask ci --shard <n>/3`, and the leg's `cargo xtask ci (<os>)` job, the required check, which
 fails unless every shard passed and runs `golden` over their merged outputs (decisions-log item
@@ -196,7 +200,7 @@ outside the checkout whose path holds one. xtask runs tests through its own runn
 linker per host triple (the repository's `.cargo/config.toml` holds the same table), so inside
 this repository a user-level linker or wrapper setting does not apply, and when it builds, lints
 or runs tests on a host other than the three CI triples it refuses, with the row to add
-(AGENTS.md §9 item 5).
+(AGENTS.md §9 item 5; in full in `docs/agents/xtask-tests.md`).
 
 ## When you finish
 
@@ -204,5 +208,5 @@ or runs tests on a host other than the three CI triples it refuses, with the row
 - List every `PLACEHOLDER` you left and who has to resolve it.
 - Conventional-commit subject, `Signed-off-by:` as the last line, SPDX header on every new file
   (AGENTS.md §8).
-- If a rule in AGENTS.md turned out to be wrong or missing, say so in the PR. Do not edit it
-  yourself — it is a contract file.
+- If a rule in AGENTS.md or its area docs under `docs/agents/` turned out to be wrong or missing,
+  say so in the PR. Do not edit them yourself — they are contract files.
