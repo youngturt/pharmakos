@@ -759,32 +759,132 @@ fn only_a_breach_shells_an_enemy_wall() {
         "a wall is no target"
     );
 
-    // The same mortar, asked by a breach: it shells the wall.
-    let (mut runner, post, _, _) = walled(3);
+    // A mortar asked by a breach shells the wall: the Attack writ's order to
+    // the guns of its own beacon (decisions-log item 302 (3)). Both mortars
+    // below stand down, so the breach is all that can make either fire: a
+    // raw gun would fire on its own seat's walking raider.
+    let (mut runner, post, _, inside) = walled(3);
     let spot = ground(runner.world(), field(runner.world()), 10, -10);
-    let home = beacon(
+    let other = beacon(
         runner.world_mut(),
         seat(0),
         spot,
         MandateKind::Build,
         FREE_FIRE,
     );
-    let at = beacon_at(runner.world(), home);
+    let mortar_at = ground(runner.world(), field(runner.world()), 10, -14);
+    let mortar =
+        pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Mortar);
+    for home in [post, other] {
+        runner
+            .world_mut()
+            .install_rote(home, mortar, &pharmakos_sim::rote::REACH_STAND_DOWN)
+            .expect("the rote table has room");
+    }
+    // Another beacon's mortar first: the breach is not its order.
+    let other_mortar = runner
+        .world_mut()
+        .raise_structure(
+            seat(0),
+            other,
+            pharmakos_sim::tables::StructureKind::Mortar,
+            mortar_at,
+        )
+        .expect("a mortar");
+    let mut log = Vec::new();
+    let breaching = play_until(&mut runner, 400, &mut log, |world, _| {
+        world
+            .attack()
+            .row_of(post)
+            .and_then(|row| row.breach)
+            .is_some()
+    });
+    assert!(breaching, "the sealed way finds a breach");
+    play(&mut runner, 200, &mut log);
+    assert_eq!(
+        fired(&log, EventKind::ShellLanded),
+        0,
+        "a mortar homed to another beacon is not asked"
+    );
+    // The Attack beacon's own mortar, beside it.
+    let own_at = ground(runner.world(), field(runner.world()), 12, -14);
     runner
         .world_mut()
         .raise_structure(
             seat(0),
-            home,
+            post,
+            pharmakos_sim::tables::StructureKind::Mortar,
+            own_at,
+        )
+        .expect("a mortar");
+    let shelled = play_until(&mut runner, 1_500, &mut log, |world, _| {
+        !world.shells().is_empty()
+    });
+    assert!(shelled, "the breach asks its own beacon's mortar to shell");
+    let aim = runner.world().shells().aims()[0];
+    let wall = row(runner.world(), post)
+        .breach
+        .expect("the breach stands")
+        .wall;
+    assert_eq!(
+        [
+            aim[0].floor_voxels(),
+            aim[1].floor_voxels(),
+            aim[2].floor_voxels()
+        ],
+        wall,
+        "at the breach's wall"
+    );
+    let _ = (inside, other_mortar);
+}
+
+/// A gun whose shell has a blast and whose beacon holds a standing breach is
+/// working, whatever its rote holds (decisions-log item 302 (3) and (9)): it
+/// draws its kind's draw and not its idle row while the breach stands, so a
+/// rote that holds its fire changes nothing it draws.
+#[test]
+fn a_mortar_asked_by_a_breach_draws_as_a_working_gun() {
+    let (mut runner, post, _, _) = walled(3);
+    let machine =
+        pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Mortar);
+    runner
+        .world_mut()
+        .install_rote(post, machine, &pharmakos_sim::rote::REACH_STAND_DOWN)
+        .expect("the rote table has room");
+    let at = ground(runner.world(), field(runner.world()), 10, -14);
+    runner
+        .world_mut()
+        .raise_structure(
+            seat(0),
+            post,
             pharmakos_sim::tables::StructureKind::Mortar,
             at,
         )
         .expect("a mortar");
     let mut log = Vec::new();
-    let shelled = play_until(&mut runner, 1_500, &mut log, |_, log| {
-        fired(log, EventKind::ShellLanded) > 0
+    let breaching = play_until(&mut runner, 400, &mut log, |world, _| {
+        world
+            .attack()
+            .row_of(post)
+            .and_then(|row| row.breach)
+            .is_some()
     });
-    assert!(shelled, "the breach asks the mortar to shell its wall");
-    let _ = post;
+    assert!(breaching, "the sealed way finds a breach");
+    let draw = |world: &World| {
+        let row = world.seat_row(seat(0)).expect("seated");
+        world.seats().draws()[row].raw()
+    };
+    // Stood down, armed, stood down again, a tick each: the draw is the
+    // working gun's throughout.
+    play(&mut runner, 1, &mut log);
+    let stood_down = draw(runner.world());
+    runner
+        .world_mut()
+        .install_rote(post, machine, &pharmakos_sim::rote::REACH_BASIC)
+        .expect("the rote table has room");
+    play(&mut runner, 1, &mut log);
+    let armed = draw(runner.world());
+    assert_eq!(stood_down, armed, "the breach keeps it working");
 }
 
 #[test]

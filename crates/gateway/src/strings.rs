@@ -1480,7 +1480,9 @@ pub fn recap_sentry_fire_unlisted(listed: usize, more: core::num::NonZeroUsize) 
 
 /// The recap's line for the seat's shells of one armament whose blasts hit
 /// its own (M3; decisions-log item 301 (4)): `shells` blasts held the seat's
-/// own assets, `hits` of them in all, an asset counted once a blast.
+/// own assets, `hits` of them in all, an asset counted once a blast. Both
+/// counts are said in one voice: in words to ten, in numerals past it
+/// ("three times, in two blasts"; "40 times, in 12 blasts").
 #[must_use]
 pub fn recap_blast_own(armament: u8, shells: u32, hits: u32) -> String {
     let what = armament_title(i64::from(armament));
@@ -1491,7 +1493,7 @@ pub fn recap_blast_own(armament: u8, shells: u32, hits: u32) -> String {
     let times = match hits {
         1 => String::from("once"),
         2 => String::from("twice"),
-        many => format!("{many} times"),
+        many => format!("{} times", number_word(many)),
     };
     format!("Your {what} shells hit your own assets {times}, in {blasts}.")
 }
@@ -2036,6 +2038,49 @@ mod tests {
             assert!(cable_cut_line(&cut(Some(cause)), CutSight::Seen).ends_with('.'));
         }
         assert_eq!(event_text(&cut(Some(CutCause::EnemyAimed))), down);
+    }
+
+    /// M3's own-blast words (decisions-log item 301 (4)): the feed line names
+    /// the armament and counts the assets in words; the recap's line counts
+    /// hits and blasts in one voice; and a record that kept no count says so.
+    #[test]
+    fn a_blast_that_hits_its_own_is_said_in_the_feed_and_the_recap() {
+        use super::{RECAP_BLAST_OWN_UNCOUNTED, recap_blast_own};
+        use pharmakos_sim::tables::{Armament, StructureKind};
+        let mortar = Armament::Structure(StructureKind::Mortar).id();
+        let blast = |own: i64| {
+            event_text(&event(
+                EventKind::BlastHitOwn,
+                Some(0),
+                own | (i64::from(mortar) << 16),
+            ))
+        };
+        assert_eq!(
+            blast(2),
+            "A Mortar shell of seat 0 hit two of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            blast(1),
+            "A Mortar shell of seat 0 hit one of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            blast(14),
+            "A Mortar shell of seat 0 hit 14 of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 1, 1),
+            "Your Mortar shells hit your own assets once, in one blast."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 2, 3),
+            "Your Mortar shells hit your own assets three times, in two blasts."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 12, 40),
+            "Your Mortar shells hit your own assets 40 times, in 12 blasts."
+        );
+        assert!(RECAP_BLAST_OWN_UNCOUNTED.ends_with('.'));
+        assert!(RECAP_BLAST_OWN_UNCOUNTED.contains("earlier build"));
     }
 
     #[test]

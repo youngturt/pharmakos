@@ -7,7 +7,7 @@
 //!
 //! A machine reads its rote from the top on every beat, and the first card
 //! whose reading is true acts. Everything the machine does is on a card: a
-//! machine with no true card rests, and a Sentry at rest holds its fire.
+//! machine with no true card rests, and a gun at rest holds its fire.
 //!
 //! The machines are the guns ([`Machine`]): the Sentry from S4's slice 1, and
 //! from M3's sim lane the autocannon, the mortar and the core's gun

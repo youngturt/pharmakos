@@ -23,20 +23,26 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Every gun runs a rote.** The autocannon, the mortar and each beacon's core gun now fire by the
   cards of the rote installed for them, as the Sentry does. A gun with no rote installed runs its
   basic rote: it fires on anything that moves within its reach, your own units included, so a
-  raw gun is a danger to your own side until you give it cards that spare them. The core gun and
-  the autocannon read all the way round; the Sentry keeps its quarter.
+  raw gun is a danger to your own side until you give it cards that spare them. The core gun,
+  the autocannon and the mortar read all the way round; the Sentry keeps its quarter.
 - **The core gun starts stood down.** It fires on nothing until a visit to the core installs a
   rote for it.
-- **No gun fires on your Keybearer, and no shell lands with your Keybearer or the gun itself in
-  its blast.** A contact either rule would put in the blast is passed over for the next one. A
-  mortar no longer holds its fire because one of your other assets would be in the blast: that
-  is now the rote's job.
+- **No gun fires on your Keybearer, and no shell lands with the gun itself in its blast, or
+  where your Keybearer could walk into its blast before it lands.** A contact either rule would
+  put in the blast is passed over for the next one. These rules govern only where a gun fires: a
+  card that marks a contact marks it wherever it stands. A mortar no longer holds its fire
+  because one of your other assets would be in the blast: that is now the rote's job.
+- **A breach is its own beacon's order.** A breach asks only the guns of the Attack beacon that
+  found it to shell the wall, whatever their cards say, and a gun shelling a breach draws its
+  full power even if its rote stands it down.
 - **A gun with no card that fires stands down** and draws less power: 1 kW for a Sentry or a
   mortar. The autocannon and the core gun run off the core and draw nothing either way.
 - **The feed and the recap name the gun**, "An Autocannon of seat 0", "A core gun of seat 1",
   and the recap tells when your own shells' blasts hit your own assets. Either is the friendly
   fire notice's trigger in Probation.
-- **Saves are format version 10.** A version-9 or older save still loads.
+- **Saves are format version 10.** A match saved by `0.4.0-m2` or earlier does not load in this
+  build, and its private replay does not play back: the world a save holds changed, and the save
+  is refused by its stamp. Finish or abandon an older match before upgrading.
 
 ### Fixes
 

@@ -1202,8 +1202,8 @@ const S3_BEATS: &[Beats] = &[
             // The licence, at round 2's settlement and at no other.
             (9_600, "licence_awarded", Some(0)),
             // The Spire queued at the core, and finished 60 s later.
-            (9_816, "structure_queued", Some(0)),
-            (11_013, "structure_completed", Some(0)),
+            (9_896, "structure_queued", Some(0)),
+            (11_092, "structure_completed", Some(0)),
             // The target past the old sphere, bought and finished in round 4.
             (19_201, "structure_queued", Some(0)),
             (19_842, "structure_completed", Some(0)),

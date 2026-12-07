@@ -971,8 +971,8 @@ pub const CATALOGUE: &[Entry] = &[
         emitter: Emitter::Stage(Stage::Structure),
     },
     // S4's slice 1: a rote for a kind of machine that runs none
-    // (`PlanError::RoteMachine`). Only the Sentry runs a rote until every gun
-    // moves onto cards.
+    // (`PlanError::RoteMachine`). From M3 the four guns run one: the Sentry,
+    // the autocannon, the mortar and the core's gun (decisions-log item 302).
     Entry {
         code: "E0516",
         family: Family::SettingsAndRecycle,

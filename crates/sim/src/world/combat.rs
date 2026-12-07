@@ -115,7 +115,7 @@ use crate::events::{Emission, EventKind};
 use crate::ids::Row;
 use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
-use crate::math::quantity::{Damage, Hp, Money};
+use crate::math::quantity::{Damage, Hp, Money, TICK_HZ};
 use crate::runner::MatchPhase;
 use crate::tables::{
     Armament, Arms, BeaconId, SeatId, StructureId, StructureKind, Tally, UnitId, UnitKind,
@@ -412,6 +412,83 @@ enum Rule {
 fn distance(a: [Fx; 3], b: [Fx; 3]) -> Option<Fx> {
     let squared = u64::try_from(Sq::between(a, b).raw()).ok()?;
     i32::try_from(squared.isqrt()).ok().map(Fx::from_raw)
+}
+
+/// The farthest a walker of `speed` (cost units a second) can be from where
+/// it stands after `ticks`, Q16.16, rounded up: the walk the Keybearer blast
+/// rule widens the splash by ([`World::blast_allowed`]; decisions-log item
+/// 304). It is an upper bound over the router's own walk
+/// ([`crate::pathing::Router::advance`]): a walker banks `speed` a tick and
+/// spends a step's cost times [`TICK_HZ`] to take it, and may hold up to one
+/// dearest step's price less one already banked, so it spends at most that
+/// plus `speed` times `ticks`. Each step moves it one column across or
+/// diagonally and at most one voxel up or down ([`crate::pathing::Surface`]'s
+/// step rule), so the most distance a cost unit buys is the greatest of the
+/// four steps' length over cost: level and climbing, square and diagonal.
+/// The bound is that ratio times what it can spend. A walk past an `Fx`
+/// saturates, which only widens the rule, so a gun holds rather than risk
+/// it. A walker that cannot move walks nowhere.
+fn walk_reach(costs: crate::pathing::StepCosts, speed: i32, ticks: u32) -> Fx {
+    let Ok(speed) = u128::try_from(speed) else {
+        return Fx::from_raw(0);
+    };
+    if speed == 0 {
+        return Fx::from_raw(0);
+    }
+    // E7: rule: a step cost below zero is refused at load (the loader holds
+    // every step cost to a positive cardinal and a diagonal at least as
+    // dear), so a negative one is never met; read as free, it is passed over.
+    let cost = |value: i32| u128::try_from(value).unwrap_or(0);
+    let cardinal = cost(costs.cardinal());
+    let diagonal = cost(costs.diagonal());
+    let climb = cost(costs.climb());
+    let hz = u128::from(TICK_HZ);
+    // The banked remainder: below the dearest step's price.
+    let banked = cost(costs.max_step()).saturating_mul(hz).saturating_sub(1);
+    let spent = banked.saturating_add(speed.saturating_mul(u128::from(ticks)));
+    // (squared length, cost) for each step; a free step is no step a
+    // loaded table holds (the cardinal step's cost is never zero, and the
+    // loader refuses a diagonal below it), so it is passed over.
+    let steps = [
+        (1_u128, cardinal),
+        (2, cardinal.saturating_add(climb)),
+        (2, diagonal),
+        (3, diagonal.saturating_add(climb)),
+    ];
+    // The step that buys most length a cost unit: the greatest m / c², by
+    // cross-multiplying.
+    let Some((squared, dearest)) =
+        steps
+            .into_iter()
+            .filter(|(_, step)| *step > 0)
+            .reduce(|best, step| {
+                if step.0.saturating_mul(best.1.saturating_mul(best.1))
+                    > best.0.saturating_mul(step.1.saturating_mul(step.1))
+                {
+                    step
+                } else {
+                    best
+                }
+            })
+    else {
+        return Fx::from_raw(i32::MAX);
+    };
+    // walk = sqrt(squared) * spent / (dearest * TICK_HZ), in raw Q16.16 and
+    // rounded up: the square root of squared * (spent << 16)², rounded up,
+    // then divided rounding up.
+    let scaled = spent.saturating_mul(1 << 16);
+    let radicand = squared.saturating_mul(scaled.saturating_mul(scaled));
+    let root = radicand.isqrt();
+    let root = if root.saturating_mul(root) < radicand {
+        root.saturating_add(1)
+    } else {
+        root
+    };
+    let divisor = dearest.saturating_mul(hz);
+    let walk = root.div_ceil(divisor);
+    // E7: rule: a walk past an `Fx` saturates to the widest radius, which
+    // only widens the Keybearer rule, so the gun holds its fire.
+    Fx::from_raw(i32::try_from(walk).unwrap_or(i32::MAX))
 }
 
 /// The voxel a point lies in.
@@ -747,10 +824,13 @@ impl World {
             if grade_locked && card.act.signals() {
                 continue;
             }
+            // Only a card that fires is held to the blast rules: a hold reads
+            // what is there, and a mark is no shot.
+            let shoots = matches!(card.act, crate::rote::Act::Fire);
             if grade_locked {
                 any_skipped = true;
                 if skipped.is_none()
-                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows)
+                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows, shoots)
                 {
                     skipped = Some((place, card.needs(), kind, seat));
                 }
@@ -762,7 +842,8 @@ impl World {
             if card.act.signals() {
                 continue;
             }
-            let Some((mark, kind, seat)) = self.read_card(gun, machine, card.when, rows, in_force)
+            let Some((mark, kind, seat)) =
+                self.read_card(gun, machine, card.when, rows, in_force, shoots)
             else {
                 continue;
             };
@@ -784,7 +865,9 @@ impl World {
 
     /// What a card's reading finds for the machine on this beat: the nearest
     /// contact it reads, with its kind and seat, or `None` when the reading
-    /// is false.
+    /// is false. `fires`, for a card whose action is to fire: a contact the
+    /// blast rules pass over ([`World::blast_allowed`]) is no contact, and
+    /// the next nearest is read. Any other card reads what is there.
     fn read_card(
         &self,
         gun: &Gun,
@@ -792,14 +875,15 @@ impl World {
         when: crate::rote::Reading,
         rows: &mut Vec<Row>,
         in_force: crate::holdfast::Grade,
+        fires: bool,
     ) -> Option<(Mark, u8, u8)> {
         match when {
             crate::rote::Reading::MotionInArc | crate::rote::Reading::MotionInReach => {
-                self.nearest_mover(gun, machine, rows)
+                self.nearest_mover(gun, machine, rows, fires)
             }
-            crate::rote::Reading::Answered => self.nearest_challenged(gun, machine, true),
+            crate::rote::Reading::Answered => self.nearest_challenged(gun, machine, true, fires),
             crate::rote::Reading::UnansweredInArc | crate::rote::Reading::UnansweredInReach => {
-                self.nearest_challenged(gun, machine, false)
+                self.nearest_challenged(gun, machine, false, fires)
             }
             crate::rote::Reading::MarkedInRange => {
                 // Commissioned is in force only at a joined Stake: the card
@@ -807,7 +891,7 @@ impl World {
                 if in_force < crate::holdfast::Grade::Commissioned {
                     return None;
                 }
-                self.nearest_marked(gun, machine)
+                self.nearest_marked(gun, machine, fires)
             }
         }
     }
@@ -818,10 +902,10 @@ impl World {
     /// reaches the Stake while the network joined both it and the Stake that
     /// posted it into one network at the last tick's end, and only from a
     /// later beat than the one it was first posted on. The machine's own
-    /// seat's Keybearer is never one while the rules spare it, nor, for a gun
-    /// whose shell has a blast, one the blast rules pass over
-    /// ([`World::blast_allowed`]).
-    fn nearest_marked(&self, gun: &Gun, machine: Mount) -> Option<(Mark, u8, u8)> {
+    /// seat's Keybearer is never one while the rules spare it, nor, for a
+    /// card that fires a gun whose shell has a blast (`fires`), one the blast
+    /// rules pass over ([`World::blast_allowed`]).
+    fn nearest_marked(&self, gun: &Gun, machine: Mount, fires: bool) -> Option<(Mark, u8, u8)> {
         let tick = self.tick.raw();
         let home = self.beacons.row_of(machine.home).ok()?.index();
         let network = self.network.component(home)?;
@@ -858,7 +942,7 @@ impl World {
                 || (spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id())
                 || Sq::between(gun.at, at) > reach
                 || !self.seen_by(gun.seat, at)
-                || !self.blast_allowed(gun, at)
+                || (fires && !self.blast_allowed(gun, at))
             {
                 continue;
             }
@@ -938,8 +1022,10 @@ impl World {
             if !card.act.signals() || crate::rote::lock(machine.machine, card, in_force).is_err() {
                 continue;
             }
+            // A mark is no shot: the blast rules, which govern where a shell
+            // lands, pass no contact over for it.
             let Some((found, kind, seat)) =
-                self.read_card(&gun, machine, card.when, rows, in_force)
+                self.read_card(&gun, machine, card.when, rows, in_force, false)
             else {
                 continue;
             };
@@ -1037,13 +1123,15 @@ impl World {
     /// and seen by the machine's seat; ties as every gun's ([`Mark::key`]).
     /// The machine's own seat's Keybearer answers, and is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false, as for the motion
-    /// sensor; nor, for a gun whose shell has a blast, is one the blast rules
-    /// pass over. With the mark, the unit's kind id and its seat.
+    /// sensor; nor, for a card that fires a gun whose shell has a blast
+    /// (`fires`), is one the blast rules pass over. With the mark, the unit's
+    /// kind id and its seat.
     fn nearest_challenged(
         &self,
         gun: &Gun,
         machine: Mount,
         answered: bool,
+        fires: bool,
     ) -> Option<(Mark, u8, u8)> {
         let machine_id = gun.asset;
         let tick = self.tick.raw();
@@ -1079,7 +1167,7 @@ impl World {
                 || Sq::between(gun.at, at) > reach
                 || !self.seen_by(gun.seat, at)
                 || (!answered && !self.moved_this_beat(row))
-                || !self.blast_allowed(gun, at)
+                || (fires && !self.blast_allowed(gun, at))
             {
                 continue;
             }
@@ -1108,14 +1196,15 @@ impl World {
     /// own seat's Keybearer is no contact while
     /// `structures.sentry_fires_on_own_keybearer` is false: every deployment
     /// carries its birthright and cannot turn on its Keybearer. Nor, for a
-    /// gun whose shell has a blast, is a contact the blast rules pass over
-    /// ([`World::blast_allowed`]): the next nearest is read. With the mark,
-    /// the unit's kind id and its seat.
+    /// card that fires a gun whose shell has a blast (`fires`), is a contact
+    /// the blast rules pass over ([`World::blast_allowed`]): the next nearest
+    /// is read. With the mark, the unit's kind id and its seat.
     fn nearest_mover(
         &self,
         gun: &Gun,
         machine: Mount,
         rows: &mut Vec<Row>,
+        fires: bool,
     ) -> Option<(Mark, u8, u8)> {
         self.units_within(gun.at, gun.weapon.range(), rows);
         let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
@@ -1139,7 +1228,7 @@ impl World {
             if !machine.covers(gun.at, at)
                 || !self.moved_this_beat(*row)
                 || !self.seen_by(gun.seat, at)
-                || !self.blast_allowed(gun, at)
+                || (fires && !self.blast_allowed(gun, at))
             {
                 continue;
             }
@@ -1237,7 +1326,7 @@ impl World {
             // 299 (13)), under the two blast rules. It is no card's: it tells
             // no `fired_on_card`, and what the gun fires on next opens fire
             // again.
-            if let Some(point) = self.breach_shell(&gun) {
+            if let Some(point) = self.breach_shell(&gun, machine) {
                 if self.file_shell(&gun, point) {
                     self.count_shot(firer, &gun);
                     self.disengage(firer);
@@ -1350,10 +1439,17 @@ impl World {
     /// The two blast rules below every card (decisions-log item 301): a gun
     /// whose shell has a blast fires none whose blast at `at` would hold the
     /// gun itself, nor, while `structures.sentry_fires_on_own_keybearer` is
-    /// false, its own seat's Keybearer. A gun that fires direct has no blast,
-    /// and every place is allowed. The blast is the splash the shell lands
-    /// with, measured from the gun's own place and the Keybearer's as the
-    /// landing measures what it hits ([`World::splash_damage`]).
+    /// false, its own seat's Keybearer when it lands. A gun that fires direct
+    /// has no blast, and every place is allowed. The blast is the splash the
+    /// shell lands with, measured from the gun's own place and the
+    /// Keybearer's as the landing measures what it hits
+    /// ([`World::splash_damage`]). The gun stands still, so its own place is
+    /// where it will be; the Keybearer walks, so the shell is held whenever
+    /// the Keybearer could reach the blast before it lands: the splash
+    /// widened by the most the Keybearer can walk in the shell's flight
+    /// ([`walk_reach`]; the owner's ruling of 2026-12-06, decisions-log item
+    /// 304). A shell whose flight cannot be measured cannot be filed either
+    /// ([`World::file_shell`]), and is not allowed.
     fn blast_allowed(&self, gun: &Gun, at: [Fx; 3]) -> bool {
         let Some(shell) = gun.weapon.projectile else {
             return true;
@@ -1365,6 +1461,17 @@ impl World {
         if self.rules.sentry_fires_on_own_keybearer() {
             return true;
         }
+        let Some(flight) = distance(gun.at, at).and_then(|d| shell.flight_ticks(d)) else {
+            return false;
+        };
+        let walk = walk_reach(
+            crate::pathing::StepCosts::from_rules(&self.rules),
+            self.rules.commander_cost_per_second(),
+            flight,
+        );
+        let reach = Sq::of_radius(Fx::from_raw(
+            shell.splash().raw().saturating_add(walk.raw()),
+        ));
         let keybearer = self
             .commander_of(SeatId::new(gun.seat))
             .and_then(|commander| self.units.row_of(commander).ok())
@@ -1375,7 +1482,7 @@ impl World {
                     .is_some_and(|hp| hp.is_alive())
             })
             .and_then(|row| self.units.positions().get(row.index()).copied());
-        keybearer.is_none_or(|place| Sq::between(place, at) > limit)
+        keybearer.is_none_or(|place| Sq::between(place, at) > reach)
     }
 
     /// Record the target a return-fire shot answered ([`Arms::engaged`]):
@@ -1495,11 +1602,15 @@ impl World {
     }
 
     /// The breach point a gun whose shell has a blast is asked to shell
-    /// (decision 41; [`crate::attack::breach_aim`]), when the two blast rules
-    /// allow it there ([`World::blast_allowed`]).
-    fn breach_shell(&self, gun: &Gun) -> Option<[Fx; 3]> {
+    /// (decision 41; decisions-log item 302 (3)): the breach of the Attack
+    /// writ its own beacon holds ([`crate::attack::breach_aim`]), when the two
+    /// blast rules allow it there ([`World::blast_allowed`]). A beacon holds
+    /// one breach at most, so a breach the rules block leaves the gun to its
+    /// cards; another beacon's breach is that beacon's guns' order, never
+    /// this one's.
+    fn breach_shell(&self, gun: &Gun, machine: Mount) -> Option<[Fx; 3]> {
         gun.weapon.projectile?;
-        let aim = crate::attack::breach_aim(self, gun.seat, gun.at, gun.weapon.range())?;
+        let aim = crate::attack::breach_aim(self, machine.home, gun.at, gun.weapon.range())?;
         self.blast_allowed(gun, aim).then_some(aim)
     }
 
@@ -2936,4 +3047,85 @@ fn voxel_point(at: [i32; 3]) -> Option<[Fx; 3]> {
         Fx::from_voxels(i16::try_from(y).ok()?),
         Fx::from_voxels(i16::try_from(z).ok()?),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::walk_reach;
+    use crate::math::fixed::Fx;
+    use crate::pathing::StepCosts;
+
+    /// The shipped step costs, 10 square, 14 diagonal and 4 a climb, or a
+    /// steeper climb.
+    fn costs(climb: i32) -> Option<StepCosts> {
+        Some(StepCosts::new(
+            core::num::NonZeroI32::new(10)?,
+            14,
+            climb,
+            2,
+        ))
+    }
+
+    /// A commander at 10 cost units a second over a mortar shell's longest
+    /// flight, 100 ticks: 5 voxels square at a voxel a second, the dearest
+    /// step's banked price less one (359 units, about 1.8 voxels), and the
+    /// diagonal's length over its cost: 6.864 voxels, rounded up in Q16.16.
+    #[test]
+    fn the_walk_over_a_full_flight_is_the_banked_step_and_five_seconds() {
+        let shipped = costs(4);
+        assert!(shipped.is_some());
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, 10, 100)),
+            Some(Fx::from_raw(449_839))
+        );
+        // With no flight at all, what is banked is still walked.
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, 10, 0)),
+            Some(Fx::from_raw(118_832))
+        );
+    }
+
+    /// The bound covers every step a walker can take: never less than the
+    /// square walk, and it grows with the flight.
+    #[test]
+    fn the_walk_covers_a_square_walk_and_grows_with_the_flight() {
+        let Some(shipped) = costs(4) else {
+            panic!("ten is no zero");
+        };
+        let mut last = walk_reach(shipped, 10, 0);
+        for ticks in 1..=200_u32 {
+            let walk = walk_reach(shipped, 10, ticks);
+            assert!(walk >= last, "never shorter for a longer flight");
+            // Square steps only: speed * ticks / (cost * TICK_HZ) voxels.
+            let square = (i64::from(ticks) * 10 * 65_536).checked_div(10 * 20);
+            assert!(
+                square.is_some_and(|square| i64::from(walk.raw()) >= square),
+                "at {ticks} ticks"
+            );
+            last = walk;
+        }
+    }
+
+    /// A walker that cannot move walks nowhere; a dear climb banks more and
+    /// buys less, and the level diagonal still sets the ratio.
+    #[test]
+    fn a_still_walker_walks_nowhere_and_the_dearest_climb_buys_least() {
+        let shipped = costs(4);
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, 0, 100)),
+            Some(Fx::from_raw(0))
+        );
+        assert_eq!(
+            shipped.map(|shipped| walk_reach(shipped, -5, 100)),
+            Some(Fx::from_raw(0))
+        );
+        // The banked remainder grows with the dearest step (54 * 20 - 1).
+        let walk = costs(40).map(|steep| walk_reach(steep, 10, 100));
+        let spent: i64 = 54 * 20 - 1 + 1_000;
+        let at_least = (spent * 65_536).checked_div(10 * 20);
+        assert!(
+            walk.zip(at_least)
+                .is_some_and(|(walk, at_least)| i64::from(walk.raw()) >= at_least)
+        );
+    }
 }

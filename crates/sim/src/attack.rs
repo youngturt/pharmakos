@@ -2043,30 +2043,42 @@ pub(crate) fn wants_charge(world: &World, beacon: BeaconId) -> bool {
         .is_some_and(|breach| breach.charge == ChargeState::Wanted)
 }
 
-/// The breach point a mortar of `seat` at `from` with `range` is asked to
-/// shell (decision 41): the top wall voxel of the first breach in ascending
-/// beacon order that lies in range, still stands and the seat sees.
+/// The breach point a gun homed to `home` at `from` with `range` is asked to
+/// shell (decision 41; decisions-log item 302 (3)): the top wall voxel of the
+/// breach of the Attack writ `home` itself holds, while it lies in range,
+/// still stands and `home`'s seat sees it. A beacon with no Attack row, or
+/// whose row holds no breach, asks nothing.
 #[must_use]
-pub(crate) fn breach_aim(world: &World, seat: u8, from: [Fx; 3], range: Fx) -> Option<[Fx; 3]> {
-    let limit = Sq::of_radius(range);
-    for row in world.attack().rows() {
-        let Some(breach) = row.breach else {
-            continue;
-        };
-        let owner = world
-            .beacons()
-            .row_of(row.beacon)
-            .ok()
-            .and_then(|at| world.beacons().seats().get(at.index()).copied());
-        if owner != Some(seat) || !wall_stands(world, breach.wall) {
-            continue;
-        }
-        let aim = voxel_centre(breach.wall);
-        if Sq::between(from, aim) <= limit && world.seen_by(seat, aim) {
-            return Some(aim);
-        }
+pub(crate) fn breach_aim(
+    world: &World,
+    home: BeaconId,
+    from: [Fx; 3],
+    range: Fx,
+) -> Option<[Fx; 3]> {
+    let breach = world.attack().row_of(home)?.breach?;
+    let seat = world
+        .beacons()
+        .seats()
+        .get(world.beacons().row_of(home).ok()?.index())
+        .copied()?;
+    if !wall_stands(world, breach.wall) {
+        return None;
     }
-    None
+    let aim = voxel_centre(breach.wall);
+    (Sq::between(from, aim) <= Sq::of_radius(range) && world.seen_by(seat, aim)).then_some(aim)
+}
+
+/// Whether the beacon `home` holds a breach whose wall still stands: the
+/// Attack writ's order to every gun homed there whose shell has a blast
+/// ([`breach_aim`]), so such a gun is working, never stood down, while it
+/// does ([`crate::power`]'s draw).
+#[must_use]
+pub(crate) fn holds_a_standing_breach(world: &World, home: BeaconId) -> bool {
+    world
+        .attack()
+        .row_of(home)
+        .and_then(|row| row.breach)
+        .is_some_and(|breach| wall_stands(world, breach.wall))
 }
 
 /// The target a raider of the Attack beacon `home` fires at first, when it is

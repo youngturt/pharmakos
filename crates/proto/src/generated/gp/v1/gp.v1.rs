@@ -2690,8 +2690,9 @@ pub struct MandateSettings {
 /// Nested message and enum types in `MandateSettings`.
 pub mod mandate_settings {
     /// The three readings are S2's plan's decision 4's (decisions-log item 144
-    /// (11)). The core's autocannon, which has no mandate of its own, fires as
-    /// FREE_FIRE (S2's plan's decision 8).
+    /// (11)). The beacon's units read them; no machine that runs a rote does
+    /// (decisions-log item 299): from M3 every gun, the core's included, fires
+    /// by its rote's cards (item 302).
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Roe {

@@ -269,9 +269,9 @@ use serde::{Deserialize, Serialize};
 /// **Version 20 is holdfast's slice 2** (S4's plan, step 3; decisions-log item
 /// 259). It adds each beacon's pressed record (`beacon_pressed`), the match's
 /// first-round setting (`match_first_round`), each seat's entered mark
-/// (`holdfast_entered`), every challenge a Sentry holds (`challenge_machine`,
+/// (`holdfast_entered`), every challenge a Sentry holds (`challenge_sentry`,
 /// `challenge_unit`, `challenge_since`) and every skip a Sentry has told
-/// (`skip_machine`, `skip_place`), after `rote_act`. A version-19 file is
+/// (`skip_sentry`, `skip_place`), after `rote_act`. A version-19 file is
 /// refused rather than read, by the same rule.
 ///
 /// **Version 21 is holdfast's slice 3** (S4's plan, step 4; decisions-log item
@@ -290,8 +290,8 @@ use serde::{Deserialize, Serialize};
 /// **Version 23 is every gun on cards** (M3's sim lane; decisions-log items
 /// 299 and 302). Every gun challenges, so a challenge and a told skip name
 /// their machine by its asset id, a structure's or a core's beacon's
-/// (`challenge_machine` and `skip_machine`, which replace `challenge_machine`
-/// and `skip_machine`, a raw structure id); and a rote's machine
+/// (`challenge_machine` and `skip_machine`, which replace `challenge_sentry`
+/// and `skip_sentry`, each a raw structure id); and a rote's machine
 /// (`rote_kind`) may be the core's gun, 0. A version-22 file is refused
 /// rather than read, by the same rule.
 pub const SNAPSHOT_VERSION: u32 = 23;
@@ -3388,6 +3388,48 @@ impl Snapshot {
         Ok(())
     }
 
+    /// Whether the raw asset id `machine` names a machine that runs a rote in
+    /// this file ([`crate::rote::Machine`]): a structure row in use whose kind
+    /// is a gun, or a beacon that is its seat's core, the seat's lowest
+    /// beacon id ([`crate::power::core_of`]).
+    fn names_a_machine(&self, machine: u32) -> bool {
+        let asset = crate::knowledge::AssetId::new(machine);
+        let index = asset.index();
+        match asset.tag() {
+            crate::knowledge::AssetId::TAG_STRUCTURE => self
+                .structure_id
+                .iter()
+                .zip(&self.structure_kind)
+                .zip(&self.structure_free)
+                .any(|((id, kind), free)| {
+                    *id == index
+                        && *free == 0
+                        && crate::tables::StructureKind::from_id(*kind)
+                            .and_then(crate::rote::Machine::of_kind)
+                            .is_some()
+                }),
+            crate::knowledge::AssetId::TAG_BEACON => {
+                let Some(seat) = self
+                    .beacon_id
+                    .iter()
+                    .zip(&self.beacon_seat)
+                    .find(|(id, _)| **id == index)
+                    .map(|(_, seat)| *seat)
+                else {
+                    return false;
+                };
+                self.beacon_id
+                    .iter()
+                    .zip(&self.beacon_seat)
+                    .filter(|(_, owner)| **owner == seat)
+                    .map(|(id, _)| *id)
+                    .min()
+                    == Some(index)
+            }
+            _ => false,
+        }
+    }
+
     fn restore_holdfast(
         &self,
         seat_count: usize,
@@ -3433,6 +3475,19 @@ impl Snapshot {
         }
         if challenges.iter().any(|row| row.since > self.tick) {
             return Err(SnapshotError::OutOfRange("challenge_since"));
+        }
+        // Only a machine that runs a rote challenges or is told a skip: a
+        // standing structure row of the file whose kind is a gun, or a
+        // seat's core (its lowest beacon id). A row naming anything else is
+        // no row a run writes.
+        if !challenges
+            .iter()
+            .all(|row| self.names_a_machine(row.machine))
+        {
+            return Err(SnapshotError::OutOfRange("challenge_machine"));
+        }
+        if !skips.iter().all(|row| self.names_a_machine(row.machine)) {
+            return Err(SnapshotError::OutOfRange("skip_machine"));
         }
         let mut table = crate::holdfast::HoldfastTable::with_room(
             seat_count,

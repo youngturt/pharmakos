@@ -203,7 +203,8 @@ Revision 14 (M3, every gun on cards; S4's plan, section 8.5, `gun1`;
 decisions-log items 299 (5) and 302) adds two rows and moves no other value:
 `structures.mortar.idle_draw_kw` 1 and `structures.sentry.idle_draw_kw` 1, what
 a charged gun draws while it is stood down, that is while the rote it runs
-holds no card that fires (`study.md` section 5). The sim refuses an idle draw
+holds no card that fires (`study.md` section 5); a gun its own beacon's breach
+asks to shell is working, and draws its `draw_kw`. The sim refuses an idle draw
 above the kind's `draw_kw`, on a kind with no gun, and on the autocannon, which
 runs off the core's bore and draws nothing either way. The rows move
 `rules_hash`; `gun1` moves every chain on its own account, since every gun now
@@ -353,7 +354,7 @@ so it is the first place the omission is visible.
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at the three towers' close. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
 | `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at the three towers' close. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
 | `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at M3's close. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |
-| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28; every gun and its blast from M3 (items 300 (1) and 301 (2)) | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw Sentry still fires on its seat's drones and units. A row so that the other answer is data. Nothing reads it until slice 1's sim lane |
+| `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28; every gun and its blast from M3 (items 300 (1) and 301 (2)) | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw gun still fires on its seat's drones and units. From M3 it governs every gun and its blast: no gun fires on its own Keybearer, and no shell lands where its own Keybearer could walk into the blast before it lands (decisions-log item 304). A row so that the other answer is data |
 
 ## Editing it
 

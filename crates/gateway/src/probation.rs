@@ -350,4 +350,32 @@ mod tests {
             "another seat's Sentry firing on the person's unit is enemy fire"
         );
     }
+
+    /// M3 (decisions-log item 301 (4)): a blast that hits the seat's own is
+    /// the friendly fire too, the seat's own line alone.
+    #[test]
+    fn a_blast_that_hits_its_own_is_the_friendly_fire() {
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::math::quantity::Tick;
+        use pharmakos_sim::tables::SeatId;
+        let blast = |seat: u8| Event {
+            tick: Tick::new(9),
+            seq: 0,
+            kind: EventKind::BlastHitOwn,
+            seat: Some(SeatId::new(seat)),
+            subject: None,
+            at: None,
+            value: 1,
+        };
+        let person = SeatId::new(0);
+        assert_eq!(
+            Memo::triggered_by(&blast(0), person),
+            Some(Memo::FriendlyFire)
+        );
+        assert_eq!(
+            Memo::triggered_by(&blast(1), person),
+            None,
+            "another seat's blast on its own is not the person's"
+        );
+    }
 }

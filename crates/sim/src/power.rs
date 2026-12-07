@@ -524,15 +524,24 @@ impl PowerRules {
 
 /// What the structure in `row` draws, of `kind`: its kind's draw, or its
 /// kind's idle draw for a finished gun whose rote at its home holds no card
-/// that fires ([`crate::rote::RoteTable::stands_down`]).
+/// that fires ([`crate::rote::RoteTable::stands_down`]). A gun whose shell
+/// has a blast, homed to a beacon that holds a standing breach, is working
+/// whatever its rote holds: the breach is the Attack writ's order, which it
+/// fires on before its cards (decisions-log item 302 (3);
+/// [`crate::attack::holds_a_standing_breach`]).
 fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: StructureKind) -> i32 {
     let structures = world.structures();
+    let shells = world
+        .rules()
+        .structure(kind)
+        .and_then(|row| row.weapon)
+        .is_some_and(|weapon| weapon.projectile.is_some());
     let stood_down = crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
         structures.building().get(row) == Some(&false)
-            && structures
-                .homes()
-                .get(row)
-                .is_some_and(|home| world.rotes().stands_down(*home, machine))
+            && structures.homes().get(row).is_some_and(|home| {
+                world.rotes().stands_down(*home, machine)
+                    && !(shells && crate::attack::holds_a_standing_breach(world, *home))
+            })
     });
     if stood_down {
         rules.structure_idle_draw(kind)

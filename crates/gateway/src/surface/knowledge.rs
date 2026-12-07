@@ -4012,6 +4012,48 @@ fn read_voxel(value: &Json, at: &str) -> Result<Voxel, Error> {
 #[cfg(test)]
 mod tests {
     use super::displayed_place;
+
+    /// The recap's own-blast lines (M3; decisions-log item 301 (4)): one
+    /// sentence an armament of the calling seat's rows, nothing for another
+    /// seat's, and the one sentence that says so for a record that kept no
+    /// count (a save of format version 9 or earlier).
+    #[test]
+    fn the_recap_tells_a_seat_its_own_blasts_or_that_none_were_counted() {
+        use pharmakos_sim::tables::{Armament, SeatId, StructureKind};
+        let mortar = Armament::Structure(StructureKind::Mortar).id();
+        let facts = |blast_own| super::RecapFacts {
+            round: 1,
+            ticks: 20,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
+            blast_own,
+        };
+        let lines = |facts: &super::RecapFacts, seat: u8| {
+            let mut prose = String::new();
+            super::blast_lines(facts, SeatId::new(seat), &mut prose);
+            prose
+        };
+        let counted = facts(Some(vec![crate::surface::BlastOwn {
+            seat: SeatId::new(1),
+            armament: mortar,
+            shells: 2,
+            hits: 3,
+        }]));
+        assert_eq!(
+            lines(&counted, 1),
+            " Your Mortar shells hit your own assets three times, in two blasts."
+        );
+        assert_eq!(lines(&counted, 0), "", "seat 1's blasts are not seat 0's");
+        assert_eq!(
+            lines(&facts(None), 0),
+            format!(" {}", crate::strings::RECAP_BLAST_OWN_UNCOUNTED)
+        );
+    }
     use core::num::NonZeroU32;
     use pharmakos_sim::audit::final_audit;
     use pharmakos_sim::math::quantity::Money;

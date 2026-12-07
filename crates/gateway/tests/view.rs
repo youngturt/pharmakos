@@ -1793,26 +1793,29 @@ impl Vision for Everything {
 /// 0's core on the golden seed (`scenarios/s2/base-kit-at-the-core`).
 const BASE_KIT: &str = "scenarios/s2/base-kit-at-the-core.playbook.jsonc";
 
-/// The base kit's playbook as these tests seal it: [`BASE_KIT`] with two rows
-/// first in its visit that stand its guns down. A gun a Build target raises
-/// runs its raw rote, which fires on whatever moves, the seat's own drones
-/// among them (decisions-log items 290 (3) and 302 (12)), and these tests are
-/// about the wall the drones fill and the mortar they raise, not the guns.
+/// The base kit's playbook as these tests seal it: [`BASE_KIT`], whose first
+/// row stands its autocannon down, with a row first in its visit that stands
+/// the mortar these tests add down too. A gun a Build target raises runs its
+/// raw rote, which fires on whatever moves, the seat's own drones among them
+/// (decisions-log items 290 (3) and 302 (12)), and these tests are about the
+/// wall the drones fill and the mortar they raise, not the guns.
 fn base_kit_text() -> String {
     let text = fs::read_to_string(workspace_root().join(BASE_KIT)).expect("the scenario playbook");
-    let rows = r#""rows": ["#;
     let stand_down = |machine: &str| {
         format!(
             r#"{{"install_rote": {{"rote": {{"id": "{machine}.stand_down", "machine": "{machine}", "cards": [{{"label": "hold", "when": {{"motion_in_reach": {{}}}}, "act": {{"hold_fire": {{}}}}}}]}}}}}},"#
         )
     };
+    assert!(
+        text.contains(r#""id": "autocannon.stand_down""#),
+        "the base kit stands its autocannon down itself"
+    );
+    // After the autocannon's row, so the visit's rows run in the order they
+    // always have: the autocannon's, the mortar's, then the settings.
+    let settings = r#"{"set_mandate_settings""#;
     let stood = text.replacen(
-        rows,
-        &format!(
-            "{rows}\n          {}\n          {}",
-            stand_down("autocannon"),
-            stand_down("mortar")
-        ),
+        settings,
+        &format!("{}\n          {settings}", stand_down("mortar")),
         1,
     );
     assert_ne!(stood, text, "the base kit has one visit's rows");

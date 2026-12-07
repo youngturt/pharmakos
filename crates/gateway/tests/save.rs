@@ -1541,7 +1541,7 @@ fn a_version_4_save_written_before_the_wait_column_is_refused_by_its_snapshot_ve
 /// A save whose last Push holds no count of Sentry fire (format version 4,
 /// before S4's slice 1) still loads and resumes into its Lull: the format's
 /// version-5 member is additive. Its recap says the count was not kept, which
-/// the live Lull's never says; and saved again it is a version-8 file whose
+/// the live Lull's never says; and saved again it is a version-10 file whose
 /// count is written as not kept, never as an empty one.
 #[test]
 fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
@@ -1649,7 +1649,7 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
 
 /// A save whose last Push's feed names no line's place (format version 6,
 /// before decisions-log item 279) still loads, is written back as it was read,
-/// and resumes into its Lull; saved again it is a version-8 file whose every
+/// and resumes into its Lull; saved again it is a version-10 file whose every
 /// line's place is `null`, never one guessed. A version-6 text that names a
 /// place, and a version-7 text that leaves one out, are each refused.
 #[test]
@@ -1754,7 +1754,7 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
 
 /// A save written before the first round's match setting (format version 5,
 /// before S4's slice 2) still loads, is written back as it was read, and
-/// resumes into its Lull; saved again it is a version-8 file. A version-5 text
+/// resumes into its Lull; saved again it is a version-10 file. A version-5 text
 /// that holds the setting, or a line's place, is refused.
 #[test]
 fn a_version_5_save_still_resumes() {
@@ -1822,10 +1822,10 @@ fn a_version_5_save_still_resumes() {
             "version 5 with the setting",
         ),
         (
-            stamped(
-                &without_first_round(&current),
+            without_first_round(&older_than_8(
+                &current,
                 pharmakos_gateway::save::FIRST_ROUND_ABSENT,
-            ),
+            )),
             "version 5 with places",
         ),
     ] {

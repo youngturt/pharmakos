@@ -6,6 +6,11 @@
 // anchored deep in the rock. Each structure stands on the ground of its
 // column as the ground lies when it is bought, whatever height was written.
 // See build-target-off-the-ground.scenario.jsonc for what is asserted.
+//
+// M3's `gun1`: the first rows stand the guns down. A raw gun fires on
+// whatever moves, the seat's own drones among them (decisions-log items 290
+// (3) and 302 (12)), and this scenario is about something other than the
+// guns.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Build targets written off the ground", "author_kind": "HUMAN"},
@@ -14,6 +19,10 @@
     "route": [
       {"label": "off the ground",
         "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"install_rote": {"rote": {"id": "sentry.stand_down", "machine": "sentry", "cards": [
+            {"label": "hold", "when": {"motion_in_arc": {}}, "act": {"hold_fire": {}}}]}}},
+          {"install_rote": {"rote": {"id": "autocannon.stand_down", "machine": "autocannon", "cards": [
+            {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}]}}},
           {"set_mandate_settings": {"build": {
             "targets": [
               {"blueprint_id": "sentry", "anchor": {"voxel": {"x": 362, "y": 28, "z": 50}}},
