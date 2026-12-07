@@ -337,12 +337,20 @@ fn an_installed_rote_is_hashed_and_survives_save_and_restore() {
     let (mut world, _, home, _) = with_a_sentry(rules());
     let before = world.state_hash();
     world
-        .install_rote(home, StructureKind::Sentry, &SENTRY_BASIC)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &SENTRY_BASIC,
+        )
         .expect("room");
     let after = world.state_hash();
     assert_ne!(before, after, "an installed rote is state");
     assert_eq!(
-        world.install_rote(home, StructureKind::Sentry, &[]),
+        world.install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &[]
+        ),
         Err(RoteRefusal::CardCount)
     );
     assert_eq!(world.state_hash(), after, "a refused install wrote nothing");
@@ -490,7 +498,11 @@ fn a_sentrys_gun_fires_direct_or_the_table_is_refused() {
 fn a_stake_that_falls_takes_its_rotes_with_it() {
     let (mut world, _, home, _) = with_a_sentry(rules());
     world
-        .install_rote(home, StructureKind::Sentry, &SENTRY_BASIC)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &SENTRY_BASIC,
+        )
         .expect("room");
     world
         .request_damage(pharmakos_sim::world::DamageOrder {

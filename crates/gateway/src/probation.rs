@@ -213,10 +213,11 @@ impl Memo {
     /// points (`beacon_destroyed`) is the dark Stake, a different event, so the
     /// two never fire on one; the commander's death (`commander_died`) is the
     /// first death; a licence the Ledger awards (`licence_awarded`) is the
-    /// first licence; and a Sentry opening fire (`fired_on_card`) on a unit of
+    /// first licence; and a gun opening fire (`fired_on_card`) on a unit of
     /// its own seat, which the event's value names
-    /// ([`crate::strings::CardFire`]), is the friendly fire. Each is the seat's
-    /// own event, by the event's `seat`.
+    /// ([`crate::strings::CardFire`]), or a shell's blast holding the seat's
+    /// own (`blast_hit_own`, M3; decisions-log item 301 (4)), is the friendly
+    /// fire. Each is the seat's own event, by the event's `seat`.
     #[must_use]
     pub fn triggered_by(event: &Event, seat: SeatId) -> Option<Memo> {
         if event.seat != Some(seat) {
@@ -233,6 +234,7 @@ impl Memo {
             {
                 Some(Memo::FriendlyFire)
             }
+            EventKind::BlastHitOwn => Some(Memo::FriendlyFire),
             _ => None,
         }
     }

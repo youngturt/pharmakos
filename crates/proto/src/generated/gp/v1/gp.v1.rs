@@ -815,9 +815,8 @@ pub struct Rote {
     /// same catalogue, together with a closed list of machines no Build target
     /// raises: today only `core`, the gun every seat's core carries
     /// (decisions-log item 299). A string for good, as that field is. The
-    /// machines that run a rote are the guns: `sentry`, and from M3's sim lane
-    /// `autocannon`, `mortar` and `core` (S4's plan, section 8.5); until that
-    /// lane the verifier refuses any but `sentry`, as the sim does.
+    /// machines that run a rote are the guns: `sentry`, `autocannon`, `mortar`
+    /// and `core` (S4's plan, section 8.5; M3).
     #[prost(string, tag="2")]
     pub machine: ::prost::alloc::string::String,
     /// The cards, in the order they are read. At least one.
@@ -919,10 +918,9 @@ const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.MotionInArc".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MotionInArc".into() }}
 /// A gun's motion sensor with no arc: a circle about it, out to its weapon's
 /// range, read as `MotionInArc` reads its quarter (motion only). No gun fires
-/// on its own seat's Keybearer: from M3's sim lane that seat's Keybearer is no
-/// contact to any gun, as it is no contact to a Sentry today while
-/// `structures.sentry_fires_on_own_keybearer` is false (decisions-log
-/// item 299 (11)).
+/// on its own seat's Keybearer: while
+/// `structures.sentry_fires_on_own_keybearer` is false that seat's Keybearer
+/// is no contact to any gun (decisions-log item 299 (11)).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MotionInReach {
 }
@@ -1009,11 +1007,11 @@ pub mod card_action {
         /// (for `motion_in_arc` and `motion_in_reach`, the nearest that moved),
         /// ties broken as every gun's are (the sim's combat rule). A mortar's
         /// shell is aimed at that contact's place and lands there, with no lead.
-        /// From M3's sim lane a shell hits everything in its blast, the seat's
-        /// own included, except that no gun fires one whose blast would hold its
-        /// own seat's Keybearer or the gun itself; a contact either rule blocks
-        /// is passed over. Until then a mortar keeps its check against a splash
-        /// that holds any of its own seat's assets (decisions-log item 301).
+        /// A shell hits everything in its blast, the seat's own included, except
+        /// that no gun fires one whose blast would hold the gun itself, or its own
+        /// seat's Keybearer while `structures.sentry_fires_on_own_keybearer` is
+        /// false; a contact either rule blocks is passed over, and the next
+        /// nearest is read (decisions-log item 301).
         #[prost(message, tag="1")]
         Fire(super::Fire),
         /// Hold fire on this beat: the machine rests, as with no true card, and
@@ -2666,9 +2664,8 @@ pub struct MandateSettings {
     /// Survey, FREE_FIRE on Defend and Attack; one of the five named defaults in
     /// this file's header (decisions-log item 144 (11), S2's plan's decision 4,
     /// and item 148 (2)). A machine that runs a rote reads none: everything it
-    /// does is on its cards (holdfast.md, section 2). That is the Sentry, and
-    /// from M3's sim lane every gun, so from then `roe` governs the beacon's
-    /// armed units alone (decisions-log item 299).
+    /// does is on its cards (holdfast.md, section 2). That is every gun, so
+    /// `roe` governs the beacon's armed units alone (decisions-log item 299).
     #[prost(enumeration="mandate_settings::Roe", tag="1")]
     pub roe: i32,
     /// A unit below this percentage of its HP retreats, following the rules of
@@ -4992,14 +4989,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Units".into
         /// mortar and the Sentry). Absent on every other structure.
         #[prost(message, optional, tag="5")]
         pub weapon: ::core::option::Option<Weapon>,
-        /// An armed kind's draw while its gun is stood down: while the rote it
-        /// runs holds no card that fires (M3; decisions-log item 299; `study.md`
+        /// A charged gun's draw while it is stood down: while the rote it runs
+        /// holds no card that fires (M3; decisions-log item 299; `study.md`
         /// section 5, "the stood-down gun"). The recorders and the sensor stay
-        /// warm, the gun does not, so it is at most `draw_kw`. Unset on an
-        /// unarmed kind. Read by the sim from M3's sim lane, which gives every
-        /// armed kind its value; until then the sim refuses a table that sets it
-        /// anywhere, since nothing would read it. The core's gun runs off the
-        /// bore and draws nothing either way.
+        /// warm, the gun does not, so it is at most `draw_kw`. Set on the mortar
+        /// and the Sentry, and unset on every other kind: the autocannon and the
+        /// core's gun run off the bore and draw nothing either way, so a value
+        /// there would be read by nothing, and the sim refuses it.
         #[prost(uint32, optional, tag="6")]
         pub idle_draw_kw: ::core::option::Option<u32>,
     }

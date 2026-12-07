@@ -528,11 +528,17 @@ pub struct Surface {
     /// recap's record when the segment ends ([`Surface::note_for_the_recap`]).
     segment_failures: Vec<(SeatId, i64)>,
     /// The `fired_on_card` events of the segment now being played, counted as
-    /// they arrive: for each seat's Sentry (by where it stands, in whole
-    /// voxels) and card, how often the gun opened on a unit of its own seat
-    /// and on another seat's. Moved into the recap's record when the segment
-    /// ends ([`Surface::note_for_the_recap`]). Ordered, so the record is.
+    /// they arrive: for each seat's gun (by where it stands, in whole voxels,
+    /// and which machine it is) and card, how often the gun opened on a unit
+    /// of its own seat and on another seat's. Moved into the recap's record
+    /// when the segment ends ([`Surface::note_for_the_recap`]). Ordered, so
+    /// the record is.
     segment_sentry_fire: std::collections::BTreeMap<SentryFireKey, (u32, u32)>,
+    /// The `blast_hit_own` events of the segment now being played (M3), by
+    /// seat and armament: how many shells' blasts held the seat's own and how
+    /// many of its assets they held. Moved into the recap's record as
+    /// [`Surface::segment_sentry_fire`] is.
+    segment_blast_own: std::collections::BTreeMap<(u8, u8), (u32, u32)>,
     /// Every event the sim's bus reported since the host last took them,
     /// whole, when the host asked for them to be kept
     /// ([`Surface::keep_events`]); `None`, and nothing kept, otherwise.
@@ -620,8 +626,29 @@ pub(crate) struct RecapFacts {
     /// nothing has no row. `None` when the record was read from a save of
     /// format version 4, which kept no count
     /// ([`crate::save::SENTRY_FIRE_ABSENT`]): not counted, which is not the
-    /// same as nothing fired, and the recap says so.
+    /// same as nothing fired, and the recap says so. From M3 a row is any
+    /// gun's, which it names ([`SentryFire::machine`]).
     pub(crate) sentry_fire: Option<Vec<SentryFire>>,
+    /// The seat's shells whose blasts held its own, a row a seat and
+    /// armament, ascending (M3; decisions-log item 301 (4)). `None` when the
+    /// record was read from a save of format version 9 or earlier, which
+    /// kept no count ([`crate::save::GUN_FIRE_ABSENT`]).
+    pub(crate) blast_own: Option<Vec<BlastOwn>>,
+}
+
+/// How often one seat's shells of one armament hit its own during a segment
+/// ([`RecapFacts::blast_own`]): the sim's `blast_hit_own`, counted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct BlastOwn {
+    /// The seat whose shells they were.
+    pub(crate) seat: SeatId,
+    /// What fired them, `pharmakos_sim::tables::Armament::id`.
+    pub(crate) armament: u8,
+    /// How many shells' blasts held the seat's own.
+    pub(crate) shells: u32,
+    /// How many of the seat's own assets those blasts held, an asset counted
+    /// once a blast.
+    pub(crate) hits: u32,
 }
 
 /// How often one of a seat's Sentries opened fire on one card of its rote
@@ -630,10 +657,14 @@ pub(crate) struct RecapFacts {
 /// the gun turns to a new target, and not each shot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct SentryFire {
-    /// The Sentry's seat.
+    /// The gun's seat.
     pub(crate) seat: SeatId,
-    /// Where the Sentry stands, in whole voxels, `[x, y, z]`.
+    /// Where the gun stands, in whole voxels, `[x, y, z]`.
     pub(crate) at: [i32; 3],
+    /// Which machine it is, `pharmakos_sim::rote::Machine::id` (M3); a
+    /// Sentry's in a record read from a save of format version 9 or
+    /// earlier, when only a Sentry ran a rote.
+    pub(crate) machine: u8,
     /// The card that fired: its place in the rote, from 1.
     pub(crate) card: u8,
     /// The card's reading, `pharmakos_sim::rote::Reading::id` (S4's slice 2):
@@ -646,10 +677,11 @@ pub(crate) struct SentryFire {
     pub(crate) other: u32,
 }
 
-/// What one count of the recap's Sentry fire is kept by, as it arrives: the
-/// Sentry's seat, where it stands in whole voxels, the card's place and the
-/// card's reading (`pharmakos_sim::rote::Reading::id`).
-type SentryFireKey = (u8, [i32; 3], u8, u8);
+/// What one count of the recap's gun fire is kept by, as it arrives: the
+/// gun's seat, where it stands in whole voxels, its machine
+/// (`pharmakos_sim::rote::Machine::id`), the card's place and the card's
+/// reading (`pharmakos_sim::rote::Reading::id`).
+type SentryFireKey = (u8, [i32; 3], u8, u8, u8);
 
 /// Why [`RecapFacts::band`] tells no band.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -853,6 +885,7 @@ impl Surface {
             recap: None,
             segment_failures: Vec::new(),
             segment_sentry_fire: std::collections::BTreeMap::new(),
+            segment_blast_own: std::collections::BTreeMap::new(),
             kept_events: None,
             bus_dropped: 0,
             segment_dropped: 0,
@@ -1435,6 +1468,7 @@ impl Surface {
         // as the new segment's.
         self.segment_failures.clear();
         self.segment_sentry_fire.clear();
+        self.segment_blast_own.clear();
         // The anchor is the SIM's tick, never [`MatchTime::tick`]: an event's
         // `at_ms` is game milliseconds since the segment began, and the sim
         // stamps its events with sim ticks. `MatchTime::tick` also counts the
@@ -2777,13 +2811,27 @@ impl Surface {
                     sentry_fire: Some(
                         std::mem::take(&mut self.segment_sentry_fire)
                             .into_iter()
-                            .map(|((seat, at, card, reading), (own, other))| SentryFire {
+                            .map(
+                                |((seat, at, machine, card, reading), (own, other))| SentryFire {
+                                    seat: SeatId::new(seat),
+                                    at,
+                                    machine,
+                                    card,
+                                    reading,
+                                    own,
+                                    other,
+                                },
+                            )
+                            .collect(),
+                    ),
+                    blast_own: Some(
+                        std::mem::take(&mut self.segment_blast_own)
+                            .into_iter()
+                            .map(|((seat, armament), (shells, hits))| BlastOwn {
                                 seat: SeatId::new(seat),
-                                at,
-                                card,
-                                reading,
-                                own,
-                                other,
+                                armament,
+                                shells,
+                                hits,
                             })
                             .collect(),
                     ),
@@ -2798,6 +2846,7 @@ impl Surface {
                 self.segment_failures.push((seat, event.value));
             }
             EventKind::FiredOnCard => self.count_sentry_fire(event)?,
+            EventKind::BlastHitOwn => self.count_blast_own(event)?,
             EventKind::Settled => {
                 let seat = event.seat.ok_or_else(|| {
                     Error::internal("the Ledger settled a credit and named no seat for it")
@@ -2856,9 +2905,18 @@ impl Surface {
                     fire.reading
                 ))
             })?;
+        let machine = fire.machine.ok_or_else(|| {
+            Error::internal("a gun fired on a card and named a machine this build does not")
+        })?;
         let (own, other) = self
             .segment_sentry_fire
-            .entry((seat.raw(), [at.x, at.y, at.z], card, reading.id()))
+            .entry((
+                seat.raw(),
+                [at.x, at.y, at.z],
+                machine.id(),
+                card,
+                reading.id(),
+            ))
             .or_insert((0, 0));
         let count = if fire.target_seat == i64::from(seat.raw()) {
             own
@@ -2867,7 +2925,44 @@ impl Surface {
         };
         *count = count
             .checked_add(1)
-            .ok_or_else(|| Error::internal("a Sentry opened fire more times than a count holds"))?;
+            .ok_or_else(|| Error::internal("a gun opened fire more times than a count holds"))?;
+        Ok(())
+    }
+
+    /// Count one `blast_hit_own` for the recap's record (M3; decisions-log
+    /// item 301 (4)): the seat, the armament, one more shell, and the own
+    /// assets its blast held.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for an event the sim never writes: no
+    /// seat, an armament this build does not name, a blast that held none of
+    /// the seat's own, bits past the layout, or a count past a `u32`.
+    fn count_blast_own(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+        let seat = event.seat.ok_or_else(|| {
+            Error::internal("a blast hit its own and the sim named no seat for it")
+        })?;
+        let held = u32::try_from(event.value & 0xFFFF)
+            .map_err(|_| Error::internal("sixteen bits of a blast's count did not fit a u32"))?;
+        let armament = u8::try_from((event.value >> 16) & 0xFF)
+            .ok()
+            .filter(|&id| pharmakos_sim::tables::Armament::from_id(id).is_some());
+        let (Some(armament), true) = (armament, held > 0 && event.value >> 24 == 0) else {
+            return Err(Error::internal(said!(
+                "a blast hit its own, told in a form this build does not read (code {})",
+                event.value
+            )));
+        };
+        let (shells, hits) = self
+            .segment_blast_own
+            .entry((seat.raw(), armament))
+            .or_insert((0, 0));
+        *shells = shells
+            .checked_add(1)
+            .ok_or_else(|| Error::internal("more blasts hit their own than a count holds"))?;
+        *hits = hits
+            .checked_add(held)
+            .ok_or_else(|| Error::internal("blasts hit their own more than a count holds"))?;
         Ok(())
     }
 
@@ -3134,7 +3229,10 @@ impl Surface {
             // Item 274: a seat's own cable laid, and its own Stakes' joins.
             | EventKind::CableLaid
             | EventKind::StakeSetApart
-            | EventKind::StakeJoined => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::StakeJoined
+            // M3: a blast that hit the seat's own is its seat's alone, as its
+            // friendly fire is (decisions-log item 301 (4)).
+            | EventKind::BlastHitOwn => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -5216,6 +5314,7 @@ mod tests {
             dropped,
             tallies: Vec::new(),
             sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
         }
     }
 
@@ -5742,9 +5841,12 @@ mod tests {
         //
         // Plus item 274's three, `cable_laid`, `stake_set_apart` and
         // `stake_joined`: a seat's own cable and its own Stakes' joins.
+        //
+        // Plus M3's `blast_hit_own` (decisions-log item 302 (7)): a seat's
+        // own gun's shell landing on its own.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
@@ -8645,7 +8747,9 @@ mod tests {
         let counted: Vec<(u8, [i32; 3], u8, u32, u32)> = surface
             .segment_sentry_fire
             .iter()
-            .map(|((seat, at, card, _reading), (own, other))| (*seat, *at, *card, *own, *other))
+            .map(|((seat, at, _machine, card, _reading), (own, other))| {
+                (*seat, *at, *card, *own, *other)
+            })
             .collect();
         assert_eq!(
             counted,

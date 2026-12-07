@@ -344,6 +344,11 @@ impl Count {
         let seat = self.seat_of(event)?;
         let read = ChallengeRead::of_value(event.value)
             .ok_or_else(|| unreadable("challenge_read", event.value))?;
+        // The measure is the Sentries' (the module doc): from M3 every gun
+        // may read a challenge, and another gun's read is not counted here.
+        if read.machine != pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry) {
+            return Ok(());
+        }
         let sentry = event
             .subject
             .ok_or_else(|| Failure::internal("the sim emitted `challenge_read` with no Sentry"))?;
@@ -650,6 +655,7 @@ mod tests {
                 answered,
                 contact_kind: UnitKind::Raider.id(),
                 contact_seat: SeatId::new(u8::from(!answered)),
+                machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             }
             .value()
         };

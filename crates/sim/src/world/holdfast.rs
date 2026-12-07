@@ -14,16 +14,23 @@ use crate::knowledge::{AssetId, Position};
 use crate::math::fixed::{Fx, Sq};
 use crate::tables::{BeaconId, QuarterTurns, SeatId, StructureId, StructureKind, UnitId};
 
-/// A Sentry that challenges on this beat: one standing, finished and of a
-/// seat, whose Stake is live and Vouched, and whose rote holds a card that
-/// reads a challenge.
+/// A gun that challenges on this beat (every gun from M3; decisions-log item
+/// 299): a structure gun standing, finished and of a seat, whose Stake is
+/// live, or a seat's core, whose gun runs off the bore; in either case Vouched
+/// in force at the beacon whose rote it runs, and that rote holding a card
+/// that reads a challenge.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Challenger {
-    pub(super) id: StructureId,
+    /// The gun: a structure's asset id, or the core's beacon's.
+    pub(super) id: AssetId,
+    /// Which machine it is.
+    pub(super) machine: crate::rote::Machine,
     pub(super) seat: u8,
     pub(super) at: [Fx; 3],
     pub(super) reach: Fx,
-    pub(super) facing: QuarterTurns,
+    /// The way a Sentry's arc faces; `None` for a gun that senses its whole
+    /// reach.
+    pub(super) facing: Option<QuarterTurns>,
 }
 
 impl World {
@@ -271,44 +278,87 @@ impl World {
         }
     }
 
-    /// The Sentry at structure row `index`, when it challenges on this beat
-    /// ([`Challenger`]).
-    pub(super) fn challenger(&self, index: usize) -> Option<Challenger> {
-        let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
-        if !crate::rote::runs_a_rote(kind)
-            || *self.structures.building().get(index)?
-            || !self.structures.hit_points().get(index)?.is_alive()
-        {
-            return None;
-        }
-        let seat = *self.structures.seats().get(index)?;
-        if !SeatId::new(seat).is_some() {
-            return None;
-        }
-        let home = *self.structures.homes().get(index)?;
-        if !crate::power::beacon_is_live(self, home) || self.grade_in_force(home)? < Grade::Vouched
-        {
+    /// The gun `machine` names, when it challenges on this beat
+    /// ([`Challenger`]): a structure gun or a seat's core, by its asset id.
+    pub(super) fn challenger(&self, machine: AssetId) -> Option<Challenger> {
+        let row = machine.row().ok()?;
+        let index = row.index();
+        let (home, rote_machine, seat, at, reach, facing) = match machine.tag() {
+            AssetId::TAG_STRUCTURE => {
+                if *self.structures.ids().get(index)? != machine.index() {
+                    return None;
+                }
+                let kind = StructureKind::from_id(*self.structures.kinds().get(index)?)?;
+                let rote_machine = crate::rote::Machine::of_kind(kind)?;
+                if *self.structures.building().get(index)?
+                    || !self.structures.hit_points().get(index)?.is_alive()
+                {
+                    return None;
+                }
+                let home = *self.structures.homes().get(index)?;
+                if !crate::power::beacon_is_live(self, home) {
+                    return None;
+                }
+                let facing = if rote_machine.has_arc() {
+                    Some(QuarterTurns::new(u32::from(
+                        *self.structures.rotations().get(index)?,
+                    ))?)
+                } else {
+                    None
+                };
+                (
+                    home,
+                    rote_machine,
+                    *self.structures.seats().get(index)?,
+                    *self.structures.positions().get(index)?,
+                    self.rules.structure(kind)?.weapon?.range(),
+                    facing,
+                )
+            }
+            AssetId::TAG_BEACON => {
+                let beacon = BeaconId::new(machine.index());
+                let seat = *self.beacons.seats().get(index)?;
+                // A core's gun runs off the bore: it is never shed, so it
+                // reads no live check (spec section 5).
+                if *self.beacons.ids().get(index)? != machine.index()
+                    || crate::power::core_of(self, SeatId::new(seat)) != Some(beacon)
+                    || !self.beacons.hit_points().get(index)?.is_alive()
+                {
+                    return None;
+                }
+                (
+                    beacon,
+                    crate::rote::Machine::Core,
+                    seat,
+                    *self.beacons.positions().get(index)?,
+                    self.rules.core_weapon().range(),
+                    None,
+                )
+            }
+            _ => return None,
+        };
+        if !SeatId::new(seat).is_some() || self.grade_in_force(home)? < Grade::Vouched {
             return None;
         }
         let challenges = (0..crate::rote::MAX_ROTE_CARDS)
-            .map_while(|place| self.rotes.card(home, kind, place))
+            .map_while(|place| self.rotes.card(home, rote_machine, place))
             .any(|card| card.when.challenges());
         if !challenges {
             return None;
         }
-        let weapon = self.rules.structure(kind)?.weapon?;
         Some(Challenger {
-            id: StructureId::new(*self.structures.ids().get(index)?),
+            id: machine,
+            machine: rote_machine,
             seat,
-            at: *self.structures.positions().get(index)?,
-            reach: weapon.range(),
-            facing: QuarterTurns::new(u32::from(*self.structures.rotations().get(index)?))?,
+            at,
+            reach,
+            facing,
         })
     }
 
     /// Whether the unit at `row` is a contact `challenger` may hold a
-    /// challenge on: alive and of a seat, inside its arc and reach, and seen
-    /// by its seat (the sight seam, radius-only).
+    /// challenge on: alive and of a seat, inside its sensor's cover and its
+    /// reach, and seen by its seat (the sight seam, radius-only).
     pub(super) fn holds_contact(&self, challenger: &Challenger, row: Row) -> bool {
         let index = row.index();
         let (Some(seat), Some(hp), Some(at)) = (
@@ -320,7 +370,9 @@ impl World {
         };
         hp.is_alive()
             && SeatId::new(*seat).is_some()
-            && crate::rote::in_quarter(challenger.facing, challenger.at, *at)
+            && challenger
+                .facing
+                .is_none_or(|facing| crate::rote::in_quarter(facing, challenger.at, *at))
             && Sq::between(challenger.at, *at) <= Sq::of_radius(challenger.reach)
             && self.seen_by(challenger.seat, *at)
     }
@@ -334,13 +386,10 @@ impl World {
             && self.units.kinds().get(row.index()) == Some(&crate::tables::UnitKind::Commander.id())
     }
 
-    /// Whether a held challenge still stands on this beat: its Sentry still
+    /// Whether a held challenge still stands on this beat: its machine still
     /// challenges and its contact is still one it may hold.
     fn challenge_stands(&self, row: &crate::holdfast::ChallengeRow) -> bool {
-        let Ok(sentry) = self.structures.row_of(StructureId::new(row.sentry)) else {
-            return false;
-        };
-        let Some(challenger) = self.challenger(sentry.index()) else {
+        let Some(challenger) = self.challenger(AssetId::new(row.machine)) else {
             return false;
         };
         let Ok(unit) = self.units.row_of(UnitId::new(row.unit)) else {
@@ -351,8 +400,9 @@ impl World {
 
     /// The challenge pass, once a tick in a Push, before any gun fires
     /// (`holdfast.md`, section 4): drop every challenge that no longer stands,
-    /// then let each challenging Sentry, in the structure table's order,
-    /// challenge each contact its motion sensor reads on this beat. A
+    /// then let each challenging gun, the structure table's in its order and
+    /// then the cores in the beacon table's, challenge each contact its
+    /// motion sensor reads on this beat. A
     /// challenge put now is read no sooner than the rules table's
     /// `structures.sentry_challenge_ms` later, so it is read only from an
     /// earlier beat.
@@ -366,9 +416,17 @@ impl World {
         table.keep_challenges(|row| self.challenge_stands(row));
         let mut rows = core::mem::take(&mut self.fire_rows);
         let structures = crate::math::index::row(self.structures.len());
-        let mut index = 0_usize;
-        while index < structures {
-            if let Some(challenger) = self.challenger(index) {
+        let beacons = crate::math::index::row(self.beacons.len());
+        let structure_ids = (0..structures).filter_map(|index| {
+            let id = StructureId::new(*self.structures.ids().get(index)?);
+            AssetId::of_structure(id).ok()
+        });
+        let core_ids = (0..beacons).filter_map(|index| {
+            let id = BeaconId::new(*self.beacons.ids().get(index)?);
+            AssetId::of_beacon(id).ok()
+        });
+        for machine in structure_ids.chain(core_ids) {
+            if let Some(challenger) = self.challenger(machine) {
                 self.units_within(challenger.at, challenger.reach, &mut rows);
                 for row in &rows {
                     if self.holds_contact(&challenger, *row)
@@ -387,7 +445,6 @@ impl World {
                     }
                 }
             }
-            index = index.saturating_add(1);
         }
         rows.clear();
         self.fire_rows = rows;
@@ -406,54 +463,59 @@ impl World {
 
     /// Tell that the challenge `row` has run its time (`challenge_read`):
     /// whether its contact answered, which is whether the contact is of the
-    /// Sentry's own seat, as a card reads it. A row whose Sentry or contact
-    /// the tables no longer hold tells nothing, and nor does one whose
-    /// Sentry's id names no asset: [`World::challenge_stands`] kept it only
-    /// because both stand, so neither is reached, and a line is never told
-    /// without its Sentry.
+    /// machine's own seat, as a card reads it. A row whose machine no longer
+    /// challenges or whose contact the tables no longer hold tells nothing:
+    /// [`World::challenge_stands`] kept it only because both stand, so
+    /// neither is reached, and a line is never told without its machine.
     fn tell_read(&mut self, row: &crate::holdfast::ChallengeRow) {
-        let (Ok(sentry), Ok(unit)) = (
-            self.structures.row_of(StructureId::new(row.sentry)),
+        let (Some(challenger), Ok(unit)) = (
+            self.challenger(AssetId::new(row.machine)),
             self.units.row_of(UnitId::new(row.unit)),
         ) else {
             return;
         };
-        let (Some(seat), Some(at), Some(contact_seat), Some(contact_kind)) = (
-            self.structures.seats().get(sentry.index()).copied(),
-            self.structures.positions().get(sentry.index()).copied(),
+        let (Some(contact_seat), Some(contact_kind)) = (
             self.units.seats().get(unit.index()).copied(),
             self.units.kinds().get(unit.index()).copied(),
         ) else {
             return;
         };
-        let Ok(asset) = AssetId::of_structure(StructureId::new(row.sentry)) else {
-            return;
-        };
         let value = crate::events::ChallengeRead {
-            answered: contact_seat == seat,
+            answered: contact_seat == challenger.seat,
             contact_kind,
             contact_seat: SeatId::new(contact_seat),
+            machine: challenger.machine,
         }
         .value();
         let emission = Emission::of(EventKind::ChallengeRead)
-            .seat(SeatId::new(seat))
-            .subject(asset)
-            .at(Position::from_array(at))
+            .seat(SeatId::new(challenger.seat))
+            .subject(challenger.id)
+            .at(Position::from_array(challenger.at))
             .value(value);
         self.emit(self.tick, emission);
     }
 
-    /// Forget the challenges and told skips of every Sentry that no longer
-    /// stands, so the table holds rows only for live Sentries and a reused
-    /// row never inherits one.
-    pub(super) fn forget_fallen_sentries(&mut self) {
+    /// Forget the challenges and told skips of every machine that no longer
+    /// stands (a structure gun, or a core's beacon), so the table holds rows
+    /// only for live machines and a reused row never inherits one.
+    pub(super) fn forget_fallen_machines(&mut self) {
         let mut table = core::mem::take(&mut self.holdfast);
-        table.forget_sentries(|raw| {
-            self.structures
-                .row_of(StructureId::new(raw))
-                .ok()
-                .and_then(|row| self.structures.hit_points().get(row.index()))
-                .is_none_or(|hp| !hp.is_alive())
+        table.forget_machines(|raw| {
+            let machine = AssetId::new(raw);
+            let hp = match machine.tag() {
+                AssetId::TAG_STRUCTURE => self
+                    .structures
+                    .row_of(StructureId::new(machine.index()))
+                    .ok()
+                    .and_then(|row| self.structures.hit_points().get(row.index())),
+                AssetId::TAG_BEACON => self
+                    .beacons
+                    .row_of(BeaconId::new(machine.index()))
+                    .ok()
+                    .and_then(|row| self.beacons.hit_points().get(row.index())),
+                _ => None,
+            };
+            hp.is_none_or(|hp| !hp.is_alive())
         });
         self.holdfast = table;
     }

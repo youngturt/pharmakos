@@ -2440,6 +2440,7 @@ fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
     for fire in own.by_ref().take(RECAP_LINES_OF_A_KIND) {
         prose.push(' ');
         prose.push_str(&strings::recap_sentry_fire(
+            fire.machine,
             fire.at,
             fire.card,
             fire.reading,
@@ -2452,6 +2453,29 @@ fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
         prose.push_str(&strings::recap_sentry_fire_unlisted(
             RECAP_LINES_OF_A_KIND,
             more,
+        ));
+    }
+    blast_lines(facts, seat, prose);
+}
+
+/// What the calling seat's own shells' blasts hit of its own in the segment
+/// (M3; decisions-log item 301 (4)), for [`Surface::get_recap`]: one
+/// sentence an armament, in the record's order; or, for a record that holds
+/// no count (one read from a save of format version 9 or earlier), the
+/// sentence that says so. A seat has at most one row an armament, so the
+/// lines are bounded by the armaments this build names.
+fn blast_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
+    let Some(rows) = &facts.blast_own else {
+        prose.push(' ');
+        prose.push_str(strings::RECAP_BLAST_OWN_UNCOUNTED);
+        return;
+    };
+    for blast in rows.iter().filter(|blast| blast.seat == seat) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_blast_own(
+            blast.armament,
+            blast.shells,
+            blast.hits,
         ));
     }
 }
@@ -4096,6 +4120,7 @@ mod tests {
             dropped: 0,
             tallies: Vec::new(),
             sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![

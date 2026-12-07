@@ -189,7 +189,27 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// resume plays that text, never the library's again. It is **additive**: a
 /// version-8 or older save still loads ([`DOCTRINE_ABSENT`]) with no
 /// doctrine, every built-in seat Easy's own, as every such match was.
-pub const SAVE_FORMAT_VERSION: u32 = 9;
+///
+/// **10 is M3's `gun1`** (decisions-log items 299 and 301): every gun runs a
+/// rote, so each row of the last Push's count of gun fire names its machine
+/// (`machine`, `pharmakos_sim::rote::Machine::id`), and the record counts the
+/// seat's shells whose blasts hit its own (`blast_own`, a row a seat and
+/// armament, or `null` for a record that holds no count), both required in a
+/// version-10 save. They are **additive**: a version-9 or older save still
+/// loads ([`GUN_FIRE_ABSENT`]) with each row a Sentry's, the one gun that ran
+/// a rote then, and the own-blast count absent, `None`, which the recap says
+/// was not kept.
+///
+/// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
+/// a version added is read and written by every later one: the checks below
+/// compare a version with the last one written before its member, never
+/// against a list.
+pub const SAVE_FORMAT_VERSION: u32 = 10;
+
+/// The last format version written before each row of gun fire named its
+/// machine and the record counted own blasts: still read, each row a
+/// Sentry's and the own-blast count absent.
+pub const GUN_FIRE_ABSENT: u32 = 9;
 
 /// The last format version written before a save recorded the built-in
 /// seats' doctrines: still read, every built-in seat playing Easy's own.
@@ -482,12 +502,7 @@ impl Save {
         // Version 6's member (S4's slice 2): written by a save of that
         // version, and by no older one, as each version wrote it.
         let config = match config {
-            Json::Object(mut members)
-                if self.stamp.format_version == SAVE_FORMAT_VERSION
-                    || self.stamp.format_version == DOCTRINE_ABSENT
-                    || self.stamp.format_version == MEMO_ROUND_ABSENT
-                    || self.stamp.format_version == PLACE_ABSENT =>
-            {
+            Json::Object(mut members) if self.stamp.format_version > FIRST_ROUND_ABSENT => {
                 members.push((
                     String::from("first_round"),
                     self.config.first_round.map_or(Json::Null, |setting| {
@@ -526,10 +541,10 @@ impl Save {
             entries.push(("last_push", last_push.render_as(self.stamp.format_version)));
         }
         // Version 9's member (S4's `seat1`): written by a save of that
-        // version, and by an older one only if it holds a doctrine, which no
-        // older version wrote: written rather than dropped, it is refused
-        // when the save is read.
-        if self.stamp.format_version == SAVE_FORMAT_VERSION || !self.doctrines.is_empty() {
+        // version or a later one, and by an older one only if it holds a
+        // doctrine, which no older version wrote: written rather than
+        // dropped, it is refused when the save is read.
+        if self.stamp.format_version > DOCTRINE_ABSENT || !self.doctrines.is_empty() {
             entries.push((
                 "doctrines",
                 Json::Array(
@@ -578,14 +593,7 @@ impl Save {
                 SAVE_FORMAT_VERSION
             )));
         }
-        if format_version != SAVE_FORMAT_VERSION
-            && format_version != DOCTRINE_ABSENT
-            && format_version != MEMO_ROUND_ABSENT
-            && format_version != PLACE_ABSENT
-            && format_version != FIRST_ROUND_ABSENT
-            && format_version != SENTRY_FIRE_ABSENT
-            && format_version != LAST_PUSH_ABSENT
-        {
+        if !(LAST_PUSH_ABSENT..=SAVE_FORMAT_VERSION).contains(&format_version) {
             return Err(Error::invalid(said!(
                 "this save is format version {} and this build reads version \
                  {}; a save from another build is refused rather than \
@@ -622,11 +630,9 @@ impl Save {
         // (version 4 without the count of Sentry fire).
         let last_push = match (format_version, root.get("last_push")) {
             (LAST_PUSH_ABSENT, None) => None,
-            (
-                SAVE_FORMAT_VERSION | DOCTRINE_ABSENT | MEMO_ROUND_ABSENT | PLACE_ABSENT
-                | FIRST_ROUND_ABSENT | SENTRY_FIRE_ABSENT,
-                Some(member),
-            ) => Some(LastPush::parse_as(member, format_version)?),
+            (version, Some(member)) if version > LAST_PUSH_ABSENT => {
+                Some(LastPush::parse_as(member, format_version)?)
+            }
             (LAST_PUSH_ABSENT, Some(_)) => {
                 return Err(damaged(said!(
                     "it is format version {} and holds a last Push, which that version never wrote",
@@ -863,7 +869,7 @@ fn check_memo_rounds(seats: &[SavedSeat], boundary: Boundary, round: u32) -> Res
 /// Whether a save of `format_version` writes each memo with its round:
 /// version 8 and later (decisions-log item 285).
 const fn memos_carry_rounds(format_version: u32) -> bool {
-    format_version == SAVE_FORMAT_VERSION || format_version == DOCTRINE_ABSENT
+    format_version > MEMO_ROUND_ABSENT
 }
 
 /// The built-in seats' doctrines a save recorded (S4's `seat1`): required
@@ -876,7 +882,7 @@ fn parse_doctrines(
     format_version: u32,
     config: &Config,
 ) -> Result<Vec<crate::doctrine::SeatDoctrine>, Error> {
-    if format_version != SAVE_FORMAT_VERSION {
+    if format_version <= DOCTRINE_ABSENT {
         if root.get("doctrines").is_some() {
             return Err(damaged(said!(
                 "it is format version {} and records the seats' doctrines, which that version \
@@ -955,11 +961,7 @@ fn first_round_at(
     config_json: &Json,
     format_version: u32,
 ) -> Result<Option<pharmakos_sim::holdfast::FirstRound>, Error> {
-    if format_version != SAVE_FORMAT_VERSION
-        && format_version != DOCTRINE_ABSENT
-        && format_version != MEMO_ROUND_ABSENT
-        && format_version != PLACE_ABSENT
-    {
+    if format_version <= FIRST_ROUND_ABSENT {
         if config_json.get("first_round").is_some() {
             return Err(damaged(said!(
                 "it is format version {} and names a first-round setting, which that version \
@@ -1623,17 +1625,17 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 9);
-        for other in [2_u32, 10] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 10);
+        for other in [2_u32, 11] {
             let text = save().render().replace(
-                "\"format_version\": 9",
+                "\"format_version\": 10",
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 9")
+                    && error.message().contains("reads version 10")
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1749,7 +1751,7 @@ mod tests {
     fn a_pre_s1_save_is_refused() {
         let text = save()
             .render()
-            .replace("\"format_version\": 9", "\"format_version\": 1");
+            .replace("\"format_version\": 10", "\"format_version\": 1");
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(
@@ -2184,7 +2186,7 @@ mod tests {
                 "a text that is another doctrine",
             ),
             (
-                text.replacen("\"format_version\": 9", "\"format_version\": 8", 1),
+                text.replacen("\"format_version\": 10", "\"format_version\": 8", 1),
                 "a version-8 save that records doctrines",
             ),
             (

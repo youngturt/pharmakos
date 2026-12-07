@@ -1869,7 +1869,7 @@ fn a_match_with_the_persons_sentry() -> (Surface, [i32; 3]) {
     world
         .install_rote(
             home,
-            StructureKind::Sentry,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             &pharmakos_sim::rote::SENTRY_BASIC,
         )
         .expect("room for the rote");

@@ -269,9 +269,9 @@ use serde::{Deserialize, Serialize};
 /// **Version 20 is holdfast's slice 2** (S4's plan, step 3; decisions-log item
 /// 259). It adds each beacon's pressed record (`beacon_pressed`), the match's
 /// first-round setting (`match_first_round`), each seat's entered mark
-/// (`holdfast_entered`), every challenge a Sentry holds (`challenge_sentry`,
+/// (`holdfast_entered`), every challenge a Sentry holds (`challenge_machine`,
 /// `challenge_unit`, `challenge_since`) and every skip a Sentry has told
-/// (`skip_sentry`, `skip_place`), after `rote_act`. A version-19 file is
+/// (`skip_machine`, `skip_place`), after `rote_act`. A version-19 file is
 /// refused rather than read, by the same rule.
 ///
 /// **Version 21 is holdfast's slice 3** (S4's plan, step 4; decisions-log item
@@ -286,7 +286,15 @@ use serde::{Deserialize, Serialize};
 /// every mark a seat holds (`mark_seat`, `mark_unit`, `mark_poster`,
 /// `mark_posted`, `mark_seen`), after `cable_bits`. A version-21 file is
 /// refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 22;
+///
+/// **Version 23 is every gun on cards** (M3's sim lane; decisions-log items
+/// 299 and 302). Every gun challenges, so a challenge and a told skip name
+/// their machine by its asset id, a structure's or a core's beacon's
+/// (`challenge_machine` and `skip_machine`, which replace `challenge_machine`
+/// and `skip_machine`, a raw structure id); and a rote's machine
+/// (`rote_kind`) may be the core's gun, 0. A version-22 file is refused
+/// rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 23;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -731,16 +739,16 @@ pub struct Snapshot {
     /// Each seat's entered mark, in seat order
     /// ([`crate::holdfast::HoldfastTable::entered`]).
     pub holdfast_entered: Vec<u32>,
-    /// Each challenge's Sentry, by raw structure id, ascending by Sentry then
+    /// Each challenge's machine, by raw asset id, ascending by machine then
     /// contact ([`crate::holdfast::HoldfastTable::challenges`]).
-    pub challenge_sentry: Vec<u32>,
+    pub challenge_machine: Vec<u32>,
     /// Each challenge's contact, by raw unit id.
     pub challenge_unit: Vec<u32>,
     /// The tick each challenge was put.
     pub challenge_since: Vec<u32>,
-    /// Each told skip's Sentry, by raw structure id, ascending
+    /// Each told skip's machine, by raw asset id, ascending
     /// ([`crate::holdfast::HoldfastTable::skips`]).
-    pub skip_sentry: Vec<u32>,
+    pub skip_machine: Vec<u32>,
     /// Each told skip's card place, from 1.
     pub skip_place: Vec<u8>,
     /// S4's slice 3 (version 21): each Build target's near cable end, by raw
@@ -973,10 +981,10 @@ impl Default for Snapshot {
             beacon_pressed: Vec::new(),
             match_first_round: crate::holdfast::FirstRound::ColdStart.id(),
             holdfast_entered: Vec::new(),
-            challenge_sentry: Vec::new(),
+            challenge_machine: Vec::new(),
             challenge_unit: Vec::new(),
             challenge_since: Vec::new(),
-            skip_sentry: Vec::new(),
+            skip_machine: Vec::new(),
             skip_place: Vec::new(),
             target_cable_near: Vec::new(),
             target_cable_far: Vec::new(),
@@ -1718,11 +1726,11 @@ impl Snapshot {
                 .map(|row| row.card.act.id())
                 .collect(),
             holdfast_entered: world.holdfast().entered().to_vec(),
-            challenge_sentry: world
+            challenge_machine: world
                 .holdfast()
                 .challenges()
                 .iter()
-                .map(|row| row.sentry)
+                .map(|row| row.machine)
                 .collect(),
             challenge_unit: world
                 .holdfast()
@@ -1736,11 +1744,11 @@ impl Snapshot {
                 .iter()
                 .map(|row| row.since)
                 .collect(),
-            skip_sentry: world
+            skip_machine: world
                 .holdfast()
                 .skips()
                 .iter()
-                .map(|row| row.sentry)
+                .map(|row| row.machine)
                 .collect(),
             skip_place: world
                 .holdfast()
@@ -3384,30 +3392,30 @@ impl Snapshot {
         &self,
         seat_count: usize,
     ) -> Result<crate::holdfast::HoldfastTable, SnapshotError> {
-        let n = self.challenge_sentry.len();
+        let n = self.challenge_machine.len();
         if self.challenge_unit.len() != n
             || self.challenge_since.len() != n
-            || self.skip_place.len() != self.skip_sentry.len()
+            || self.skip_place.len() != self.skip_machine.len()
         {
             return Err(SnapshotError::Ragged("holdfast"));
         }
         let challenges: Vec<crate::holdfast::ChallengeRow> = self
-            .challenge_sentry
+            .challenge_machine
             .iter()
             .zip(&self.challenge_unit)
             .zip(&self.challenge_since)
-            .map(|((sentry, unit), since)| crate::holdfast::ChallengeRow {
-                sentry: *sentry,
+            .map(|((machine, unit), since)| crate::holdfast::ChallengeRow {
+                machine: *machine,
                 unit: *unit,
                 since: *since,
             })
             .collect();
         let skips: Vec<crate::holdfast::SkipRow> = self
-            .skip_sentry
+            .skip_machine
             .iter()
             .zip(&self.skip_place)
-            .map(|(sentry, place)| crate::holdfast::SkipRow {
-                sentry: *sentry,
+            .map(|(machine, place)| crate::holdfast::SkipRow {
+                machine: *machine,
                 place: *place,
             })
             .collect();
@@ -3428,7 +3436,7 @@ impl Snapshot {
         }
         let mut table = crate::holdfast::HoldfastTable::with_room(
             seat_count,
-            crate::math::index::row(crate::world::STRUCTURE_TABLE_ROOM),
+            crate::world::machine_room_of(seat_count),
         );
         table
             .restore(&self.holdfast_entered, &challenges, &skips)

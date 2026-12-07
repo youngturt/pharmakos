@@ -405,7 +405,7 @@ enum Spec {
     /// A rote card's readings that its machine's sensor reads
     /// ([`Shape::arms_except`]); every reading for a machine that runs no
     /// rote, which the verifier refuses (`E0516`).
-    Readings(Option<pharmakos_sim::tables::StructureKind>),
+    Readings(Option<pharmakos_sim::rote::Machine>),
     /// A blueprint id, a choice over the kinds the verifier takes in that
     /// slot ([`crate::vocabulary::blueprints_by_slot`]).
     Blueprint(Slot),
@@ -865,7 +865,7 @@ impl Pending {
                         // verifier's to refuse (`E0516`); its chip offers
                         // every reading, as a card outside a rote's would.
                         let unread: &[&str] = match kind {
-                            Some(kind) => &pharmakos_sim::rote::unread_readings(kind),
+                            Some(machine) => &machine.unread_readings(),
                             None => &[],
                         };
                         Shape::arms_except("gp.v1.Reading", "reading", unread).map_err(|error| {
@@ -1499,8 +1499,7 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
         }
         // The machine whose sensor its cards' reading chips offer, when it
         // is one that runs a rote.
-        let machine = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .filter(|&kind| pharmakos_sim::rote::runs_a_rote(kind));
+        let machine = pharmakos_sim::rote::Machine::from_wire(&rote.machine);
         for ((index, card), place) in rote.cards.iter().enumerate().zip(1_u32..) {
             text.push(if place == 1 { ": " } else { "; " });
             text.push(card_words(card, place, &at(&list_at, index), machine));
@@ -1593,7 +1592,7 @@ fn card_words(
     card: &pharmakos_proto::gp::v1::Card,
     place: u32,
     card_at: &str,
-    machine: Option<pharmakos_sim::tables::StructureKind>,
+    machine: Option<pharmakos_sim::rote::Machine>,
 ) -> Text {
     use pharmakos_proto::gp::v1::{card_action, reading};
     let mut text = Text::default();

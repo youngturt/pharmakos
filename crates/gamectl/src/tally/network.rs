@@ -710,6 +710,7 @@ mod tests {
                 in_force: Grade::Vouched,
                 contact_kind: 1,
                 contact_seat: SeatId::new(contact),
+                machine: pharmakos_sim::rote::Machine::Core,
             }
             .value()
         };
@@ -845,6 +846,7 @@ mod tests {
             in_force: Grade::Vouched,
             contact_kind: 1,
             contact_seat: SeatId::NEUTRAL,
+            machine: pharmakos_sim::rote::Machine::Core,
         }
         .value();
         let kept = vec![

@@ -9,31 +9,37 @@
 //! whose reading is true acts. Everything the machine does is on a card: a
 //! machine with no true card rests, and a Sentry at rest holds its fire.
 //!
-//! S4's slice 1 has one kind of machine, the Sentry, one reading
+//! The machines are the guns ([`Machine`]): the Sentry from S4's slice 1, and
+//! from M3's sim lane the autocannon, the mortar and the core's gun
+//! (decisions-log item 299 (1)). Slice 1 has one reading
 //! ([`Reading::MotionInArc`]) and one action ([`Act::Fire`]); slice 2 adds the
 //! challenge's two readings ([`Reading::Answered`],
-//! [`Reading::UnansweredInArc`]) and [`Act::HoldFire`]. A card needs the grade
-//! of holdfast its words need ([`Card::needs`]): below it the card is skipped
-//! (`holdfast.md`, section 3, rule 3; [`crate::holdfast`]). A rote is data:
-//! two small ids a card, stored at the beacon whose commander installed it
+//! [`Reading::UnansweredInArc`]) and [`Act::HoldFire`]; M3 adds the twins a
+//! gun with no arc reads ([`Reading::MotionInReach`],
+//! [`Reading::UnansweredInReach`]). A card is read through one lock
+//! ([`lock`]): the words its machine's sensor reads, the grade of holdfast its
+//! words need ([`Card::needs`]; below it the card is skipped, `holdfast.md`,
+//! section 3, rule 3) and whether the seat holds them. A rote is data: two
+//! small ids a card, stored at the beacon whose commander installed it
 //! ([`RoteTable`]). The rote's name and its cards' labels are the player's and
 //! stay in the sealed playbook; the tick never reads a string.
 //!
 //! # Which rote a machine runs
 //!
-//! The one last installed at its beacon for its kind, otherwise its kind's
-//! basic rote ([`basic`]). "Its beacon" is the beacon whose Build target
-//! raised it, the structure's home, however another beacon's sphere grows
-//! over it.
+//! The one last installed at its beacon for its machine, otherwise its
+//! machine's basic rote ([`basic`]). "Its beacon" is the beacon whose Build
+//! target raised it, the structure's home, however another beacon's sphere
+//! grows over it; a core's beacon is its own.
 //!
-//! # The arc
+//! # The arc and the reach
 //!
 //! A Sentry's sensor covers a quarter-circle in front of it, out to its gun's
 //! range ([`in_quarter`] is the quarter; the range is the gun's own
-//! squared-distance test). It reads motion only (the owner's ruling,
-//! decisions-log item 237 (2) (d)): a contact is a unit that is in the arc and
-//! whose place changed since the beat before, and one that stands still is
-//! unseen.
+//! squared-distance test). A gun with no arc senses a circle about it, out to
+//! its gun's range ([`Machine::has_arc`]). Both read motion only (the owner's
+//! ruling, decisions-log item 237 (2) (d)): a contact is a unit that is in the
+//! sensor's cover and whose place changed since the beat before, and one that
+//! stands still is unseen.
 
 use crate::math::fixed::Fx;
 use crate::reserved::Reserved;
@@ -61,6 +67,13 @@ pub enum Reading {
     /// A contact a machine of the seat's network marked lies inside the
     /// machine's reach, in any direction (needs Commissioned; S4's slice 3).
     MarkedInRange,
+    /// Something moved inside the reach of a gun with no arc on this beat:
+    /// [`Reading::MotionInArc`]'s twin (decisions-log item 299 (3)).
+    MotionInReach,
+    /// Something moved inside the reach of a gun with no arc on this beat and
+    /// has run its challenge's time without answering (needs Vouched):
+    /// [`Reading::UnansweredInArc`]'s twin.
+    UnansweredInReach,
 }
 
 impl Reading {
@@ -72,6 +85,8 @@ impl Reading {
             Reading::Answered => 2,
             Reading::UnansweredInArc => 3,
             Reading::MarkedInRange => 4,
+            Reading::MotionInReach => 5,
+            Reading::UnansweredInReach => 6,
         }
     }
 
@@ -79,8 +94,10 @@ impl Reading {
     #[must_use]
     pub const fn needs(self) -> crate::holdfast::Grade {
         match self {
-            Reading::MotionInArc => crate::holdfast::Grade::Unkeyed,
-            Reading::Answered | Reading::UnansweredInArc => crate::holdfast::Grade::Vouched,
+            Reading::MotionInArc | Reading::MotionInReach => crate::holdfast::Grade::Unkeyed,
+            Reading::Answered | Reading::UnansweredInArc | Reading::UnansweredInReach => {
+                crate::holdfast::Grade::Vouched
+            }
             Reading::MarkedInRange => crate::holdfast::Grade::Commissioned,
         }
     }
@@ -89,7 +106,59 @@ impl Reading {
     /// its rote holds such a card.
     #[must_use]
     pub const fn challenges(self) -> bool {
-        matches!(self, Reading::Answered | Reading::UnansweredInArc)
+        matches!(
+            self,
+            Reading::Answered | Reading::UnansweredInArc | Reading::UnansweredInReach
+        )
+    }
+
+    /// Whether the reading reads the motion sensor's cover: its arc on a
+    /// machine with one, its reach on a gun with none. `answered` and
+    /// `marked_in_range` read every machine's sensor.
+    #[must_use]
+    pub const fn reads_the_cover(self) -> bool {
+        !matches!(self, Reading::Answered | Reading::MarkedInRange)
+    }
+
+    /// The reading's name on the wire (`gp.v1.Reading`'s JSON arm).
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Reading::MotionInArc => "motion_in_arc",
+            Reading::Answered => "answered",
+            Reading::UnansweredInArc => "unanswered_in_arc",
+            Reading::MarkedInRange => "marked_in_range",
+            Reading::MotionInReach => "motion_in_reach",
+            Reading::UnansweredInReach => "unanswered_in_reach",
+        }
+    }
+
+    /// The reading of the other sensor that says the same thing: an arc's
+    /// reading and a reach's pair one to one, and a reading every sensor
+    /// reads is its own twin.
+    #[must_use]
+    pub const fn twin(self) -> Reading {
+        match self {
+            Reading::MotionInArc => Reading::MotionInReach,
+            Reading::MotionInReach => Reading::MotionInArc,
+            Reading::UnansweredInArc => Reading::UnansweredInReach,
+            Reading::UnansweredInReach => Reading::UnansweredInArc,
+            Reading::Answered => Reading::Answered,
+            Reading::MarkedInRange => Reading::MarkedInRange,
+        }
+    }
+
+    /// Whether the reading is one an arc's sensor reads, rather than a
+    /// reach's: a reading every sensor reads is both.
+    #[must_use]
+    pub const fn of_the_arc(self) -> bool {
+        !matches!(self, Reading::MotionInReach | Reading::UnansweredInReach)
+    }
+
+    /// Whether the reading is one a reach's sensor reads.
+    #[must_use]
+    pub const fn of_the_reach(self) -> bool {
+        !matches!(self, Reading::MotionInArc | Reading::UnansweredInArc)
     }
 
     /// The reading an id names, or `None` for one this build does not define.
@@ -100,6 +169,8 @@ impl Reading {
             2 => Some(Reading::Answered),
             3 => Some(Reading::UnansweredInArc),
             4 => Some(Reading::MarkedInRange),
+            5 => Some(Reading::MotionInReach),
+            6 => Some(Reading::UnansweredInReach),
             _ => None,
         }
     }
@@ -187,50 +258,265 @@ pub const SENTRY_BASIC: [Card; 1] = [Card {
     act: Act::Fire,
 }];
 
-/// The basic rote of a kind of machine: what one runs where nothing was
+/// The basic rote of a gun with no arc that a Build target raises (the
+/// autocannon's and the mortar's, `<machine>.basic`): one card, "when
+/// something moves in the reach, fire". A raw gun fires on motion (the
+/// owner's answer, decisions-log item 290 (3)), the seat's own included but
+/// its Keybearer, whatever the rote (item 300 (1)).
+pub const REACH_BASIC: [Card; 1] = [Card {
+    when: Reading::MotionInReach,
+    act: Act::Fire,
+}];
+
+/// The Sentry's stand-down rote, `sentry.stand_down`: one card, "when
+/// something moves in the arc, hold fire". A rote that holds no card that
+/// fires stands its gun down ([`RoteTable::stands_down`]), and a gun on the
+/// grid draws its idle draw (decisions-log item 299 (5)).
+pub const SENTRY_STAND_DOWN: [Card; 1] = [Card {
+    when: Reading::MotionInArc,
+    act: Act::HoldFire,
+}];
+
+/// The stand-down rote of a gun with no arc (`<machine>.stand_down`): one
+/// card, "when something moves in the reach, hold fire". It is also the
+/// core's basic rote: a core's gun starts a match stood down, and a player
+/// arms it with a rote at a visit (the owner's answer, decisions-log item
+/// 303: a match's opening ticks would otherwise cost the seat its own
+/// drones before any visit could change the rote).
+pub const REACH_STAND_DOWN: [Card; 1] = [Card {
+    when: Reading::MotionInReach,
+    act: Act::HoldFire,
+}];
+
+/// A machine that runs a rote: a kind of structure that runs one, or a core's
+/// gun, which no Build target raises and which is no structure kind
+/// (decisions-log item 299 (12)). A closed type: a rote names one of these or
+/// is refused.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Machine {
+    /// A structure that runs a rote, a gun; [`Machine::of_kind`] makes no
+    /// other.
+    Structure(StructureKind),
+    /// A beacon's core, whose gun runs off the bore.
+    Core,
+}
+
+/// Every machine, in id order.
+pub const MACHINES: [Machine; 4] = [
+    Machine::Core,
+    Machine::Structure(StructureKind::Autocannon),
+    Machine::Structure(StructureKind::Mortar),
+    Machine::Structure(StructureKind::Sentry),
+];
+
+impl Machine {
+    /// The core's id in the rote table's and the snapshot's machine column:
+    /// 0, which no structure kind holds (they count from 1, and an id is
+    /// never reused), as the killing shot's firer kind writes a core
+    /// (`events::KillingShot`).
+    pub const CORE_ID: u8 = 0;
+
+    /// The core's name on the wire (`gp.v1.Rote.machine`): one of the closed
+    /// list of machines no Build target raises (decisions-log item 299 (1)).
+    pub const CORE_NAME: &'static str = "core";
+
+    /// The machine a structure kind is, or `None` for one that runs no rote:
+    /// the armed kinds, the Sentry since S4's slice 1 and the autocannon and
+    /// the mortar from M3 (decisions-log item 299 (1)).
+    #[must_use]
+    pub const fn of_kind(kind: StructureKind) -> Option<Machine> {
+        match kind {
+            StructureKind::Sentry | StructureKind::Autocannon | StructureKind::Mortar => {
+                Some(Machine::Structure(kind))
+            }
+            StructureKind::Generator
+            | StructureKind::SurveyPost
+            | StructureKind::ResonanceSpire
+            | StructureKind::Wall
+            | StructureKind::Cable => None,
+        }
+    }
+
+    /// The id the state hash, the snapshot and the events write: the
+    /// structure kind's id, or [`Machine::CORE_ID`].
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Machine::Structure(kind) => kind.id(),
+            Machine::Core => Machine::CORE_ID,
+        }
+    }
+
+    /// The machine an id names, or `None` for one that names no machine.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<Machine> {
+        if id == Machine::CORE_ID {
+            return Some(Machine::Core);
+        }
+        match StructureKind::from_id(id) {
+            Some(kind) => Machine::of_kind(kind),
+            None => None,
+        }
+    }
+
+    /// The machine a rote's `machine` names on the wire: a blueprint that
+    /// runs a rote, or `core`.
+    #[must_use]
+    pub fn from_wire(name: &str) -> Option<Machine> {
+        if name == Machine::CORE_NAME {
+            return Some(Machine::Core);
+        }
+        StructureKind::from_blueprint_id(name).and_then(Machine::of_kind)
+    }
+
+    /// The machine's name on the wire.
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Machine::Structure(kind) => kind.blueprint_id(),
+            Machine::Core => Machine::CORE_NAME,
+        }
+    }
+
+    /// The machine's basic rote: what one runs where nothing was installed.
+    /// A gun a Build target raises fires on motion (decisions-log item 290
+    /// (3)); the core's gun, which no Build target raises and which stands
+    /// from the match's first tick, holds its fire (item 303).
+    #[must_use]
+    pub const fn basic(self) -> &'static [Card] {
+        match self {
+            Machine::Core => &REACH_STAND_DOWN,
+            Machine::Structure(_) if self.has_arc() => &SENTRY_BASIC,
+            Machine::Structure(_) => &REACH_BASIC,
+        }
+    }
+
+    /// The machine's stand-down rote (`<machine>.stand_down`): one card that
+    /// holds its fire on what its sensor reads, so the machine stands down.
+    #[must_use]
+    pub const fn stand_down(self) -> &'static [Card] {
+        if self.has_arc() {
+            &SENTRY_STAND_DOWN
+        } else {
+            &REACH_STAND_DOWN
+        }
+    }
+
+    /// Whether the machine senses through an arc: a quarter in front of it,
+    /// which its readings of the arc read, and never its whole reach
+    /// (decisions-log item 299). The Sentry alone.
+    #[must_use]
+    pub const fn has_arc(self) -> bool {
+        matches!(self, Machine::Structure(StructureKind::Sentry))
+    }
+
+    /// The `gp.v1.Reading` arms, by their JSON names, that the machine does
+    /// not read: a machine with an arc reads its arc and never its whole
+    /// reach, and a gun with no arc the other way round (decisions-log item
+    /// 299). The one rule the compile ([`off_the_sensor`]), the verifier
+    /// (`E0522`) and the editor's reading chip read.
+    #[must_use]
+    pub const fn unread_readings(self) -> [&'static str; 2] {
+        if self.has_arc() {
+            [
+                Reading::MotionInReach.wire_name(),
+                Reading::UnansweredInReach.wire_name(),
+            ]
+        } else {
+            [
+                Reading::MotionInArc.wire_name(),
+                Reading::UnansweredInArc.wire_name(),
+            ]
+        }
+    }
+
+    /// Whether the machine's sensor reads `reading`.
+    #[must_use]
+    pub const fn reads(self, reading: Reading) -> bool {
+        if self.has_arc() {
+            reading.of_the_arc()
+        } else {
+            reading.of_the_reach()
+        }
+    }
+}
+
+/// The basic rote of a kind of structure: what one runs where nothing was
 /// installed. Empty for a kind that runs no rote.
 #[must_use]
 pub const fn basic(kind: StructureKind) -> &'static [Card] {
-    match kind {
-        StructureKind::Sentry => &SENTRY_BASIC,
-        StructureKind::Generator
-        | StructureKind::Autocannon
-        | StructureKind::Mortar
-        | StructureKind::SurveyPost
-        | StructureKind::ResonanceSpire
-        | StructureKind::Wall
-        | StructureKind::Cable => &[],
+    match Machine::of_kind(kind) {
+        Some(machine) => machine.basic(),
+        None => &[],
     }
 }
 
-/// Whether a kind of structure runs a rote: the Sentry alone, until every gun
-/// moves onto cards (S4's second half).
-#[must_use]
-pub const fn runs_a_rote(kind: StructureKind) -> bool {
-    !basic(kind).is_empty()
+/// Why a card cannot run where it stands: the lock every card reads, in the
+/// sim, the verifier and the vocabulary alike (decisions-log item 290 (1):
+/// "every word sits behind three locks (the level, the grade in force, and
+/// whether the seat holds it)"; `study.md` section 3.1).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Locked {
+    /// The level: the machine's sensor does not read the card's reading. The
+    /// Ledger refuses such a card at the seal (`E0522`), so a sealed rote
+    /// never holds one.
+    Level(Unread),
+    /// The grade: the card needs a higher grade of holdfast than the one in
+    /// force at its Stake. Skipped, and the next card read.
+    Grade {
+        /// What the card needs.
+        needs: crate::holdfast::Grade,
+        /// What is in force.
+        in_force: crate::holdfast::Grade,
+    },
+    /// The alg: the card names a word its seat does not hold
+    /// ([`words_held`]). Skipped, and the next card read.
+    Alg,
 }
 
-/// Whether a machine of `kind` senses through an arc: a quarter in front of
-/// it, which its readings of the arc read (`gp.v1.MotionInArc`), and never
-/// its whole reach (`gp.v1.MotionInReach`, refused on it; decisions-log item
-/// 299). The Sentry alone.
+/// Whether the seat holds every word of `card`. The alg lock (`study.md`
+/// section 3.1): a card may name an alg only if its seat holds it, and no
+/// shipped word is an alg until M5's research, so every word answers held.
+/// Each word is matched by name, so a word M5 adds decides its arm here.
 #[must_use]
-pub const fn has_arc(kind: StructureKind) -> bool {
-    matches!(kind, StructureKind::Sentry)
+pub const fn words_held(card: Card) -> bool {
+    let reading = match card.when {
+        Reading::MotionInArc
+        | Reading::Answered
+        | Reading::UnansweredInArc
+        | Reading::MarkedInRange
+        | Reading::MotionInReach
+        | Reading::UnansweredInReach => true,
+    };
+    let act = match card.act {
+        Act::Fire | Act::HoldFire | Act::Mark => true,
+    };
+    reading && act
 }
 
-/// The `gp.v1.Reading` arms, by their JSON names, that a machine of `kind`
-/// does not read: a machine with an arc reads its arc and never its whole
-/// reach, and a gun with no arc the other way round (decisions-log item
-/// 299). The one rule the compile ([`off_the_sensor`]), the verifier
-/// (`E0522`) and the editor's reading chip read.
-#[must_use]
-pub const fn unread_readings(kind: StructureKind) -> [&'static str; 2] {
-    if has_arc(kind) {
-        ["motion_in_reach", "unanswered_in_reach"]
-    } else {
-        ["motion_in_arc", "unanswered_in_arc"]
+/// The lock a card reads on `machine` at a Stake whose grade in force is
+/// `in_force`: `Ok` when it may run, else the first lock it fails, the level
+/// before the grade. The alg arm ([`words_held`]) answers held for every
+/// shipped word, so no card fails it yet.
+///
+/// # Errors
+///
+/// [`Locked`], the lock the card fails.
+pub fn lock(machine: Machine, card: Card, in_force: crate::holdfast::Grade) -> Result<(), Locked> {
+    if !machine.reads(card.when) {
+        return Err(Locked::Level(Unread {
+            reading: card.when.wire_name(),
+            twin: card.when.twin().wire_name(),
+        }));
     }
+    let needs = card.needs();
+    if needs > in_force {
+        return Err(Locked::Grade { needs, in_force });
+    }
+    if !words_held(card) {
+        return Err(Locked::Alg);
+    }
+    Ok(())
 }
 
 /// A reading a machine's sensor does not read, by its JSON name, and its
@@ -244,79 +530,75 @@ pub struct Unread {
     pub twin: &'static str,
 }
 
-/// The reading a machine of `kind` does not read, with its twin
-/// ([`unread_readings`]), or `None` when it reads it.
+/// The sim's reading for a reading of the wire. Every arm maps: the wire's
+/// readings and the sim's are one list.
+#[must_use]
+pub const fn reading_of(reading: pharmakos_proto::gp::v1::reading::Reading) -> Reading {
+    use pharmakos_proto::gp::v1::reading::Reading as Wire;
+    match reading {
+        Wire::MotionInArc(_) => Reading::MotionInArc,
+        Wire::Answered(_) => Reading::Answered,
+        Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
+        Wire::MarkedInRange(_) => Reading::MarkedInRange,
+        Wire::MotionInReach(_) => Reading::MotionInReach,
+        Wire::UnansweredInReach(_) => Reading::UnansweredInReach,
+    }
+}
+
+/// The reading `machine` does not read, with its twin
+/// ([`Machine::unread_readings`]), or `None` when it reads it: the level arm
+/// of [`lock`], on the wire's reading.
 #[must_use]
 pub fn off_the_sensor(
-    kind: StructureKind,
+    machine: Machine,
     reading: pharmakos_proto::gp::v1::reading::Reading,
 ) -> Option<Unread> {
-    use pharmakos_proto::gp::v1::reading::Reading as Wire;
-    let (reading, twin) = match reading {
-        Wire::MotionInArc(_) => ("motion_in_arc", "motion_in_reach"),
-        Wire::UnansweredInArc(_) => ("unanswered_in_arc", "unanswered_in_reach"),
-        Wire::MotionInReach(_) => ("motion_in_reach", "motion_in_arc"),
-        Wire::UnansweredInReach(_) => ("unanswered_in_reach", "unanswered_in_arc"),
-        // Read by every machine's sensor: a challenge answered, a mark.
-        Wire::Answered(_) | Wire::MarkedInRange(_) => return None,
-    };
-    unread_readings(kind)
-        .contains(&reading)
-        .then_some(Unread { reading, twin })
+    let reading = reading_of(reading);
+    (!machine.reads(reading)).then_some(Unread {
+        reading: reading.wire_name(),
+        twin: reading.twin().wire_name(),
+    })
 }
 
 /// Why a playbook's card has no card of the sim's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CardFault {
     /// No `when` block.
-    NoWhen,
+    WhenMissing,
     /// A `when` block with no reading set.
-    NoReading,
+    ReadingUnset,
     /// No `act` block.
-    NoAct,
+    ActMissing,
     /// An `act` block with no action set.
-    NoAction,
-    /// A reading no machine that runs a rote reads yet, by its JSON name: the
-    /// readings of a gun with no arc, until M3's sim lane (`gun1`) makes those
-    /// guns run rotes and maps them here (decisions-log item 299).
-    ReadByNone(&'static str),
+    ActionUnset,
 }
 
 /// The sim's card for a playbook's card: the one mapping the compile, the
 /// verifier and the editor's prose all read, so the three never disagree on
 /// what a card says or the grade it needs (decisions-log item 299).
-/// `card_of_maps_exactly_the_readings_a_machine_reads` fails the day a
-/// machine that runs a rote reads a reading this does not map.
+/// `every_reading_is_read_by_some_machine` fails the day a reading is added
+/// that no machine reads.
 ///
 /// # Errors
 ///
-/// A [`CardFault`] naming the block that is missing or unset, or the reading
-/// no machine reads yet.
+/// A [`CardFault`] naming the block that is missing or unset.
 pub fn card_of(card: &pharmakos_proto::gp::v1::Card) -> Result<Card, CardFault> {
     use pharmakos_proto::gp::v1::card_action::Action as WireAct;
-    use pharmakos_proto::gp::v1::reading::Reading as Wire;
     let reading = card
         .when
         .as_ref()
-        .ok_or(CardFault::NoWhen)?
+        .ok_or(CardFault::WhenMissing)?
         .reading
         .as_ref()
-        .ok_or(CardFault::NoReading)?;
-    let when = match reading {
-        Wire::MotionInArc(_) => Reading::MotionInArc,
-        Wire::Answered(_) => Reading::Answered,
-        Wire::UnansweredInArc(_) => Reading::UnansweredInArc,
-        Wire::MarkedInRange(_) => Reading::MarkedInRange,
-        Wire::MotionInReach(_) => return Err(CardFault::ReadByNone("motion_in_reach")),
-        Wire::UnansweredInReach(_) => return Err(CardFault::ReadByNone("unanswered_in_reach")),
-    };
+        .ok_or(CardFault::ReadingUnset)?;
+    let when = reading_of(*reading);
     let act = match card
         .act
         .as_ref()
-        .ok_or(CardFault::NoAct)?
+        .ok_or(CardFault::ActMissing)?
         .action
         .as_ref()
-        .ok_or(CardFault::NoAction)?
+        .ok_or(CardFault::ActionUnset)?
     {
         WireAct::Fire(_) => Act::Fire,
         WireAct::HoldFire(_) => Act::HoldFire,
@@ -325,13 +607,13 @@ pub fn card_of(card: &pharmakos_proto::gp::v1::Card) -> Result<Card, CardFault> 
     Ok(Card { when, act })
 }
 
-/// One stored card: the beacon and the kind of machine its rote is for, and
-/// the card.
+/// One stored card: the beacon and the machine its rote is for, and the
+/// card.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct RoteRow {
     /// The beacon the rote was installed at.
     pub beacon: BeaconId,
-    /// The kind of machine it is for, by [`StructureKind::id`].
+    /// The machine it is for, by [`Machine::id`].
     pub kind: u8,
     /// The card.
     pub card: Card,
@@ -346,7 +628,7 @@ pub enum RoteRefusal {
     NoRoom,
 }
 
-/// Every installed rote, card by card, grouped by `(beacon, kind)` in
+/// Every installed rote, card by card, grouped by `(beacon, machine)` in
 /// ascending order with each group's cards in the order they are read.
 ///
 /// Hashed state: an install changes what a machine does. Reserved once for
@@ -359,11 +641,13 @@ pub struct RoteTable {
 }
 
 impl RoteTable {
-    /// An empty table with room for one rote of each rote-running kind at
-    /// each of `beacons` beacons.
+    /// An empty table with room for one rote of each machine ([`MACHINES`])
+    /// at each of `beacons` beacons.
     #[must_use]
     pub fn with_room(beacons: usize) -> RoteTable {
-        let room = beacons.saturating_mul(MAX_ROTE_CARDS);
+        let room = beacons
+            .saturating_mul(MACHINES.len())
+            .saturating_mul(MAX_ROTE_CARDS);
         RoteTable {
             rows: Reserved::with_capacity(room),
             room,
@@ -382,14 +666,10 @@ impl RoteTable {
         self.rows.is_empty()
     }
 
-    /// The cards installed at `beacon` for `kind`, in the order they are
+    /// The cards installed at `beacon` for `machine`, in the order they are
     /// read: empty when nothing was installed there for it.
-    pub fn installed(
-        &self,
-        beacon: BeaconId,
-        kind: StructureKind,
-    ) -> impl Iterator<Item = Card> + '_ {
-        let kind = kind.id();
+    pub fn installed(&self, beacon: BeaconId, machine: Machine) -> impl Iterator<Item = Card> + '_ {
+        let kind = machine.id();
         let from = self
             .rows
             .partition_point(move |row| (row.beacon.raw(), row.kind) < (beacon.raw(), kind));
@@ -400,16 +680,28 @@ impl RoteTable {
             .map(|row| row.card)
     }
 
-    /// The card at `index` (from 0) of the rote a machine of `kind` homed to
-    /// `beacon` runs: the installed one's, otherwise its kind's basic rote's.
+    /// The card at `index` (from 0) of the rote `machine` homed to `beacon`
+    /// runs: the installed one's, otherwise its machine's basic rote's.
     #[must_use]
-    pub fn card(&self, beacon: BeaconId, kind: StructureKind, index: usize) -> Option<Card> {
-        let mut installed = self.installed(beacon, kind).peekable();
+    pub fn card(&self, beacon: BeaconId, machine: Machine, index: usize) -> Option<Card> {
+        let mut installed = self.installed(beacon, machine).peekable();
         if installed.peek().is_some() {
             installed.nth(index)
         } else {
-            basic(kind).get(index).copied()
+            machine.basic().get(index).copied()
         }
+    }
+
+    /// Whether the rote `machine` homed to `beacon` runs holds no card that
+    /// fires: the machine stands down, and an armed structure draws its idle
+    /// draw (`study.md` section 5; decisions-log item 299 (5)). Read whatever
+    /// the grade in force, so a gun whose firing cards are all locked still
+    /// draws its whole draw: it would fire once its Stake rose.
+    #[must_use]
+    pub fn stands_down(&self, beacon: BeaconId, machine: Machine) -> bool {
+        (0..MAX_ROTE_CARDS)
+            .map_while(|index| self.card(beacon, machine, index))
+            .all(|card| card.act != Act::Fire)
     }
 
     /// The most cards the table holds.
@@ -418,8 +710,8 @@ impl RoteTable {
         self.room
     }
 
-    /// Install `cards` at `beacon` for `kind`, replacing whatever was there:
-    /// nothing merges.
+    /// Install `cards` at `beacon` for `machine`, replacing whatever was
+    /// there: nothing merges.
     ///
     /// # Errors
     ///
@@ -427,13 +719,13 @@ impl RoteTable {
     pub fn install(
         &mut self,
         beacon: BeaconId,
-        kind: StructureKind,
+        machine: Machine,
         cards: &[Card],
     ) -> Result<(), RoteRefusal> {
         if cards.is_empty() || cards.len() > MAX_ROTE_CARDS {
             return Err(RoteRefusal::CardCount);
         }
-        let id = kind.id();
+        let id = machine.id();
         let held = self
             .rows
             .iter()
@@ -472,9 +764,9 @@ impl RoteTable {
     }
 
     /// Replace the table from a restored snapshot. `false`, changing nothing,
-    /// when the rows are not grouped in ascending `(beacon, kind)` order, a
-    /// group holds more than [`MAX_ROTE_CARDS`] cards, a kind runs no rote,
-    /// or the rows do not fit the table's room.
+    /// when the rows are not grouped in ascending `(beacon, machine)` order, a
+    /// group holds more than [`MAX_ROTE_CARDS`] cards, an id names no
+    /// machine, or the rows do not fit the table's room.
     pub fn restore(&mut self, rows: &[RoteRow]) -> bool {
         if rows.len() > self.room {
             return false;
@@ -483,7 +775,7 @@ impl RoteTable {
         let mut before: Option<(u32, u8)> = None;
         for row in rows {
             let key = (row.beacon.raw(), row.kind);
-            let runs = StructureKind::from_id(row.kind).is_some_and(runs_a_rote);
+            let runs = Machine::from_id(row.kind).is_some();
             if !runs || before.is_some_and(|before| key < before) {
                 return false;
             }
@@ -532,13 +824,10 @@ pub fn in_quarter(facing: QuarterTurns, from: [Fx; 3], to: [Fx; 3]) -> bool {
 mod tests {
     use super::*;
 
-    /// `card_of` maps a reading exactly when some machine that runs a rote
-    /// reads it: a machine that starts to run a rote and reads a reading
-    /// `card_of` refuses fails here, so the compile, the verifier and the
-    /// editor's prose, which all read `card_of`, move together
-    /// (decisions-log item 299).
+    /// Every reading is read by some machine, so `card_of` maps every
+    /// reading of the wire; a card with no reading is refused by name.
     #[test]
-    fn card_of_maps_exactly_the_readings_a_machine_reads() {
+    fn every_reading_is_read_by_some_machine() {
         use pharmakos_proto::gp::v1 as gp;
         use pharmakos_proto::gp::v1::reading::Reading as Wire;
         let readings = [
@@ -550,9 +839,12 @@ mod tests {
             Wire::UnansweredInReach(gp::UnansweredInReach {}),
         ];
         for reading in readings {
-            let read = StructureKind::ALL
-                .iter()
-                .any(|&kind| runs_a_rote(kind) && off_the_sensor(kind, reading).is_none());
+            assert!(
+                MACHINES
+                    .iter()
+                    .any(|&machine| off_the_sensor(machine, reading).is_none()),
+                "{reading:?}"
+            );
             let card = gp::Card {
                 when: Some(gp::Reading {
                     reading: Some(reading),
@@ -562,10 +854,14 @@ mod tests {
                 }),
                 ..gp::Card::default()
             };
-            assert_eq!(card_of(&card).is_ok(), read, "{reading:?}");
+            let Ok(mapped) = card_of(&card) else {
+                panic!("{reading:?} maps");
+            };
+            assert_eq!(mapped.when, reading_of(reading));
+            assert_eq!(Reading::from_id(mapped.when.id()), Some(mapped.when));
         }
         let empty = gp::Card::default();
-        assert_eq!(card_of(&empty), Err(CardFault::NoWhen));
+        assert_eq!(card_of(&empty), Err(CardFault::WhenMissing));
     }
 
     /// A Sentry reads its arc and never its reach, a gun with no arc its
@@ -593,37 +889,132 @@ mod tests {
                 false,
             ),
         ];
-        for kind in [
-            StructureKind::Sentry,
-            StructureKind::Autocannon,
-            StructureKind::Mortar,
-        ] {
-            let arc = has_arc(kind);
-            assert_eq!(arc, kind == StructureKind::Sentry, "{kind:?}");
+        for machine in MACHINES {
+            let arc = machine.has_arc();
+            assert_eq!(
+                arc,
+                machine == Machine::Structure(StructureKind::Sentry),
+                "{machine:?}"
+            );
             for (reading, name, of_the_arc) in &readings {
-                let refused = off_the_sensor(kind, *reading);
+                let refused = off_the_sensor(machine, *reading);
                 if *of_the_arc == arc {
-                    assert_eq!(refused, None, "{kind:?} reads {name}");
+                    assert_eq!(refused, None, "{machine:?} reads {name}");
                 } else {
                     let Some(unread) = refused else {
-                        panic!("{kind:?} refuses {name}, the other sensor's reading");
+                        panic!("{machine:?} refuses {name}, the other sensor's reading");
                     };
-                    assert_eq!(unread.reading, *name, "{kind:?} does not read {name}");
-                    assert!(unread_readings(kind).contains(name));
+                    assert_eq!(unread.reading, *name, "{machine:?} does not read {name}");
+                    assert!(machine.unread_readings().contains(name));
                     // The twin is a reading this machine reads.
                     let Some((twin, _, _)) =
                         readings.iter().find(|(_, other, _)| *other == unread.twin)
                     else {
                         panic!("{name}'s twin {} is a reading", unread.twin);
                     };
-                    assert_eq!(off_the_sensor(kind, *twin), None, "{kind:?} reads its twin");
+                    assert_eq!(
+                        off_the_sensor(machine, *twin),
+                        None,
+                        "{machine:?} reads its twin"
+                    );
                 }
             }
             for shared in [
                 Wire::Answered(gp::Answered {}),
                 Wire::MarkedInRange(gp::MarkedInRange {}),
             ] {
-                assert_eq!(off_the_sensor(kind, shared), None, "{kind:?}");
+                assert_eq!(off_the_sensor(machine, shared), None, "{machine:?}");
+            }
+        }
+    }
+
+    /// The machines are the guns: the three armed kinds of structure and the
+    /// core, each with an id no other holds, read back by its id and its wire
+    /// name; no other kind is a machine (decisions-log item 299 (1)).
+    #[test]
+    fn the_machines_are_the_guns_each_with_its_own_id_and_name() {
+        for kind in StructureKind::ALL {
+            let armed = matches!(
+                kind,
+                StructureKind::Sentry | StructureKind::Autocannon | StructureKind::Mortar
+            );
+            assert_eq!(Machine::of_kind(kind).is_some(), armed, "{kind:?}");
+            assert_ne!(kind.id(), Machine::CORE_ID, "{kind:?}");
+            assert_eq!(basic(kind).is_empty(), !armed, "{kind:?}");
+        }
+        for (index, machine) in MACHINES.iter().enumerate() {
+            assert_eq!(Machine::from_id(machine.id()), Some(*machine));
+            assert_eq!(Machine::from_wire(machine.wire_name()), Some(*machine));
+            assert!(
+                MACHINES
+                    .iter()
+                    .skip(index + 1)
+                    .all(|other| other.id() != machine.id())
+            );
+            assert_eq!(machine.basic().len(), 1, "{machine:?}");
+            let [card] = machine.basic() else {
+                panic!("{machine:?}'s basic rote is one card");
+            };
+            // A gun a Build target raises starts raw; the core's starts
+            // stood down (decisions-log item 303).
+            let raw = *machine != Machine::Core;
+            assert_eq!(card.act == Act::Fire, raw, "{machine:?}");
+            assert!(machine.reads(card.when), "{machine:?}");
+            assert_eq!(
+                lock(*machine, *card, crate::holdfast::Grade::Unkeyed),
+                Ok(())
+            );
+            let [held] = machine.stand_down() else {
+                panic!("{machine:?}'s stand-down rote is one card");
+            };
+            assert_eq!(held.act, Act::HoldFire, "{machine:?}");
+            assert!(machine.reads(held.when), "{machine:?}");
+            assert_eq!(
+                lock(*machine, *held, crate::holdfast::Grade::Unkeyed),
+                Ok(())
+            );
+        }
+        assert_eq!(Machine::from_wire("generator"), None);
+        assert_eq!(Machine::from_wire("Core"), None);
+        assert_eq!(Machine::from_id(StructureKind::Generator.id()), None);
+    }
+
+    /// The lock: the level before the grade, and the alg arm holds every
+    /// shipped word.
+    #[test]
+    fn the_lock_reads_the_level_then_the_grade() {
+        use crate::holdfast::Grade;
+        let sentry = Machine::Structure(StructureKind::Sentry);
+        let mortar = Machine::Structure(StructureKind::Mortar);
+        let unanswered = Card {
+            when: Reading::UnansweredInArc,
+            act: Act::Fire,
+        };
+        assert_eq!(lock(sentry, unanswered, Grade::Vouched), Ok(()));
+        assert_eq!(
+            lock(sentry, unanswered, Grade::Unkeyed),
+            Err(Locked::Grade {
+                needs: Grade::Vouched,
+                in_force: Grade::Unkeyed
+            })
+        );
+        assert_eq!(
+            lock(mortar, unanswered, Grade::Unkeyed),
+            Err(Locked::Level(Unread {
+                reading: "unanswered_in_arc",
+                twin: "unanswered_in_reach"
+            }))
+        );
+        for when in [
+            Reading::MotionInArc,
+            Reading::Answered,
+            Reading::UnansweredInArc,
+            Reading::MarkedInRange,
+            Reading::MotionInReach,
+            Reading::UnansweredInReach,
+        ] {
+            for act in [Act::Fire, Act::HoldFire, Act::Mark] {
+                assert!(words_held(Card { when, act }));
             }
         }
     }
@@ -698,10 +1089,18 @@ mod tests {
     #[test]
     fn a_machine_runs_the_installed_rote_or_its_kinds_basic_one() {
         let mut table = RoteTable::with_room(4);
-        let sentry = StructureKind::Sentry;
+        let sentry = Machine::Structure(StructureKind::Sentry);
         assert_eq!(table.card(beacon(1), sentry, 0), Some(SENTRY_BASIC[0]));
         assert_eq!(table.card(beacon(1), sentry, 1), None);
-        assert_eq!(table.card(beacon(1), StructureKind::Autocannon, 0), None);
+        assert_eq!(
+            table.card(beacon(1), Machine::Core, 0),
+            Some(REACH_STAND_DOWN[0])
+        );
+        // The core's gun starts stood down (decisions-log item 303), and a
+        // raised gun starts raw.
+        assert!(table.stands_down(beacon(1), Machine::Core));
+        assert!(!table.stands_down(beacon(1), sentry));
+        assert!(!table.stands_down(beacon(1), Machine::Structure(StructureKind::Autocannon)));
         let two = [SENTRY_BASIC[0], SENTRY_BASIC[0]];
         table
             .install(beacon(1), sentry, &two)
@@ -710,12 +1109,43 @@ mod tests {
         assert_eq!(table.card(beacon(1), sentry, 2), None);
         // Another beacon's machines still run the basic rote.
         assert_eq!(table.card(beacon(2), sentry, 1), None);
+        // A rote that holds a firing card arms the core; its stand-down rote
+        // stands it down again.
+        table
+            .install(beacon(1), Machine::Core, &REACH_BASIC)
+            .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
+        assert!(!table.stands_down(beacon(1), Machine::Core));
+        table
+            .install(beacon(1), Machine::Core, Machine::Core.stand_down())
+            .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
+        assert!(table.stands_down(beacon(1), Machine::Core));
+        assert!(!table.stands_down(beacon(1), sentry));
+    }
+
+    /// Each machine of a beacon holds a rote of its own: the room is one rote
+    /// of every machine at every beacon.
+    #[test]
+    fn every_machine_of_every_beacon_holds_a_whole_rote() {
+        let mut table = RoteTable::with_room(2);
+        let full = [REACH_BASIC[0]; MAX_ROTE_CARDS];
+        for at in [1, 2] {
+            for machine in MACHINES {
+                table
+                    .install(beacon(at), machine, &full)
+                    .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
+            }
+        }
+        assert_eq!(table.rows().len(), table.room());
+        assert_eq!(
+            table.install(beacon(3), Machine::Core, &[REACH_BASIC[0]]),
+            Err(RoteRefusal::NoRoom)
+        );
     }
 
     #[test]
     fn an_install_replaces_and_the_table_stays_grouped_in_order() {
         let mut table = RoteTable::with_room(4);
-        let sentry = StructureKind::Sentry;
+        let sentry = Machine::Structure(StructureKind::Sentry);
         let one = [SENTRY_BASIC[0]];
         let three = [SENTRY_BASIC[0]; 3];
         table
@@ -740,7 +1170,7 @@ mod tests {
     #[test]
     fn an_install_with_no_card_or_too_many_is_refused_and_changes_nothing() {
         let mut table = RoteTable::with_room(1);
-        let sentry = StructureKind::Sentry;
+        let sentry = Machine::Structure(StructureKind::Sentry);
         assert_eq!(
             table.install(beacon(1), sentry, &[]),
             Err(RoteRefusal::CardCount)
@@ -751,14 +1181,16 @@ mod tests {
             Err(RoteRefusal::CardCount)
         );
         let full = [SENTRY_BASIC[0]; MAX_ROTE_CARDS];
-        table
-            .install(beacon(1), sentry, &full)
-            .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
+        for machine in MACHINES {
+            table
+                .install(beacon(1), machine, &full)
+                .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
+        }
         assert_eq!(
             table.install(beacon(2), sentry, &[SENTRY_BASIC[0]]),
             Err(RoteRefusal::NoRoom)
         );
-        assert_eq!(table.rows().len(), MAX_ROTE_CARDS);
+        assert_eq!(table.rows().len(), MACHINES.len() * MAX_ROTE_CARDS);
     }
 
     #[test]
@@ -771,8 +1203,10 @@ mod tests {
         };
         let mut table = RoteTable::with_room(4);
         assert!(!table.restore(&[row(2, sentry), row(1, sentry)]));
-        assert!(!table.restore(&[row(1, StructureKind::Autocannon.id())]));
+        assert!(!table.restore(&[row(1, StructureKind::Generator.id())]));
         assert!(!table.restore(&[row(1, 200)]));
+        assert!(table.restore(&[row(1, Machine::CORE_ID), row(1, sentry)]));
+        assert!(table.restore(&[]));
         let long = vec![row(1, sentry); MAX_ROTE_CARDS + 1];
         assert!(!table.restore(&long));
         assert!(table.is_empty());

@@ -576,7 +576,7 @@ pub fn sentry_machines(world: &World, layout: &Layout) -> Result<LayoutMachines,
         }
         machines.rotes.push(LayoutRote {
             at: LayoutHome::Core(seat),
-            kind: StructureKind::Sentry,
+            machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             cards: vec![card; MAX_ROTE_CARDS],
         });
     }
@@ -615,7 +615,7 @@ pub fn machines_digest(machines: &LayoutMachines) -> Result<u64, Error> {
     }
     for rote in &machines.rotes {
         home(&mut bytes, rote.at)?;
-        bytes.push(rote.kind.id());
+        bytes.push(rote.machine.id());
         for card in &rote.cards {
             bytes.push(card.when.id());
             bytes.push(card.act.id());

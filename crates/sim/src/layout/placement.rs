@@ -114,9 +114,9 @@ impl<'w> Placement<'w> {
         self.world.rotes().rows().len()
     }
 
-    /// The cards installed at `beacon` for `kind`.
-    pub(crate) fn rote_cards_at(&self, beacon: BeaconId, kind: StructureKind) -> usize {
-        self.world.rotes().installed(beacon, kind).count()
+    /// The cards installed at `beacon` for `machine`.
+    pub(crate) fn rote_cards_at(&self, beacon: BeaconId, machine: crate::rote::Machine) -> usize {
+        self.world.rotes().installed(beacon, machine).count()
     }
 
     /// The most cards the rote table holds.
@@ -142,10 +142,10 @@ impl<'w> Placement<'w> {
     pub(crate) fn install_rote(
         &mut self,
         beacon: BeaconId,
-        kind: StructureKind,
+        machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
     ) -> Result<(), crate::rote::RoteRefusal> {
-        self.world.install_rote(beacon, kind, cards)
+        self.world.install_rote(beacon, machine, cards)
     }
 
     /// Fabricate a unit at a beacon, as a factory does.

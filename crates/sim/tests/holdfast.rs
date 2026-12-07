@@ -309,7 +309,11 @@ fn kin_sentry_in(mut world: World, vouched: bool) -> (World, [Fx; 3], BeaconId, 
         .raise_structure(SEAT, home, StructureKind::Sentry, here)
         .expect("a Sentry");
     world
-        .install_rote(home, StructureKind::Sentry, &KIN)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &KIN,
+        )
         .expect("the kin rote installs");
     if vouched {
         assert!(world.press_directly(home, Press::Vouch));
@@ -415,12 +419,10 @@ fn a_vouched_kin_sentry_spares_its_own_and_fires_on_the_unanswered_after_the_cha
         play(&mut runner, 1, &mut feed);
         let tick = runner.world().tick().raw();
         if first_challenge.is_none()
-            && runner
-                .world()
-                .holdfast()
-                .challenges()
-                .iter()
-                .any(|row| row.sentry == sentry_b.raw() && row.unit == raider.raw())
+            && runner.world().holdfast().challenges().iter().any(|row| {
+                row.machine == AssetId::of_structure(sentry_b).expect("an asset").raw()
+                    && row.unit == raider.raw()
+            })
         {
             first_challenge = Some(tick);
         }
@@ -512,7 +514,7 @@ fn a_crowd_of_its_own_seats_units_does_not_blind_a_vouched_sentry() {
             .holdfast()
             .challenges()
             .iter()
-            .filter(|row| row.sentry == sentry.raw())
+            .filter(|row| row.machine == AssetId::of_structure(sentry).expect("an asset").raw())
             .copied()
             .collect();
         most = most.max(held.len());
@@ -546,7 +548,11 @@ fn a_skip_that_goes_on_is_told_again_in_the_next_push() {
         .raise_structure(SEAT, home, StructureKind::Sentry, here)
         .expect("a Sentry");
     world
-        .install_rote(home, StructureKind::Sentry, &KIN)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &KIN,
+        )
         .expect("the kin rote installs");
     let far = ground(&world, here, 0, 40);
     let enemy = beacon(&mut world, SeatId::new(1), far);
@@ -624,7 +630,11 @@ fn own_and_enemy(rote: &[Card]) -> (World, StructureId, UnitId, UnitId) {
         .raise_structure(SEAT, home, StructureKind::Sentry, here)
         .expect("a Sentry");
     world
-        .install_rote(home, StructureKind::Sentry, rote)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            rote,
+        )
         .expect("the rote installs");
     assert!(world.press_directly(home, Press::Vouch));
     let own_at = ground(&world, here, -2, 5);
@@ -659,7 +669,9 @@ fn a_challenge_is_told_read_once_on_the_tick_it_has_run_its_time() {
         play(&mut runner, 1, &mut feed);
         let tick = runner.world().tick().raw();
         for row in runner.world().holdfast().challenges() {
-            if row.sentry == sentry.raw() && !put.iter().any(|(unit, _)| *unit == row.unit) {
+            if row.machine == AssetId::of_structure(sentry).expect("an asset").raw()
+                && !put.iter().any(|(unit, _)| *unit == row.unit)
+            {
                 assert_eq!(
                     row.since, tick,
                     "a challenge is put on the tick it is first held"
@@ -683,6 +695,7 @@ fn a_challenge_is_told_read_once_on_the_tick_it_has_run_its_time() {
             answered,
             contact_kind: kind.id(),
             contact_seat: seat,
+            machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
         };
         let told: Vec<&Event> = reads
             .iter()
@@ -743,7 +756,9 @@ fn a_rote_reading_its_answered_card_first_stays_quiet_and_kin_now_fires() {
             play(&mut runner, 1, &mut feed);
             let tick = runner.world().tick().raw();
             let answered = runner.world().holdfast().challenges().iter().any(|row| {
-                row.sentry == sentry.raw() && row.unit == own.raw() && row.since + wait <= tick
+                row.machine == AssetId::of_structure(sentry).expect("an asset").raw()
+                    && row.unit == own.raw()
+                    && row.since + wait <= tick
             });
             if answered {
                 answered_ticks += 1;
@@ -826,7 +841,11 @@ fn marking_pair(cabled: bool) -> (Runner, UnitId, StructureId, StructureId) {
         .expect("Sentry b");
     for home in [home_a, home_b] {
         world
-            .install_rote(home, StructureKind::Sentry, &MARK)
+            .install_rote(
+                home,
+                pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+                &MARK,
+            )
             .expect("the marking rote installs");
         assert!(world.press_directly(home, Press::Vouch));
         assert!(world.press_directly(home, Press::Commission));

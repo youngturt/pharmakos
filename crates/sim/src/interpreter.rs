@@ -649,13 +649,13 @@ pub enum Row {
         /// The structure the row queues.
         kind: crate::tables::StructureKind,
     },
-    /// Install a rote at the beacon for a kind of machine, turn one of its
-    /// standing Sentries, or both -- `interface_times.install_rote_ms`, one
-    /// rate for the row (S4's slice 1; `gp.v1.InstallRoteRow`). It commits
-    /// whole or not at all ([`crate::world::World::commit_install`]).
+    /// Install a rote at the beacon for a machine, turn one of its standing
+    /// Sentries, or both -- `interface_times.install_rote_ms`, one rate for
+    /// the row (S4's slice 1; `gp.v1.InstallRoteRow`). It commits whole or
+    /// not at all ([`crate::world::World::commit_install`]).
     InstallRote {
-        /// The kind of machine the rote is for, and the kind `turn` turns.
-        kind: crate::tables::StructureKind,
+        /// The machine the rote is for: the Sentry on a row that only turns.
+        machine: crate::rote::Machine,
         /// The rote's cards, in the order they are read: empty on a row that
         /// only turns.
         cards: Vec<crate::rote::Card>,
@@ -1580,11 +1580,10 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
     if install.rote.is_none() && install.turn.is_none() {
         return Err(PlanError::MissingBlock("install_rote.rote"));
     }
-    let mut kind = crate::tables::StructureKind::Sentry;
+    let mut machine = crate::rote::Machine::Structure(crate::tables::StructureKind::Sentry);
     let mut cards = Vec::new();
     if let Some(rote) = install.rote.as_ref() {
-        kind = crate::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .filter(|kind| crate::rote::runs_a_rote(*kind))
+        machine = crate::rote::Machine::from_wire(&rote.machine)
             .ok_or_else(|| PlanError::RoteMachine(rote.machine.clone()))?;
         if rote.cards.is_empty() {
             return Err(PlanError::MissingBlock("rote.cards"));
@@ -1600,7 +1599,7 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
             // The machine's sensor first, so a card written for the other
             // sensor is said to be that, whatever else it lacks.
             if let Some(reading) = card.when.as_ref().and_then(|when| when.reading)
-                && let Some(unread) = crate::rote::off_the_sensor(kind, reading)
+                && let Some(unread) = crate::rote::off_the_sensor(machine, reading)
             {
                 return Err(PlanError::OffTheSensor {
                     machine: rote.machine.clone(),
@@ -1608,16 +1607,10 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                 });
             }
             let card = crate::rote::card_of(card).map_err(|fault| match fault {
-                crate::rote::CardFault::NoWhen => PlanError::MissingBlock("card.when"),
-                crate::rote::CardFault::NoReading => PlanError::UnsetEnum("card.when"),
-                crate::rote::CardFault::NoAct => PlanError::MissingBlock("card.act"),
-                crate::rote::CardFault::NoAction => PlanError::UnsetEnum("card.act"),
-                // Read by no machine that runs a rote, so by none of this
-                // one's sensor either.
-                crate::rote::CardFault::ReadByNone(reading) => PlanError::OffTheSensor {
-                    machine: rote.machine.clone(),
-                    reading,
-                },
+                crate::rote::CardFault::WhenMissing => PlanError::MissingBlock("card.when"),
+                crate::rote::CardFault::ReadingUnset => PlanError::UnsetEnum("card.when"),
+                crate::rote::CardFault::ActMissing => PlanError::MissingBlock("card.act"),
+                crate::rote::CardFault::ActionUnset => PlanError::UnsetEnum("card.act"),
             })?;
             cards.push(card);
         }
@@ -1637,7 +1630,11 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         None => None,
     };
-    Ok(Row::InstallRote { kind, cards, turn })
+    Ok(Row::InstallRote {
+        machine,
+        cards,
+        turn,
+    })
 }
 
 /// The settings a `set_mandate` row writes after its switch, compiled as the

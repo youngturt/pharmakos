@@ -25,11 +25,13 @@
 //!
 //! # The challenge
 //!
-//! A Sentry at a Vouched Stake whose rote holds a card that reads a challenge
+//! A gun at a Vouched Stake whose rote holds a card that reads a challenge
 //! challenges each contact its motion sensor reads, and holds the challenge
-//! while the contact stays in its arc and reach, moving or not
-//! ([`HoldfastTable::challenges`]; `holdfast.md`, section 4). Every unit of
-//! the Sentry's own seat answers; another seat's never does. A challenge is
+//! while the contact stays in its sensor's cover (a Sentry's arc, every other
+//! gun's whole reach) and its reach, moving or not
+//! ([`HoldfastTable::challenges`]; `holdfast.md`, section 4; every gun from
+//! M3, decisions-log item 299). Every unit of the gun's own seat answers;
+//! another seat's never does. A challenge is
 //! read only once it has run `structures.sentry_challenge_ms`, so a fast
 //! mover may cross the arc before it is read, and only from an earlier beat,
 //! so the order machines act in changes nothing.
@@ -41,8 +43,9 @@
 //! rule 3). A skipped card that would otherwise have acted is told once, when
 //! the skipping begins ([`HoldfastTable::skips`]).
 
+use crate::knowledge::AssetId;
 use crate::reserved::Reserved;
-use crate::tables::{StructureId, UnitId};
+use crate::tables::UnitId;
 
 /// A grade of holdfast (`holdfast.md`, section 6). Ordered: a higher grade
 /// unlocks every word a lower one does. Additive only: an id is never reused
@@ -324,35 +327,37 @@ impl VouchedBy {
     }
 }
 
-/// The most contacts one Sentry challenges at once. A technical bound: the
+/// The most contacts one machine challenges at once. A technical bound: the
 /// table is reserved once, so a challenge made inside a tick allocates
-/// nothing. A Sentry holds the nearest contacts it reads, nearest first and
+/// nothing. A machine holds the nearest contacts it reads, nearest first and
 /// then by unit id: a nearer contact takes the slot of the farthest held, and
 /// one farther than every held is not challenged on that beat, so it is
 /// neither answered nor unanswered, and the drop is counted, once a beat it
-/// waits ([`HoldfastDrop::ChallengeRoom`]): a Sentry's sealed question can be
+/// waits ([`HoldfastDrop::ChallengeRoom`]): a machine's sealed question can be
 /// put to so many at once, and it puts it to what is nearest.
 ///
-/// PLACEHOLDER: the most contacts a Sentry challenges at once, 8 — owner, at the three towers' close.
+/// PLACEHOLDER: the most contacts a machine challenges at once, 8 — owner, at the three towers' close.
 pub const MAX_CHALLENGES: usize = 8;
 
-/// One challenge a Sentry holds.
+/// One challenge a machine holds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ChallengeRow {
-    /// The Sentry, by its raw structure id.
-    pub sentry: u32,
+    /// The machine, by its raw asset id ([`AssetId::raw`]): a structure's
+    /// or a core's.
+    pub machine: u32,
     /// The contact, by its raw unit id.
     pub unit: u32,
     /// The tick the challenge was put.
     pub since: u32,
 }
 
-/// One Sentry's told skip: the place, from 1, of the card whose skipping was
+/// One machine's told skip: the place, from 1, of the card whose skipping was
 /// last told, so the same skip is told once when it begins.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct SkipRow {
-    /// The Sentry, by its raw structure id.
-    pub sentry: u32,
+    /// The machine, by its raw asset id ([`AssetId::raw`]): a structure's
+    /// or a core's.
+    pub machine: u32,
     /// The card's place, from 1.
     pub place: u8,
 }
@@ -361,7 +366,7 @@ pub struct SkipRow {
 /// hashed or saved.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HoldfastDrop {
-    /// A Sentry already held [`MAX_CHALLENGES`] challenges.
+    /// A machine already held [`MAX_CHALLENGES`] challenges.
     ChallengeRoom,
     /// The table's room for skip rows was full. Its room is one row for
     /// every structure the world can stand, so no run reaches it; a counted
@@ -399,14 +404,17 @@ pub enum HoldfastRowError {
     Seats,
     /// The challenge or skip rows are not strictly ascending.
     Order,
-    /// A Sentry holds more than [`MAX_CHALLENGES`] challenges, a skip names
+    /// A machine holds more than [`MAX_CHALLENGES`] challenges, a skip names
     /// place 0, or the rows do not fit the room.
     Room,
+    /// A challenge or a skip names an asset that is no machine: neither a
+    /// structure nor a beacon (a core).
+    NotAMachine,
 }
 
 /// The holdfast state the world keeps beside the beacons' pressed records:
-/// each seat's entered mark, every challenge a Sentry holds and every skip a
-/// Sentry has told. Hashed (a block after the Build targets' waits that writes
+/// each seat's entered mark, every challenge a machine holds and every skip a
+/// machine has told. Hashed (a block after the Build targets' waits that writes
 /// each part only while it holds something) and saved.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct HoldfastTable {
@@ -423,16 +431,16 @@ impl HoldfastTable {
     pub const HASH_TAG: u8 = 13;
 
     /// An empty table for `seats` seats, with room for every challenge and
-    /// skip the `sentries` Sentries a world can stand may hold.
+    /// skip the `machines` machines a world can stand may hold.
     #[must_use]
-    pub fn with_room(seats: usize, sentries: usize) -> HoldfastTable {
-        let challenge_room = sentries.saturating_mul(MAX_CHALLENGES);
+    pub fn with_room(seats: usize, machines: usize) -> HoldfastTable {
+        let challenge_room = machines.saturating_mul(MAX_CHALLENGES);
         let mut table = HoldfastTable {
             entered: Reserved::with_capacity(seats),
             challenges: Reserved::with_capacity(challenge_room),
             challenge_room,
-            skips: Reserved::with_capacity(sentries),
-            skip_room: sentries,
+            skips: Reserved::with_capacity(machines),
+            skip_room: machines,
             drops: [0; 2],
         };
         table.entered.extend(core::iter::repeat_n(0, seats));
@@ -460,54 +468,54 @@ impl HoldfastTable {
         }
     }
 
-    /// Every challenge held, ascending by Sentry then contact.
+    /// Every challenge held, ascending by machine then contact.
     #[must_use]
     pub fn challenges(&self) -> &[ChallengeRow] {
         &self.challenges
     }
 
-    /// The challenges `sentry` holds.
-    pub fn challenges_of(&self, sentry: StructureId) -> impl Iterator<Item = ChallengeRow> + '_ {
-        let raw = sentry.raw();
-        let from = self.challenges.partition_point(|row| row.sentry < raw);
+    /// The challenges `machine` holds.
+    pub fn challenges_of(&self, machine: AssetId) -> impl Iterator<Item = ChallengeRow> + '_ {
+        let raw = machine.raw();
+        let from = self.challenges.partition_point(|row| row.machine < raw);
         self.challenges
             .iter()
             .skip(from)
-            .take_while(move |row| row.sentry == raw)
+            .take_while(move |row| row.machine == raw)
             .copied()
     }
 
-    /// Whether `sentry` holds a challenge on `unit`.
+    /// Whether `machine` holds a challenge on `unit`.
     #[must_use]
-    pub fn is_challenging(&self, sentry: StructureId, unit: UnitId) -> bool {
-        let key = (sentry.raw(), unit.raw());
+    pub fn is_challenging(&self, machine: AssetId, unit: UnitId) -> bool {
+        let key = (machine.raw(), unit.raw());
         self.challenges
-            // item 62: the key is the whole (Sentry, contact) pair, which no two rows share, so the search finds one row or none.
-            .binary_search_by(|row| (row.sentry, row.unit).cmp(&key))
+            // item 62: the key is the whole (machine, contact) pair, which no two rows share, so the search finds one row or none.
+            .binary_search_by(|row| (row.machine, row.unit).cmp(&key))
             .is_ok()
     }
 
-    /// Put a challenge from `sentry` to `unit` at `tick`, whose nearness is
+    /// Put a challenge from `machine` to `unit` at `tick`, whose nearness is
     /// `key`, its squared distance then its unit id; `key_of` gives a held
-    /// contact's. When the Sentry already holds [`MAX_CHALLENGES`], `unit`
+    /// contact's. When the machine already holds [`MAX_CHALLENGES`], `unit`
     /// takes the place of the farthest held when it is nearer, and is
     /// otherwise dropped, counted; so whatever order contacts arrive in, a
-    /// Sentry holds the nearest. A held contact `key_of` cannot place is the
+    /// machine holds the nearest. A held contact `key_of` cannot place is the
     /// farthest. `false` when `unit` was not admitted.
     pub(crate) fn challenge_nearest(
         &mut self,
-        (sentry, unit, tick): (StructureId, UnitId, u32),
+        (machine, unit, tick): (AssetId, UnitId, u32),
         key: (crate::math::fixed::Sq, u32),
         key_of: impl Fn(u32) -> Option<(crate::math::fixed::Sq, u32)>,
     ) -> bool {
-        let raw = sentry.raw();
-        let held = self.challenges_of(sentry).count();
+        let raw = machine.raw();
+        let held = self.challenges_of(machine).count();
         if held >= MAX_CHALLENGES {
             // The farthest held: an unplaceable contact first, then the
             // largest key.
             let farthest = self
-                .challenges_of(sentry)
-                // item 62: the key ends in the unit id, which no two of one Sentry's rows share, so the farthest is one row.
+                .challenges_of(machine)
+                // item 62: the key ends in the unit id, which no two of one machine's rows share, so the farthest is one row.
                 .max_by_key(|row| match key_of(row.unit) {
                     None => (true, (crate::math::fixed::Sq::default(), row.unit)),
                     Some(key) => (false, key),
@@ -522,23 +530,23 @@ impl HoldfastTable {
                 return false;
             }
             self.challenges
-                .retain(|row| !(row.sentry == raw && row.unit == far_unit));
+                .retain(|row| !(row.machine == raw && row.unit == far_unit));
         }
-        self.challenge(sentry, unit, tick)
+        self.challenge(machine, unit, tick)
     }
 
-    /// Put a challenge from `sentry` to `unit` at `tick`; `false`, counted,
-    /// when the Sentry already holds [`MAX_CHALLENGES`] or the table is full.
-    pub(crate) fn challenge(&mut self, sentry: StructureId, unit: UnitId, tick: u32) -> bool {
-        let key = (sentry.raw(), unit.raw());
+    /// Put a challenge from `machine` to `unit` at `tick`; `false`, counted,
+    /// when the machine already holds [`MAX_CHALLENGES`] or the table is full.
+    pub(crate) fn challenge(&mut self, machine: AssetId, unit: UnitId, tick: u32) -> bool {
+        let key = (machine.raw(), unit.raw());
         let Err(at) = self
             .challenges
-            // item 62: the key is the whole (Sentry, contact) pair, which no two rows share, so the search finds one row or none.
-            .binary_search_by(|row| (row.sentry, row.unit).cmp(&key))
+            // item 62: the key is the whole (machine, contact) pair, which no two rows share, so the search finds one row or none.
+            .binary_search_by(|row| (row.machine, row.unit).cmp(&key))
         else {
             return true;
         };
-        let held = self.challenges_of(sentry).count();
+        let held = self.challenges_of(machine).count();
         if held >= MAX_CHALLENGES || self.challenges.len() >= self.challenge_room {
             self.count(HoldfastDrop::ChallengeRoom);
             return false;
@@ -546,7 +554,7 @@ impl HoldfastTable {
         self.challenges.insert(
             at,
             ChallengeRow {
-                sentry: key.0,
+                machine: key.0,
                 unit: key.1,
                 since: tick,
             },
@@ -559,32 +567,32 @@ impl HoldfastTable {
         self.challenges.retain(|row| keep(row));
     }
 
-    /// Every told skip, ascending by Sentry.
+    /// Every told skip, ascending by machine.
     #[must_use]
     pub fn skips(&self) -> &[SkipRow] {
         &self.skips
     }
 
-    /// The place of the card whose skip `sentry` last told, if one is told.
+    /// The place of the card whose skip `machine` last told, if one is told.
     #[must_use]
-    pub fn told_skip(&self, sentry: StructureId) -> Option<u8> {
-        let raw = sentry.raw();
+    pub fn told_skip(&self, machine: AssetId) -> Option<u8> {
+        let raw = machine.raw();
         self.skips
-            // item 62: the key is the Sentry, which no two skip rows share, so the search finds one row or none.
-            .binary_search_by(|row| row.sentry.cmp(&raw))
+            // item 62: the key is the machine, which no two skip rows share, so the search finds one row or none.
+            .binary_search_by(|row| row.machine.cmp(&raw))
             .ok()
             .and_then(|at| self.skips.get(at))
             .map(|row| row.place)
     }
 
-    /// Record that `sentry` told the skip of the card at `place`, or, with
+    /// Record that `machine` told the skip of the card at `place`, or, with
     /// `None`, that it skips nothing that would act. `false`, counted, when
     /// the table has no room for a new row.
-    pub(crate) fn set_told_skip(&mut self, sentry: StructureId, place: Option<u8>) -> bool {
-        let raw = sentry.raw();
+    pub(crate) fn set_told_skip(&mut self, machine: AssetId, place: Option<u8>) -> bool {
+        let raw = machine.raw();
         match (
-            // item 62: the key is the Sentry, which no two skip rows share, so the search finds one row or none.
-            self.skips.binary_search_by(|row| row.sentry.cmp(&raw)),
+            // item 62: the key is the machine, which no two skip rows share, so the search finds one row or none.
+            self.skips.binary_search_by(|row| row.machine.cmp(&raw)),
             place,
         ) {
             (Ok(at), Some(place)) => {
@@ -603,7 +611,13 @@ impl HoldfastTable {
                     self.count(HoldfastDrop::SkipRoom);
                     return false;
                 }
-                self.skips.insert(at, SkipRow { sentry: raw, place });
+                self.skips.insert(
+                    at,
+                    SkipRow {
+                        machine: raw,
+                        place,
+                    },
+                );
                 true
             }
         }
@@ -616,10 +630,10 @@ impl HoldfastTable {
         self.skips.clear();
     }
 
-    /// Drop the challenges and the told skip of every Sentry `gone` names.
-    pub(crate) fn forget_sentries(&mut self, mut gone: impl FnMut(u32) -> bool) {
-        self.challenges.retain(|row| !gone(row.sentry));
-        self.skips.retain(|row| !gone(row.sentry));
+    /// Drop the challenges and the told skip of every machine `gone` names.
+    pub(crate) fn forget_machines(&mut self, mut gone: impl FnMut(u32) -> bool) {
+        self.challenges.retain(|row| !gone(row.machine));
+        self.skips.retain(|row| !gone(row.machine));
     }
 
     /// How many drops of each reason, by [`HoldfastDrop::slot`]: never hashed
@@ -666,13 +680,13 @@ impl HoldfastTable {
             let [before, after] = pair else {
                 continue;
             };
-            if (before.sentry, before.unit) >= (after.sentry, after.unit) {
+            if (before.machine, before.unit) >= (after.machine, after.unit) {
                 return Err(HoldfastRowError::Order);
             }
         }
-        let mut sentry: Option<u32> = None;
+        let mut machine: Option<u32> = None;
         for row in challenges {
-            run = if sentry == Some(row.sentry) {
+            run = if machine == Some(row.machine) {
                 run.saturating_add(1)
             } else {
                 1
@@ -680,18 +694,29 @@ impl HoldfastTable {
             if run > MAX_CHALLENGES {
                 return Err(HoldfastRowError::Room);
             }
-            sentry = Some(row.sentry);
+            machine = Some(row.machine);
         }
         for pair in skips.windows(2) {
             let [before, after] = pair else {
                 continue;
             };
-            if before.sentry >= after.sentry {
+            if before.machine >= after.machine {
                 return Err(HoldfastRowError::Order);
             }
         }
         if skips.iter().any(|row| row.place == 0) {
             return Err(HoldfastRowError::Room);
+        }
+        let is_a_machine = |raw: u32| {
+            matches!(
+                AssetId::new(raw).tag(),
+                AssetId::TAG_STRUCTURE | AssetId::TAG_BEACON
+            )
+        };
+        if !challenges.iter().all(|row| is_a_machine(row.machine))
+            || !skips.iter().all(|row| is_a_machine(row.machine))
+        {
+            return Err(HoldfastRowError::NotAMachine);
         }
         self.entered.clear();
         self.entered.extend_from_slice(entered);
@@ -779,47 +804,50 @@ mod tests {
         assert!(!FirstRound::HomeVouched.enters_at_once());
     }
 
+    /// A structure's asset id, as a machine is keyed.
+    fn structure(id: u32) -> AssetId {
+        AssetId::of_structure(crate::tables::StructureId::new(id))
+            .unwrap_or_else(|_| AssetId::new(0))
+    }
+
     #[test]
-    fn a_sentry_holds_at_most_its_room_of_challenges_and_the_drop_is_counted() {
+    fn a_machine_holds_at_most_its_room_of_challenges_and_the_drop_is_counted() {
         let mut table = HoldfastTable::with_room(2, 2);
-        let sentry = StructureId::new(5);
+        let machine = structure(5);
         for unit in 0..u32::try_from(MAX_CHALLENGES).unwrap_or(0) {
-            assert!(table.challenge(sentry, UnitId::new(unit.saturating_add(1)), 3));
+            assert!(table.challenge(machine, UnitId::new(unit.saturating_add(1)), 3));
         }
-        assert!(!table.challenge(sentry, UnitId::new(99), 3));
+        assert!(!table.challenge(machine, UnitId::new(99), 3));
         assert_eq!(
             table.drops().get(HoldfastDrop::ChallengeRoom.slot()),
             Some(&1)
         );
-        assert!(table.challenge(sentry, UnitId::new(1), 9), "already held");
-        assert_eq!(table.challenges_of(sentry).count(), MAX_CHALLENGES);
-        assert!(table.challenges_of(sentry).all(|row| row.since == 3));
-        table.forget_sentries(|raw| raw == 5);
+        assert!(table.challenge(machine, UnitId::new(1), 9), "already held");
+        assert_eq!(table.challenges_of(machine).count(), MAX_CHALLENGES);
+        assert!(table.challenges_of(machine).all(|row| row.since == 3));
+        table.forget_machines(|raw| raw == structure(5).raw());
         assert!(table.challenges().is_empty());
     }
 
     #[test]
     fn a_told_skip_is_set_changed_and_cleared() {
         let mut table = HoldfastTable::with_room(1, 1);
-        let sentry = StructureId::new(7);
-        assert_eq!(table.told_skip(sentry), None);
-        assert!(table.set_told_skip(sentry, Some(2)));
-        assert_eq!(table.told_skip(sentry), Some(2));
-        assert!(table.set_told_skip(sentry, Some(1)));
-        assert_eq!(table.told_skip(sentry), Some(1));
-        assert!(
-            !table.set_told_skip(StructureId::new(8), Some(1)),
-            "no room"
-        );
-        assert!(table.set_told_skip(sentry, None));
+        let machine = structure(7);
+        assert_eq!(table.told_skip(machine), None);
+        assert!(table.set_told_skip(machine, Some(2)));
+        assert_eq!(table.told_skip(machine), Some(2));
+        assert!(table.set_told_skip(machine, Some(1)));
+        assert_eq!(table.told_skip(machine), Some(1));
+        assert!(!table.set_told_skip(structure(8), Some(1)), "no room");
+        assert!(table.set_told_skip(machine, None));
         assert!(table.skips().is_empty());
     }
 
     #[test]
     fn a_restore_refuses_rows_out_of_order_or_past_the_room() {
         let mut table = HoldfastTable::with_room(2, 1);
-        let row = |sentry, unit| ChallengeRow {
-            sentry,
+        let row = |machine: u32, unit| ChallengeRow {
+            machine: structure(machine).raw(),
             unit,
             since: 0,
         };
@@ -833,11 +861,24 @@ mod tests {
                 &[1, 1],
                 &[],
                 &[SkipRow {
-                    sentry: 1,
+                    machine: structure(1).raw(),
                     place: 0
                 }]
             ),
             Err(HoldfastRowError::Room)
+        );
+        assert_eq!(
+            table.restore(
+                &[1, 1],
+                &[ChallengeRow {
+                    machine: 1,
+                    unit: 1,
+                    since: 0
+                }],
+                &[]
+            ),
+            Err(HoldfastRowError::NotAMachine),
+            "a unit's id is no machine's"
         );
         assert_eq!(table.restore(&[1, 2], &[row(1, 1), row(1, 2)], &[]), Ok(()));
         assert_eq!(table.entered(), &[1, 2]);
