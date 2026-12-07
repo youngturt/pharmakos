@@ -298,10 +298,10 @@ fn a_haul_across_the_arc_is_warned_and_a_seam_nobody_mines_is_not() {
 /// the Sentry's row, naming the site.
 #[test]
 fn a_build_site_in_the_arc_is_warned() {
-    // An autocannon north of the Sentry; the core, which holds both, is west.
+    // A generator north of the Sentry; the core, which holds both, is west.
     let text = playbook(&visit(&format!(
         "{},{}",
-        target("autocannon", 84, 15, 0),
+        target("generator", 84, 15, 0),
         target("sentry", 86, 7, 0)
     )));
     let found = warned(&text);
@@ -323,6 +323,206 @@ fn a_build_site_in_the_arc_is_warned() {
         arc.fix.as_ref().map(|(title, _)| title.as_str()),
         Some("Turn the Sentry to face east")
     );
+}
+
+/// The kin rote of `machine` as an install row: the Fix's own row.
+fn kin_row(machine: &str) -> String {
+    let stranger = if machine == "sentry" {
+        "unanswered_in_arc"
+    } else {
+        "unanswered_in_reach"
+    };
+    format!(
+        r#"{{"install_rote":{{"rote":{{"id":"{machine}.kin","machine":"{machine}","cards":[{{"label":"a stranger moves","when":{{"{stranger}":{{}}}},"act":{{"fire":{{}}}}}},{{"label":"a friend answers","when":{{"answered":{{}}}},"act":{{"hold_fire":{{}}}}}}]}}}}}}"#
+    )
+}
+
+/// A world with no gun beside seat 0's core, the scope that names the core
+/// `b_01`, and the core's voxel.
+fn a_core_alone() -> (Vec<u8>, Scope, Voxel) {
+    let (snapshot, core, _, _) = a_world_with(None, false);
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    (snapshot, scope, core)
+}
+
+/// Every diagnostic of `codes` in a report, as [`Arc`]s.
+fn of_codes(report: &VerifyReport, codes: &[&str]) -> Vec<Arc> {
+    report
+        .diagnostics
+        .iter()
+        .filter(|found| codes.contains(&found.code.as_str()))
+        .map(|found| Arc {
+            code: found.code.clone(),
+            path: found.path.clone(),
+            message: found.message.clone(),
+            fix: found
+                .suggestions
+                .first()
+                .map(|fix| (fix.title.clone(), fix.json_patch.clone())),
+        })
+        .collect()
+}
+
+/// An autocannon fires every way round, so the core six columns from it is
+/// in its reach: `W0710` on the target, and the Fix installs the kin rote
+/// first in the visit. With that row the autocannon spares the seat's own,
+/// and nothing is warned.
+#[test]
+fn a_raised_autocannon_is_warned_on_its_reach_and_offered_its_kin_rote() {
+    let (snapshot, scope, core) = a_core_alone();
+    let rules = rules();
+    let gun = target("autocannon", core.x.saturating_add(6), core.y, 0);
+    let report = check(&playbook(&visit(&gun)), &scope, &snapshot, &rules);
+    let found = arcs(&report);
+    let arc = only(&found);
+    assert_eq!(arc.code, "W0710");
+    assert_eq!(
+        arc.path,
+        "/declarative/route/0/interface/rows/0/add_build_target/target"
+    );
+    assert!(
+        arc.message.starts_with(
+            "the autocannon this target raises, and your beacon b_01 may stand in its reach; \
+             an autocannon fires on whatever moves within its reach, your own units included,"
+        ),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix.clone(),
+        Some((
+            "Install `autocannon.kin` first in this visit: the autocannon challenges first and \
+             spares your units"
+                .to_owned(),
+            format!(
+                r#"[{{"op":"add","path":"/declarative/route/0/interface/rows/0","value":{}}}]"#,
+                kin_row("autocannon")
+            )
+        ))
+    );
+
+    let spared = check(
+        &playbook(&visit(&format!("{},{gun}", kin_row("autocannon")))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    let left = of_codes(
+        &spared,
+        &["W0710", "W0711", "W0712", "W0713", "W0715", "I0008"],
+    );
+    assert!(left.is_empty(), "{:?}", said(&left));
+}
+
+/// A mortar's shell bursts: unspared it is warned on its reach and its
+/// shell's blast, and spared by its kin rote it is noted (`I0008`), a step
+/// lower, since a shell aimed at a stranger may still burst over the seat's
+/// own.
+#[test]
+fn a_mortar_that_spares_its_own_is_noted_for_its_blast() {
+    let (snapshot, scope, core) = a_core_alone();
+    let rules = rules();
+    let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
+    let raw = check(&playbook(&visit(&gun)), &scope, &snapshot, &rules);
+    let found = arcs(&raw);
+    let arc = only(&found);
+    assert!(
+        arc.message.starts_with(
+            "the mortar this target raises, and your beacon b_01 may stand in its reach or its \
+             shell's blast; a mortar fires on whatever moves within its reach,"
+        ),
+        "{}",
+        arc.message
+    );
+    assert!(of_codes(&raw, &["I0008"]).is_empty());
+
+    let spared = check(
+        &playbook(&visit(&format!("{},{gun}", kin_row("mortar")))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    assert!(arcs(&spared).is_empty(), "{:?}", said(&arcs(&spared)));
+    let notes = of_codes(&spared, &["I0008"]);
+    let note = only(&notes);
+    assert_eq!(
+        note.path,
+        "/declarative/route/0/interface/rows/1/add_build_target/target"
+    );
+    assert!(
+        note.message.starts_with(
+            "the mortar this target raises runs a rote that spares your units, but your beacon \
+             b_01 may lie in its reach or its shell's blast;"
+        ),
+        "{}",
+        note.message
+    );
+    assert_eq!(note.fix, None);
+}
+
+/// An autocannon that stands is read from the snapshot as a Sentry is: at the
+/// root, on its reach, with the Fix that recycles it.
+#[test]
+fn a_standing_autocannon_is_read_and_offered_its_recycle() {
+    let (snapshot, core, _, gun) = a_world_with(Some(StructureKind::Autocannon), false);
+    let scope = bare().with_beacon(own(
+        "b_01",
+        MandateKind::Build,
+        (core.x, core.y, core.z),
+        true,
+    ));
+    let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let found = arcs(&check(&idle, &scope, &snapshot, &rules()));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with(&format!(
+            "your autocannon at ({}, {}, {}), and your beacon b_01 may stand in its reach;",
+            gun.x, gun.y, gun.z
+        )),
+        "{}",
+        arc.message
+    );
+    assert_eq!(
+        arc.fix.as_ref().map(|(title, _)| title.as_str()),
+        Some("Recycle the autocannon: visit its beacon first and take it down")
+    );
+}
+
+/// The core's gun stands down until a row installs a rote that fires there
+/// (decisions-log item 303): then its own beacon is in its reach, warned at
+/// the root with no Fix, since a core is no structure to recycle.
+#[test]
+fn a_cores_gun_is_warned_only_once_a_row_installs_a_rote_that_fires() {
+    let (snapshot, scope, _) = a_core_alone();
+    let rules = rules();
+    let idle = playbook(r#"{"label":"wait","hold":{"ms":1000}}"#);
+    let quiet = arcs(&check(&idle, &scope, &snapshot, &rules));
+    assert!(quiet.is_empty(), "{:?}", said(&quiet));
+
+    let fire = r#"{"install_rote":{"rote":{"id":"core.fire","machine":"core","cards":[{"label":"anything moves","when":{"motion_in_reach":{}},"act":{"fire":{}}}]}}}"#;
+    let found = arcs(&check(&playbook(&visit(fire)), &scope, &snapshot, &rules));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with("your core's gun at ("),
+        "{}",
+        arc.message
+    );
+    assert!(
+        arc.message.contains(
+            "and your beacon b_01 may stand in its reach; a core's gun fires on whatever moves \
+             within its reach,"
+        ),
+        "{}",
+        arc.message
+    );
+    assert_eq!(arc.fix, None);
 }
 
 /// Where every other facing holds something the warning carries no Fix.
@@ -552,6 +752,13 @@ fn a_world_with_a_standing_sentry() -> (Vec<u8>, Voxel, Voxel) {
 /// homed to the core: the snapshot, the core, the second beacon and the
 /// Sentry.
 fn a_world_with_a_second_beacon(second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) {
+    a_world_with(Some(StructureKind::Sentry), second)
+}
+
+/// [`a_world_with_a_second_beacon`] with a gun of `gun`'s kind, or none,
+/// eight columns south of the core: the snapshot, the core, the second
+/// beacon and the gun's voxel (where it stands, or would).
+fn a_world_with(gun: Option<StructureKind>, second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) {
     let config = WorldConfig {
         match_seed: 0x00F1_2E00_C0DE_0001,
         seats: 2,
@@ -575,9 +782,11 @@ fn a_world_with_a_second_beacon(second: bool) -> (Vec<u8>, Voxel, Voxel, Voxel) 
         .expect("its place")
         .map(Fx::floor_voxels);
     let stand = world.standing_point([x, y.saturating_sub(8), 0]);
-    world
-        .raise_structure(SeatId::new(0), core, StructureKind::Sentry, stand)
-        .expect("room for a Sentry");
+    if let Some(gun) = gun {
+        world
+            .raise_structure(SeatId::new(0), core, gun, stand)
+            .expect("room for the gun");
+    }
     let place = world.standing_point([x.saturating_add(20), y, 0]);
     if second {
         world

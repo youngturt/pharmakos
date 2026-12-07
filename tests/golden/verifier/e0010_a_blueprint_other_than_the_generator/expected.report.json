@@ -23,10 +23,10 @@
       "beginner": "This building cannot be made by a Build beacon in this build."
     }
   ],
-  "report_hash": "99NiG/YSGWE=",
+  "report_hash": "aNMbmuIsBog=",
   "rules_hash": "fDzm/Zy9qFY=",
   "plan_fingerprint": "dNWc6rNULEM=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.10",
   "size_units": 2,
   "size_budget": 128
 }

@@ -36,6 +36,8 @@
 
 use pharmakos_proto::json::grammar::Said;
 
+use crate::arc::Gun;
+
 /// One row of the string table: a code and the two strings it shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Text {
@@ -718,16 +720,16 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0504",
         message: "this rote's cards from card {first} on that need `{id}` to be Vouched \
-                  ({count} in all) are skipped by the Sentries there until it is, and it may \
+                  ({count} in all) are skipped by {machines} there until it is, and it may \
                   not be when this row runs; they read on down the list.",
         beginner: "Cards that challenge work only at a Stake your commander has vouched for. \
                    Add a vouch to a visit before this one, or put a card that needs no vouch \
-                   where the Sentry reads it.",
+                   where the gun reads it.",
     },
     Text {
         code: "W0505",
         message: "this rote's cards from card {first} on that need `{id}` to be Commissioned \
-                  ({count} in all) are skipped by the Sentries there while it is not on the \
+                  ({count} in all) are skipped by {machines} there while it is not on the \
                   roll and joined by whole cable to another Stake on the roll, and it may not \
                   be when this row runs; they read on down the list.",
         beginner: "Cards that mark, or fire on a mark, work only at a Stake on your roll that a \
@@ -852,40 +854,37 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0710",
-        message: "{sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever \
-                  moves in the quarter in front of it, your own units included, unless its rote \
-                  spares them.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and \
-                   your drones come and go there.",
+        message: "{gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves \
+                  {aims}, your own units included, unless its rote spares them.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote, such as `sentry.kin`, challenges first and spares them. One of your \
+                   beacons may be where this gun fires, and your drones come and go there.",
     },
     Text {
         code: "W0711",
-        message: "{sentry}{until}, and {what} may cross its arc; your mining drones walk it, \
-                  and a Sentry fires on whatever moves in the quarter in front of it, unless its \
-                  rote spares your units.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, \
-                   and that walk may pass in front of this Sentry.",
+        message: "{gun}{until}, and {what} may cross {area}; your mining drones walk it, and \
+                  {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote, such as `sentry.kin`, challenges first and spares them. Your mining \
+                   drones walk between their beacon and the seam, and that walk may pass where \
+                   this gun fires.",
     },
     Text {
         code: "W0712",
-        message: "{sentry}{until}, and {what} may cross its arc; under these rules a Sentry \
-                  fires on its own seat's Keybearer, unless its rote spares it.",
-        beginner: "Under this match's rules a Sentry fires on its own Keybearer, unless its \
-                   rote spares it. Your Keybearer's walk may pass in front of this Sentry.",
+        message: "{gun}{until}, and {what} may cross {area}; under these rules {kind} fires on \
+                  its own seat's Keybearer, unless its rote spares it.",
+        beginner: "Under this match's rules a gun fires on its own Keybearer, unless its rote \
+                   spares it. Your Keybearer's walk may pass where this gun fires.",
     },
     Text {
         code: "W0713",
-        message: "{sentry}{until}, and {what} may lie in its arc; your build drones walk to it \
-                  and work there, and a Sentry fires on whatever moves in the quarter in front \
-                  of it, unless its rote spares your units.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. Your build drones walk to each Build site and work there, \
-                   and one of them may be in front of this Sentry.",
+        message: "{gun}{until}, and {what} may lie in {area}; your build drones walk to it and \
+                  work there, and {kind} fires on whatever moves {aims}, unless its rote spares \
+                  your units.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote, such as `sentry.kin`, challenges first and spares them. Your build \
+                   drones walk to each Build site and work there, and one of them may be where \
+                   this gun fires.",
     },
     Text {
         code: "W0714",
@@ -896,13 +895,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "W0715",
-        message: "{sentry}{until}, and {what} may lie in its arc; your build drones lay a \
-                  cable along its run and mend it there, and a Sentry fires on whatever moves in \
-                  the quarter in front of it, unless its rote spares your units.",
-        beginner: "A Sentry running the basic rote fires on anything that moves in front of it, \
-                   your own drones included; a rote that challenges first, such as \
-                   `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to \
-                   lay the cable, and part of it may be in front of this Sentry.",
+        message: "{gun}{until}, and {what} may lie in {area}; your build drones lay a cable \
+                  along its run and mend it there, and {kind} fires on whatever moves {aims}, \
+                  unless its rote spares your units.",
+        beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
+                   rote, such as `sentry.kin`, challenges first and spares them. Your build \
+                   drones walk the line between the two Stakes to lay the cable, and part of it \
+                   may be where this gun fires.",
     },
     Text {
         code: "W0716",
@@ -973,6 +972,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   one by one{budget}.{verdict}",
         beginner: "Not shown: {count} more `{code}`. {next}",
     },
+    Text {
+        code: "I0008",
+        message: "{gun} runs a rote that spares your units, but {what} may lie in {area}; its \
+                  shell bursts where it lands, so a shell aimed at a stranger beside your units \
+                  may hit them too.",
+        beginner: "A mortar's shell hurts everything near where it lands. Its rote never aims \
+                   at your own units, but a shell aimed at an enemy beside them can still hit \
+                   them.",
+    },
 ];
 
 // --- The words of `I0007`, by the left-out code's severity -------------------
@@ -1019,12 +1027,109 @@ pub const fn facing_word(quarter_turns: u8) -> &'static str {
     }
 }
 
-/// The arc warnings' Fix on a Sentry that stands: recycle it, in a visit to
-/// its beacon first in the route (decisions-log item 249).
-pub const FIX_RECYCLE_SENTRY: &str = "Recycle the Sentry: visit its beacon first and take it down";
+/// The arc warnings' Fix on a gun that stands: recycle it, in a visit to its
+/// beacon first in the route (decisions-log item 249). `None` for a core's
+/// gun, which is no structure to recycle.
+#[must_use]
+pub(crate) const fn fix_recycle(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some("Recycle the Sentry: visit its beacon first and take it down"),
+        Gun::Autocannon => Some("Recycle the autocannon: visit its beacon first and take it down"),
+        Gun::Mortar => Some("Recycle the mortar: visit its beacon first and take it down"),
+        Gun::Core => None,
+    }
+}
 
-/// The label of the route step [`FIX_RECYCLE_SENTRY`] adds.
-pub const RECYCLE_SENTRY_LABEL: &str = "recycle the Sentry";
+/// The label of the route step [`fix_recycle`] adds; `None` for a core's gun.
+#[must_use]
+pub(crate) const fn recycle_label(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some("recycle the Sentry"),
+        Gun::Autocannon => Some("recycle the autocannon"),
+        Gun::Mortar => Some("recycle the mortar"),
+        Gun::Core => None,
+    }
+}
+
+/// The arc warnings' Fix on a gun a row writes, where no turn clears it:
+/// install its kin rote first in that visit, so it challenges first and
+/// spares the seat's own units. `None` for a core's gun, which no row
+/// raises.
+#[must_use]
+pub(crate) const fn fix_kin(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some(
+            "Install `sentry.kin` first in this visit: the Sentry challenges first and spares your units",
+        ),
+        Gun::Autocannon => Some(
+            "Install `autocannon.kin` first in this visit: the autocannon challenges first and spares your units",
+        ),
+        Gun::Mortar => Some(
+            "Install `mortar.kin` first in this visit: the mortar challenges first and spares your units",
+        ),
+        Gun::Core => None,
+    }
+}
+
+/// The label of a kin rote's first card, as `library/rotes/sentry.kin.jsonc`
+/// writes it: it fires on what moves and has not answered.
+pub const KIN_STRANGER_LABEL: &str = "a stranger moves";
+
+/// The label of a kin rote's second card: it holds fire on one of the seat's
+/// own units that has answered.
+pub const KIN_FRIEND_LABEL: &str = "a friend answers";
+
+/// The arc warnings' `area`: where the gun may fire.
+#[must_use]
+pub(crate) const fn gun_area(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "its arc",
+        Gun::Autocannon | Gun::Core => "its reach",
+        Gun::Mortar => "its reach or its shell's blast",
+    }
+}
+
+/// The arc warnings' `kind`: the gun, as a kind.
+#[must_use]
+pub(crate) const fn gun_kind(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "a Sentry",
+        Gun::Autocannon => "an autocannon",
+        Gun::Mortar => "a mortar",
+        Gun::Core => "a core's gun",
+    }
+}
+
+/// The arc warnings' `aims`: what the gun reads for what moves.
+#[must_use]
+pub(crate) const fn gun_aims(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "in the quarter in front of it",
+        Gun::Autocannon | Gun::Mortar | Gun::Core => "within its reach",
+    }
+}
+
+/// `W0504`'s and `W0505`'s `machines`: the guns at a Stake that run a
+/// rote for one machine.
+#[must_use]
+pub(crate) const fn gun_crew(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "the Sentries",
+        Gun::Autocannon => "the autocannons",
+        Gun::Mortar => "the mortars",
+        Gun::Core => "the core's gun",
+    }
+}
+
+/// A gun's noun, after "the" or "your".
+const fn gun_noun(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Sentry => "Sentry",
+        Gun::Autocannon => "autocannon",
+        Gun::Mortar => "mortar",
+        Gun::Core => "core's gun",
+    }
+}
 
 /// The arc warnings' Fix: turn the Sentry to the facing named.
 #[must_use]
@@ -1037,17 +1142,22 @@ pub const fn fix_face(quarter_turns: u8) -> &'static str {
     }
 }
 
-/// The arc warnings' `sentry`, for a Sentry a Build target raises: the row
-/// the warning sits on, and the way the Sentry will face.
+/// The arc warnings' `gun`, for a gun a Build target raises: the row the
+/// warning sits on, and for a Sentry the way it will face.
 #[must_use]
-pub fn arc_raised(facing: u8) -> Said {
-    pharmakos_proto::said!(
-        "the Sentry this target raises will face {}",
-        facing_word(facing)
-    )
+pub(crate) fn arc_raised(gun: Gun, facing: u8) -> Said {
+    match gun {
+        Gun::Sentry => pharmakos_proto::said!(
+            "the Sentry this target raises will face {}",
+            facing_word(facing)
+        ),
+        Gun::Autocannon | Gun::Mortar | Gun::Core => {
+            pharmakos_proto::said!("the {} this target raises", gun_noun(gun))
+        }
+    }
 }
 
-/// The arc warnings' `sentry`, for a Sentry that stands and that a Build
+/// The arc warnings' `gun`, for a Sentry that stands and that a Build
 /// settings row's target turns.
 #[must_use]
 pub fn arc_reset(facing: u8) -> Said {
@@ -1090,7 +1200,7 @@ pub fn arc_until(id: &str, step: Option<usize>, basic: bool) -> Said {
     }
 }
 
-/// The arc warnings' `sentry`, for a Sentry an install row turns.
+/// The arc warnings' `gun`, for a Sentry an install row turns.
 #[must_use]
 pub fn arc_turned(facing: u8) -> Said {
     pharmakos_proto::said!(
@@ -1099,15 +1209,26 @@ pub fn arc_turned(facing: u8) -> Said {
     )
 }
 
-/// The arc warnings' `sentry`, for a Sentry that stands and that no row of
-/// the playbook touches: where it stands, by its voxel when the snapshot
-/// holds one and by its column otherwise, and the way it faces.
+/// The arc warnings' `gun`, for a gun that stands and that no row of the
+/// playbook touches: where it stands, by its voxel when the snapshot holds
+/// one and by its column otherwise, and for a Sentry the way it faces.
 #[must_use]
-pub fn arc_standing(
+pub(crate) fn arc_standing(
+    gun: Gun,
     column: (i32, i32),
     at: Option<pharmakos_proto::gp::v1::Voxel>,
     facing: u8,
 ) -> Said {
+    if gun != Gun::Sentry {
+        return match at {
+            Some(at) => {
+                pharmakos_proto::said!("your {} at ({}, {}, {})", gun_noun(gun), at.x, at.y, at.z)
+            }
+            None => {
+                pharmakos_proto::said!("your {} at ({}, {})", gun_noun(gun), column.0, column.1)
+            }
+        };
+    }
     match at {
         Some(at) => pharmakos_proto::said!(
             "your Sentry at ({}, {}, {}), which an install row's turn at a visit to its beacon re-faces, faces {}",

@@ -1,0 +1,75 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "s1",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "install_rote": {
+                "rote": {
+                  "id": "mortar.kin",
+                  "machine": "mortar",
+                  "cards": [
+                    {
+                      "label": "a stranger moves",
+                      "when": {
+                        "unanswered_in_reach": {}
+                      },
+                      "act": {
+                        "fire": {}
+                      }
+                    },
+                    {
+                      "label": "a friend answers",
+                      "when": {
+                        "answered": {}
+                      },
+                      "act": {
+                        "hold_fire": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "add_build_target": {
+                "target": {
+                  "blueprint_id": "mortar",
+                  "anchor": {
+                    "voxel": {
+                      "x": 86,
+                      "y": 11,
+                      "z": 55
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

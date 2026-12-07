@@ -248,6 +248,56 @@ pub fn sentry_reach(rules: &pharmakos_sim::rules::RulesTable) -> Result<u32, Err
         })
 }
 
+/// A gun with no arc's reach, and for one whose shell bursts its blast, in
+/// whole voxels, from the rules table: the autocannon's
+/// `structures.autocannon.weapon.range_voxels`, and the mortar's
+/// `structures.mortar.weapon.range_voxels` with its
+/// `weapon.projectile.splash_radius_voxels` (`VocabularyEntry.reach_voxels`
+/// and `blast_voxels`; decisions-log item 299). `None` for a kind that is no
+/// such gun: the Sentry, told [`sentry_reach`], and every kind that fires
+/// nothing.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the rules table lacks a row: the
+/// rules the match was hosted with disagree with what loading them checked.
+pub fn gun_reach(
+    rules: &pharmakos_sim::rules::RulesTable,
+    kind: StructureKind,
+) -> Result<Option<(u32, Option<u32>)>, Error> {
+    let structures = rules.message().structures.as_ref();
+    let missing = |row: &'static str| {
+        Error::internal(pharmakos_proto::said!("the rules table has no `{}`", row))
+    };
+    match kind {
+        StructureKind::Autocannon => structures
+            .and_then(|structures| structures.autocannon.as_ref())
+            .and_then(|autocannon| autocannon.weapon.as_ref())
+            .map(|weapon| Some((weapon.range_voxels, None)))
+            .ok_or_else(|| missing("structures.autocannon.weapon.range_voxels")),
+        StructureKind::Mortar => {
+            let weapon = structures
+                .and_then(|structures| structures.mortar.as_ref())
+                .and_then(|mortar| mortar.weapon.as_ref())
+                .ok_or_else(|| missing("structures.mortar.weapon.range_voxels"))?;
+            let blast = weapon
+                .projectile
+                .as_ref()
+                .map(|projectile| projectile.splash_radius_voxels)
+                .ok_or_else(|| {
+                    missing("structures.mortar.weapon.projectile.splash_radius_voxels")
+                })?;
+            Ok(Some((weapon.range_voxels, Some(blast))))
+        }
+        StructureKind::Sentry
+        | StructureKind::Generator
+        | StructureKind::SurveyPost
+        | StructureKind::ResonanceSpire
+        | StructureKind::Wall
+        | StructureKind::Cable => Ok(None),
+    }
+}
+
 /// The way a Sentry faces as the wire's heading
 /// (`gp.api.v1.ViewEntity.heading`): the sim's quarter turns clockwise from
 /// north, seen from above (0 north, +y; 1 east, +x; 2 south; 3 west), in the

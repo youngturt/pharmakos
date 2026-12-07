@@ -50,12 +50,26 @@
       "path": "/declarative/route",
       "message": "the route is at least 2000 ms of walking, between the places it names.",
       "beginner": "The least time the walking can take; going round anything in the way takes longer."
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/1/interface/rows/0/add_build_target/target",
+      "message": "the autocannon this target raises, and your beacon b_01 and one more of your beacons may stand in its reach; an autocannon fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 90,
+          "y": 15,
+          "z": 56
+        }
+      ]
     }
   ],
-  "report_hash": "QNKHrUtlB1s=",
+  "report_hash": "ddSuyIQvYNk=",
   "rules_hash": "fDzm/Zy9qFY=",
   "plan_fingerprint": "6h8+fWa8Pns=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.10",
   "size_units": 3,
   "size_budget": 128
 }

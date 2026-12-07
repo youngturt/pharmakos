@@ -274,6 +274,10 @@ impl Surface {
         // A Sentry's reach on its blueprint entry, so the editor draws a
         // planned Sentry's arc (decisions-log item 256).
         let reach = crate::view::sentry_reach(self.host()?.rules())?;
+        let mut blueprints = Vec::with_capacity(words.blueprints.len());
+        for entry in &words.blueprints {
+            blueprints.push(blueprint_entry(entry, reach, self.host()?.rules())?);
+        }
         Ok(Json::Object(vec![
             (
                 String::from("families"),
@@ -297,16 +301,7 @@ impl Surface {
             ),
             (String::from("mandates"), entries(&words.mandates)),
             (String::from("steps"), entries(&words.steps)),
-            (
-                String::from("blueprints"),
-                Json::Array(
-                    words
-                        .blueprints
-                        .iter()
-                        .map(|entry| blueprint_entry(entry, reach))
-                        .collect(),
-                ),
-            ),
+            (String::from("blueprints"), Json::Array(blueprints)),
             (
                 String::from("queue_blueprints"),
                 entries(&words.queue_blueprints),
@@ -314,19 +309,7 @@ impl Surface {
             (String::from("groups"), entries(&words.groups)),
             (
                 String::from("rotes"),
-                Json::Array(
-                    rotes
-                        .into_iter()
-                        .map(|rote| {
-                            Json::Object(vec![
-                                (String::from("name"), Json::String(rote.id)),
-                                (String::from("title"), Json::String(rote.title)),
-                                (String::from("parameters"), Json::Array(Vec::new())),
-                                (String::from("skeleton_json"), Json::String(rote.row_json)),
-                            ])
-                        })
-                        .collect(),
-                ),
+                Json::Array(rotes.into_iter().map(rote_entry).collect()),
             ),
             (String::from("rotes_refused"), Json::Array(rotes_refused)),
             (
@@ -2523,21 +2506,72 @@ fn diagnostic_json(diagnostic: &pharmakos_proto::gp::api::v1::Diagnostic) -> Jso
     ])
 }
 
+/// A library rote's `gp.api.v1.VocabularyEntry`, with the grades it spares
+/// the seat's own at (`spares`; decisions-log item 299 (12)), rising, in the
+/// wire's spelling.
+fn rote_entry(rote: pharmakos_plan_core::library::LibraryRote) -> Json {
+    Json::Object(vec![
+        (String::from("name"), Json::String(rote.id)),
+        (String::from("title"), Json::String(rote.title)),
+        (String::from("parameters"), Json::Array(Vec::new())),
+        (String::from("skeleton_json"), Json::String(rote.row_json)),
+        (
+            String::from("spares"),
+            Json::Array(
+                rote.spares
+                    .into_iter()
+                    .map(|grade| {
+                        Json::String(pharmakos_proto::scope::wire_name(
+                            super::watch::GRADE_ENUM,
+                            super::watch::grade_proto_name(grade),
+                        ))
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
 /// A blueprint's `gp.api.v1.VocabularyEntry`, with `arc_reach_voxels`
 /// (`reach`) on the blueprint of a structure that fires on an arc, by the
-/// sim's own reading of the blueprint id (decisions-log item 256).
-fn blueprint_entry(entry: &pharmakos_plan_core::vocabulary::Entry, reach: u32) -> Json {
+/// sim's own reading of the blueprint id (decisions-log item 256), and
+/// `reach_voxels`, with `blast_voxels` where its shell bursts, on a gun with
+/// no arc (decisions-log item 299).
+///
+/// # Errors
+///
+/// As [`crate::view::gun_reach`].
+fn blueprint_entry(
+    entry: &pharmakos_plan_core::vocabulary::Entry,
+    reach: u32,
+    rules: &pharmakos_sim::rules::RulesTable,
+) -> Result<Json, Error> {
     let mut written = vocabulary_entry(entry);
-    if pharmakos_sim::tables::StructureKind::from_blueprint_id(entry.name)
-        == Some(pharmakos_sim::tables::StructureKind::Sentry)
-        && let Json::Object(fields) = &mut written
-    {
+    let Some(kind) = pharmakos_sim::tables::StructureKind::from_blueprint_id(entry.name) else {
+        return Ok(written);
+    };
+    let Json::Object(fields) = &mut written else {
+        return Ok(written);
+    };
+    if kind == pharmakos_sim::tables::StructureKind::Sentry {
         fields.push((
             String::from("arc_reach_voxels"),
             Json::Number(reach.to_string()),
         ));
     }
-    written
+    if let Some((reach, blast)) = crate::view::gun_reach(rules, kind)? {
+        fields.push((
+            String::from("reach_voxels"),
+            Json::Number(reach.to_string()),
+        ));
+        if let Some(blast) = blast {
+            fields.push((
+                String::from("blast_voxels"),
+                Json::Number(blast.to_string()),
+            ));
+        }
+    }
+    Ok(written)
 }
 
 /// One `gp.api.v1.VocabularyEntry`: `locked` only when it is set, every other

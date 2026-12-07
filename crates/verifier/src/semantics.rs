@@ -201,6 +201,13 @@ impl Semantics<'_> {
         let Some(rote) = install.rote.as_ref() else {
             return;
         };
+        // A rote for a machine the build does not name is `E0516`'s, and
+        // names no gun whose cards are skipped.
+        let Some(gun) = pharmakos_sim::rote::Machine::from_wire(&rote.machine)
+            .and_then(crate::arc::Gun::of_machine)
+        else {
+            return;
+        };
         let facts = self.scope.holdfast(id);
         self.rote_above_commissioned(id, rows_base, index, rote, at, facts);
         if self.vouched_first(id) {
@@ -219,6 +226,7 @@ impl Semantics<'_> {
         let row_at = pointer::at(rows_base, index);
         let mut diag = Diag::new("W0504", pointer::child(&row_at, "install_rote"))
             .arg_text("id", id)
+            .arg_word("machines", strings::gun_crew(gun))
             .arg("first", first)
             .arg("count", above.len())
             .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
@@ -311,6 +319,12 @@ impl Semantics<'_> {
         if facts.grade() >= pharmakos_sim::holdfast::Grade::Commissioned {
             return;
         }
+        // As for `W0504`: a rote for no machine is `E0516`'s.
+        let Some(gun) = pharmakos_sim::rote::Machine::from_wire(&rote.machine)
+            .and_then(crate::arc::Gun::of_machine)
+        else {
+            return;
+        };
         let above: Vec<u32> = rote
             .cards
             .iter()
@@ -325,6 +339,7 @@ impl Semantics<'_> {
         self.out.emit(
             Diag::new("W0505", pointer::child(&row_at, "install_rote"))
                 .arg_text("id", id)
+                .arg_word("machines", strings::gun_crew(gun))
                 .arg("first", first)
                 .arg("count", above.len())
                 .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id")),

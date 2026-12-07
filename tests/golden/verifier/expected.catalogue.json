@@ -868,15 +868,15 @@
     "family": "settings and recycle",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.",
-    "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it."
+    "message": "this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by {machines} there until it is, and it may not be when this row runs; they read on down the list.",
+    "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it."
   },
   {
     "code": "W0505",
     "family": "settings and recycle",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
+    "message": "this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by {machines} there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
     "beginner": "Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
   },
   {
@@ -1020,32 +1020,32 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there."
+    "message": "{gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves {aims}, your own units included, unless its rote spares them.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there."
   },
   {
     "code": "W0711",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry."
+    "message": "{gun}{until}, and {what} may cross {area}; your mining drones walk it, and {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires."
   },
   {
     "code": "W0712",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer, unless its rote spares it.",
-    "beginner": "Under this match's rules a Sentry fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass in front of this Sentry."
+    "message": "{gun}{until}, and {what} may cross {area}; under these rules {kind} fires on its own seat's Keybearer, unless its rote spares it.",
+    "beginner": "Under this match's rules a gun fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass where this gun fires."
   },
   {
     "code": "W0713",
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry."
+    "message": "{gun}{until}, and {what} may lie in {area}; your build drones walk to it and work there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires."
   },
   {
     "code": "W0714",
@@ -1060,8 +1060,8 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "{sentry}{until}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-    "beginner": "A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry."
+    "message": "{gun}{until}, and {what} may lie in {area}; your build drones lay a cable along its run and mend it there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.",
+    "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be where this gun fires."
   },
   {
     "code": "W0716",
@@ -1142,6 +1142,14 @@
     "emitter": "the report builder",
     "message": "{count} more `{code}` not listed: a report lists at most {max} of one code one by one{budget}.{verdict}",
     "beginner": "Not shown: {count} more `{code}`. {next}"
+  },
+  {
+    "code": "I0008",
+    "family": "information",
+    "severity": "INFO",
+    "emitter": "lint",
+    "message": "{gun} runs a rote that spares your units, but {what} may lie in {area}; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.",
+    "beginner": "A mortar's shell hurts everything near where it lands. Its rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them."
   }
 ]
 

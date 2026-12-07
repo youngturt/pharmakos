@@ -51,13 +51,13 @@
         "/declarative/route/0/interface/beacon/beacon_id"
       ],
       "message": "this rote's cards from card 2 on that need `b_01` to be Vouched (1 in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.",
-      "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it."
+      "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it."
     }
   ],
-  "report_hash": "EHS4B5ASbqU=",
+  "report_hash": "T5VOO7CapfI=",
   "rules_hash": "fDzm/Zy9qFY=",
   "plan_fingerprint": "IoC7gmdh0Jw=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.10",
   "size_units": 3,
   "size_budget": 128
 }

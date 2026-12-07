@@ -605,12 +605,38 @@ fn scope_for(case: &str) -> Scope {
     }
 }
 
+/// [`fixture_snapshot`] with the seat's core `b_01` in it, at the column
+/// [`fixture_scope`] names, so the Stake a visit to it installs at is one the
+/// Ledger can read: its rotes, its grade and its own gun.
+fn stake_snapshot() -> Vec<u8> {
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7],
+        beacon_seat: vec![0],
+        beacon_hp: vec![100],
+        beacon_free: vec![0],
+        beacon_ordinal: vec![1],
+        beacon_pressed: vec![0],
+        beacon_pos: vec![raw_voxels(80), raw_voxels(11), raw_voxels(55)],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .unwrap_or_else(|error| panic!("encoding the Stake snapshot: {error}"))
+}
+
+/// The cases checked against [`stake_snapshot`].
+const STAKE_CASES: &[&str] = &["i0008_a_mortar_that_spares_its_own"];
+
 /// The snapshot a case is checked against.
 fn snapshot_for(case: &str) -> Vec<u8> {
     if SEGMENT_CASES.contains(&case) {
         segment_snapshot()
     } else if NET_CASES.contains(&case) {
         net_snapshot()
+    } else if STAKE_CASES.contains(&case) {
+        stake_snapshot()
     } else {
         fixture_snapshot()
     }
@@ -3459,6 +3485,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("I0005", Carries::Engine),
     ("I0006", Carries::Engine),
     ("I0007", Carries::Engine),
+    ("I0008", Carries::Engine),
 ];
 
 /// ESC, BEL, U+202E RIGHT-TO-LEFT OVERRIDE and 200,000 more characters.
