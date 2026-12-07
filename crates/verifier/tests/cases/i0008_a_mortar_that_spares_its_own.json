@@ -17,6 +17,11 @@
           },
           "rows": [
             {
+              "press": {
+                "kind": "VOUCH"
+              }
+            },
+            {
               "install_rote": {
                 "rote": {
                   "id": "mortar.kin",

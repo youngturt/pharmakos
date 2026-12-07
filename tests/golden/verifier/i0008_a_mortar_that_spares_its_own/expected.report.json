@@ -17,21 +17,11 @@
       ]
     },
     {
-      "code": "W0504",
-      "severity": "WARNING",
-      "path": "/declarative/route/0/interface/rows/0/install_rote",
-      "related_paths": [
-        "/declarative/route/0/interface/beacon/beacon_id"
-      ],
-      "message": "this rote's cards from card 1 on that need `b_01` to be Vouched (2 in all) are skipped by the mortars there until it is, and it may not be when this row runs; they read on down the list.",
-      "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it."
-    },
-    {
       "code": "I0008",
       "severity": "INFO",
-      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
-      "message": "the mortar this target raises runs a rote that spares your units, but your beacon b_01 and one more of your beacons may lie in its reach or its shell's blast; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.",
-      "beginner": "A mortar's shell hurts everything near where it lands. Its rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.",
+      "path": "/declarative/route/0/interface/rows/2/add_build_target/target",
+      "message": "the mortar this target raises runs a rote that spares your units, but your beacon b_01 and 3 more of your beacons may lie in its reach or its shell's blast; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.",
+      "beginner": "A shell that bursts hurts everything near where it lands. This gun's rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.",
       "map_refs": [
         {
           "x": 86,
@@ -41,11 +31,11 @@
       ]
     }
   ],
-  "report_hash": "vC5IApUmUyw=",
+  "report_hash": "mt2dpGuWXyY=",
   "rules_hash": "fDzm/Zy9qFY=",
-  "plan_fingerprint": "3bpFHGl099Y=",
+  "plan_fingerprint": "85I4kZeHd1k=",
   "verifier_version": "0.1.0-s4.10",
-  "size_units": 4,
+  "size_units": 5,
   "size_budget": 128
 }
 

@@ -130,8 +130,10 @@ pub struct Limits {
     sentry_range_voxels: i32,
     autocannon_range_voxels: i32,
     mortar_range_voxels: i32,
-    mortar_blast_voxels: i32,
     core_range_voxels: i32,
+    autocannon_blast_voxels: Option<i32>,
+    mortar_blast_voxels: Option<i32>,
+    core_blast_voxels: Option<i32>,
     sentry_fires_on_own_keybearer: bool,
 }
 
@@ -180,12 +182,6 @@ impl Limits {
             .as_ref()
             .and_then(|mortar| mortar.weapon.as_ref())
             .ok_or(RulesGap::MissingBlock("structures.mortar.weapon"))?;
-        let mortar_shell = mortar_gun
-            .projectile
-            .as_ref()
-            .ok_or(RulesGap::MissingBlock(
-                "structures.mortar.weapon.projectile",
-            ))?;
         let core_gun = beacon
             .core_weapon
             .as_ref()
@@ -223,11 +219,19 @@ impl Limits {
                 "structures.mortar.weapon.range_voxels",
                 mortar_gun.range_voxels,
             )?,
-            mortar_blast_voxels: signed(
-                "structures.mortar.weapon.projectile.splash_radius_voxels",
-                mortar_shell.splash_radius_voxels,
-            )?,
             core_range_voxels: signed("beacon.core_weapon.range_voxels", core_gun.range_voxels)?,
+            autocannon_blast_voxels: blast(
+                "structures.autocannon.weapon.projectile.splash_radius_voxels",
+                autocannon_gun,
+            )?,
+            mortar_blast_voxels: blast(
+                "structures.mortar.weapon.projectile.splash_radius_voxels",
+                mortar_gun,
+            )?,
+            core_blast_voxels: blast(
+                "beacon.core_weapon.projectile.splash_radius_voxels",
+                core_gun,
+            )?,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
         })
     }
@@ -326,12 +330,31 @@ impl Limits {
         self.mortar_range_voxels
     }
 
-    /// How far round where a mortar's shell lands its blast reaches, in
-    /// voxels (`structures.mortar.weapon.projectile.splash_radius_voxels`):
-    /// its danger area is its reach widened by this.
+    /// How far round where an autocannon's shell lands its blast reaches, in
+    /// voxels (`structures.autocannon.weapon.projectile.splash_radius_voxels`),
+    /// or `None` when its weapon fires no shell: the sim bursts a shell of any
+    /// weapon whose row has a projectile, so the Ledger reads it from the row
+    /// and not from the kind.
     #[must_use]
-    pub const fn mortar_blast_voxels(&self) -> i32 {
+    pub const fn autocannon_blast_voxels(&self) -> Option<i32> {
+        self.autocannon_blast_voxels
+    }
+
+    /// How far round where a mortar's shell lands its blast reaches, in
+    /// voxels (`structures.mortar.weapon.projectile.splash_radius_voxels`),
+    /// or `None` when its weapon fires no shell: its danger area is its reach
+    /// widened by this.
+    #[must_use]
+    pub const fn mortar_blast_voxels(&self) -> Option<i32> {
         self.mortar_blast_voxels
+    }
+
+    /// How far round where a core gun's shell lands its blast reaches, in
+    /// voxels (`beacon.core_weapon.projectile.splash_radius_voxels`), or
+    /// `None` when it fires no shell.
+    #[must_use]
+    pub const fn core_blast_voxels(&self) -> Option<i32> {
+        self.core_blast_voxels
     }
 
     /// How far a core's gun reaches, in voxels
@@ -370,6 +393,18 @@ impl Limits {
 /// (AGENTS.md section 4.3).
 fn signed(field: &'static str, value: u32) -> Result<i32, RulesGap> {
     i32::try_from(value).map_err(|_| RulesGap::OutOfRange { field, value })
+}
+
+/// A weapon's shell's blast radius, when its row has a projectile.
+fn blast(
+    field: &'static str,
+    weapon: &pharmakos_proto::gp::v1::rules_table::Weapon,
+) -> Result<Option<i32>, RulesGap> {
+    weapon
+        .projectile
+        .as_ref()
+        .map(|shell| signed(field, shell.splash_radius_voxels))
+        .transpose()
 }
 
 #[cfg(test)]

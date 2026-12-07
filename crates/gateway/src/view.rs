@@ -249,13 +249,13 @@ pub fn sentry_reach(rules: &pharmakos_sim::rules::RulesTable) -> Result<u32, Err
 }
 
 /// A gun with no arc's reach, and for one whose shell bursts its blast, in
-/// whole voxels, from the rules table: the autocannon's
-/// `structures.autocannon.weapon.range_voxels`, and the mortar's
-/// `structures.mortar.weapon.range_voxels` with its
-/// `weapon.projectile.splash_radius_voxels` (`VocabularyEntry.reach_voxels`
-/// and `blast_voxels`; decisions-log item 299). `None` for a kind that is no
-/// such gun: the Sentry, told [`sentry_reach`], and every kind that fires
-/// nothing.
+/// whole voxels, from the rules table: `structures.<kind>.weapon.range_voxels`
+/// for the autocannon and the mortar, with its
+/// `weapon.projectile.splash_radius_voxels` where the row gives the weapon a
+/// shell, since the sim bursts a shell of any weapon whose row has one
+/// (`VocabularyEntry.reach_voxels` and `blast_voxels`; decisions-log items
+/// 299 and 305). `None` for a kind that is no such gun: the Sentry, told
+/// [`sentry_reach`], and every kind that fires nothing.
 ///
 /// # Errors
 ///
@@ -269,33 +269,27 @@ pub fn gun_reach(
     let missing = |row: &'static str| {
         Error::internal(pharmakos_proto::said!("the rules table has no `{}`", row))
     };
-    match kind {
+    let weapon = match kind {
         StructureKind::Autocannon => structures
             .and_then(|structures| structures.autocannon.as_ref())
             .and_then(|autocannon| autocannon.weapon.as_ref())
-            .map(|weapon| Some((weapon.range_voxels, None)))
-            .ok_or_else(|| missing("structures.autocannon.weapon.range_voxels")),
-        StructureKind::Mortar => {
-            let weapon = structures
-                .and_then(|structures| structures.mortar.as_ref())
-                .and_then(|mortar| mortar.weapon.as_ref())
-                .ok_or_else(|| missing("structures.mortar.weapon.range_voxels"))?;
-            let blast = weapon
-                .projectile
-                .as_ref()
-                .map(|projectile| projectile.splash_radius_voxels)
-                .ok_or_else(|| {
-                    missing("structures.mortar.weapon.projectile.splash_radius_voxels")
-                })?;
-            Ok(Some((weapon.range_voxels, Some(blast))))
-        }
+            .ok_or_else(|| missing("structures.autocannon.weapon"))?,
+        StructureKind::Mortar => structures
+            .and_then(|structures| structures.mortar.as_ref())
+            .and_then(|mortar| mortar.weapon.as_ref())
+            .ok_or_else(|| missing("structures.mortar.weapon"))?,
         StructureKind::Sentry
         | StructureKind::Generator
         | StructureKind::SurveyPost
         | StructureKind::ResonanceSpire
         | StructureKind::Wall
-        | StructureKind::Cable => Ok(None),
-    }
+        | StructureKind::Cable => return Ok(None),
+    };
+    let blast = weapon
+        .projectile
+        .as_ref()
+        .map(|shell| shell.splash_radius_voxels);
+    Ok(Some((weapon.range_voxels, blast)))
 }
 
 /// The way a Sentry faces as the wire's heading

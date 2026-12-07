@@ -21,7 +21,7 @@
       "severity": "WARNING",
       "path": "/declarative/route/0/interface/rows/1/add_build_target/target/rotation_quarter_turns",
       "message": "the Sentry this target raises will face north, and the Build site at (84, 15), or the way to it, may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.",
-      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
       "suggestions": [
         {
           "title": "Turn the Sentry to face east",

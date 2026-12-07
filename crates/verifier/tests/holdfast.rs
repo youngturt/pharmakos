@@ -483,8 +483,8 @@ fn an_installed_rote_and_a_vouch_are_read_with_the_rote_the_stake_runs() {
     let (message, beginner) = words.first().expect("one");
     assert!(
         beginner.starts_with(
-            "A gun whose rote fires on what moves fires on your own drones too; a kin rote, \
-             such as `sentry.kin`, challenges first and spares them. "
+            "A gun whose rote fires on what moves fires on your own drones too; a kin rote \
+             challenges first and spares them. "
         ),
         "{beginner}"
     );

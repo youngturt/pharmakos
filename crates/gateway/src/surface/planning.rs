@@ -2546,12 +2546,9 @@ fn blueprint_entry(
     reach: u32,
     rules: &pharmakos_sim::rules::RulesTable,
 ) -> Result<Json, Error> {
-    let mut written = vocabulary_entry(entry);
+    let mut fields = vocabulary_fields(entry);
     let Some(kind) = pharmakos_sim::tables::StructureKind::from_blueprint_id(entry.name) else {
-        return Ok(written);
-    };
-    let Json::Object(fields) = &mut written else {
-        return Ok(written);
+        return Ok(Json::Object(fields));
     };
     if kind == pharmakos_sim::tables::StructureKind::Sentry {
         fields.push((
@@ -2571,12 +2568,17 @@ fn blueprint_entry(
             ));
         }
     }
-    Ok(written)
+    Ok(Json::Object(fields))
 }
 
 /// One `gp.api.v1.VocabularyEntry`: `locked` only when it is set, every other
 /// field always written.
 fn vocabulary_entry(entry: &pharmakos_plan_core::vocabulary::Entry) -> Json {
+    Json::Object(vocabulary_fields(entry))
+}
+
+/// [`vocabulary_entry`]'s fields, for a caller that adds its own.
+fn vocabulary_fields(entry: &pharmakos_plan_core::vocabulary::Entry) -> Vec<(String, Json)> {
     let mut fields = vec![
         (String::from("name"), Json::String(entry.name.to_owned())),
         (String::from("title"), Json::String(entry.title.to_owned())),
@@ -2624,7 +2626,7 @@ fn vocabulary_entry(entry: &pharmakos_plan_core::vocabulary::Entry) -> Json {
             )),
         ));
     }
-    Json::Object(fields)
+    fields
 }
 
 /// One `gp.api.v1.RenderedRule`, every field written, the zeros included.

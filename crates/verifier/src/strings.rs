@@ -857,7 +857,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "{gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves \
                   {aims}, your own units included, unless its rote spares them.",
         beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
-                   rote, such as `sentry.kin`, challenges first and spares them. One of your \
+                   rote challenges first and spares them. One of your \
                    beacons may be where this gun fires, and your drones come and go there.",
     },
     Text {
@@ -865,7 +865,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "{gun}{until}, and {what} may cross {area}; your mining drones walk it, and \
                   {kind} fires on whatever moves {aims}, unless its rote spares your units.",
         beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
-                   rote, such as `sentry.kin`, challenges first and spares them. Your mining \
+                   rote challenges first and spares them. Your mining \
                    drones walk between their beacon and the seam, and that walk may pass where \
                    this gun fires.",
     },
@@ -882,7 +882,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   work there, and {kind} fires on whatever moves {aims}, unless its rote spares \
                   your units.",
         beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
-                   rote, such as `sentry.kin`, challenges first and spares them. Your build \
+                   rote challenges first and spares them. Your build \
                    drones walk to each Build site and work there, and one of them may be where \
                    this gun fires.",
     },
@@ -899,7 +899,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   along its run and mend it there, and {kind} fires on whatever moves {aims}, \
                   unless its rote spares your units.",
         beginner: "A gun whose rote fires on what moves fires on your own drones too; a kin \
-                   rote, such as `sentry.kin`, challenges first and spares them. Your build \
+                   rote challenges first and spares them. Your build \
                    drones walk the line between the two Stakes to lay the cable, and part of it \
                    may be where this gun fires.",
     },
@@ -977,9 +977,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "{gun} runs a rote that spares your units, but {what} may lie in {area}; its \
                   shell bursts where it lands, so a shell aimed at a stranger beside your units \
                   may hit them too.",
-        beginner: "A mortar's shell hurts everything near where it lands. Its rote never aims \
-                   at your own units, but a shell aimed at an enemy beside them can still hit \
-                   them.",
+        beginner: "A shell that bursts hurts everything near where it lands. This gun's rote \
+                   never aims at your own units, but a shell aimed at an enemy beside them can \
+                   still hit them.",
     },
 ];
 
@@ -1071,6 +1071,24 @@ pub(crate) const fn fix_kin(gun: Gun) -> Option<&'static str> {
     }
 }
 
+/// The arc warnings' Fix in the warned row's own place: its rote becomes the
+/// gun's kin rote. `None` for the core's gun, whose rote no turn installs.
+#[must_use]
+pub(crate) const fn fix_kin_in_row(gun: Gun) -> Option<&'static str> {
+    match gun {
+        Gun::Sentry => Some(
+            "Install `sentry.kin` in this row in place of its rote: the Sentry challenges first and spares your units",
+        ),
+        Gun::Autocannon => Some(
+            "Install `autocannon.kin` in this row in place of its rote: the autocannon challenges first and spares your units",
+        ),
+        Gun::Mortar => Some(
+            "Install `mortar.kin` in this row in place of its rote: the mortar challenges first and spares your units",
+        ),
+        Gun::Core => None,
+    }
+}
+
 /// The label of a kin rote's first card, as `library/rotes/sentry.kin.jsonc`
 /// writes it: it fires on what moves and has not answered.
 pub const KIN_STRANGER_LABEL: &str = "a stranger moves";
@@ -1081,11 +1099,11 @@ pub const KIN_FRIEND_LABEL: &str = "a friend answers";
 
 /// The arc warnings' `area`: where the gun may fire.
 #[must_use]
-pub(crate) const fn gun_area(gun: Gun) -> &'static str {
-    match gun {
-        Gun::Sentry => "its arc",
-        Gun::Autocannon | Gun::Core => "its reach",
-        Gun::Mortar => "its reach or its shell's blast",
+pub(crate) const fn gun_area(gun: Gun, bursts: bool) -> &'static str {
+    match (gun, bursts) {
+        (Gun::Sentry, _) => "its arc",
+        (Gun::Autocannon | Gun::Mortar | Gun::Core, false) => "its reach",
+        (Gun::Autocannon | Gun::Mortar | Gun::Core, true) => "its reach or its shell's blast",
     }
 }
 
@@ -1303,6 +1321,27 @@ pub fn arc_legs(step: usize, more: usize) -> Said {
         more => pharmakos_proto::said!(
             "your Keybearer's walk to step {}, and {} more legs of the route,",
             step,
+            more
+        ),
+    }
+}
+
+/// `I0008`'s `what` for the seat's own structures in a shell's reach and
+/// blast: the first, by its column, and how many more there are.
+#[must_use]
+pub fn arc_structures(first: (i32, i32), more: usize) -> Said {
+    let (x, y) = first;
+    match more {
+        0 => pharmakos_proto::said!("your structure at ({}, {})", x, y),
+        1 => pharmakos_proto::said!(
+            "your structure at ({}, {}) and one more of your structures",
+            x,
+            y
+        ),
+        more => pharmakos_proto::said!(
+            "your structure at ({}, {}) and {} more of your structures",
+            x,
+            y,
             more
         ),
     }

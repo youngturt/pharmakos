@@ -494,6 +494,7 @@ const CABLE_CASES: &[&str] = &[
     "w0718_a_cable_run_under_a_stake",
     "w0506_a_vouch_at_a_selector",
     "e0521_a_commission_at_an_entered_stake_with_no_vouch",
+    "i0008_a_mortar_that_spares_its_own",
 ];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered

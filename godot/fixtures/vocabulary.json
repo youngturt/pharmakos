@@ -1384,14 +1384,17 @@
         "title": "Autocannon",
         "parameters": [],
         "skeleton_json": "\"autocannon\"",
-        "anchor_shape": "point"
+        "anchor_shape": "point",
+        "reach_voxels": 20
       },
       {
         "name": "mortar",
         "title": "Mortar",
         "parameters": [],
         "skeleton_json": "\"mortar\"",
-        "anchor_shape": "point"
+        "anchor_shape": "point",
+        "reach_voxels": 40,
+        "blast_voxels": 3
       },
       {
         "name": "survey_post",
@@ -1515,19 +1518,30 @@
         "name": "sentry.basic",
         "title": "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.basic\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}"
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.basic\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
       },
       {
         "name": "sentry.kin",
         "title": "install the rote sentry.kin for the machine sentry: card 1, a stranger moves: when something moves in its arc that has not answered its challenge, fire; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.kin\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}"
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.kin\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       },
       {
         "name": "sentry.mark",
         "title": "install the rote sentry.mark for the machine sentry: card 1, mark a stranger: when something moves in its arc that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves in its arc that has not answered its challenge, fire; card 3, a marked stranger: when a contact the network marked is within its reach, in any direction, fire; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
-        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.mark\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}"
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.mark\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       }
     ],
     "rotes_refused": [],

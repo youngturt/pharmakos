@@ -1640,11 +1640,11 @@ W0709  WARNING  schedule, conflicts and staleness  raised at: semantics
 
 W0710  WARNING  schedule, conflicts and staleness  raised at: lint
   {gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves {aims}, your own units included, unless its rote spares them.
-  A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.
 
 W0711  WARNING  schedule, conflicts and staleness  raised at: lint
   {gun}{until}, and {what} may cross {area}; your mining drones walk it, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
-  A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.
 
 W0712  WARNING  schedule, conflicts and staleness  raised at: lint
   {gun}{until}, and {what} may cross {area}; under these rules {kind} fires on its own seat's Keybearer, unless its rote spares it.
@@ -1652,7 +1652,7 @@ W0712  WARNING  schedule, conflicts and staleness  raised at: lint
 
 W0713  WARNING  schedule, conflicts and staleness  raised at: lint
   {gun}{until}, and {what} may lie in {area}; your build drones walk to it and work there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
-  A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.
 
 W0714  WARNING  schedule, conflicts and staleness  raised at: lint
   this Build target names column {x}, {y}, as an earlier Build target of this step does; a seat holds one Build target other than a wall on a column, so this one is not written.
@@ -1660,7 +1660,7 @@ W0714  WARNING  schedule, conflicts and staleness  raised at: lint
 
 W0715  WARNING  schedule, conflicts and staleness  raised at: lint
   {gun}{until}, and {what} may lie in {area}; your build drones lay a cable along its run and mend it there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
-  A gun whose rote fires on what moves fires on your own drones too; a kin rote, such as `sentry.kin`, challenges first and spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be where this gun fires.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be where this gun fires.
 
 W0716  WARNING  schedule, conflicts and staleness  raised at: lint
   `{id}` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.
@@ -1704,7 +1704,7 @@ I0007  INFO  information  raised at: the report builder
 
 I0008  INFO  information  raised at: lint
   {gun} runs a rote that spares your units, but {what} may lie in {area}; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.
-  A mortar's shell hurts everything near where it lands. Its rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.
+  A shell that bursts hurts everything near where it lands. This gun's rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.
 
 ## Shipped doctrines (library/doctrines)
 

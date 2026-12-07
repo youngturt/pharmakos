@@ -32,9 +32,13 @@
 //! The Sentry reads the quarter in front of it out to its gun's range. A gun
 //! with no arc reads all the way round (`MotionInReach`), so its danger is a
 //! circle: the autocannon's range, the core's gun's
-//! (`beacon.core_weapon.range_voxels`), and the mortar's range widened by
-//! its shell's blast (`projectile.splash_radius_voxels`), since a shell aimed
-//! at the edge of its reach bursts past it. A gun with no arc has one facing,
+//! (`beacon.core_weapon.range_voxels`) and the mortar's, each widened by its
+//! shell's blast (`projectile.splash_radius_voxels`) where its weapon's row
+//! gives it a shell, since a shell aimed at the edge of its reach bursts past
+//! it. The sim bursts the shell of any weapon whose row has a projectile, so
+//! the blast is read from the row and not from the kind: under the shipped
+//! rules only the mortar's gun has one, and the sim refuses one on the
+//! Sentry's. A gun with no arc has one facing,
 //! 0, which no row turns: a turn or a Build settings row's target on its
 //! column re-faces nothing and is not read, and it is warned on as it stands.
 //! Its own column is inside its reach (the core's own beacon is in its
@@ -120,15 +124,22 @@
 //!
 //! # A shell that bursts
 //!
-//! A mortar spared that way never aims at the seat's own units, but its
-//! shell bursts where it lands, and a stranger beside them may draw it onto
-//! them (decisions-log item 301 (4)). Such a mortar is noted, a step below
-//! the warnings, with `I0008` naming the first of the seat's beacons, hauls,
-//! Build sites and cable runs within its reach and its blast, one note a
-//! mortar; no Fix, since no rote can aim a shell away from what stands
-//! beside its target. The Keybearer's walk is not read: the sim lands no
-//! shell whose blast its own seat's Keybearer could walk into before it lands
-//! (decisions-log item 304).
+//! A gun with a shell spared that way never aims at the seat's own units,
+//! but its shell bursts where it lands, and a stranger beside them may draw
+//! it onto them (decisions-log item 301 (4)). Such a gun is noted, a step
+//! below the warnings, with `I0008`, but only where a rote it may run holds a
+//! card that fires and that its machine may act on at the grade read: a gun
+//! stood down, or whose firing cards all wait for a grade its Stake may not
+//! hold, lands no shell. The note names the first of the seat's beacons, its
+//! own structures (the gun's own column apart), hauls, Build sites and cable
+//! runs within its reach and its blast, and, under a rules table whose
+//! `structures.sentry_fires_on_own_keybearer` is true, the Keybearer's legs:
+//! the sim's rule that lands no shell whose blast its own seat's Keybearer
+//! could walk into holds only while that row is false (decisions-log items
+//! 302 (4) and 304). One note a facing at most, and no Fix, since no rote can
+//! aim a shell away from what stands beside its target. A structure is read
+//! here and not by the warnings: a card aims only at what moves, and a blast
+//! hits what stands.
 //!
 //! # They say "may"
 //!
@@ -164,10 +175,16 @@
 //!
 //! Where no facing is clear, or the gun has no arc, a warning on a row in a
 //! route step's visit offers the gun's kin rote (`<machine>.kin`, as
-//! `library/rotes/sentry.kin.jsonc` writes the Sentry's), installed first in
-//! that visit, when the snapshot places the visit's Stake: it challenges
-//! first and fires only on what does not answer, so the seat's own are
-//! spared; its cards wait for a vouch, and until one the gun holds its fire.
+//! `library/rotes/sentry.kin.jsonc` writes the Sentry's), when the visit
+//! names, by its handle, the Stake the snapshot homes the gun to: it
+//! challenges first and fires only on what does not answer, so the seat's own
+//! are spared; its cards wait for a vouch, and until one the gun holds its
+//! fire. It is installed first in that visit when every rote a row installs
+//! for that gun at that Stake already spares them; where the one row that
+//! does not is the warned row itself (a turn that installs a rote that fires),
+//! the Fix puts the kin rote in that row's place. Anywhere else a row would
+//! install a rote that fires after the kin rote, and the Fix would change
+//! nothing, so none is offered.
 //!
 //! A warning on a gun that stands has no row to turn, so it offers to
 //! recycle it: a visit to the beacon it is homed to, first in the route,
@@ -260,28 +277,40 @@ impl Gun {
         }
     }
 
+    /// How far round where the gun's shell lands its blast reaches, from its
+    /// weapon's row, or `None` for a gun that fires no shell (the module
+    /// doc's "Every gun").
+    const fn blast(self, limits: &Limits) -> Option<i32> {
+        match self {
+            // The sim's loader refuses a shell on the Sentry's gun: it fires
+            // direct.
+            Gun::Sentry => None,
+            Gun::Autocannon => limits.autocannon_blast_voxels(),
+            Gun::Mortar => limits.mortar_blast_voxels(),
+            Gun::Core => limits.core_blast_voxels(),
+        }
+    }
+
     /// Where the gun may fire, as this pass reads it (the module doc's
     /// "Every gun").
     fn shape(self, limits: &Limits) -> Shape {
-        match self {
-            Gun::Sentry => Shape::Arc(i64::from(limits.sentry_range_voxels())),
-            Gun::Autocannon => Shape::Reach(i64::from(limits.autocannon_range_voxels())),
-            // Two `i32`s: the sum is far inside an `i64`.
-            Gun::Mortar => Shape::Reach(
-                i64::from(limits.mortar_range_voxels())
-                    .wrapping_add(i64::from(limits.mortar_blast_voxels())),
-            ),
-            Gun::Core => Shape::Reach(i64::from(limits.core_range_voxels())),
-        }
+        let range = match self {
+            Gun::Sentry => return Shape::Arc(i64::from(limits.sentry_range_voxels())),
+            Gun::Autocannon => limits.autocannon_range_voxels(),
+            Gun::Mortar => limits.mortar_range_voxels(),
+            Gun::Core => limits.core_range_voxels(),
+        };
+        // Two `i32`s: the sum is far inside an `i64`.
+        Shape::Reach(match self.blast(limits) {
+            Some(blast) => i64::from(range).wrapping_add(i64::from(blast)),
+            None => i64::from(range),
+        })
     }
 
     /// Whether the gun's shell bursts round where it lands, so that a rote
     /// that never aims at the seat's own may still hit them (`I0008`).
-    const fn splashes(self) -> bool {
-        match self {
-            Gun::Mortar => true,
-            Gun::Sentry | Gun::Autocannon | Gun::Core => false,
-        }
+    const fn splashes(self, limits: &Limits) -> bool {
+        self.blast(limits).is_some()
     }
 }
 
@@ -328,10 +357,7 @@ pub(crate) fn run(
     walk::walk(playbook, &mut written);
     let rotes = match snapshot {
         Ok(snapshot) => written.stake_rotes(snapshot),
-        Err(_) => StakeRotes {
-            spared: BTreeSet::new(),
-            until: BTreeMap::new(),
-        },
+        Err(_) => StakeRotes::default(),
     };
     let mut standing = standing(snapshot, scope, limits);
     let mut facings = written.facings(&mut standing, snapshot.as_ref().ok());
@@ -350,6 +376,7 @@ pub(crate) fn run(
                 at: Some(stood.at),
                 turns: stood.facing,
                 home: Some(stood.home),
+                visit: None,
                 source: Source::Standing(
                     route.and_then(|steps| recycle_fix(stood, steps, scope, snapshot)),
                 ),
@@ -361,21 +388,12 @@ pub(crate) fn run(
     // Stake's sparing rote is installed runs that rote, and every rote
     // installed there after it spares them too (the module doc). Such a gun's
     // cards never aim at the seat's own, but a shell that bursts may still
-    // hit them (`I0008`).
-    let (spared, facings): (Vec<Facing>, Vec<Facing>) = facings.into_iter().partition(|facing| {
-        facing.home.is_some_and(|home| {
-            let key = (home, facing.gun);
-            rotes.spared.contains(&key)
-                || rotes
-                    .until
-                    .get(&key)
-                    .and_then(|until| until.place)
-                    .is_some_and(|place| facing.written_from(place))
-        })
-    });
+    // hit them (`I0008`), where a rote it may run fires at all.
+    let (spared, facings): (Vec<Facing>, Vec<Facing>) =
+        facings.into_iter().partition(|facing| rotes.spares(facing));
     let splashed: Vec<Facing> = spared
         .into_iter()
-        .filter(|facing| facing.gun.splashes())
+        .filter(|facing| facing.gun.splashes(limits) && rotes.may_fire(facing))
         .collect();
     if facings.is_empty() && splashed.is_empty() {
         return;
@@ -399,6 +417,11 @@ pub(crate) fn run(
         } else {
             Vec::new()
         },
+        structures: if splashed.is_empty() {
+            Vec::new()
+        } else {
+            own_structures(snapshot, scope, limits)
+        },
     };
     // What a gun on a column may fire on is the same for every facing
     // written for it there: worked out once a column and a shape.
@@ -408,14 +431,14 @@ pub(crate) fn run(
         hazards
             .entry((facing.column, shape))
             .or_insert_with(|| Hazards::of(facing.column, shape, scope, &ground))
-            .report(facing, &rotes, out);
+            .report(facing, &rotes, limits, out);
     }
     for facing in &splashed {
         let shape = facing.gun.shape(limits);
         hazards
             .entry((facing.column, shape))
             .or_insert_with(|| Hazards::of(facing.column, shape, scope, &ground))
-            .splash(facing, out);
+            .splash(facing, limits, out);
     }
 }
 
@@ -432,6 +455,12 @@ struct Facing {
     /// The snapshot id of the Stake the gun is homed to, where the snapshot
     /// and the file say which.
     home: Option<u32>,
+    /// The snapshot id of the Stake the visit of the row that writes this
+    /// facing names by its handle, where the snapshot places it: `None` for a
+    /// facing the snapshot shows, a row of a selector's visit or one at a
+    /// Stake the snapshot does not place. The kin rote's Fix lands at that
+    /// visit, so it is offered only where this is the gun's home.
+    visit: Option<u32>,
     /// What says so.
     source: Source,
 }
@@ -664,6 +693,8 @@ struct Install {
     /// Its step of the route and its row in that step's visit, `None` in a
     /// rule's response.
     place: Option<Place>,
+    /// The JSON Pointer of its row's `rote`.
+    rote_at: String,
 }
 
 /// A row's step of the route and its index among that visit's rows, each
@@ -681,16 +712,66 @@ struct Until {
     basic: bool,
 }
 
+/// Whether a gun at a Stake may fire at all, at the grade read: on its rote
+/// now (its basic rote where none is installed), and on a rote a row of this
+/// playbook installs there for it. A rote whose cards the build cannot read
+/// is read as one that may.
+#[derive(Clone, Copy)]
+struct Firing {
+    now: bool,
+    installs: bool,
+}
+
 /// The Stakes, each with a gun, whose guns of that kind spare the seat's own
 /// units, and, for a Stake and a gun whose rote now may fire on them where
 /// every rote a row installs there for that gun spares them, the first such
-/// row.
+/// row; for every Stake and gun, whether it may fire at all, and the rotes a
+/// row installs there that may fire on the seat's own, by the JSON Pointer of
+/// the row's `rote`.
+#[derive(Default)]
 struct StakeRotes {
     spared: BTreeSet<(u32, Gun)>,
     until: BTreeMap<(u32, Gun), Until>,
+    firing: BTreeMap<(u32, Gun), Firing>,
+    unspared: BTreeMap<(u32, Gun), Vec<String>>,
 }
 
 impl StakeRotes {
+    /// Whether a facing runs only rotes that spare the seat's own units: its
+    /// Stake's every rote does, or the facing is written once the row that
+    /// installs the first sparing rote there has run (the module doc).
+    fn spares(&self, facing: &Facing) -> bool {
+        facing.home.is_some_and(|home| {
+            let key = (home, facing.gun);
+            self.spared.contains(&key)
+                || self
+                    .until
+                    .get(&key)
+                    .and_then(|until| until.place)
+                    .is_some_and(|place| facing.written_from(place))
+        })
+    }
+
+    /// Whether a facing [`StakeRotes::spares`] reads as sparing may still
+    /// fire at all: on its Stake's rote now or a rote a row installs, or,
+    /// for a facing written once the first sparing rote is installed, on a
+    /// rote a row installs. A facing with no Stake, or a Stake this pass did
+    /// not read, is read as one that may: the note is the safer reading.
+    fn may_fire(&self, facing: &Facing) -> bool {
+        let Some(home) = facing.home else {
+            return true;
+        };
+        let key = (home, facing.gun);
+        let Some(firing) = self.firing.get(&key) else {
+            return true;
+        };
+        if self.spared.contains(&key) {
+            firing.now || firing.installs
+        } else {
+            firing.installs
+        }
+    }
+
     /// The warnings' `until` for a facing's Stake and gun: empty where
     /// nothing is said of a later rote.
     fn words(&self, home: Option<u32>, gun: Gun) -> Said {
@@ -714,10 +795,7 @@ impl Written<'_> {
         use pharmakos_sim::holdfast::Grade;
         let seat = self.scope.seat().raw();
         let id_of = |column: Column| crate::recycle::own_beacon_id(snapshot, seat, column);
-        let mut rotes = StakeRotes {
-            spared: BTreeSet::new(),
-            until: BTreeMap::new(),
-        };
+        let mut rotes = StakeRotes::default();
         for (row, id) in snapshot.beacon_id.iter().enumerate() {
             if snapshot.beacon_seat.get(row).copied() != Some(seat)
                 || snapshot.beacon_free.get(row).copied() != Some(0)
@@ -748,28 +826,45 @@ impl Written<'_> {
                 grade = grade.max(Grade::Vouched);
             }
             for gun in GUNS {
+                let machine = gun.machine();
                 let installs: Vec<&Install> = self
                     .installs
                     .iter()
                     .filter(|install| install.gun == gun && here(install.beacon))
                     .collect();
                 let now = installed_cards(snapshot, *id, gun);
-                let now_spares = now.as_ref().is_some_and(|cards| {
-                    spares(
-                        if cards.is_empty() {
-                            gun.machine().basic()
-                        } else {
-                            cards
-                        },
-                        grade,
-                    )
+                let running = now.as_ref().map(|cards| {
+                    if cards.is_empty() {
+                        machine.basic()
+                    } else {
+                        cards.as_slice()
+                    }
                 });
-                let installs_spare = installs.iter().all(|install| {
-                    install
-                        .cards
-                        .as_ref()
-                        .is_some_and(|cards| spares(cards, grade))
-                });
+                let now_spares = running.is_some_and(|cards| spares(machine, cards, grade));
+                let unspared: Vec<String> = installs
+                    .iter()
+                    .filter(|install| {
+                        !install
+                            .cards
+                            .as_ref()
+                            .is_some_and(|cards| spares(machine, cards, grade))
+                    })
+                    .map(|install| install.rote_at.clone())
+                    .collect();
+                let installs_spare = unspared.is_empty();
+                rotes.firing.insert(
+                    (*id, gun),
+                    Firing {
+                        now: running.is_none_or(|cards| fires(machine, cards, grade)),
+                        installs: installs.iter().any(|install| {
+                            install
+                                .cards
+                                .as_ref()
+                                .is_none_or(|cards| fires(machine, cards, grade))
+                        }),
+                    },
+                );
+                rotes.unspared.insert((*id, gun), unspared);
                 if now_spares && installs_spare {
                     rotes.spared.insert((*id, gun));
                     continue;
@@ -813,7 +908,14 @@ impl Written<'_> {
         })
     }
 
-    /// Mark each standing Sentry a `recycle_structure` row of the route takes
+    /// The snapshot id of the seat's own Stake on `beacon`, the column of a
+    /// beacon a visit names by its handle, where the snapshot places one.
+    fn placed(&self, snapshot: Option<&Snapshot>, beacon: Option<Column>) -> Option<u32> {
+        let snapshot = snapshot?;
+        crate::recycle::own_beacon_id(snapshot, self.scope.seat().raw(), beacon?)
+    }
+
+    /// Mark each standing gun a `recycle_structure` row of the route takes
     /// down: one on its column at a beacon that reaches it
     /// ([`Written::reaches`]). A row of a rule's response recycles it only if
     /// the rule fires, and was not collected.
@@ -822,6 +924,11 @@ impl Written<'_> {
             let Some(stood) = standing.get_mut(&recycle.column) else {
                 continue;
             };
+            // The sim recycles a structure, and a core's gun is none: a row
+            // on the core's column takes nothing down there.
+            if stood.gun == Gun::Core {
+                continue;
+            }
             if self.reaches(snapshot, recycle.beacon, stood.home) {
                 stood.silenced = true;
             }
@@ -881,12 +988,10 @@ impl Written<'_> {
                 }
                 Source::Raised(target.path.clone())
             };
-            let home = match (&source, snapshot) {
-                (Source::Reset(_), _) => standing.get(&target.column).map(|stood| stood.home),
-                (_, Some(snapshot)) => target.holder.and_then(|holder| {
-                    crate::recycle::own_beacon_id(snapshot, self.scope.seat().raw(), holder)
-                }),
-                (_, None) => None,
+            let visit = self.placed(snapshot, target.holder);
+            let home = match &source {
+                Source::Reset(_) => standing.get(&target.column).map(|stood| stood.home),
+                Source::Standing(_) | Source::Raised(_) | Source::Turned(_) => visit,
             };
             facings.push(Facing {
                 column: target.column,
@@ -894,6 +999,7 @@ impl Written<'_> {
                 at: target.voxel,
                 turns: target.facing,
                 home,
+                visit,
                 source,
             });
         }
@@ -940,12 +1046,10 @@ impl Written<'_> {
                 },
             };
             if read {
-                let home = match (standing.get(&column), snapshot) {
-                    (Some(stood), _) => Some(stood.home),
-                    (None, Some(snapshot)) => turn.beacon.and_then(|beacon| {
-                        crate::recycle::own_beacon_id(snapshot, self.scope.seat().raw(), beacon)
-                    }),
-                    (None, None) => None,
+                let visit = self.placed(snapshot, turn.beacon);
+                let home = match standing.get(&column) {
+                    Some(stood) => Some(stood.home),
+                    None => visit,
                 };
                 facings.push(Facing {
                     column,
@@ -953,6 +1057,7 @@ impl Written<'_> {
                     at: Some(at),
                     turns: turn.facing,
                     home,
+                    visit,
                     source: Source::Turned(turn.rotation_at.clone()),
                 });
             }
@@ -1030,12 +1135,14 @@ impl Visit for Written<'_> {
             };
             let cards: Option<Vec<pharmakos_sim::rote::Card>> =
                 rote.cards.iter().map(crate::semantics::sim_card).collect();
+            let row_at = pointer::at(&pointer::child(at, "rows"), index);
             self.installs.push(Install {
                 gun,
                 beacon,
                 cards: cards.filter(|cards| !cards.is_empty()),
                 id: rote.id.clone(),
-                place: row_in_route(&pointer::at(&pointer::child(at, "rows"), index)),
+                place: row_in_route(&row_at),
+                rote_at: pointer::child(&pointer::child(&row_at, "install_rote"), "rote"),
             });
         }
         for row in &interface.rows {
@@ -1130,23 +1237,25 @@ const GRADES: [pharmakos_sim::holdfast::Grade; 3] = [
 /// may fire on one of them, by the one definition the arc warnings read
 /// ([`may_fire_on_its_own`]; `gp.api.v1.VocabularyEntry.spares`,
 /// decisions-log items 280 and 299 (12)). It says what the cards aim at, not
-/// where a shell lands (`I0008` is that). Empty for a rote that names no
-/// gun, that holds no card or a card the build cannot read: such a rote is
-/// read as one that may fire, as the warnings read it.
+/// where a shell lands (`I0008` is that). Empty for a rote that holds no card
+/// or a card the build cannot read: such a rote is read as one that may
+/// fire, as the warnings read it. Empty too for a rote whose machine is no
+/// gun, which the Ledger refuses (`E0516`) and which fires on nothing: the
+/// list says "fires at every grade" only of a gun's rote, and every machine
+/// a rote may name is a gun.
 #[must_use]
 pub fn rote_spares(rote: &pharmakos_proto::gp::v1::Rote) -> Vec<pharmakos_sim::holdfast::Grade> {
-    if Machine::from_wire(&rote.machine)
-        .and_then(Gun::of_machine)
-        .is_none()
-    {
+    let Some(machine) =
+        Machine::from_wire(&rote.machine).filter(|machine| Gun::of_machine(*machine).is_some())
+    else {
         return Vec::new();
-    }
+    };
     let cards: Option<Vec<pharmakos_sim::rote::Card>> =
         rote.cards.iter().map(crate::semantics::sim_card).collect();
     match cards {
         Some(cards) if !cards.is_empty() => GRADES
             .into_iter()
-            .filter(|grade| spares(&cards, *grade))
+            .filter(|grade| spares(machine, &cards, *grade))
             .collect(),
         Some(_) | None => Vec::new(),
     }
@@ -1154,11 +1263,31 @@ pub fn rote_spares(rote: &pharmakos_proto::gp::v1::Rote) -> Vec<pharmakos_sim::h
 
 /// Whether `cards`, at `grade`, hold no card the machine may act on that
 /// fires on what moves in the arc or on a contact that answered: the two
-/// readings that can name the seat's own units.
-fn spares(cards: &[pharmakos_sim::rote::Card], grade: pharmakos_sim::holdfast::Grade) -> bool {
-    !cards
-        .iter()
-        .any(|card| card.needs() <= grade && may_fire_on_its_own(*card))
+/// readings that can name the seat's own units. Whether the machine may act
+/// on a card is the sim's one lock ([`pharmakos_sim::rote::lock`]: the
+/// level, the grade and the alg), which the sim, this pass and the
+/// vocabulary all read.
+fn spares(
+    machine: Machine,
+    cards: &[pharmakos_sim::rote::Card],
+    grade: pharmakos_sim::holdfast::Grade,
+) -> bool {
+    !cards.iter().any(|&card| {
+        pharmakos_sim::rote::lock(machine, card, grade).is_ok() && may_fire_on_its_own(card)
+    })
+}
+
+/// Whether `cards`, at `grade`, hold a card the machine may act on that
+/// fires, on anything: a gun whose rote holds none lands no shell.
+fn fires(
+    machine: Machine,
+    cards: &[pharmakos_sim::rote::Card],
+    grade: pharmakos_sim::holdfast::Grade,
+) -> bool {
+    cards.iter().any(|&card| {
+        pharmakos_sim::rote::lock(machine, card, grade).is_ok()
+            && card.act == pharmakos_sim::rote::Act::Fire
+    })
 }
 
 /// Whether a card, acted on, may fire on one of the seat's own units: a
@@ -1589,6 +1718,10 @@ struct Ground<'a> {
     /// The route's legs, each with the step it walks to; empty unless a
     /// gun fires on its own seat's Keybearer.
     legs: Vec<(usize, Leg)>,
+    /// The seat's own structures the snapshot shows, by column: read only
+    /// for a shell's blast (`I0008`), since a card aims only at what moves.
+    /// Empty when no gun's blast is read.
+    structures: Vec<Column>,
 }
 
 /// What lies where one gun may fire, by facing (four for a Sentry, one for a
@@ -1606,6 +1739,9 @@ struct Hazards<'a> {
     legs: Vec<(usize, Facings)>,
     /// Cable runs, by their two Stakes.
     cables: Vec<(String, String, Facings)>,
+    /// The seat's own structures, by column, the gun's own apart: a blast's
+    /// alone, never in [`Hazards::held`].
+    structures: Vec<(Column, Facings)>,
 }
 
 impl<'a> Hazards<'a> {
@@ -1617,7 +1753,18 @@ impl<'a> Hazards<'a> {
             sites: Vec::new(),
             legs: Vec::new(),
             cables: Vec::new(),
+            structures: Vec::new(),
         };
+        for column in &ground.structures {
+            // The gun's own column is the gun.
+            if *column == at {
+                continue;
+            }
+            let facings = facings_that_cover(at, shape, *column);
+            if facings != 0 {
+                hazards.structures.push((*column, facings));
+            }
+        }
         for own in scope.own_beacons() {
             let facings = facings_that_cover(at, shape, (own.at.x, own.at.y));
             if facings != 0 {
@@ -1694,8 +1841,9 @@ impl<'a> Hazards<'a> {
     /// The one Fix a facing's warnings offer (the module doc's "The Fix"): a
     /// Sentry a row writes turned to the first clear facing, when there is
     /// one; otherwise a gun a row writes given a kin rote at the visit that
-    /// writes it; a gun that stands, recycled.
-    fn fix(&self, facing: &Facing) -> Option<(&'static str, String)> {
+    /// writes it, where that changes what it runs; a gun that stands,
+    /// recycled.
+    fn fix(&self, facing: &Facing, rotes: &StakeRotes) -> Option<(&'static str, String)> {
         match &facing.source {
             Source::Standing(recycle) => {
                 let (at, step) = recycle.as_ref()?;
@@ -1712,24 +1860,27 @@ impl<'a> Hazards<'a> {
                 } else {
                     None
                 };
-                turned.or_else(|| kin_fix(facing, at))
+                turned.or_else(|| kin_fix(facing, at, rotes))
             }
         }
     }
 
     /// Emit the warnings for one facing, each with the facing's one Fix,
     /// where there is one.
-    fn report(&self, facing: &Facing, rotes: &StakeRotes, out: &mut Builder) {
+    fn report(&self, facing: &Facing, rotes: &StakeRotes, limits: &Limits, out: &mut Builder) {
         let bit: Facings = 1 << facing.turns;
         let until = rotes.words(facing.home, facing.gun);
         let (path, subject) = subject(facing);
-        let fix = self.fix(facing);
+        let fix = self.fix(facing, rotes);
         let warn = |code: &'static str, what: Said, out: &mut Builder| {
             let mut diag = Diag::new(code, path.clone())
                 .arg("gun", &subject)
                 .arg("until", &until)
                 .arg("what", what)
-                .arg_word("area", strings::gun_area(facing.gun))
+                .arg_word(
+                    "area",
+                    strings::gun_area(facing.gun, facing.gun.splashes(limits)),
+                )
                 .arg_word("kind", strings::gun_kind(facing.gun))
                 .arg_word("aims", strings::gun_aims(facing.gun));
             if let Some(at) = facing.at {
@@ -1789,13 +1940,13 @@ impl<'a> Hazards<'a> {
     }
 
     /// `I0008` for a gun whose shell bursts and whose rote spares the seat's
-    /// own units (decisions-log item 301 (4)): its cards never aim at them,
-    /// but a shell aimed at a stranger beside them may burst over them. One
-    /// note at most a facing, naming the first of the seat's beacons, hauls,
-    /// Build sites and cable runs within its reach and its blast. The
-    /// Keybearer's walk is not read: the sim lands no shell whose blast its
-    /// own seat's Keybearer could walk into (decisions-log item 304).
-    fn splash(&self, facing: &Facing, out: &mut Builder) {
+    /// own units but may fire (decisions-log item 301 (4)): its cards never
+    /// aim at them, but a shell aimed at a stranger beside them may burst over
+    /// them. One note at most a facing, naming the first of the seat's
+    /// beacons, its own structures, hauls, Build sites, cable runs and, where
+    /// the ground holds them, the Keybearer's legs, within its reach and its
+    /// blast (the module doc's "A shell that bursts").
+    fn splash(&self, facing: &Facing, limits: &Limits, out: &mut Builder) {
         let bit: Facings = 1 << facing.turns;
         let more = |count: usize| count.saturating_sub(1);
         let beacons: Vec<&str> = self
@@ -1822,14 +1973,31 @@ impl<'a> Hazards<'a> {
             .filter(|(_, _, facings)| facings & bit != 0)
             .map(|(from, to, _)| (from.as_str(), to.as_str()))
             .collect();
+        let structures: Vec<Column> = self
+            .structures
+            .iter()
+            .filter(|(_, facings)| facings & bit != 0)
+            .map(|(column, _)| *column)
+            .collect();
+        let legs: Vec<usize> = self
+            .legs
+            .iter()
+            .filter(|(_, facings)| facings & bit != 0)
+            .map(|(step, _)| *step)
+            .collect();
         let what = if let Some(first) = beacons.first() {
             strings::arc_beacons(first, more(beacons.len()))
+        } else if let Some(first) = structures.first() {
+            strings::arc_structures(*first, more(structures.len()))
         } else if let Some((beacon, seam)) = hauls.first() {
             strings::arc_hauls(beacon, *seam, more(hauls.len()))
         } else if let Some((site, way)) = sites.first() {
             strings::arc_sites(*site, *way, more(sites.len()))
         } else if let Some((from, to)) = cables.first() {
             strings::arc_cables(from, to, more(cables.len()))
+        } else if let Some(step) = legs.first() {
+            // Steps are numbered from 1 in every message.
+            strings::arc_legs(step.wrapping_add(1), more(legs.len()))
         } else {
             return;
         };
@@ -1837,7 +2005,10 @@ impl<'a> Hazards<'a> {
         let mut diag = Diag::new("I0008", path)
             .arg("gun", subject)
             .arg("what", what)
-            .arg_word("area", strings::gun_area(facing.gun));
+            .arg_word(
+                "area",
+                strings::gun_area(facing.gun, facing.gun.splashes(limits)),
+            );
         if let Some(at) = facing.at {
             diag = diag.map_ref(at);
         }
@@ -1864,23 +2035,38 @@ const KIN_FIRE: &str = "fire";
 /// The act of a kin rote's second card.
 const KIN_HOLD_FIRE: &str = "hold_fire";
 
-/// The Fix that gives a gun a row writes a kin rote: an install row, first
-/// in the visit of the route that writes it, of the gun's kin rote, which
-/// challenges first and fires only on what does not answer, so the seat's
-/// own units are spared (`library/rotes/sentry.kin.jsonc`). `None` for a
-/// row outside a route step's visit, or a visit to a Stake the snapshot does
-/// not place: the Stake the rote would land at is the Push's to bind.
-fn kin_fix(facing: &Facing, at: &str) -> Option<(&'static str, String)> {
+/// The Fix that gives a gun a row writes a kin rote, which challenges first
+/// and fires only on what does not answer, so the seat's own units are
+/// spared (`library/rotes/sentry.kin.jsonc`): an install row, first in the
+/// visit of the route that writes the gun's facing, where every rote a row
+/// installs there for that gun already spares them; or, where the one row
+/// that installs a rote that may fire on them is the warned row itself, the
+/// kin rote in that row's `rote`. `None` for a row outside a route step's
+/// visit, a visit that does not name the gun's home Stake by a handle the
+/// snapshot places (the Stake the rote would land at is the Push's to bind,
+/// or another), and a Stake where another row would install a rote that
+/// fires after the kin rote, so that the Fix changes nothing.
+fn kin_fix(facing: &Facing, at: &str, rotes: &StakeRotes) -> Option<(&'static str, String)> {
     use pharmakos_sim::rote::Reading;
-    facing.home?;
+    let home = facing.home?;
+    if facing.visit != Some(home) {
+        return None;
+    }
     let (step, _) = row_in_route(at)?;
-    let path = pointer::at(
-        &pointer::join(
-            "/declarative/route",
-            &[&step.to_string(), "interface", "rows"],
+    let (path, whole_row) = match rotes.unspared.get(&(home, facing.gun))?.as_slice() {
+        [] => (
+            pointer::at(
+                &pointer::join(
+                    "/declarative/route",
+                    &[&step.to_string(), "interface", "rows"],
+                ),
+                0,
+            ),
+            true,
         ),
-        0,
-    );
+        [only] if Some(only.as_str()) == own_rote(at).as_deref() => (only.clone(), false),
+        _ => return None,
+    };
     let machine = facing.gun.machine();
     let stranger = if machine.has_arc() {
         Reading::UnansweredInArc
@@ -1921,11 +2107,67 @@ fn kin_fix(facing: &Facing, at: &str) -> Option<(&'static str, String)> {
             ]),
         ),
     ]);
+    if !whole_row {
+        // `add` on a member that is there replaces its value (RFC 6902,
+        // section 4.1).
+        return Some((
+            strings::fix_kin_in_row(facing.gun)?,
+            patch_add(&path, &rote),
+        ));
+    }
     let row = Json::Object(vec![(
         "install_rote".to_owned(),
         Json::Object(vec![("rote".to_owned(), rote)]),
     )]);
     Some((strings::fix_kin(facing.gun)?, patch_add(&path, &row)))
+}
+
+/// The JSON Pointer of the `rote` beside a turn written at `at` (an install
+/// row's `turn`), or `None` for a facing no install row writes.
+fn own_rote(at: &str) -> Option<String> {
+    let row = at.strip_suffix("/turn/rotation_quarter_turns")?;
+    row.ends_with("/install_rote")
+        .then(|| pointer::child(row, "rote"))
+}
+
+/// The seat's own structures the snapshot shows standing or going up, by
+/// column, on the map: what a shell's blast may hit (`I0008`). A snapshot
+/// that does not decode shows none.
+fn own_structures(
+    snapshot: &Result<Snapshot, SnapshotError>,
+    scope: &Scope,
+    limits: &Limits,
+) -> Vec<Column> {
+    let Ok(snapshot) = snapshot else {
+        return Vec::new();
+    };
+    let seat = scope.seat().raw();
+    let mut found = Vec::new();
+    for row in 0..snapshot.structure_kind.len() {
+        if snapshot.structure_seat.get(row).copied() != Some(seat)
+            || snapshot.structure_free.get(row).copied() != Some(0)
+            || snapshot.structure_ruined_at.get(row).copied() != Some(NOT_RUINED)
+        {
+            continue;
+        }
+        let Some(start) = row.checked_mul(3) else {
+            continue;
+        };
+        let (Some(x), Some(y)) = (
+            snapshot.structure_pos.get(start),
+            snapshot.structure_pos.get(start.wrapping_add(1)),
+        ) else {
+            continue;
+        };
+        let column = (
+            Fx::from_raw(*x).floor_voxels(),
+            Fx::from_raw(*y).floor_voxels(),
+        );
+        if on_the_map(column, limits) {
+            found.push(column);
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -1934,6 +2176,10 @@ mod tests {
         Column, Gun, Leg, Shape, facings_a_leg_crosses, facings_that_cover, may_fire_on_its_own,
         row_in_route, spares, step_in_route,
     };
+
+    /// The Sentry, as the machine whose cards the unit tests read.
+    const SENTRY: pharmakos_sim::rote::Machine =
+        pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Sentry);
     use pharmakos_sim::holdfast::Grade;
     use pharmakos_sim::rote::{Act, Card, Reading};
 
@@ -1985,10 +2231,10 @@ mod tests {
             card(Reading::Answered, Act::HoldFire),
         ];
         for grade in [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned] {
-            assert!(spares(&kin, grade), "{grade:?}");
-            assert!(spares(&mark, grade), "{grade:?}");
+            assert!(spares(SENTRY, &kin, grade), "{grade:?}");
+            assert!(spares(SENTRY, &mark, grade), "{grade:?}");
             assert!(
-                !spares(&pharmakos_sim::rote::SENTRY_BASIC, grade),
+                !spares(SENTRY, &pharmakos_sim::rote::SENTRY_BASIC, grade),
                 "{grade:?}"
             );
         }
@@ -2193,7 +2439,8 @@ mod tests {
 
     /// Each gun's danger: a Sentry's quarter out to its range, a reach for
     /// the autocannon and the core's gun, and the mortar's reach widened by
-    /// its shell's blast; only the mortar's shell bursts.
+    /// its shell's blast; under the committed rules only the mortar's shell
+    /// bursts, each read from its weapon's row.
     #[test]
     fn each_gun_has_its_shape() {
         let rules = pharmakos_sim::rules::RulesTable::load(std::path::Path::new(
@@ -2212,7 +2459,8 @@ mod tests {
         assert_eq!(
             Gun::Mortar.shape(&limits),
             Shape::Reach(
-                i64::from(limits.mortar_range_voxels()) + i64::from(limits.mortar_blast_voxels())
+                i64::from(limits.mortar_range_voxels())
+                    + i64::from(limits.mortar_blast_voxels().expect("the mortar's shell"))
             )
         );
         assert_eq!(
@@ -2220,9 +2468,9 @@ mod tests {
             Shape::Reach(i64::from(limits.core_range_voxels()))
         );
         assert_eq!(
-            super::GUNS.map(Gun::splashes),
+            super::GUNS.map(|gun| gun.splashes(&limits)),
             [false, false, true, false],
-            "the mortar's shell alone bursts"
+            "under the committed rules the mortar's shell alone bursts"
         );
         for gun in super::GUNS {
             assert_eq!(Gun::of_machine(gun.machine()), Some(gun), "{gun:?}");

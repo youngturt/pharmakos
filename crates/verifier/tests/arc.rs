@@ -28,7 +28,9 @@ use pharmakos_sim::runner::MatchSettings;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::{BeaconId, SeatId, StructureKind};
 use pharmakos_sim::world::{World, WorldConfig};
-use pharmakos_verifier::{FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Scope, verify};
+use pharmakos_verifier::{
+    FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Roll, Scope, StakeHoldfast, verify,
+};
 use std::path::PathBuf;
 
 fn rules() -> RulesTable {
@@ -419,13 +421,33 @@ fn a_raised_autocannon_is_warned_on_its_reach_and_offered_its_kin_rote() {
     assert!(left.is_empty(), "{:?}", said(&left));
 }
 
+/// The seat's core `b_01` entered by the Ledger, so a vouch row there is
+/// one the holdfast pass takes.
+fn entered(scope: Scope) -> Scope {
+    scope
+        .with_holdfast(
+            "b_01",
+            StakeHoldfast {
+                vouched: false,
+                entered: true,
+                roll: Roll::Off,
+            },
+        )
+        .expect("the core is in the scope")
+}
+
+/// The vouch press, as a row.
+const VOUCH: &str = r#"{"press":{"kind":"VOUCH"}}"#;
+
 /// A mortar's shell bursts: unspared it is warned on its reach and its
-/// shell's blast, and spared by its kin rote it is noted (`I0008`), a step
-/// lower, since a shell aimed at a stranger may still burst over the seat's
-/// own.
+/// shell's blast. Spared by its kin rote, whose firing card waits for a
+/// vouch, it holds its fire at an unkeyed Stake and nothing is said; once a
+/// vouch row lets that card fire it is noted (`I0008`), a step lower, since a
+/// shell aimed at a stranger may still burst over the seat's own.
 #[test]
 fn a_mortar_that_spares_its_own_is_noted_for_its_blast() {
     let (snapshot, scope, core) = a_core_alone();
+    let scope = entered(scope);
     let rules = rules();
     let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
     let raw = check(&playbook(&visit(&gun)), &scope, &snapshot, &rules);
@@ -441,8 +463,20 @@ fn a_mortar_that_spares_its_own_is_noted_for_its_blast() {
     );
     assert!(of_codes(&raw, &["I0008"]).is_empty());
 
-    let spared = check(
+    let unkeyed = check(
         &playbook(&visit(&format!("{},{gun}", kin_row("mortar")))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    let quiet = of_codes(
+        &unkeyed,
+        &["W0710", "W0711", "W0712", "W0713", "W0715", "I0008"],
+    );
+    assert!(quiet.is_empty(), "{:?}", said(&quiet));
+
+    let spared = check(
+        &playbook(&visit(&format!("{VOUCH},{},{gun}", kin_row("mortar")))),
         &scope,
         &snapshot,
         &rules,
@@ -452,7 +486,7 @@ fn a_mortar_that_spares_its_own_is_noted_for_its_blast() {
     let note = only(&notes);
     assert_eq!(
         note.path,
-        "/declarative/route/0/interface/rows/1/add_build_target/target"
+        "/declarative/route/0/interface/rows/2/add_build_target/target"
     );
     assert!(
         note.message.starts_with(
@@ -1277,4 +1311,131 @@ fn a_recycle_reads_the_snapshots_structures() {
     assert!(!standing.iter().any(|code| code == "W0503"), "{standing:?}");
     let empty = codes(sentry.x.saturating_add(3), sentry.y.saturating_add(3));
     assert!(empty.iter().any(|code| code == "W0503"), "{empty:?}");
+}
+
+/// A mortar whose rote holds no card that fires stands down: it spares the
+/// seat's own and fires at nothing, so its shell bursts over nobody and no
+/// note is said, vouched or not.
+#[test]
+fn a_mortar_that_stands_down_is_not_noted() {
+    let (snapshot, scope, core) = a_core_alone();
+    let scope = entered(scope);
+    let quiet = r#"{"install_rote":{"rote":{"id":"mortar.quiet","machine":"mortar","cards":[{"label":"hold","when":{"answered":{}},"act":{"hold_fire":{}}}]}}}"#;
+    let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
+    let report = check(
+        &playbook(&visit(&format!("{VOUCH},{quiet},{gun}"))),
+        &scope,
+        &snapshot,
+        &rules(),
+    );
+    let said_here = of_codes(
+        &report,
+        &["W0710", "W0711", "W0712", "W0713", "W0715", "I0008"],
+    );
+    assert!(said_here.is_empty(), "{:?}", said(&said_here));
+}
+
+/// The basic Sentry rote, which fires on whatever moves in its arc.
+const SENTRY_BASIC: &str = r#"{"id":"sentry.basic","machine":"sentry","cards":[{"label":"anything that moves","when":{"motion_in_arc":{}},"act":{"fire":{}}}]}"#;
+
+/// A turn whose own row installs the rote that fires on the seat's own
+/// units, with every facing holding a beacon of the seat's so that no turn
+/// clears it: a kin row added first in the visit would be followed by that
+/// rote, which changes nothing, so the Fix puts the kin rote in that row's
+/// place.
+#[test]
+fn a_turn_whose_own_row_installs_a_rote_that_fires_on_its_own_is_offered_the_kin_rote_in_place() {
+    let (snapshot, scope, sentry) = two_beacons();
+    // The core stands north of the Sentry; three more beacons ring it.
+    let ring = |id: &str, dx: i32, dy: i32| {
+        own(
+            id,
+            MandateKind::Build,
+            (
+                sentry.x.saturating_add(dx),
+                sentry.y.saturating_add(dy),
+                sentry.z,
+            ),
+            false,
+        )
+    };
+    let scope = scope
+        .with_beacon(ring("b_03", 10, 0))
+        .with_beacon(ring("b_04", -10, 0))
+        .with_beacon(ring("b_05", 0, -10));
+    let rules = rules();
+    let row = |turns: u32| {
+        format!(
+            r#"{{"install_rote":{{"rote":{SENTRY_BASIC},"turn":{{"tower":{{"x":{},"y":{},"z":{}}},"rotation_quarter_turns":{turns}}}}}}}"#,
+            sentry.x, sentry.y, sentry.z
+        )
+    };
+    let turned = "/declarative/route/0/interface/rows/0/install_rote/turn/rotation_quarter_turns";
+    let warned: Vec<Arc> = (0..4)
+        .flat_map(|turns| {
+            arcs(&check(
+                &playbook(&visit_at(r#"{"beacon_id":"b_01"}"#, &row(turns))),
+                &scope,
+                &snapshot,
+                &rules,
+            ))
+        })
+        .filter(|arc| arc.path == turned)
+        .collect();
+    let arc = warned.first().expect("some facing of the turn is warned");
+    let (title, patch) = arc.fix.clone().expect("the in-place Fix");
+    assert_eq!(
+        title,
+        "Install `sentry.kin` in this row in place of its rote: the Sentry challenges first and \
+         spares your units"
+    );
+    assert!(
+        patch.starts_with(
+            r#"[{"op":"add","path":"/declarative/route/0/interface/rows/0/install_rote/rote","value":{"id":"sentry.kin","#
+        ),
+        "{patch}"
+    );
+}
+
+/// A gun raised at a visit the file leaves to the Push (a selector) has a
+/// home the Push binds: the kin rote's Fix would land at a Stake the Ledger
+/// cannot name, so the warning carries none.
+#[test]
+fn a_gun_raised_at_a_chosen_beacon_is_warned_with_no_kin_fix() {
+    let (snapshot, scope, core) = a_core_alone();
+    let gun = target("autocannon", core.x.saturating_add(6), core.y, 0);
+    let found = arcs(&check(
+        &playbook(&visit_at(r#"{"safest":{}}"#, &gun)),
+        &scope,
+        &snapshot,
+        &rules(),
+    ));
+    for arc in &found {
+        assert_eq!(arc.fix, None, "{:?}", said(&found));
+    }
+}
+
+/// A recycle row on the core's own column takes nothing down: the core is
+/// no structure. An armed core's gun stays warned beside it.
+#[test]
+fn a_recycle_on_the_cores_column_leaves_an_armed_core_warned() {
+    let (snapshot, scope, core) = a_core_alone();
+    let fire = r#"{"install_rote":{"rote":{"id":"core.fire","machine":"core","cards":[{"label":"anything moves","when":{"motion_in_reach":{}},"act":{"fire":{}}}]}}}"#;
+    let recycle = format!(
+        r#"{{"recycle_structure":{{"structure":{{"x":{},"y":{},"z":{}}}}}}}"#,
+        core.x, core.y, core.z
+    );
+    let found = arcs(&check(
+        &playbook(&visit(&format!("{fire},{recycle}"))),
+        &scope,
+        &snapshot,
+        &rules(),
+    ));
+    let arc = only(&found);
+    assert_eq!((arc.code.as_str(), arc.path.as_str()), ("W0710", ""));
+    assert!(
+        arc.message.starts_with("your core's gun at ("),
+        "{}",
+        arc.message
+    );
 }

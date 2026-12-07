@@ -138,3 +138,38 @@ fn a_gun_with_no_arc_says_its_reach_and_a_mortar_its_blast() {
     assert_eq!((sentry.1, sentry.2), (None, None));
     assert_eq!(reach("generator"), (None, None, None));
 }
+
+/// The three fields stand only where they mean something: `spares` on a
+/// rote's entry, the reach and the blast on a blueprint's. Every other list
+/// carries none of them.
+#[test]
+fn no_other_entry_carries_a_rotes_spares_or_a_guns_reach() {
+    let words = vocabulary();
+    let others = words
+        .families
+        .iter()
+        .flat_map(|family| family.predicates.iter())
+        .chain(&words.mandates)
+        .chain(&words.steps)
+        .chain(&words.queue_blueprints)
+        .chain(&words.groups);
+    for entry in others {
+        assert_eq!(
+            (&entry.spares, entry.reach_voxels, entry.blast_voxels),
+            (&Vec::new(), None, None),
+            "{}",
+            entry.name
+        );
+    }
+    for entry in &words.blueprints {
+        assert!(entry.spares.is_empty(), "{}", entry.name);
+    }
+    for entry in &words.rotes {
+        assert_eq!(
+            (entry.reach_voxels, entry.blast_voxels),
+            (None, None),
+            "{}",
+            entry.name
+        );
+    }
+}

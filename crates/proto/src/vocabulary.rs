@@ -13,6 +13,10 @@
 use crate::gp::api::v1::VocabularyEntry;
 use crate::gp::api::v1::view_entity::Grade;
 
+/// How many grades there are: `Unkeyed`, `Vouched` and `Commissioned`, so a
+/// list that rises holds at most this many.
+pub const GRADES: usize = 3;
+
 /// Why an entry's `spares` is not a list of grades rising.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SparesFault {
@@ -33,7 +37,9 @@ pub enum SparesFault {
 /// [`SparesFault`]: the first value that is unset or unknown, or that does
 /// not rise above the one before it.
 pub fn spares(entry: &VocabularyEntry) -> Result<Vec<Grade>, SparesFault> {
-    let mut grades: Vec<Grade> = Vec::with_capacity(entry.spares.len());
+    // Room for the grades there are, not for the list sent: a fourth value
+    // repeats, falls or names no grade, so a long list fails by index 3.
+    let mut grades: Vec<Grade> = Vec::with_capacity(GRADES);
     for (index, value) in entry.spares.iter().enumerate() {
         let grade = Grade::try_from(*value).map_err(|_| SparesFault::Unknown(index))?;
         if grade == Grade::Unspecified {
