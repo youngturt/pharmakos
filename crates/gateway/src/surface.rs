@@ -956,7 +956,8 @@ impl Surface {
     }
 
     /// Name `seat` in captions by `title`: the host's word for a seat a
-    /// built-in operator plays ([`crate::serve::BuiltInSeat::title`]).
+    /// built-in operator plays, the title of the doctrine the config line
+    /// chose for it, or the operator's own ([`crate::serve::BuiltInSeat::title`]).
     pub fn set_seat_title(&mut self, seat: SeatId, title: crate::strings::SeatTitle) {
         match self.seat_titles.iter_mut().find(|(held, _)| *held == seat) {
             Some((_, held)) => *held = title,
@@ -965,16 +966,16 @@ impl Surface {
     }
 
     /// `seat`'s name in a caption: its title where the host gave one, else
-    /// "Seat N"; a title another seat holds too is told apart by the seat's
-    /// number ("Easy (Seat 2)").
-    fn seat_title(&self, seat: SeatId) -> String {
+    /// "Seat N"; a title whose words another seat's title says too is told
+    /// apart by the seat's number ("Easy (Seat 2)", "Raider (Seat 1)").
+    pub(crate) fn seat_title(&self, seat: SeatId) -> String {
         match self.seat_titles.iter().find(|(held, _)| *held == seat) {
             Some((_, title)) => {
                 let shared = self
                     .seat_titles
                     .iter()
-                    .any(|(other, held)| *other != seat && held == title);
-                crate::strings::titled_seat(*title, seat, shared)
+                    .any(|(other, held)| *other != seat && held.words() == title.words());
+                crate::strings::titled_seat(title, seat, shared)
             }
             None => crate::strings::untitled_seat(seat),
         }

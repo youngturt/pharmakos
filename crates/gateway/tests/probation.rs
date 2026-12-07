@@ -1805,7 +1805,7 @@ fn a_sentrys_fire_reaches_the_view_the_feed_the_memo_the_recap_and_a_resume() {
             .filter(|text| text.ends_with(&format!("(motion in arc) at {whose}.")))
             .count()
     };
-    let (own, other) = (on("its own seat's Scout"), on("another seat's Raider"));
+    let (own, other) = (on("its own seat's scout"), on("another seat's raider"));
     assert!(own >= 1 && other >= 1, "{fire:?}");
     assert_eq!(own.saturating_add(other), fire.len(), "{fire:?}");
     assert_eq!(
