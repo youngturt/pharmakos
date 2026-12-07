@@ -18,6 +18,8 @@
 LICENSE                 @thomvisser-ux
 /AGENTS.md              @thomvisser-ux
 /CLAUDE.md              @thomvisser-ux
+/docs/agents/           @thomvisser-ux
+/.claude/rules/         @thomvisser-ux
 /docs/design/           @thomvisser-ux
 /rust-toolchain.toml    @thomvisser-ux
 /.cargo/                @thomvisser-ux
