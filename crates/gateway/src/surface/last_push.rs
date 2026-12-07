@@ -78,7 +78,7 @@
 //!   segment's drops in a `u64` with a checked add, so every value the codec
 //!   reads is one it could have held, and none is refused past it.
 
-use super::{DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, Surface};
+use super::{BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, Surface};
 use crate::error::Error;
 use crate::feed::{Event, Kind, Witnesses};
 use crate::fog::Audience;
@@ -646,10 +646,58 @@ fn check_facts(
             ticks
         )));
     }
-    match &facts.sentry_fire {
-        Some(rows) => check_sentry_fire(rows, world_seats, most, ticks),
+    if let Some(rows) = &facts.sentry_fire {
+        check_sentry_fire(rows, world_seats, most, ticks)?;
+    }
+    match &facts.blast_own {
+        Some(rows) => check_blast_own(rows, world_seats, most, ticks),
         None => Ok(()),
     }
+}
+
+/// The own blasts in the recap's record (M3; the module doc's bounds): the
+/// rows as the live gateway builds them, from an ordered map by seat and
+/// armament of counts that each start at one shell, each shell holding at
+/// least one of the seat's own, and no more shells than the segment has
+/// lines.
+fn check_blast_own(
+    rows: &[BlastOwn],
+    world_seats: &[SeatId],
+    most: u64,
+    ticks: u32,
+) -> Result<(), Error> {
+    let key = |row: &BlastOwn| (row.seat.raw(), row.armament);
+    let ordered = rows
+        .windows(2)
+        .all(|pair| matches!(pair, [a, b] if key(a) < key(b)));
+    let named = rows
+        .iter()
+        .all(|row| pharmakos_sim::tables::Armament::from_id(row.armament).is_some());
+    let counted = rows
+        .iter()
+        .all(|row| row.shells > 0 && row.hits >= row.shells);
+    if !ordered || !named || !counted || !rows.iter().all(|row| world_seats.contains(&row.seat)) {
+        return Err(damaged(
+            "its recap's own blasts are not a row a seat of this match and armament, each once \
+             and in order, an armament this build names, with a count of shells and at least \
+             one hit a shell",
+        ));
+    }
+    let mut shells: u64 = 0;
+    for row in rows {
+        shells = shells
+            .checked_add(u64::from(row.shells))
+            .ok_or_else(|| damaged("its recap holds more own blasts than a count holds"))?;
+    }
+    if shells > most {
+        return Err(damaged(said!(
+            "its recap holds {} own blasts, past the {} a segment of {} ticks can report",
+            shells,
+            most,
+            ticks
+        )));
+    }
+    Ok(())
 }
 
 /// The Sentries' fire in the recap's record (the module doc's bounds): the
@@ -661,7 +709,7 @@ fn check_sentry_fire(
     most: u64,
     ticks: u32,
 ) -> Result<(), Error> {
-    let key = |row: &SentryFire| (row.seat.raw(), row.at, row.card, row.reading);
+    let key = |row: &SentryFire| (row.seat.raw(), row.at, row.machine, row.card, row.reading);
     let ordered = rows
         .windows(2)
         .all(|pair| matches!(pair, [a, b] if key(a) < key(b)));
@@ -672,16 +720,20 @@ fn check_sentry_fire(
     let readings = rows
         .iter()
         .all(|row| pharmakos_sim::rote::Reading::from_id(row.reading).is_some());
+    let machines = rows
+        .iter()
+        .all(|row| pharmakos_sim::rote::Machine::from_id(row.machine).is_some());
     if !ordered
         || !cards
         || !counted
         || !readings
+        || !machines
         || !rows.iter().all(|row| world_seats.contains(&row.seat))
     {
         return Err(damaged(
-            "its recap's Sentry fire is not a row a seat of this match, place, card and \
-             reading, each once and in order, a card a rote holds and a reading this build \
-             names, with a count",
+            "its recap's gun fire is not a row a seat of this match, place, machine, card and \
+             reading, each once and in order, a machine and a reading this build names and a \
+             card a rote holds, with a count",
         ));
     }
     let mut openings: u64 = 0;
@@ -689,11 +741,11 @@ fn check_sentry_fire(
         openings = openings
             .checked_add(u64::from(row.own))
             .and_then(|sum| sum.checked_add(u64::from(row.other)))
-            .ok_or_else(|| damaged("its recap holds more Sentry openings than a count holds"))?;
+            .ok_or_else(|| damaged("its recap holds more gun openings than a count holds"))?;
     }
     if openings > most {
         return Err(damaged(said!(
-            "its recap holds {} Sentry openings, past the {} a segment of {} ticks can report",
+            "its recap holds {} gun openings, past the {} a segment of {} ticks can report",
             openings,
             most,
             ticks
@@ -709,7 +761,7 @@ fn check_sentry_fire(
 /// Whether a record of `format_version` names each line's place (version 7 and later,
 /// decisions-log item 279).
 const fn names_places(format_version: u32) -> bool {
-    names_readings(format_version) && format_version != crate::save::PLACE_ABSENT
+    format_version > crate::save::PLACE_ABSENT
 }
 
 fn render_feed(feed: &SavedFeed, format_version: u32) -> Json {
@@ -981,13 +1033,40 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
             }),
         ));
     }
+    // Format version 10's member (M3): the count, or `null` for a record
+    // that holds none (one read from an older save). Under an older stamp it
+    // is written as that version wrote it, with no member; a count is never
+    // left out, and is refused when read as one that version never wrote.
+    if names_machines(format_version) || facts.blast_own.is_some() {
+        members.push((
+            "blast_own",
+            nullable(facts.blast_own.as_deref(), render_blast_own),
+        ));
+    }
     object(members)
+}
+
+/// The record's own blasts (format version 10), a row a seat and armament.
+fn render_blast_own(rows: &[BlastOwn]) -> Json {
+    Json::Array(
+        rows.iter()
+            .map(|blast| {
+                object(vec![
+                    ("seat", seat_json(blast.seat)),
+                    ("armament", unsigned(blast.armament)),
+                    ("shells", unsigned(blast.shells)),
+                    ("hits", unsigned(blast.hits)),
+                ])
+            })
+            .collect(),
+    )
 }
 
 /// The record's count of Sentry fire, a row a seat, place, card and, from
 /// format version 6, the card's reading.
 fn render_sentry_fire(rows: &[SentryFire], format_version: u32) -> Json {
     let with_reading = names_readings(format_version);
+    let with_machine = names_machines(format_version);
     Json::Array(
         rows.iter()
             .map(|fire| {
@@ -997,8 +1076,13 @@ fn render_sentry_fire(rows: &[SentryFire], format_version: u32) -> Json {
                         "at",
                         Json::Array(fire.at.iter().map(|axis| signed(*axis)).collect()),
                     ),
-                    ("card", unsigned(fire.card)),
                 ];
+                // A row an older version wrote is a Sentry's, so the member
+                // is written under an older stamp only when it is not.
+                if with_machine || fire.machine != SENTRY {
+                    members.push(("machine", unsigned(fire.machine)));
+                }
+                members.push(("card", unsigned(fire.card)));
                 if with_reading {
                     members.push(("reading", unsigned(fire.reading)));
                 }
@@ -1014,22 +1098,37 @@ fn render_sentry_fire(rows: &[SentryFire], format_version: u32) -> Json {
 /// reading: from version 6 (S4's slice 2). Before it every card read motion
 /// in the arc, the one reading those builds had.
 const fn names_readings(format_version: u32) -> bool {
-    format_version != crate::save::FIRST_ROUND_ABSENT
-        && format_version != crate::save::SENTRY_FIRE_ABSENT
-        && format_version != crate::save::LAST_PUSH_ABSENT
+    format_version > crate::save::FIRST_ROUND_ABSENT
 }
+
+/// Whether a record of `format_version` names each gun fire row's machine
+/// and counts own blasts: from version 10 (M3). Before it the one gun that
+/// ran a rote was the Sentry.
+const fn names_machines(format_version: u32) -> bool {
+    format_version > crate::save::GUN_FIRE_ABSENT
+}
+
+/// The Sentry's machine id, which every row an older version wrote names.
+const SENTRY: u8 =
+    pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Sentry).id();
 
 /// Read the record's count of Sentry fire: each row's shape. Its bounds are
 /// [`check_sentry_fire`]'s, against the match.
 fn parse_sentry_fire(listed: &[Json], format_version: u32) -> Result<Vec<SentryFire>, Error> {
     let with_reading = names_readings(format_version);
+    let with_machine = names_machines(format_version);
     let mut rows = Vec::new();
     for row in listed {
-        if with_reading {
-            only_keys(row, &["seat", "at", "card", "reading", "own", "other"])?;
-        } else {
-            only_keys(row, &["seat", "at", "card", "own", "other"])?;
+        let mut keys = vec!["seat", "at"];
+        if with_machine {
+            keys.push("machine");
         }
+        keys.push("card");
+        if with_reading {
+            keys.push("reading");
+        }
+        keys.extend(["own", "other"]);
+        only_keys(row, &keys)?;
         let [x, y, z] = array_at(row, "at")? else {
             return Err(damaged(
                 "its recap names a Sentry's place that is not three whole numbers",
@@ -1038,6 +1137,12 @@ fn parse_sentry_fire(listed: &[Json], format_version: u32) -> Result<Vec<SentryF
         rows.push(SentryFire {
             seat: seat_of(member(row, "seat")?)?,
             at: [i32_of(x, "at")?, i32_of(y, "at")?, i32_of(z, "at")?],
+            // A row before version 10 was the one gun that ran a rote then.
+            machine: if with_machine {
+                fits(member(row, "machine")?, "machine")?
+            } else {
+                SENTRY
+            },
             card: fits(member(row, "card")?, "card")?,
             // A version-5 row was written by the one reading that build had.
             reading: if with_reading {
@@ -1062,6 +1167,9 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     ];
     if counted {
         keys.push("sentry_fire");
+    }
+    if names_machines(format_version) {
+        keys.push("blast_own");
     }
     only_keys(value, &keys)?;
     let seated = |key: &str| -> Result<Vec<&Json>, Error> {
@@ -1134,14 +1242,7 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
             },
         ));
     }
-    let sentry_fire = if counted && !matches!(member(value, "sentry_fire")?, Json::Null) {
-        Some(parse_sentry_fire(
-            array_at(value, "sentry_fire")?,
-            format_version,
-        )?)
-    } else {
-        None
-    };
+    let (sentry_fire, blast_own) = parse_gun_fire(value, format_version)?;
     Ok(RecapFacts {
         round: u32_of(member(value, "round")?, "round")?,
         ticks: u32_of(member(value, "ticks")?, "ticks")?,
@@ -1152,7 +1253,55 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         dropped: u64_of(member(value, "dropped")?, "dropped")?,
         tallies,
         sentry_fire,
+        blast_own,
     })
+}
+
+/// A record's two counts of gun fire, as [`parse_gun_fire`] reads them.
+type GunFire = (Option<Vec<SentryFire>>, Option<Vec<BlastOwn>>);
+
+/// The record's two counts of gun fire: the openings (from format version 5)
+/// and the own blasts (from version 10), each `None` where the version kept
+/// none or the record holds `null`.
+fn parse_gun_fire(value: &Json, format_version: u32) -> Result<GunFire, Error> {
+    let counted = format_version != crate::save::SENTRY_FIRE_ABSENT;
+    let sentry_fire = if counted && !matches!(member(value, "sentry_fire")?, Json::Null) {
+        Some(parse_sentry_fire(
+            array_at(value, "sentry_fire")?,
+            format_version,
+        )?)
+    } else {
+        None
+    };
+    let blast_own =
+        if names_machines(format_version) && !matches!(member(value, "blast_own")?, Json::Null) {
+            Some(parse_blast_own(array_at(value, "blast_own")?)?)
+        } else {
+            None
+        };
+    Ok((sentry_fire, blast_own))
+}
+
+/// Read the record's own blasts: each row's shape, the list held to a
+/// match's seats times the armaments a byte names before each row is read.
+/// Its bounds are [`check_blast_own`]'s, against the match.
+fn parse_blast_own(listed: &[Json]) -> Result<Vec<BlastOwn>, Error> {
+    if listed.len() > 8 * 256 {
+        return Err(damaged(
+            "its recap lists more own blasts than a match's seats and armaments can hold",
+        ));
+    }
+    let mut rows = Vec::with_capacity(listed.len());
+    for row in listed {
+        only_keys(row, &["seat", "armament", "shells", "hits"])?;
+        rows.push(BlastOwn {
+            seat: seat_of(member(row, "seat")?)?,
+            armament: fits(member(row, "armament")?, "armament")?,
+            shells: u32_of(member(row, "shells")?, "shells")?,
+            hits: u32_of(member(row, "hits")?, "hits")?,
+        });
+    }
+    Ok(rows)
 }
 
 // -------------------------------------------------------------------------
@@ -1569,6 +1718,7 @@ mod tests {
         super::SentryFire {
             seat: SeatId::new(seat),
             at,
+            machine: super::SENTRY,
             card,
             reading: pharmakos_sim::rote::Reading::MotionInArc.id(),
             own,
@@ -1595,8 +1745,148 @@ mod tests {
             dropped: 0,
             tallies: Vec::new(),
             sentry_fire: Some(rows.clone()),
+            blast_own: None,
         };
         (rows, facts)
+    }
+
+    /// M3: under format version 10 each row names its machine, and the
+    /// record's own blasts go through the codec as they are, in the text
+    /// this test pins; a version-9 record names no machine (each row read
+    /// as a Sentry's) and holds no own-blast count, and neither version
+    /// reads the other's shape.
+    #[test]
+    fn every_gun_is_named_and_own_blasts_are_counted_from_version_10() {
+        use super::{BlastOwn, parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::{Armament, StructureKind};
+        let (mut rows, facts) = facts_with_sentry_fire();
+        if let Some(row) = rows.get_mut(1) {
+            row.machine = Machine::Core.id();
+        }
+        let blasts = vec![
+            BlastOwn {
+                seat: SeatId::new(0),
+                armament: Armament::Structure(StructureKind::Mortar).id(),
+                shells: 2,
+                hits: 3,
+            },
+            BlastOwn {
+                seat: SeatId::new(1),
+                armament: Armament::Core.id(),
+                shells: 1,
+                hits: 1,
+            },
+        ];
+        let facts = super::RecapFacts {
+            sentry_fire: Some(rows),
+            blast_own: Some(blasts),
+            ..facts
+        };
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::GUN_FIRE_ABSENT;
+        let rendered = render_facts(&facts, now);
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        let compact = |value: &Json| {
+            pharmakos_proto::json::write(value)
+                .split_whitespace()
+                .collect::<String>()
+        };
+        let listed = |member: &str| match rendered.get(member) {
+            Some(Json::Array(listed)) => listed.iter().map(compact).collect::<Vec<String>>(),
+            other => panic!("{member} is a list: {other:?}"),
+        };
+        assert_eq!(
+            listed("sentry_fire").get(..2),
+            Some(
+                &[
+                    String::from(
+                        r#"{"seat":0,"at":[-3,9,7],"machine":7,"card":1,"reading":1,"own":2,"other":0}"#
+                    ),
+                    String::from(
+                        r#"{"seat":0,"at":[20,5,7],"machine":0,"card":1,"reading":1,"own":1,"other":4}"#
+                    ),
+                ][..]
+            )
+        );
+        assert_eq!(
+            listed("blast_own"),
+            vec![
+                String::from(r#"{"seat":0,"armament":35,"shells":2,"hits":3}"#),
+                String::from(r#"{"seat":1,"armament":1,"shells":1,"hits":1}"#),
+            ]
+        );
+        // Version 9's shape: a Sentry's row with no machine and no own-blast
+        // member, read back as a Sentry's with the count absent.
+        let (_, sentries) = facts_with_sentry_fire();
+        let ninth = render_facts(&sentries, before);
+        assert!(ninth.get("blast_own").is_none());
+        let first = match ninth.get("sentry_fire") {
+            Some(Json::Array(listed)) => listed.first().map(compact),
+            other => panic!("the count is a list: {other:?}"),
+        };
+        assert_eq!(
+            first.as_deref(),
+            Some(r#"{"seat":0,"at":[-3,9,7],"card":1,"reading":1,"own":2,"other":0}"#)
+        );
+        assert_eq!(
+            parse_facts(&ninth, before).expect("version 9 reads"),
+            sentries
+        );
+        // This build writes such a record on as `null`.
+        let carried = render_facts(&sentries, now);
+        assert_eq!(carried.get("blast_own"), Some(&Json::Null));
+        assert_eq!(parse_facts(&carried, now).expect("it reads back"), sentries);
+        for (text, version, why) in [
+            (
+                &ninth,
+                now,
+                "version 10 requires the member and the machines",
+            ),
+            (&rendered, before, "version 9 never wrote either"),
+        ] {
+            assert_eq!(
+                parse_facts(text, version).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+    }
+
+    /// The own blasts the live gateway could not have built are refused as
+    /// damaged: out of order, a row twice, an armament this build does not
+    /// name, a shell that hit nothing of the seat's own, a seat outside the
+    /// match, and more blasts than the segment has lines.
+    #[test]
+    fn a_damaged_list_of_own_blasts_is_refused() {
+        use super::{BlastOwn, check_blast_own};
+        let row = |seat: u8, armament: u8, shells: u32, hits: u32| BlastOwn {
+            seat: SeatId::new(seat),
+            armament,
+            shells,
+            hits,
+        };
+        let seats = [SeatId::new(0), SeatId::new(1)];
+        let good = [row(0, 1, 2, 2), row(0, 0x23, 1, 4), row(1, 1, 3, 3)];
+        check_blast_own(&good, &seats, 6, 200).expect("six blasts in six lines");
+        for (rows, most, why) in [
+            (vec![row(1, 1, 1, 1), row(0, 1, 1, 1)], 6, "out of order"),
+            (vec![row(0, 1, 1, 1), row(0, 1, 1, 1)], 6, "a row twice"),
+            (vec![row(0, 0, 1, 1)], 6, "no armament"),
+            (vec![row(0, 1, 2, 1)], 6, "a shell that hit nothing"),
+            (vec![row(0, 1, 0, 0)], 6, "no shell"),
+            (vec![row(2, 1, 1, 1)], 6, "a seat outside the match"),
+            (good.to_vec(), 5, "more blasts than lines"),
+        ] {
+            assert_eq!(
+                check_blast_own(&rows, &seats, most, 200)
+                    .expect_err(why)
+                    .code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
     }
 
     /// S4's slice 1: the recap's Sentry fire goes through the save's codec as
@@ -1625,10 +1915,10 @@ mod tests {
         assert_eq!(
             listed.iter().map(compact).collect::<Vec<String>>(),
             vec![
-                r#"{"seat":0,"at":[-3,9,7],"card":1,"reading":1,"own":2,"other":0}"#,
-                r#"{"seat":0,"at":[20,5,7],"card":1,"reading":1,"own":1,"other":4}"#,
-                r#"{"seat":0,"at":[20,5,7],"card":2,"reading":1,"own":0,"other":1}"#,
-                r#"{"seat":1,"at":[3,9,7],"card":8,"reading":1,"own":1,"other":0}"#,
+                r#"{"seat":0,"at":[-3,9,7],"machine":7,"card":1,"reading":1,"own":2,"other":0}"#,
+                r#"{"seat":0,"at":[20,5,7],"machine":7,"card":1,"reading":1,"own":1,"other":4}"#,
+                r#"{"seat":0,"at":[20,5,7],"machine":7,"card":2,"reading":1,"own":0,"other":1}"#,
+                r#"{"seat":1,"at":[3,9,7],"machine":7,"card":8,"reading":1,"own":1,"other":0}"#,
             ]
         );
         // Version 5's rows name no reading (S4's slice 2's member), and
@@ -1698,7 +1988,7 @@ mod tests {
             error.message().to_owned()
         };
         assert!(
-            refused(&rows, 8).contains("9 Sentry openings, past the 8"),
+            refused(&rows, 8).contains("9 gun openings, past the 8"),
             "one opening more than the segment has lines"
         );
         let mut swapped = rows.clone();
@@ -1720,7 +2010,7 @@ mod tests {
             ),
         ] {
             assert!(
-                refused(&damaged, 1_000).contains("its recap's Sentry fire is not"),
+                refused(&damaged, 1_000).contains("its recap's gun fire is not"),
                 "{why}"
             );
         }

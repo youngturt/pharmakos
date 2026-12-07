@@ -927,8 +927,8 @@ fn may_fire_on_its_own(card: pharmakos_sim::rote::Card) -> bool {
         Act::HoldFire | Act::Mark => false,
     };
     let finds_its_own = match card.when {
-        Reading::MotionInArc | Reading::Answered => true,
-        Reading::UnansweredInArc | Reading::MarkedInRange => false,
+        Reading::MotionInArc | Reading::MotionInReach | Reading::Answered => true,
+        Reading::UnansweredInArc | Reading::UnansweredInReach | Reading::MarkedInRange => false,
     };
     fires && finds_its_own
 }

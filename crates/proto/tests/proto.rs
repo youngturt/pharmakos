@@ -1233,9 +1233,16 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 13,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, and revision 13 the mark's time"
+        table.revision, 14,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, and revision 14 the stood-down guns' draw"
     );
+    // Revision 14 (M3; decisions-log item 302 (9)): a stood-down gun's draw,
+    // on the two guns that draw from the grid, and on no other kind.
+    let structures = table.structures.as_ref().expect("the structures block");
+    let idle = |row: Option<&rules_table::StructureKind>| row.expect("the kind's row").idle_draw_kw;
+    assert_eq!(idle(structures.mortar.as_ref()), Some(1));
+    assert_eq!(idle(structures.sentry.as_ref()), Some(1));
+    assert_eq!(idle(structures.autocannon.as_ref()), None);
 
     let pathing = table.pathing.expect("the pathing block");
     assert_eq!(

@@ -190,6 +190,14 @@ const HARNESS_WORK_BUDGET: u32 = 1_000_000;
 /// and not in the rules table.
 const BEACON_TABLE_ROOM: u32 = 40;
 
+/// How many guns a world of `seats` seats can stand at once: a gun on every
+/// row of the structure table and every seat's core (M3: every gun runs a
+/// rote and challenges; decisions-log item 299). The holdfast table's room
+/// for machines.
+pub(crate) fn machine_room_of(seats: usize) -> usize {
+    crate::math::index::row(STRUCTURE_TABLE_ROOM).saturating_add(seats)
+}
+
 /// PLACEHOLDER: the world total of units a match may fabricate on top of the starting force, shared equally per seat — owner, at S3's demo (item 152 (1) 2), kept by `tune3` with no balance re-run under item 213's answer 22, at G3'-real's certified 300 / 40 / 120 (g3r #147; ruling 7 of S1's stage demo, decisions-log item 139 (1), kept the total and the per-seat split for S1; register S1-37).
 ///
 /// Item 63 fixes the world total at **300 units**; since S1 each seat may
@@ -1725,7 +1733,7 @@ impl World {
             rotes: crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit)),
             holdfast: crate::holdfast::HoldfastTable::with_room(
                 crate::math::index::row(config.seats),
-                crate::math::index::row(STRUCTURE_TABLE_ROOM),
+                machine_room_of(crate::math::index::row(config.seats)),
             ),
             cables: crate::cable::CableTable::with_capacity(cable_room_of(config.seats)),
             network: crate::cable::Network::default(),
@@ -5633,10 +5641,10 @@ impl World {
     pub fn install_rote(
         &mut self,
         beacon: BeaconId,
-        kind: StructureKind,
+        machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
     ) -> Result<(), crate::rote::RoteRefusal> {
-        self.rotes.install(beacon, kind, cards)
+        self.rotes.install(beacon, machine, cards)
     }
 
     /// Turn a standing structure directly: `false` when `id` names none.
@@ -5696,7 +5704,7 @@ impl World {
 
     /// Commit an `install_rote` row at `beacon` (S4's slice 1;
     /// `gp.v1.InstallRoteRow`): store `cards` as the beacon's rote for
-    /// `kind`, replacing the one before, and turn the Sentry `turn` names to
+    /// `machine`, replacing the one before, and turn the Sentry `turn` names to
     /// its facing, rewriting the rotation of the Build target that raised it,
     /// while one holds it, so a Sentry rebuilt after it falls faces the same
     /// way. Either part may
@@ -5709,21 +5717,21 @@ impl World {
     /// # Errors
     ///
     /// [`StepFailure::NoSuchMachine`] when `turn` names a column where no
-    /// machine of `kind` of this beacon's stands, and
+    /// Sentry of this beacon's stands, and
     /// [`StepFailure::RoteUnwritten`] when the rote table refuses the rote;
     /// both write nothing.
     pub(crate) fn commit_install(
         &mut self,
         seat: SeatId,
         beacon: BeaconId,
-        kind: StructureKind,
+        machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
         turn: Option<([Fx; 3], QuarterTurns)>,
         meter: &dyn crate::seams::Meter,
     ) -> Result<(), StepFailure> {
         let turned = match turn {
             Some((at, facing)) => Some((
-                self.machine_at(seat, beacon, kind, at, meter)
+                self.machine_at(seat, beacon, StructureKind::Sentry, at, meter)
                     .ok_or(StepFailure::NoSuchMachine)?,
                 facing,
             )),
@@ -5732,11 +5740,11 @@ impl World {
         // The cards counted from 1, so the last one's number is how many.
         if let Some((count, _)) = (1_i64..).zip(cards).last() {
             self.rotes
-                .install(beacon, kind, cards)
+                .install(beacon, machine, cards)
                 .map_err(|_| StepFailure::RoteUnwritten)?;
             let mut emission = Emission::of(EventKind::RoteInstalled)
                 .seat(seat)
-                .value(count | (i64::from(kind.id()) << 8));
+                .value(count | (i64::from(machine.id()) << 8));
             if let Ok(asset) = AssetId::of_beacon(beacon) {
                 emission = emission.subject(asset);
             }
@@ -7809,13 +7817,13 @@ impl World {
         }
         enc.len(table_len(self.holdfast.challenges().len()));
         for row in self.holdfast.challenges() {
-            enc.u32(row.sentry);
+            enc.u32(row.machine);
             enc.u32(row.unit);
             enc.u32(row.since);
         }
         enc.len(table_len(self.holdfast.skips().len()));
         for row in self.holdfast.skips() {
-            enc.u32(row.sentry);
+            enc.u32(row.machine);
             enc.u8(row.place);
         }
     }
@@ -10721,7 +10729,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "a606cec758681481",
+            "7c3ce6fd9cbda856",
             "the committed table's rules hash is the one every golden names"
         );
     }

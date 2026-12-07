@@ -252,8 +252,12 @@ pub fn event_text(event: &Event) -> String {
                 "another seat's"
             };
             let reading = reading_words(fire.reading);
-            format!("A Sentry of {seat} fired on card {card} ({reading}) at {whose} {target}.")
+            format!(
+                "{} fired on card {card} ({reading}) at {whose} {target}.",
+                gun_of(fire.machine, &seat)
+            )
         }
+        EventKind::BlastHitOwn => blast_hit_own_line(event, &seat),
         EventKind::KillingShot => killing_shot_line(event, ShotSight::Unseen),
         // S4's slice 2: holdfast's lines (`docs/design/holdfast.md`, section
         // 13), each its seat's own.
@@ -349,6 +353,13 @@ pub const READING_UNANSWERED_IN_ARC: &str = "unanswered motion in arc";
 /// A card's reading `marked_in_range` (S4's slice 3), as the recap names it.
 pub const READING_MARKED_IN_RANGE: &str = "a marked contact in range";
 
+/// The reading `motion_in_reach`, in the player's words (M3): a gun with no
+/// arc reads all the way round.
+pub const READING_MOTION_IN_REACH: &str = "motion in reach";
+
+/// The reading `unanswered_in_reach`, in the player's words (M3).
+pub const READING_UNANSWERED_IN_REACH: &str = "unanswered motion in reach";
+
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
 /// line; an id this build does not name, 0 among them, is said as the code
@@ -365,6 +376,8 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::Answered) => String::from(READING_ANSWERED),
         Some(Reading::UnansweredInArc) => String::from(READING_UNANSWERED_IN_ARC),
         Some(Reading::MarkedInRange) => String::from(READING_MARKED_IN_RANGE),
+        Some(Reading::MotionInReach) => String::from(READING_MOTION_IN_REACH),
+        Some(Reading::UnansweredInReach) => String::from(READING_UNANSWERED_IN_REACH),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }
@@ -382,7 +395,7 @@ pub const fn grade_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
 /// A `card_skipped` line (S4's slice 2; `holdfast.md`, section 13: "Sentry 4
 /// at B3 saw a Raider at 4:20 and stayed quiet: card 2 needs Vouched; B3 is
 /// Unkeyed"). The contact was seen by the machine's seat, as every contact
-/// its sensor reads is, so its kind is told.
+/// its sensor reads is, so its kind is told; the machine is named (M3).
 fn card_skipped_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -391,7 +404,7 @@ fn card_skipped_line(event: &Event) -> String {
     };
     let Some(skipped) = pharmakos_sim::events::CardSkipped::of_value(event.value) else {
         return format!(
-            "A Sentry of {seat} skipped a card, told in a form this build does not read (code {}).",
+            "A gun of {seat} skipped a card, told in a form this build does not read (code {}).",
             event.value
         );
     };
@@ -405,8 +418,8 @@ fn card_skipped_line(event: &Event) -> String {
         "another seat's"
     };
     format!(
-        "A Sentry of {seat} saw {whose} {contact} and stayed quiet: card {} needs {}, and its \
-         Stake is {}.",
+        "{} saw {whose} {contact} and stayed quiet: card {} needs {}, and its Stake is {}.",
+        gun_of(Some(skipped.machine), &seat),
         skipped.place,
         grade_name(skipped.needs),
         grade_name(skipped.in_force)
@@ -414,9 +427,9 @@ fn card_skipped_line(event: &Event) -> String {
 }
 
 /// A `challenge_read` line (decisions-log item 264; `holdfast.md`, section
-/// 4): a Sentry's challenge ran its time, and the contact answered or did
-/// not. The contact was seen by the Sentry's seat, as every contact it
-/// challenges is, so its kind is told.
+/// 4): a gun's challenge ran its time, and the contact answered or did
+/// not. The contact was seen by the gun's seat, as every contact it
+/// challenges is, so its kind is told; the machine is named (M3).
 fn challenge_read_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -425,7 +438,7 @@ fn challenge_read_line(event: &Event) -> String {
     };
     let Some(read) = pharmakos_sim::events::ChallengeRead::of_value(event.value) else {
         return format!(
-            "A Sentry of {seat} read a challenge, told in a form this build does not read (code {}).",
+            "A gun of {seat} read a challenge, told in a form this build does not read (code {}).",
             event.value
         );
     };
@@ -443,12 +456,16 @@ fn challenge_read_line(event: &Event) -> String {
     } else {
         "and no answer came"
     };
-    format!("A Sentry of {seat} challenged {whose} {contact}, {answer}.")
+    format!(
+        "{} challenged {whose} {contact}, {answer}.",
+        gun_of(Some(read.machine), &seat)
+    )
 }
 
 /// A `mark_posted` line (S4's slice 3): "A Sentry of seat 0 marked another
-/// seat's raider for its network." The contact was seen by the Sentry's
-/// seat, as every contact it marks is, so its kind is told.
+/// seat's raider for its network." The contact was seen by the gun's seat,
+/// as every contact it marks is, so its kind is told; the machine is named
+/// (M3).
 fn mark_posted_line(event: &Event) -> String {
     let seat = match event.seat {
         Some(id) => format!("seat {}", id.raw()),
@@ -457,7 +474,7 @@ fn mark_posted_line(event: &Event) -> String {
     };
     let Some(read) = pharmakos_sim::events::ChallengeRead::of_value(event.value) else {
         return format!(
-            "A Sentry of {seat} posted a mark, told in a form this build does not read (code {}).",
+            "A gun of {seat} posted a mark, told in a form this build does not read (code {}).",
             event.value
         );
     };
@@ -470,14 +487,87 @@ fn mark_posted_line(event: &Event) -> String {
     } else {
         "another seat's"
     };
-    format!("A Sentry of {seat} marked {whose} {contact} for its network.")
+    format!(
+        "{} marked {whose} {contact} for its network.",
+        gun_of(Some(read.machine), &seat)
+    )
+}
+
+/// A machine's name as a line says it (M3; decisions-log item 299): a
+/// structure's title with its capital (decisions-log item 301 (3)), and the
+/// core's gun in lower case, which is no structure.
+#[must_use]
+pub const fn machine_title(machine: pharmakos_sim::rote::Machine) -> &'static str {
+    use pharmakos_sim::rote::Machine;
+    use pharmakos_sim::tables::StructureKind;
+    match machine {
+        Machine::Core => "core gun",
+        Machine::Structure(StructureKind::Sentry) => "Sentry",
+        Machine::Structure(StructureKind::Autocannon) => "Autocannon",
+        Machine::Structure(StructureKind::Mortar) => "Mortar",
+        // `Machine::of_kind` makes no other; a line naming one says so.
+        Machine::Structure(_) => "machine",
+    }
+}
+
+/// The lead of a gun's line: "A Sentry of seat 0", "An Autocannon of seat
+/// 1", "A core gun of seat 2", and, for a machine this build does not name,
+/// "A gun of seat 0 (a machine this build does not name)".
+fn gun_of(machine: Option<pharmakos_sim::rote::Machine>, seat: &str) -> String {
+    match machine {
+        Some(machine) => {
+            let title = machine_title(machine);
+            let article = if title.starts_with('A') { "An" } else { "A" };
+            format!("{article} {title} of {seat}")
+        }
+        None => format!("A gun of {seat} (a machine this build does not name)"),
+    }
+}
+
+/// What fired a shell, from its `Armament` byte, as a line names it: a
+/// structure's title, a unit kind's title, or the core's gun.
+fn armament_title(id: i64) -> String {
+    use pharmakos_sim::tables::Armament;
+    let named = match u8::try_from(id) {
+        Ok(byte) => Armament::from_id(byte),
+        Err(_) => None,
+    };
+    match named {
+        Some(Armament::Core) => String::from(machine_title(pharmakos_sim::rote::Machine::Core)),
+        Some(Armament::Structure(kind)) => match pharmakos_sim::rote::Machine::of_kind(kind) {
+            Some(machine) => String::from(machine_title(machine)),
+            None => String::from("structure"),
+        },
+        Some(Armament::Unit(kind)) => String::from(unit_title(kind)),
+        None => format!("weapon this build does not name (code {id})"),
+    }
+}
+
+/// A `blast_hit_own` line (M3; decisions-log item 301 (4)): "A Mortar shell
+/// of seat 0 hit two of its own seat's assets in its blast." The count is in
+/// the value's low 16 bits and the armament in bits 16-23.
+fn blast_hit_own_line(event: &Event, seat: &str) -> String {
+    let own = event.value & 0xFFFF;
+    let what = armament_title((event.value >> 16) & 0xFF);
+    let assets = match u32::try_from(own) {
+        Ok(1) => String::from("one of its own seat's assets"),
+        Ok(many) => format!("{} of its own seat's assets", number_word(many)),
+        Err(_) => format!("{own} of its own seat's assets"),
+    };
+    let article = if what.starts_with(['A', 'a']) {
+        "An"
+    } else {
+        "A"
+    };
+    format!("{article} {what} shell of {seat} hit {assets} in its blast.")
 }
 
 /// What a `fired_on_card` event's value holds, by the sim's layout
 /// (`pharmakos_sim::events::EventKind::FiredOnCard`): the card in the low
 /// byte, the target's unit kind in the next and the target's seat in the
-/// third, and the card's reading in the fourth (S4's slice 2). Each as the
-/// number it is; a reader that wants a `u8` asks for one.
+/// third, and the card's reading in the fourth (S4's slice 2), and from M3
+/// the machine that fired ([`pharmakos_sim::events::machine_at`]). Each as
+/// the number it is; a reader that wants a `u8` asks for one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CardFire {
     /// The card that fired: its place in the rote, from 1.
@@ -489,17 +579,24 @@ pub struct CardFire {
     /// The card's reading, `pharmakos_sim::rote::Reading::id`
     /// ([`reading_words`]).
     pub reading: i64,
+    /// The machine that fired: a Sentry on a line written before M3, and
+    /// `None` for one this build does not name.
+    pub machine: Option<pharmakos_sim::rote::Machine>,
 }
 
 impl CardFire {
-    /// The three fields of `value`.
+    /// The fields of `value`.
     #[must_use]
-    pub const fn of(value: i64) -> CardFire {
+    pub fn of(value: i64) -> CardFire {
         CardFire {
             card: value & 0xFF,
             target_kind: (value >> 8) & 0xFF,
             target_seat: (value >> 16) & 0xFF,
             reading: (value >> 24) & 0xFF,
+            machine: pharmakos_sim::events::machine_at(
+                value,
+                pharmakos_sim::events::FIRED_ON_CARD_MACHINE_SHIFT,
+            ),
         }
     }
 }
@@ -1308,37 +1405,52 @@ pub fn memo_first_licence(vents: core::num::NonZeroU32, title: &str) -> String {
     )
 }
 
-/// The first friendly fire's memo (S4's plan, step 2): why a Sentry fired on
-/// the seat's own unit, what to do about it, and what the rules table's
-/// `structures.sentry_fires_on_own_keybearer` says of the Keybearer
-/// (decisions-log item 229, point 70), so the memo says this build's rule
-/// and never one of its own.
+/// The first friendly fire's memo (S4's plan, step 2; every gun from M3,
+/// decisions-log items 299 and 301): why a gun fired on the seat's own unit
+/// or a shell's blast hit the seat's own, what to do about it, and what the
+/// rules table's `structures.sentry_fires_on_own_keybearer` says of the
+/// Keybearer (decisions-log item 229, point 70), so the memo says this
+/// build's rule and never one of its own.
 #[must_use]
 pub fn memo_friendly_fire(fires_on_own_keybearer: bool) -> String {
     let keybearer = if fires_on_own_keybearer {
-        "It fires on your Keybearer too."
+        "Your guns fire on your Keybearer too."
     } else {
-        "It holds its fire for your Keybearer alone."
+        "No gun of yours fires on your Keybearer or puts it in a blast."
     };
     format!(
-        "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads motion in \
-         the quarter it faces and not whose unit moves. Turn it away from the ground your units \
-         cross, or raise it where they do not walk. {keybearer}"
+        "Notice of fire. Your gun fired on your own. A gun's sensor reads motion, not whose unit \
+         moves, and a shell hits everything in its blast. Give the gun a card that waits for an \
+         answer, turn a Sentry away from the ground your units cross, or keep your units clear \
+         of where it fires. {keybearer}"
     )
 }
 
-/// The recap's line for one of the seat's own Sentries and one card of its
-/// rote (S4's plan, step 2: "the recap names the Sentry, the card and the
-/// reading"): where the Sentry stands, in whole voxels, the card, its reading
-/// and how often the gun opened fire on a unit of the seat's own (`own`) and
-/// of another seat's (`other`). What is counted is the gun opening fire, the
-/// sim's `fired_on_card`: its first shot at a target since it rested, since
-/// it fired on another, or since the Push began, and not each shot.
+/// The recap's line for one of the seat's own guns and one card of its rote
+/// (S4's plan, step 2: "the recap names the Sentry, the card and the
+/// reading"; every gun from M3): which gun (`machine`,
+/// `pharmakos_sim::rote::Machine::id`), where it stands, in whole voxels,
+/// the card, its reading and how often the gun opened fire on a unit of the
+/// seat's own (`own`) and of another seat's (`other`). What is counted is
+/// the gun opening fire, the sim's `fired_on_card`: its first shot at a
+/// target since it rested, since it fired on another, or since the Push
+/// began, and not each shot.
 #[must_use]
-pub fn recap_sentry_fire(at: [i32; 3], card: u8, reading: u8, own: u32, other: u32) -> String {
+pub fn recap_sentry_fire(
+    machine: u8,
+    at: [i32; 3],
+    card: u8,
+    reading: u8,
+    own: u32,
+    other: u32,
+) -> String {
     let [x, y, z] = at;
     let reading = reading_words(i64::from(reading));
-    let lead = format!("Your Sentry at ({x}, {y}, {z}) opened fire on card {card} ({reading})");
+    let gun = match pharmakos_sim::rote::Machine::from_id(machine) {
+        Some(named) => String::from(machine_title(named)),
+        None => format!("gun this build does not name (code {machine})"),
+    };
+    let lead = format!("Your {gun} at ({x}, {y}, {z}) opened fire on card {card} ({reading})");
     let times = |many: u32| match many {
         1 => String::from("once"),
         2 => String::from("twice"),
@@ -1358,15 +1470,39 @@ pub fn recap_sentry_fire(at: [i32; 3], card: u8, reading: u8, own: u32, other: u
     }
 }
 
-/// The recap's sentence after its Sentry lines when the seat's Sentries
-/// have more than the recap lists: `listed` were said and `more` were not.
-/// The recap's prose is bounded, and what it leaves out is counted.
+/// The recap's sentence after its gun lines when the seat's guns have more
+/// than the recap lists: `listed` were said and `more` were not. The recap's
+/// prose is bounded, and what it leaves out is counted.
 #[must_use]
 pub fn recap_sentry_fire_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
-    format!(
-        "Those are the first {listed} of your Sentries' lines; {more} more are not listed here."
-    )
+    format!("Those are the first {listed} of your guns' lines; {more} more are not listed here.")
 }
+
+/// The recap's line for the seat's shells of one armament whose blasts hit
+/// its own (M3; decisions-log item 301 (4)): `shells` blasts held the seat's
+/// own assets, `hits` of them in all, an asset counted once a blast. Both
+/// counts are said in one voice: in words to ten, in numerals past it
+/// ("three times, in two blasts"; "40 times, in 12 blasts").
+#[must_use]
+pub fn recap_blast_own(armament: u8, shells: u32, hits: u32) -> String {
+    let what = armament_title(i64::from(armament));
+    let blasts = match shells {
+        1 => String::from("one blast"),
+        many => format!("{} blasts", number_word(many)),
+    };
+    let times = match hits {
+        1 => String::from("once"),
+        2 => String::from("twice"),
+        many => format!("{} times", number_word(many)),
+    };
+    format!("Your {what} shells hit your own assets {times}, in {blasts}.")
+}
+
+/// The recap's sentence in place of its own-blast lines when the round's
+/// record holds no count of them: it was resumed from a save of format
+/// version 9 or earlier, which kept none (`crate::save::GUN_FIRE_ABSENT`).
+pub const RECAP_BLAST_OWN_UNCOUNTED: &str = "This match was resumed from a save an earlier \
+     build wrote, which kept no count of the blasts that hit your own for this round.";
 
 /// The recap's sentence after its failed-step lines when the seat's playbook
 /// met more distinct failures than the recap lists, as
@@ -1904,6 +2040,49 @@ mod tests {
         assert_eq!(event_text(&cut(Some(CutCause::EnemyAimed))), down);
     }
 
+    /// M3's own-blast words (decisions-log item 301 (4)): the feed line names
+    /// the armament and counts the assets in words; the recap's line counts
+    /// hits and blasts in one voice; and a record that kept no count says so.
+    #[test]
+    fn a_blast_that_hits_its_own_is_said_in_the_feed_and_the_recap() {
+        use super::{RECAP_BLAST_OWN_UNCOUNTED, recap_blast_own};
+        use pharmakos_sim::tables::{Armament, StructureKind};
+        let mortar = Armament::Structure(StructureKind::Mortar).id();
+        let blast = |own: i64| {
+            event_text(&event(
+                EventKind::BlastHitOwn,
+                Some(0),
+                own | (i64::from(mortar) << 16),
+            ))
+        };
+        assert_eq!(
+            blast(2),
+            "A Mortar shell of seat 0 hit two of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            blast(1),
+            "A Mortar shell of seat 0 hit one of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            blast(14),
+            "A Mortar shell of seat 0 hit 14 of its own seat's assets in its blast."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 1, 1),
+            "Your Mortar shells hit your own assets once, in one blast."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 2, 3),
+            "Your Mortar shells hit your own assets three times, in two blasts."
+        );
+        assert_eq!(
+            recap_blast_own(mortar, 12, 40),
+            "Your Mortar shells hit your own assets 40 times, in 12 blasts."
+        );
+        assert!(RECAP_BLAST_OWN_UNCOUNTED.ends_with('.'));
+        assert!(RECAP_BLAST_OWN_UNCOUNTED.contains("earlier build"));
+    }
+
     #[test]
     fn every_kind_of_the_sims_bus_renders_a_sentence() {
         for kind in EventKind::ALL {
@@ -2182,20 +2361,23 @@ mod tests {
         );
     }
 
-    /// S4's slice 1: the friendly-fire memo says what the rules row says of
-    /// the Keybearer, either way, in one line of single spaces.
+    /// S4's slice 1, every gun from M3 (decisions-log item 301 (4)): the
+    /// friendly-fire memo speaks of any gun and its blast, and says what the
+    /// rules row says of the Keybearer, either way, in one line of single
+    /// spaces.
     #[test]
     fn the_friendly_fire_memo_says_the_rules_row_of_the_keybearer() {
         assert_eq!(
             super::memo_friendly_fire(false),
-            "Notice of fire. Your Sentry fired on one of your own units. Its sensor reads \
-             motion in the quarter it faces and not whose unit moves. Turn it away from the \
-             ground your units cross, or raise it where they do not walk. It holds its fire \
-             for your Keybearer alone."
+            "Notice of fire. Your gun fired on your own. A gun's sensor reads motion, not \
+             whose unit moves, and a shell hits everything in its blast. Give the gun a card \
+             that waits for an answer, turn a Sentry away from the ground your units cross, or \
+             keep your units clear of where it fires. No gun of yours fires on your Keybearer \
+             or puts it in a blast."
         );
         let fires = super::memo_friendly_fire(true);
         assert!(
-            fires.ends_with("do not walk. It fires on your Keybearer too."),
+            fires.ends_with("of where it fires. Your guns fire on your Keybearer too."),
             "{fires}"
         );
         assert!(!fires.contains("  "), "{fires}");
@@ -2205,7 +2387,7 @@ mod tests {
     /// the reading, and counts the gun's openings by whose unit it opened on.
     #[test]
     fn the_recaps_sentry_line_names_the_place_the_card_and_the_reading() {
-        let line = |own, other| super::recap_sentry_fire([362, 30, 36], 2, 1, own, other);
+        let line = |own, other| super::recap_sentry_fire(7, [362, 30, 36], 2, 1, own, other);
         let lead = "Your Sentry at (362, 30, 36) opened fire on card 2 (motion in arc)";
         assert_eq!(
             line(1, 0),
@@ -2225,11 +2407,22 @@ mod tests {
             format!("{lead}, 5 times on your own units and once on other seats'.")
         );
         assert_eq!(
-            super::recap_sentry_fire([-4, 0, 7], 1, 1, 2, 2),
+            super::recap_sentry_fire(7, [-4, 0, 7], 1, 1, 2, 2),
             "Your Sentry at (-4, 0, 7) opened fire on card 1 (motion in arc), twice on your own \
              units and twice on other seats'."
         );
         assert_eq!(line(0, 0), format!("{lead} at nothing."));
+        // Every gun from M3: the line names its machine, and a machine this
+        // build has no name for is said by its code.
+        assert_eq!(
+            super::recap_sentry_fire(0, [1, 2, 3], 1, 5, 0, 1),
+            "Your core gun at (1, 2, 3) opened fire on card 1 (motion in reach) once, on \
+             another seat's unit."
+        );
+        assert!(
+            super::recap_sentry_fire(200, [1, 2, 3], 1, 5, 0, 1)
+                .starts_with("Your gun this build does not name (code 200) at (1, 2, 3)"),
+        );
     }
 
     /// A `fired_on_card` value's four bytes, as the sim lays them out; the
@@ -2249,6 +2442,9 @@ mod tests {
                 target_kind: 0,
                 target_seat: 0,
                 reading: 0,
+                machine: Some(pharmakos_sim::rote::Machine::Structure(
+                    pharmakos_sim::tables::StructureKind::Sentry
+                )),
             }
         );
         assert!(super::reading_words(0).contains("code 0"));

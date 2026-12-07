@@ -25,6 +25,7 @@ use pharmakos_sim::events::EventKind;
 use pharmakos_sim::interpreter::{Plan, StepFailed, StepFailure};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Money};
+use pharmakos_sim::rote::Machine;
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::site::{self, BuildSettings, Terraform, WallBox};
@@ -383,6 +384,14 @@ fn each_levelled_voxel_costs_the_walls_price() {
     world
         .add_target(core(&world), StructureKind::Autocannon.id(), point(anchor))
         .expect("room for a target");
+    // The gun the target raises would start raw and fire on the drones that
+    // built it (decisions-log item 290 (3)); a stand-down rote installed at
+    // its beacon first keeps this test's spending to the build.
+    let machine = Machine::Structure(StructureKind::Autocannon);
+    let home = core(&world);
+    world
+        .install_rote(home, machine, machine.stand_down())
+        .expect("the rote table has room");
     let before = treasury(&world);
     let mut runner = push(world, &idle());
     let income = earned(&run(
@@ -576,6 +585,11 @@ fn a_wall_box_is_priced_per_voxel() {
 // ---------------------------------------------------------------------------
 
 /// A structure of seat 0's beside its core, at full hit points.
+/// A standing structure of `kind` homed to the core, `offset` columns from
+/// it. A gun's raw rote fires on whatever moves, the seat's own drones among
+/// them (decisions-log item 290 (3)), so a gun these tests stand is stood
+/// down: they are about repair and building, and its fire would wound the
+/// drones they watch.
 fn standing_structure(
     world: &mut World,
     kind: StructureKind,
@@ -584,9 +598,15 @@ fn standing_structure(
     let [x, y] = open_column(world, offset);
     let at = standing(world, x, y);
     let beacon = core(world);
-    world
+    let structure = world
         .raise_structure(SEAT, beacon, kind, at)
-        .expect("room for a structure")
+        .expect("room for a structure");
+    if let Some(machine) = Machine::of_kind(kind) {
+        world
+            .install_rote(beacon, machine, machine.stand_down())
+            .expect("the rote table has room");
+    }
+    structure
 }
 
 /// An own structure below `repair_threshold_pct` of its hit points is
@@ -1424,7 +1444,7 @@ fn a_shell_is_visible_in_flight() {
 /// their cores, each with a mortar under `FREE_FIRE` inside the other's sphere,
 /// so each seat sees the other's mortar (`World::seen_by`). Seat 0's beacon
 /// holds `seat0`'s settings and two build drones. Both seats are rich.
-fn duel(seat0: BuildSettings) -> Runner {
+fn duel(seat0: BuildSettings) -> (Runner, [pharmakos_sim::tables::StructureId; 2]) {
     let mut world = world();
     let other = SeatId::new(1);
     for seat in [SEAT, other] {
@@ -1441,6 +1461,7 @@ fn duel(seat0: BuildSettings) -> Runner {
         .map(Fx::floor_voxels);
     let (mx, my) = (i32::midpoint(a[0], b[0]), i32::midpoint(a[1], b[1]));
     let mut forward = Vec::new();
+    let mut mortars = Vec::new();
     for (seat, dx) in [(SEAT, -10), (other, 10)] {
         let at = standing(&world, mx + dx, my);
         let beacon = world
@@ -1454,10 +1475,18 @@ fn duel(seat0: BuildSettings) -> Runner {
             },
         );
         let mortar_at = standing(&world, mx + dx.checked_div(2).unwrap(), my + 2);
-        world
+        let mortar = world
             .raise_structure(seat, beacon, StructureKind::Mortar, mortar_at)
             .expect("room for a mortar");
+        // Each mortar stands down: a raw rote fires on whatever moves, and no
+        // card aims at a standing structure below Commissioned, so the duel's
+        // shells are the fixture's ([`duel_chain`]).
+        let machine = Machine::Structure(StructureKind::Mortar);
+        world
+            .install_rote(beacon, machine, machine.stand_down())
+            .expect("the rote table has room");
         forward.push(beacon);
+        mortars.push(mortar);
     }
     let [ours, theirs] = [
         forward.first().copied().unwrap(),
@@ -1479,7 +1508,52 @@ fn duel(seat0: BuildSettings) -> Runner {
             .expect("a Lull takes a seal");
     }
     assert!(runner.begin_push().unwrap());
-    runner
+    let [a, b] = mortars[..] else {
+        panic!("two mortars");
+    };
+    (runner, [a, b])
+}
+
+/// Each mortar of a duel shells the other seat as often as it stands ready,
+/// as a host's fixture ([`World::order_shell`]): the other seat's nearest
+/// unit, as S2's mortar chose its clump, else the other mortar. A shell it
+/// cannot fire this tick (cooling down, out of range, or nothing left to aim
+/// at) is simply not fired.
+fn shell_each_other(runner: &mut Runner, mortars: [pharmakos_sim::tables::StructureId; 2]) {
+    for (firer, target) in [(mortars[0], mortars[1]), (mortars[1], mortars[0])] {
+        let world = runner.world();
+        let Ok(firer_row) = world.structures().row_of(firer) else {
+            continue;
+        };
+        let (Some(&from), Some(&seat)) = (
+            world.structures().positions().get(firer_row.index()),
+            world.structures().seats().get(firer_row.index()),
+        ) else {
+            continue;
+        };
+        let distance = |at: [Fx; 3]| {
+            let [x, y, _] = at.map(|axis| i64::from(axis.floor_voxels()));
+            let [fx, fy, _] = from.map(|axis| i64::from(axis.floor_voxels()));
+            (x - fx).pow(2) + (y - fy).pow(2)
+        };
+        let nearest_unit = world
+            .units()
+            .seats()
+            .iter()
+            .zip(world.units().positions())
+            .filter(|(owner, _)| **owner != seat && SeatId::new(**owner).is_some())
+            .map(|(_, at)| *at)
+            .min_by_key(|at| distance(*at));
+        let mortar = world
+            .structures()
+            .row_of(target)
+            .ok()
+            .and_then(|row| world.structures().positions().get(row.index()).copied());
+        let Some(aim) = nearest_unit.or(mortar) else {
+            continue;
+        };
+        let _ = runner.world_mut().order_shell(firer, aim);
+    }
 }
 
 /// How long a duel is played: long enough for the shells, the repairs, the
@@ -1493,10 +1567,11 @@ const DUEL_RESTORE: u32 = 600;
 /// 1, and every event. With `restore`, the world is captured at
 /// [`DUEL_RESTORE`] and the rest is played on its restore.
 fn duel_chain(seat0: BuildSettings, restore: bool) -> (Vec<u64>, Vec<pharmakos_sim::Event>) {
-    let mut runner = duel(seat0);
+    let (mut runner, mortars) = duel(seat0);
     let mut hashes = Vec::new();
     let mut events = Vec::new();
     for tick in 1..=DUEL_TICKS {
+        shell_each_other(&mut runner, mortars);
         let report = runner.step().unwrap().expect("in the Push");
         hashes.push(report.hash);
         events.extend_from_slice(runner.events());
@@ -1534,6 +1609,12 @@ fn duel_evidence(seat0: BuildSettings) -> (Vec<u64>, Vec<pharmakos_sim::Event>) 
 /// Re-blessed by S4's slice 2 (decisions-log item 259): the match's
 /// first-round setting is hashed with the match state; the hash moved and the
 /// duel did not.
+/// Re-blessed by M3's `gun1`: every gun runs a rote, and a raw one fires
+/// only on motion (decisions-log item 290 (3)), so the mortars stand down
+/// and the duel's shells are the fixture's, aimed as S2's mortar aimed them
+/// (`shell_each_other`). The first shell falls at tick 120, the mortar's
+/// first ready tick after the fixture's first order, and the first repair
+/// still at 181.
 fn pinned_around(
     chain: &[u64],
     events: &[pharmakos_sim::Event],
@@ -1589,12 +1670,12 @@ fn a_mortar_duel_repairs_and_salvages() {
             &[EventKind::ShellLanded, EventKind::AssetRepaired]
         ),
         vec![
-            (104, 0x1ab0_b4a4_ad96_b09a),
-            (105, 0x6fda_0422_1e1b_0d30),
-            (106, 0x50c2_fe65_2b8a_20f6),
-            (181, 0x0961_c12e_616c_d240),
-            (182, 0xbf45_4743_9259_e5cf),
-            (183, 0x7f26_9f3a_ba18_c5e3)
+            (120, 0x5e78_8186_62e1_426f),
+            (121, 0x442d_87d5_a658_62d5),
+            (122, 0x69a5_e37c_1362_99c7),
+            (181, 0x785d_dc9f_9e3c_7bef),
+            (182, 0xa8ac_c589_2b69_45b4),
+            (183, 0xbfc8_2044_bbda_a5de)
         ],
         "the duel's chain at its first shell and its first repair"
     );
@@ -1621,12 +1702,12 @@ fn a_mortar_duel_refills_its_craters() {
             &[EventKind::ShellLanded, EventKind::GroundRefilled]
         ),
         vec![
-            (104, 0x4193_9635_a95b_c39d),
-            (105, 0xe179_f5d0_d64a_c406),
-            (106, 0x9a56_894e_e91f_e5b9),
-            (138, 0xe8ae_73b6_5190_5da2),
-            (139, 0x3595_de10_d40f_fe98),
-            (140, 0x6e0d_d0b8_58f6_7c75)
+            (120, 0x777d_ae17_ee4f_66a7),
+            (121, 0xbf37_9a16_30b8_36fb),
+            (122, 0x40a9_c231_4575_0e8c),
+            (141, 0x9f4f_f704_641b_0522),
+            (142, 0x13aa_ccf4_2ead_8a1b),
+            (143, 0x97a5_9ac6_a1fc_1787)
         ],
         "the duel's chain at its first shell and its first refill"
     );

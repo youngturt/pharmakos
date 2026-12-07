@@ -10,16 +10,17 @@
 //           beacon by its core, launching two raiders at the voxel of seat
 //           1's mortar, three hundred voxels down the map;
 //   seat 1  seals scenarios/s2/raid-on-a-mortar.enemy.playbook.jsonc: its
-//           core, a Build beacon, goes FREE_FIRE and builds a mortar and an
-//           autocannon south of it.
+//           core, a Build beacon, builds a mortar and an autocannon south of
+//           it, each on its basic rote, which fires on motion in its reach.
 //
 // The raiders walk the length of the map. Where seat 1 sees them, its
-// mortar shells them and its autocannon and its core's autocannon shoot
-// them, and they die short of the mortar, leaving wrecks.
+// mortar shells them and its autocannon shoots them, and they die short of
+// the mortar, leaving wrecks. The core's gun starts stood down
+// (decisions-log item 303), so it fires on nothing here.
 {
   "format": "pharmakos.scenario.v1",
   "name": "raid-on-a-mortar",
-  "summary": "Seat 0's raiders dive seat 1's mortar; the mortar, the autocannon and the core kill them.",
+  "summary": "Seat 0's raiders dive seat 1's mortar; the mortar and the autocannon kill them.",
 
   "map": {
     "seed": "0x00000000ca5caded",

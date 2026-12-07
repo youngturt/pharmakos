@@ -380,7 +380,11 @@ fn a_core_with_a_sentry(cards: Option<&[Card]>, vouched: bool) -> (Vec<u8>, Voxe
         .expect("room for a Sentry");
     if let Some(cards) = cards {
         world
-            .install_rote(core, StructureKind::Sentry, cards)
+            .install_rote(
+                core,
+                pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+                cards,
+            )
             .expect("the rote installs");
     }
     if vouched {

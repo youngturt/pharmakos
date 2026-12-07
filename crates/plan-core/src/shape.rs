@@ -863,7 +863,8 @@ mod tests {
     #[test]
     fn a_reading_chip_offers_what_the_machines_sensor_reads() {
         use pharmakos_sim::tables::StructureKind;
-        let unread = pharmakos_sim::rote::unread_readings(StructureKind::Autocannon);
+        let unread =
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Autocannon).unread_readings();
         let Ok(Shape::Choice { options }) = Shape::arms_except("gp.v1.Reading", "reading", &unread)
         else {
             panic!("a choice");

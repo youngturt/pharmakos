@@ -1202,8 +1202,8 @@ const S3_BEATS: &[Beats] = &[
             // The licence, at round 2's settlement and at no other.
             (9_600, "licence_awarded", Some(0)),
             // The Spire queued at the core, and finished 60 s later.
-            (9_816, "structure_queued", Some(0)),
-            (11_013, "structure_completed", Some(0)),
+            (9_896, "structure_queued", Some(0)),
+            (11_092, "structure_completed", Some(0)),
             // The target past the old sphere, bought and finished in round 4.
             (19_201, "structure_queued", Some(0)),
             (19_842, "structure_completed", Some(0)),
@@ -1427,7 +1427,7 @@ fn the_survey_scenario_pins_its_beats() {
             (3_986, "enemy_beacon_found", Some(0)),
             // The first refresh and the last.
             (6_131, "sighting_refreshed", Some(0)),
-            (24_206, "sighting_refreshed", Some(0)),
+            (20_701, "sighting_refreshed", Some(0)),
         ],
     );
     let ticks_of = |kind: &str, seat: u8| -> Vec<u32> {
@@ -1443,10 +1443,12 @@ fn the_survey_scenario_pins_its_beats() {
         vec![3_986],
         "the core is found once"
     );
+    // Seat 1's core gun starts stood down (decisions-log item 303), so no
+    // scout of seat 0's is shot, and one lives to finish the survey in round 2.
     assert_eq!(
         ticks_of("area_surveyed", 0),
-        Vec::<u32>::new(),
-        "the area is never reported surveyed in the match"
+        vec![11_636],
+        "the area is reported surveyed once, in round 2"
     );
     let refreshed = ticks_of("sighting_refreshed", 0);
     let within = |from: u32, to: u32| {
@@ -1461,19 +1463,18 @@ fn the_survey_scenario_pins_its_beats() {
             within(ROUND_2, ROUND_3),
             within(ROUND_3, u32::MAX)
         ),
-        (0, 9, 10),
+        (0, 9, 3),
         "no refresh is due in round 1, and each longer Push has its own: {refreshed:?}"
     );
-    let lost = vec![10_489, 11_032, 14_334, 17_635, 20_933, 24_247];
     assert_eq!(
         ticks_of("unit_destroyed", 0),
-        lost,
-        "six of seat 0's units are destroyed"
+        Vec::<u32>::new(),
+        "no unit of seat 0's is destroyed: seat 1's core gun stands down"
     );
     assert_eq!(
         ticks_of("kill_credited", 1),
-        lost,
-        "each credited to seat 1 on its tick, and seat 1 is credited with nothing else"
+        Vec::<u32>::new(),
+        "and seat 1 is credited with nothing"
     );
     assert_eq!(
         ticks_of("unit_destroyed", 1),

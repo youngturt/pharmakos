@@ -76,10 +76,10 @@ use crate::tables::SeatId;
 /// per tick and paging at the gateway's ceiling never meets a full bus at the
 /// skeleton's event rate. The tick that produces the most events is a seat's
 /// elimination, which emits one line per beacon of that seat plus one per
-/// structure homed to it, unless many Sentries read their challenges at
-/// once: from S4's slice 2 each Sentry can tell up to
+/// structure homed to it, unless many guns read their challenges at once:
+/// from S4's slice 2 each Sentry, and from M3 each gun, can tell up to
 /// [`crate::holdfast::MAX_CHALLENGES`] `challenge_read` lines on one tick,
-/// so a world of Sentries facing a crowd can pass the bus's room on that
+/// so a world of guns facing a crowd can pass the bus's room on that
 /// tick (decisions-log item 264). The sim is unaffected; the lines past the
 /// room are dropped and counted, as every drop is.
 ///
@@ -358,9 +358,11 @@ pub enum EventKind {
     /// A rote was installed at a beacon by hand (S4's slice 1;
     /// `docs/design/holdfast.md`, sections 12 and 15). `seat` is the beacon's
     /// seat, `subject` the beacon, and `value` the rote's card count in bits
-    /// 0-7 and the kind of machine it is for ([`crate::tables::StructureKind::id`])
-    /// in bits 8-15. Emitted when the install row commits, before its
-    /// `row_committed` line; a row that only turns a Sentry emits none.
+    /// 0-7 and the machine it is for ([`crate::rote::Machine::id`]: a
+    /// structure's kind id, or 0 for the core's gun, which no line written
+    /// before M3 holds) in bits 8-15. Emitted when the install row commits,
+    /// before its `row_committed` line; a row that only turns a Sentry emits
+    /// none.
     RoteInstalled,
     /// A standing Sentry was turned by an install row. `seat` is its seat,
     /// `subject` the Sentry, and `value` its new facing in quarter turns
@@ -377,7 +379,10 @@ pub enum EventKind {
     /// card's reading ([`crate::rote::Reading::id`], never 0) in bits 24-31,
     /// which no line written before slice 2 holds, since a line is not
     /// stored: a save keeps the recap's counts, by reading from its format
-    /// version 6.
+    /// version 6. From M3 (decisions-log item 299) every gun runs a rote,
+    /// and the machine is written at bit 32 ([`machine_bits`],
+    /// [`FIRED_ON_CARD_MACHINE_SHIFT`]): a value without it is a Sentry's,
+    /// as every line before M3 was.
     FiredOnCard,
     /// A Build target began to wait, or was not written, for a reason
     /// ([`crate::mandate::TargetBlocked`]; decisions-log item 246: nothing
@@ -437,14 +442,15 @@ pub enum EventKind {
     /// the machine has run a beat with no such skip, or skips another card
     /// first.
     CardSkipped,
-    /// A Sentry's challenge ran its time, so a card may read its answer from
+    /// A machine's challenge ran its time, so a card may read its answer from
     /// now on (S4's slice 2, the AI play harness's measures; decisions-log
-    /// item 264; `holdfast.md`, section 4). `seat` is the Sentry's seat,
-    /// `subject` the Sentry, `at` its place, and `value` a [`ChallengeRead`]:
+    /// item 264; `holdfast.md`, section 4; every gun from M3). `seat` is the
+    /// machine's seat, `subject` the machine, `at` its place, and `value` a
+    /// [`ChallengeRead`]:
     /// whether the contact answered, and its kind and seat. Told once a
     /// challenge, on the tick it has run the rules table's
     /// `structures.sentry_challenge_ms` and still stands, which is the first
-    /// beat any card can read it. A Sentry puts a challenge only while its
+    /// beat any card can read it. A machine puts a challenge only while its
     /// rote holds a card that reads one and Vouched is in force at its
     /// Stake, so this is how a Challenge card is seen to run, whether it then
     /// fires (`fired_on_card`) or stays quiet (which no other line tells).
@@ -477,11 +483,12 @@ pub enum EventKind {
     /// time a cut length is re-laid. `seat`, `subject` and `value` as
     /// `cable_cut`'s, and `at` the near end's place. Private to the seat.
     CableWhole,
-    /// A Sentry posted a new mark on its seat's network (S4's slice 3;
-    /// `holdfast.md`, sections 4 and 12): `seat` is the Sentry's seat,
-    /// `subject` the Sentry, `at` its place, and `value` a [`ChallengeRead`]:
-    /// the contact's kind and seat, its first bit set when the contact is of
-    /// the Sentry's own seat (a card that marks motion may mark one). Told once a
+    /// A gun posted a new mark on its seat's network (S4's slice 3, every gun
+    /// from M3; `holdfast.md`, sections 4 and 12): `seat` is the gun's seat,
+    /// `subject` the gun (a structure, or the core's beacon), `at` its place,
+    /// and `value` a [`ChallengeRead`]: the contact's kind and seat, its first
+    /// bit set when the contact is of the gun's own seat (a card that marks
+    /// motion may mark one), and the machine. Told once a
     /// mark, when the seat first marks the contact; marking it again while
     /// the mark stands tells nothing. Private to the seat.
     MarkPosted,
@@ -513,11 +520,51 @@ pub enum EventKind {
     /// grade in force has risen to Commissioned. `seat`, `subject`, `at` and
     /// `value` as `stake_set_apart`'s. Private to the seat.
     StakeJoined,
+    /// A gun's shell landed with its own seat's assets in its blast (M3;
+    /// decisions-log item 301: a blast hits everything in it, the seat's own
+    /// included, and is told when it does). `seat` is the gun's seat,
+    /// `subject` the gun, `at` where the shell landed, and `value` how many of
+    /// the seat's own units, structures and beacons the blast held, alive, in
+    /// bits 0-15, and the firing weapon ([`crate::tables::Armament::id`]) in
+    /// bits 16-23. Told once a shell, on the tick it lands, after its damage
+    /// is filed and before `shell_landed`. A demolition charge's blast is
+    /// told by its own line and not by this one. Private to the seat.
+    BlastHitOwn,
+}
+
+/// Where a `fired_on_card` value writes its machine ([`machine_bits`]).
+pub const FIRED_ON_CARD_MACHINE_SHIFT: u32 = 32;
+
+/// A machine written into a line's value at `shift` (M3; decisions-log item
+/// 299): its id ([`crate::rote::Machine::id`], 0 for the core's gun) in the
+/// byte at `shift`, and the bit above that byte set to say it is written. A
+/// line written before M3 holds neither, and was a Sentry's
+/// ([`machine_at`]). `shift` is at most 54, so the value is never negative.
+#[must_use]
+pub const fn machine_bits(machine: crate::rote::Machine, shift: u32) -> i64 {
+    let [id] = machine.id().to_le_bytes();
+    let id = i64::from_le_bytes([id, 0, 0, 0, 0, 0, 0, 0]);
+    (id << shift) | (1 << (shift + 8))
+}
+
+/// The machine a line's value names at `shift` ([`machine_bits`]): a Sentry
+/// when the written bit and the byte are both clear, as on every line before
+/// M3, and `None` for a byte without its written bit or an id this build
+/// does not name.
+#[must_use]
+pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
+    let id = u8::try_from((value >> shift) & 0xFF).ok()?;
+    if (value >> (shift + 8)) & 1 == 0 {
+        return (id == 0).then_some(crate::rote::Machine::Structure(
+            crate::tables::StructureKind::Sentry,
+        ));
+    }
+    crate::rote::Machine::from_id(id)
 }
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 76] = [
+    pub const ALL: [EventKind; 77] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -594,6 +641,7 @@ impl EventKind {
         EventKind::CableLaid,
         EventKind::StakeSetApart,
         EventKind::StakeJoined,
+        EventKind::BlastHitOwn,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -678,6 +726,7 @@ impl EventKind {
             EventKind::CableLaid => 75,
             EventKind::StakeSetApart => 76,
             EventKind::StakeJoined => 77,
+            EventKind::BlastHitOwn => 78,
         }
     }
 
@@ -761,6 +810,7 @@ impl EventKind {
             75 => Some(EventKind::CableLaid),
             76 => Some(EventKind::StakeSetApart),
             77 => Some(EventKind::StakeJoined),
+            78 => Some(EventKind::BlastHitOwn),
             _ => None,
         }
     }
@@ -847,6 +897,7 @@ impl EventKind {
             EventKind::CableLaid => "cable_laid",
             EventKind::StakeSetApart => "stake_set_apart",
             EventKind::StakeJoined => "stake_joined",
+            EventKind::BlastHitOwn => "blast_hit_own",
         }
     }
 
@@ -1186,9 +1237,10 @@ impl EventBus {
 /// The layout: the card's place in its rote from 1 in bits 0-7, the grade the
 /// card needs ([`crate::holdfast::Grade::id`]) in bits 8-15, the grade in
 /// force at the machine's Stake in bits 16-23, the kind of the contact the
-/// card would have acted on ([`crate::tables::UnitKind::id`]) in bits 24-31
-/// and that contact's seat in bits 32-39. Bits 40-63 are zero, so the value is
-/// never negative.
+/// card would have acted on ([`crate::tables::UnitKind::id`]) in bits 24-31,
+/// that contact's seat in bits 32-39 and, from M3, the machine in bits 40-48
+/// ([`machine_bits`]; a line without them is a Sentry's). Bits 49-63 are
+/// zero, so the value is never negative.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CardSkipped {
     /// The card's place in its rote, from 1.
@@ -1201,11 +1253,16 @@ pub struct CardSkipped {
     pub contact_kind: u8,
     /// That contact's seat.
     pub contact_seat: SeatId,
+    /// The machine that skipped it (M3).
+    pub machine: crate::rote::Machine,
 }
 
 impl CardSkipped {
+    /// Where the value writes its machine ([`machine_bits`]).
+    const MACHINE_SHIFT: u32 = 40;
+
     /// The bits a value may hold.
-    const USED: i64 = (1 << 40) - 1;
+    const USED: i64 = (1 << 49) - 1;
 
     /// The line's value.
     #[must_use]
@@ -1215,6 +1272,7 @@ impl CardSkipped {
             | (i64::from(self.in_force.id()) << 16)
             | (i64::from(self.contact_kind) << 24)
             | (i64::from(self.contact_seat.raw()) << 32)
+            | machine_bits(self.machine, Self::MACHINE_SHIFT)
     }
 
     /// The value a line carries, read back; `None` when it holds bits the
@@ -1232,6 +1290,7 @@ impl CardSkipped {
             in_force: crate::holdfast::Grade::from_id(byte(16)?)?,
             contact_kind: byte(24)?,
             contact_seat: SeatId::new(byte(32)?),
+            machine: machine_at(value, Self::MACHINE_SHIFT)?,
         })
     }
 }
@@ -1239,10 +1298,12 @@ impl CardSkipped {
 /// What a `challenge_read` line's value holds ([`EventKind::ChallengeRead`];
 /// decisions-log item 264).
 ///
-/// The layout: 1 in bit 0 when the contact answered (it is of the Sentry's
+/// The layout: 1 in bit 0 when the contact answered (it is of the machine's
 /// own seat) and 0 when it did not, the contact's kind
-/// ([`crate::tables::UnitKind::id`]) in bits 8-15 and its seat in bits
-/// 16-23. Bits 1-7 and 24-63 are zero, so the value is never negative.
+/// ([`crate::tables::UnitKind::id`]) in bits 8-15, its seat in bits 16-23
+/// and, from M3, the machine in bits 24-32 ([`machine_bits`]; a line without
+/// them is a Sentry's). Bits 1-7 and 33-63 are zero, so the value is never
+/// negative.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ChallengeRead {
     /// Whether the contact answered.
@@ -1251,11 +1312,16 @@ pub struct ChallengeRead {
     pub contact_kind: u8,
     /// The contact's seat.
     pub contact_seat: SeatId,
+    /// The machine that read it (M3).
+    pub machine: crate::rote::Machine,
 }
 
 impl ChallengeRead {
+    /// Where the value writes its machine ([`machine_bits`]).
+    const MACHINE_SHIFT: u32 = 24;
+
     /// The bits a value may hold.
-    const USED: i64 = 1 | (0xFFFF << 8);
+    const USED: i64 = 1 | (0xFFFF << 8) | (0x1FF << 24);
 
     /// The line's value.
     #[must_use]
@@ -1263,6 +1329,7 @@ impl ChallengeRead {
         i64::from(self.answered)
             | (i64::from(self.contact_kind) << 8)
             | (i64::from(self.contact_seat.raw()) << 16)
+            | machine_bits(self.machine, Self::MACHINE_SHIFT)
     }
 
     /// The value a line carries, read back; `None` when it holds bits the
@@ -1277,6 +1344,7 @@ impl ChallengeRead {
             answered: value & 1 == 1,
             contact_kind: byte(8)?,
             contact_seat: SeatId::new(byte(16)?),
+            machine: machine_at(value, Self::MACHINE_SHIFT)?,
         })
     }
 }
@@ -1494,18 +1562,32 @@ mod tests {
     #[test]
     fn a_challenge_read_value_reads_back_and_refuses_bits_it_does_not_use() {
         for answered in [false, true] {
-            let read = super::ChallengeRead {
-                answered,
-                contact_kind: 3,
-                contact_seat: crate::tables::SeatId::new(2),
-            };
-            assert_eq!(super::ChallengeRead::of_value(read.value()), Some(read));
-            assert_eq!(super::ChallengeRead::of_value(read.value() | 2), None);
+            for machine in crate::rote::MACHINES {
+                let read = super::ChallengeRead {
+                    answered,
+                    contact_kind: 3,
+                    contact_seat: crate::tables::SeatId::new(2),
+                    machine,
+                };
+                assert_eq!(super::ChallengeRead::of_value(read.value()), Some(read));
+                assert_eq!(super::ChallengeRead::of_value(read.value() | 2), None);
+                assert_eq!(
+                    super::ChallengeRead::of_value(read.value() | (1 << 33)),
+                    None
+                );
+                assert!(read.value() >= 0);
+            }
+            // A line written before M3 names no machine, and was a Sentry's;
+            // a machine byte without its written bit is no line this build
+            // or an older one wrote.
+            let old = i64::from(answered) | (3 << 8) | (2 << 16);
             assert_eq!(
-                super::ChallengeRead::of_value(read.value() | (1 << 24)),
-                None
+                super::ChallengeRead::of_value(old).map(|read| read.machine),
+                Some(crate::rote::Machine::Structure(
+                    crate::tables::StructureKind::Sentry
+                ))
             );
-            assert!(read.value() >= 0);
+            assert_eq!(super::ChallengeRead::of_value(old | (3 << 24)), None);
         }
     }
 
@@ -1517,13 +1599,23 @@ mod tests {
             in_force: crate::holdfast::Grade::Unkeyed,
             contact_kind: 3,
             contact_seat: crate::tables::SeatId::new(1),
+            machine: crate::rote::Machine::Core,
         };
         assert_eq!(super::CardSkipped::of_value(skipped.value()), Some(skipped));
         assert!(skipped.value() > 0);
         assert_eq!(
-            super::CardSkipped::of_value(skipped.value() | (1 << 40)),
+            super::CardSkipped::of_value(skipped.value() | (1 << 49)),
             None
         );
+        // Bits 40-48 clear: a line written before M3, a Sentry's.
+        let old = skipped.value() & ((1 << 40) - 1);
+        assert_eq!(
+            super::CardSkipped::of_value(old).map(|line| line.machine),
+            Some(crate::rote::Machine::Structure(
+                crate::tables::StructureKind::Sentry
+            ))
+        );
+        assert_eq!(super::CardSkipped::of_value(old | (2 << 40)), None);
         assert_eq!(super::CardSkipped::of_value(skipped.value() & !0xFF), None);
         assert_eq!(
             super::CardSkipped::of_value(skipped.value() | (7 << 8)),

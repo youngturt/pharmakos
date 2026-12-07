@@ -59,16 +59,16 @@
   ],
 
   "assertions": [
-    { "assert": "event_fired", "event": "step_failed", "seat": 0, "by_tick": 216,
+    { "assert": "event_fired", "event": "step_failed", "seat": 0, "by_tick": 296,
       "note": "Round 1's queue at the core fails as it commits, `not_licensed` (failure id 18), and is skipped." },
-    { "assert": "event_fired", "event": "beacon_placed", "seat": 0, "by_tick": 941,
-      "note": "Round 1: the beacon covering the start vent lands at tick 941." },
-    { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 1902,
-      "note": "Round 1: its Generator is finished at tick 1902." },
+    { "assert": "event_fired", "event": "beacon_placed", "seat": 0, "by_tick": 1036,
+      "note": "Round 1: the beacon covering the start vent lands at tick 1036." },
+    { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 1997,
+      "note": "Round 1: its Generator is finished at tick 1997." },
     { "assert": "event_fired", "event": "licence_awarded", "seat": 0, "by_tick": 9600,
-      "note": "Round 2's settlement, tick 9600: the stone landed at tick 4841, the second vent's beacon at tick 5506 and its Generator was finished at tick 6251, so two Generators tap two vents and the Ledger awards the Resonance Spire's licence. Round 1's settlement, with one, awarded nothing." },
+      "note": "Round 2's settlement, tick 9600: the stone landed at tick 4921, the second vent's beacon at tick 5586 and its Generator was finished at tick 6331, so two Generators tap two vents and the Ledger awards the Resonance Spire's licence. Round 1's settlement, with one, awarded nothing." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/resonance-spire/expected.hashes.txt",
-      "note": "Pins the rest: the Spire queued at the core at tick 9816 and finished at tick 11013, the autocannon past the old sphere queued at tick 19201 and finished at tick 19842; crates/gamectl/tests/scenarios.rs' `the_s3_scenarios_pin_their_beats` holds those ticks, the events log and the verifier's codes round by round. Byte-identical on Windows, Linux and macOS." }
+      "note": "Pins the rest: the Spire queued at the core at tick 9896 and finished at tick 11092, the autocannon past the old sphere queued at tick 19201 and finished at tick 19842; crates/gamectl/tests/scenarios.rs' `the_s3_scenarios_pin_their_beats` holds those ticks, the events log and the verifier's codes round by round. Byte-identical on Windows, Linux and macOS." }
   ]
 }

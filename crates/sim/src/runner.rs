@@ -1459,14 +1459,14 @@ pub struct LayoutStructure {
     pub facing: crate::tables::QuarterTurns,
 }
 
-/// One rote of a [`LayoutMachines`]: `cards`, installed at a beacon for every
-/// machine of `kind` homed to it, as an `install_rote` row would.
+/// One rote of a [`LayoutMachines`]: `cards`, installed at a beacon for
+/// `machine` homed to it, as an `install_rote` row would.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LayoutRote {
     /// The beacon.
     pub at: LayoutHome,
-    /// The kind of machine that runs it.
-    pub kind: crate::tables::StructureKind,
+    /// The machine that runs it.
+    pub machine: crate::rote::Machine,
     /// Its cards, in the order they are read: one to [`crate::rote::MAX_ROTE_CARDS`].
     pub cards: Vec<crate::rote::Card>,
 }
@@ -1491,11 +1491,9 @@ pub enum LayoutMachine {
     /// A rote names a beacon the layout has not got, or the core of a seat
     /// this match has not got.
     NoSuchRoteBeacon,
-    /// A rote's kind runs no rote.
-    NoRoteRun,
     /// A rote has no card, or more than [`crate::rote::MAX_ROTE_CARDS`].
     CardCount,
-    /// Two rotes name one beacon and kind: neither is taken over the other.
+    /// Two rotes name one beacon and machine: neither is taken over the other.
     RoteTwice,
     /// The rote table has no room left for it.
     RoteRoom,
@@ -1513,7 +1511,6 @@ impl LayoutMachine {
             LayoutMachine::ColumnTaken => "a building already stands on its column",
             LayoutMachine::NoRoom => "its seat's share of the world's structures cannot hold it",
             LayoutMachine::NoSuchRoteBeacon => "it names a beacon this match has not got",
-            LayoutMachine::NoRoteRun => "its kind of machine runs no rote",
             LayoutMachine::CardCount => "it has no card, or more than a rote holds",
             LayoutMachine::RoteTwice => "another rote names the same beacon and kind",
             LayoutMachine::RoteRoom => "the rote table has no room left for it",

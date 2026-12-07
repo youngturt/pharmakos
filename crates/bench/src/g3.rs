@@ -30,8 +30,9 @@
 //!
 //! The load is real play from the layout on, on the finished S2 sim (`dfnd`,
 //! `atk` and `surv` merged; S2's plan, task `g3r`): Mine digs, Survey walks
-//! its scouts, every core's autocannon fires at the enemy raiders in its
-//! range, each Defend beacon's guards (an unset `roe` reads `FREE_FIRE`) go
+//! its scouts, every core's gun, armed with the basic rote that fires on
+//! motion in its reach ([`layout::armed_cores`]; decisions-log items 302 and
+//! 303), fires at the units moving in its reach, each Defend beacon's guards (an unset `roe` reads `FREE_FIRE`) go
 //! after the enemy Attack raiders standing three voxels from it, craters land
 //! at the budget's rate, regions collapse and units repath, all through the
 //! sim's own phases. In S2's load, which G3′ was certified on, two mandates do
@@ -163,13 +164,14 @@ fn sentries(report: &SegmentReport) -> String {
     if p.load.sentries {
         format!(
             "{} Sentries stand round the cores (machines {}), each facing away from its own, with \
-             {} rotes of {} cards in all installed at the cores; their cards opened fire on a new \
-             target {} times, {} of them on their own seat's units and {} on another seat's, and \
-             {} Sentries stood at the end",
+             {} rotes of {} cards in all installed at the cores; the guns' cards, the Sentries' \
+             and the {} armed cores', opened fire on a new target {} times, {} of them on their \
+             own seat's units and {} on another seat's, and {} Sentries stood at the end",
             p.sentries,
             hex(p.machines_digest),
             p.rotes,
             p.rote_cards,
+            p.armed_cores,
             report.cards_fired,
             report.cards_fired_on_own,
             report.cards_fired_on_enemy,

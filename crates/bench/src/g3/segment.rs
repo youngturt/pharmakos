@@ -187,6 +187,10 @@ pub struct Provenance {
     pub machines_digest: u64,
     /// The cards those rotes hold, all together.
     pub rote_cards: usize,
+    /// The cores whose gun the load armed with the basic rote
+    /// ([`layout::armed_cores`]): every seat's, in every load. The machines'
+    /// fingerprint covers their rotes too.
+    pub armed_cores: usize,
 }
 
 /// One phase's sample over the segment.
@@ -275,8 +279,8 @@ pub struct SegmentReport {
     pub deaths: u64,
     /// Attack launches over the segment (`attack_launched` events).
     pub attack_launches: u64,
-    /// The Sentries' fire over the segment: each `fired_on_card`, a card's
-    /// shot that opens on a new target.
+    /// The guns' fire over the segment, the Sentries' and the armed cores':
+    /// each `fired_on_card`, a card's shot that opens on a new target.
     pub cards_fired: u64,
     /// Of those, the shots that opened on the Sentry's own seat's units: a
     /// raw sensor cannot tell friend from foe.
@@ -763,11 +767,15 @@ pub fn open_gate(
     } else {
         Vec::new()
     };
-    let machines = if gate.sentries {
+    let sentries = if gate.sentries {
         layout::sentry_machines(host.world(), &layout)?
     } else {
         LayoutMachines::default()
     };
+    let armed = layout::armed_cores(host.world())?;
+    let armed_cores = armed.len();
+    let mut machines = sentries.clone();
+    machines.rotes.extend(armed);
     let Opened {
         surface,
         units_per_seat,
@@ -797,10 +805,11 @@ pub fn open_gate(
             laid_out_units_per_seat: load.laid_out_units,
             load: gate,
             settings_rows: settings.len(),
-            sentries: machines.structures.len(),
-            rotes: machines.rotes.len(),
+            sentries: sentries.structures.len(),
+            rotes: sentries.rotes.len(),
             machines_digest: layout::machines_digest(&machines)?,
-            rote_cards: machines.rotes.iter().map(|rote| rote.cards.len()).sum(),
+            rote_cards: sentries.rotes.iter().map(|rote| rote.cards.len()).sum(),
+            armed_cores,
         },
         repath_cap: bench.rules.repath_cap_per_tick(),
     })

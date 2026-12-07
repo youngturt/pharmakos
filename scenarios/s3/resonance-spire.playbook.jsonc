@@ -21,6 +21,11 @@
 //   cover   a beacon covering the nearest vent the seat does not cover, with a
 //           Generator on it: the start vent in round 1, the second vent from
 //           the stone in round 2.
+//
+// M3's `gun1`: the `beyond` visit first stands the autocannon down. A raw
+// gun fires on whatever moves, the seat's own drones among them
+// (decisions-log items 290 (3) and 302 (12)), and this scenario is about
+// something other than the guns.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Resonance Spire", "author_kind": "HUMAN"},
@@ -29,6 +34,8 @@
     "route": [
       {"label": "beyond",
         "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"install_rote": {"rote": {"id": "autocannon.stand_down", "machine": "autocannon", "cards": [
+            {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}]}}},
           {"add_build_target": {"target": {"blueprint_id": "autocannon",
             "anchor": {"voxel": {"x": 218, "y": 28, "z": 29}}}}}]},
         "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},

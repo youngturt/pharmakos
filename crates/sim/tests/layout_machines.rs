@@ -97,7 +97,7 @@ fn sentry(layout: &Layout, dx: i32, dy: i32, facing: u32) -> LayoutStructure {
 fn rote(cards: usize) -> LayoutRote {
     LayoutRote {
         at: LayoutHome::Laid(0),
-        kind: StructureKind::Sentry,
+        machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
         cards: vec![
             Card {
                 when: Reading::MotionInArc,
@@ -171,7 +171,13 @@ fn the_machines_stand_finished_facing_as_asked_with_their_rote() {
         assert!(structures.hit_points()[row].is_alive());
     }
     assert_eq!(
-        world.rotes().installed(home, StructureKind::Sentry).count(),
+        world
+            .rotes()
+            .installed(
+                home,
+                pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry)
+            )
+            .count(),
         MAX_ROTE_CARDS,
         "the rote is installed at the beacon"
     );
@@ -216,7 +222,10 @@ fn a_machine_and_a_rote_go_home_to_a_seats_core() {
         seeded
             .world()
             .rotes()
-            .installed(core_id, StructureKind::Sentry)
+            .installed(
+                core_id,
+                pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry)
+            )
             .count(),
         3
     );
@@ -421,20 +430,6 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
             LayoutRefused::Rote {
                 index: 0,
                 why: LayoutMachine::NoSuchRoteBeacon,
-            },
-        ),
-        (
-            "a rote for a kind that runs none",
-            LayoutMachines {
-                structures: vec![],
-                rotes: vec![LayoutRote {
-                    kind: StructureKind::Generator,
-                    ..rote(1)
-                }],
-            },
-            LayoutRefused::Rote {
-                index: 0,
-                why: LayoutMachine::NoRoteRun,
             },
         ),
         (

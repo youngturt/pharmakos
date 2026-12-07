@@ -1971,7 +1971,11 @@ mod tick {
             },
         ];
         world
-            .install_rote(home, StructureKind::Sentry, &kin)
+            .install_rote(
+                home,
+                pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+                &kin,
+            )
             .expect("the kin rote installs");
         assert!(
             world.press_directly(home, Press::Vouch),

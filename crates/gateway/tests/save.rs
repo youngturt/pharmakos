@@ -21,7 +21,9 @@ mod support;
 use pharmakos_gateway::error::Code;
 use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::host::{Host, Settings};
-use pharmakos_gateway::save::{Boundary, Continuation, Save, SavedMatch, Stamp};
+use pharmakos_gateway::save::{
+    Boundary, Continuation, SAVE_FORMAT_VERSION, Save, SavedMatch, Stamp,
+};
 use pharmakos_gateway::serve::Config;
 use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::{Subject, Token};
@@ -1385,9 +1387,54 @@ fn without_doctrines(text: &str) -> String {
 }
 
 /// `text`, a save this build wrote, stamped `version` and without version 8's
-/// memo rounds or version 9's doctrines, which no older version wrote.
+/// memo rounds, version 9's doctrines or version 10's gun fire members, which
+/// no older version wrote.
 fn older_than_8(text: &str, version: u32) -> String {
-    stamped(&without_memo_rounds(&without_doctrines(text)), version)
+    stamped(
+        &without_memo_rounds(&without_doctrines(&without_gun_names(text))),
+        version,
+    )
+}
+
+/// `text` without version 10's gun fire members (M3), which no older
+/// version wrote: the record's own blasts (`blast_own`), and each Sentry
+/// fire row's machine, since every row an older version wrote was a
+/// Sentry's.
+fn without_gun_names(text: &str) -> String {
+    let mut root = pharmakos_proto::json::read(text).expect("the save is JSON");
+    if let Json::Object(save) = &mut root
+        && let Some((_, Json::Object(last_push))) =
+            save.iter_mut().find(|(key, _)| key == "last_push")
+        && let Some((_, Json::Object(recap))) = last_push.iter_mut().find(|(key, _)| key == "recap")
+        && let Some((_, Json::Object(facts))) = recap.iter_mut().find(|(key, _)| key == "facts")
+    {
+        let had = facts.len();
+        facts.retain(|(key, _)| key != "blast_own");
+        assert_eq!(
+            facts.len().saturating_add(1),
+            had,
+            "the record's own blasts were there to leave out"
+        );
+        if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
+        {
+            for row in rows {
+                let Json::Object(members) = row else {
+                    panic!("a fire row is an object");
+                };
+                let machine = members
+                    .iter()
+                    .find(|(key, _)| key == "machine")
+                    .map(|(_, value)| value.clone());
+                assert_eq!(
+                    machine,
+                    Some(Json::Number(String::from("7"))),
+                    "a row an older version can hold is a Sentry's"
+                );
+                members.retain(|(key, _)| key != "machine");
+            }
+        }
+    }
+    pharmakos_proto::json::write(&root)
 }
 
 /// `text`, a save this build wrote, stamped `version` and without version 8's
@@ -1494,7 +1541,7 @@ fn a_version_4_save_written_before_the_wait_column_is_refused_by_its_snapshot_ve
 /// A save whose last Push holds no count of Sentry fire (format version 4,
 /// before S4's slice 1) still loads and resumes into its Lull: the format's
 /// version-5 member is additive. Its recap says the count was not kept, which
-/// the live Lull's never says; and saved again it is a version-8 file whose
+/// the live Lull's never says; and saved again it is a version-10 file whose
 /// count is written as not kept, never as an empty one.
 #[test]
 fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
@@ -1573,11 +1620,12 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 9") && again.contains("\"sentry_fire\": null"),
-        "saved again as version 9, the count still not kept"
+        again.contains(&format!("\"format_version\": {SAVE_FORMAT_VERSION}"))
+            && again.contains("\"sentry_fire\": null"),
+        "saved again at this build's version, the count still not kept"
     );
     let reread = Save::parse(&again).expect("its own file");
-    assert_eq!(reread.stamp.format_version, 9);
+    assert_eq!(reread.stamp.format_version, SAVE_FORMAT_VERSION);
 
     // A version-4 text that carries a count is not one version 4 wrote, and a
     // version-5 text without one is not one this build wrote.
@@ -1601,7 +1649,7 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
 
 /// A save whose last Push's feed names no line's place (format version 6,
 /// before decisions-log item 279) still loads, is written back as it was read,
-/// and resumes into its Lull; saved again it is a version-8 file whose every
+/// and resumes into its Lull; saved again it is a version-10 file whose every
 /// line's place is `null`, never one guessed. A version-6 text that names a
 /// place, and a version-7 text that leaves one out, are each refused.
 #[test]
@@ -1673,10 +1721,10 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 9")
+        again.contains(&format!("\"format_version\": {SAVE_FORMAT_VERSION}"))
             && again.contains("\"place\": null")
             && !again.contains("\"place\": ["),
-        "saved again as version 9, every line told no place"
+        "saved again at this build's version, every line told no place"
     );
 
     for (damaged, why) in [
@@ -1706,7 +1754,7 @@ fn a_version_6_save_still_resumes_and_its_lines_are_told_no_place() {
 
 /// A save written before the first round's match setting (format version 5,
 /// before S4's slice 2) still loads, is written back as it was read, and
-/// resumes into its Lull; saved again it is a version-8 file. A version-5 text
+/// resumes into its Lull; saved again it is a version-10 file. A version-5 text
 /// that holds the setting, or a line's place, is refused.
 #[test]
 fn a_version_5_save_still_resumes() {
@@ -1764,8 +1812,8 @@ fn a_version_5_save_still_resumes() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 9") && again.contains("\"first_round\": null"),
-        "saved again as version 9, with no setting"
+        again.contains("\"format_version\": 10") && again.contains("\"first_round\": null"),
+        "saved again as version 10, with no setting"
     );
 
     for (damaged, why) in [
@@ -1774,10 +1822,10 @@ fn a_version_5_save_still_resumes() {
             "version 5 with the setting",
         ),
         (
-            stamped(
-                &without_first_round(&current),
+            without_first_round(&older_than_8(
+                &current,
                 pharmakos_gateway::save::FIRST_ROUND_ABSENT,
-            ),
+            )),
             "version 5 with places",
         ),
     ] {

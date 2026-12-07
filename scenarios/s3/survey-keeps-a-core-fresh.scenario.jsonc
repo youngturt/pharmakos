@@ -19,8 +19,8 @@
 // sees 28 columns and the core's autocannon reaches 24 (rules revision 8).
 // From then on the seat holds that sighting, and in each Push a scout leaves
 // the scan for it: the first `sighting_refreshed` is tick 6131 in round 2,
-// and the events log carries every later one (nineteen in all: nine in
-// round 2, ten in round 3, the last on tick 24206), so the seat holds the
+// and the events log carries every later one (twelve in all: nine in
+// round 2, three in round 3, the last on tick 20701), so the seat holds the
 // sighting inside the window at every Lull although each Push after the
 // first is longer than it.
 //
@@ -29,18 +29,15 @@
 // edge of its sight, and the cell is marked looked at
 // (`survey::seen_under_a_gun`). The walk itself is the router's and prices
 // no threat for a scout, so a scout sent to a cell on the far side of a gun
-// walks through it. Pinned: six of seat 0's units are destroyed, each
-// credited to seat 1 on its tick (ticks 10489, 11032, 14334, 17635, 20933
-// and 24247), and the area is never reported surveyed in the match. Read, not
-// pinned: they are the Survey post's scouts (the log shows seat 0 field a
-// unit within a few ticks of each loss, as the post replaces a scout), shot
-// by seat 1's core, the one weapon seat 1 holds; a
-// replay of the same staging in the sim alone found each inside the gun's
-// range, walking to a cell on its far side or back from one. The beacon
-// fields each again (decisions-log item 173 (2), "Refresh wins, accept
-// losses"). Whether a scout should route round a gun its seat sees is a
-// question held for the owner (S3's `tune3`, Q1b); this file pins the rules
-// as they stand.
+// walks through it. Since M3 a core's gun starts stood down and fires on
+// nothing until a visit installs a rote at the core (decisions-log item 303),
+// and seat 1 installs none, so the gun is seen and never fires. Pinned: no
+// unit of seat 0's is destroyed, and the area is reported surveyed once, in
+// round 2 (`area_surveyed`). Before M3 the core's gun shot six of the Survey
+// post's scouts as they walked through its range, and the area was never
+// reported surveyed. Whether a scout should route round a gun its seat sees
+// is a question held for the owner (S3's `tune3`, Q1b); this file pins the
+// rules as they stand.
 //
 // Until S3's `tune3` the probe area reached north to row 240. At a sight of
 // 28 the two scouts scan that larger area west along its northern rows

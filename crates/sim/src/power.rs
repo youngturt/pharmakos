@@ -148,6 +148,10 @@ pub enum PowerRow {
     Sentry,
     /// The `units` block, whose starting force the draw bound counts.
     Units,
+    /// `structures.mortar.idle_draw_kw` (M3).
+    MortarIdle,
+    /// `structures.sentry.idle_draw_kw` (M3).
+    SentryIdle,
 }
 
 impl PowerRow {
@@ -171,6 +175,8 @@ impl PowerRow {
             PowerRow::ResonanceSpire => "structures.resonance_spire.draw_kw",
             PowerRow::Sentry => "structures.sentry.draw_kw",
             PowerRow::Units => "units",
+            PowerRow::MortarIdle => "structures.mortar.idle_draw_kw",
+            PowerRow::SentryIdle => "structures.sentry.idle_draw_kw",
         }
     }
 }
@@ -209,6 +215,16 @@ pub enum PowerRulesError {
         /// What the table said.
         value: u32,
     },
+    /// A stood-down gun's draw is above its kind's working draw: the gun
+    /// stands down to draw less, never more (M3; decisions-log item 299 (5)).
+    IdleAboveDraw {
+        /// The idle row.
+        row: PowerRow,
+        /// What the table said for it.
+        idle: u32,
+        /// The kind's working draw, `draw_kw`.
+        draw: u32,
+    },
     /// The rows let a seat's supply or draw leave a signed 32-bit `kW`: the
     /// largest the sum can reach -- each `kW` row times the table room it
     /// counts over, summed ([`PowerRules::read`]) -- does not fit.
@@ -229,6 +245,12 @@ impl fmt::Display for PowerRulesError {
             PowerRulesError::OutOfRange { row, value } => write!(
                 f,
                 "`{}` is {value}, which does not fit a signed 32-bit kW",
+                row.path()
+            ),
+            PowerRulesError::IdleAboveDraw { row, idle, draw } => write!(
+                f,
+                "`{}` is {idle} kW, above the kind's draw of {draw} kW: a stood-down gun draws \
+                 no more than a working one",
                 row.path()
             ),
             PowerRulesError::SumOutOfRange { sum, most } => write!(
@@ -304,6 +326,12 @@ pub struct PowerRules {
     pub spire_draw: i32,
     /// `structures.sentry.draw_kw` (S4's slice 1).
     pub sentry_draw: i32,
+    /// `structures.mortar.idle_draw_kw`: a mortar's draw while it stands
+    /// down (M3; decisions-log item 299 (5)), at most `mortar_draw`.
+    pub mortar_idle_draw: i32,
+    /// `structures.sentry.idle_draw_kw`, as the mortar's, at most
+    /// `sentry_draw`.
+    pub sentry_idle_draw: i32,
 }
 
 impl PowerRules {
@@ -350,6 +378,20 @@ impl PowerRules {
             row.ok_or(PowerRulesError::MissingRow(name))
                 .and_then(|row| kw(row.draw_kw, name))
         };
+        // A charged gun's draw while it stands down: required, and no more
+        // than its working draw.
+        let idle = |row: Option<&gp::v1::rules_table::StructureKind>, name: PowerRow| {
+            let row = row.ok_or(PowerRulesError::MissingRow(name))?;
+            let value = row.idle_draw_kw.ok_or(PowerRulesError::MissingRow(name))?;
+            if value > row.draw_kw {
+                return Err(PowerRulesError::IdleAboveDraw {
+                    row: name,
+                    idle: value,
+                    draw: row.draw_kw,
+                });
+            }
+            kw(value, name)
+        };
         let rules = PowerRules {
             core_surplus: kw(power.core_surplus_kw, PowerRow::CoreSurplus)?,
             generator_lean: kw(by_richness.lean, PowerRow::GeneratorLean)?,
@@ -366,6 +408,8 @@ impl PowerRules {
                 PowerRow::ResonanceSpire,
             )?,
             sentry_draw: draw(structures.sentry.as_ref(), PowerRow::Sentry)?,
+            mortar_idle_draw: idle(structures.mortar.as_ref(), PowerRow::MortarIdle)?,
+            sentry_idle_draw: idle(structures.sentry.as_ref(), PowerRow::SentryIdle)?,
         };
         let units = message
             .units
@@ -455,6 +499,54 @@ impl PowerRules {
             // the autocannon, nothing in the spec runs it off the bore.
             StructureKind::Sentry => self.sentry_draw,
         }
+    }
+
+    /// One structure kind's draw while its gun stands down: the rote it runs
+    /// holds no card that fires (M3; decisions-log item 299 (5); `study.md`
+    /// section 5, "the stood-down gun"). The recorders and the sensor stay
+    /// warm, the gun does not. A kind with no charged gun draws as it always
+    /// does ([`PowerRules::structure_draw`]): the autocannon runs off the
+    /// bore and draws nothing either way.
+    #[must_use]
+    pub const fn structure_idle_draw(&self, kind: StructureKind) -> i32 {
+        match kind {
+            StructureKind::Mortar => self.mortar_idle_draw,
+            StructureKind::Sentry => self.sentry_idle_draw,
+            StructureKind::Generator
+            | StructureKind::Autocannon
+            | StructureKind::SurveyPost
+            | StructureKind::ResonanceSpire
+            | StructureKind::Wall
+            | StructureKind::Cable => self.structure_draw(kind),
+        }
+    }
+}
+
+/// What the structure in `row` draws, of `kind`: its kind's draw, or its
+/// kind's idle draw for a finished gun whose rote at its home holds no card
+/// that fires ([`crate::rote::RoteTable::stands_down`]). A gun whose shell
+/// has a blast, homed to a beacon that holds a standing breach, is working
+/// whatever its rote holds: the breach is the Attack writ's order, which it
+/// fires on before its cards (decisions-log item 302 (3);
+/// [`crate::attack::holds_a_standing_breach`]).
+fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: StructureKind) -> i32 {
+    let structures = world.structures();
+    let shells = world
+        .rules()
+        .structure(kind)
+        .and_then(|row| row.weapon)
+        .is_some_and(|weapon| weapon.projectile.is_some());
+    let stood_down = crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
+        structures.building().get(row) == Some(&false)
+            && structures.homes().get(row).is_some_and(|home| {
+                world.rotes().stands_down(*home, machine)
+                    && !(shells && crate::attack::holds_a_standing_breach(world, *home))
+            })
+    });
+    if stood_down {
+        rules.structure_idle_draw(kind)
+    } else {
+        rules.structure_draw(kind)
     }
 }
 
@@ -809,7 +901,7 @@ fn draw_under(world: &World, seat: SeatId, rules: PowerRules, lighting: Lighting
                 .copied()
                 .and_then(StructureKind::from_id);
             if let Some(kind) = kind {
-                total = total.checked_add(rules.structure_draw(kind))?;
+                total = total.checked_add(structure_draw_at(world, rules, row, kind))?;
             }
         }
         row = row.saturating_add(1);

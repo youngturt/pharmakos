@@ -33,6 +33,7 @@ use pharmakos_sim::events::{Event, EventKind, KillingShot};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Damage, Hp};
+use pharmakos_sim::rote::{Machine, REACH_BASIC};
 use pharmakos_sim::runner::Runner;
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::Snapshot;
@@ -207,6 +208,29 @@ fn play(runner: &mut Runner, ticks: u32, feed: &mut Vec<Event>) {
     }
 }
 
+/// How many ticks a held unit walks before it is put back ([`hold`]).
+const HOLD_TICKS: u32 = 5;
+
+/// Hold `unit` about `at`, as a host's fixture: put back at `at` every
+/// [`HOLD_TICKS`] ticks, it walks on toward its home between, so a raw gun
+/// reads it moving (decisions-log item 290 (3)) while it stays where the test
+/// wants it. A unit away from its home walks home by itself; one at its home
+/// is parked, and stands still.
+fn hold(world: &mut World, unit: UnitId, at: [Fx; 3], tick: u32) {
+    if tick.is_multiple_of(HOLD_TICKS) {
+        assert!(world.place_unit_directly(unit, at), "the unit lives");
+    }
+}
+
+/// Arm `seat`'s core: its gun starts a match stood down (decisions-log item
+/// 303), and a raw rote installed at its beacon fires on motion.
+fn arm_the_core(world: &mut World, of: SeatId) {
+    let core = core(world, of);
+    world
+        .install_rote(core, Machine::Core, &REACH_BASIC)
+        .expect("the rote table has room");
+}
+
 fn count(feed: &[Event], kind: EventKind) -> usize {
     feed.iter().filter(|event| event.kind == kind).count()
 }
@@ -224,6 +248,9 @@ fn no_drop(world: &World) {
 // Direct fire and the rules of engagement
 // ---------------------------------------------------------------------------
 
+/// A raw autocannon fires on what moves inside its reach (decisions-log item
+/// 290 (3)): of two raiders walking home across its front, the one inside its
+/// range dies, and the one beyond it is never touched.
 #[test]
 fn an_autocannon_kills_a_raider_in_range_and_not_out_of_it() {
     let mut world = world(2);
@@ -236,13 +263,16 @@ fn an_autocannon_kills_a_raider_in_range_and_not_out_of_it() {
     let range = i32::from(range);
     let spot_1 = ground(&world, here, -6, 0);
     let home = beacon(&mut world, seat(0), spot_1, FREE_FIRE);
+    quiet(&mut world, home);
     let gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
-    // Seat 1's two raiders stand at their homes: one inside the range, one
-    // beyond it, both out of the raider's own short reach.
-    let near_at = ground(&world, here, range >> 1, 0);
-    let far_at = ground(&world, here, range + 8, 0);
-    let near_home = beacon(&mut world, seat(1), near_at, HOLD_FIRE);
-    let far_home = beacon(&mut world, seat(1), far_at, HOLD_FIRE);
+    // Seat 1's two raiders walk home across the gun's front: one inside the
+    // range, one beyond it, both out of the raider's own short reach.
+    let near_home_at = ground(&world, here, range >> 1, 10);
+    let far_home_at = ground(&world, here, range + 8, 10);
+    let near_home = beacon(&mut world, seat(1), near_home_at, HOLD_FIRE);
+    let far_home = beacon(&mut world, seat(1), far_home_at, HOLD_FIRE);
+    let near_at = ground(&world, here, range >> 1, -6);
+    let far_at = ground(&world, here, range + 8, -6);
     let near = unit(&mut world, seat(1), near_home, UnitKind::Raider, near_at);
     let far = unit(&mut world, seat(1), far_home, UnitKind::Raider, far_at);
     let mut runner = pushing(world);
@@ -257,58 +287,41 @@ fn an_autocannon_kills_a_raider_in_range_and_not_out_of_it() {
     );
     assert!(structure_hp(world, gun) > 0);
     assert!(count(&feed, EventKind::UnitDestroyed) >= 1);
+    assert!(
+        count(&feed, EventKind::FiredOnCard) >= 1,
+        "it opened fire on its card"
+    );
     no_drop(world);
 }
 
+/// Return fire is a unit's (decisions-log item 299 (6): a gun runs a rote and
+/// reads no rules of engagement). A raider of seat 0 on `RETURN_FIRE` holds
+/// its fire at an enemy raider beside it until that raider hurts it, then
+/// answers it, and says so once.
 #[test]
 fn return_fire_waits_for_damage() {
-    let mut world = world(2);
-    let here = field(&world);
-    // The autocannon's home leaves `roe` unset, which reads as RETURN_FIRE.
-    let spot_2 = ground(&world, here, -6, 0);
-    let home = beacon(&mut world, seat(0), spot_2, 0);
-    let gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
-    let raider_at = ground(&world, here, 10, 0);
-    let raider_home = beacon(&mut world, seat(1), raider_at, HOLD_FIRE);
-    let raider = unit(
-        &mut world,
-        seat(1),
-        raider_home,
-        UnitKind::Raider,
-        raider_at,
-    );
-    let raider_id = AssetId::of_unit(raider).expect("an id");
+    let (world, guard, raider, raider_id) = a_guard_and_a_raider(600_000);
     let mut runner = pushing(world);
     let mut feed = Vec::new();
     play(&mut runner, 100, &mut feed);
     let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
     assert_eq!(unit_hp(runner.world(), raider), full, "no damage, no fire");
     assert_eq!(count(&feed, EventKind::ReturnedFire), 0);
-    // The raider hits the autocannon (a host's order, carrying the raider as
-    // its source): the autocannon answers it, and says so.
-    assert!(
-        runner
-            .world_mut()
-            .request_damage(hit(
-                DamageTarget::Structure(gun),
-                5,
-                seat(1),
-                Some(raider_id)
-            ))
-            .is_ok()
-    );
+    // The raider hits the guard (a host's order, carrying the raider as its
+    // source): the guard answers it, and says so.
+    raider_hits(&mut runner, guard, raider_id);
     play(&mut runner, 2, &mut feed);
     let arms = {
         let world = runner.world();
-        let row = world.structures().row_of(gun).expect("the gun stands");
-        world.structures().arms()[row.index()]
+        let row = world.units().row_of(guard).expect("the guard lives");
+        world.units().arms()[row.index()]
     };
     assert_eq!(
         arms.attacker,
         raider_id.raw(),
         "the attacker memory names the raider"
     );
-    play(&mut runner, 20, &mut feed);
+    play(&mut runner, 40, &mut feed);
     assert!(unit_hp(runner.world(), raider) < full, "and is answered");
     assert_eq!(
         count(&feed, EventKind::ReturnedFire),
@@ -318,27 +331,29 @@ fn return_fire_waits_for_damage() {
     no_drop(runner.world());
 }
 
-/// A one-second segment's world with an autocannon of seat 0's (its home's
-/// `roe` unset, so `RETURN_FIRE`) and a raider of seat 1's on `HOLD_FIRE` beside
-/// it: the gun, the raider and the raider's id.
-fn a_gun_and_a_raider() -> (World, StructureId, UnitId, AssetId) {
+/// A world of `segment_ms` segments with a raider of seat 0's (its home's
+/// `roe` unset, so `RETURN_FIRE`) and a raider of seat 1's on `HOLD_FIRE`
+/// inside its reach, each parked at its own home: the guard, the raider and
+/// the raider's id.
+fn a_guard_and_a_raider(segment_ms: i32) -> (World, UnitId, UnitId, AssetId) {
     let mut world = World::new(&WorldConfig {
         match_seed: SEED,
         seats: 2,
         rules: rules(),
         match_settings: MatchSettings {
-            segment_lengths_ms: vec![1_000],
+            segment_lengths_ms: vec![segment_ms],
             round_limit: 3,
             first_round: None,
         },
     })
     .unwrap_or_else(|error| panic!("generating the world: {error}"));
     let here = field(&world);
-    let spot_2 = ground(&world, here, -6, 0);
-    let home = beacon(&mut world, seat(0), spot_2, 0);
-    let gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
-    let raider_at = ground(&world, here, 10, 0);
+    let home = beacon(&mut world, seat(0), here, 0);
+    quiet(&mut world, home);
+    let guard = unit(&mut world, seat(0), home, UnitKind::Raider, here);
+    let raider_at = ground(&world, here, 3, 0);
     let raider_home = beacon(&mut world, seat(1), raider_at, HOLD_FIRE);
+    quiet(&mut world, raider_home);
     let raider = unit(
         &mut world,
         seat(1),
@@ -347,21 +362,16 @@ fn a_gun_and_a_raider() -> (World, StructureId, UnitId, AssetId) {
         raider_at,
     );
     let raider_id = AssetId::of_unit(raider).expect("an id");
-    (world, gun, raider, raider_id)
+    (world, guard, raider, raider_id)
 }
 
-/// The raider hits the gun, as a host's order carrying the raider as its
+/// The raider hits the guard, as a host's order carrying the raider as its
 /// source.
-fn raider_hits(runner: &mut Runner, gun: StructureId, raider_id: AssetId) {
+fn raider_hits(runner: &mut Runner, guard: UnitId, raider_id: AssetId) {
     assert!(
         runner
             .world_mut()
-            .request_damage(hit(
-                DamageTarget::Structure(gun),
-                1,
-                seat(1),
-                Some(raider_id)
-            ))
+            .request_damage(hit(DamageTarget::Unit(guard), 1, seat(1), Some(raider_id)))
             .is_ok()
     );
 }
@@ -414,17 +424,17 @@ fn nothing_engaged(world: &World) -> bool {
 
 /// Decisions-log item 253 (the owner's "Yes, at each Push"): return fire is
 /// announced once per engagement, and a Push opens every engagement anew. In
-/// a one-second segment the autocannon answers the raider that hit it, and
-/// says so once; the raider hits it again as the next Push opens, the
-/// autocannon answers the same raider, and says so again, once. Each names
-/// the raider by its id and its place.
+/// a one-second segment the guard answers the raider that hit it, and says so
+/// once; the raider hits it again as the next Push opens, the guard answers
+/// the same raider, and says so again, once. Each names the raider by its id
+/// and its place.
 #[test]
 fn return_fire_is_announced_again_at_each_push() {
-    let (world, gun, raider, raider_id) = a_gun_and_a_raider();
+    let (world, guard, raider, raider_id) = a_guard_and_a_raider(1_000);
     let mut runner = pushing(world);
     let mut announced = Vec::new();
     for push in 1..=2 {
-        raider_hits(&mut runner, gun, raider_id);
+        raider_hits(&mut runner, guard, raider_id);
         announced.push(returned_in_the_push(&mut runner, raider, raider_id));
         if push == 1 {
             assert_eq!(runner.end_recap(), Ok(true), "the recap closes");
@@ -445,9 +455,9 @@ fn return_fire_is_announced_again_at_each_push() {
 /// tick as the match that never stopped, its announcement included.
 #[test]
 fn a_restored_lull_opens_the_next_push_as_the_match_that_never_stopped() {
-    let (world, gun, raider, raider_id) = a_gun_and_a_raider();
+    let (world, guard, raider, raider_id) = a_guard_and_a_raider(1_000);
     let mut straight = pushing(world);
-    raider_hits(&mut straight, gun, raider_id);
+    raider_hits(&mut straight, guard, raider_id);
     assert_eq!(returned_in_the_push(&mut straight, raider, raider_id), 1);
     assert_eq!(straight.end_recap(), Ok(true), "the recap closes");
     assert!(
@@ -455,7 +465,7 @@ fn a_restored_lull_opens_the_next_push_as_the_match_that_never_stopped() {
         "the Lull remembers the engagement"
     );
     let saved = Snapshot::capture(straight.world()).expect("a world between ticks");
-    let (fresh, _, _, _) = a_gun_and_a_raider();
+    let (fresh, _, _, _) = a_guard_and_a_raider(1_000);
     let mut restored = Runner::new(fresh).unwrap_or_else(|error| panic!("{error}"));
     restored.restore(&saved).expect("restores");
     assert_eq!(restored.world().state_hash(), straight.world().state_hash());
@@ -465,7 +475,7 @@ fn a_restored_lull_opens_the_next_push_as_the_match_that_never_stopped() {
             nothing_engaged(runner.world()),
             "a Push opens every engagement anew"
         );
-        raider_hits(runner, gun, raider_id);
+        raider_hits(runner, guard, raider_id);
         runner.clear_events();
     }
     // An event's sequence number is the bus's own count, which a snapshot
@@ -510,17 +520,21 @@ fn a_restored_lull_opens_the_next_push_as_the_match_that_never_stopped() {
     assert_eq!(announced, 1, "the engagement is announced again, once");
 }
 
+/// A shell's damage remembers its firer, and a unit on `RETURN_FIRE` answers
+/// the gun that shelled it.
 #[test]
 fn return_fire_answers_a_shell_by_its_firer() {
     let mut world = world(2);
     let here = field(&world);
-    let spot_3 = ground(&world, here, -6, 0);
-    let home = beacon(&mut world, seat(0), spot_3, RETURN_FIRE);
-    let gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
-    // Seat 1's mortar holds its own fire; the fixture shells the autocannon.
-    let mortar_at = ground(&world, here, 15, 0);
-    let spot_4 = ground(&world, here, 22, 0);
-    let mortar_home = beacon(&mut world, seat(1), spot_4, HOLD_FIRE);
+    let home = beacon(&mut world, seat(0), here, RETURN_FIRE);
+    quiet(&mut world, home);
+    let guard = unit(&mut world, seat(0), home, UnitKind::Raider, here);
+    // Seat 1's mortar stands in the guard's short reach; nothing moves, so
+    // its raw rote never fires, and the fixture shells the guard.
+    let mortar_at = ground(&world, here, 2, 2);
+    let mortar_home_at = ground(&world, here, 22, 0);
+    let mortar_home = beacon(&mut world, seat(1), mortar_home_at, HOLD_FIRE);
+    quiet(&mut world, mortar_home);
     let mortar = raise(
         &mut world,
         seat(1),
@@ -537,13 +551,16 @@ fn return_fire_answers_a_shell_by_its_firer() {
         .expect("a mortar row")
         .raw();
     assert_eq!(structure_hp(runner.world(), mortar), full);
-    assert!(runner.world_mut().order_shell(mortar, here).is_ok());
+    // The shell lands beside the guard, its blast holding the guard and not
+    // the mortar.
+    let aim = ground(runner.world(), here, -2, -1);
+    assert!(runner.world_mut().order_shell(mortar, aim).is_ok());
     play(&mut runner, 200, &mut feed);
     assert_eq!(count(&feed, EventKind::ShellLanded), 1);
     let world = runner.world();
-    let row = world.structures().row_of(gun).expect("the gun stands");
+    let row = world.units().row_of(guard).expect("the guard lives");
     assert_eq!(
-        world.structures().arms()[row.index()].attacker,
+        world.units().arms()[row.index()].attacker,
         AssetId::of_structure(mortar).expect("an id").raw(),
         "a shell's damage remembers its firer"
     );
@@ -554,14 +571,20 @@ fn return_fire_answers_a_shell_by_its_firer() {
     no_drop(world);
 }
 
+/// `HOLD_FIRE` is a unit's rule of engagement (spec section 6's Common row):
+/// a raider homed to a `HOLD_FIRE` beacon never fires, not even back, while
+/// an enemy raider on `FREE_FIRE` stands beside it and shoots it. No machine
+/// reads a rule of engagement (decisions-log item 299), so the rule is a
+/// unit's, and a unit is what is tested.
 #[test]
 fn hold_fire_never_fires() {
     let mut world = world(2);
     let here = field(&world);
-    let spot_5 = ground(&world, here, -6, 0);
-    let home = beacon(&mut world, seat(0), spot_5, HOLD_FIRE);
-    let gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
-    // A raider on FREE_FIRE stands beside it and shoots it.
+    // Its home stands out of the enemy raider's reach, so the raider's
+    // first choice, a site, is none, and it shoots the unit.
+    let home_at = ground(&world, here, 0, -12);
+    let home = beacon(&mut world, seat(0), home_at, HOLD_FIRE);
+    let held = unit(&mut world, seat(0), home, UnitKind::Raider, here);
     let raider_at = ground(&world, here, 2, 0);
     let raider_home = beacon(&mut world, seat(1), raider_at, FREE_FIRE);
     let raider = unit(
@@ -573,35 +596,147 @@ fn hold_fire_never_fires() {
     );
     let mut runner = pushing(world);
     let mut feed = Vec::new();
-    play(&mut runner, 200, &mut feed);
+    let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
+    for tick in 0..200 {
+        // Held where it stands as it walks home, inside the raider's reach,
+        // until it is hit, and for as long again: time to fire back.
+        hold(runner.world_mut(), held, here, tick);
+        play(&mut runner, 1, &mut feed);
+        if unit_hp(runner.world(), held) < full {
+            play(&mut runner, 20, &mut feed);
+            break;
+        }
+    }
     let world = runner.world();
     assert_eq!(
         unit_hp(world, raider),
         world.unit_max_hp(UnitKind::Raider).raw(),
         "HOLD_FIRE never fires, not even back"
     );
-    let full = world
-        .structure_max_hp(StructureKind::Autocannon)
-        .expect("a row")
-        .raw();
-    assert!(structure_hp(world, gun) < full, "while it is shot at");
-    let row = world.structures().row_of(gun).expect("the gun stands");
+    assert!(
+        unit_hp(world, held) < world.unit_max_hp(UnitKind::Raider).raw(),
+        "while it is shot at"
+    );
+    let row = world.units().row_of(held).expect("the raider stands");
     assert_eq!(
-        world.structures().arms()[row.index()].attacker,
+        world.units().arms()[row.index()].attacker,
         AssetId::of_unit(raider).expect("an id").raw(),
         "the combat phase's own shot carries its firer as its source"
     );
     no_drop(world);
 }
 
+/// A machine reads no rule of engagement (decisions-log item 299): a raw
+/// autocannon homed to a `HOLD_FIRE` beacon fires on a moving raider, as its
+/// rote's card says.
+#[test]
+fn a_gun_on_a_hold_fire_beacon_fires_by_its_cards() {
+    let mut world = world(2);
+    let here = field(&world);
+    let home_at = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), home_at, HOLD_FIRE);
+    quiet(&mut world, home);
+    let _gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
+    let enemy_home_at = ground(&world, here, 40, 0);
+    let enemy_home = beacon(&mut world, seat(1), enemy_home_at, HOLD_FIRE);
+    quiet(&mut world, enemy_home);
+    let raider_at = ground(&world, here, 10, 0);
+    let raider = unit(&mut world, seat(1), enemy_home, UnitKind::Raider, raider_at);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
+    for tick in 0..200 {
+        // It walks home and is put back, so it moves on every beat, until
+        // it is hit.
+        hold(runner.world_mut(), raider, raider_at, tick);
+        play(&mut runner, 1, &mut feed);
+        if unit_hp(runner.world(), raider) < full {
+            break;
+        }
+    }
+    let world = runner.world();
+    assert!(
+        unit_hp(world, raider) < world.unit_max_hp(UnitKind::Raider).raw(),
+        "the autocannon fired on the moving raider"
+    );
+    assert!(count(&feed, EventKind::FiredOnCard) >= 1, "by its card");
+    no_drop(world);
+}
+
+/// Every armed asset chooses before any shot lands: two raiders of two seats,
+/// walking side by side inside each other's reach, one shot from death and
+/// ready on the same tick, kill each other on that tick.
 #[test]
 fn fire_is_simultaneous() {
     let mut world = world(2);
     let here = field(&world);
-    let spot_6 = ground(&world, here, -8, 0);
-    let home = beacon(&mut world, seat(0), spot_6, FREE_FIRE);
+    // Their homes lie side by side far off, so each walks home beside the
+    // other, and neither home is in a raider's reach.
+    let home_at = ground(&world, here, -2, 30);
+    let home = beacon(&mut world, seat(0), home_at, FREE_FIRE);
+    quiet(&mut world, home);
+    let other_home_at = ground(&world, here, 4, 30);
+    let other_home = beacon(&mut world, seat(1), other_home_at, FREE_FIRE);
+    quiet(&mut world, other_home);
+    let theirs_at = ground(&world, here, 2, 0);
+    let ours = unit(&mut world, seat(0), home, UnitKind::Raider, here);
+    let theirs = unit(&mut world, seat(1), other_home, UnitKind::Raider, theirs_at);
+    let cooldown = rules()
+        .unit(UnitKind::Raider)
+        .weapon
+        .expect("the raider is armed")
+        .cooldown_ticks();
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    // Each is one shot from death.
+    for raider in [ours, theirs] {
+        let hp = unit_hp(runner.world(), raider);
+        assert!(
+            runner
+                .world_mut()
+                .request_damage(hit(
+                    DamageTarget::Unit(raider),
+                    i64::from(hp - 1),
+                    SeatId::NEUTRAL,
+                    None
+                ))
+                .is_ok()
+        );
+    }
+    play(&mut runner, cooldown.saturating_add(2), &mut feed);
+    let world = runner.world();
+    assert_eq!(unit_hp(world, ours), 0, "seat 0's raider died");
+    assert_eq!(unit_hp(world, theirs), 0, "and so did seat 1's");
+    let deaths: Vec<_> = feed
+        .iter()
+        .filter(|event| event.kind == EventKind::UnitDestroyed)
+        .map(|event| event.tick)
+        .collect();
+    assert_eq!(deaths.len(), 2, "two deaths");
+    assert_eq!(
+        deaths[0], deaths[1],
+        "on the same tick: no seat's shot lands before another's choice"
+    );
+    no_drop(world);
+}
+
+/// The same rule for a machine that runs a rote (decisions-log item 302
+/// (2)): a raw autocannon reading a walking raider, and the raider shooting
+/// it, each one shot from death and ready on the same tick, kill each other
+/// on that tick.
+#[test]
+fn a_gun_on_its_cards_and_a_raider_fire_on_the_same_tick() {
+    let mut world = world(2);
+    let here = field(&world);
+    let spot = ground(&world, here, -8, 0);
+    let home = beacon(&mut world, seat(0), spot, FREE_FIRE);
+    quiet(&mut world, home);
+    // The raider's home lies far off, so it walks away past the gun from
+    // inside its own reach: a mover on every beat the gun reads.
+    let raider_home_at = ground(&world, here, 2, 40);
+    let raider_home = beacon(&mut world, seat(1), raider_home_at, FREE_FIRE);
+    quiet(&mut world, raider_home);
     let raider_at = ground(&world, here, 2, 0);
-    let raider_home = beacon(&mut world, seat(1), raider_at, FREE_FIRE);
     let raider = unit(
         &mut world,
         seat(1),
@@ -634,32 +769,27 @@ fn fire_is_simultaneous() {
     // Each is one shot from death.
     let gun_hp = structure_hp(runner.world(), gun);
     let raider_hp = unit_hp(runner.world(), raider);
-    assert!(
-        runner
-            .world_mut()
-            .request_damage(hit(
-                DamageTarget::Structure(gun),
-                i64::from(gun_hp - 1),
-                SeatId::NEUTRAL,
-                None
-            ))
-            .is_ok()
-    );
-    assert!(
-        runner
-            .world_mut()
-            .request_damage(hit(
-                DamageTarget::Unit(raider),
-                i64::from(raider_hp - 1),
-                SeatId::NEUTRAL,
-                None
-            ))
-            .is_ok()
-    );
+    for order in [
+        hit(
+            DamageTarget::Structure(gun),
+            i64::from(gun_hp - 1),
+            SeatId::NEUTRAL,
+            None,
+        ),
+        hit(
+            DamageTarget::Unit(raider),
+            i64::from(raider_hp - 1),
+            SeatId::NEUTRAL,
+            None,
+        ),
+    ] {
+        assert!(runner.world_mut().request_damage(order).is_ok());
+    }
     play(&mut runner, gun_cooldown.saturating_add(2), &mut feed);
     let world = runner.world();
     assert_eq!(unit_hp(world, raider), 0, "the raider died");
     assert_eq!(structure_hp(world, gun), 0, "and so did the autocannon");
+    assert_eq!(count(&feed, EventKind::FiredOnCard), 1, "on its card");
     let died = |kind: EventKind| {
         feed.iter()
             .find(|event| event.kind == kind)
@@ -1120,30 +1250,59 @@ fn splash_hurts_the_firers_own_unit() {
         unit_hp(runner.world(), own) < runner.world().unit_max_hp(UnitKind::Raider).raw(),
         "friendly fire: the shell hurts what stands under it, whoever's"
     );
+    // A blast that hits the seat's own is told to the seat (M3's
+    // `blast_hit_own`), once for the shell.
+    let told: Vec<_> = feed
+        .iter()
+        .filter(|event| event.kind == EventKind::BlastHitOwn)
+        .map(|event| event.seat)
+        .collect();
+    assert_eq!(told, vec![Some(seat(0))], "told once, to the firer's seat");
 }
 
+/// The first blast rule (decisions-log item 301 (1)): a mortar fires no shell
+/// whose blast would hold its own seat's Keybearer while the birthright
+/// stands. The nearer raider moves with the Keybearer beside it, so it is
+/// passed over, and the card reads on to the next nearest.
 #[test]
-fn a_mortar_never_aims_where_its_splash_holds_an_own_asset() {
-    let mut world = world(2);
+fn a_mortar_passes_over_a_contact_whose_blast_would_hold_its_keybearer() {
+    // The mortar sees out to its range, so what it may fire on is the blast
+    // rules' to say and not its sight's.
+    let table = edited(|message| {
+        let mortar = message
+            .structures
+            .as_mut()
+            .and_then(|block| block.mortar.as_mut())
+            .expect("a mortar row");
+        mortar.vision_radius_voxels = mortar
+            .weapon
+            .as_ref()
+            .expect("the mortar is armed")
+            .range_voxels;
+    });
+    let mut world = world_of(table, 2);
     let here = field(&world);
-    let spot_14 = ground(&world, here, -6, 0);
-    let home = beacon(&mut world, seat(0), spot_14, FREE_FIRE);
+    let home_at = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), home_at, HOLD_FIRE);
+    quiet(&mut world, home);
     let _mortar = raise(&mut world, seat(0), home, StructureKind::Mortar, here);
-    // A clump of seat 1's beside a unit of seat 0's, and one raider alone.
-    let clump_at = ground(&world, here, 25, 0);
-    let own_at = ground(&world, here, 25, 2);
-    let lone_at = ground(&world, here, 25, 15);
-    let own_home = beacon(&mut world, seat(0), own_at, HOLD_FIRE);
-    let _own = unit(&mut world, seat(0), own_home, UnitKind::Raider, own_at);
-    let clump_home = beacon(&mut world, seat(1), clump_at, HOLD_FIRE);
-    for _ in 0..3 {
-        let _ = unit(&mut world, seat(1), clump_home, UnitKind::Raider, clump_at);
-    }
-    let lone_home = beacon(&mut world, seat(1), lone_at, HOLD_FIRE);
-    let lone = unit(&mut world, seat(1), lone_home, UnitKind::Raider, lone_at);
+    let keybearer = world.commander_of(seat(0)).expect("seat 0's Keybearer");
+    let enemy_home_at = ground(&world, here, 48, 0);
+    let enemy_home = beacon(&mut world, seat(1), enemy_home_at, HOLD_FIRE);
+    quiet(&mut world, enemy_home);
+    let near_at = ground(&world, here, 20, 0);
+    let lone_at = ground(&world, here, 32, -8);
+    let near = unit(&mut world, seat(1), enemy_home, UnitKind::Raider, near_at);
+    let lone = unit(&mut world, seat(1), enemy_home, UnitKind::Raider, lone_at);
+    let key_at = ground(&world, here, 20, 1);
     let mut runner = pushing(world);
     let mut feed = Vec::new();
-    for _ in 0..200 {
+    for tick in 0..200 {
+        // Both raiders are held about where they started as they walk home;
+        // the Keybearer is held beside the nearer one.
+        hold(runner.world_mut(), near, near_at, tick);
+        hold(runner.world_mut(), lone, lone_at, tick);
+        hold(runner.world_mut(), keybearer, key_at, tick);
         play(&mut runner, 1, &mut feed);
         if !runner.world().shells().is_empty() {
             break;
@@ -1152,12 +1311,175 @@ fn a_mortar_never_aims_where_its_splash_holds_an_own_asset() {
     let world = runner.world();
     let aims = world.shells().aims();
     assert_eq!(aims.len(), 1, "the mortar fired");
-    let row = world.units().row_of(lone).expect("alive");
-    assert_eq!(
-        aims[0],
-        world.units().positions()[row.index()],
-        "the lone raider, not the bigger clump over its own unit"
+    let [aim_x, aim_y] = column(aims[0]).map(i64::from);
+    let distance = |at: [Fx; 3]| {
+        let [x, y] = column(at).map(i64::from);
+        (x - aim_x).pow(2) + (y - aim_y).pow(2)
+    };
+    assert!(
+        distance(lone_at) < distance(near_at),
+        "the lone raider, not the nearer one beside the Keybearer"
     );
+    let full = world.unit_max_hp(UnitKind::Commander).raw();
+    assert_eq!(
+        unit_hp(world, keybearer),
+        full,
+        "the Keybearer is untouched"
+    );
+}
+
+/// A mortar standing where it sees its whole range, seat 1's raider held
+/// walking at `raider` and seat 0's Keybearer held walking at `keybearer`
+/// (offsets from the mortar), under `table`: whether it fired a shell in 200
+/// ticks, and where its first one was aimed.
+fn mortar_beside_its_keybearer(
+    table: RulesTable,
+    raider: (i32, i32),
+    keybearer: (i32, i32),
+) -> Option<[Fx; 3]> {
+    let mut world = world_of(table, 2);
+    let here = field(&world);
+    let home_at = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), home_at, HOLD_FIRE);
+    quiet(&mut world, home);
+    let _mortar = raise(&mut world, seat(0), home, StructureKind::Mortar, here);
+    let key = world.commander_of(seat(0)).expect("seat 0's Keybearer");
+    let enemy_home_at = ground(&world, here, 48, 0);
+    let enemy_home = beacon(&mut world, seat(1), enemy_home_at, HOLD_FIRE);
+    quiet(&mut world, enemy_home);
+    let raider_at = ground(&world, here, raider.0, raider.1);
+    let walker = unit(&mut world, seat(1), enemy_home, UnitKind::Raider, raider_at);
+    let key_at = ground(&world, here, keybearer.0, keybearer.1);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    for tick in 0..200 {
+        hold(runner.world_mut(), walker, raider_at, tick);
+        hold(runner.world_mut(), key, key_at, tick);
+        play(&mut runner, 1, &mut feed);
+        if let Some(aim) = runner.world().shells().aims().first() {
+            assert_eq!(
+                unit_hp(runner.world(), key),
+                runner.world().unit_max_hp(UnitKind::Commander).raw(),
+                "no shell has landed on the Keybearer"
+            );
+            return Some(*aim);
+        }
+    }
+    None
+}
+
+/// The rule holds where the shell lands (decisions-log items 301 (2) and
+/// 304, the owner's ruling of 2026-12-06): a shell to a raider 30 voxels off
+/// flies 75 ticks, in which the Keybearer can walk about 5.6 voxels (and the
+/// step it may be about to take), so with the 3-voxel splash a Keybearer 6
+/// voxels from the raider, outside the blast when the mortar would fire,
+/// holds the shell. One 14 voxels off does not.
+#[test]
+fn a_mortar_holds_a_shell_its_keybearer_could_walk_into_before_it_lands() {
+    let sighted = || {
+        edited(|message| {
+            let mortar = message
+                .structures
+                .as_mut()
+                .and_then(|block| block.mortar.as_mut())
+                .expect("a mortar row");
+            mortar.vision_radius_voxels = mortar
+                .weapon
+                .as_ref()
+                .expect("the mortar is armed")
+                .range_voxels;
+        })
+    };
+    assert_eq!(
+        mortar_beside_its_keybearer(sighted(), (30, 0), (30, 6)),
+        None,
+        "the Keybearer could reach the blast in the shell's flight"
+    );
+    assert!(
+        mortar_beside_its_keybearer(sighted(), (30, 0), (30, 14)).is_some(),
+        "farther than it can walk in the flight, the mortar fires"
+    );
+}
+
+/// With `structures.sentry_fires_on_own_keybearer` written true, the
+/// birthright is off for every gun, its blast included: the mortar fires on
+/// a raider at the Keybearer's side.
+#[test]
+fn with_the_row_true_a_blast_may_hold_the_keybearer() {
+    let table = edited(|message| {
+        let block = message.structures.as_mut().expect("the structures block");
+        block.sentry_fires_on_own_keybearer = true;
+        let mortar = block.mortar.as_mut().expect("a mortar row");
+        mortar.vision_radius_voxels = mortar
+            .weapon
+            .as_ref()
+            .expect("the mortar is armed")
+            .range_voxels;
+    });
+    let world = world(2);
+    let here = field(&world);
+    let aim = mortar_beside_its_keybearer(table, (20, 0), (20, 1)).expect("the mortar fires");
+    assert_eq!(
+        column(aim),
+        column(ground(&world, here, 20, 0)),
+        "at the raider beside the Keybearer"
+    );
+}
+
+/// The second blast rule (decisions-log item 301 (1)): a mortar fires no
+/// shell whose blast would hold the gun itself. A raider moves inside its own
+/// splash, and it never fires.
+#[test]
+fn a_mortar_never_fires_a_shell_whose_blast_holds_itself() {
+    let mut world = world(2);
+    let here = field(&world);
+    let home_at = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), home_at, HOLD_FIRE);
+    quiet(&mut world, home);
+    let mortar = raise(&mut world, seat(0), home, StructureKind::Mortar, here);
+    let enemy_home_at = ground(&world, here, 30, 0);
+    let enemy_home = beacon(&mut world, seat(1), enemy_home_at, HOLD_FIRE);
+    quiet(&mut world, enemy_home);
+    let raider_at = ground(&world, here, 1, 0);
+    let raider = unit(&mut world, seat(1), enemy_home, UnitKind::Raider, raider_at);
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    for tick in 0..200 {
+        hold(runner.world_mut(), raider, raider_at, tick);
+        play(&mut runner, 1, &mut feed);
+        assert!(
+            runner.world().shells().is_empty(),
+            "no shell whose blast holds the mortar"
+        );
+    }
+    let full = runner
+        .world()
+        .structure_max_hp(StructureKind::Mortar)
+        .expect("a mortar row")
+        .raw();
+    assert_eq!(structure_hp(runner.world(), mortar), full);
+    assert_eq!(count(&feed, EventKind::FiredOnCard), 0);
+    // The control: the same mortar fires on a raider beyond its own blast,
+    // so it was the rule that held it and not its sight or its card.
+    let far_at = ground(runner.world(), here, 12, 0);
+    let far = unit(
+        runner.world_mut(),
+        seat(1),
+        enemy_home,
+        UnitKind::Raider,
+        far_at,
+    );
+    let mut fired = false;
+    for tick in 0..200 {
+        hold(runner.world_mut(), raider, raider_at, tick);
+        hold(runner.world_mut(), far, far_at, tick);
+        play(&mut runner, 1, &mut feed);
+        if !runner.world().shells().is_empty() {
+            fired = true;
+            break;
+        }
+    }
+    assert!(fired, "a raider beyond its own blast is fired on");
 }
 
 #[test]
@@ -1336,6 +1658,7 @@ fn a_target_in_range_but_unseen_is_not_fired_at_until_a_scout_sees_it() {
     let here = field(&world);
     let home_spot = ground(&world, here, -(sphere + 4), 0);
     let home = beacon(&mut world, seat(0), home_spot, FREE_FIRE);
+    quiet(&mut world, home);
     let _gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
     let raider_at = ground(&world, here, gap, 0);
     let far = ground(&world, here, gap + sphere + 30, 0);
@@ -1349,12 +1672,11 @@ fn a_target_in_range_but_unseen_is_not_fired_at_until_a_scout_sees_it() {
     );
     let mut runner = pushing(world);
     let mut feed = Vec::new();
-    // The raider walks home, away; pin it where it stands each tick.
+    // The raider walks home, away; hold it about where it stands, so a raw
+    // gun reads it moving (decisions-log item 290 (3)).
     let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
-    for _ in 0..60 {
-        runner
-            .world_mut()
-            .send_unit_directly(raider.raw(), raider_at);
+    for tick in 0..60 {
+        hold(runner.world_mut(), raider, raider_at, tick);
         play(&mut runner, 1, &mut feed);
     }
     assert_eq!(
@@ -1362,15 +1684,19 @@ fn a_target_in_range_but_unseen_is_not_fired_at_until_a_scout_sees_it() {
         full,
         "in range but unseen: no shot"
     );
-    let scout_spot = ground(runner.world(), here, gap - 2, 0);
+    // The scout stands at a home of its own, so it stays to watch.
+    let scout_spot = ground(runner.world(), here, gap - 2, 4);
+    let scout_home = beacon(runner.world_mut(), seat(0), scout_spot, HOLD_FIRE);
+    quiet(runner.world_mut(), scout_home);
     let _scout = runner
         .world_mut()
-        .field_unit(seat(0), home, UnitKind::Scout, scout_spot)
+        .field_unit(seat(0), scout_home, UnitKind::Scout, scout_spot)
         .expect("a scout");
-    for _ in 0..60 {
-        runner
-            .world_mut()
-            .send_unit_directly(raider.raw(), raider_at);
+    for tick in 0..60 {
+        if unit_hp(runner.world(), raider) < full {
+            break;
+        }
+        hold(runner.world_mut(), raider, raider_at, tick);
         play(&mut runner, 1, &mut feed);
     }
     assert!(
@@ -1382,16 +1708,19 @@ fn a_target_in_range_but_unseen_is_not_fired_at_until_a_scout_sees_it() {
 #[test]
 fn return_fire_answers_the_killer_of_an_asset() {
     // Decision 4: "damaged one of the seat's own assets", a dead one among
-    // them. The victim dies outright; the autocannon still answers its killer.
+    // them. The victim dies outright; a guard of the seat's on return fire
+    // still answers its killer (a gun reads no rules of engagement,
+    // decisions-log item 299 (6)).
     let mut world = world(2);
     let here = field(&world);
-    let spot = ground(&world, here, -6, 0);
-    let home = beacon(&mut world, seat(0), spot, RETURN_FIRE);
-    let _gun = raise(&mut world, seat(0), home, StructureKind::Autocannon, here);
-    let victim_at = ground(&world, here, 3, 3);
+    let home = beacon(&mut world, seat(0), here, RETURN_FIRE);
+    quiet(&mut world, home);
+    let _guard = unit(&mut world, seat(0), home, UnitKind::Raider, here);
+    let victim_at = ground(&world, here, 1, 3);
     let victim = unit(&mut world, seat(0), home, UnitKind::BuildDrone, victim_at);
-    let raider_at = ground(&world, here, 10, 0);
+    let raider_at = ground(&world, here, 3, 0);
     let raider_home = beacon(&mut world, seat(1), raider_at, HOLD_FIRE);
+    quiet(&mut world, raider_home);
     let raider = unit(
         &mut world,
         seat(1),
@@ -1524,10 +1853,12 @@ fn a_retreat_home_with_nothing_to_repair_ends_on_arrival() {
 fn the_shell_table_holds_its_worst_case() {
     // E13: every structure row a mortar, each firing near its full range on
     // every cooldown, and the table never refuses a shell. The mortars draw
-    // nothing here, so two hundred of them do not brown the core out.
+    // nothing here, working or stood down (a stood-down gun draws no more
+    // than a working one), so two hundred of them do not brown the core out.
     let quiet = edited(|message| {
         if let Some(mortar) = message.structures.as_mut().and_then(|s| s.mortar.as_mut()) {
             mortar.draw_kw = 0;
+            mortar.idle_draw_kw = Some(0);
         }
     });
     let mut world = world_of(quiet, 2);
@@ -1567,6 +1898,136 @@ fn the_shell_table_holds_its_worst_case() {
             .dropped(CombatDrop::ShellsFull),
         0
     );
+}
+
+/// Seat `of`'s draw as the last power phase summed it.
+fn draw(world: &World, of: SeatId) -> i32 {
+    let row = world.seat_row(of).expect("seated");
+    world.seats().draws()[row].raw()
+}
+
+/// A finished gun whose rote holds no card that fires draws its kind's idle
+/// row in place of its draw (decisions-log item 302 (9)): a mortar stood
+/// down draws `idle_draw_kw`, and armed again it draws `draw_kw`.
+#[test]
+fn a_stood_down_gun_draws_its_idle_row() {
+    let mut world = world(2);
+    let here = field(&world);
+    let home_at = ground(&world, here, -6, 0);
+    let home = beacon(&mut world, seat(0), home_at, HOLD_FIRE);
+    quiet(&mut world, home);
+    let _mortar = raise(&mut world, seat(0), home, StructureKind::Mortar, here);
+    let message = rules().message().clone();
+    let row = message
+        .structures
+        .as_ref()
+        .and_then(|block| block.mortar.as_ref())
+        .expect("a mortar row");
+    let working = i32::try_from(row.draw_kw).expect("a kW");
+    let idle = i32::try_from(row.idle_draw_kw.expect("an idle row")).expect("a kW");
+    assert!(
+        idle < working,
+        "the committed rows stand a gun down to less"
+    );
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 2, &mut feed);
+    let raw = draw(runner.world(), seat(0));
+    runner
+        .world_mut()
+        .install_rote(
+            home,
+            Machine::Structure(StructureKind::Mortar),
+            &pharmakos_sim::rote::REACH_STAND_DOWN,
+        )
+        .expect("the rote table has room");
+    play(&mut runner, 2, &mut feed);
+    let stood_down = draw(runner.world(), seat(0));
+    assert_eq!(
+        raw - stood_down,
+        working - idle,
+        "stood down, it draws idle"
+    );
+    runner
+        .world_mut()
+        .install_rote(
+            home,
+            Machine::Structure(StructureKind::Mortar),
+            &REACH_BASIC,
+        )
+        .expect("the rote table has room");
+    play(&mut runner, 2, &mut feed);
+    assert_eq!(draw(runner.world(), seat(0)), raw, "armed again, it draws");
+}
+
+/// The loader refuses an idle row where no gun stands down to it (decisions-
+/// log item 302 (9)): above the kind's draw, on the autocannon (which runs
+/// off the bore and draws nothing), on a kind with no gun, and missing on a
+/// gun that draws from the grid.
+#[test]
+fn an_idle_row_is_refused_where_no_gun_stands_down_to_it() {
+    let above = try_edited(|message| {
+        let mortar = message
+            .structures
+            .as_mut()
+            .and_then(|block| block.mortar.as_mut())
+            .expect("a mortar row");
+        mortar.idle_draw_kw = Some(mortar.draw_kw + 1);
+    });
+    assert!(
+        matches!(
+            above,
+            Err(pharmakos_sim::RulesError::Power(
+                pharmakos_sim::power::PowerRulesError::IdleAboveDraw { .. }
+            ))
+        ),
+        "above its draw: {above:?}"
+    );
+    let off_the_bore = try_edited(|message| {
+        message
+            .structures
+            .as_mut()
+            .and_then(|block| block.autocannon.as_mut())
+            .expect("an autocannon row")
+            .idle_draw_kw = Some(0);
+    });
+    assert!(
+        matches!(
+            off_the_bore,
+            Err(pharmakos_sim::RulesError::Unread {
+                field: "idle_draw_kw",
+                ..
+            })
+        ),
+        "on the autocannon: {off_the_bore:?}"
+    );
+    let gunless = try_edited(|message| {
+        message
+            .structures
+            .as_mut()
+            .and_then(|block| block.generator.as_mut())
+            .expect("a generator row")
+            .idle_draw_kw = Some(0);
+    });
+    assert!(
+        matches!(
+            gunless,
+            Err(pharmakos_sim::RulesError::Unread {
+                field: "idle_draw_kw",
+                ..
+            })
+        ),
+        "on a kind with no gun: {gunless:?}"
+    );
+    let missing = try_edited(|message| {
+        message
+            .structures
+            .as_mut()
+            .and_then(|block| block.sentry.as_mut())
+            .expect("a Sentry row")
+            .idle_draw_kw = None;
+    });
+    assert!(missing.is_err(), "missing on the Sentry");
 }
 
 // ---------------------------------------------------------------------------
@@ -2133,8 +2594,10 @@ fn a_mortar_breaks_a_wall() {
 
 #[test]
 fn a_raid_on_a_mortar() {
-    // Raiders dive a mortar inside the core's reach; the autocannon beside it
-    // and the core kill them, and each leaves a wreck.
+    // Raiders dive across a mortar inside the core's reach; the autocannon
+    // beside it and the core, armed with its raw rote (its gun starts
+    // stood down, decisions-log item 303), kill them as they move, and each
+    // leaves a wreck.
     let ticks = 400;
     let build = || -> Staged {
         let mut world = world(2);
@@ -2157,8 +2620,12 @@ fn a_raid_on_a_mortar() {
             StructureKind::Autocannon,
             spot_18,
         );
-        let raid_at = ground(&world, core_at, 12, 0);
-        let raid_home = beacon(&mut world, seat(1), raid_at, FREE_FIRE);
+        arm_the_core(&mut world, seat(0));
+        // The raiders' home lies beyond the core, so they walk home across
+        // the defences.
+        let raid_at = ground(&world, core_at, 24, 0);
+        let through = ground(&world, core_at, -24, 0);
+        let raid_home = beacon(&mut world, seat(1), through, FREE_FIRE);
         quiet(&mut world, raid_home);
         for _ in 0..3 {
             let _ = unit(&mut world, seat(1), raid_home, UnitKind::Raider, raid_at);
@@ -2172,15 +2639,17 @@ fn a_raid_on_a_mortar() {
     let (mut runner, _) = build();
     let mut feed = Vec::new();
     play(&mut runner, ticks, &mut feed);
-    assert_eq!(
-        count(&feed, EventKind::UnitDestroyed),
-        3,
-        "every raider died"
-    );
-    assert_eq!(count(&feed, EventKind::WreckLeft), 3, "and left a wreck");
+    // Seat 0's raw guns fire on whatever moves, its own drones among them
+    // (decisions-log item 290 (3)), so only seat 1's losses are counted.
+    let raiders_lost = feed
+        .iter()
+        .filter(|event| event.kind == EventKind::UnitDestroyed && event.seat == Some(seat(1)))
+        .count();
+    assert_eq!(raiders_lost, 3, "every raider died");
+    assert!(count(&feed, EventKind::WreckLeft) >= 3, "and left a wreck");
     let world = runner.world();
     assert_eq!(world.tally(seat(1)).expect("a seat").losses, 3);
-    assert_eq!(world.tally(seat(0)).expect("a seat").kills, 3);
+    assert!(world.tally(seat(0)).expect("a seat").kills >= 3);
     assert!(world.combat_counts().shots() > 0);
     let _ = Hp::ZERO;
 }
@@ -2255,11 +2724,17 @@ fn the_core_autocannon_fires_while_its_core_is_dormant() {
     // Item 146 (3) (k): the core's autocannon runs off the deep bore, so
     // dormancy, which powers down what the grid feeds, neither blinds nor
     // silences it (spec section 5).
+    // Its gun starts stood down (decisions-log item 303), so the test arms
+    // it, and a raw rote fires on motion: the raider walks home through its
+    // reach.
     let mut world = world(2);
+    arm_the_core(&mut world, seat(0));
     let core0 = core(&world, seat(0));
     let core_at = beacon_at(&world, core0);
-    let raider_at = ground(&world, core_at, 10, 0);
-    let raider_home = beacon(&mut world, seat(1), raider_at, HOLD_FIRE);
+    let raider_at = ground(&world, core_at, 10, -6);
+    let raider_home_spot = ground(&world, core_at, 30, 0);
+    let raider_home = beacon(&mut world, seat(1), raider_home_spot, HOLD_FIRE);
+    quiet(&mut world, raider_home);
     let raider = unit(
         &mut world,
         seat(1),
@@ -2291,9 +2766,14 @@ fn the_core_autocannon_fires_while_its_core_is_dormant() {
 /// A beacon that fabricates nothing: a Survey writ with no scouts. S2's
 /// `site` lets a Build beacon field repair drones for the work in hand -- a
 /// wounded unit, a wreck -- which would heal a test's casualty or lift its
-/// wreck before the test reads it.
+/// wreck before the test reads it. A writ written clears the beacon's
+/// settings, as a visit's does, so its Common settings (its rules of
+/// engagement) are written back.
 fn quiet(world: &mut World, beacon: BeaconId) {
+    let row = world.beacons().row_of(beacon).expect("the beacon stands");
+    let common = world.beacons().commons()[row.index()];
     world.set_writ(beacon, MandateKind::Survey);
+    world.set_common(beacon, common);
 }
 
 /// The `killing_shot` lines of `feed`, each with its seat, firer and value

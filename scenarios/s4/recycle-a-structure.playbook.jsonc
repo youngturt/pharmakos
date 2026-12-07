@@ -5,6 +5,11 @@
 // rebuild_destroyed set, a wait lets it be bought and raised, and a second
 // visit recycles it by its column, named at another height. See
 // recycle-a-structure.scenario.jsonc for what is asserted.
+//
+// M3's `gun1`: the first row stands the autocannon down. A raw gun fires on
+// whatever moves, the seat's own drones among them (decisions-log items 290
+// (3) and 302 (12)), and this scenario is about something other than the
+// guns.
 {
   "schema_version": {"major": 1, "minor": 0},
   "meta": {"title": "Recycle a structure on site", "author_kind": "HUMAN"},
@@ -13,6 +18,8 @@
     "route": [
       {"label": "build",
         "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"install_rote": {"rote": {"id": "autocannon.stand_down", "machine": "autocannon", "cards": [
+            {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}]}}},
           {"set_mandate_settings": {"build": {
             "targets": [
               {"blueprint_id": "autocannon", "anchor": {"voxel": {"x": 362, "y": 28, "z": 40}}}

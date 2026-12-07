@@ -258,9 +258,8 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
     }
     if let Some(rote) = install.rote.as_ref() {
         let rote_at = pointer::child(at, "rote");
-        let kind = pharmakos_sim::tables::StructureKind::from_blueprint_id(&rote.machine)
-            .filter(|&kind| pharmakos_sim::rote::runs_a_rote(kind));
-        if kind.is_none() {
+        let machine = pharmakos_sim::rote::Machine::from_wire(&rote.machine);
+        if machine.is_none() {
             out.emit(
                 Diag::new("E0516", pointer::child(&rote_at, "machine"))
                     .arg_text("id", &rote.machine),
@@ -287,8 +286,8 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                     Diag::new("E0111", pointer::child(&here, "when")).arg("field", "reading"),
                 ),
                 Some(when) => {
-                    if let (Some(kind), Some(reading)) = (kind, when.reading)
-                        && let Some(unread) = pharmakos_sim::rote::off_the_sensor(kind, reading)
+                    if let (Some(machine), Some(reading)) = (machine, when.reading)
+                        && let Some(unread) = pharmakos_sim::rote::off_the_sensor(machine, reading)
                     {
                         let at = pointer::child(&here, "when");
                         // The twin says the same thing on the machine's own

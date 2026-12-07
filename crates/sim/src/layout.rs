@@ -139,7 +139,7 @@ pub(crate) fn place(
         let refused = |why| LayoutRefused::Rote { index, why };
         let (_, beacon) = resolve(layout, &ids, &cores, rote.at)
             .ok_or(refused(LayoutMachine::NoSuchRoteBeacon))?;
-        view.install_rote(beacon, rote.kind, &rote.cards)
+        view.install_rote(beacon, rote.machine, &rote.cards)
             .map_err(|refusal| {
                 refused(match refusal {
                     crate::rote::RoteRefusal::CardCount => LayoutMachine::CardCount,
@@ -296,9 +296,6 @@ fn check_layout_rotes(
         if seat_of(layout, cores, rote.at).is_none() {
             return Err(refused(LayoutMachine::NoSuchRoteBeacon));
         }
-        if crate::rote::basic(rote.kind).is_empty() {
-            return Err(refused(LayoutMachine::NoRoteRun));
-        }
         if rote.cards.is_empty() || rote.cards.len() > crate::rote::MAX_ROTE_CARDS {
             return Err(refused(LayoutMachine::CardCount));
         }
@@ -306,7 +303,7 @@ fn check_layout_rotes(
             .rotes
             .iter()
             .take(index)
-            .any(|other| other.at == rote.at && other.kind == rote.kind)
+            .any(|other| other.at == rote.at && other.machine == rote.machine)
         {
             return Err(refused(LayoutMachine::RoteTwice));
         }
@@ -317,7 +314,7 @@ fn check_layout_rotes(
                     .iter()
                     .find(|(held, _)| *held == seat)
                     .ok_or(refused(LayoutMachine::NoSuchRoteBeacon))?;
-                view.rote_cards_at(*core, rote.kind)
+                view.rote_cards_at(*core, rote.machine)
             }
         };
         adding = adding

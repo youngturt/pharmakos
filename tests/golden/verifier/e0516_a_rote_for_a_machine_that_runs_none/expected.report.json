@@ -5,8 +5,8 @@
       "code": "E0516",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/machine",
-      "message": "a rote names the machine `autocannon`, which runs no rote; only `sentry` does.",
-      "beginner": "A rote is written for one kind of machine. In this build the Sentry is the only machine that runs one."
+      "message": "a rote names the machine `generator`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do.",
+      "beginner": "A rote is written for one kind of machine. In this build the guns run one: the Sentry, the autocannon, the mortar and the core's gun."
     },
     {
       "code": "I0003",
@@ -23,9 +23,9 @@
       ]
     }
   ],
-  "report_hash": "6TM2psvepYE=",
-  "rules_hash": "pgbOx1hoFIE=",
-  "plan_fingerprint": "7Zy6jx1wXYI=",
+  "report_hash": "uXxa4YA7sL4=",
+  "rules_hash": "fDzm/Zy9qFY=",
+  "plan_fingerprint": "aKxRAUbtYy4=",
   "verifier_version": "0.1.0-s4.9",
   "size_units": 2,
   "size_budget": 128

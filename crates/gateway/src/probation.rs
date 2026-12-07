@@ -213,10 +213,11 @@ impl Memo {
     /// points (`beacon_destroyed`) is the dark Stake, a different event, so the
     /// two never fire on one; the commander's death (`commander_died`) is the
     /// first death; a licence the Ledger awards (`licence_awarded`) is the
-    /// first licence; and a Sentry opening fire (`fired_on_card`) on a unit of
+    /// first licence; and a gun opening fire (`fired_on_card`) on a unit of
     /// its own seat, which the event's value names
-    /// ([`crate::strings::CardFire`]), is the friendly fire. Each is the seat's
-    /// own event, by the event's `seat`.
+    /// ([`crate::strings::CardFire`]), or a shell's blast holding the seat's
+    /// own (`blast_hit_own`, M3; decisions-log item 301 (4)), is the friendly
+    /// fire. Each is the seat's own event, by the event's `seat`.
     #[must_use]
     pub fn triggered_by(event: &Event, seat: SeatId) -> Option<Memo> {
         if event.seat != Some(seat) {
@@ -233,6 +234,7 @@ impl Memo {
             {
                 Some(Memo::FriendlyFire)
             }
+            EventKind::BlastHitOwn => Some(Memo::FriendlyFire),
             _ => None,
         }
     }
@@ -346,6 +348,34 @@ mod tests {
             Memo::triggered_by(&fired(1, 0), person),
             None,
             "another seat's Sentry firing on the person's unit is enemy fire"
+        );
+    }
+
+    /// M3 (decisions-log item 301 (4)): a blast that hits the seat's own is
+    /// the friendly fire too, the seat's own line alone.
+    #[test]
+    fn a_blast_that_hits_its_own_is_the_friendly_fire() {
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::math::quantity::Tick;
+        use pharmakos_sim::tables::SeatId;
+        let blast = |seat: u8| Event {
+            tick: Tick::new(9),
+            seq: 0,
+            kind: EventKind::BlastHitOwn,
+            seat: Some(SeatId::new(seat)),
+            subject: None,
+            at: None,
+            value: 1,
+        };
+        let person = SeatId::new(0);
+        assert_eq!(
+            Memo::triggered_by(&blast(0), person),
+            Some(Memo::FriendlyFire)
+        );
+        assert_eq!(
+            Memo::triggered_by(&blast(1), person),
+            None,
+            "another seat's blast on its own is not the person's"
         );
     }
 }

@@ -366,6 +366,7 @@ fn the_alarms_sentries_stand_and_fire() {
     let per_seat = usize::try_from(SENTRIES_PER_SEAT).expect("Sentries");
     assert_eq!(p.sentries, per_seat * seats, "{p:?}");
     assert_eq!(p.rotes, seats, "{p:?}");
+    assert_eq!(p.armed_cores, seats, "every core's gun is armed: {p:?}");
     assert_eq!(
         p.rote_cards,
         pharmakos_sim::rote::MAX_ROTE_CARDS * seats,

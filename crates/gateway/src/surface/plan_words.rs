@@ -201,7 +201,7 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             *limit
         ),
         E::RoteMachine(machine) => said!(
-            "a rote names the machine `{}`, which runs no rote; only `sentry` does",
+            "a rote names the machine `{}`, which runs no rote; `sentry`, `autocannon`, `mortar` and `core` do",
             quoted(machine)
         ),
         E::OffTheSensor { machine, reading } => said!(

@@ -31,8 +31,11 @@
 //! **What the mandates make of it is the sim's.** On the finished S2 sim
 //! (`dfnd`, `atk`), each Defend beacon's guards go after the enemy Attack
 //! raiders standing three voxels from it (an unset `roe` reads `FREE_FIRE`,
-//! item 148 (2)), and each core's autocannon fires at the Attack raiders
-//! inside its range. `runner::LayoutBeacon` carries no mandate settings, and
+//! item 148 (2)), and each core's gun fires at the units moving inside its
+//! reach: from M3 a core's gun fires by its rote and starts stood down
+//! (decisions-log items 302 and 303), so every load installs at each core the
+//! basic rote that fires on motion in its reach ([`armed_cores`]), as a visit
+//! to the core would. `runner::LayoutBeacon` carries no mandate settings, and
 //! S2's load placed none, so there an Attack beacon has no target and its
 //! raiders gather at it and never launch, and a Build beacon has no blueprint.
 //! From S3 the layout's settings rows (`runner::LayoutSettings`, beside the
@@ -576,11 +579,30 @@ pub fn sentry_machines(world: &World, layout: &Layout) -> Result<LayoutMachines,
         }
         machines.rotes.push(LayoutRote {
             at: LayoutHome::Core(seat),
-            kind: StructureKind::Sentry,
+            machine: pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
             cards: vec![card; MAX_ROTE_CARDS],
         });
     }
     Ok(machines)
+}
+
+/// Every core's gun armed (decisions-log items 302 and 303): the basic rote
+/// that fires on motion in its reach, installed at each seat's core, as a
+/// visit to the core would install it. Every load carries it, so the core's
+/// gun fires at the load's units as the core's autocannon did before M3.
+///
+/// # Errors
+///
+/// [`Error::Layout`] for a map whose cores are not the gate's three.
+pub fn armed_cores(world: &World) -> Result<Vec<LayoutRote>, Error> {
+    Ok(core_ids(world)?
+        .into_iter()
+        .map(|(seat, _, _)| LayoutRote {
+            at: LayoutHome::Core(SeatId::new(seat)),
+            machine: pharmakos_sim::rote::Machine::Core,
+            cards: pharmakos_sim::rote::REACH_BASIC.to_vec(),
+        })
+        .collect())
 }
 
 /// The machines' fingerprint with the sim's own digest, as [`digest`] is the
@@ -615,7 +637,7 @@ pub fn machines_digest(machines: &LayoutMachines) -> Result<u64, Error> {
     }
     for rote in &machines.rotes {
         home(&mut bytes, rote.at)?;
-        bytes.push(rote.kind.id());
+        bytes.push(rote.machine.id());
         for card in &rote.cards {
             bytes.push(card.when.id());
             bytes.push(card.act.id());

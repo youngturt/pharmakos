@@ -390,29 +390,72 @@ struct KindRows {
     decision_tick_ms: i32,
 }
 
+/// What a structure kind's row must and may hold of a gun (M3: every gun
+/// runs a rote; decisions-log item 299).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Gunnery {
+    /// No gun: a weapon or an idle draw would be read by nothing.
+    Unarmed,
+    /// A gun off the core's bore, never charged (the autocannon, spec section
+    /// 5): it needs its weapon, and an idle draw would be read by nothing.
+    OffTheBore {
+        /// The weapon's path, as a refusal names it.
+        weapon: &'static str,
+    },
+    /// A gun on its Stake's grid: it needs its weapon and its idle draw,
+    /// which [`crate::power::PowerRules::read`] reads.
+    OnTheGrid {
+        /// The weapon's path.
+        weapon: &'static str,
+        /// The idle draw's path.
+        idle: &'static str,
+    },
+}
+
 impl StructureRow {
     /// Read one structure kind's row, refusing a missing row, a value past
-    /// the sim's type for it, zero hit points and a field this build reads
-    /// nothing from.
+    /// the sim's type for it, zero hit points, a gun's missing field and a
+    /// field this build reads nothing from: only a kind that runs a rote is
+    /// armed, so the fire pass reads every armed structure as a machine.
     fn read(
         name: &'static str,
         row: Option<gp::v1::rules_table::StructureKind>,
+        gunnery: Gunnery,
     ) -> Result<StructureRow, RulesError> {
         let row = row.ok_or(RulesError::MissingBlock(name))?;
-        // A stood-down gun's draw is read from M3's sim lane; a value set
-        // before then would move the rules hash and be read by nothing
-        // (decisions-log item 299 (5)).
-        if row.idle_draw_kw.is_some() {
-            return Err(RulesError::Unread {
-                block: name,
-                field: "idle_draw_kw",
-            });
+        let weapon = crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?;
+        let unread = |field: &'static str| RulesError::Unread { block: name, field };
+        match gunnery {
+            Gunnery::Unarmed => {
+                if weapon.is_some() {
+                    return Err(unread("weapon"));
+                }
+                if row.idle_draw_kw.is_some() {
+                    return Err(unread("idle_draw_kw"));
+                }
+            }
+            Gunnery::OffTheBore { weapon: path } => {
+                if weapon.is_none() {
+                    return Err(RulesError::MissingBlock(path));
+                }
+                if row.idle_draw_kw.is_some() {
+                    return Err(unread("idle_draw_kw"));
+                }
+            }
+            Gunnery::OnTheGrid { weapon: path, idle } => {
+                if weapon.is_none() {
+                    return Err(RulesError::MissingBlock(path));
+                }
+                if row.idle_draw_kw.is_none() {
+                    return Err(RulesError::MissingBlock(idle));
+                }
+            }
         }
         Ok(StructureRow {
             cost: Money::new(i64::from(row.cost_dollars)),
             hp: hit_points(name, row.hp)?,
             vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
-            weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
+            weapon,
         })
     }
 }
@@ -454,21 +497,8 @@ impl KindRows {
                 weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
             })
         };
-        let structure = StructureRow::read;
-        let sentry = structure("structures.sentry", structures.sentry)?;
-        // A Sentry is a gun, and one that fires direct: a card's `fire` lands
-        // in the tick it is dealt, so a shell's flight and splash would be
-        // read by nothing.
-        match sentry.weapon.as_ref() {
-            None => return Err(RulesError::MissingBlock("structures.sentry.weapon")),
-            Some(weapon) if weapon.projectile.is_some() => {
-                return Err(RulesError::OutOfRange {
-                    field: String::from("structures.sentry.weapon.projectile"),
-                    value: String::from("a shell, and a Sentry fires direct"),
-                });
-            }
-            Some(_) => {}
-        }
+        let structure = |name, row| StructureRow::read(name, row, Gunnery::Unarmed);
+        let sentry = read_sentry(structures)?;
         Ok(KindRows {
             commander: UnitRow {
                 cost: Money::ZERO,
@@ -487,8 +517,21 @@ impl KindRows {
             raider: unit("units.raider", units.raider)?,
             scout: unit("units.scout", units.scout)?,
             generator: structure("structures.generator", structures.generator)?,
-            autocannon: structure("structures.autocannon", structures.autocannon)?,
-            mortar: structure("structures.mortar", structures.mortar)?,
+            autocannon: StructureRow::read(
+                "structures.autocannon",
+                structures.autocannon,
+                Gunnery::OffTheBore {
+                    weapon: "structures.autocannon.weapon",
+                },
+            )?,
+            mortar: StructureRow::read(
+                "structures.mortar",
+                structures.mortar,
+                Gunnery::OnTheGrid {
+                    weapon: "structures.mortar.weapon",
+                    idle: "structures.mortar.idle_draw_kw",
+                },
+            )?,
             survey_post: structure("structures.survey_post", structures.survey_post)?,
             resonance_spire: structure("structures.resonance_spire", structures.resonance_spire)?,
             sentry,
@@ -513,6 +556,30 @@ impl KindRows {
                 .decision_tick_ms,
         })
     }
+}
+
+/// The Sentry's row: a gun on the grid that fires direct, since its arc is
+/// drawn as a gun's reach and its card fire lands in the tick it is dealt.
+fn read_sentry(structures: &gp::v1::rules_table::Structures) -> Result<StructureRow, RulesError> {
+    let sentry = StructureRow::read(
+        "structures.sentry",
+        structures.sentry,
+        Gunnery::OnTheGrid {
+            weapon: "structures.sentry.weapon",
+            idle: "structures.sentry.idle_draw_kw",
+        },
+    )?;
+    if sentry
+        .weapon
+        .as_ref()
+        .is_some_and(|weapon| weapon.projectile.is_some())
+    {
+        return Err(RulesError::OutOfRange {
+            field: String::from("structures.sentry.weapon.projectile"),
+            value: String::from("a shell, and a Sentry fires direct"),
+        });
+    }
+    Ok(sentry)
 }
 
 /// A row's hit points as the tick reads them: a positive signed 32-bit count.

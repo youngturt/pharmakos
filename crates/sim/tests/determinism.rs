@@ -890,9 +890,15 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // and the note. This file's chain moved with the slice, for the slice's
     // own reasons: the match's first-round setting is hashed, and every
     // settlement enters its seats' Stakes.
+    // It moved from a606cec758681481 with revision 14 (M3's `gun1`;
+    // decisions-log item 302): `structures.mortar.idle_draw_kw` and
+    // `structures.sentry.idle_draw_kw`, a stood-down gun's draw, 1 kW each,
+    // and the note. The chains that moved with `gun1` moved for the lane's
+    // own reasons (every gun on cards, the core's gun stood down at a
+    // match's start, decisions-log item 303), which its pull request lists.
     assert_eq!(
         hex(rules().rules_hash()),
-        "a606cec758681481",
+        "7c3ce6fd9cbda856",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

@@ -13,9 +13,11 @@
 //! sweeps:
 //!
 //! * **in range**: every armed asset (each live unit or structure whose kind
-//!   carries a weapon, and each seat's core, whose autocannon fires) asks
-//!   `seen_by` of every live enemy its rule walks (the core's units only; every
-//!   other rule units, structures and beacons) inside its weapon's range: the
+//!   carries a weapon, and each seat's core, whose gun fires) asks `seen_by`
+//!   of every live enemy its rule walks (a gun that runs a rote, a structure's
+//!   or a core's, reads units alone, since every card reads a unit:
+//!   decisions-log item 302 (2); a unit's weapon reads units, structures and
+//!   beacons) inside its weapon's range: the
 //!   most a choice of target asks, since the sim stops at the first table that
 //!   answers and skips a gun on cooldown or holding fire;
 //! * **every target**: the same assets ask it of every such enemy on the map, the bound the docs' "targets times sensors" names,
@@ -84,9 +86,9 @@ struct Asset {
     range: Option<i16>,
     /// A structure or a beacon: what the sim's `for_each_enemy_site` walks.
     site: bool,
-    /// The gun's rule asks about enemy units only: the core's autocannon
-    /// (`Rule::UnitsOnly` in `crates/sim/src/world/combat.rs`). Every other
-    /// rule reaches units and sites both.
+    /// The gun's rule asks about enemy units only: every gun that runs a rote,
+    /// a structure's or a core's, since every card reads a unit (decisions-log
+    /// item 302 (2)). A unit's weapon reaches units and sites both.
     units_only: bool,
 }
 
@@ -147,7 +149,7 @@ fn assets(world: &World) -> Vec<Asset> {
             at: *at,
             range,
             site: true,
-            units_only: false,
+            units_only: range.is_some(),
         });
     }
     let beacons = world.beacons();

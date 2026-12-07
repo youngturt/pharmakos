@@ -1440,9 +1440,13 @@ fn commit_row_resolved(
         Row::QueueStructure { kind } => {
             world.queue_capability(seat, beacon, *kind, units)?;
         }
-        Row::InstallRote { kind, cards, turn } => {
+        Row::InstallRote {
+            machine,
+            cards,
+            turn,
+        } => {
             let turn = turn.map(|(voxel, facing)| (point_of(voxel), facing));
-            world.commit_install(seat, beacon, *kind, cards, turn, units)?;
+            world.commit_install(seat, beacon, *machine, cards, turn, units)?;
         }
         Row::RecycleStructure { column } => {
             world.recycle_structure_at(seat, beacon, *column, units)?;

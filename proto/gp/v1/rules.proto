@@ -773,14 +773,13 @@ message RulesTable {
     // mortar and the Sentry). Absent on every other structure.
     Weapon weapon = 5;
 
-    // An armed kind's draw while its gun is stood down: while the rote it
-    // runs holds no card that fires (M3; decisions-log item 299; `study.md`
+    // A charged gun's draw while it is stood down: while the rote it runs
+    // holds no card that fires (M3; decisions-log item 299; `study.md`
     // section 5, "the stood-down gun"). The recorders and the sensor stay
-    // warm, the gun does not, so it is at most `draw_kw`. Unset on an
-    // unarmed kind. Read by the sim from M3's sim lane, which gives every
-    // armed kind its value; until then the sim refuses a table that sets it
-    // anywhere, since nothing would read it. The core's gun runs off the
-    // bore and draws nothing either way.
+    // warm, the gun does not, so it is at most `draw_kw`. Set on the mortar
+    // and the Sentry, and unset on every other kind: the autocannon and the
+    // core's gun run off the bore and draw nothing either way, so a value
+    // there would be read by nothing, and the sim refuses it.
     optional uint32 idle_draw_kw = 6;
   }
 

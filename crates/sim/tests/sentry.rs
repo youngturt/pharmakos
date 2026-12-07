@@ -276,6 +276,77 @@ fn a_raw_sentry_shoots_its_own_seats_drone_and_spares_its_own_keybearer() {
     assert!(own, "every shot it opened was on its own seat's unit");
 }
 
+/// Every gun's birthright (decisions-log item 300 (1)): a raw autocannon,
+/// and a core's gun armed with the raw rote, open fire on their own seat's
+/// walking units, as a raw Sentry does, and never on their own seat's
+/// walking Keybearer.
+#[test]
+fn every_raw_gun_fires_on_its_own_seats_walkers_and_spares_its_own_keybearer() {
+    for at_the_core in [false, true] {
+        let mut world = world_of(rules());
+        let (here, home) = if at_the_core {
+            let core = core(&world, seat(0));
+            world
+                .install_rote(
+                    core,
+                    pharmakos_sim::rote::Machine::Core,
+                    &pharmakos_sim::rote::REACH_BASIC,
+                )
+                .expect("the rote table has room");
+            let row = world.beacons().row_of(core).expect("the core stands");
+            (world.beacons().positions()[row.index()], core)
+        } else {
+            let here = field(&world);
+            let spot = ground(&world, here, -6, 0);
+            let home = beacon(&mut world, seat(0), spot);
+            world
+                .raise_structure(seat(0), home, StructureKind::Autocannon, here)
+                .expect("an autocannon");
+            (here, home)
+        };
+        let gun = if at_the_core {
+            "the core's gun"
+        } else {
+            "the autocannon"
+        };
+        let scout_at = ground(&world, here, -3, 4);
+        let scout = unit(&mut world, seat(0), home, UnitKind::Scout, scout_at);
+        let scout_to = ground(&world, here, 3, 6);
+        walk(&mut world, scout, scout_to);
+        let keybearer = world.commander_of(seat(0)).expect("seat 0's Keybearer");
+        let key_at = ground(&world, here, 2, -3);
+        assert!(world.place_unit_directly(keybearer, key_at));
+        let key_to = ground(&world, here, -2, -6);
+        walk(&mut world, keybearer, key_to);
+        let mut runner = pushing(world);
+        let mut feed = Vec::new();
+        play(&mut runner, 60, &mut feed);
+        let world = runner.world();
+        // It opens fire on its own seat's walking units: the scout, or the
+        // seat's starting drones at work beside the core. Never on the
+        // Keybearer.
+        let opened: Vec<&Event> = feed
+            .iter()
+            .filter(|event| event.kind == EventKind::FiredOnCard)
+            .collect();
+        assert!(!opened.is_empty(), "{gun} opened fire");
+        for event in opened {
+            assert_eq!(target_seat(event), 0, "{gun} fired on its own seat");
+            assert_ne!(
+                (event.value >> 8) & 0xFF,
+                i64::from(UnitKind::Commander.id()),
+                "{gun} never opened on the Keybearer"
+            );
+        }
+        let _ = scout;
+        assert_eq!(
+            unit_hp(world, keybearer),
+            full(world, UnitKind::Commander),
+            "{gun} spared its own seat's walking Keybearer"
+        );
+    }
+}
+
 #[test]
 fn another_seats_keybearer_is_a_contact_like_any_unit() {
     let (mut world, here, _, _) = with_a_sentry(rules());
@@ -337,12 +408,20 @@ fn an_installed_rote_is_hashed_and_survives_save_and_restore() {
     let (mut world, _, home, _) = with_a_sentry(rules());
     let before = world.state_hash();
     world
-        .install_rote(home, StructureKind::Sentry, &SENTRY_BASIC)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &SENTRY_BASIC,
+        )
         .expect("room");
     let after = world.state_hash();
     assert_ne!(before, after, "an installed rote is state");
     assert_eq!(
-        world.install_rote(home, StructureKind::Sentry, &[]),
+        world.install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &[]
+        ),
         Err(RoteRefusal::CardCount)
     );
     assert_eq!(world.state_hash(), after, "a refused install wrote nothing");
@@ -490,7 +569,11 @@ fn a_sentrys_gun_fires_direct_or_the_table_is_refused() {
 fn a_stake_that_falls_takes_its_rotes_with_it() {
     let (mut world, _, home, _) = with_a_sentry(rules());
     world
-        .install_rote(home, StructureKind::Sentry, &SENTRY_BASIC)
+        .install_rote(
+            home,
+            pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry),
+            &SENTRY_BASIC,
+        )
         .expect("room");
     world
         .request_damage(pharmakos_sim::world::DamageOrder {
