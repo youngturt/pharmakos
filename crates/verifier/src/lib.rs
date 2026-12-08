@@ -197,6 +197,7 @@ use pharmakos_proto::json;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 
+pub use arc::rote_spares;
 pub use blueprints::{Anchor, BLUEPRINT_SLOTS, BlueprintSlots, slots_for, slots_of};
 pub use hash::{HashError, REPORT_HASH_DOMAIN, TOO_LONG_REPORT_DOMAIN, too_long_report_hash};
 pub use interface::Rates;
@@ -471,7 +472,13 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// holders' cap, where `0.1.0-s4.8` charged item 270's bound a target, and
 /// `W0602` says "up to" (decisions-log item 291): a figure `0.1.0-s4.8` warned
 /// on may now pass. Its reports are not comparable with `0.1.0-s4.8`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.9";
+/// `0.1.0-s4.10` reads every gun for the danger warnings (M3's `gun2`;
+/// decisions-log items 299 and 301 (4)): the autocannon's and the mortar's
+/// reach and the core's gun are warned on as the Sentry's arc is, a spared
+/// mortar whose blast reaches the seat's own is noted (`I0008`), the Fix
+/// installs the gun's kin rote, and the arc warnings' and `W0504`/`W0505`'s
+/// words name the gun. Its reports are not comparable with `0.1.0-s4.9`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.10";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

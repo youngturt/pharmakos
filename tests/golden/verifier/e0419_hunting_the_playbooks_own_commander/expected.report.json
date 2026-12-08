@@ -23,10 +23,10 @@
       "beginner": "An Attack beacon hunts an enemy's commander. Name an enemy seat, or leave the seat out to hunt the nearest enemy commander seen."
     }
   ],
-  "report_hash": "898GRcM+xRc=",
+  "report_hash": "S3YXR0z4Uvo=",
   "rules_hash": "fDzm/Zy9qFY=",
   "plan_fingerprint": "LsDBu5yeE4M=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.10",
   "size_units": 1,
   "size_budget": 128
 }

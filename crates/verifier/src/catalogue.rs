@@ -1348,6 +1348,16 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Info,
         emitter: Emitter::Report,
     },
+    // M3's `gun2` (decisions-log item 301 (4)): a gun whose shell bursts,
+    // whose rote spares the seat's own units, with their ground within its
+    // reach and its blast. A note, a step below the arc warnings: its cards
+    // never aim at them (`crate::arc`).
+    Entry {
+        code: "I0008",
+        family: Family::Information,
+        severity: Severity::Info,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
 ];
 
 /// The row for one code, or `None` if the catalogue does not have it.
