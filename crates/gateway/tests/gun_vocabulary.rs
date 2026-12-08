@@ -5,7 +5,9 @@
 //! 299 (12)): each library rote's `spares`, read through the schema's one
 //! typed reader (`pharmakos_proto::vocabulary::spares`), and a gun with no
 //! arc's `reach_voxels`, with `blast_voxels` on the one whose shell bursts,
-//! from the rules table.
+//! from the rules table; and what the view tells of every gun (M3's `gun4`;
+//! decisions-log item 307): the same reach and blast on each autocannon,
+//! mortar and core a viewer is sent.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -172,4 +174,135 @@ fn no_other_entry_carries_a_rotes_spares_or_a_guns_reach() {
             entry.name
         );
     }
+}
+
+/// Every value an entity of `pages` writes under `key`, as a whole number,
+/// by the entity's subtype, or by `core` for a beacon; `None` where it
+/// writes none.
+fn gun_fields(pages: &[pharmakos_proto::json::Json], key: &str) -> Vec<(String, Option<u32>)> {
+    use pharmakos_proto::json::Json;
+    let mut out = Vec::new();
+    for page in pages {
+        let Some(Json::Array(entities)) = page.get("entities") else {
+            continue;
+        };
+        for entity in entities {
+            let text = |field: &str| match entity.get(field) {
+                Some(Json::String(text)) => text.clone(),
+                _ => String::new(),
+            };
+            let name = if text("kind") == "beacon" {
+                format!("core {}", text("owner"))
+            } else {
+                text("subtype")
+            };
+            let value = match entity.get(key) {
+                Some(Json::Number(number)) => Some(number.parse::<u32>().expect("a whole number")),
+                None => None,
+                other => panic!("{key} on {name}: {other:?}"),
+            };
+            out.push((name, value));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Decisions-log item 307: the view tells each autocannon, mortar and core
+/// its reach, and the mortar its shell's blast, as the rules table writes
+/// them, the numbers the vocabulary's blueprints carry; a Sentry is told its
+/// arc and no reach, and the generator, which fires nothing, neither.
+#[test]
+fn every_gun_on_the_view_says_its_reach_and_a_mortar_its_blast() {
+    use pharmakos_sim::math::fixed::Fx;
+    use pharmakos_sim::tables::StructureKind;
+    let opening = support::hosted(2, 120_000, 3);
+    let (core, [cx, cy, _]) = support::core_beacon(&opening, 0);
+    let ground = |x: i32, y: i32| -> [Fx; 3] {
+        let world = opening.host().expect("hosted").world();
+        let top = (0..=255)
+            .rev()
+            .find(|z| {
+                world
+                    .voxels()
+                    .get([x, y, *z])
+                    .is_some_and(|material| !material.is_air())
+            })
+            .expect("the column holds ground");
+        [x, y, top + 1].map(|axis| Fx::from_voxels(i16::try_from(axis).expect("a coordinate")))
+    };
+    let raised = [
+        (StructureKind::Sentry, ground(cx - 6, cy + 3)),
+        (StructureKind::Autocannon, ground(cx + 6, cy - 4)),
+        (StructureKind::Mortar, ground(cx - 5, cy - 6)),
+        (StructureKind::Generator, ground(cx + 5, cy + 6)),
+    ];
+    let mut surface = support::edited(120_000, |world| {
+        for (kind, at) in raised {
+            world
+                .raise_structure(SeatId::new(0), core, kind, at)
+                .expect("room for a structure");
+        }
+    });
+    let token = seat_token(&mut surface, 0);
+    let pages = support::view_pages(&mut surface, &token, "");
+
+    let message = rules().message().clone();
+    let structures = message.structures.as_ref().expect("the structures block");
+    let range = |gun: Option<&pharmakos_proto::gp::v1::rules_table::StructureKind>| {
+        gun.and_then(|gun| gun.weapon)
+            .map(|weapon| weapon.range_voxels)
+            .expect("a weapon")
+    };
+    let core_weapon = message
+        .beacon
+        .as_ref()
+        .and_then(|beacon| beacon.core_weapon)
+        .expect("the core's gun");
+    let blast = structures
+        .mortar
+        .as_ref()
+        .and_then(|mortar| mortar.weapon)
+        .and_then(|weapon| weapon.projectile)
+        .map(|shell| shell.splash_radius_voxels)
+        .expect("the mortar's shell");
+    let core_blast = core_weapon
+        .projectile
+        .map(|shell| shell.splash_radius_voxels);
+    let mut reach = vec![
+        (
+            String::from("autocannon"),
+            Some(range(structures.autocannon.as_ref())),
+        ),
+        (String::from("core seat.0"), Some(core_weapon.range_voxels)),
+        (String::from("generator"), None),
+        (
+            String::from("mortar"),
+            Some(range(structures.mortar.as_ref())),
+        ),
+        (String::from("sentry"), None),
+    ];
+    reach.sort();
+    let mut blasts = vec![
+        (String::from("autocannon"), None),
+        (String::from("core seat.0"), core_blast),
+        (String::from("generator"), None),
+        (String::from("mortar"), Some(blast)),
+        (String::from("sentry"), None),
+    ];
+    blasts.sort();
+    let units = |pairs: Vec<(String, Option<u32>)>| -> Vec<(String, Option<u32>)> {
+        pairs
+            .into_iter()
+            .filter(|(name, _)| reach.iter().any(|(gun, _)| gun == name))
+            .collect()
+    };
+    assert_eq!(units(gun_fields(&pages, "reach_voxels")), reach);
+    assert_eq!(units(gun_fields(&pages, "blast_voxels")), blasts);
+    let arcs = units(gun_fields(&pages, "arc_reach_voxels"));
+    assert!(
+        arcs.iter()
+            .all(|(name, arc)| arc.is_some() == (name == "sentry")),
+        "only the Sentry is told an arc: {arcs:?}"
+    );
 }

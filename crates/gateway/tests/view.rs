@@ -444,10 +444,23 @@ fn the_view_shows_what_decision_5_rules() {
             }
             "beacon" => {
                 // S4's slice 2: its grade in force, which every viewer that
-                // sees the beacon is told (`holdfast.md`, section 13).
+                // sees the beacon is told (`holdfast.md`, section 13); and,
+                // the seat's one beacon at the opening being its core, its
+                // gun's reach (M3's `gun4`, decisions-log item 307).
                 let expected: BTreeSet<String> = [
-                    "id", "kind", "subtype", "owner", "at", "x", "y", "z", "hp", "max_hp", "title",
+                    "id",
+                    "kind",
+                    "subtype",
+                    "owner",
+                    "at",
+                    "x",
+                    "y",
+                    "z",
+                    "hp",
+                    "max_hp",
+                    "title",
                     "grade",
+                    "reach_voxels",
                 ]
                 .iter()
                 .map(|key| (*key).to_owned())
@@ -575,6 +588,11 @@ fn no_view_ever_carries_a_destination_a_step_a_mandate_or_a_power_state() {
         "grade",
         "pressed",
         "entered",
+        // M3's `gun4` (decisions-log item 307): a gun with no arc's reach and,
+        // where its shell bursts, its blast, the rules table's numbers, to
+        // every viewer that sees the gun: an autocannon, a mortar, a core.
+        "reach_voxels",
+        "blast_voxels",
         // A voxel.
         "x",
         "y",

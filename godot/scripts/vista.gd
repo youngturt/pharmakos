@@ -106,6 +106,13 @@ const RING_COLOUR := Color(1.0, 0.62, 0.20, 0.85)
 ## the sim's quarter, its two edges the diagonals either side of the facing (`ARC_HALF_TURN`, an
 ## eighth of a turn each side). PLACEHOLDER: the arc's look — OWNER, at S6.
 const ARC_COLOUR := Color(1.0, 0.25, 0.2, 0.22)
+## A gun with no arc's danger area (decisions-log items 299 and 307): an autocannon's, a mortar's
+## or a core's reach as the view sent it, a disc about the gun at its own level, in the arc's
+## colour; and for a gun whose shell bursts, the blast that widens it, a band past the reach,
+## fainter. The reach is a distance in three dimensions (the sim's range test), so the disc is the
+## level slice of it. PLACEHOLDER: the danger area's look — OWNER, at S6.
+const BLAST_COLOUR := Color(1.0, 0.25, 0.2, 0.10)
+const DANGER_SEGMENTS := 96
 ## A beacon's holdfast marks (S4's slice 2; holdfast.md, section 13), drawn above its glow: the
 ## grade in force, a lit diamond; the pressed record's grade when the view says it is higher, a
 ## hollow diamond beside it; and the entry pip, a small lit ball under them. Each colour names a
@@ -318,15 +325,16 @@ func beacons() -> Array:
 ## gateway gives it, the slab `gateway.proto` defines as a wall's, not by a name of the
 ## vocabulary's. Each: `id`, `owner`, `at` (the voxel
 ## the view names) and `position`, the middle of the body as drawn, footprint and height, for the
-## editor to pick by screen distance as it picks beacons; and `arc`, the reach of the arc drawn on
-## it, 0 for none, which is how the editor knows a structure takes a turn (decisions-log item 256).
+## editor to pick by screen distance as it picks beacons; `arc`, the reach of the arc drawn on
+## it, 0 for none, which is how the editor knows a structure takes a turn (decisions-log item 256);
+## and `reach`, the reach of the danger area drawn about it, 0 for none (decisions-log item 307).
 func structures() -> Array:
 	var out := []
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
 		if marker["kind"] == "structure" and String((marker["look"] as Dictionary).get("shape", "")) != "slab":
 			var body: Node3D = marker["node"].get_node("Body")
-			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position, "arc": int(marker["arc"])})
+			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position, "arc": int(marker["arc"]), "reach": int(marker["reach"])})
 	return out
 
 
@@ -646,6 +654,8 @@ func _show(entities: Array, snap: bool) -> void:
 				"fill": node.get_node_or_null("Bar/Fill"),
 				"ring": 0,
 				"arc": 0,
+				"reach": 0,
+				"blast": 0,
 				"look": entity.get("look", {}),
 				"title": String(entity.get("title", "")),
 				"building": entity.get("building", false),
@@ -660,6 +670,7 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_bar(marker, entity)
 		_set_ring(marker, entity)
 		_set_arc(marker, entity)
+		_set_danger(marker, entity)
 		_set_holdfast(marker, entity)
 		if snap:
 			marker["node"].position = goal
@@ -760,6 +771,79 @@ func _set_arc(marker: Dictionary, entity: Dictionary) -> void:
 	marker["arc"] = reach
 	if reach > 0:
 		node.add_child(_arc(reach))
+
+
+## Draws a gun's danger area at the reach and blast the view sent (decisions-log item 307),
+## replacing the drawn one when either changes and taking it away when the view sends none. The
+## bridge refuses a reach of zero, a blast with no reach, a reach on a unit and a reach beside an
+## arc, so what is drawn is always an autocannon's, a mortar's or a core's.
+func _set_danger(marker: Dictionary, entity: Dictionary) -> void:
+	var reach: int = 0
+	var blast: int = 0
+	for key in ["reach", "blast"]:
+		if not entity.has(key):
+			continue
+		var read: Variant = Values.int_of(entity[key])
+		if not read is int:
+			push_warning(Values.unreadable_text(Strings.text("value_" + key), read))
+		elif key == "reach":
+			reach = read
+		else:
+			blast = read
+	# A blast is drawn only beside the reach it widens.
+	if reach <= 0:
+		blast = 0
+	if reach == int(marker["reach"]) and blast == int(marker["blast"]):
+		return
+	var node: Node3D = marker["node"]
+	var drawn := node.get_node_or_null("Danger")
+	if drawn != null:
+		node.remove_child(drawn)
+		drawn.queue_free()
+	marker["reach"] = reach
+	marker["blast"] = blast
+	if reach > 0:
+		node.add_child(_danger(reach, blast))
+
+
+## A gun's danger area in the marker's own frame: a disc of `reach` voxels about the gun at its
+## own level, and, where `blast` is more than 0, a band from the reach out to the reach widened by
+## the blast. A drawing of what was sent.
+static func _danger(reach: int, blast: int) -> Node3D:
+	var area := Node3D.new()
+	area.name = "Danger"
+	area.position = Vector3(0.0, ARC_LIFT, 0.0)
+	area.add_child(_band(0.0, float(reach), ARC_COLOUR, "Reach"))
+	if blast > 0:
+		area.add_child(_band(float(reach), float(reach + blast), BLAST_COLOUR, "Blast"))
+	return area
+
+
+## A flat band between radius `inner` and `outer` on the marker's plane, `inner` 0 for a disc,
+## unshaded and see-through.
+static func _band(inner: float, outer: float, colour: Color, called: String) -> MeshInstance3D:
+	var points := PackedVector3Array()
+	for step in DANGER_SEGMENTS:
+		var turn := TAU * float(step) / float(DANGER_SEGMENTS)
+		var next := TAU * float(step + 1) / float(DANGER_SEGMENTS)
+		var a := Vector3(sin(turn), 0.0, cos(turn))
+		var b := Vector3(sin(next), 0.0, cos(next))
+		points.append_array([a * inner, a * outer, b * outer, a * inner, b * outer, b * inner])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	var band := ArrayMesh.new()
+	band.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = colour
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	band.surface_set_material(0, paint)
+	var drawn := MeshInstance3D.new()
+	drawn.name = called
+	drawn.mesh = band
+	return drawn
 
 
 ## Draws a beacon's holdfast marks as the view sent them (S4's slice 2): `grade`, `pressed` and
@@ -950,6 +1034,38 @@ func arc_of(id: String) -> int:
 	if not _markers.has(id):
 		return 0
 	return int(_markers[id]["arc"])
+
+
+## The reach and the blast of the danger area drawn about the marker the view calls `id`, in
+## voxels, `[reach, blast]`; 0 for none (decisions-log item 307).
+func danger_of(id: String) -> Array:
+	if not _markers.has(id):
+		return [0, 0]
+	return [int(_markers[id]["reach"]), int(_markers[id]["blast"])]
+
+
+## A planned gun's danger area, as an outline into `mesh`: a circle of `reach` voxels about
+## `centre` (world axes), and where `blast` is more than 0, a second circle the blast further out,
+## as a standing gun's is drawn (decisions-log item 307). `reach` and `blast` are the vocabulary's
+## for its blueprint; a reach missing or unreadable draws nothing, and a blast so draws the reach
+## alone. A drawing of what the vocabulary says, kept here so the editor's typed-input script
+## converts nothing.
+func planned_danger(mesh: ImmediateMesh, centre: Vector3, reach: Variant, blast: Variant) -> void:
+	var near: Variant = Values.int_of(reach) if reach != null else null
+	if not near is int or int(near) <= 0:
+		return
+	var radii := [float(int(near))]
+	var far: Variant = Values.int_of(blast) if blast != null else null
+	if far is int and int(far) > 0:
+		radii.append(float(int(near) + int(far)))
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	for radius in radii:
+		for step in DANGER_SEGMENTS:
+			var turn := TAU * float(step) / float(DANGER_SEGMENTS)
+			var next := TAU * float(step + 1) / float(DANGER_SEGMENTS)
+			mesh.surface_add_vertex(centre + Vector3(sin(turn), 0.0, cos(turn)) * float(radius))
+			mesh.surface_add_vertex(centre + Vector3(sin(next), 0.0, cos(next)) * float(radius))
+	mesh.surface_end()
 
 
 ## A flat ring of `radius` voxels round the marker's feet, on the plane of its voxel.

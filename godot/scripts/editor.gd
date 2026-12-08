@@ -1885,6 +1885,15 @@ func _entry(entry: Dictionary, which: int) -> Control:
 	pick.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pick.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
 	row.add_child(pick)
+	var spares := spares_text(entry)
+	if spares != "":
+		var said := Label.new()
+		said.name = "Spares"
+		said.text = spares
+		said.accessibility_name = spares
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		said.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
+		row.add_child(said)
 	var locked := String(entry.get("locked", ""))
 	if locked != "":
 		pick.disabled = true
@@ -2228,8 +2237,12 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 			_box_outline(boxes, target["box_min"], target["box_max"])
 		# A planned structure that fires on an arc gets its arc drawn from the facing the file
 		# writes and the reach the vocabulary sends for its blueprint (decisions-log item 256).
+		# A planned gun with no arc gets its danger area drawn from the reach and blast the
+		# vocabulary sends for its blueprint (decisions-log item 307).
 		if at != null:
-			vista.planned_arc(boxes, _world(at), target.get("facing"), _arc_reach_of(String(target.get("blueprint", ""))))
+			var blueprint := String(target.get("blueprint", ""))
+			vista.planned_arc(boxes, _world(at), target.get("facing"), _blueprint_value(blueprint, "arc_reach"))
+			vista.planned_danger(boxes, _world(at), _blueprint_value(blueprint, "reach"), _blueprint_value(blueprint, "blast"))
 	# Each turn the file writes draws the arc it would leave: at the Sentry standing on its
 	# tower's column, with the reach the view draws on it (decisions-log item 256).
 	for turn in turns:
@@ -2238,13 +2251,29 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 	_build_label.accessibility_name = _build_label.text
 
 
-## The arc reach the vocabulary sends for blueprint `id`, as sent; null for a blueprint the
-## vocabulary sends none for, or does not list.
-func _arc_reach_of(id: String) -> Variant:
+## The value under `key` the vocabulary sends for blueprint `id` (`arc_reach`, `reach`,
+## `blast`), as sent; null for a blueprint the vocabulary sends none for, or does not list.
+func _blueprint_value(id: String, key: String) -> Variant:
 	for entry in _vocabulary.get("blueprints", []):
 		if String(entry.get("name", "")) == id:
-			return entry.get("arc_reach")
+			return entry.get(key)
 	return null
+
+
+## The line under a library rote in Install a rote's list that says at which grades it spares the
+## seat's own, from the `spares` the vocabulary sends (decisions-log items 299 (12) and 307): the
+## grades' names joined as sent, a list sent empty said as sparing them at no grade, and "" for an
+## entry that is no rote's. Whether a rote spares them is the verifier's (`may_fire_on_its_own`).
+static func spares_text(entry: Dictionary) -> String:
+	if not entry.has("spares"):
+		return ""
+	var grades: Array = entry["spares"]
+	if grades.is_empty():
+		return Strings.text("rote_spares_none")
+	var names := PackedStringArray()
+	for grade in grades:
+		names.append(Strings.text("holdfast_grade_" + String(grade)))
+	return Strings.text("rote_spares", {"grades": ", ".join(names)})
 
 
 ## The outline of the box whose corners are the voxels `low` and `high` (inclusive, as written,

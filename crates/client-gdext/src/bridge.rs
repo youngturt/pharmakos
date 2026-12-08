@@ -2739,6 +2739,18 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
     if let Some(reach) = entity.arc {
         dictionary.set(&"arc".to_variant(), &i64::from(reach.get()).to_variant());
     }
+    // A gun with no arc's reach and blast, whole voxels, only where the view carried them
+    // (decisions-log item 307): an absent key is "draw no danger area", never one of a guessed
+    // size.
+    if let Some(danger) = entity.danger {
+        dictionary.set(
+            &"reach".to_variant(),
+            &i64::from(danger.reach.get()).to_variant(),
+        );
+        if let Some(blast) = danger.blast {
+            dictionary.set(&"blast".to_variant(), &i64::from(blast.get()).to_variant());
+        }
+    }
     // The look only where the view carried one (a structure, a wall, a ruin): `shape` by name
     // and its size in the SIM's axes as sent; a shape this build cannot name refused the page
     // (`view.rs`). The title and the going-up flag as sent (S3's `fixq-c`).

@@ -364,6 +364,10 @@ struct Condition {
     /// A Sentry's reach, whole voxels, set exactly where its facing is
     /// (decisions-log item 256).
     arc_reach: Option<u32>,
+    /// A gun with no arc's reach, whole voxels, and its shell's blast where
+    /// it bursts one: on a standing or going-up autocannon or mortar, and on
+    /// a seat's core (decisions-log items 299 and 307).
+    reach: Option<(u32, Option<u32>)>,
     /// How a structure or a wall is drawn.
     look: Option<Look>,
     /// A beacon's holdfast, as this viewer is told it (S4's slice 2).
@@ -551,8 +555,18 @@ fn visible_beacons<V: Vision>(
         } else {
             (None, None)
         };
+        // A seat's core is its one armed beacon (`beacon.core_weapon`), a
+        // gun with no arc whose reach every viewer that sees it is told
+        // (decisions-log items 299 and 307).
+        let armed =
+            crate::surface::knowledge::core_beacon_of(world, SeatId::new(owner)) == Some(id);
         let condition = Condition {
             hp: Some((view::hp_wire(hp)?, view::hp_wire(max)?)),
+            reach: if armed {
+                Some(view::core_reach(world.rules())?)
+            } else {
+                None
+            },
             holdfast: Some(Holdfast {
                 in_force,
                 pressed,
@@ -587,9 +601,6 @@ fn visible_beacons<V: Vision>(
                 ),
             );
         }
-        // A seat's core is its one armed beacon (`beacon.core_weapon`).
-        let armed =
-            crate::surface::knowledge::core_beacon_of(world, SeatId::new(owner)) == Some(id);
         let asset = if armed {
             Some(asset_of(pharmakos_sim::knowledge::AssetId::of_beacon(
                 beacon,
@@ -937,6 +948,47 @@ fn visible_cables<V: Vision>(
     Ok(())
 }
 
+/// What [`gun_of`] answers: the three fields of [`Condition`] a gun fills.
+#[derive(Clone, Copy, Default)]
+struct Gun {
+    heading: Option<u32>,
+    arc_reach: Option<u32>,
+    reach: Option<(u32, Option<u32>)>,
+}
+
+/// What a seat sees of a structure's gun: a Sentry's facing as the wire's
+/// heading and its arc's reach beside it (S4's slice 1; decisions-log item
+/// 256), and a gun with no arc's reach and blast (decisions-log items 299
+/// and 307), standing or going up, the viewer's own or another seat's in
+/// live vision alike, as a heading is of a unit (S2's plan's decision 5).
+/// Each is the rules table's or the sim's own, and says nothing of the rote
+/// the gun runs. A ruin faces nowhere and fires on nothing.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn gun_of(world: &World, row: usize, kind: StructureKind, ruined: bool) -> Result<Gun, Error> {
+    if ruined {
+        return Ok(Gun::default());
+    }
+    if kind == StructureKind::Sentry {
+        let heading = view::facing_heading(column(
+            world.structures().rotations().get(row),
+            "structure",
+            "rotation",
+        )?)?;
+        return Ok(Gun {
+            heading: Some(heading),
+            arc_reach: Some(view::sentry_reach(world.rules())?),
+            reach: None,
+        });
+    }
+    Ok(Gun {
+        reach: view::gun_reach(world.rules(), kind)?,
+        ..Gun::default()
+    })
+}
+
 /// The structures of [`visible_entities`], in table order.
 ///
 /// # Errors
@@ -1023,30 +1075,17 @@ fn visible_structures<V: Vision>(
         } else {
             String::from(name)
         };
-        // The way a Sentry faces (S4's slice 1), standing or going up, the
-        // viewer's own or another seat's in live vision alike: what a seat
-        // sees of a gun, as a heading is of a unit (S2's plan's decision 5).
-        // A ruin faces nowhere.
-        let heading = if kind == StructureKind::Sentry && !ruined {
-            Some(view::facing_heading(column(
-                structures.rotations().get(row),
-                "structure",
-                "rotation",
-            )?)?)
-        } else {
-            None
-        };
-        // Its reach beside its facing, so the client draws the arc it never
-        // computes (decisions-log item 256).
-        let arc_reach = match heading {
-            Some(_) => Some(view::sentry_reach(world.rules())?),
-            None => None,
-        };
+        let Gun {
+            heading,
+            arc_reach,
+            reach,
+        } = gun_of(world, row, kind, ruined)?;
         let condition = Condition {
             hp,
             heading,
             building,
             arc_reach,
+            reach,
             look: Some(Look {
                 shape: view::structure_shape(kind),
                 size: view::STRUCTURE_SIZE,
@@ -1569,6 +1608,18 @@ fn entity(
             String::from("arc_reach_voxels"),
             Json::Number(reach.to_string()),
         ));
+    }
+    if let Some((reach, blast)) = condition.reach {
+        entries.push((
+            String::from("reach_voxels"),
+            Json::Number(reach.to_string()),
+        ));
+        if let Some(blast) = blast {
+            entries.push((
+                String::from("blast_voxels"),
+                Json::Number(blast.to_string()),
+            ));
+        }
     }
     if condition.building {
         entries.push((String::from("building"), Json::Bool(true)));
