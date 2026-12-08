@@ -837,7 +837,7 @@ fn build(ctx: &Ctx, platform: &Platform) -> Result<(PathBuf, PathBuf), String> {
 }
 
 /// Runs a command with its standard output and error both written to `log`.
-pub(crate) fn run_logged(
+fn run_logged(
     require_tools: bool,
     program: &str,
     args: &[String],
