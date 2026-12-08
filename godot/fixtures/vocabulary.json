@@ -1515,6 +1515,130 @@
     ],
     "rotes": [
       {
+        "name": "autocannon.basic",
+        "title": "install the rote autocannon.basic for the machine autocannon: card 1, anything that moves: when something moves within its reach, fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.basic\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
+        "name": "autocannon.kin",
+        "title": "install the rote autocannon.kin for the machine autocannon: card 1, a stranger moves: when something moves within its reach that has not answered its challenge, fire; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.kin\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "autocannon.mark",
+        "title": "install the rote autocannon.mark for the machine autocannon: card 1, mark a stranger: when something moves within its reach that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves within its reach that has not answered its challenge, fire; card 3, a marked stranger: when a contact the network marked is within its reach, in any direction, fire; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.mark\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "autocannon.stand_down",
+        "title": "install the rote autocannon.stand_down for the machine autocannon: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.stand_down\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.basic",
+        "title": "install the rote core.basic for the machine core: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.basic\",\"machine\":\"core\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.kin",
+        "title": "install the rote core.kin for the machine core: card 1, a stranger moves: when something moves within its reach that has not answered its challenge, fire; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.kin\",\"machine\":\"core\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.mark",
+        "title": "install the rote core.mark for the machine core: card 1, mark a stranger: when something moves within its reach that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves within its reach that has not answered its challenge, fire; card 3, a marked stranger: when a contact the network marked is within its reach, in any direction, fire; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.mark\",\"machine\":\"core\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.stand_down",
+        "title": "install the rote core.stand_down for the machine core: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.stand_down\",\"machine\":\"core\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.basic",
+        "title": "install the rote mortar.basic for the machine mortar: card 1, anything that moves: when something moves within its reach, fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.basic\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
+        "name": "mortar.kin",
+        "title": "install the rote mortar.kin for the machine mortar: card 1, a stranger moves: when something moves within its reach that has not answered its challenge, fire; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.kin\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.mark",
+        "title": "install the rote mortar.mark for the machine mortar: card 1, mark a stranger: when something moves within its reach that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves within its reach that has not answered its challenge, fire; card 3, a marked stranger: when a contact the network marked is within its reach, in any direction, fire; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.mark\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_reach\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "mortar.stand_down",
+        "title": "install the rote mortar.stand_down for the machine mortar: card 1, hold: when something moves within its reach, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.stand_down\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
         "name": "sentry.basic",
         "title": "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire",
         "parameters": [],
@@ -1537,6 +1661,17 @@
         "title": "install the rote sentry.mark for the machine sentry: card 1, mark a stranger: when something moves in its arc that has not answered its challenge, mark it for the network; card 2, a stranger moves: when something moves in its arc that has not answered its challenge, fire; card 3, a marked stranger: when a contact the network marked is within its reach, in any direction, fire; card 4, a friend answers: when a contact it challenged has answered, hold fire (at a Commissioned Stake: cards 1, 2, 3 and 4; at a Vouched Stake: cards 2 and 4; at an Unkeyed Stake: no card, so it holds its fire)",
         "parameters": [],
         "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.mark\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"mark a stranger\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"mark\":{}}},{\"label\":\"a stranger moves\",\"when\":{\"unanswered_in_arc\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a marked stranger\",\"when\":{\"marked_in_range\":{}},\"act\":{\"fire\":{}}},{\"label\":\"a friend answers\",\"when\":{\"answered\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "sentry.stand_down",
+        "title": "install the rote sentry.stand_down for the machine sentry: card 1, hold: when something moves in its arc, hold fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.stand_down\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
         "spares": [
           "unkeyed",
           "vouched",
@@ -1576,8 +1711,9 @@
           "2.6, \"tap vents\": tap a vent a beacon of yours covers.",
           "2.7, \"step out\": place a stepping stone toward ground further out.",
           "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
-          "4, \"trust the core\": vouch for the core by hand, at the Sentry's visit.",
-          "5, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable."
+          "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+          "5, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
+          "6, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched."
         ]
       },
       {
@@ -1594,7 +1730,7 @@
           "2.5, \"tap vents\": tap a vent a beacon of yours covers.",
           "2.6, \"step out\": place a stepping stone toward ground further out.",
           "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
-          "4, \"trust the core\": vouch for the core by hand, at the Sentry's visit."
+          "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there."
         ]
       },
       {
@@ -1603,7 +1739,7 @@
         "note": "Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
         "cards": [
           "1, \"a marking Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched, then sentry.mark once commissioned.",
-          "2, \"trust the core\": vouch for the core by hand, at the Sentry's visit.",
+          "2, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
           "3, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
           "4, \"the Spire\": queue the Resonance Spire at the core.",
           "5, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",

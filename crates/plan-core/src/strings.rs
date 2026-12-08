@@ -964,6 +964,8 @@ pub mod doctrine {
     pub const VOUCH: &str = "vouch for the core by hand, at the visits that install rotes there";
     /// `arm_guns`, before its guns.
     pub const ARM_GUNS: &str = "arm the guns at the core: ";
+    /// `arm_guns` with no gun listed.
+    pub const ARM_NO_GUNS: &str = "arm no gun at the core";
     /// Between one kind of gun and the next in `arm_guns`.
     pub const NEXT_GUN: &str = "; ";
     /// The core's own gun, in `arm_guns`.

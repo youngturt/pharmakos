@@ -19,6 +19,12 @@
 //! (`get_beacon`, asked only then) holds a target of its blueprint, and the
 //! core's gun always. A kind with nothing to arm costs no row.
 //!
+//! Each gun is armed or left out on its own: a rote the library does not
+//! list leaves out the gun it was named for, and a core's list that cannot
+//! be read leaves out the guns it raises, while the rest are armed; each
+//! left out is told with its reason ([`Unarmed`]). A refused read of the
+//! library's rotes, which every gun's row needs, arms none.
+//!
 //! # What it writes
 //!
 //! One step at the core, appended to the route's end after every goal and
@@ -64,11 +70,12 @@ pub enum GunsRound {
     /// the core's holdfast.
     NotWanted,
     /// Every gun the card arms runs its kind's basic rote at the grade in
-    /// force, or the card lists no rote at that grade: nothing to install.
+    /// force, or the card lists no rote at that grade, or no gun of a kind
+    /// it would arm stands raised by the core's list: nothing to install.
     Basic,
-    /// The library lists no rote of this id, which the card names for the
-    /// grade in force: no step was written.
-    Missing(String),
+    /// Every gun the card would arm was left out, each for the reason the
+    /// round's [`crate::easy::Played::unarmed`] gives: no step was written.
+    NoneArmed,
     /// The plan with the step, and the network's steps if any, did not
     /// qualify: the plan without them was offered instead.
     Withdrawn,
@@ -87,6 +94,18 @@ pub enum GunsRound {
     Refused(Refused),
 }
 
+/// A gun the card would arm that the round's step left out, and why.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Unarmed {
+    /// The library lists no rote of this id, which the card names for the
+    /// gun at the grade in force.
+    Missing(String),
+    /// The core's Build list could not be read: the gateway's refusal of
+    /// `get_beacon`, or `MALFORMED` for a list that did not read. The guns
+    /// its targets raise were left out; the core's own gun was not.
+    ListUnread(Refused),
+}
+
 /// The step composed for this round, before it is checked.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Guns {
@@ -101,11 +120,13 @@ pub(crate) struct Guns {
 /// The round's step arming the guns at the core, or why there is none.
 /// `listed` is the doctrine's card, a kind of gun with its rote at each
 /// grade; `vouches` whether a true card of the doctrine vouches for the core.
+/// Each gun the card would arm and the step leaves out is pushed to
+/// `unarmed`, with its reason.
 pub(crate) fn guns(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
     (vouches, listed): (bool, &[crate::doctrine::Armed]),
-    reads: &mut crate::reads::Reads,
+    (reads, unarmed): (&mut crate::reads::Reads, &mut Vec<Unarmed>),
 ) -> Result<Guns, GunsRound> {
     let core = situation.core().ok_or(GunsRound::NotWanted)?;
     if !situation.view_complete() {
@@ -131,12 +152,19 @@ pub(crate) fn guns(
     }
     // The core's list is asked only when the view shows the seat a gun of
     // a kind the card would arm: a gun no Build target of the seat's raised
-    // stands nowhere.
+    // stands nowhere. Unread, it leaves out the guns it raises, and the
+    // core's own gun is armed still.
     let raised = if wanted
         .iter()
         .any(|(gun, _)| *gun != Gun::Core && situation.owns_gun(gun.machine()))
     {
-        raised_at(wire, reads, &core.id).map_err(GunsRound::Refused)?
+        match raised_at(wire, reads, &core.id) {
+            Ok(raised) => raised,
+            Err(refused) => {
+                unarmed.push(Unarmed::ListUnread(refused));
+                Vec::new()
+            }
+        }
     } else {
         Vec::new()
     };
@@ -145,7 +173,11 @@ pub(crate) fn guns(
         .filter(|(gun, _)| *gun == Gun::Core || raised.contains(gun))
         .collect();
     if armed.is_empty() {
-        return Err(GunsRound::Basic);
+        return Err(if unarmed.is_empty() {
+            GunsRound::Basic
+        } else {
+            GunsRound::NoneArmed
+        });
     }
     let mut rows = Vec::new();
     if vouch {
@@ -156,12 +188,19 @@ pub(crate) fn guns(
     }
     let mut rotes = Vec::with_capacity(armed.len());
     for (gun, rote) in armed {
-        let row = reads
+        match reads
             .rote_row(wire, rote, gun.machine())
             .map_err(GunsRound::Refused)?
-            .ok_or_else(|| GunsRound::Missing(rote.to_owned()))?;
-        rows.push(row);
-        rotes.push(rote.to_owned());
+        {
+            Some(row) => {
+                rows.push(row);
+                rotes.push(rote.to_owned());
+            }
+            None => unarmed.push(Unarmed::Missing(rote.to_owned())),
+        }
+    }
+    if rotes.is_empty() {
+        return Err(GunsRound::NoneArmed);
     }
     Ok(Guns {
         step: crate::sentry::at_core(ARM_GUNS, &core.id, rows),

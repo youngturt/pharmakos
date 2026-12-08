@@ -572,6 +572,9 @@ pub struct Played {
     /// What became of the round's guns at the core (M3's `gun3`;
     /// [`crate::guns`]).
     pub guns: crate::GunsRound,
+    /// Each gun the doctrine would arm that the round's step left out, with
+    /// its reason, whatever became of the step.
+    pub unarmed: Vec<crate::Unarmed>,
 }
 
 /// Which of last round's stones failed, read from the last Push's feed and
@@ -775,6 +778,7 @@ impl Easy {
             rote_missing: None,
             network: crate::NetworkRound::NotWanted,
             guns: crate::GunsRound::NotWanted,
+            unarmed: Vec::new(),
         };
         match Situation::read(&mut wire, seat, Steps::Read) {
             Ok(situation) => {
@@ -1392,7 +1396,12 @@ fn seal_with_the_rest(
     round: &mut Played,
 ) -> bool {
     let guns = match cards.guns.as_deref() {
-        Some(listed) => crate::guns::guns(wire, situation, (cards.vouch, listed), reads),
+        Some(listed) => crate::guns::guns(
+            wire,
+            situation,
+            (cards.vouch, listed),
+            (reads, &mut round.unarmed),
+        ),
         None => Err(crate::GunsRound::NotWanted),
     };
     let network = if cards.network {

@@ -45,9 +45,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   marking rote (`.mark`, which shares strangers with your network once commissioned) and its
   stand-down rote (`.stand_down`, which holds its fire). `core.basic` is the core gun's start,
   stood down.
-- **Opponents arm their core guns.** Once its core is vouched, an opponent installs the kin-mark
+- **Easy arms its core gun.** Once its core is vouched, the Easy opponent installs the kin-mark
   rote on its core gun, and on any autocannon or mortar its core raises, so its core gun fires on
-  strangers and spares its own. A doctrine says so with its new "arm the guns" card.
+  strangers and spares its own. A doctrine says so with its new "arm the guns" card; the other
+  shipped opponents leave their core guns stood down.
 - **Saves are format version 10.** A match saved by `0.4.0-m2` or earlier does not load in this
   build, and its private replay does not play back: the world a save holds changed, and the save
   is refused by its stamp. Finish or abandon an older match before upgrading.

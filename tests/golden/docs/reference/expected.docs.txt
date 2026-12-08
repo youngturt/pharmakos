@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-158 messages. A field's name is the one the canonical form writes, which is
+160 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -859,6 +859,11 @@ gp.v1.StewardPlay
   raise_sentry                 9   gp.v1.StewardPlay.RaiseSentry
   vouch                        10  gp.v1.StewardPlay.Vouch
   network                      11  gp.v1.StewardPlay.Network
+  arm_guns                     12  gp.v1.StewardPlay.ArmGuns
+
+gp.v1.StewardPlay.ArmGuns
+  site                         1   gp.v1.StewardPlay.Site
+  guns                         2   repeated gp.v1.StewardPlay.GunRotes
 
 gp.v1.StewardPlay.Chooser
   kind                         1   gp.v1.StewardPlay.Chooser.Kind
@@ -874,6 +879,10 @@ gp.v1.StewardPlay.GradeRote
   rote                         2   string
 
 gp.v1.StewardPlay.GuardCore
+
+gp.v1.StewardPlay.GunRotes
+  machine                      1   string
+  rotes                        2   repeated gp.v1.StewardPlay.GradeRote
 
 gp.v1.StewardPlay.Network
 
@@ -1734,8 +1743,9 @@ easy  Easy
   2.6, "tap vents": tap a vent a beacon of yours covers.
   2.7, "step out": place a stepping stone toward ground further out.
   3, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
-  4, "trust the core": vouch for the core by hand, at the Sentry's visit.
+  4, "trust the core": vouch for the core by hand, at the visits that install rotes there.
   5, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
+  6, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched.
 
 first.watch  First Watch
   Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.
@@ -1748,12 +1758,12 @@ first.watch  First Watch
   2.5, "tap vents": tap a vent a beacon of yours covers.
   2.6, "step out": place a stepping stone toward ground further out.
   3, "a home Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
-  4, "trust the core": vouch for the core by hand, at the Sentry's visit.
+  4, "trust the core": vouch for the core by hand, at the visits that install rotes there.
 
 network  Network
   Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.
   1, "a marking Sentry": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched, then sentry.mark once commissioned.
-  2, "trust the core": vouch for the core by hand, at the Sentry's visit.
+  2, "trust the core": vouch for the core by hand, at the visits that install rotes there.
   3, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
   4, "the Spire": queue the Resonance Spire at the core.
   5, "what is worth the time": fund the cards below together, the one worth most for its time first.

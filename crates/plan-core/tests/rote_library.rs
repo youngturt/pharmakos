@@ -324,6 +324,8 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
         ),
         ("c.jsonc", "not json at all"),
         ("d.jsonc", r#"{"id": "d", "unknown_field": 1}"#),
+        // No machine: its install row would name none.
+        ("e.jsonc", r#"{"id": "e", "cards": []}"#),
     ] {
         std::fs::write(rotes_at.join(name), text).expect("a scratch rote");
     }
@@ -336,6 +338,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
             (String::from("b"), Refusal::RoteNamedOtherwise),
             (String::from("c"), Refusal::NotARote),
             (String::from("d"), Refusal::NotARote),
+            (String::from("e"), Refusal::NotARote),
         ]
     );
     let empty = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rote-listing-none");

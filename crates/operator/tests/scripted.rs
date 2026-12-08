@@ -38,7 +38,7 @@ use pharmakos_operator::easy::{
 use pharmakos_operator::easy::{CORE_LIST_CALLS, KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
 use pharmakos_operator::{
     Easy, FailedStones, GunsRound, NetworkRound, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound,
-    StonesUnread, Submitted, TapsUnread,
+    StonesUnread, Submitted, TapsUnread, Unarmed,
 };
 use pharmakos_proto::json::{Json, read, write};
 
@@ -6951,7 +6951,8 @@ fn an_autocannon_the_core_raises_is_armed_beside_the_cores_gun() {
 #[test]
 fn a_gun_rote_the_library_lacks_writes_no_step_and_is_said() {
     let (script, played) = play(kin(guarded([-12, 0]), ("vouched", None)));
-    assert_eq!(played.guns, GunsRound::Missing(String::from("core.kin")));
+    assert_eq!(played.guns, GunsRound::NoneArmed);
+    assert_eq!(played.unarmed, [Unarmed::Missing(String::from("core.kin"))]);
     assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
     assert!(appended(&script.transcript, "arm_guns").is_empty());
 
@@ -6963,8 +6964,103 @@ fn a_gun_rote_the_library_lacks_writes_no_step_and_is_said() {
         "{:?}",
         played.guns
     );
+    assert!(played.unarmed.is_empty(), "{:?}", played.unarmed);
     assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
     assert!(appended(&script.transcript, "arm_guns").is_empty());
+}
+
+/// Each gun is armed or left out on its own: an autocannon whose rote the
+/// library lacks, or whose core's list does not read, is left out and said,
+/// and the core's own gun is armed beside it all the same.
+#[test]
+fn a_gun_left_out_leaves_the_cores_gun_armed() {
+    let raised = |rotes: bool, list: bool| {
+        let mut world = kin(guarded([-12, 0]), ("vouched", None));
+        if let Some(listed) = world.rotes.as_mut() {
+            listed.push(("core.kin", gun_row("core.kin", "core")));
+            if rotes {
+                listed.push(("autocannon.kin", gun_row("autocannon.kin", "autocannon")));
+            }
+        }
+        world.entities.push(Entity {
+            id: String::from("a_7"),
+            kind: "structure",
+            subtype: "autocannon",
+            owner: 0,
+            at: [36, 28, GROUND + 1],
+        });
+        world.core_targets = vec![
+            read(&format!(
+                r#"{{"blueprint_id":"autocannon","anchor":{{"voxel":{{"x":36,"y":28,"z":{}}}}}}}"#,
+                GROUND + 1
+            ))
+            .unwrap(),
+        ];
+        if !list {
+            world.refuse_beacon = Some("FORBIDDEN_SCOPE");
+        }
+        world
+    };
+    let core_only = GunsRound::Written {
+        rotes: vec![String::from("core.kin")],
+        vouched: false,
+    };
+
+    let (script, played) = play(raised(false, true));
+    assert_eq!(played.guns, core_only, "{}", played.why);
+    assert_eq!(
+        played.unarmed,
+        [Unarmed::Missing(String::from("autocannon.kin"))]
+    );
+    assert_eq!(
+        row_kinds(
+            appended(&script.transcript, "arm_guns")
+                .first()
+                .expect("a step")
+        ),
+        ["install_rote"]
+    );
+
+    let (script, played) = play(raised(true, false));
+    assert_eq!(played.guns, core_only, "{}", played.why);
+    assert!(
+        matches!(
+            played.unarmed.as_slice(),
+            [Unarmed::ListUnread(refused)] if refused.code == "FORBIDDEN_SCOPE"
+        ),
+        "{:?}",
+        played.unarmed
+    );
+    assert_eq!(
+        row_kinds(
+            appended(&script.transcript, "arm_guns")
+                .first()
+                .expect("a step")
+        ),
+        ["install_rote"]
+    );
+    // The refusal is kept for the round: the core's list is asked once.
+    assert_eq!(calls_of(&script.transcript, "get_beacon"), 1);
+}
+
+/// Guns turned down alone leave the network's own reason standing: the
+/// network had no step on the offer, so it is not said withdrawn.
+#[test]
+fn guns_turned_down_alone_leave_the_networks_reason() {
+    let (_, alone) = play(armed_world(guarded([-12, 0]), ("vouched", None)));
+    assert!(
+        !matches!(
+            alone.network,
+            NetworkRound::Written { .. } | NetworkRound::Withdrawn { .. } | NetworkRound::NotSealed
+        ),
+        "{:?}",
+        alone.network
+    );
+    let mut world = armed_world(guarded([-12, 0]), ("vouched", None));
+    world.offers.push_back(Offer::NotQualify);
+    let (_, played) = play(world);
+    assert_eq!(played.guns, GunsRound::Withdrawn, "{}", played.why);
+    assert_eq!(played.network, alone.network);
 }
 
 /// The guns ride with the network: a plan with their steps that the seal
@@ -6972,9 +7068,19 @@ fn a_gun_rote_the_library_lacks_writes_no_step_and_is_said() {
 /// the round says so of each.
 #[test]
 fn guns_the_seal_turns_down_are_sealed_without_with_the_network() {
-    for (offer, guns) in [
-        (Offer::NotQualify, GunsRound::Withdrawn),
-        (Offer::Refuse("INVALID_ARGUMENT"), GunsRound::NotSealed),
+    for (offer, guns, network) in [
+        (
+            Offer::NotQualify,
+            GunsRound::Withdrawn,
+            NetworkRound::Withdrawn {
+                partner: String::from("b_01"),
+            },
+        ),
+        (
+            Offer::Refuse("INVALID_ARGUMENT"),
+            GunsRound::NotSealed,
+            NetworkRound::NotSealed,
+        ),
     ] {
         let mut world = networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]);
         if let Some(rotes) = world.rotes.as_mut() {
@@ -6983,11 +7089,7 @@ fn guns_the_seal_turns_down_are_sealed_without_with_the_network() {
         world.offers.push_back(offer);
         let (script, played) = play(world);
         assert_eq!(played.guns, guns, "{offer:?}");
-        assert!(
-            !matches!(played.network, NetworkRound::Written { .. }),
-            "{:?}",
-            played.network
-        );
+        assert_eq!(played.network, network, "{offer:?}");
         assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
         // One patch carried both: the guns' step first, then the network's.
         let carried: Vec<String> = script
@@ -7005,5 +7107,8 @@ fn guns_the_seal_turns_down_are_sealed_without_with_the_network() {
         assert!(guns_at < network_at, "{line}");
         // Offered with them, then sealed without them.
         assert_eq!(calls_of(&script.transcript, "submit_plan"), 2);
+        // The Sentry, the guns and the network share one read of the
+        // core's list.
+        assert_eq!(calls_of(&script.transcript, "get_beacon"), 1, "{offer:?}");
     }
 }

@@ -160,8 +160,10 @@ fn sentry_words(rotes: &[(Grade, String)]) -> Said {
 }
 
 /// The guns an `arm_guns` card arms, each kind with its rote at each grade
-/// it lists, as a Sentry's are said: `the core's gun running core.basic from
-/// the start, then core.kin once vouched`, the kinds in the card's order.
+/// it lists, as a Sentry's are said: `the core's gun, running core.basic
+/// from the start, then core.kin once vouched`, the kinds in the card's
+/// order. A card that lists no gun, which the doctrine's check refuses, is
+/// said as arming none.
 fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
     let gun = |(gun, rotes): &(Gun, Vec<(Grade, String)>)| {
         let kind = match gun {
@@ -176,7 +178,7 @@ fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
     };
     let mut listed = guns.iter().map(gun);
     let Some(first) = listed.next() else {
-        return Said::from(words::ARM_GUNS);
+        return Said::from(words::ARM_NO_GUNS);
     };
     let all = listed.fold(first, |head, gun| {
         said!("{}{}{}", head, words::NEXT_GUN, gun)
@@ -248,7 +250,7 @@ const fn op_words(compare: Compare) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::render_doctrine;
+    use super::{guns_words, render_doctrine};
 
     /// Check `cards` as a doctrine's.
     fn checked(cards: &str) -> pharmakos_proto::doctrine::Checked {
@@ -339,6 +341,13 @@ mod tests {
               mortar.mark once commissioned."
             ]
         );
+    }
+
+    /// A card that lists no gun, which the doctrine's check refuses, is
+    /// said as arming none, never as a sentence left open.
+    #[test]
+    fn a_card_with_no_gun_is_said_as_arming_none() {
+        assert_eq!(guns_words(&[]).as_str(), "arm no gun at the core");
     }
 
     /// A rote runs from its grade until the next grade listed, whichever

@@ -307,13 +307,23 @@ pub fn operator_guns_refused(method: &str, code: &str, message: &str) -> String 
 }
 
 /// A built-in seat's doctrine arms a gun with a rote the library does not
-/// list, so no gun at the core was armed (M3's `gun3`).
+/// list, so that gun was left out (M3's `gun3`).
 #[must_use]
 pub fn operator_gun_rote_missing(rote: &str) -> String {
     format!(
-        "The doctrine arms a gun with the rote {}, which the library does not list, so no gun \
-         at the core was armed this round.",
+        "The doctrine arms a gun with the rote {}, which the library does not list, so that \
+         gun was not armed this round.",
         pharmakos_proto::json::grammar::quoted(rote)
+    )
+}
+
+/// A built-in seat's core's Build list could not be read, so the guns it
+/// raises were left out and the core's own gun was not (M3's `gun3`).
+#[must_use]
+pub fn operator_gun_list_unread(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the core's Build list, so the \
+         guns it raises were not armed this round."
     )
 }
 
