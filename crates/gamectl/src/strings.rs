@@ -317,62 +317,105 @@ pub fn operator_gun_rote_missing(rote: &str) -> String {
     )
 }
 
-/// A built-in seat stood a kind of gun at the core down because a way of
-/// its own runs inside one of their danger areas (M3's `site`; decisions-log
-/// item 308).
+/// A built-in seat stood a kind of gun at its core down because a way it
+/// walks runs inside the danger area of one (M3's `site`; decisions-log item
+/// 308). `gun` is one gun of the kind: `core gun`, `autocannon` or `mortar`.
 #[must_use]
-pub fn operator_gun_stood_down_walked(machine: &str) -> String {
+pub fn operator_gun_stood_down_walked(gun: &str) -> String {
     format!(
-        "One of the seat's {machine} guns at the core may fire on its own units and has a way of \
-         its own inside its danger area, so the kind stands down this round."
+        "A way the seat walks runs inside the danger area of a {gun} at its core, which may \
+         fire on the seat's own units, so every {gun} there stands down this round."
     )
 }
 
-/// A built-in seat stood a kind of gun at the core down because the view
-/// told no reach for one of them (M3's `site`).
+/// A built-in seat stood a kind of gun at its core down because the view
+/// does not tell where one of them reaches (M3's `site`).
 #[must_use]
-pub fn operator_gun_stood_down_untold(machine: &str) -> String {
+pub fn operator_gun_stood_down_untold(gun: &str) -> String {
     format!(
-        "One of the seat's {machine} guns at the core may fire on its own units and the view \
-         tells no reach for it, so the kind stands down this round."
+        "The view does not tell the danger area of a {gun} at the seat's core, which may fire \
+         on its own units, or one the core's Build list raises has not risen yet, so every \
+         {gun} there stands down this round."
     )
 }
 
 /// A built-in seat sealed again with a kind of gun stood down, on the
-/// Ledger's arc warning on one of them (M3's `site`).
+/// Ledger's arc warning that names one of them (M3's `site`).
 #[must_use]
-pub fn operator_gun_stood_down_warned(machine: &str, code: &str) -> String {
+pub fn operator_gun_stood_down_warned(gun: &str, code: &str) -> String {
     format!(
-        "The Ledger warned with {code} that one of the seat's {machine} guns at the core fires \
-         on its own units, so the seat sealed again with the kind stood down."
+        "The Ledger warned with {code} that a {gun} at the seat's core fires on its own units, \
+         so the seat sealed again with every {gun} there stood down."
     )
 }
 
-/// The Ledger warned on a gun left firing, and the built-in seat's first
-/// seal stands: why the second seal did not take its place (M3's `site`).
+/// A built-in seat sealed again with a kind of gun stood down because the
+/// Ledger counted arc warnings past those it lists, which name no gun
+/// (M3's `site`).
+#[must_use]
+pub fn operator_gun_stood_down_counted(gun: &str, code: &str) -> String {
+    format!(
+        "The Ledger counted warnings with {code} past those it lists, so the seat took each \
+         {gun} at its core that may fire on its own units as warned, and sealed again with \
+         every {gun} there stood down."
+    )
+}
+
+/// A built-in seat's gun at its core may fire on its own units, and the
+/// library lists no rote that stands its kind down (M3's `site`).
+#[must_use]
+pub fn operator_gun_no_stand_down(gun: &str) -> String {
+    format!(
+        "A {gun} at the seat's core may fire on its own units over a way the seat walks, and \
+         the library lists no rote that stands it down, so it keeps the rote it ran this round."
+    )
+}
+
+/// The Ledger warned that a built-in seat's gun at its core fires on its
+/// own units, and the library lists no rote that stands its kind down, so
+/// it was left as sealed (M3's `site`).
+#[must_use]
+pub fn operator_gun_warned_no_stand_down(gun: &str) -> String {
+    format!(
+        "The Ledger warned that a {gun} at the seat's core fires on its own units, and the \
+         library lists no rote that stands it down, so it was left as sealed this round."
+    )
+}
+
+/// The Ledger warned that a built-in seat's gun at its core fires on its
+/// own units, and the second seal with its kind stood down did not take the
+/// first one's place, for `why` (M3's `site`).
 #[must_use]
 pub fn operator_gun_last_word(why: &str) -> String {
     format!(
-        "The Ledger warned that a gun at the core fires on the seat's own units, and {why}, so \
+        "The Ledger warned that a gun at the seat's core fires on its own units, and {why}, so \
          the first seal stands this round."
     )
 }
 
 /// Why the second seal of [`operator_gun_last_word`] did not take the first
-/// one's place, for each way it can fail with no call refused.
-pub const GUN_LAST_WORD_NO_STAND_DOWN: &str = "the library lists no rote that stands its kind down";
-/// The plan with the kind stood down did not qualify.
+/// one's place: the plan with the kind stood down did not qualify.
 pub const GUN_LAST_WORD_WITHDRAWN: &str = "the plan with its kind stood down did not qualify";
 /// The seal refused the plan with the kind stood down after the verifier.
 pub const GUN_LAST_WORD_NOT_SEALED: &str = "the seal refused the plan with its kind stood down";
 
-/// The gateway refused a call of a built-in seat's second seal, or the
-/// first seal's report did not read (M3's `site`).
+/// The gateway refused a call of a built-in seat's second seal over the
+/// Ledger's warnings on the guns at its core (M3's `site`).
 #[must_use]
-pub fn operator_gun_last_word_refused(method: &str, code: &str, message: &str) -> String {
+pub fn operator_gun_reseal_refused(method: &str, code: &str, message: &str) -> String {
     format!(
-        "The gateway refused {method} with {code} ({message}) while the seat read its seal's \
-         warnings on the guns at the core, so the first seal stands this round."
+        "The gateway refused {method} with {code} ({message}) while the seat sealed again over \
+         the Ledger's warnings on the guns at its core, so the first seal stands this round."
+    )
+}
+
+/// A built-in seat could not read its seal's report for the Ledger's
+/// warnings on the guns at its core (M3's `site`).
+#[must_use]
+pub fn operator_gun_report_unread(message: &str) -> String {
+    format!(
+        "The seat could not read its seal's report for the Ledger's warnings on the guns at its \
+         core ({message}), so the first seal stands this round."
     )
 }
 

@@ -39,7 +39,9 @@ use pharmakos_operator::easy::{CORE_LIST_CALLS, KIN_CALLS, NETWORK_CALLS, SENTRY
 use pharmakos_operator::{
     Easy, FailedStones, GunsRound, LastWord, NetworkRound, OverTraffic, PushUnread,
     SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown, Submitted, TapsUnread, Unarmed,
+    Warning,
 };
+use pharmakos_proto::doctrine::Gun;
 use pharmakos_proto::json::{Json, read, write};
 
 // ---------------------------------------------------------------------------
@@ -151,6 +153,8 @@ enum Offer {
     AcceptWarned(&'static str, [i32; 3]),
     /// Sealed, its report's `left_out` counting this arc warning unlisted.
     AcceptLeftOut(&'static str),
+    /// Sealed, with no report in the answer.
+    AcceptUnreported,
     /// Not sealed: the report does not qualify.
     NotQualify,
     /// Refused with this code, as a door after the verifier refuses.
@@ -843,6 +847,9 @@ impl Script {
                     ])]),
                 ));
                 true
+            }
+            Some(Offer::AcceptUnreported) => {
+                return self.ok(obj(vec![("accepted", Json::Bool(true))]));
             }
             Some(Offer::NotQualify) => false,
             None => {
@@ -7011,7 +7018,7 @@ fn easy_arms_the_cores_gun_with_its_kin_mark_rote_by_the_cores_holdfast() {
         assert!(
             played
                 .why
-                .contains("It arms the guns at its core with core.kin."),
+                .contains("It installs core.kin for the guns at its core."),
             "{}",
             played.why
         );
@@ -7067,7 +7074,7 @@ fn an_autocannon_the_core_raises_is_armed_beside_the_cores_gun() {
     assert!(
         played
             .why
-            .contains("It arms the guns at its core with core.kin and autocannon.kin."),
+            .contains("It installs core.kin and autocannon.kin for the guns at its core."),
         "{}",
         played.why
     );
@@ -7282,8 +7289,8 @@ fn the_cores_gun_that_may_fire_on_its_own_is_stood_down_first_in_the_route() {
                 rotes: vec![String::from("core.stand_down")],
                 vouched: false,
                 stood_down: vec![StoodDown {
-                    machine: String::from("core"),
-                    why: why.clone(),
+                    gun: Gun::Core,
+                    why,
                 }],
                 last_word: LastWord::Clear,
             },
@@ -7295,7 +7302,7 @@ fn the_cores_gun_that_may_fire_on_its_own_is_stood_down_first_in_the_route() {
             "{why:?}"
         );
         assert!(
-            played.why.contains("It stands down its core there"),
+            played.why.contains("It stands down its core gun there"),
             "{}",
             played.why
         );
@@ -7334,9 +7341,9 @@ fn the_ledgers_warning_on_a_gun_left_firing_stands_it_down_at_a_second_seal() {
         world.offers.push_back(offer);
         world
     };
-    for offer in [
-        Offer::AcceptWarned("W0713", gun),
-        Offer::AcceptLeftOut("W0713"),
+    for (offer, named) in [
+        (Offer::AcceptWarned("W0713", gun), true),
+        (Offer::AcceptLeftOut("W0713"), false),
     ] {
         let (script, played) = play(world(true, offer));
         assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
@@ -7349,10 +7356,15 @@ fn the_ledgers_warning_on_a_gun_left_firing_stands_it_down_at_a_second_seal() {
                 ],
                 vouched: false,
                 stood_down: vec![StoodDown {
-                    machine: String::from("autocannon"),
-                    why: OverTraffic::Warned(String::from("W0713")),
+                    gun: Gun::Autocannon,
+                    why: OverTraffic::Warned(Warning {
+                        code: "W0713",
+                        named,
+                    }),
                 }],
-                last_word: LastWord::Resealed,
+                last_word: LastWord::Resealed {
+                    no_stand_down: Vec::new()
+                },
             },
             "{offer:?}"
         );
@@ -7375,10 +7387,165 @@ fn the_ledgers_warning_on_a_gun_left_firing_stands_it_down_at_a_second_seal() {
             rotes: vec![String::from("core.kin"), String::from("autocannon.kin")],
             vouched: false,
             stood_down: Vec::new(),
-            last_word: LastWord::NoStandDown,
+            last_word: LastWord::NoStandDown(vec![Gun::Autocannon]),
         }
     );
     // A warning on a voxel no gun left firing stands on is not its.
     let (_, played) = play(world(true, Offer::AcceptWarned("W0713", [1, 1, GROUND])));
     assert_eq!(played.guns, written(&["core.kin", "autocannon.kin"], false));
+}
+
+/// `sited` with an autocannon of the seat's at the core, raised by a target
+/// of the core's list on its column, its reach `reach` (1 keeps it clear of
+/// every way but its own).
+fn with_autocannon(mut world: Script, reach: u32) -> Script {
+    let gun = [44, 20, GROUND + 1];
+    world.entities.push(Entity {
+        id: String::from("a_7"),
+        kind: "structure",
+        subtype: "autocannon",
+        owner: 0,
+        at: gun,
+    });
+    world.reaches.insert(String::from("b_00"), 24);
+    world.reaches.insert(String::from("a_7"), reach);
+    world.core_targets = vec![
+        read(&format!(
+            r#"{{"blueprint_id":"autocannon","anchor":{{"voxel":{{"x":44,"y":20,"z":{}}}}}}}"#,
+            GROUND + 1
+        ))
+        .unwrap(),
+    ];
+    world
+}
+
+/// The Ledger's last word turned: a second seal the seal finds not
+/// qualifying, or refuses at a door, or a first seal whose report does not
+/// read, leaves the first seal standing, says why, and makes no third
+/// offer.
+#[test]
+fn a_turned_second_seal_leaves_the_first_one_standing() {
+    let gun = [44, 20, GROUND + 1];
+    for (second, last_word, submits) in [
+        (Some(Offer::NotQualify), LastWord::Withdrawn, 2),
+        (
+            Some(Offer::Refuse("INVALID_ARGUMENT")),
+            LastWord::NotSealed,
+            2,
+        ),
+    ] {
+        let mut world = with_autocannon(sited(vec!["autocannon.kin"]), 1);
+        world.offers.push_back(Offer::AcceptWarned("W0713", gun));
+        world.offers.extend(second);
+        let (script, played) = play(world);
+        assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+        assert_eq!(
+            played.guns,
+            GunsRound::Written {
+                rotes: vec![String::from("core.kin"), String::from("autocannon.kin")],
+                vouched: false,
+                stood_down: Vec::new(),
+                last_word: last_word.clone(),
+            },
+            "{last_word:?}"
+        );
+        assert_eq!(calls_of(&script.transcript, "submit_plan"), submits);
+    }
+    let mut world = with_autocannon(sited(vec!["autocannon.kin"]), 1);
+    world.offers.push_back(Offer::AcceptUnreported);
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(
+        matches!(
+            &played.guns,
+            GunsRound::Written { last_word: LastWord::Unread(refused), .. }
+                if refused.code == "MALFORMED"
+        ),
+        "{:?}",
+        played.guns
+    );
+    assert_eq!(calls_of(&script.transcript, "submit_plan"), 1);
+}
+
+/// A kind whose card lists a rote that may fire on the seat's own, which
+/// an earlier round may have stood down, has its basic rote written when
+/// the card names it and its guns read clear: the stand-down a gun runs
+/// until another rote is installed is undone. A kind whose rotes all spare
+/// the seat's own keeps its basic rote with no row.
+#[test]
+fn a_kind_once_stood_down_returns_to_its_basic_rote_when_clear() {
+    let unkeyed = |firing: Vec<&'static str>| {
+        let mut world = with_autocannon(sited(firing), 1);
+        world.core_hold = Some(("unkeyed", Some(false)));
+        world
+    };
+    let (script, played) = play(unkeyed(vec!["autocannon.basic"]));
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.guns, written(&["autocannon.basic"], false));
+    assert_eq!(
+        added_at(&script.transcript, "arm_guns"),
+        ["/declarative/route/-"]
+    );
+    let (_, played) = play(unkeyed(Vec::new()));
+    assert_eq!(played.guns, GunsRound::Basic);
+}
+
+/// A target of the core's list with no gun of its kind on its column, one
+/// that may rise this round, leaves its kind's danger area untold: a rote
+/// that may fire stands it down. A gun of the kind the view shows off every
+/// target's column is homed elsewhere and is not read.
+#[test]
+fn a_gun_the_list_raises_and_the_view_does_not_show_is_untold() {
+    let mut world = with_autocannon(sited(vec!["autocannon.kin"]), 1);
+    world.entities.retain(|entity| entity.id != "a_7");
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(
+        played.guns,
+        GunsRound::Written {
+            rotes: vec![
+                String::from("core.kin"),
+                String::from("autocannon.stand_down")
+            ],
+            vouched: false,
+            stood_down: vec![StoodDown {
+                gun: Gun::Autocannon,
+                why: OverTraffic::Untold,
+            }],
+            last_word: LastWord::Clear,
+        }
+    );
+    assert_eq!(
+        added_at(&script.transcript, "arm_guns"),
+        ["/declarative/route/0"]
+    );
+    // Homed elsewhere: a second autocannon on a way, on no target's column,
+    // with a reach over the core's own columns.
+    let mut world = with_autocannon(sited(vec!["autocannon.kin"]), 1);
+    world.entities.push(Entity {
+        id: String::from("a_9"),
+        kind: "structure",
+        subtype: "autocannon",
+        owner: 0,
+        at: [-12, 2, GROUND + 1],
+    });
+    world.reaches.insert(String::from("a_9"), 40);
+    let (_, played) = play(world);
+    assert_eq!(played.guns, written(&["core.kin", "autocannon.kin"], false));
+}
+
+/// A kind over its traffic with no stand-down rote in the library keeps the
+/// rote it ran, said as such; nothing is stood down and the step is not put
+/// first.
+#[test]
+fn a_kind_with_no_stand_down_rote_is_said_and_left() {
+    let mut world = sited(vec!["core.kin"]);
+    if let Some(rotes) = world.rotes.as_mut() {
+        rotes.retain(|(name, _)| *name != "core.stand_down");
+    }
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(played.unarmed, [Unarmed::NoStandDown(Gun::Core)]);
+    assert_eq!(played.guns, GunsRound::NoneArmed);
+    assert!(appended(&script.transcript, "arm_guns").is_empty());
 }

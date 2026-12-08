@@ -303,7 +303,8 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
         "src/easy.rs",
         "if let Ok(guns) = guns {",
         1,
-        "the round's guns with no step add no operation: their `Err` says why there is none, and          `seal_with_the_rest` keeps it as the round's `GunsRound` (M3's `site`)",
+        "the round's guns with no step add no operation: their `Err` says why there is none, and \
+         `seal_with_the_rest` keeps it as the round's `GunsRound` (M3's `site`)",
     ),
     (
         "src/easy.rs",

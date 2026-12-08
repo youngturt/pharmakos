@@ -29,15 +29,20 @@
 //!   `spares`, the Ledger's own reading, decisions-log item 280), or when no
 //!   gun of its kind at the core holds a way's column in its danger area.
 //!   A gun's traffic is every way but the way to its own column, which is
-//!   the drones' while it goes up and nobody's once it stands. Every way
-//!   starts at the core, where the seat's units muster, so the core's own
-//!   gun is always over its traffic: Easy never leaves it on a rote that may
-//!   fire on the seat's own units.
+//!   the drones' while it goes up and nobody's once it stands. The ways from
+//!   the core start at its column, where the seat's units muster, so the
+//!   core's own gun is always over its traffic: Easy never leaves it on a
+//!   rote that may fire on the seat's own units. (Every rote the library
+//!   ships for the core's gun spares them, so with the shipped library this
+//!   never stands it down.)
 //!   Otherwise Easy stands that kind down at the core (its `<machine>.stand_down`
 //!   rote, installed by hand, decisions-log item 290 (3)) until a rote that
 //!   spares them may run, and the step that does so goes first in the route,
-//!   so the gun holds its fire from the commander's first visit. A gun whose
-//!   danger area the view does not tell is read as over the traffic, and said.
+//!   so the gun holds its fire from the commander's first visit. Once its
+//!   guns read clear again, the card's rote is installed again, the basic
+//!   one included ([`crate::guns`]). A gun whose danger area the view does
+//!   not tell, or a gun the core's list raises that has not risen where the
+//!   view shows it, is read as over the traffic, and said.
 //! * **The Ledger has the last word.** When the seal of the round's last
 //!   steps carries an arc warning naming a gun Easy left on a rote that may
 //!   fire (its map reference is the gun's voxel), Easy seals once more with

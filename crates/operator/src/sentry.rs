@@ -638,7 +638,7 @@ fn recycled(
 /// # Errors
 ///
 /// [`Misread`] for a voxel anchor whose `x` or `y` is not a coordinate.
-fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
+pub(crate) fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
     let Some(voxel) = anchor.get("voxel") else {
         return Ok(None);
     };

@@ -434,16 +434,6 @@ impl Situation {
         self.view.as_ref().and_then(|view| view.standing_sentry)
     }
 
-    /// Whether a complete view shows the seat a structure of its own of the
-    /// blueprint `machine`, finished or going up: read for the autocannon
-    /// and the mortar, the guns with no arc a Build target raises, and false
-    /// for any other name or when the view did not complete.
-    pub(crate) fn owns_gun(&self, machine: &str) -> bool {
-        self.view
-            .as_ref()
-            .is_some_and(|view| view.own_guns.contains(&machine))
-    }
-
     /// The guns with no arc of the seat's own a complete view shows, each
     /// with the danger area the view tells it; none when the view did not
     /// complete.
@@ -751,9 +741,6 @@ struct Seen {
     own_spire: bool,
     standing_sentry: Option<StandingSentry>,
     own_structures: Vec<[i32; 3]>,
-    /// The kinds of gun with no arc the seat owns a structure of, autocannon
-    /// or mortar, finished or going up (M3's `gun3`), each once.
-    own_guns: Vec<&'static str>,
     /// Each gun with no arc of the seat's own and its danger area, as the
     /// view tells them (M3's `site`).
     gun_areas: Vec<GunArea>,
@@ -927,7 +914,6 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         own_spire: false,
         standing_sentry: None,
         own_structures: Vec::new(),
-        own_guns: Vec::new(),
         gun_areas: Vec::new(),
         holds: Vec::new(),
     };
@@ -954,9 +940,6 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
                         _ => None,
                     };
                     if let Some(gun) = gun {
-                        if !seen.own_guns.contains(&gun) {
-                            seen.own_guns.push(gun);
-                        }
                         let (reach, blast) = area_of(entity)?;
                         seen.gun_areas.push(GunArea {
                             machine: gun,

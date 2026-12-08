@@ -148,7 +148,7 @@ pub use easy::{
     Advice, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,
 };
-pub use guns::{GunsRound, LastWord, OverTraffic, StoodDown, Unarmed};
+pub use guns::{GunsRound, LastWord, OverTraffic, StoodDown, Unarmed, Warning};
 pub use network::NetworkRound;
 pub use sentry::{
     SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryFault, SentryRound,

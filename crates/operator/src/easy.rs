@@ -1458,15 +1458,15 @@ fn seal_with_the_rest(
     match (warned, &guns) {
         (Err(refused), _) => last_word = crate::LastWord::Unread(Box::new(refused)),
         (Ok(warned), Ok(armed)) if !warned.is_empty() => match armed.stood_down_too(&warned) {
-            None => last_word = crate::LastWord::NoStandDown,
-            Some(again) => {
+            (None, no_stand_down) => last_word = crate::LastWord::NoStandDown(no_stand_down),
+            (Some(again), no_stand_down) => {
                 let again = Ok(again);
                 let ops = last_ops(&again, &network);
                 last_word = match offered_with(wire, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
                         guns = again;
-                        crate::LastWord::Resealed
+                        crate::LastWord::Resealed { no_stand_down }
                     }
                     Err(Turned::Withdrawn) => crate::LastWord::Withdrawn,
                     Err(Turned::NotSealed) => crate::LastWord::NotSealed,
@@ -1602,35 +1602,38 @@ fn last_ops<G, N>(
 }
 
 /// The Ledger's arc warnings in a sealed plan's report that name a gun
-/// standing at one of `firing`, each voxel with the warning's code: read by
-/// the warning's map reference, the gun's voxel. When the report's typed
+/// standing at one of `firing`, each voxel with its warning: read by the
+/// warning's map reference, the gun's voxel. When the report's typed
 /// `left_out` field counts an arc warning it did not list, which of the guns
 /// it names is not known, so every one of `firing` is taken as warned under
-/// that code: a gun Easy cannot clear is stood down.
+/// that code, not named: a gun Easy cannot clear is stood down.
 ///
 /// # Errors
 ///
 /// `MALFORMED` for a report, a diagnostic or a map reference that does not
 /// read.
-fn warned_guns(report: &Json, firing: &[[i32; 3]]) -> Result<Vec<([i32; 3], String)>, Refused> {
+fn warned_guns(
+    report: &Json,
+    firing: &[[i32; 3]],
+) -> Result<Vec<([i32; 3], crate::Warning)>, Refused> {
     let misread = |misread: Misread| misread.refused("submit_plan");
+    let arc = |code: &str| ARC_WARNINGS.iter().copied().find(|arc| *arc == code);
     let mut warned = Vec::new();
     for diagnostic in array_of(report, "diagnostics").map_err(misread)? {
-        let code = text_of(diagnostic, "code").map_err(misread)?;
-        if !ARC_WARNINGS.contains(&code) {
+        let Some(code) = arc(text_of(diagnostic, "code").map_err(misread)?) else {
             continue;
-        }
+        };
         for at in array_of(diagnostic, "map_refs").map_err(misread)? {
             let at = crate::wire::voxel(at).map_err(misread)?;
             if firing.contains(&at) {
-                warned.push((at, code.to_owned()));
+                warned.push((at, crate::Warning { code, named: true }));
             }
         }
     }
     for left in array_of(report, "left_out").map_err(misread)? {
-        let code = text_of(left, "code").map_err(misread)?;
-        if ARC_WARNINGS.contains(&code) {
-            warned.extend(firing.iter().map(|at| (*at, code.to_owned())));
+        if let Some(code) = arc(text_of(left, "code").map_err(misread)?) {
+            let warning = crate::Warning { code, named: false };
+            warned.extend(firing.iter().map(|at| (*at, warning)));
         }
     }
     Ok(warned)

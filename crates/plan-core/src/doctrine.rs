@@ -162,8 +162,10 @@ fn sentry_words(rotes: &[(Grade, String)]) -> Said {
 /// The guns an `arm_guns` card arms, each kind with its rote at each grade
 /// it lists, as a Sentry's are said: `the core's gun, running core.basic
 /// from the start, then core.kin once vouched`, the kinds in the card's
-/// order. A card that lists no gun, which the doctrine's check refuses, is
-/// said as arming none.
+/// order, then Easy's traffic rule, which the play keeps whatever the card
+/// lists ([`words::STAND_DOWN_OVER_TRAFFIC`], M3's `site`). A card that
+/// lists no gun, which the doctrine's check refuses, is said as arming
+/// none.
 fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
     let gun = |(gun, rotes): &(Gun, Vec<(Grade, String)>)| {
         let kind = match gun {
