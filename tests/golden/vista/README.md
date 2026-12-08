@@ -146,6 +146,13 @@ beacon's ring: taken from the `vista-screenshot` artefact (`actual.vista.png`) o
 45137461179 at `9746210d`, and compared by eye by the main session with the golden it replaced:
 identical but for the new ring round seat 0's core.
 
+**Re-rendered by M3's `gun4`** (pull request #346) when the vista began drawing every gun's
+danger area (decisions-log item 307): taken from the `vista-screenshot` artefact
+(`actual.vista.png`) of workflow run 47987008169 at `6a8c2314` (red-channel variance **2506**),
+and compared by eye by the main session with the golden it replaced: identical but for the
+see-through red sphere round seat 0's core, the core gun's reach of 24 voxels that the
+fixture now carries, which the higher ground hides in part.
+
 It shows **the whole generated map of the golden seed** (`0x00000000ca5caded`,
 384 x 384 x 64 voxels, 12 x 2 x 12 chunks) from above its north-east corner, as
 a diamond on the ash-grey sky of the Pall: open dirt terrain with the generator's
@@ -233,7 +240,15 @@ in `xtask/src/png.rs` apply to them as to the other three.
 
 * `expected.ring.png`: `ring_shot.tscn`, with no host, feeding the opening
   view and then the view once the Resonance Spire stands through the bridge and
-  the vista. The camera is close over seat 0's core near the map's corner: the
+  the vista. **Re-rendered by M3's `gun4`** (pull request #346) from the same run's
+  artefact at `6a8c2314` (variance **4277**), when both fixtures began to carry every gun's
+  danger area (decisions-log item 307): the core's see-through red sphere (24 voxels) in
+  the first view, and in the second the core's, the autocannon's (20) and the mortar's
+  going up (40), with the mortar's fainter blast shell (43) round it; the spheres tint the
+  ground and the markers they cover, and the ring still shows through. Compared by eye by
+  the main session with the golden it replaced: identical outside the spheres. The
+  danger area's look is an art PLACEHOLDER for S6, as the ring's is.
+  The camera is close over seat 0's core near the map's corner: the
   beacon's glowing yellow pillar with the seat's units beside it, a scrap seam
   and a heat vent near it, and the core's sphere drawn as a thin flat orange
   ring at the grown radius the second view sends (36 voxels; the base is 24,

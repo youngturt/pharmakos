@@ -20,6 +20,10 @@ section collects what lands, and the next tag's own pull request renames it to t
 
 ### Every gun on cards
 
+- **See every gun's danger area.** The autocannon's, the mortar's and the core gun's reach is drawn
+  about them as a see-through sphere, with the mortar's blast as a fainter shell past it, and a
+  planned gun's reach is outlined where the text places it. Install a rote's list says, under each
+  rote, the grades at which it spares your own units.
 - **Every gun runs a rote.** The autocannon, the mortar and each beacon's core gun now fire by the
   cards of the rote installed for them, as the Sentry does. A gun with no rote installed runs its
   basic rote: it fires on anything that moves within its reach, your own units included, so a
