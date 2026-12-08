@@ -1713,7 +1713,7 @@
           "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
           "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
           "5, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
-          "6, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched."
+          "6, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
         ]
       },
       {

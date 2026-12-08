@@ -52,8 +52,10 @@
 //! being read, every route estimate refused for another reason than
 //! `NOT_FOUND`, each of which dropped the goal it weighed, and why last
 //! round's failed stones were not all known when they were not
-//! (`Played::failed_stones`). One line a round,
-//! and none for a round with nothing refused ([`refusals_said`]). A line
+//! (`Played::failed_stones`), and what became of its guns at the core: what
+//! was refused or left out, each kind stood down over its own traffic and
+//! the Ledger's last word on the rest (M3's `gun3` and `site`). One line a
+//! round, and none for a round with nothing to say ([`refusals_said`]). A line
 //! standard error would not take is not dropped silently: it is counted by
 //! its reason ([`Unsaid`], with `checked_add`, a count past `u64::MAX` said
 //! as more than it), the next line that is written says how many went
@@ -434,7 +436,8 @@ impl EasySeat {
 /// What a built-in seat's round says on standard error (the module docs):
 /// the refusal that kept it from being read, the route estimates refused
 /// for another reason than `NOT_FOUND`, the refusal of its Sentry's target,
-/// and that of its kin-mark rote's read; `None` when nothing was refused.
+/// that of its kin-mark rote's read, and what became of its guns at the
+/// core ([`guns_said`]); `None` when there is nothing to say.
 #[must_use]
 pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
     let read = played.refused.as_ref().map(|refused| {
@@ -524,28 +527,104 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
 }
 
 /// What became of the round's guns at the core, when it is worth saying: a
-/// refused call that armed none, then each gun left out with its reason
-/// (M3's `gun3`; decisions-log item 306).
+/// refused call that armed none, each kind stood down over the seat's own
+/// traffic and the Ledger's last word on the guns left firing, then each gun
+/// left out with its reason (M3's `gun3` and `site`; decisions-log items 306
+/// and 308).
 fn guns_said(played: &Played) -> Vec<String> {
-    let refused =
-        match &played.guns {
-            pharmakos_operator::GunsRound::Refused(refused) => Some(
-                strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
-            ),
-            pharmakos_operator::GunsRound::NotWanted
-            | pharmakos_operator::GunsRound::Basic
-            | pharmakos_operator::GunsRound::NoneArmed
-            | pharmakos_operator::GunsRound::Withdrawn
-            | pharmakos_operator::GunsRound::NotSealed
-            | pharmakos_operator::GunsRound::Written { .. } => None,
-        };
+    let mut said = Vec::new();
+    match &played.guns {
+        pharmakos_operator::GunsRound::Refused(refused) => said.push(
+            strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
+        ),
+        pharmakos_operator::GunsRound::Written {
+            stood_down,
+            last_word,
+            ..
+        } => {
+            said.extend(stood_down.iter().map(stood_down_said));
+            said.extend(last_word_said(last_word));
+        }
+        pharmakos_operator::GunsRound::NotWanted
+        | pharmakos_operator::GunsRound::Basic
+        | pharmakos_operator::GunsRound::NoneArmed
+        | pharmakos_operator::GunsRound::Withdrawn
+        | pharmakos_operator::GunsRound::NotSealed => {}
+    }
     let unarmed = played.unarmed.iter().map(|unarmed| match unarmed {
         pharmakos_operator::Unarmed::Missing(rote) => strings::operator_gun_rote_missing(rote),
+        pharmakos_operator::Unarmed::NoStandDown(gun) => {
+            strings::operator_gun_no_stand_down(gun_word(*gun))
+        }
         pharmakos_operator::Unarmed::ListUnread(refused) => {
             strings::operator_gun_list_unread(&refused.method, &refused.code, &refused.message)
         }
     });
-    refused.into_iter().chain(unarmed).collect()
+    said.extend(unarmed);
+    said
+}
+
+/// One gun of a kind, in the host's words.
+const fn gun_word(gun: pharmakos_proto::doctrine::Gun) -> &'static str {
+    match gun {
+        pharmakos_proto::doctrine::Gun::Core => "core gun",
+        pharmakos_proto::doctrine::Gun::Autocannon => "autocannon",
+        pharmakos_proto::doctrine::Gun::Mortar => "mortar",
+    }
+}
+
+/// Why a kind of gun at the core stood down (M3's `site`).
+fn stood_down_said(kind: &pharmakos_operator::StoodDown) -> String {
+    let gun = gun_word(kind.gun);
+    match kind.why {
+        pharmakos_operator::OverTraffic::Walked => strings::operator_gun_stood_down_walked(gun),
+        pharmakos_operator::OverTraffic::Untold => strings::operator_gun_stood_down_untold(gun),
+        pharmakos_operator::OverTraffic::Warned(pharmakos_operator::Warning {
+            code,
+            named: true,
+        }) => strings::operator_gun_stood_down_warned(gun, code),
+        pharmakos_operator::OverTraffic::Warned(pharmakos_operator::Warning {
+            code,
+            named: false,
+        }) => strings::operator_gun_stood_down_counted(gun, code),
+    }
+}
+
+/// What the Ledger's last word left as sealed over a gun it warned fires on
+/// the seat's own units (M3's `site`): each warned kind with no stand-down
+/// rote, and why a second seal did not take the first one's place. A second
+/// seal that did is said by its stood-down kinds.
+fn last_word_said(last_word: &pharmakos_operator::LastWord) -> Vec<String> {
+    let left = |guns: &[pharmakos_proto::doctrine::Gun]| -> Vec<String> {
+        guns.iter()
+            .map(|gun| strings::operator_gun_warned_no_stand_down(gun_word(*gun)))
+            .collect()
+    };
+    match last_word {
+        pharmakos_operator::LastWord::Clear => Vec::new(),
+        pharmakos_operator::LastWord::Resealed { no_stand_down }
+        | pharmakos_operator::LastWord::NoStandDown(no_stand_down) => left(no_stand_down),
+        pharmakos_operator::LastWord::Withdrawn => {
+            vec![strings::operator_gun_last_word(
+                strings::GUN_LAST_WORD_WITHDRAWN,
+            )]
+        }
+        pharmakos_operator::LastWord::NotSealed => {
+            vec![strings::operator_gun_last_word(
+                strings::GUN_LAST_WORD_NOT_SEALED,
+            )]
+        }
+        pharmakos_operator::LastWord::Refused(refused) => {
+            vec![strings::operator_gun_reseal_refused(
+                &refused.method,
+                &refused.code,
+                &refused.message,
+            )]
+        }
+        pharmakos_operator::LastWord::Unread(refused) => {
+            vec![strings::operator_gun_report_unread(&refused.message)]
+        }
+    }
 }
 
 /// Why the tap probe composed no tap, when it could not say (S3's `vcap`).
@@ -870,6 +949,106 @@ mod tests {
         );
         round.guns = pharmakos_operator::GunsRound::Withdrawn;
         assert_eq!(refusals_said(0, &round), None);
+    }
+
+    /// M3's `site`: each kind stood down over the seat's own traffic is
+    /// said with why, as is a kind with no stand-down rote and every way
+    /// the Ledger's last word leaves the first seal standing; a round that
+    /// stands nothing down and keeps its seal says nothing of its guns.
+    #[test]
+    fn the_guns_stood_down_and_the_ledgers_last_word_are_said() {
+        use pharmakos_operator::{GunsRound, LastWord, OverTraffic, StoodDown, Warning};
+        use pharmakos_proto::doctrine::Gun;
+        let written = |stood_down: Vec<StoodDown>, last_word: LastWord| GunsRound::Written {
+            rotes: vec![String::from("core.stand_down")],
+            vouched: false,
+            stood_down,
+            last_word,
+        };
+        let said = |guns: GunsRound, unarmed: Vec<pharmakos_operator::Unarmed>| {
+            let mut round = played(None, Vec::new());
+            round.guns = guns;
+            round.unarmed = unarmed;
+            refusals_said(0, &round)
+        };
+        assert_eq!(said(written(Vec::new(), LastWord::Clear), Vec::new()), None);
+        let warned = |named| {
+            OverTraffic::Warned(Warning {
+                code: "W0713",
+                named,
+            })
+        };
+        let kinds = vec![
+            StoodDown {
+                gun: Gun::Core,
+                why: OverTraffic::Walked,
+            },
+            StoodDown {
+                gun: Gun::Autocannon,
+                why: OverTraffic::Untold,
+            },
+            StoodDown {
+                gun: Gun::Mortar,
+                why: warned(true),
+            },
+            StoodDown {
+                gun: Gun::Autocannon,
+                why: warned(false),
+            },
+        ];
+        let line = said(
+            written(
+                kinds,
+                LastWord::Resealed {
+                    no_stand_down: vec![Gun::Mortar],
+                },
+            ),
+            vec![pharmakos_operator::Unarmed::NoStandDown(Gun::Autocannon)],
+        )
+        .expect("said");
+        for expected in [
+            strings::operator_gun_stood_down_walked("core gun"),
+            strings::operator_gun_stood_down_untold("autocannon"),
+            strings::operator_gun_stood_down_warned("mortar", "W0713"),
+            strings::operator_gun_stood_down_counted("autocannon", "W0713"),
+            strings::operator_gun_warned_no_stand_down("mortar"),
+            strings::operator_gun_no_stand_down("autocannon"),
+        ] {
+            assert!(line.contains(&expected), "{expected:?} in {line}");
+        }
+        assert!(
+            line.contains(
+                "A way the seat walks runs inside the danger area of a core gun at its core, \
+                 which may fire on the seat's own units, so every core gun there stands down \
+                 this round."
+            ),
+            "{line}"
+        );
+        for (last_word, expected) in [
+            (
+                LastWord::Withdrawn,
+                strings::operator_gun_last_word(strings::GUN_LAST_WORD_WITHDRAWN),
+            ),
+            (
+                LastWord::NotSealed,
+                strings::operator_gun_last_word(strings::GUN_LAST_WORD_NOT_SEALED),
+            ),
+            (
+                LastWord::Refused(Box::new(refused("submit_plan", "RATE_LIMITED", "too many"))),
+                strings::operator_gun_reseal_refused("submit_plan", "RATE_LIMITED", "too many"),
+            ),
+            (
+                LastWord::Unread(Box::new(refused("submit_plan", "MALFORMED", "no report"))),
+                strings::operator_gun_report_unread("no report"),
+            ),
+            (
+                LastWord::NoStandDown(vec![Gun::Core]),
+                strings::operator_gun_warned_no_stand_down("core gun"),
+            ),
+        ] {
+            let line = said(written(Vec::new(), last_word), Vec::new()).expect("said");
+            assert!(line.contains(&expected), "{expected:?} in {line}");
+        }
     }
 
     /// A Sentry rote the doctrine names and the library does not list is

@@ -53,6 +53,14 @@ section collects what lands, and the next tag's own pull request renames it to t
   rote on its core gun, and on any autocannon or mortar its core raises, so its core gun fires on
   strangers and spares its own. A doctrine says so with its new "arm the guns" card; the other
   shipped opponents leave their core guns stood down.
+- **Easy keeps its guns with no arc off its own ways.** When a gun at Easy's core (its core gun,
+  or an autocannon or mortar its core's Build list raises) is on a rote that may fire on Easy's
+  own units, and a way Easy walks runs inside its danger area, Easy stands that kind of gun down
+  for the round, and puts it back on its card's rote once the way is clear. When the Ledger still
+  warns that a gun it left firing fires on its own, Easy seals again with that gun stood down.
+  The "arm the guns" card says so. Every rote the library ships for the core gun spares your own
+  units, and Easy raises no autocannon or mortar of its own, so this changes no match against the
+  shipped Easy today; it applies to the guns a scenario or a doctrine gives it.
 - **Saves are format version 10.** A match saved by `0.4.0-m2` or earlier does not load in this
   build, and its private replay does not play back: the world a save holds changed, and the save
   is refused by its stamp. Finish or abandon an older match before upgrading.

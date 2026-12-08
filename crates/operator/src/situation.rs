@@ -434,14 +434,14 @@ impl Situation {
         self.view.as_ref().and_then(|view| view.standing_sentry)
     }
 
-    /// Whether a complete view shows the seat a structure of its own of the
-    /// blueprint `machine`, finished or going up: read for the autocannon
-    /// and the mortar, the guns with no arc a Build target raises, and false
-    /// for any other name or when the view did not complete.
-    pub(crate) fn owns_gun(&self, machine: &str) -> bool {
-        self.view
-            .as_ref()
-            .is_some_and(|view| view.own_guns.contains(&machine))
+    /// The guns with no arc of the seat's own a complete view shows, each
+    /// with the danger area the view tells it; none when the view did not
+    /// complete.
+    pub(crate) fn gun_areas(&self) -> &[GunArea] {
+        match &self.view {
+            Some(view) => view.gun_areas.as_slice(),
+            None => &[],
+        }
     }
 
     /// Where each structure of the seat's own that a complete view shows
@@ -741,11 +741,66 @@ struct Seen {
     own_spire: bool,
     standing_sentry: Option<StandingSentry>,
     own_structures: Vec<[i32; 3]>,
-    /// The kinds of gun with no arc the seat owns a structure of, autocannon
-    /// or mortar, finished or going up (M3's `gun3`), each once.
-    own_guns: Vec<&'static str>,
+    /// Each gun with no arc of the seat's own and its danger area, as the
+    /// view tells them (M3's `site`).
+    gun_areas: Vec<GunArea>,
     /// Each own beacon's holdfast, by its `b_NN`.
     holds: Vec<(String, Hold)>,
+}
+
+/// A gun with no arc of the seat's own that a complete view shows, finished
+/// or going up, with the danger area the view tells it
+/// (`ViewEntity.reach_voxels` and `blast_voxels`, decisions-log item 307):
+/// read by Easy's traffic rule ([`crate::site`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct GunArea {
+    /// The machine it is, as a rote names it: `autocannon`, `mortar`, or
+    /// `core` for a core's own gun, told on the core's beacon.
+    pub(crate) machine: &'static str,
+    /// Where it stands.
+    pub(crate) at: [i32; 3],
+    /// Its reach in voxels; `None` when the view tells none.
+    pub(crate) reach: Option<u32>,
+    /// How far its shell's blast reaches past where it lands, in voxels; 0
+    /// where the view tells none.
+    pub(crate) blast: u32,
+}
+
+impl GunArea {
+    /// How far from the gun its danger reaches, its reach widened by its
+    /// blast; `None` when the view told no reach.
+    pub(crate) fn radius(&self) -> Option<i64> {
+        self.reach
+            .and_then(|reach| i64::from(reach).checked_add(i64::from(self.blast)))
+    }
+}
+
+/// A gun's danger area as the view tells it on `entity`: its reach, if any,
+/// and its blast, 0 where none.
+///
+/// # Errors
+///
+/// `MALFORMED` for a reach or a blast that is not a whole number fitting a
+/// `u32`.
+fn area_of(entity: &Json) -> Result<(Option<u32>, u32), Refused> {
+    let voxels = |value: i64| {
+        u32::try_from(value)
+            .map_err(|_| malformed("get_view", "a gun's danger area is not whole voxels"))
+    };
+    // No reach is told, not a reach of zero: the view sends none on a gun
+    // whose reach it does not tell (decisions-log item 307).
+    let reach = match entity.get("reach_voxels") {
+        None => None,
+        Some(value) => Some(voxels(crate::wire::int(value).ok_or_else(|| {
+            malformed("get_view", "a gun's reach is not a whole number")
+        })?)?),
+    };
+    // An absent blast is proto3's zero: a shell that bursts over nothing.
+    let blast = voxels(
+        crate::wire::int_of(entity, "blast_voxels")
+            .map_err(|misread| misread.refused("get_view"))?,
+    )?;
+    Ok((reach, blast))
 }
 
 /// An own beacon's holdfast as the view tells its seat (S4's slice 2;
@@ -859,7 +914,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         own_spire: false,
         standing_sentry: None,
         own_structures: Vec::new(),
-        own_guns: Vec::new(),
+        gun_areas: Vec::new(),
         holds: Vec::new(),
     };
     let mut cursor = String::new();
@@ -884,15 +939,29 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
                         "mortar" => Some("mortar"),
                         _ => None,
                     };
-                    if let Some(gun) = gun
-                        && !seen.own_guns.contains(&gun)
-                    {
-                        seen.own_guns.push(gun);
+                    if let Some(gun) = gun {
+                        let (reach, blast) = area_of(entity)?;
+                        seen.gun_areas.push(GunArea {
+                            machine: gun,
+                            at,
+                            reach,
+                            blast,
+                        });
                     }
                 }
                 if kind.as_deref() == Some("BEACON") {
                     let id = text_of(entity, "id").map_err(misread)?.to_owned();
                     seen.holds.push((id, hold_of(entity)?));
+                    // A core's gun is told on its beacon: the one beacon the
+                    // view tells a reach on (decisions-log item 307).
+                    if let (Some(reach), blast) = area_of(entity)? {
+                        seen.gun_areas.push(GunArea {
+                            machine: "core",
+                            at,
+                            reach: Some(reach),
+                            blast,
+                        });
+                    }
                 }
                 if kind.as_deref() == Some("STRUCTURE") && subtype == "resonance_spire" {
                     seen.own_spire = true;

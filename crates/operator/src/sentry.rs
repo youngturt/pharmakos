@@ -638,7 +638,7 @@ fn recycled(
 /// # Errors
 ///
 /// [`Misread`] for a voxel anchor whose `x` or `y` is not a coordinate.
-fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
+pub(crate) fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
     let Some(voxel) = anchor.get("voxel") else {
         return Ok(None);
     };
@@ -742,7 +742,7 @@ type Way = ([i32; 2], [i32; 2]);
 /// and the core toward the middle of the map, each read column by column.
 /// `None` when the middle of the map or a way's span does not fit, which no
 /// map holds.
-fn ways(situation: &Situation, sites: &[[i32; 2]]) -> Option<Vec<Walked>> {
+pub(crate) fn ways(situation: &Situation, sites: &[[i32; 2]]) -> Option<Vec<Walked>> {
     let core = situation.core()?;
     let [cx, cy, _] = core.at;
     let mut ways = vec![([cx, cy], middle(situation)?)];
@@ -822,6 +822,19 @@ fn column_of([cx, cy]: [i32; 2], facing: u32) -> Option<[i32; 2]> {
 /// by column, or a seam's disc.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Walked(Vec<[i32; 2]>);
+
+impl Walked {
+    /// The columns, in the order they were read.
+    pub(crate) fn columns(&self) -> &[[i32; 2]] {
+        &self.0
+    }
+
+    /// A way of these columns, for the tests of the rules that read ways.
+    #[cfg(test)]
+    pub(crate) const fn of(columns: Vec<[i32; 2]>) -> Walked {
+        Walked(columns)
+    }
+}
 
 /// Every column of the square [`SEAM_DISC_COLUMNS`] around a seam's anchor
 /// (the disc and its corners, the cautious reading); `None` for an anchor

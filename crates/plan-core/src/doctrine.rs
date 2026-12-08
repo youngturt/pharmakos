@@ -162,8 +162,10 @@ fn sentry_words(rotes: &[(Grade, String)]) -> Said {
 /// The guns an `arm_guns` card arms, each kind with its rote at each grade
 /// it lists, as a Sentry's are said: `the core's gun, running core.basic
 /// from the start, then core.kin once vouched`, the kinds in the card's
-/// order. A card that lists no gun, which the doctrine's check refuses, is
-/// said as arming none.
+/// order, then Easy's traffic rule, which the play keeps whatever the card
+/// lists ([`words::STAND_DOWN_OVER_TRAFFIC`], M3's `site`). A card that
+/// lists no gun, which the doctrine's check refuses, is said as arming
+/// none.
 fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
     let gun = |(gun, rotes): &(Gun, Vec<(Grade, String)>)| {
         let kind = match gun {
@@ -183,7 +185,12 @@ fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
     let all = listed.fold(first, |head, gun| {
         said!("{}{}{}", head, words::NEXT_GUN, gun)
     });
-    said!("{}{}", words::ARM_GUNS, all)
+    said!(
+        "{}{}{}",
+        words::ARM_GUNS,
+        all,
+        words::STAND_DOWN_OVER_TRAFFIC
+    )
 }
 
 /// `, running` and each rote with its grade, lowest first, or `None` for no
@@ -338,7 +345,9 @@ mod tests {
             [
                 "1: arm the guns at the core: the core's gun, running core.basic from the start, \
               then core.kin once vouched; its mortars, running mortar.basic from the start, then \
-              mortar.mark once commissioned."
+              mortar.mark once commissioned. A kind whose rote may fire on your own units stands \
+              down while a way of yours runs inside one of its guns' danger area, the view tells \
+              no reach for one, or the Ledger warns that one fires on them."
             ]
         );
     }

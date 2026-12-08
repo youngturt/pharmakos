@@ -67,7 +67,7 @@
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
 //! | the core's list ([`CORE_LIST_CALLS`]) | one `get_beacon` of the core, read at most once a round and shared ([`crate::reads`]) by the Sentry, for the Sentry targets a destroyed Sentry left on its list, the guns, for the autocannons and mortars it raises, and the network, for its mandate and its cables; a built-in seat's only |
 //! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `compose_build_target` (to recycle one hemmed in, none); one `get_vocabulary`, the library's rotes, read at most once a round and shared with the guns ([`KIN_CALLS`]), for the kin-mark rote's install row when the view says the core may be vouched or is; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
-//! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), one `patch_plan` appending the guns' step and the network's to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; a built-in seat's only |
+//! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), one `patch_plan` appending the guns' step and the network's to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -444,6 +444,15 @@ pub const ARC_CALLS: u32 = 3;
 /// which the seal verifies at FULL depth. When the seal turns it down, the
 /// plan without them is the commit's own submission ([`COMMIT_CALLS`]). The
 /// core's list they read is [`CORE_LIST_CALLS`]. A built-in seat's only.
+///
+/// When the seal takes it and its report carries the Ledger's arc warning on
+/// a gun the guns' step left on a rote that may fire on the seat's own units,
+/// the plan is sealed again with that gun's kind stood down: one more
+/// `patch_plan` and `submit_plan` (M3's `site`, decisions-log item 308; "The
+/// Ledger has the last word" in [`crate::site`]). They cost the budget
+/// nothing: a plan sealed here leaves the commit only its `set_ready`, so the
+/// two `submit_plan`s [`COMMIT_CALLS`] holds go unspent whenever these two
+/// are made, and the round's worst case stays [`EASY_CALL_BUDGET`].
 pub const NETWORK_CALLS: u32 = 2;
 
 /// The composition: one `patch_plan`.
@@ -946,8 +955,8 @@ impl Easy {
                 (Some(step), Some(sentry)) => arc_checked(wire, text, &report, sentry, step),
                 _ => (text, round.sentry.clone()),
             };
-            let sealed =
-                seal_with_the_rest(wire, situation, &cards, (&mut text, &mut reads), round);
+            let with = (&mut text, &mut reads);
+            let sealed = seal_with_the_rest(wire, situation, (&cards, &sites), with, round);
             round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
                 (true, true, _, true) => crate::SentryRound::Withdrawn,
                 (true, _, false, _) => crate::SentryRound::Unfunded,
@@ -1155,7 +1164,7 @@ fn machine_fix(report: &Json) -> Result<Option<String>, Misread> {
     Ok(None)
 }
 
-/// The Ledger's arc warnings (`W0710` to `W0713`) on the Sentry's step (the
+/// The Ledger's arc warnings ([`ARC_WARNINGS`]) on the Sentry's step (the
 /// raise or the turn, at `step` in the composed route), answered
 /// ([`crate::sentry`], "The Ledger has the last word"): none, and the plan is
 /// sealed as it is; else the first warning's Fix, when it reads and Easy's
@@ -1163,9 +1172,10 @@ fn machine_fix(report: &Json) -> Result<Option<String>, Misread> {
 /// verified FULL again; and when the turned plan is still warned on the step
 /// or does not qualify, or no Fix is taken, the step taken out of the plan
 /// that qualified (a recycle writes no arc, so no warning names its step).
-/// The step is the one the warning's own pointer names:
-/// Easy's plan writes one Sentry step, and a warning on a Sentry that stands,
-/// which no row re-faces, is at the file's root and names no step.
+/// Only a warning whose own pointer lies in that step is the Sentry's: from
+/// M3 the Ledger warns on every gun (decisions-log item 305), and a warning
+/// on another gun's row, or on a gun that stands, which is at the file's
+/// root and names no step, is not the Sentry's to answer (M3's `site`).
 ///
 /// Returns the text to seal and what became of the Sentry. A report that does
 /// not read, a Fix's check refused, or one that does not read, takes the step
@@ -1189,7 +1199,7 @@ fn arc_checked(
         crate::sentry::Action::Recycle => crate::SentryRound::Recycled { facing },
         crate::sentry::Action::Kin { .. } => crate::SentryRound::Kinned { facing },
     };
-    let (kept, at) = match arc_warning(report) {
+    let (kept, at) = match arc_warning(report, step) {
         Ok(None) => return (text, sealed(sentry.facing, false)),
         Ok(Some(warning)) => {
             let dropped = || crate::SentryRound::Dropped {
@@ -1267,9 +1277,9 @@ fn turned_by_fix(
         .ok_or_else(|| malformed("verify_plan", "the answer carries no report"))?;
     let qualifies =
         bool_of(again, "qualifies").map_err(|misread| misread.refused("verify_plan"))?;
-    let warned = arc_warning(again)
+    let warned = arc_warning(again, step)
         .map_err(|misread| misread.refused("verify_plan"))?
-        .is_some_and(|again| again.step == step);
+        .is_some();
     Ok((qualifies && !warned).then_some((turned, facing)))
 }
 
@@ -1285,7 +1295,7 @@ enum Fix {
 
 /// An arc warning on a step of the plan's route.
 struct ArcWarning {
-    /// `W0710` to `W0713`.
+    /// One of [`ARC_WARNINGS`].
     code: String,
     /// The step it names, `/declarative/route/<n>`.
     step: String,
@@ -1293,18 +1303,27 @@ struct ArcWarning {
     fix: Fix,
 }
 
-/// The first arc warning on a step of the plan's route.
+/// The Ledger's arc warnings (`crates/verifier/src/arc.rs`): one of the
+/// seat's own beacons (`W0710`), a haul (`W0711`), the Keybearer's route
+/// (`W0712`), a Build site or the way to it (`W0713`), or a cable run
+/// (`W0715`) in a gun's danger area. `W0714` is a claimed column, not an arc
+/// warning.
+pub(crate) const ARC_WARNINGS: [&str; 5] = ["W0710", "W0711", "W0712", "W0713", "W0715"];
+
+/// The first arc warning whose pointer lies in the route step `step`
+/// (`/declarative/route/<n>`): the warnings on the gun that step raises or
+/// turns, and on no other.
 ///
 /// # Errors
 ///
 /// [`Misread`] for a report, a warning or a Fix that does not read.
-fn arc_warning(report: &Json) -> Result<Option<ArcWarning>, Misread> {
+fn arc_warning(report: &Json, step: &str) -> Result<Option<ArcWarning>, Misread> {
     for diagnostic in array_of(report, "diagnostics")? {
         let code = text_of(diagnostic, "code")?;
-        if !matches!(code, "W0710" | "W0711" | "W0712" | "W0713") {
+        if !ARC_WARNINGS.contains(&code) {
             continue;
         }
-        let Some(step) = route_step(text_of(diagnostic, "path")?) else {
+        let Some(step) = route_step(text_of(diagnostic, "path")?).filter(|on| on == step) else {
             continue;
         };
         let fix = match array_of(diagnostic, "suggestions")?.first() {
@@ -1391,7 +1410,7 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
 fn seal_with_the_rest(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
-    cards: &crate::doctrine::Round,
+    (cards, sites): (&crate::doctrine::Round, &[[i32; 2]]),
     (text, reads): (&mut String, &mut crate::reads::Reads),
     round: &mut Played,
 ) -> bool {
@@ -1399,7 +1418,7 @@ fn seal_with_the_rest(
         Some(listed) => crate::guns::guns(
             wire,
             situation,
-            (cards.vouch, listed),
+            (cards.vouch, listed, sites),
             (reads, &mut round.unarmed),
         ),
         None => Err(crate::GunsRound::NotWanted),
@@ -1409,30 +1428,62 @@ fn seal_with_the_rest(
     } else {
         Err(crate::NetworkRound::NotWanted)
     };
-    let steps: Vec<Json> = guns
-        .iter()
-        .map(|guns| guns.step.clone())
-        .chain(
-            network
-                .iter()
-                .flat_map(|network| network.steps.iter().cloned()),
-        )
-        .collect();
+    let ops = last_ops(&guns, &network);
     // Nothing to offer when neither has a step: the plan goes alone.
-    let (sealed_with, turned) = if steps.is_empty() {
+    let (mut sealed_with, turned) = if ops.is_empty() {
         (None, None)
     } else {
-        match offered_with(wire, text, steps) {
+        match offered_with(wire, text, ops) {
             Ok(with) => (Some(with), None),
             Err(turned) => (None, Some(turned)),
         }
     };
+    // The Ledger has the last word ([`crate::site`]): a gun the step left
+    // on a rote that may fire, which the seal's arc warnings name, is stood
+    // down at a second seal of the plan the last steps were added to. The
+    // first seal stands when the second is turned.
+    let mut guns = guns;
+    let mut last_word = crate::LastWord::Clear;
+    let warned = match (&sealed_with, &guns) {
+        (Some((_, report)), Ok(armed)) => {
+            let firing = armed.firing_at();
+            match report {
+                _ if firing.is_empty() => Ok(Vec::new()),
+                Ok(report) => warned_guns(report, &firing),
+                Err(refused) => Err(refused.clone()),
+            }
+        }
+        _ => Ok(Vec::new()),
+    };
+    match (warned, &guns) {
+        (Err(refused), _) => last_word = crate::LastWord::Unread(Box::new(refused)),
+        (Ok(warned), Ok(armed)) if !warned.is_empty() => match armed.stood_down_too(&warned) {
+            (None, no_stand_down) => last_word = crate::LastWord::NoStandDown(no_stand_down),
+            (Some(again), no_stand_down) => {
+                let again = Ok(again);
+                let ops = last_ops(&again, &network);
+                last_word = match offered_with(wire, text, ops) {
+                    Ok(with) => {
+                        sealed_with = Some(with);
+                        guns = again;
+                        crate::LastWord::Resealed { no_stand_down }
+                    }
+                    Err(Turned::Withdrawn) => crate::LastWord::Withdrawn,
+                    Err(Turned::NotSealed) => crate::LastWord::NotSealed,
+                    Err(Turned::Refused(refused)) => crate::LastWord::Refused(Box::new(refused)),
+                };
+            }
+        },
+        _ => {}
+    }
     round.guns = match (guns, &turned) {
         (Err(why), _) => why,
         (Ok(_), Some(turned)) => turned.guns(),
         (Ok(guns), None) => crate::GunsRound::Written {
             rotes: guns.rotes,
             vouched: guns.vouched,
+            stood_down: guns.stood_down,
+            last_word,
         },
     };
     round.network = match (network, &turned) {
@@ -1443,7 +1494,7 @@ fn seal_with_the_rest(
         },
     };
     match sealed_with {
-        Some(with) => {
+        Some((with, _)) => {
             *text = with;
             true
         }
@@ -1488,11 +1539,11 @@ impl Turned {
 /// `verify_plan` does, so a plan the steps stop qualifying answers its report
 /// with `qualifies` false ([`Turned::Withdrawn`]), and one it refuses at a
 /// door after the verifier answers `INVALID_ARGUMENT` ([`Turned::NotSealed`]).
-fn offered_with(wire: &mut Wire<'_, '_>, text: &str, steps: Vec<Json>) -> Result<String, Turned> {
-    let ops: Vec<Json> = steps
-        .into_iter()
-        .map(|step| crate::playbook::op("add", "/declarative/route/-", Some(step)))
-        .collect();
+fn offered_with(
+    wire: &mut Wire<'_, '_>,
+    text: &str,
+    ops: Vec<Json>,
+) -> Result<(String, Result<Json, Refused>), Turned> {
     let with = patch_text(wire, text, &compact(&Json::Array(ops))).map_err(Turned::Refused)?;
     let answer = match wire.call(
         "submit_plan",
@@ -1504,7 +1555,13 @@ fn offered_with(wire: &mut Wire<'_, '_>, text: &str, steps: Vec<Json>) -> Result
     };
     let misread = |misread: Misread| Turned::Refused(misread.refused("submit_plan"));
     if bool_of(&answer, "accepted").map_err(misread)? {
-        return Ok(with);
+        // Sealed: the report is read for the Ledger's last word, and one
+        // that is missing is said, never read as warning on nothing.
+        let report = answer
+            .get("report")
+            .cloned()
+            .ok_or_else(|| malformed("submit_plan", "the answer carries no report"));
+        return Ok((with, report));
     }
     let report = answer
         .get("report")
@@ -1514,6 +1571,72 @@ fn offered_with(wire: &mut Wire<'_, '_>, text: &str, steps: Vec<Json>) -> Result
     } else {
         Err(Turned::Withdrawn)
     }
+}
+
+/// The operations adding the round's last steps to the qualifying plan: the
+/// guns' step at the route's start when it stands a kind down, so the gun
+/// holds its fire from the commander's first visit, and otherwise at its end;
+/// then the network's steps at its end. A side that has no step (its `Err`,
+/// which says why, is the caller's to keep) adds none.
+fn last_ops<G, N>(
+    guns: &Result<crate::guns::Guns, G>,
+    network: &Result<crate::network::Network, N>,
+) -> Vec<Json> {
+    let mut ops = Vec::new();
+    if let Ok(guns) = guns {
+        let at = if guns.first {
+            "/declarative/route/0"
+        } else {
+            "/declarative/route/-"
+        };
+        ops.push(crate::playbook::op("add", at, Some(guns.step.clone())));
+    }
+    for step in network.iter().flat_map(|network| network.steps.iter()) {
+        ops.push(crate::playbook::op(
+            "add",
+            "/declarative/route/-",
+            Some(step.clone()),
+        ));
+    }
+    ops
+}
+
+/// The Ledger's arc warnings in a sealed plan's report that name a gun
+/// standing at one of `firing`, each voxel with its warning: read by the
+/// warning's map reference, the gun's voxel. When the report's typed
+/// `left_out` field counts an arc warning it did not list, which of the guns
+/// it names is not known, so every one of `firing` is taken as warned under
+/// that code, not named: a gun Easy cannot clear is stood down.
+///
+/// # Errors
+///
+/// `MALFORMED` for a report, a diagnostic or a map reference that does not
+/// read.
+fn warned_guns(
+    report: &Json,
+    firing: &[[i32; 3]],
+) -> Result<Vec<([i32; 3], crate::Warning)>, Refused> {
+    let misread = |misread: Misread| misread.refused("submit_plan");
+    let arc = |code: &str| ARC_WARNINGS.iter().copied().find(|arc| *arc == code);
+    let mut warned = Vec::new();
+    for diagnostic in array_of(report, "diagnostics").map_err(misread)? {
+        let Some(code) = arc(text_of(diagnostic, "code").map_err(misread)?) else {
+            continue;
+        };
+        for at in array_of(diagnostic, "map_refs").map_err(misread)? {
+            let at = crate::wire::voxel(at).map_err(misread)?;
+            if firing.contains(&at) {
+                warned.push((at, crate::Warning { code, named: true }));
+            }
+        }
+    }
+    for left in array_of(report, "left_out").map_err(misread)? {
+        if let Some(code) = arc(text_of(left, "code").map_err(misread)?) {
+            let warning = crate::Warning { code, named: false };
+            warned.extend(firing.iter().map(|at| (*at, warning)));
+        }
+    }
+    Ok(warned)
 }
 
 /// Apply a patch of operations through `patch_plan`.
