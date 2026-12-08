@@ -37,6 +37,7 @@ const SOURCES: &[&str] = &[
     "src/reads.rs",
     "src/safe.rs",
     "src/sentry.rs",
+    "src/site.rs",
     "src/situation.rs",
     "src/tuning.rs",
     "src/wire.rs",
@@ -298,6 +299,12 @@ const POLICY: &str = "a refused or unreadable answer is a plan, candidate or pro
 /// The defaults and swallows this crate keeps, as `(file, the trimmed line
 /// exactly, how many lines it is, the rule)`.
 const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
+    (
+        "src/easy.rs",
+        "if let Ok(guns) = guns {",
+        1,
+        "the round's guns with no step add no operation: their `Err` says why there is none, and          `seal_with_the_rest` keeps it as the round's `GunsRound` (M3's `site`)",
+    ),
     (
         "src/easy.rs",
         "why_card: offered.and_then(card).unwrap_or_default(),",

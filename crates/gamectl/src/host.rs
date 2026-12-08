@@ -524,28 +524,76 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
 }
 
 /// What became of the round's guns at the core, when it is worth saying: a
-/// refused call that armed none, then each gun left out with its reason
-/// (M3's `gun3`; decisions-log item 306).
+/// refused call that armed none, each kind stood down over the seat's own
+/// traffic and the Ledger's last word on the guns left firing, then each gun
+/// left out with its reason (M3's `gun3` and `site`; decisions-log items 306
+/// and 308).
 fn guns_said(played: &Played) -> Vec<String> {
-    let refused =
-        match &played.guns {
-            pharmakos_operator::GunsRound::Refused(refused) => Some(
-                strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
-            ),
-            pharmakos_operator::GunsRound::NotWanted
-            | pharmakos_operator::GunsRound::Basic
-            | pharmakos_operator::GunsRound::NoneArmed
-            | pharmakos_operator::GunsRound::Withdrawn
-            | pharmakos_operator::GunsRound::NotSealed
-            | pharmakos_operator::GunsRound::Written { .. } => None,
-        };
+    let mut said = Vec::new();
+    match &played.guns {
+        pharmakos_operator::GunsRound::Refused(refused) => said.push(
+            strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
+        ),
+        pharmakos_operator::GunsRound::Written {
+            stood_down,
+            last_word,
+            ..
+        } => {
+            said.extend(stood_down.iter().map(stood_down_said));
+            said.extend(last_word_said(last_word));
+        }
+        pharmakos_operator::GunsRound::NotWanted
+        | pharmakos_operator::GunsRound::Basic
+        | pharmakos_operator::GunsRound::NoneArmed
+        | pharmakos_operator::GunsRound::Withdrawn
+        | pharmakos_operator::GunsRound::NotSealed => {}
+    }
     let unarmed = played.unarmed.iter().map(|unarmed| match unarmed {
         pharmakos_operator::Unarmed::Missing(rote) => strings::operator_gun_rote_missing(rote),
         pharmakos_operator::Unarmed::ListUnread(refused) => {
             strings::operator_gun_list_unread(&refused.method, &refused.code, &refused.message)
         }
     });
-    refused.into_iter().chain(unarmed).collect()
+    said.extend(unarmed);
+    said
+}
+
+/// Why a kind of gun at the core stood down (M3's `site`).
+fn stood_down_said(kind: &pharmakos_operator::StoodDown) -> String {
+    match &kind.why {
+        pharmakos_operator::OverTraffic::Walked => {
+            strings::operator_gun_stood_down_walked(&kind.machine)
+        }
+        pharmakos_operator::OverTraffic::Untold => {
+            strings::operator_gun_stood_down_untold(&kind.machine)
+        }
+        pharmakos_operator::OverTraffic::Warned(code) => {
+            strings::operator_gun_stood_down_warned(&kind.machine, code)
+        }
+    }
+}
+
+/// Why the first seal stands over a gun the Ledger warned fires on the
+/// seat's own units, when it does (M3's `site`): a second seal that took its
+/// place is said by its stood-down kind.
+fn last_word_said(last_word: &pharmakos_operator::LastWord) -> Option<String> {
+    let why = match last_word {
+        pharmakos_operator::LastWord::Clear | pharmakos_operator::LastWord::Resealed => {
+            return None;
+        }
+        pharmakos_operator::LastWord::NoStandDown => strings::GUN_LAST_WORD_NO_STAND_DOWN,
+        pharmakos_operator::LastWord::Withdrawn => strings::GUN_LAST_WORD_WITHDRAWN,
+        pharmakos_operator::LastWord::NotSealed => strings::GUN_LAST_WORD_NOT_SEALED,
+        pharmakos_operator::LastWord::Refused(refused)
+        | pharmakos_operator::LastWord::Unread(refused) => {
+            return Some(strings::operator_gun_last_word_refused(
+                &refused.method,
+                &refused.code,
+                &refused.message,
+            ));
+        }
+    };
+    Some(strings::operator_gun_last_word(why))
 }
 
 /// Why the tap probe composed no tap, when it could not say (S3's `vcap`).

@@ -317,6 +317,65 @@ pub fn operator_gun_rote_missing(rote: &str) -> String {
     )
 }
 
+/// A built-in seat stood a kind of gun at the core down because a way of
+/// its own runs inside one of their danger areas (M3's `site`; decisions-log
+/// item 308).
+#[must_use]
+pub fn operator_gun_stood_down_walked(machine: &str) -> String {
+    format!(
+        "One of the seat's {machine} guns at the core may fire on its own units and has a way of \
+         its own inside its danger area, so the kind stands down this round."
+    )
+}
+
+/// A built-in seat stood a kind of gun at the core down because the view
+/// told no reach for one of them (M3's `site`).
+#[must_use]
+pub fn operator_gun_stood_down_untold(machine: &str) -> String {
+    format!(
+        "One of the seat's {machine} guns at the core may fire on its own units and the view \
+         tells no reach for it, so the kind stands down this round."
+    )
+}
+
+/// A built-in seat sealed again with a kind of gun stood down, on the
+/// Ledger's arc warning on one of them (M3's `site`).
+#[must_use]
+pub fn operator_gun_stood_down_warned(machine: &str, code: &str) -> String {
+    format!(
+        "The Ledger warned with {code} that one of the seat's {machine} guns at the core fires \
+         on its own units, so the seat sealed again with the kind stood down."
+    )
+}
+
+/// The Ledger warned on a gun left firing, and the built-in seat's first
+/// seal stands: why the second seal did not take its place (M3's `site`).
+#[must_use]
+pub fn operator_gun_last_word(why: &str) -> String {
+    format!(
+        "The Ledger warned that a gun at the core fires on the seat's own units, and {why}, so \
+         the first seal stands this round."
+    )
+}
+
+/// Why the second seal of [`operator_gun_last_word`] did not take the first
+/// one's place, for each way it can fail with no call refused.
+pub const GUN_LAST_WORD_NO_STAND_DOWN: &str = "the library lists no rote that stands its kind down";
+/// The plan with the kind stood down did not qualify.
+pub const GUN_LAST_WORD_WITHDRAWN: &str = "the plan with its kind stood down did not qualify";
+/// The seal refused the plan with the kind stood down after the verifier.
+pub const GUN_LAST_WORD_NOT_SEALED: &str = "the seal refused the plan with its kind stood down";
+
+/// The gateway refused a call of a built-in seat's second seal, or the
+/// first seal's report did not read (M3's `site`).
+#[must_use]
+pub fn operator_gun_last_word_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) while the seat read its seal's \
+         warnings on the guns at the core, so the first seal stands this round."
+    )
+}
+
 /// A built-in seat's core's Build list could not be read, so the guns it
 /// raises were left out and the core's own gun was not (M3's `gun3`).
 #[must_use]

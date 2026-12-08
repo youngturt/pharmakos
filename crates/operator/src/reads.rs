@@ -9,10 +9,35 @@
 //! wants it, and the answer is kept for the rest of the round, refusal
 //! included. One Lull never asks the same read twice, and Easy's call budget
 //! counts each once (`crate::easy`'s `KIN_CALLS` and `CORE_LIST_CALLS`).
+//!
+//! Each rote is read with the grades of holdfast at which it spares the
+//! seat's own units (`spares`, M3's `site`; decisions-log items 299 (12) and
+//! 305 (6)), through the schema's one reader,
+//! [`pharmakos_proto::vocabulary::spares`]: a list that does not rise, holds a
+//! grade twice or the unset grade, or names one this build does not know,
+//! and `spares` on any entry that is not a rote's, make the whole answer
+//! `MALFORMED`, since what the Ledger would read of a rote is then not known.
 
+use pharmakos_proto::doctrine::Grade;
+use pharmakos_proto::gp::api::v1::VocabularyEntry;
+use pharmakos_proto::gp::api::v1::view_entity::Grade as WireGrade;
 use pharmakos_proto::json::Json;
+use pharmakos_proto::vocabulary::SparesFault;
 
 use crate::wire::{Refused, Wire, array_of, malformed, object, string, text_of};
+
+/// The full name of the view's grade enum, whose wire names `spares` uses.
+const GRADE_ENUM: &str = "gp.api.v1.ViewEntity.Grade";
+
+/// The answer's lists of `gp.api.v1.VocabularyEntry` other than the rotes,
+/// besides each family's `predicates`: none may carry `spares`.
+const NOT_ROTES: [&str; 5] = [
+    "mandates",
+    "steps",
+    "blueprints",
+    "queue_blueprints",
+    "groups",
+];
 
 /// One rote the library lists.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -23,6 +48,9 @@ struct Listed {
     machine: String,
     /// Its install row, as `get_vocabulary` sends it.
     row: Json,
+    /// The grades of holdfast in force at which it spares the seat's own
+    /// units, rising; empty for a rote that may fire on them at every grade.
+    spares: Vec<Grade>,
 }
 
 /// The round's shared reads, each made at most once.
@@ -59,6 +87,27 @@ impl Reads {
         }
     }
 
+    /// The grades at which the library's rote `id` for `machine` spares the
+    /// seat's own units, rising: `None` when the library lists no such rote.
+    ///
+    /// # Errors
+    ///
+    /// As [`Reads::rote_row`]: the same read.
+    pub(crate) fn spares(
+        &mut self,
+        wire: &mut Wire<'_, '_>,
+        id: &str,
+        machine: &str,
+    ) -> Result<Option<Vec<Grade>>, Refused> {
+        match self.rotes.get_or_insert_with(|| read_rotes(wire)) {
+            Ok(listed) => Ok(listed
+                .iter()
+                .find(|rote| rote.id == id && rote.machine == machine)
+                .map(|rote| rote.spares.clone())),
+            Err(refused) => Err(refused.clone()),
+        }
+    }
+
     /// `get_beacon`'s answer for the beacon `id`, read once a round: asked
     /// again only for another beacon, which no step of a round does.
     ///
@@ -80,10 +129,34 @@ impl Reads {
 
 /// Every rote `get_vocabulary` lists, with the machine its row names.
 fn read_rotes(wire: &mut Wire<'_, '_>) -> Result<Vec<Listed>, Refused> {
+    rotes_of(&wire.call("get_vocabulary", object(Vec::new()))?)
+}
+
+/// Every rote a `get_vocabulary` answer lists, with the machine its row
+/// names and the grades it spares the seat's own at.
+///
+/// # Errors
+///
+/// `MALFORMED` for an answer whose rotes, a rote's row or its `spares` do not
+/// read, or that says what an entry spares on one that is no rote.
+fn rotes_of(answer: &Json) -> Result<Vec<Listed>, Refused> {
     let misread = |misread: crate::wire::Misread| misread.refused("get_vocabulary");
-    let answer = wire.call("get_vocabulary", object(Vec::new()))?;
+    let mut others = Vec::new();
+    for family in array_of(answer, "families").map_err(misread)? {
+        others.extend(array_of(family, "predicates").map_err(misread)?);
+    }
+    for list in NOT_ROTES {
+        others.extend(array_of(answer, list).map_err(misread)?);
+    }
+    if let Some(other) = others.iter().find(|entry| entry.get("spares").is_some()) {
+        let name = text_of(other, "name").map_err(misread)?;
+        return Err(malformed(
+            "get_vocabulary",
+            &format!("`{name}` is no rote and says what it spares"),
+        ));
+    }
     let mut listed = Vec::new();
-    for entry in array_of(&answer, "rotes").map_err(misread)? {
+    for entry in array_of(answer, "rotes").map_err(misread)? {
         let id = text_of(entry, "name").map_err(misread)?;
         let row_text = text_of(entry, "skeleton_json").map_err(misread)?;
         let row = pharmakos_proto::json::read(row_text)
@@ -98,11 +171,137 @@ fn read_rotes(wire: &mut Wire<'_, '_>) -> Result<Vec<Listed>, Refused> {
                 return Err(malformed("get_vocabulary", "a rote's row names no machine"));
             }
         };
+        let spares = spares_of(entry, id)?;
         listed.push(Listed {
             id: id.to_owned(),
             machine,
             row,
+            spares,
         });
     }
     Ok(listed)
+}
+
+/// The grades a rote's entry spares the seat's own units at, read through
+/// the schema's one reader.
+///
+/// # Errors
+///
+/// `MALFORMED` for a list that is not one of grade names, or that the
+/// schema's reader refuses.
+fn spares_of(entry: &Json, id: &str) -> Result<Vec<Grade>, Refused> {
+    let refused = |why: String| {
+        malformed(
+            "get_vocabulary",
+            &format!("rote `{id}` says the grades it spares the seat's own at with {why}"),
+        )
+    };
+    let values = match entry.get("spares") {
+        None => Vec::new(),
+        Some(Json::Array(values)) => values.clone(),
+        Some(_) => return Err(refused(String::from("no list"))),
+    };
+    let mut wire = VocabularyEntry::default();
+    for (index, value) in values.iter().enumerate() {
+        let name = Wire::enum_name(GRADE_ENUM, Some(value))
+            .ok_or_else(|| refused(format!("no grade name at index {index}")))?;
+        let grade = WireGrade::from_str_name(&name).ok_or_else(|| {
+            refused(format!(
+                "a grade this build has no name for at index {index}"
+            ))
+        })?;
+        wire.spares.push(i32::from(grade));
+    }
+    let grades = pharmakos_proto::vocabulary::spares(&wire).map_err(|fault| {
+        refused(match fault {
+            SparesFault::Unset(at) => format!("no grade at index {at}"),
+            SparesFault::Unknown(at) => format!("a grade this build has no name for at index {at}"),
+            SparesFault::Repeated(at) => format!("the grade at index {at} given twice"),
+            SparesFault::OutOfOrder(at) => {
+                format!("the grade at index {at} lower than the one before it")
+            }
+        })
+    })?;
+    grades
+        .into_iter()
+        .map(|grade| match grade {
+            WireGrade::Unkeyed => Ok(Grade::Unkeyed),
+            WireGrade::Vouched => Ok(Grade::Vouched),
+            WireGrade::Commissioned => Ok(Grade::Commissioned),
+            WireGrade::Unspecified => Err(refused(String::from("the unset grade"))),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Grade, rotes_of};
+    use pharmakos_proto::json::read;
+
+    /// A vocabulary answer listing one Sentry rote whose entry carries
+    /// `spares` as `spares` (a JSON fragment, or nothing), and `extra` fields.
+    fn answer(spares: Option<&str>, extra: &str) -> pharmakos_proto::json::Json {
+        let row = r#"{\"install_rote\":{\"rote\":{\"machine\":\"sentry\"}}}"#;
+        let spares = spares.map_or_else(String::new, |list| format!(r#","spares":{list}"#));
+        read(&format!(
+            r#"{{"rotes":[{{"name":"sentry.kin","skeleton_json":"{row}"{spares}}}]{extra}}}"#
+        ))
+        .expect("the test's answer is JSON")
+    }
+
+    /// M3's `site`: a rote's `spares` reads rising, and an entry with none
+    /// spares the seat's own at no grade.
+    #[test]
+    fn a_rotes_spares_read_rising_and_none_is_none() {
+        let read = |spares| {
+            rotes_of(&answer(spares, "")).map(|rotes| rotes.first().map(|rote| rote.spares.clone()))
+        };
+        assert_eq!(read(None), Ok(Some(Vec::new())));
+        assert_eq!(read(Some("[]")), Ok(Some(Vec::new())));
+        assert_eq!(
+            read(Some(r#"["unkeyed","vouched","commissioned"]"#)),
+            Ok(Some(vec![
+                Grade::Unkeyed,
+                Grade::Vouched,
+                Grade::Commissioned
+            ]))
+        );
+        assert_eq!(read(Some(r#"["vouched"]"#)), Ok(Some(vec![Grade::Vouched])));
+    }
+
+    /// A list that falls, repeats, holds the unset grade or a name this build
+    /// does not know, or is no list, makes the whole answer malformed; so does
+    /// `spares` on an entry that is no rote's (decisions-log items 299 (12)
+    /// and 305 (6)).
+    #[test]
+    fn a_spares_list_off_its_rules_or_off_a_rote_is_refused() {
+        for spares in [
+            r#"["vouched","unkeyed"]"#,
+            r#"["vouched","vouched"]"#,
+            r#"["unspecified"]"#,
+            r#"["sideways"]"#,
+            r#""vouched""#,
+            "[7]",
+        ] {
+            let refused = rotes_of(&answer(Some(spares), "")).expect_err(spares);
+            assert_eq!(refused.code, "MALFORMED", "{spares}");
+            assert!(
+                refused.message.contains("sentry.kin"),
+                "{}",
+                refused.message
+            );
+        }
+        for extra in [
+            r#","blueprints":[{"name":"mortar","spares":[]}]"#,
+            r#","families":[{"family":"f","predicates":[{"name":"seen","spares":["vouched"]}]}]"#,
+        ] {
+            let refused = rotes_of(&answer(None, extra)).expect_err(extra);
+            assert_eq!(refused.code, "MALFORMED", "{extra}");
+            assert!(
+                refused.message.contains("is no rote"),
+                "{}",
+                refused.message
+            );
+        }
+    }
 }

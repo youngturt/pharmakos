@@ -45,6 +45,17 @@
 //! vouched already commits and changes nothing (the sim's `commit_press`, the
 //! verifier's `E0517`), so the two never disagree.
 //!
+//! # Over its own traffic (M3's `site`)
+//!
+//! Easy's traffic rule ([`crate::site`]): a kind whose rote at the grade may
+//! fire on the seat's own units (the vocabulary's `spares`, its basic rote's
+//! included) and one of whose guns at the core holds a way of the seat's own
+//! in its danger area is stood down instead, by its `<machine>.stand_down`
+//! rote, and the step then goes first in the route ([`Guns::first`]). Each
+//! kind left on a rote that may fire is kept with the guns it covers
+//! ([`Guns::firing`]), so the Ledger's warning on one of them stands it down
+//! at a second seal ([`Guns::stood_down_too`]).
+//!
 //! The step rides with the network's in one patch and one offer to the seal,
 //! which verifies at FULL depth as `verify_plan` does; a plan they stop
 //! qualifying, or that the seal turns down, is offered without them
@@ -56,7 +67,8 @@
 use pharmakos_proto::doctrine::{Grade, Gun};
 use pharmakos_proto::json::Json;
 
-use crate::situation::{Hold, Situation};
+use crate::sentry::Walked;
+use crate::situation::{GunArea, Hold, Situation};
 use crate::wire::{Misread, Refused, Wire, array_of, object, string, text_of};
 
 /// The label of the step that arms the guns at the core.
@@ -88,10 +100,67 @@ pub enum GunsRound {
         rotes: Vec<String>,
         /// Whether the step vouched for the core by hand first.
         vouched: bool,
+        /// The kinds it stood down over the seat's own traffic, by machine,
+        /// each with why, in row order (M3's `site`).
+        stood_down: Vec<StoodDown>,
+        /// What the Ledger's arc warnings on the seal made of the guns it
+        /// left on a rote that may fire (M3's `site`).
+        last_word: LastWord,
     },
     /// The gateway refused a call composing or offering the step, or
     /// answered one malformed: the plan without it was offered instead.
     Refused(Refused),
+}
+
+/// A kind of gun the round's step stood down over the seat's own traffic
+/// (M3's `site`; [`crate::site`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct StoodDown {
+    /// The machine, `autocannon`, `mortar` or `core`.
+    pub machine: String,
+    /// Why.
+    pub why: OverTraffic,
+}
+
+/// Why a kind of gun was read as over the seat's own traffic.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum OverTraffic {
+    /// A way of the seat's own runs inside one of its guns' danger area.
+    Walked,
+    /// The view told no danger area on one of its guns, so Easy cannot say
+    /// that none does.
+    Untold,
+    /// The seal of the round's last steps carried the Ledger's arc warning
+    /// on one of its guns, which Easy's own rule read clear.
+    Warned(String),
+}
+
+/// What the Ledger's arc warnings on the seal of the round's last steps made
+/// of the guns the step left on a rote that may fire on the seat's own units
+/// (M3's `site`; [`crate::site`], "The Ledger has the last word").
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum LastWord {
+    /// The step left no gun on such a rote, or the seal's report warns on
+    /// none of them.
+    Clear,
+    /// It warned on one, and a second seal stood its kind down: the warning
+    /// is in [`GunsRound::Written`]'s `stood_down`.
+    Resealed,
+    /// It warned on one whose kind the library lists no stand-down rote
+    /// for, so it was left as sealed.
+    NoStandDown,
+    /// It warned on one, and the plan with the kind stood down did not
+    /// qualify: the first seal stands.
+    Withdrawn,
+    /// It warned on one, and the seal refused the plan with the kind stood
+    /// down at a door after the verifier: the first seal stands.
+    NotSealed,
+    /// It warned on one, and the gateway refused a call of the second seal,
+    /// or answered one malformed: the first seal stands.
+    Refused(Box<Refused>),
+    /// The seal's report did not read, so what it warns on is not known:
+    /// `MALFORMED`, and the first seal stands.
+    Unread(Box<Refused>),
 }
 
 /// A gun the card would arm that the round's step left out, and why.
@@ -115,6 +184,104 @@ pub(crate) struct Guns {
     pub(crate) rotes: Vec<String>,
     /// Whether it vouches for the core by hand first.
     pub(crate) vouched: bool,
+    /// The kinds it stands down, in row order.
+    pub(crate) stood_down: Vec<StoodDown>,
+    /// Whether the step goes first in the route: it stands a kind down, so
+    /// the gun holds its fire from the commander's first visit.
+    pub(crate) first: bool,
+    /// Each kind left on a rote that may fire on the seat's own units, with
+    /// the guns of it at the core and the row that would stand it down.
+    pub(crate) firing: Vec<Firing>,
+    /// The step's rows, each with the kind it arms (`None` for the vouch).
+    rows: Vec<(Option<Gun>, Json)>,
+    /// The core's `b_NN`.
+    core: String,
+}
+
+/// A kind of gun the step leaves on a rote that may fire on the seat's own
+/// units, since none of its guns at the core holds a way in its danger area.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Firing {
+    /// The kind.
+    gun: Gun,
+    /// Where each of its guns at the core stands.
+    at: Vec<[i32; 3]>,
+    /// The stand-down rote's id and install row, when the library lists it.
+    down: Option<(String, Json)>,
+}
+
+impl Guns {
+    /// Where each gun the step leaves on a rote that may fire stands.
+    pub(crate) fn firing_at(&self) -> Vec<[i32; 3]> {
+        self.firing
+            .iter()
+            .flat_map(|firing| firing.at.iter().copied())
+            .collect()
+    }
+
+    /// The step again with each kind of [`Guns::firing`] that stands at a
+    /// voxel of `warned` stood down instead, each said with the warning's
+    /// code: the step and what it stands down, first in the route; `None`
+    /// when no such kind can be stood down (none is warned, or the library
+    /// lists no stand-down rote for it).
+    pub(crate) fn stood_down_too(&self, warned: &[([i32; 3], String)]) -> Option<Guns> {
+        let mut again = self.clone();
+        let mut changed = false;
+        for firing in &self.firing {
+            let Some(code) = warned
+                .iter()
+                .find(|(at, _)| firing.at.contains(at))
+                .map(|(_, code)| code)
+            else {
+                continue;
+            };
+            let Some((id, row)) = &firing.down else {
+                continue;
+            };
+            let swapped = (Some(firing.gun), row.clone());
+            if let Some(at) = again
+                .rows
+                .iter()
+                .position(|(gun, _)| *gun == Some(firing.gun))
+            {
+                let named = at_rote(&again.rows, at);
+                if let (Some(slot), Some(name)) =
+                    (again.rows.get_mut(at), again.rotes.get_mut(named))
+                {
+                    *slot = swapped;
+                    id.clone_into(name);
+                }
+            } else {
+                again.rows.push(swapped);
+                again.rotes.push(id.clone());
+            }
+            again.stood_down.push(StoodDown {
+                machine: firing.gun.machine().to_owned(),
+                why: OverTraffic::Warned(code.clone()),
+            });
+            again.firing.retain(|kept| kept.gun != firing.gun);
+            changed = true;
+        }
+        if !changed {
+            return None;
+        }
+        again.first = true;
+        again.step = crate::sentry::at_core(
+            ARM_GUNS,
+            &again.core,
+            again.rows.iter().map(|(_, row)| row.clone()).collect(),
+        );
+        Some(again)
+    }
+}
+
+/// The index in [`Guns::rotes`] of the rote the row at `row` installs: the
+/// rows less the vouch, which installs none.
+fn at_rote(rows: &[(Option<Gun>, Json)], row: usize) -> usize {
+    rows.iter()
+        .take(row)
+        .filter(|(gun, _)| gun.is_some())
+        .count()
 }
 
 /// The round's step arming the guns at the core, or why there is none.
@@ -125,7 +292,7 @@ pub(crate) struct Guns {
 pub(crate) fn guns(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
-    (vouches, listed): (bool, &[crate::doctrine::Armed]),
+    (vouches, listed, sites): (bool, &[crate::doctrine::Armed], &[[i32; 2]]),
     (reads, unarmed): (&mut crate::reads::Reads, &mut Vec<Unarmed>),
 ) -> Result<Guns, GunsRound> {
     let core = situation.core().ok_or(GunsRound::NotWanted)?;
@@ -138,18 +305,15 @@ pub(crate) fn guns(
         Hold::Entered if vouches => (Grade::Vouched, true),
         Hold::Entered | Hold::NotEntered => (Grade::Unkeyed, false),
     };
-    // The rote each listed kind runs at the grade, less the kind's basic one.
+    // The rote each listed kind runs at the grade, its basic one included:
+    // a basic rote may fire on the seat's own units, and the traffic rule
+    // reads it (M3's `site`).
     let wanted: Vec<(Gun, &str)> = listed
         .iter()
         .filter_map(|(gun, rotes)| {
-            pharmakos_proto::doctrine::rote_at(rotes, grade)
-                .filter(|rote| *rote != gun.basic())
-                .map(|rote| (*gun, rote))
+            pharmakos_proto::doctrine::rote_at(rotes, grade).map(|rote| (*gun, rote))
         })
         .collect();
-    if wanted.is_empty() {
-        return Err(GunsRound::Basic);
-    }
     // The core's list is asked only when the view shows the seat a gun of
     // a kind the card would arm: a gun no Build target of the seat's raised
     // stands nowhere. Unread, it leaves out the guns it raises, and the
@@ -172,41 +336,193 @@ pub(crate) fn guns(
         .into_iter()
         .filter(|(gun, _)| *gun == Gun::Core || raised.contains(gun))
         .collect();
-    if armed.is_empty() {
+    let ways =
+        crate::sentry::ways(situation, sites).ok_or_else(|| GunsRound::Refused(arithmetic()))?;
+    let mut arming = Arming::default();
+    if vouch {
+        arming.rows.push((
+            None,
+            object(vec![("press", object(vec![("kind", string("VOUCH"))]))]),
+        ));
+    }
+    for (gun, rote) in armed {
+        let areas = areas_of(situation, gun, core.at);
+        arming.arm((wire, reads), (gun, rote, grade), (&areas, &ways), unarmed)?;
+    }
+    let Arming {
+        rows,
+        rotes,
+        stood_down,
+        firing,
+    } = arming;
+    if rotes.is_empty() {
         return Err(if unarmed.is_empty() {
             GunsRound::Basic
         } else {
             GunsRound::NoneArmed
         });
     }
-    let mut rows = Vec::new();
-    if vouch {
-        rows.push(object(vec![(
-            "press",
-            object(vec![("kind", string("VOUCH"))]),
-        )]));
-    }
-    let mut rotes = Vec::with_capacity(armed.len());
-    for (gun, rote) in armed {
-        match reads
-            .rote_row(wire, rote, gun.machine())
-            .map_err(GunsRound::Refused)?
-        {
-            Some(row) => {
-                rows.push(row);
-                rotes.push(rote.to_owned());
-            }
-            None => unarmed.push(Unarmed::Missing(rote.to_owned())),
-        }
-    }
-    if rotes.is_empty() {
-        return Err(GunsRound::NoneArmed);
-    }
+    let step = crate::sentry::at_core(
+        ARM_GUNS,
+        &core.id,
+        rows.iter().map(|(_, row)| row.clone()).collect(),
+    );
     Ok(Guns {
-        step: crate::sentry::at_core(ARM_GUNS, &core.id, rows),
+        step,
         rotes,
         vouched: vouch,
+        first: !stood_down.is_empty(),
+        stood_down,
+        firing,
+        rows,
+        core: core.id.clone(),
     })
+}
+
+/// What the core's visit is building as each listed kind is read: its
+/// install rows (with the vouch's), the rotes they install, the kinds stood
+/// down and the kinds left firing on the seat's own.
+#[derive(Default)]
+struct Arming {
+    rows: Vec<(Option<Gun>, Json)>,
+    rotes: Vec<String>,
+    stood_down: Vec<StoodDown>,
+    firing: Vec<Firing>,
+}
+
+impl Arming {
+    /// Reads one kind's rote at `grade` and adds its row: its stand-down's
+    /// when a rote that may fire on the seat's own has a gun of the kind
+    /// over a way (`areas` over `ways`), and none when the kind is left on
+    /// its basic rote. A rote the library does not list is pushed to
+    /// `unarmed`.
+    ///
+    /// # Errors
+    ///
+    /// The gateway's refusal of a read, or `MALFORMED` for a distance past
+    /// the arithmetic.
+    fn arm(
+        &mut self,
+        (wire, reads): (&mut Wire<'_, '_>, &mut crate::reads::Reads),
+        (gun, rote, grade): (Gun, &str, Grade),
+        (areas, ways): (&[GunArea], &[Walked]),
+        unarmed: &mut Vec<Unarmed>,
+    ) -> Result<(), GunsRound> {
+        let spares = reads
+            .spares(wire, rote, gun.machine())
+            .map_err(GunsRound::Refused)?;
+        let Some(spares) = spares else {
+            unarmed.push(Unarmed::Missing(rote.to_owned()));
+            return Ok(());
+        };
+        let may_fire = !spares.contains(&grade);
+        let over = if may_fire {
+            over_traffic(areas, ways).map_err(GunsRound::Refused)?
+        } else {
+            None
+        };
+        let down = stand_down(gun);
+        let stands_down = over.is_some();
+        let chosen = if let Some(why) = over {
+            self.stood_down.push(StoodDown {
+                machine: gun.machine().to_owned(),
+                why,
+            });
+            down
+        } else {
+            if may_fire {
+                let row = reads
+                    .rote_row(wire, down, gun.machine())
+                    .map_err(GunsRound::Refused)?;
+                self.firing.push(Firing {
+                    gun,
+                    at: areas.iter().map(|area| area.at).collect(),
+                    down: row.map(|row| (down.to_owned(), row)),
+                });
+            }
+            rote
+        };
+        // A kind left on its basic rote, which it runs until another is
+        // installed, costs no row.
+        if !stands_down && chosen == gun.basic() {
+            return Ok(());
+        }
+        if let Some(row) = reads
+            .rote_row(wire, chosen, gun.machine())
+            .map_err(GunsRound::Refused)?
+        {
+            self.rows.push((Some(gun), row));
+            self.rotes.push(chosen.to_owned());
+        } else {
+            self.stood_down.retain(|kind| kind.machine != gun.machine());
+            unarmed.push(Unarmed::Missing(chosen.to_owned()));
+        }
+        Ok(())
+    }
+}
+
+/// The id of the rote that stands a kind of gun down (decisions-log items
+/// 290 (3) and 306 (2)): it holds its fire, and the seat's own with it.
+const fn stand_down(gun: Gun) -> &'static str {
+    match gun {
+        Gun::Core => "core.stand_down",
+        Gun::Autocannon => "autocannon.stand_down",
+        Gun::Mortar => "mortar.stand_down",
+    }
+}
+
+/// The guns of a kind at the core, each with its danger area as the view
+/// tells it: the core's own gun at the core's voxel (with no reach when the
+/// view tells none), and every autocannon or mortar of the seat's the view
+/// shows, since the core's list raises them.
+fn areas_of(situation: &Situation, gun: Gun, core: [i32; 3]) -> Vec<GunArea> {
+    let mut areas: Vec<GunArea> = situation
+        .gun_areas()
+        .iter()
+        .filter(|area| area.machine == gun.machine())
+        .copied()
+        .collect();
+    if gun == Gun::Core {
+        areas.retain(|area| area.at == core);
+        if areas.is_empty() {
+            areas.push(GunArea {
+                machine: "core",
+                at: core,
+                reach: None,
+                blast: 0,
+            });
+        }
+    }
+    areas
+}
+
+/// Why the guns in `areas` are over the seat's own traffic, or `None` when
+/// none of them holds a column of `ways` in its danger area, the way to its
+/// own column apart ([`crate::site`]).
+///
+/// # Errors
+///
+/// `MALFORMED` when a distance does not fit the arithmetic, which no map
+/// holds.
+fn over_traffic(areas: &[GunArea], ways: &[Walked]) -> Result<Option<OverTraffic>, Refused> {
+    for area in areas {
+        let Some(radius) = area.radius() else {
+            return Ok(Some(OverTraffic::Untold));
+        };
+        let [x, y, _] = area.at;
+        let traffic = ways
+            .iter()
+            .filter(|way| way.columns().last() != Some(&[x, y]));
+        if crate::site::over_traffic([x, y], radius, traffic).ok_or_else(arithmetic)? {
+            return Ok(Some(OverTraffic::Walked));
+        }
+    }
+    Ok(None)
+}
+
+/// The refusal for a distance past the arithmetic, which no map holds.
+fn arithmetic() -> Refused {
+    crate::wire::malformed("get_view", "a gun's distance from a way does not fit")
 }
 
 /// The kinds of gun with no arc whose Build targets the core's own list
@@ -238,10 +554,22 @@ fn raised_at(
 /// The round's guns in the "why" line, when the step was written.
 pub(crate) fn guns_why(round: &GunsRound) -> Option<String> {
     match round {
-        GunsRound::Written { rotes, .. } => Some(format!(
-            "It arms the guns at its core with {}.",
-            rotes.join(" and ")
-        )),
+        GunsRound::Written {
+            rotes, stood_down, ..
+        } => {
+            let armed = format!("It arms the guns at its core with {}.", rotes.join(" and "));
+            if stood_down.is_empty() {
+                return Some(armed);
+            }
+            let kinds: Vec<&str> = stood_down
+                .iter()
+                .map(|kind| kind.machine.as_str())
+                .collect();
+            Some(format!(
+                "{armed} It stands down its {} there, which may fire on its own units where they walk.",
+                kinds.join(" and ")
+            ))
+        }
         _ => None,
     }
 }

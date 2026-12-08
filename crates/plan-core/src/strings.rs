@@ -968,6 +968,11 @@ pub mod doctrine {
     pub const ARM_NO_GUNS: &str = "arm no gun at the core";
     /// Between one kind of gun and the next in `arm_guns`.
     pub const NEXT_GUN: &str = "; ";
+    /// After the guns of `arm_guns`: Easy's traffic rule (M3's `site`,
+    /// decisions-log item 308), which the play keeps whatever the card lists.
+    pub const STAND_DOWN_OVER_TRAFFIC: &str = ". A kind whose rote may fire on your own units \
+        stands down while a way of yours runs inside one of its guns' danger area, the view tells \
+        no reach for one, or the Ledger warns that one fires on them";
     /// The core's own gun, in `arm_guns`.
     pub const CORE_GUN: &str = "the core's gun";
     /// The core's autocannons, in `arm_guns`.
