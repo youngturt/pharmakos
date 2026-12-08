@@ -24,10 +24,11 @@
 //! # The rules beyond the fields' own
 //!
 //! - **One of each engine play at the core**: at most one card of each of
-//!   `raise_spire`, `raise_sentry`, `vouch` and `network`, since the engine
-//!   raises one Spire and one Sentry at the core and writes one network. A
-//!   second would be a card that never acts ([`DoctrineError::Twice`]).
-//! - **Only plays that offer candidates stand in a pool**: those four offer
+//!   `raise_spire`, `raise_sentry`, `vouch`, `network` and `arm_guns`, since
+//!   the engine raises one Spire and one Sentry at the core, writes one
+//!   network and arms the guns there once. A second would be a card that
+//!   never acts ([`DoctrineError::Twice`]).
+//! - **Only plays that offer candidates stand in a pool**: those five offer
 //!   none to rank ([`DoctrineError::NotInAPool`]).
 //! - **A vouch is written in the Sentry's visit** to the core, beside the
 //!   rote installed there, so a doctrine that vouches raises a Sentry
@@ -39,7 +40,10 @@
 //! - **[`BASIC_SENTRY_ROTE`] only first**: a Sentry lists it, if at all, as
 //!   its first rote, since it is what every Sentry runs until another is
 //!   installed; listed above another it could never be installed
-//!   ([`DoctrineError::SentryRotes`]).
+//!   ([`DoctrineError::SentryRotes`]). A gun's basic rote ([`Gun::basic`])
+//!   likewise ([`DoctrineError::GunRotes`]).
+//! - **Each kind of gun once** in the `arm_guns` card (decisions-log item
+//!   299; [`DoctrineError::GunRotes`]).
 
 use crate::gp::v1::{
     self as gp, int_compare, situation_reading, steward_card, steward_play, steward_pool,
@@ -282,6 +286,54 @@ pub enum Play {
     Vouch,
     /// The core and its partner on the roll, joined by cable.
     Network,
+    /// Install on the guns at the core the rote each kind runs at each
+    /// grade, lowest first (decisions-log item 299): one entry a kind, in
+    /// the doctrine's order.
+    Guns(Vec<(Gun, Vec<(Grade, String)>)>),
+}
+
+/// A kind of gun with no arc that a doctrine arms (`gp.v1.StewardPlay.GunRotes`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Gun {
+    /// The autocannon.
+    Autocannon,
+    /// The mortar.
+    Mortar,
+    /// The core's own gun.
+    Core,
+}
+
+impl Gun {
+    /// Every kind, in the order the schema lists them.
+    pub const ALL: [Gun; 3] = [Gun::Autocannon, Gun::Mortar, Gun::Core];
+
+    /// The machine, as `gp.v1.Rote.machine` spells it.
+    #[must_use]
+    pub const fn machine(self) -> &'static str {
+        match self {
+            Gun::Autocannon => "autocannon",
+            Gun::Mortar => "mortar",
+            Gun::Core => "core",
+        }
+    }
+
+    /// The rote this kind runs until another is installed: never installed
+    /// by a doctrine, so listed, if at all, only first.
+    #[must_use]
+    pub const fn basic(self) -> &'static str {
+        match self {
+            Gun::Autocannon => "autocannon.basic",
+            Gun::Mortar => "mortar.basic",
+            Gun::Core => "core.basic",
+        }
+    }
+
+    /// The kind `machine` spells, or `None` for any other machine, the
+    /// Sentry's among them.
+    #[must_use]
+    pub fn of_machine(machine: &str) -> Option<Gun> {
+        Gun::ALL.into_iter().find(|gun| gun.machine() == machine)
+    }
 }
 
 /// A play that offers candidates, on a card outside a pool: the four
@@ -445,6 +497,11 @@ pub enum DoctrineError {
     /// [`BASIC_SENTRY_ROTE`] or none: its visit installs nothing for the
     /// vouch to ride with.
     VouchUncarried(Place),
+    /// An `arm_guns` card naming no gun, a machine that is not a gun with no
+    /// arc ([`Gun`]), one kind twice, or a kind with no rote, a grade unset
+    /// or out of order, a rote id that is not a library name, or its basic
+    /// rote listed other than first.
+    GunRotes(Place),
 }
 
 impl core::fmt::Display for DoctrineError {
@@ -523,6 +580,13 @@ impl core::fmt::Display for DoctrineError {
                 formatter,
                 "card {at} vouches for the core, and the Sentry installs no rote other than \
                  `{BASIC_SENTRY_ROTE}` at the vouched grade for the vouch to ride with"
+            ),
+            Self::GunRotes(at) => write!(
+                formatter,
+                "card {at} arms guns: it needs at least one of `autocannon`, `mortar` and \
+                 `core`, each at most once, each with a rote for at least one grade, the grades \
+                 set and rising, each rote a name the library may hold, and the gun's basic \
+                 rote only as the first"
             ),
         }
     }
@@ -657,6 +721,41 @@ fn pool_of(
     })
 }
 
+/// A machine's rote at each grade, as `RaiseSentry.rotes` and
+/// `GunRotes.rotes` write them: `None` when they break the shape (no rote,
+/// more than one a grade, a grade unset or out of order, an id that is not a
+/// library name, or `basic` listed other than first), or the card's refusal
+/// of a number its grade does not name.
+fn grade_rotes(
+    listed: &[steward_play::GradeRote],
+    basic: &str,
+    place: Place,
+) -> Option<Result<Vec<(Grade, String)>, DoctrineError>> {
+    // One rote a grade at most, the grades rising: three.
+    if listed.is_empty() || listed.len() > 3 {
+        return None;
+    }
+    let mut rotes: Vec<(Grade, String)> = Vec::with_capacity(listed.len());
+    for rote in listed {
+        let grade = match named(rote.grade, place) {
+            Err(unknown) => return Some(Err(unknown)),
+            Ok(steward_play::grade_rote::Grade::Unkeyed) => Grade::Unkeyed,
+            Ok(steward_play::grade_rote::Grade::Vouched) => Grade::Vouched,
+            Ok(steward_play::grade_rote::Grade::Commissioned) => Grade::Commissioned,
+            Ok(steward_play::grade_rote::Grade::Unspecified) => return None,
+        };
+        let rising = rotes.last().is_none_or(|(before, _)| *before < grade);
+        // The basic rote is what the machine runs until another is
+        // installed: listed above another, it could never be.
+        let basic_later = !rotes.is_empty() && rote.rote == basic;
+        if !rising || basic_later || crate::library::id_fault(&rote.rote).is_some() {
+            return None;
+        }
+        rotes.push((grade, rote.rote.clone()));
+    }
+    Some(Ok(rotes))
+}
+
 /// Whether `text` is one line of at most `most` characters: no character of
 /// [`crate::json::grammar::HIDDEN`], the table every quote of a player's
 /// text escapes (the control characters, the line and paragraph separators,
@@ -690,6 +789,7 @@ struct Seen {
     sentry: Option<SeenSentry>,
     vouch: Option<(Place, Reading)>,
     network: Option<Place>,
+    guns: Option<Place>,
 }
 
 impl Seen {
@@ -707,6 +807,7 @@ impl Seen {
                 .is_some(),
             Play::Vouch => self.vouch.replace((place, when)).is_some(),
             Play::Network => self.network.replace(place).is_some(),
+            Play::Guns(_) => self.guns.replace(place).is_some(),
             Play::Lone(_) => false,
         };
         if taken {
@@ -854,30 +955,27 @@ fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineErro
         Some(Wire::SteppingStone(stone)) => Wired::Offers(Goal::Stone, stone.choose.as_ref()),
         Some(Wire::RaiseSentry(sentry)) => {
             core(sentry.site.as_ref())?;
-            // One rote a grade at most, the grades rising: three.
-            if sentry.rotes.is_empty() || sentry.rotes.len() > 3 {
-                return Err(DoctrineError::SentryRotes(place));
-            }
-            let mut rotes: Vec<(Grade, String)> = Vec::with_capacity(sentry.rotes.len());
-            for rote in &sentry.rotes {
-                let grade = match named(rote.grade, place)? {
-                    steward_play::grade_rote::Grade::Unkeyed => Grade::Unkeyed,
-                    steward_play::grade_rote::Grade::Vouched => Grade::Vouched,
-                    steward_play::grade_rote::Grade::Commissioned => Grade::Commissioned,
-                    steward_play::grade_rote::Grade::Unspecified => {
-                        return Err(DoctrineError::SentryRotes(place));
-                    }
-                };
-                let rising = rotes.last().is_none_or(|(before, _)| *before < grade);
-                // The basic rote is what a Sentry runs until another is
-                // installed: listed above another, it could never be.
-                let basic_later = !rotes.is_empty() && rote.rote == BASIC_SENTRY_ROTE;
-                if !rising || basic_later || crate::library::id_fault(&rote.rote).is_some() {
-                    return Err(DoctrineError::SentryRotes(place));
-                }
-                rotes.push((grade, rote.rote.clone()));
-            }
+            let rotes = grade_rotes(&sentry.rotes, BASIC_SENTRY_ROTE, place)
+                .ok_or(DoctrineError::SentryRotes(place))??;
             Wired::Engine(Play::Sentry(rotes))
+        }
+        Some(Wire::ArmGuns(arm)) => {
+            core(arm.site.as_ref())?;
+            let refused = DoctrineError::GunRotes(place);
+            if arm.guns.is_empty() || arm.guns.len() > Gun::ALL.len() {
+                return Err(refused);
+            }
+            let mut guns: Vec<(Gun, Vec<(Grade, String)>)> = Vec::with_capacity(arm.guns.len());
+            for listed in &arm.guns {
+                let gun = Gun::of_machine(&listed.machine).ok_or_else(|| refused.clone())?;
+                if guns.iter().any(|(seen, _)| *seen == gun) {
+                    return Err(refused);
+                }
+                let rotes = grade_rotes(&listed.rotes, gun.basic(), place)
+                    .ok_or_else(|| refused.clone())??;
+                guns.push((gun, rotes));
+            }
+            Wired::Engine(Play::Guns(guns))
         }
         Some(Wire::Vouch(vouch)) => {
             core(vouch.site.as_ref())?;

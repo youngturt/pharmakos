@@ -1314,11 +1314,15 @@ fn the_external_seat_keeps_no_players_library() {
             .collect(),
         other => panic!("`rotes` is {other:?}"),
     };
-    assert_eq!(
-        names,
-        ["sentry.basic", "sentry.kin", "sentry.mark"],
-        "the shipped rotes alone"
-    );
+    let shipped: Vec<String> = ["autocannon", "core", "mortar", "sentry"]
+        .iter()
+        .flat_map(|machine| {
+            ["basic", "kin", "mark", "stand_down"]
+                .iter()
+                .map(move |rote| format!("{machine}.{rote}"))
+        })
+        .collect();
+    assert_eq!(names, shipped, "the shipped rotes alone");
     assert!(
         !dir.join("library").exists(),
         "no player's library in the folder"

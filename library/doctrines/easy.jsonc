@@ -19,7 +19,10 @@
 // core, facing away from where its own units walk, on the basic rote, and on
 // the kin-mark rote once the core is vouched. Card 4 vouches for the core by
 // hand once the Ledger has entered it. Card 5 puts the core and a Stake beside
-// it on the roll and joins them by buried cable.
+// it on the roll and joins them by buried cable. Card 6 arms the guns at the
+// core: the core's gun, which starts stood down, on the kin-mark rote once
+// the core is vouched, and any autocannon or mortar the core raises on its
+// basic rote, then on the kin-mark rote once vouched.
 //
 // How many places Easy weighs and how much of the segment its route fills are
 // the mind's, not the doctrine's: the same cards played by a harder mind look
@@ -54,6 +57,23 @@
       ]
     }}},
     {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
-    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}}
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.kin"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.kin"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.kin"}
+        ]}
+      ]
+    }}}
   ]
 }

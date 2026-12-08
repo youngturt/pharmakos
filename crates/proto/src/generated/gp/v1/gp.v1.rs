@@ -3573,7 +3573,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading".into
 /// "A play knows when it has nothing to do").
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StewardPlay {
-    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
+    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
     pub play: ::core::option::Option<steward_play::Play>,
 }
 /// Nested message and enum types in `StewardPlay`.
@@ -3810,14 +3810,48 @@ impl ::prost::Name for RaiseSentry {
 const NAME: &'static str = "RaiseSentry";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseSentry".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseSentry".into() }}
+    /// The rotes a site's guns run, by kind of gun.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct ArmGuns {
+        /// Where. Required.
+        #[prost(message, optional, tag="1")]
+        pub site: ::core::option::Option<Site>,
+        /// At least one, each kind of gun at most once.
+        #[prost(message, repeated, tag="2")]
+        pub guns: ::prost::alloc::vec::Vec<GunRotes>,
+    }
+impl ::prost::Name for ArmGuns {
+const NAME: &'static str = "ArmGuns";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.ArmGuns".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.ArmGuns".into() }}
+    /// One kind of gun's rotes.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct GunRotes {
+        /// The machine, as `gp.v1.Rote.machine` spells it: `autocannon`,
+        /// `mortar` or `core`. The Sentry's rotes are `raise_sentry`'s. Required.
+        #[prost(string, tag="1")]
+        pub machine: ::prost::alloc::string::String,
+        /// The rote the gun runs at each grade, read as `RaiseSentry.rotes` is:
+        /// at least one, the grades rising, the highest at or below the grade in
+        /// force installed, the kind's basic rote (`<machine>.basic`) listed, if
+        /// at all, only first. Each id is a name the library may hold, and where
+        /// a doctrine is read beside the library, a rote it ships for this
+        /// machine.
+        #[prost(message, repeated, tag="2")]
+        pub rotes: ::prost::alloc::vec::Vec<GradeRote>,
+    }
+impl ::prost::Name for GunRotes {
+const NAME: &'static str = "GunRotes";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.GunRotes".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.GunRotes".into() }}
     /// One grade's rote.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct GradeRote {
         /// The grade, as the holdfast record reads it. Required.
         #[prost(enumeration="grade_rote::Grade", tag="1")]
         pub grade: i32,
-        /// The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`.
-        /// Required.
+        /// The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`,
+        /// and from M3 each gun's, `core.kin` say. Required.
         #[prost(string, tag="2")]
         pub rote: ::prost::alloc::string::String,
     }
@@ -3947,6 +3981,13 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Network".i
         /// card of a doctrine networks.
         #[prost(message, tag="11")]
         Network(Network),
+        /// Install on the seat's guns at a site the rote each kind runs at each
+        /// grade of holdfast the site's Stake may hold (M3; decisions-log item
+        /// 299): the core's gun, and the autocannons and mortars of the Stakes
+        /// there. At most one card of a doctrine arms guns. The built-in operator
+        /// plays it from M3's operator lane (S4's plan, section 8.5, `gun3`).
+        #[prost(message, tag="12")]
+        ArmGuns(ArmGuns),
     }
 }
 impl ::prost::Name for StewardPlay {
