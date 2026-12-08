@@ -23,9 +23,10 @@
 # the view and nothing else (decisions-log items 139 (2) and 155 (3)). `cargo xtask ci`'s
 # `stage-client` step runs this scene, so these run locally as well as in CI.
 #
-# Exit codes: 0 when everything held, 1 when it did not. The CI leg reads that and nothing
-# else, because a Godot run that prints a failure and exits 0 is the silent-catch problem
-# wearing a different hat.
+# Exit codes: 0 when everything held, 1 when it did not, because a Godot run that prints a
+# failure and exits 0 is the silent-catch problem wearing a different hat. `stage-client`
+# also fails on any `SCRIPT ERROR` line Godot prints and goes on past, and on anything but one
+# `[client-check] OK` line (`judge_client_check` in xtask/src/main.rs).
 
 extends Node3D
 

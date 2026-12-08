@@ -1052,7 +1052,9 @@ jobs:
         # git-ignored — so on a fresh checkout the extension's classes instantiate
         # as placeholders and the first call on them fails. G1 lost four runs to
         # this. Each shot's size and red-channel variance goes out as a
-        # `::notice title=<shot> render::` line before any check.
+        # `::notice title=<shot> render::` line before any check. A render whose
+        # Godot exits non-zero or prints a `SCRIPT ERROR` line fails its shot;
+        # each render's output is streamed here and kept in target/screenshot/.
         #
         # The comparison's verdict goes out as `::notice::` annotations as well
         # as to the step summary, because GitHub hides job logs and step
@@ -1258,7 +1260,8 @@ jobs:
         # for `gdext_rust_init`, run `godot --headless --path godot --import`, and
         # then run the headless client check — which exits non-zero if the bridge
         # caught a panic at a `#[func]` boundary or if the two upload paths left
-        # different geometry resident.
+        # different geometry resident. The step also fails on any `SCRIPT ERROR`
+        # line in its output and on anything but one `[client-check] OK` line.
         #
         # PHARMAKOS_REQUIRE_TOOLS is set for the whole workflow, so a runner that
         # somehow lost its Godot fails here rather than skipping quietly.
@@ -1300,7 +1303,8 @@ jobs:
         # round 2's Lull comes back with the notebook, the drafts and the carried draft's
         # bytes. Across both hosts it asserts no caught panic, no dropped connection and no
         # refused call, and that both hosts exited.
-        # The scene's exit code is the verdict, and its one OK line names both hosts' pids.
+        # The scene's exit code is the verdict, with no SCRIPT ERROR line in its log, and its
+        # one OK line names both hosts' pids.
         #
         # This step is also where OS.execute_with_pipe is confirmed on Linux: the
         # owner measured it on Windows only (item 108 (2)).
@@ -1324,6 +1328,12 @@ jobs:
           if [ "${status}" -ne 0 ]; then
             echo "::error::the headless watch run failed (exit ${status}); its report is above"
             exit "${status}"
+          fi
+          # A GDScript error Godot printed and went on past fails the run, though the scene
+          # exited 0: a leg may have stopped part way (`script_errors` in xtask/src/main.rs).
+          if grep -q '^SCRIPT ERROR' watch_check.log; then
+            echo "::error::the headless watch run printed $(grep -c '^SCRIPT ERROR' watch_check.log) SCRIPT ERROR line(s); they are above"
+            exit 1
           fi
           grep -q '^\[watch-check\] OK' watch_check.log
 
@@ -2082,6 +2092,16 @@ jobs:
             echo "::error::the smoke check failed (exit ${status})"
             exit "${status}"
           fi
+          # A GDScript error Godot printed and went on past fails the run, as it fails
+          # xtask's client check, shots and in-editor smoke check (`script_errors` in
+          # xtask/src/main.rs). The release template prints such a line mainly for a script
+          # that fails to load (the debug VM is the one that reports runtime errors, item
+          # 117 (6)). The log may not have been printed, so only the line numbers are named.
+          errors="$(grep -c '^SCRIPT ERROR' smoke.log || true)"
+          if [ "${errors}" -ne 0 ]; then
+            echo "::error::the smoke check printed ${errors} SCRIPT ERROR line(s), on line(s) $(grep -n '^SCRIPT ERROR' smoke.log | cut -d: -f1 | paste -sd, -)"
+            exit 1
+          fi
           grep -q '^\[smoke\] OK' smoke.log
 
       - name: No gamectl is left once the game has exited
@@ -2168,6 +2188,16 @@ jobs:
           if [ "${status}" -ne 0 ]; then
             echo "::error::the smoke check failed (exit ${status})"
             exit "${status}"
+          fi
+          # A GDScript error Godot printed and went on past fails the run, as it fails
+          # xtask's client check, shots and in-editor smoke check (`script_errors` in
+          # xtask/src/main.rs). The release template prints such a line mainly for a script
+          # that fails to load (the debug VM is the one that reports runtime errors, item
+          # 117 (6)). The log may not have been printed, so only the line numbers are named.
+          errors="$(grep -c '^SCRIPT ERROR' smoke.log || true)"
+          if [ "${errors}" -ne 0 ]; then
+            echo "::error::the smoke check printed ${errors} SCRIPT ERROR line(s), on line(s) $(grep -n '^SCRIPT ERROR' smoke.log | cut -d: -f1 | paste -sd, -)"
+            exit 1
           fi
           grep -q '^\[smoke\] OK' smoke.log
 
