@@ -3825,6 +3825,9 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
     }
 
     let workspace = metadata(ctx)?;
+    // A log an earlier run left is never read as this one's, whichever part
+    // of the step fails.
+    remove_stale(&client_check_log(&workspace.target_dir))?;
     let (library, staged_bytes) = stage_library(ctx, workspace, &project)?;
 
     let godot = godot_program();
@@ -3849,8 +3852,6 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
 
     // The pre-step every fresh checkout needs; see this function's doc comment.
     let import_note = import_project_in(ctx, &godot, &project, &environment)?;
-    // A log an earlier run left is never read as this one's.
-    remove_stale(&client_check_log(&workspace.target_dir))?;
 
     if !ctx.client_check {
         return Ok(Outcome::Done(format!(
@@ -4018,7 +4019,11 @@ fn remove_stale(path: &Path) -> Result<(), String> {
 /// of a run that ended. Answers the child's exit status; failing to launch it,
 /// to make or write the log, or to read its output is an error, said after
 /// the child has ended. Both pipes are read to their end even after a write
-/// fails, so the child never blocks on a full pipe.
+/// fails, so the child never blocks on a full pipe. The readers end when the
+/// pipes close, which is when the child and everything it started that
+/// inherited them have exited: a scene run this way must not leave a process
+/// running past its own exit with the pipes open (today the client check and
+/// the shots start none, and `xvfb-run` sends Xvfb's output to its own file).
 fn run_teed(
     require_tools: bool,
     program: &str,
@@ -4056,15 +4061,35 @@ fn run_teed(
         .map_err(|error| format!("failed to launch `{program}`: {error}"))?;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(format!(
-            "`{program}` was started without the pipes its output is read through"
+            "`{program}` was started without the pipes its output is read through; {}",
+            stop_child(&mut child)
         ));
     };
     let file = std::sync::Mutex::new(file);
+    let file = &file;
     let (out, err) = std::thread::scope(|scope| {
-        let out = scope.spawn(|| tee_lines(stdout, &file, log));
-        let err = scope.spawn(|| tee_lines(stderr, &file, log));
-        (out.join(), err.join())
-    });
+        let out =
+            std::thread::Builder::new().spawn_scoped(scope, move || tee_lines(stdout, file, log));
+        let err =
+            std::thread::Builder::new().spawn_scoped(scope, move || tee_lines(stderr, file, log));
+        match (out, err) {
+            (Ok(out), Ok(err)) => Ok((out.join(), err.join())),
+            (out, err) => {
+                let why: Vec<String> = [out.err(), err.err()]
+                    .into_iter()
+                    .flatten()
+                    .map(|error| error.to_string())
+                    .collect();
+                // Stopped before the scope ends, so a reader that did start
+                // sees its pipe close and the scope's join returns.
+                Err(format!(
+                    "no thread could be started to read `{program}`'s output ({}); {}",
+                    why.join("; "),
+                    stop_child(&mut child)
+                ))
+            }
+        }
+    })?;
     let status = child
         .wait()
         .map_err(|error| format!("waiting for `{program}`: {error}"))?;
@@ -4072,6 +4097,22 @@ fn run_teed(
         read.map_err(|_| format!("a reader of `{program}`'s output panicked"))??;
     }
     Ok(status)
+}
+
+/// Kills `child` and waits for it, on a path that cannot read its output:
+/// says what became of it, for the error that path returns.
+fn stop_child(child: &mut std::process::Child) -> String {
+    let killed = child.kill();
+    match (killed, child.wait()) {
+        (Ok(()), Ok(status)) => format!("it was stopped ({})", describe_exit(status)),
+        (Err(error), Ok(status)) => {
+            format!(
+                "it had ended ({}); killing it said: {error}",
+                describe_exit(status)
+            )
+        }
+        (_, Err(error)) => format!("stopping it failed: {error}"),
+    }
 }
 
 /// Copies `from` line by line to the console, each line behind `      | `,
