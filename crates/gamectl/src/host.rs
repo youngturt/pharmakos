@@ -508,6 +508,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | pharmakos_operator::NetworkRound::Withdrawn { .. }
         | pharmakos_operator::NetworkRound::Written { .. } => None,
     };
+    let guns = guns_said(played);
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
@@ -517,8 +518,34 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         .chain(kin)
         .chain(rote)
         .chain(network)
+        .chain(guns)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
+}
+
+/// What became of the round's guns at the core, when it is worth saying: a
+/// refused call that armed none, then each gun left out with its reason
+/// (M3's `gun3`; decisions-log item 306).
+fn guns_said(played: &Played) -> Vec<String> {
+    let refused =
+        match &played.guns {
+            pharmakos_operator::GunsRound::Refused(refused) => Some(
+                strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::GunsRound::NotWanted
+            | pharmakos_operator::GunsRound::Basic
+            | pharmakos_operator::GunsRound::NoneArmed
+            | pharmakos_operator::GunsRound::Withdrawn
+            | pharmakos_operator::GunsRound::NotSealed
+            | pharmakos_operator::GunsRound::Written { .. } => None,
+        };
+    let unarmed = played.unarmed.iter().map(|unarmed| match unarmed {
+        pharmakos_operator::Unarmed::Missing(rote) => strings::operator_gun_rote_missing(rote),
+        pharmakos_operator::Unarmed::ListUnread(refused) => {
+            strings::operator_gun_list_unread(&refused.method, &refused.code, &refused.message)
+        }
+    });
+    refused.into_iter().chain(unarmed).collect()
 }
 
 /// Why the tap probe composed no tap, when it could not say (S3's `vcap`).
@@ -797,7 +824,52 @@ mod tests {
             kin_unread: None,
             rote_missing: None,
             network: pharmakos_operator::NetworkRound::NotWanted,
+            guns: pharmakos_operator::GunsRound::NotWanted,
+            unarmed: Vec::new(),
         }
+    }
+
+    /// The guns not armed are said: a refused call by its code, a rote the
+    /// library does not list by its name, an unread Build list by its code,
+    /// each gun left out whatever became of the step (M3's `gun3`).
+    #[test]
+    fn the_guns_not_armed_are_said() {
+        let mut round = played(None, Vec::new());
+        round.guns = pharmakos_operator::GunsRound::NoneArmed;
+        round.unarmed = vec![
+            pharmakos_operator::Unarmed::Missing(String::from("core.kin")),
+            pharmakos_operator::Unarmed::ListUnread(refused(
+                "get_beacon",
+                "RATE_LIMITED",
+                "too many calls",
+            )),
+        ];
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The doctrine arms a gun with the rote core.kin, which the library does not \
+                 list, so that gun was not armed this round. The gateway refused get_beacon \
+                 with RATE_LIMITED (too many calls) for the core's Build list, so the guns it \
+                 raises were not armed this round."
+            ),
+            "{said}"
+        );
+        round.unarmed.clear();
+        round.guns = pharmakos_operator::GunsRound::Refused(refused(
+            "get_beacon",
+            "RATE_LIMITED",
+            "too many calls",
+        ));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The gateway refused get_beacon with RATE_LIMITED (too many calls) for the guns \
+                 at the core, so none was armed this round."
+            ),
+            "{said}"
+        );
+        round.guns = pharmakos_operator::GunsRound::Withdrawn;
+        assert_eq!(refusals_said(0, &round), None);
     }
 
     /// A Sentry rote the doctrine names and the library does not list is

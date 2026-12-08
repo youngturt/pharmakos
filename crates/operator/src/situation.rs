@@ -434,6 +434,16 @@ impl Situation {
         self.view.as_ref().and_then(|view| view.standing_sentry)
     }
 
+    /// Whether a complete view shows the seat a structure of its own of the
+    /// blueprint `machine`, finished or going up: read for the autocannon
+    /// and the mortar, the guns with no arc a Build target raises, and false
+    /// for any other name or when the view did not complete.
+    pub(crate) fn owns_gun(&self, machine: &str) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.own_guns.contains(&machine))
+    }
+
     /// Where each structure of the seat's own that a complete view shows
     /// stands, finished or going up; none when the view did not complete.
     pub(crate) fn own_structures(&self) -> &[[i32; 3]] {
@@ -731,6 +741,9 @@ struct Seen {
     own_spire: bool,
     standing_sentry: Option<StandingSentry>,
     own_structures: Vec<[i32; 3]>,
+    /// The kinds of gun with no arc the seat owns a structure of, autocannon
+    /// or mortar, finished or going up (M3's `gun3`), each once.
+    own_guns: Vec<&'static str>,
     /// Each own beacon's holdfast, by its `b_NN`.
     holds: Vec<(String, Hold)>,
 }
@@ -846,6 +859,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         own_spire: false,
         standing_sentry: None,
         own_structures: Vec::new(),
+        own_guns: Vec::new(),
         holds: Vec::new(),
     };
     let mut cursor = String::new();
@@ -865,6 +879,16 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
             if owner == own {
                 if kind.as_deref() == Some("STRUCTURE") {
                     seen.own_structures.push(at);
+                    let gun = match subtype {
+                        "autocannon" => Some("autocannon"),
+                        "mortar" => Some("mortar"),
+                        _ => None,
+                    };
+                    if let Some(gun) = gun
+                        && !seen.own_guns.contains(&gun)
+                    {
+                        seen.own_guns.push(gun);
+                    }
                 }
                 if kind.as_deref() == Some("BEACON") {
                     let id = text_of(entity, "id").map_err(misread)?.to_owned();

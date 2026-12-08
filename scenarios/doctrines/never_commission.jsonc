@@ -32,6 +32,23 @@
         {"grade": "VOUCHED", "rote": "sentry.kin"}
       ]
     }}},
-    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}}
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.kin"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.kin"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.kin"}
+        ]}
+      ]
+    }}}
   ]
 }

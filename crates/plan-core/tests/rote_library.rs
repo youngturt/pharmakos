@@ -90,10 +90,17 @@ fn cards(rote: &Json) -> Vec<Card> {
         .map(|card| Card {
             when: match only_key(card.get("when")) {
                 "motion_in_arc" => Reading::MotionInArc,
+                "motion_in_reach" => Reading::MotionInReach,
+                "unanswered_in_arc" => Reading::UnansweredInArc,
+                "unanswered_in_reach" => Reading::UnansweredInReach,
+                "answered" => Reading::Answered,
+                "marked_in_range" => Reading::MarkedInRange,
                 other => panic!("a reading this test does not know: {other}"),
             },
             act: match only_key(card.get("act")) {
                 "fire" => Act::Fire,
+                "hold_fire" => Act::HoldFire,
+                "mark" => Act::Mark,
                 other => panic!("an act this test does not know: {other}"),
             },
         })
@@ -160,6 +167,59 @@ fn sentry_basic_is_the_rote_the_sim_runs_and_the_scenario_installs() {
     assert_eq!(installed, vec![library]);
 }
 
+/// Every machine's basic rote and stand-down rote are what the sim runs:
+/// `<machine>.basic` the cards a machine runs where nothing was installed
+/// (`Machine::basic`), and `<machine>.stand_down` the cards that stand it
+/// down (`Machine::stand_down`), each named for its machine (M3's `gun3`;
+/// decisions-log item 306). And every machine ships the same four rotes: its
+/// basic one, its kin-mark one, its marking one and its stand-down one, each
+/// a rote whose every card its machine's sensor reads.
+#[test]
+fn every_machines_basic_and_stand_down_rotes_are_the_sims() {
+    let rotes = rotes();
+    let find = |stem: &str| {
+        rotes
+            .iter()
+            .find(|(listed, _)| listed == stem)
+            .map_or_else(|| panic!("the library ships {stem}"), |(_, rote)| rote)
+    };
+    for machine in pharmakos_sim::rote::MACHINES {
+        let name = machine.wire_name();
+        for (kind, expected) in [
+            ("basic", machine.basic()),
+            ("stand_down", machine.stand_down()),
+        ] {
+            let rote = find(&format!("{name}.{kind}"));
+            assert_eq!(
+                rote.get("machine"),
+                Some(&Json::String(name.to_owned())),
+                "{name}.{kind} is {name}'s"
+            );
+            assert_eq!(
+                cards(rote),
+                expected.to_vec(),
+                "the file a player opens is what the sim runs: {name}.{kind}"
+            );
+        }
+        for kind in ["kin", "mark"] {
+            let rote = find(&format!("{name}.{kind}"));
+            assert_eq!(rote.get("machine"), Some(&Json::String(name.to_owned())));
+            for card in cards(rote) {
+                assert!(
+                    machine.reads(card.when),
+                    "{name}.{kind} reads only what its machine's sensor reads: {card:?}"
+                );
+            }
+        }
+    }
+    let ids: Vec<&str> = rotes.iter().map(|(stem, _)| stem.as_str()).collect();
+    assert_eq!(
+        ids.len(),
+        4 * pharmakos_sim::rote::MACHINES.len(),
+        "four rotes a machine and no other: {ids:?}"
+    );
+}
+
 #[test]
 fn the_template_listing_never_reads_the_rote_folder() {
     let listed =
@@ -188,8 +248,34 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
     let (found, refused) = rotes(&root().join("library")).expect("the committed library reads");
     assert!(refused.is_empty(), "{refused:?}");
     let ids: Vec<&str> = found.iter().map(|rote| rote.id.as_str()).collect();
-    assert_eq!(ids, ["sentry.basic", "sentry.kin", "sentry.mark"]);
-    let basic = found.first().expect("one rote");
+    assert_eq!(
+        ids,
+        [
+            "autocannon.basic",
+            "autocannon.kin",
+            "autocannon.mark",
+            "autocannon.stand_down",
+            "core.basic",
+            "core.kin",
+            "core.mark",
+            "core.stand_down",
+            "mortar.basic",
+            "mortar.kin",
+            "mortar.mark",
+            "mortar.stand_down",
+            "sentry.basic",
+            "sentry.kin",
+            "sentry.mark",
+            "sentry.stand_down",
+        ]
+    );
+    let sentry = |id: &str| {
+        found
+            .iter()
+            .find(|rote| rote.id == id)
+            .unwrap_or_else(|| panic!("the library lists {id}"))
+    };
+    let basic = sentry("sentry.basic");
     assert!(
         basic
             .title
@@ -207,7 +293,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
     assert_eq!(rote.id, "sentry.basic");
     // S4's slice 2's kin-mark rote (decisions-log item 261): its two cards,
     // an unanswered mover fired on and a challenge's answer that holds fire.
-    let kin = found.get(1).expect("the kin-mark rote");
+    let kin = sentry("sentry.kin");
     let row = json::read(&kin.row_json).expect("the row is JSON");
     let rote: Rote = json::decode_json(
         row.get("install_rote")
@@ -238,6 +324,8 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
         ),
         ("c.jsonc", "not json at all"),
         ("d.jsonc", r#"{"id": "d", "unknown_field": 1}"#),
+        // No machine: its install row would name none.
+        ("e.jsonc", r#"{"id": "e", "cards": []}"#),
     ] {
         std::fs::write(rotes_at.join(name), text).expect("a scratch rote");
     }
@@ -250,6 +338,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
             (String::from("b"), Refusal::RoteNamedOtherwise),
             (String::from("c"), Refusal::NotARote),
             (String::from("d"), Refusal::NotARote),
+            (String::from("e"), Refusal::NotARote),
         ]
     );
     let empty = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rote-listing-none");

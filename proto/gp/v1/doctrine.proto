@@ -261,6 +261,13 @@ message StewardPlay {
     // cable: commission both, and lay the cable from the core. At most one
     // card of a doctrine networks.
     Network network = 11;
+
+    // Install on the seat's guns at a site the rote each kind runs at each
+    // grade of holdfast the site's Stake may hold (M3; decisions-log item
+    // 299): the core's gun, and the autocannons and mortars of the Stakes
+    // there. At most one card of a doctrine arms guns. The built-in operator
+    // plays it from M3's operator lane (S4's plan, section 8.5, `gun3`).
+    ArmGuns arm_guns = 12;
   }
 
   // A choice among a play's candidates, for a card outside a pool. Inside a
@@ -369,13 +376,37 @@ message StewardPlay {
     repeated GradeRote rotes = 2;
   }
 
+  // The rotes a site's guns run, by kind of gun.
+  message ArmGuns {
+    // Where. Required.
+    Site site = 1;
+
+    // At least one, each kind of gun at most once.
+    repeated GunRotes guns = 2;
+  }
+
+  // One kind of gun's rotes.
+  message GunRotes {
+    // The machine, as `gp.v1.Rote.machine` spells it: `autocannon`,
+    // `mortar` or `core`. The Sentry's rotes are `raise_sentry`'s. Required.
+    string machine = 1;
+
+    // The rote the gun runs at each grade, read as `RaiseSentry.rotes` is:
+    // at least one, the grades rising, the highest at or below the grade in
+    // force installed, the kind's basic rote (`<machine>.basic`) listed, if
+    // at all, only first. Each id is a name the library may hold, and where
+    // a doctrine is read beside the library, a rote it ships for this
+    // machine.
+    repeated GradeRote rotes = 2;
+  }
+
   // One grade's rote.
   message GradeRote {
     // The grade, as the holdfast record reads it. Required.
     Grade grade = 1;
 
-    // The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`.
-    // Required.
+    // The library rote's id: `sentry.basic`, `sentry.kin`, `sentry.mark`,
+    // and from M3 each gun's, `core.kin` say. Required.
     string rote = 2;
 
     enum Grade {

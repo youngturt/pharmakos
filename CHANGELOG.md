@@ -44,6 +44,15 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **The feed and the recap name the gun**, "An Autocannon of seat 0", "A core gun of seat 1",
   and the recap tells when your own shells' blasts hit your own assets. Either is the friendly
   fire notice's trigger in Probation.
+- **Every gun ships its rotes.** The library now holds four rotes for each gun: its basic rote,
+  its kin-mark rote (`.kin`, which spares your own units once the gun's Stake is vouched), its
+  marking rote (`.mark`, which shares strangers with your network once commissioned) and its
+  stand-down rote (`.stand_down`, which holds its fire). `core.basic` is the core gun's start,
+  stood down.
+- **Easy arms its core gun.** Once its core is vouched, the Easy opponent installs the kin-mark
+  rote on its core gun, and on any autocannon or mortar its core raises, so its core gun fires on
+  strangers and spares its own. A doctrine says so with its new "arm the guns" card; the other
+  shipped opponents leave their core guns stood down.
 - **Saves are format version 10.** A match saved by `0.4.0-m2` or earlier does not load in this
   build, and its private replay does not play back: the world a save holds changed, and the save
   is refused by its stamp. Finish or abandon an older match before upgrading.

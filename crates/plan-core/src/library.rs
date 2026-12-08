@@ -80,8 +80,9 @@ pub enum Refusal {
     TooLarge,
     /// It is not UTF-8 text, or not a playbook this build reads.
     NotAPlaybook,
-    /// In [`ROTES_FOLDER`]: it was read and is not one `gp.v1.Rote`
-    /// (decisions-log item 255).
+    /// In [`ROTES_FOLDER`]: it was read and is not one `gp.v1.Rote`, or is
+    /// one that names no machine to run it (decisions-log items 255 and
+    /// 306).
     NotARote,
     /// In [`ROTES_FOLDER`]: a rote whose `id` is not its file's name.
     RoteNamedOtherwise,
@@ -503,8 +504,9 @@ pub fn rote_file(text: &str, pointer: &str, id: &str) -> Result<(String, Library
 }
 
 /// The rote file `id` holds, when it is one `gp.v1.Rote` whose `id` is the
-/// file's name: [`Refusal::NotARote`] for text that is not JSONC or JSON that
-/// is not a `gp.v1.Rote`, and [`Refusal::RoteNamedOtherwise`] for a rote
+/// file's name: [`Refusal::NotARote`] for text that is not JSONC, JSON that
+/// is not a `gp.v1.Rote` or a rote that names no machine, whose install row
+/// would name none either, and [`Refusal::RoteNamedOtherwise`] for a rote
 /// named other than its file.
 fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
     let json = Document::parse(text)
@@ -512,6 +514,9 @@ fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
         .to_json();
     let rote: pharmakos_proto::gp::v1::Rote =
         pharmakos_proto::json::decode_json(&json).map_err(|_| Refusal::NotARote)?;
+    if rote.machine.is_empty() {
+        return Err(Refusal::NotARote);
+    }
     if rote.id != id {
         return Err(Refusal::RoteNamedOtherwise);
     }

@@ -26,7 +26,7 @@ use pharmakos_proto::gp::v1::{
 };
 
 /// A good doctrine of every shape the grammar has: a play, a pool, a lone
-/// cover with a chooser, the Sentry, the vouch and the network.
+/// cover with a chooser, the Sentry, the vouch, the network and the guns.
 const GOOD: &str = r#"{
   "schema_version": {"major": 1},
   "id": "bastion",
@@ -48,7 +48,14 @@ const GOOD: &str = r#"{
       "rotes": [{"grade": "UNKEYED", "rote": "sentry.basic"}, {"grade": "VOUCHED", "rote": "sentry.kin"}]
     }}},
     {"label": "vouch", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
-    {"label": "network", "when": {"always": {}}, "play": {"network": {}}}
+    {"label": "network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [{"grade": "UNKEYED", "rote": "core.basic"}, {"grade": "VOUCHED", "rote": "core.kin"}]},
+        {"machine": "mortar", "rotes": [{"grade": "COMMISSIONED", "rote": "mortar.mark"}]}
+      ]
+    }}}
   ]
 }"#;
 
@@ -79,6 +86,13 @@ fn sentry(doctrine: &mut Doctrine) -> &mut steward_play::RaiseSentry {
     match play(card(doctrine, 4)) {
         steward_play::Play::RaiseSentry(sentry) => sentry,
         _ => panic!("card 5 raises the Sentry"),
+    }
+}
+
+fn guns(doctrine: &mut Doctrine) -> &mut steward_play::ArmGuns {
+    match play(card(doctrine, 7)) {
+        steward_play::Play::ArmGuns(guns) => guns,
+        _ => panic!("card 8 arms the guns"),
     }
 }
 
@@ -128,10 +142,11 @@ fn variant(error: &DoctrineError) -> &'static str {
         DoctrineError::VouchWithoutSentry(_) => "VouchWithoutSentry",
         DoctrineError::VouchReadsApart(_) => "VouchReadsApart",
         DoctrineError::VouchUncarried(_) => "VouchUncarried",
+        DoctrineError::GunRotes(_) => "GunRotes",
     }
 }
 
-const VARIANTS: usize = 22;
+const VARIANTS: usize = 23;
 
 type Change = fn(&mut Doctrine);
 
@@ -361,7 +376,7 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
                 let spire = d.cards[0].clone();
                 d.cards.push(spire);
             },
-            DoctrineError::Twice(at(8, None)),
+            DoctrineError::Twice(at(9, None)),
         ),
         (
             "a number no value names",
@@ -392,6 +407,88 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             |d| sentry(d).rotes[1].grade = 3,
             DoctrineError::VouchUncarried(at(6, None)),
         ),
+        (
+            "guns with no site",
+            |d| guns(d).site = None,
+            DoctrineError::Site(at(8, None)),
+        ),
+        (
+            "guns naming no gun",
+            |d| guns(d).guns.clear(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "the Sentry armed as a gun",
+            |d| guns(d).guns[1].machine = "sentry".into(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a machine that is no gun",
+            |d| guns(d).guns[1].machine = "generator".into(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "one kind twice",
+            |d| guns(d).guns[1].machine = "core".into(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "four kinds",
+            |d| {
+                let one = guns(d).guns[0].clone();
+                guns(d).guns.extend([one.clone(), one]);
+            },
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a gun with no rote",
+            |d| guns(d).guns[0].rotes.clear(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a gun's grades falling",
+            |d| guns(d).guns[0].rotes.reverse(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a gun's grade unset",
+            |d| guns(d).guns[1].rotes[0].grade = 0,
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a gun's rote that is no name",
+            |d| guns(d).guns[0].rotes[1].rote = "Core Kin".into(),
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a gun's basic rote listed above another",
+            |d| {
+                guns(d).guns[0].rotes[0].rote = "core.kin".into();
+                guns(d).guns[0].rotes[1].rote = "core.basic".into();
+            },
+            DoctrineError::GunRotes(at(8, None)),
+        ),
+        (
+            "a gun's grade no value names",
+            |d| guns(d).guns[0].rotes[1].grade = 9,
+            DoctrineError::UnknownValue(at(8, None), 9),
+        ),
+        (
+            "a second card arming guns",
+            |d| {
+                let again = d.cards[7].clone();
+                d.cards.push(again);
+            },
+            DoctrineError::Twice(at(9, None)),
+        ),
+        (
+            "guns in a pool",
+            |d| {
+                let armed = d.cards.remove(7);
+                pool(card(d, 2)).cards.push(armed);
+            },
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
     ]
 }
 
@@ -399,7 +496,7 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
 fn the_good_doctrine_is_taken() {
     let checked = check(&good()).expect("taken");
     assert_eq!(checked.id(), "bastion");
-    assert_eq!(checked.cards().len(), 7);
+    assert_eq!(checked.cards().len(), 8);
 }
 
 #[test]
@@ -463,7 +560,7 @@ impl Seeded {
 /// One random change, of the kinds the table makes and more.
 fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
     let cards = doctrine.cards.len();
-    match rng.below(14) {
+    match rng.below(15) {
         0 => {
             if cards > 0 {
                 doctrine.cards.remove(rng.below(cards));
@@ -603,6 +700,42 @@ fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
                         cards: vec![doctrine.cards[rng.below(cards)].clone()],
                     })),
                 };
+            }
+        }
+        13 => {
+            for card in &mut doctrine.cards {
+                if let Some(steward_card::Act::Play(StewardPlay {
+                    play: Some(steward_play::Play::ArmGuns(arm)),
+                })) = card.act.as_mut()
+                {
+                    match rng.below(5) {
+                        0 => arm.guns.clear(),
+                        1 => {
+                            if let Some(gun) = arm.guns.first_mut() {
+                                gun.machine = ["core", "mortar", "autocannon", "sentry", ""]
+                                    [rng.below(5)]
+                                .into();
+                            }
+                        }
+                        2 => {
+                            if let Some(gun) = arm.guns.last_mut() {
+                                gun.rotes.reverse();
+                            }
+                        }
+                        3 => {
+                            let number = rng.number();
+                            if let Some(rote) =
+                                arm.guns.first_mut().and_then(|gun| gun.rotes.first_mut())
+                            {
+                                rote.grade = number;
+                            }
+                        }
+                        _ => {
+                            let copy = arm.guns.first().cloned();
+                            arm.guns.extend(copy);
+                        }
+                    }
+                }
             }
         }
         _ => {

@@ -938,21 +938,21 @@ fn seat_doctrine(
     let Ok((shipped, _refused)) = pharmakos_plan_core::library::rotes(&root.join("library")) else {
         problems.at(
             pointer,
-            format!("the library's rotes could not be read to check `{named}`'s Sentry"),
+            format!("the library's rotes could not be read to check `{named}`'s rotes"),
         );
         return None;
     };
     let mut unlisted = false;
-    for rote in steward.sentry_rotes() {
+    for (machine, rote) in steward.rotes() {
         if !shipped
             .iter()
-            .any(|listed| listed.id == rote && listed.machine == "sentry")
+            .any(|listed| listed.id == rote && listed.machine == machine)
         {
             problems.at(
                 pointer,
                 format!(
-                    "`{named}`'s Sentry names the rote `{}`, which the library does not ship \
-                     for the Sentry",
+                    "`{named}` names the rote `{}` for the machine `{machine}`, which the \
+                     library does not ship for it",
                     pharmakos_proto::json::grammar::escaped(rote)
                 ),
             );

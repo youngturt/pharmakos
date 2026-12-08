@@ -538,14 +538,16 @@ fn visit(
                     .map(|line| line.trim().to_owned())
             })
             .unwrap_or_default();
-        // Easy's network (decisions-log item 271) patches its steps onto the
-        // qualifying plan and lets the seal verify them: a round that sealed
-        // them, or whose own plan was sealed by a second submission after the
-        // seal refused it with them, made one `patch_plan` no `verify_plan`
+        // Easy's last steps, the guns' (decisions-log item 306) and the
+        // network's (item 271), are patched onto the qualifying plan in one
+        // `patch_plan` and verified by the seal: a round that sealed them,
+        // or whose own plan was sealed by a second submission after the seal
+        // refused it with them, made one `patch_plan` no `verify_plan`
         // follows.
         let networked = sealed.is_some_and(|held| {
             held.playbook_jsonc().contains("\"commission_core\"")
                 || held.playbook_jsonc().contains("\"commission_stake\"")
+                || held.playbook_jsonc().contains("\"arm_guns\"")
         });
 
         let token = in_process_token(surface, seat.raw());
@@ -589,10 +591,10 @@ fn visit(
             .unwrap_or_default();
         let methods = methods.as_slice();
         let own = sealed_by_easy && note.contains("Easy, seat");
-        // The network's patch is made whenever its seal is offered: sealed
+        // The last steps' patch is made whenever their seal is offered: sealed
         // (`networked`); or withdrawn, a second offer then sealing Easy's own
         // plan; or withdrawn with Easy's own refused too, a third sealing the
-        // safe playbook. Two offers without the network are Easy's own and
+        // safe playbook. Two offers without them are Easy's own and
         // the safe playbook's.
         let offers = count(methods, "submit_plan");
         let network_patch = u32::from(networked || (own && offers >= 2) || offers >= 3);
@@ -605,10 +607,10 @@ fn visit(
                 (true, false) => Seal::Safe,
             },
             composed: count(methods, "patch_plan") > 0,
-            // The composition's and the repairs', less the network's.
+            // The composition's and the repairs', less the last steps'.
             patches: count(methods, "patch_plan")
                 .checked_sub(network_patch)
-                .expect("a networked round patched its steps"),
+                .expect("a round that offered its last steps patched them"),
             // The tap probe's QUICK `verify_plan` rides its `resolve_refs`
             // (`crates/operator/src/candidates.rs`' `probe`); every other one
             // is the composition's FULL verify or a repair's.
@@ -1258,8 +1260,11 @@ fn easy_fits_the_in_process_limits() {
         // slice 3 adds the network's 3, the core's list read, the steps'
         // patch and the seal of the plan with them, which the seal verifies
         // (decisions-log item 271), which met the 128 a tick the limit then
-        // was; the owner raised it to 256 (item 272 (3)).
-        assert!(EASY_CALL_BUDGET == 128);
+        // was; the owner raised it to 256 (item 272 (3)). M3's `gun3` reads
+        // the core's list once a round for the Sentry, the guns and the
+        // network, 1 call fewer, and its guns ride the network's patch and
+        // seal, none more (item 306).
+        assert!(EASY_CALL_BUDGET == 127);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
     }
 }

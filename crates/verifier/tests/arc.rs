@@ -327,16 +327,43 @@ fn a_build_site_in_the_arc_is_warned() {
     );
 }
 
-/// The kin rote of `machine` as an install row: the Fix's own row.
-fn kin_row(machine: &str) -> String {
+/// The kin rote of `machine` as the Fix writes it.
+fn kin_rote(machine: &str) -> String {
     let stranger = if machine == "sentry" {
         "unanswered_in_arc"
     } else {
         "unanswered_in_reach"
     };
     format!(
-        r#"{{"install_rote":{{"rote":{{"id":"{machine}.kin","machine":"{machine}","cards":[{{"label":"a stranger moves","when":{{"{stranger}":{{}}}},"act":{{"fire":{{}}}}}},{{"label":"a friend answers","when":{{"answered":{{}}}},"act":{{"hold_fire":{{}}}}}}]}}}}}}"#
+        r#"{{"id":"{machine}.kin","machine":"{machine}","cards":[{{"label":"a stranger moves","when":{{"{stranger}":{{}}}},"act":{{"fire":{{}}}}}},{{"label":"a friend answers","when":{{"answered":{{}}}},"act":{{"hold_fire":{{}}}}}}]}}"#
     )
+}
+
+/// The kin rote of `machine` as an install row: the Fix's own row.
+fn kin_row(machine: &str) -> String {
+    format!(r#"{{"install_rote":{{"rote":{}}}}}"#, kin_rote(machine))
+}
+
+/// Every gun's kin rote in the library is the rote the Ledger's Fix writes
+/// for that gun (decisions-log items 305 (4) and 306 (2)), card for card:
+/// the Fix writes the rote into its row, so a player who takes the Fix and
+/// one who installs the library's rote install the same cards.
+#[test]
+fn every_library_kin_rote_is_the_rote_the_fix_writes() {
+    use pharmakos_proto::gp::v1::Rote;
+    let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../library/rotes");
+    for machine in ["sentry", "autocannon", "mortar", "core"] {
+        let name = format!("{machine}.kin.jsonc");
+        let text = std::fs::read_to_string(library.join(&name)).expect("the library's rote");
+        let json = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let shipped: Rote = pharmakos_proto::json::decode(&json).expect("a rote");
+        let fixed: Rote = pharmakos_proto::json::decode(&kin_rote(machine)).expect("a rote");
+        assert_eq!(shipped, fixed, "{name}");
+    }
 }
 
 /// A world with no gun beside seat 0's core, the scope that names the core
