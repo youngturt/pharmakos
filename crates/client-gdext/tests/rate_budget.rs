@@ -64,6 +64,7 @@ fn own_commander() -> Entity {
         heading: None,
         ring: None,
         arc: None,
+        danger: None,
         look: None,
         title: String::new(),
         building: false,

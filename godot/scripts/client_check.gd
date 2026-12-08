@@ -1172,6 +1172,7 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_the_planning_wire(stage, editor, bridge, failures)
 	await _check_the_lists(editor, bridge, failures)
 	await _check_a_stakes_holdfast(editor, bridge, failures)
+	_check_a_guns_danger_area(editor, failures)
 	await _check_the_roll_and_the_network(editor, bridge, failures)
 	_check_a_cable_is_a_ribbon_over_the_ground(editor.vista, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
@@ -1673,6 +1674,91 @@ func _check_a_cable_is_a_ribbon_over_the_ground(vista: Node3D, failures: Array[S
 ## on every beacon, the hollow mark where a pressed grade was sent, the pip where `entered` is
 ## true; the heading says it in the string table's words; and Visit & change offers Vouch only
 ## where the pip was sent, its click sending one visit whose one row is the press.
+## **A gun's danger area** (decisions-log item 307): a mortar the view sends a reach and a
+## blast for is drawn as a sphere of the reach and a shell the blast further out, a core with the
+## reach alone, and a structure the view sends none for with none; a reach the next view widens is
+## redrawn as one area of the new size, and one it drops is taken away. A planned gun's area is
+## three circles at the reach, three more at the reach and blast where its blueprint has a blast,
+## and nothing without a reach, and Build's drawing of a planned mortar reaches as far as both.
+## Install a rote's line says the grades a rote spares the seat's own units at, as sent, under the
+## rote's title in the list.
+func _check_a_guns_danger_area(editor: CanvasLayer, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	var look := {"shape": "block", "x": 1, "y": 1, "z": 1}
+	var mortar := func(extra: Dictionary) -> Dictionary:
+		var entity := {"id": "s_mortar", "kind": "structure", "subtype": "mortar", "owner": vista.my_seat, "at": Vector3i(20, 20, 4), "title": "Mortar", "look": look}
+		entity.merge(extra)
+		return entity
+	# Each part's width across, which a sphere of radius r spans as 2r.
+	var widths := func(id: String) -> Dictionary:
+		var out := {}
+		var area: Node = vista.marker_node(id).get_node_or_null("Danger")
+		if area != null:
+			for part in area.get_children():
+				out[String(part.name)] = snappedf((part as MeshInstance3D).mesh.get_aabb().size.x, 0.01)
+		return out
+	vista.take_view({"entities": [
+		mortar.call({"reach": 40, "blast": 3}),
+		{"id": "b_00", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(40, 40, 4), "title": "Beacon", "grade": "unkeyed", "reach": 24},
+		{"id": "s_gen", "kind": "structure", "subtype": "generator", "owner": vista.my_seat, "at": Vector3i(30, 20, 4), "title": "Generator", "look": look},
+	]})
+	vista.settle_markers()
+	for drawn in [["s_mortar", [40, 3], {"Reach": 80.0, "Blast": 86.0}], ["b_00", [24, 0], {"Reach": 48.0}], ["s_gen", [0, 0], {}]]:
+		var id := String(drawn[0])
+		if vista.danger_of(id) != drawn[1] or widths.call(id) != drawn[2]:
+			failures.append("%s's danger area is %s drawn %s across, not %s drawn %s across" % [id, vista.danger_of(id), widths.call(id), drawn[1], drawn[2]])
+	vista.take_view({"entities": [mortar.call({"reach": 50, "blast": 3})]})
+	vista.settle_markers()
+	var areas: int = vista.marker_node("s_mortar").get_children().filter(func(child: Node) -> bool: return String(child.name).begins_with("Danger")).size()
+	if vista.danger_of("s_mortar") != [50, 3] or areas != 1 or widths.call("s_mortar") != {"Reach": 100.0, "Blast": 106.0}:
+		failures.append("a widened reach is drawn as %s in %d areas, %s across" % [vista.danger_of("s_mortar"), areas, widths.call("s_mortar")])
+	vista.take_view({"entities": [mortar.call({})]})
+	vista.settle_markers()
+	if vista.danger_of("s_mortar") != [0, 0] or vista.marker_node("s_mortar").get_node_or_null("Danger") != null:
+		failures.append("a reach the view dropped is still drawn: %s" % [vista.danger_of("s_mortar")])
+	# The farthest point of an outline from `centre`.
+	var farthest := func(mesh: ImmediateMesh, centre: Vector3) -> float:
+		var most := 0.0
+		for surface in mesh.get_surface_count():
+			for point in (mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				most = maxf(most, point.distance_to(centre))
+		return snappedf(most, 0.01)
+	for planned in [[40, 3, 2, 43.0], [24, null, 1, 24.0], [null, 3, 0, 0.0]]:
+		var mesh := ImmediateMesh.new()
+		vista.planned_danger(mesh, Vector3.ZERO, planned[0], planned[1])
+		var points: int = 0 if mesh.get_surface_count() == 0 else (mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		if points != int(planned[2]) * 3 * vista.DANGER_SEGMENTS * 2 or farthest.call(mesh, Vector3.ZERO) != planned[3]:
+			failures.append("a planned gun of reach %s and blast %s is drawn in %d points reaching %s, not %d radii of three circles reaching %s" % [planned[0], planned[1], points, farthest.call(mesh, Vector3.ZERO), planned[2], planned[3]])
+	# Build's own drawing of a planned mortar, from the reach and blast its blueprint sends.
+	var vocabulary: Dictionary = editor._vocabulary
+	editor._vocabulary = {"blueprints": [{"name": "mortar", "reach": 40, "blast": 3}]}
+	var at := Vector3i(12, 14, 6)
+	editor._draw_build([{"step": 0, "blueprint": "mortar", "anchor": "voxel", "at": at, "has_box": false}])
+	var reached: float = farthest.call(editor._build_boxes.mesh, editor._world(at))
+	editor._vocabulary = vocabulary
+	editor._draw_build([])
+	if reached != 43.0:
+		failures.append("Build draws a planned mortar reaching %s, not its reach and blast, 43" % reached)
+	var Editor: GDScript = editor.get_script()
+	for said in [
+		[{"title": "Mortar, kin", "spares": ["vouched", "commissioned"]}, Strings.text("rote_spares", {"grades": "%s, %s" % [Strings.text("holdfast_grade_vouched"), Strings.text("holdfast_grade_commissioned")]})],
+		[{"title": "Mortar, stand down", "spares": ["unkeyed", "vouched", "commissioned"]}, Strings.text("rote_spares_every")],
+		[{"title": "Mortar, basic", "spares": []}, Strings.text("rote_spares_none")],
+		[{"title": "Build"}, ""],
+	]:
+		if Editor.spares_text(said[0]) != said[1]:
+			failures.append("Install a rote's line for %s is %s, not %s" % [said[0], Editor.spares_text(said[0]), said[1]])
+		var row: Control = editor._entry(said[0], 0)
+		var line: Label = row.get_node_or_null("Spares")
+		var shown := "" if line == null else line.text
+		row.free()
+		if shown != said[1]:
+			failures.append("Install a rote's list shows `%s` under %s, not `%s`" % [shown, said[0]["title"], said[1]])
+	vista.take_view({"entities": []})
+	vista.settle_markers()
+	print("[client-check] a gun's danger area: reach and blast drawn as sent, a planned gun's circles, a rote's spares line")
+
+
 func _check_a_stakes_holdfast(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
 	var vista: Node3D = editor.vista
 	var beacon := func(id: String, owner: String, extra: Dictionary) -> Dictionary:

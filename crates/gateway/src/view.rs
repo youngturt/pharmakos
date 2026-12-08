@@ -285,11 +285,41 @@ pub fn gun_reach(
         | StructureKind::Wall
         | StructureKind::Cable => return Ok(None),
     };
+    Ok(Some(weapon_reach(weapon)))
+}
+
+/// The core's gun's reach, and its blast where its row gives the weapon a
+/// shell, in whole voxels, from the rules table's `beacon.core_weapon`: what
+/// `gp.api.v1.ViewEntity.reach_voxels` and `blast_voxels` tell on a seat's
+/// core, a gun with no arc as the autocannon is (decisions-log items 299 and
+/// 307).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the rules table lacks the row: the
+/// rules the match was hosted with disagree with what loading them checked.
+pub fn core_reach(rules: &pharmakos_sim::rules::RulesTable) -> Result<(u32, Option<u32>), Error> {
+    rules
+        .message()
+        .beacon
+        .as_ref()
+        .and_then(|beacon| beacon.core_weapon.as_ref())
+        .map(weapon_reach)
+        .ok_or_else(|| {
+            Error::internal(pharmakos_proto::said!(
+                "the rules table has no `beacon.core_weapon`"
+            ))
+        })
+}
+
+/// A weapon row's reach and, where the row gives it a shell, the shell's
+/// splash: the sim bursts a shell of any weapon whose row has one.
+fn weapon_reach(weapon: &pharmakos_proto::gp::v1::rules_table::Weapon) -> (u32, Option<u32>) {
     let blast = weapon
         .projectile
         .as_ref()
         .map(|shell| shell.splash_radius_voxels);
-    Ok(Some((weapon.range_voxels, blast)))
+    (weapon.range_voxels, blast)
 }
 
 /// The way a Sentry faces as the wire's heading

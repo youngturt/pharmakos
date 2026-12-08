@@ -188,6 +188,9 @@ const ROUTE_LIFT := 1.2
 const ATTACK_COLOUR := Color(1.0, 0.35, 0.25)
 const ATTACK_MARK_LIFT := 2.0
 const ATTACK_BEACON_LIFT := 11.0
+## The three grades of holdfast the view names (`view.rs`' `Grade`), for Install a rote's line
+## to say a rote that spares the seat's own units at all three as sparing them at every grade.
+const EVERY_GRADE: Array[String] = ["unkeyed", "vouched", "commissioned"]
 ## A Build target's mark: its colour, and how far over its anchor it floats, in voxels.
 ## PLACEHOLDER: the Build target marks — OWNER, at S6.
 const BUILD_COLOUR := Color(0.45, 0.9, 1.0)
@@ -1885,6 +1888,15 @@ func _entry(entry: Dictionary, which: int) -> Control:
 	pick.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pick.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
 	row.add_child(pick)
+	var spares := spares_text(entry)
+	if spares != "":
+		var said := Label.new()
+		said.name = "Spares"
+		said.text = spares
+		said.accessibility_name = spares
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		said.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
+		row.add_child(said)
 	var locked := String(entry.get("locked", ""))
 	if locked != "":
 		pick.disabled = true
@@ -2228,8 +2240,12 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 			_box_outline(boxes, target["box_min"], target["box_max"])
 		# A planned structure that fires on an arc gets its arc drawn from the facing the file
 		# writes and the reach the vocabulary sends for its blueprint (decisions-log item 256).
+		# A planned gun with no arc gets its danger area drawn from the reach and blast the
+		# vocabulary sends for its blueprint (decisions-log item 307).
 		if at != null:
-			vista.planned_arc(boxes, _world(at), target.get("facing"), _arc_reach_of(String(target.get("blueprint", ""))))
+			var blueprint := String(target.get("blueprint", ""))
+			vista.planned_arc(boxes, _world(at), target.get("facing"), _blueprint_value(blueprint, "arc_reach"))
+			vista.planned_danger(boxes, _world(at), _blueprint_value(blueprint, "reach"), _blueprint_value(blueprint, "blast"))
 	# Each turn the file writes draws the arc it would leave: at the Sentry standing on its
 	# tower's column, with the reach the view draws on it (decisions-log item 256).
 	for turn in turns:
@@ -2238,13 +2254,33 @@ func _draw_build(targets: Array, turns: Array = []) -> void:
 	_build_label.accessibility_name = _build_label.text
 
 
-## The arc reach the vocabulary sends for blueprint `id`, as sent; null for a blueprint the
-## vocabulary sends none for, or does not list.
-func _arc_reach_of(id: String) -> Variant:
+## The value under `key` the vocabulary sends for blueprint `id` (`arc_reach`, `reach`,
+## `blast`), as sent; null for a blueprint the vocabulary sends none for, or does not list.
+func _blueprint_value(id: String, key: String) -> Variant:
 	for entry in _vocabulary.get("blueprints", []):
 		if String(entry.get("name", "")) == id:
-			return entry.get("arc_reach")
+			return entry.get(key)
 	return null
+
+
+## What Install a rote's list says under a rote's title (decisions-log item 307): the grades of
+## holdfast in force at which the rote spares the seat's own units, as the vocabulary sent them and
+## in its order, in the string table's words; "every grade" where it sent all three of the view's
+## grades, the line for none where it sent none, and nothing for an entry it sent no `spares` on.
+## The grades are named, never ranked; whether a rote spares them is the verifier's
+## (`may_fire_on_its_own`).
+static func spares_text(entry: Dictionary) -> String:
+	if not entry.has("spares"):
+		return ""
+	var grades: Array = entry["spares"]
+	if grades.is_empty():
+		return Strings.text("rote_spares_none")
+	if EVERY_GRADE.all(func(grade: String) -> bool: return grades.has(grade)):
+		return Strings.text("rote_spares_every")
+	var names := PackedStringArray()
+	for grade in grades:
+		names.append(Strings.text("holdfast_grade_" + String(grade)))
+	return Strings.text("rote_spares", {"grades": ", ".join(names)})
 
 
 ## The outline of the box whose corners are the voxels `low` and `high` (inclusive, as written,
