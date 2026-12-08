@@ -762,7 +762,7 @@ fn entry_dictionary(entry: &Entry) -> VarDictionary {
             &i64::from(danger.reach.get()).to_variant(),
         );
         if let Some(blast) = danger.blast {
-            one.set(&"blast".to_variant(), &i64::from(blast.get()).to_variant());
+            one.set(&"blast".to_variant(), &i64::from(blast).to_variant());
         }
     }
     // A rote's grades at which it spares the seat's own, by the view's names for them, only on a

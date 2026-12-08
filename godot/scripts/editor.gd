@@ -188,6 +188,9 @@ const ROUTE_LIFT := 1.2
 const ATTACK_COLOUR := Color(1.0, 0.35, 0.25)
 const ATTACK_MARK_LIFT := 2.0
 const ATTACK_BEACON_LIFT := 11.0
+## The three grades of holdfast the view names (`view.rs`' `Grade`), for Install a rote's line
+## to say a rote that spares the seat's own units at all three as sparing them at every grade.
+const EVERY_GRADE: Array[String] = ["unkeyed", "vouched", "commissioned"]
 ## A Build target's mark: its colour, and how far over its anchor it floats, in voxels.
 ## PLACEHOLDER: the Build target marks — OWNER, at S6.
 const BUILD_COLOUR := Color(0.45, 0.9, 1.0)
@@ -2260,16 +2263,20 @@ func _blueprint_value(id: String, key: String) -> Variant:
 	return null
 
 
-## The line under a library rote in Install a rote's list that says at which grades it spares the
-## seat's own, from the `spares` the vocabulary sends (decisions-log items 299 (12) and 307): the
-## grades' names joined as sent, a list sent empty said as sparing them at no grade, and "" for an
-## entry that is no rote's. Whether a rote spares them is the verifier's (`may_fire_on_its_own`).
+## What Install a rote's list says under a rote's title (decisions-log item 307): the grades of
+## holdfast in force at which the rote spares the seat's own units, as the vocabulary sent them and
+## in its order, in the string table's words; "every grade" where it sent all three of the view's
+## grades, the line for none where it sent none, and nothing for an entry it sent no `spares` on.
+## The grades are named, never ranked; whether a rote spares them is the verifier's
+## (`may_fire_on_its_own`).
 static func spares_text(entry: Dictionary) -> String:
 	if not entry.has("spares"):
 		return ""
 	var grades: Array = entry["spares"]
 	if grades.is_empty():
 		return Strings.text("rote_spares_none")
+	if EVERY_GRADE.all(func(grade: String) -> bool: return grades.has(grade)):
+		return Strings.text("rote_spares_every")
 	var names := PackedStringArray()
 	for grade in grades:
 		names.append(Strings.text("holdfast_grade_" + String(grade)))

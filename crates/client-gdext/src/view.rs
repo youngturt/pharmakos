@@ -278,14 +278,15 @@ pub struct Entity {
 pub struct Danger {
     /// How far the gun reaches, whole voxels.
     pub reach: NonZeroU32,
-    /// How far its shell's splash reaches from where it lands, whole voxels; `None` for a gun
-    /// whose shot does not burst.
-    pub blast: Option<NonZeroU32>,
+    /// How far its shell's splash reaches from where it lands, whole voxels, as sent; `None` for
+    /// a gun whose shot does not burst. A blast of 0 is a shell that bursts only where it lands,
+    /// which the rules table may say: it widens the area by nothing, and no band is drawn.
+    pub blast: Option<u32>,
 }
 
 /// A danger area from its two wire fields: none from neither, and a refusal of a reach of
-/// zero, a blast of zero and a blast with no reach, each a danger area drawn nowhere the gateway
-/// said. The view's and the vocabulary's one reader of the pair.
+/// zero and of a blast with no reach, each a danger area drawn nowhere the gateway said. The
+/// view's and the vocabulary's one reader of the pair.
 ///
 /// # Errors
 ///
@@ -299,9 +300,7 @@ pub fn danger_of(reach: Option<u32>, blast: Option<u32>) -> Result<Option<Danger
     };
     Ok(Some(Danger {
         reach: NonZeroU32::new(reach).ok_or("has a reach of zero")?,
-        blast: blast
-            .map(|blast| NonZeroU32::new(blast).ok_or("has a blast of zero"))
-            .transpose()?,
+        blast,
     }))
 }
 
@@ -665,7 +664,7 @@ fn reaches_of(
     let danger = danger_of(entity.reach_voxels, entity.blast_voxels)?;
     if danger.is_some() {
         if !matches!(kind, EntityKind::Structure | EntityKind::Beacon) {
-            return Err("carries a gun's reach and is no structure or core");
+            return Err("carries a gun's reach and is no structure or beacon");
         }
         if arc.is_some() {
             return Err("carries an arc's reach and a gun's reach both");
@@ -1949,9 +1948,9 @@ mod tests {
     }
 
     /// A gun with no arc's danger area is the reach and blast the view sent (decisions-log items
-    /// 299 and 307), carried as sent on a structure and a core; a reach of zero, a blast with no
-    /// reach or of zero, a reach on a unit, and a reach beside an arc each refuse the page rather
-    /// than drawing a danger area nobody sent.
+    /// 299 and 307), carried as sent on a structure and a core, a blast of 0 among them; a reach
+    /// of zero, a blast with no reach, a reach on a unit, a ruin or a wreck, and a reach beside an
+    /// arc each refuse the page rather than drawing a danger area nobody sent.
     #[test]
     fn a_guns_danger_area_is_carried_as_sent_and_one_out_of_place_is_refused() {
         let mut mortar = entity("s_1", view_entity::Kind::Structure, "seat.0");
@@ -1961,31 +1960,48 @@ mod tests {
         core.reach_voxels = Some(24);
         core.grade = i32::from(view_entity::Grade::Unkeyed);
         let plain = entity("s_2", view_entity::Kind::Structure, "seat.0");
-        let page = decode_page(&with_entities(vec![mortar, core, plain])).expect("decodes");
+        let mut landing = entity("s_7", view_entity::Kind::Structure, "seat.0");
+        landing.reach_voxels = Some(40);
+        landing.blast_voxels = Some(0);
+        let page =
+            decode_page(&with_entities(vec![mortar, core, plain, landing])).expect("decodes");
         let dangers: Vec<Option<(u32, Option<u32>)>> = page
             .entities
             .iter()
-            .map(|one| {
-                one.danger
-                    .map(|danger| (danger.reach.get(), danger.blast.map(NonZeroU32::get)))
-            })
+            .map(|one| one.danger.map(|danger| (danger.reach.get(), danger.blast)))
             .collect();
-        assert_eq!(dangers, [Some((40, Some(3))), Some((24, None)), None]);
+        assert_eq!(
+            dangers,
+            [
+                Some((40, Some(3))),
+                Some((24, None)),
+                None,
+                Some((40, Some(0)))
+            ]
+        );
 
         let mut zero = entity("s_3", view_entity::Kind::Structure, "seat.0");
         zero.reach_voxels = Some(0);
         let mut blast_alone = entity("s_4", view_entity::Kind::Structure, "seat.0");
         blast_alone.blast_voxels = Some(3);
-        let mut no_blast = entity("s_5", view_entity::Kind::Structure, "seat.0");
-        no_blast.reach_voxels = Some(40);
-        no_blast.blast_voxels = Some(0);
         let mut on_a_unit = entity("u_1", view_entity::Kind::Unit, "seat.0");
         on_a_unit.reach_voxels = Some(12);
+        let mut on_a_ruin = entity("r_1", view_entity::Kind::Ruin, "");
+        on_a_ruin.reach_voxels = Some(40);
+        let mut on_a_wreck = entity("w_1", view_entity::Kind::Wreck, "");
+        on_a_wreck.reach_voxels = Some(12);
         let mut beside_an_arc = entity("s_6", view_entity::Kind::Structure, "seat.0");
         beside_an_arc.heading = Some(0);
         beside_an_arc.arc_reach_voxels = Some(16);
         beside_an_arc.reach_voxels = Some(16);
-        for refused in [zero, blast_alone, no_blast, on_a_unit, beside_an_arc] {
+        for refused in [
+            zero,
+            blast_alone,
+            on_a_unit,
+            on_a_ruin,
+            on_a_wreck,
+            beside_an_arc,
+        ] {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
             assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");

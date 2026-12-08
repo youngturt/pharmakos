@@ -122,8 +122,8 @@ pub struct Entry {
     /// On a blueprint of a gun with no arc, its danger area, as sent
     /// (`VocabularyEntry.reach_voxels` and `blast_voxels`; decisions-log items 299 and 307), so
     /// the editor draws a planned gun's; `None` on every other entry. A reach of zero, a blast
-    /// with no reach or of zero, either beside an arc's reach, or either on an entry that is no
-    /// blueprint, refuses the whole answer, as the view's danger area does.
+    /// with no reach, either beside an arc's reach, or either on an entry that is no blueprint,
+    /// refuses the whole answer, as the view's danger area does.
     pub danger: Option<Danger>,
     /// On a library rote, the grades of holdfast in force at which it spares the seat's own,
     /// rising, as sent (`VocabularyEntry.spares`; decisions-log items 299 (12) and 305 (6)), read
@@ -345,16 +345,16 @@ fn spares_of(entry: &VocabularyEntry) -> Result<Vec<Grade>, BridgeError> {
     let grades = pharmakos_proto::vocabulary::spares(entry).map_err(|fault| {
         refused(match fault {
             pharmakos_proto::vocabulary::SparesFault::Unset(at) => {
-                format!("no grade at place {at}")
+                format!("no grade at index {at}")
             }
             pharmakos_proto::vocabulary::SparesFault::Unknown(at) => {
-                format!("a grade this build has no name for at place {at}")
+                format!("a grade this build has no name for at index {at}")
             }
             pharmakos_proto::vocabulary::SparesFault::Repeated(at) => {
-                format!("the grade at place {at} given twice")
+                format!("the grade at index {at} given twice")
             }
             pharmakos_proto::vocabulary::SparesFault::OutOfOrder(at) => {
-                format!("the grade at place {at} lower than the one before it")
+                format!("the grade at index {at} lower than the one before it")
             }
         })
     })?;
@@ -1283,7 +1283,7 @@ mod tests {
         .expect("a gun's reach and a rote's spares read");
         let mortar = carried.blueprints.first().and_then(|entry| entry.danger);
         assert_eq!(
-            mortar.map(|danger| (danger.reach.get(), danger.blast.map(NonZeroU32::get))),
+            mortar.map(|danger| (danger.reach.get(), danger.blast)),
             Some((40, Some(3)))
         );
         let spares: Vec<Option<Vec<Grade>>> = carried

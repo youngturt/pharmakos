@@ -233,21 +233,10 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    file write, Playtest mode, the director, the sound and the narrator; what a piece draws, it
    draws as the gateway sent it, what it composes from a click is one JSON Patch or one row, and
    its refusals of an answer or of the command line are of their shape, never of a value: a
-   value's refusal is the gateway's; and, last, the lobby's opponents, with the check
-   `client_check.gd`'s `_check_the_opponents`; and, from M3's `gun4` (decisions-log item 307), every gun's
-   danger area drawn and what each rote spares said, each drawing what the gateway sent:
-   `view.rs`' `Danger`, `danger_of` and `Entity.danger`, carried as sent, with their refusals
-   (a reach of zero, a blast of zero or with no reach, a reach on anything but a structure or a
-   beacon, a reach beside an arc), and the bridge's `reach` and `blast` keys; `vocabulary.rs`'
-   `Entry.danger`, refused off a blueprint and beside an arc's reach, and `Entry.spares`, read
-   through `pharmakos_proto::vocabulary::spares` (`spares_of`) and refused off a rote's entry,
-   with `editor_view.rs`' `reach`, `blast` and `spares` keys; `vista.gd`'s `_set_danger`,
-   `_danger`, `_band`, `danger_of`, `planned_danger`, `BLAST_COLOUR` and `DANGER_SEGMENTS` and
-   `structures()`' `reach`, which draw a disc at the reach sent and a band past it at the blast
-   sent; `editor.gd`'s `_blueprint_value` and `spares_text`, the grades sent joined in the
-   string table's `rote_spares` words; and the check `client_check.gd`'s
-   `_check_a_guns_danger_area`;
-   which doctrine plays and what it does are the host's. The client may compose a JSON Patch from a click; a verdict, a
+   value's refusal is the gateway's; the lobby's opponents, with the check `client_check.gd`'s
+   `_check_the_opponents`, which doctrine plays and what it does being the host's; and, last,
+   every gun's danger area and what each rote spares (M3's `gun4`, decisions-log item 307), with
+   the check `client_check.gd`'s `_check_a_guns_danger_area`. The client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,

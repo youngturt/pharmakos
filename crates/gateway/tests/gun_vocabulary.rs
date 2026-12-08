@@ -214,23 +214,10 @@ fn gun_fields(pages: &[pharmakos_proto::json::Json], key: &str) -> Vec<(String, 
 /// arc and no reach, and the generator, which fires nothing, neither.
 #[test]
 fn every_gun_on_the_view_says_its_reach_and_a_mortar_its_blast() {
-    use pharmakos_sim::math::fixed::Fx;
     use pharmakos_sim::tables::StructureKind;
     let opening = support::hosted(2, 120_000, 3);
     let (core, [cx, cy, _]) = support::core_beacon(&opening, 0);
-    let ground = |x: i32, y: i32| -> [Fx; 3] {
-        let world = opening.host().expect("hosted").world();
-        let top = (0..=255)
-            .rev()
-            .find(|z| {
-                world
-                    .voxels()
-                    .get([x, y, *z])
-                    .is_some_and(|material| !material.is_air())
-            })
-            .expect("the column holds ground");
-        [x, y, top + 1].map(|axis| Fx::from_voxels(i16::try_from(axis).expect("a coordinate")))
-    };
+    let ground = |x: i32, y: i32| standing(&opening, x, y);
     let raised = [
         (StructureKind::Sentry, ground(cx - 6, cy + 3)),
         (StructureKind::Autocannon, ground(cx + 6, cy - 4)),
@@ -304,5 +291,121 @@ fn every_gun_on_the_view_says_its_reach_and_a_mortar_its_blast() {
         arcs.iter()
             .all(|(name, arc)| arc.is_some() == (name == "sentry")),
         "only the Sentry is told an arc: {arcs:?}"
+    );
+}
+
+/// The point standing on the top solid voxel of the column `(x, y)` of the
+/// hosted world.
+fn standing(surface: &Surface, x: i32, y: i32) -> [pharmakos_sim::math::fixed::Fx; 3] {
+    let world = surface.host().expect("hosted").world();
+    let top = (0..=255)
+        .rev()
+        .find(|z| {
+            world
+                .voxels()
+                .get([x, y, *z])
+                .is_some_and(|material| !material.is_air())
+        })
+        .expect("the column holds ground");
+    [x, y, top + 1].map(|axis| {
+        pharmakos_sim::math::fixed::Fx::from_voxels(i16::try_from(axis).expect("a coordinate"))
+    })
+}
+
+/// Decisions-log item 307: a ruin fires on nothing and is told no reach, even
+/// one that was a mortar; and a viewer that is not the gun's owner (here a
+/// spectator with no fog) is told every gun's reach, the other seat's core's
+/// among them, since the numbers are the rules table's.
+#[test]
+fn a_ruin_is_told_no_reach_and_a_viewer_not_the_owner_every_guns() {
+    use pharmakos_proto::json::Json;
+    use pharmakos_sim::math::quantity::Damage;
+    use pharmakos_sim::seams::MandateKind;
+    use pharmakos_sim::tables::StructureKind;
+    use pharmakos_sim::world::{DamageOrder, DamageTarget};
+    let opening = support::hosted(2, 120_000, 3);
+    let (core, [cx, cy, _]) = support::core_beacon(&opening, 0);
+    let outpost_at = standing(&opening, cx + 10, cy - 8);
+    let ruined_at = standing(&opening, cx + 12, cy - 6);
+    let cannon_at = standing(&opening, cx - 5, cy - 6);
+    let mut surface = support::edited(120_000, |world| {
+        let outpost = world
+            .place_beacon_directly(SeatId::new(0), outpost_at, MandateKind::Build, 1)
+            .expect("room for a beacon");
+        world
+            .raise_structure(SeatId::new(0), outpost, StructureKind::Mortar, ruined_at)
+            .expect("room for a mortar");
+        world
+            .raise_structure(SeatId::new(0), core, StructureKind::Autocannon, cannon_at)
+            .expect("room for an autocannon");
+    });
+    // The outpost falls in the Push's first tick, and the mortar it raised is a ruin.
+    let outpost = support::beacons_of(&surface, 0)
+        .into_iter()
+        .find(|beacon| *beacon != core)
+        .expect("the outpost");
+    surface
+        .host_mut()
+        .expect("a hosted match")
+        .file_damage(DamageOrder {
+            target: DamageTarget::Beacon(outpost),
+            amount: Damage::new(i64::from(i32::MAX)).expect("a positive amount"),
+            by: SeatId::new(1),
+            source: None,
+        })
+        .expect("the hit is filed");
+    assert!(surface.begin_push().expect("a Push"), "the Push begins");
+    assert_eq!(support::step(&mut surface, 1), 1, "the tick runs");
+    let entities = |pages: &[Json]| -> Vec<Json> {
+        pages
+            .iter()
+            .filter_map(|page| match page.get("entities") {
+                Some(Json::Array(entities)) => Some(entities.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let text = |entity: &Json, field: &str| match entity.get(field) {
+        Some(Json::String(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let token = seat_token(&mut surface, 0);
+    let own = entities(&support::view_pages(&mut surface, &token, ""));
+    let ruins: Vec<&Json> = own
+        .iter()
+        .filter(|entity| text(entity, "kind") == "ruin")
+        .collect();
+    assert!(
+        ruins.iter().any(|ruin| text(ruin, "subtype") == "mortar"),
+        "the outpost's mortar is a ruin: {own:?}"
+    );
+    for ruin in ruins {
+        assert!(
+            ruin.get("reach_voxels").is_none() && ruin.get("blast_voxels").is_none(),
+            "a ruin is told no reach: {ruin:?}"
+        );
+    }
+    let spectator = support::spectator_token(&mut surface, true);
+    let seen = entities(&support::view_pages(&mut surface, &spectator, ""));
+    let reach_of = |kind: &str, subtype: &str, owner: &str| {
+        seen.iter()
+            .filter(|entity| {
+                text(entity, "kind") == kind
+                    && text(entity, "subtype") == subtype
+                    && text(entity, "owner") == owner
+            })
+            .map(|entity| entity.get("reach_voxels").cloned())
+            .collect::<Vec<_>>()
+    };
+    let cores_told = reach_of("beacon", "", "seat.1");
+    assert!(
+        !cores_told.is_empty() && cores_told.iter().all(Option::is_some),
+        "the other seat's core is told its reach: {cores_told:?}"
+    );
+    let cannons_told = reach_of("structure", "autocannon", "seat.0");
+    assert!(
+        cannons_told.len() == 1 && cannons_told.iter().all(Option::is_some),
+        "a spectator is told seat 0's autocannon's reach: {cannons_told:?}"
     );
 }

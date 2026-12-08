@@ -2748,7 +2748,7 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
             &i64::from(danger.reach.get()).to_variant(),
         );
         if let Some(blast) = danger.blast {
-            dictionary.set(&"blast".to_variant(), &i64::from(blast.get()).to_variant());
+            dictionary.set(&"blast".to_variant(), &i64::from(blast).to_variant());
         }
     }
     // The look only where the view carried one (a structure, a wall, a ruin): `shape` by name
