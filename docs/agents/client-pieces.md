@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: 2026 Pharmakos contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# The client's named pieces (AGENTS.md §3 rule 4's list)
+# The thin client and its named pieces (AGENTS.md §3 rule 4 and its list)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 rule 4 says the client is thin. The pieces of `client-gdext` and of the Godot scripts that schedule, draw or name without deciding are named in the rule's list so that nobody generalises them, and the list is moved here verbatim. The rule's opening is repeated just below so the list reads whole. Its close stays in AGENTS.md: the list ends with "which doctrine plays and what it does are the host's". The rule then goes on to say that the client may compose a JSON Patch from a click, while a verdict, a travel time, a legality answer, a Fix and the patched text still come from the gateway. The list changes only as AGENTS.md does (its §5). "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/client-gdext/` or `godot/`.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 rule 4 says the client is thin. The pieces of `client-gdext` and of the Godot scripts that schedule, draw or name without deciding are named in the rule's list so that nobody generalises them, and the list is moved here verbatim. The rule's opening is repeated just below so the list reads whole. The list below stops at its last semicolon. Its last clause, "which doctrine plays and what it does are the host's", and the rule's close, which says that the client may compose a JSON Patch from a click while a verdict, a travel time, a legality answer, a Fix and the patched text still come from the gateway, are at the end of this file in rule 4 as AGENTS.md held it; AGENTS.md §3 keeps rule 4's headline and a short form. The list changes only as AGENTS.md does (its §5). "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/client-gdext/` or `godot/`. Read it as well before you review a pull request whose diff touches those paths.
 
 4. **The client is thin.** `client-gdext` contains marshalling and nothing else: no rules, no time
    arithmetic, no validation, no gameplay decisions. The editor "runs no validation or time maths of
@@ -190,3 +190,33 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    drawn as sent), and the status line's `lobby_opponents_unread` and `refused_words` (the files
    the listing left out, in the template list's words), with the check `client_check.gd`'s
    `_check_the_opponents`;
+
+## Moved from AGENTS.md (pass 2)
+
+The text below was in AGENTS.md until its second slimming pass and is moved here verbatim, except that its links are rewritten to resolve from this file and italic notes, which are not AGENTS.md's, say what each part was and which text governs; AGENTS.md keeps a short form of it. "§N", "rule N", "item N", "above" and "below" in it are AGENTS.md's.
+
+### From AGENTS.md: Dependency rules that CI enforces
+
+*Rule 4 as AGENTS.md held it: its opening, its former summary of the list above (the list governs), then the list's last clause ("which doctrine plays and what it does are the host's") and the rule's close.*
+
+4. **The client is thin.** `client-gdext` contains marshalling and nothing else: no rules, no time
+   arithmetic, no validation, no gameplay decisions. The editor "runs no validation or time maths of
+   its own" — it asks the gateway. GDScript is views and editor UI only. The pieces of this walled
+   crate, and of the Godot scripts, that schedule, draw or name without deciding are named, so
+   nobody generalises them, in **rule 4's list**, kept verbatim in
+   [`docs/agents/client-pieces.md`](client-pieces.md): among them the pacer's clock in
+   `pacer.rs`, the connection scheduling in `rig.rs` (its sums named word for word in
+   `tests/no_arithmetic.rs`' `SCHEDULING_SUMS`), the lax readers of the player's file, the one
+   JSON Patch composed from a click, the transport cap, the settling of an unfinished call, the
+   file write, Playtest mode, the director, the sound and the narrator; what a piece draws, it
+   draws as the gateway sent it, what it composes from a click is one JSON Patch or one row, and
+   its refusals of an answer or of the command line are of their shape, never of a value: a
+   value's refusal is the gateway's; and, last, the lobby's opponents, with the check
+   `client_check.gd`'s `_check_the_opponents`;
+   which doctrine plays and what it does are the host's. The client may compose a JSON Patch from a click; a verdict, a
+   travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
+   from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
+   a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,
+   `client-gdext` and the operator alike, strips the footer and translates enum values
+   (`pharmakos_proto::scope::from_wire_name`); canonical proto JSON is the playbook file's format,
+   not the wire's (decisions-log items 110 and 112).

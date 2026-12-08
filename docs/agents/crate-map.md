@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The crate map in full (AGENTS.md §3)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). It holds the crate table, with what each crate does and may depend on, and the decision on internal boundaries, moved here verbatim from AGENTS.md §3 to keep short the file that every session loads. AGENTS.md §3 keeps the crate list with each crate's "May depend on", and dependency rules 1 to 5 with their headlines. Where a summary there and the text here seem to differ, the text here governs, and the pull request says so. "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/` or to a workspace manifest.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). It holds the crate table, with what each crate does and may depend on, and the decision on internal boundaries, moved here verbatim from AGENTS.md §3 to keep short the file that every session loads. AGENTS.md §3 keeps dependency rules 1 to 5 with their headlines: rules 1 and 5 in full, the others in short form. Since its second slimming pass, rule 3 in full and AGENTS.md's former short crate table and internal-boundaries note are at the end of this file. Where a summary there and the text here seem to differ, the text here governs, and the pull request says so. "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/` or to the root `Cargo.toml`. Read it as well before you review a pull request whose diff touches those paths.
 
 | Crate | Does | May depend on |
 |---|---|---|
@@ -36,3 +36,49 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
 > re-exports) and costs nothing now. **The greedy mesher is the one piece that did move:** it is its
 > own walled crate, `crates/mesher`, because the client must use it without reaching the sim and
 > because it must link without gdext. Do not split the workspace further on your own initiative.
+
+## Moved from AGENTS.md (pass 2)
+
+The text below was in AGENTS.md until its second slimming pass and is moved here verbatim, except that its links are rewritten to resolve from this file and italic notes, which are not AGENTS.md's, say what each part was and which text governs; AGENTS.md keeps a short form of it. "§N", "rule N", "item N", "above" and "below" in it are AGENTS.md's.
+
+### From AGENTS.md: 3. Crate map
+
+*AGENTS.md's former short crate table and internal-boundaries note. The table and the decision at the top of this file govern.*
+
+| Crate | May depend on (what each does: the full table in [`docs/agents/crate-map.md`](crate-map.md)) |
+|---|---|
+| `crates/proto` — `pharmakos-proto`, the single schema source, `MIT OR Apache-2.0` | `prost` |
+| `crates/sim` — `pharmakos-sim`; `fork` lives **here and nowhere else**, behind `feature = "research"` | `pharmakos-proto`, and the determinism crates (`xxh3`, `imbl`, `postcard`/`rkyv`, pathfinding primitives) |
+| `crates/plan-core` — `pharmakos-plan-core` | `pharmakos-proto`, `pharmakos-verifier`, `pharmakos-sim` *only* as `default-features = false` |
+| `crates/verifier` — `pharmakos-verifier` | `pharmakos-proto`, `pharmakos-sim` *only* as `default-features = false` |
+| `crates/operator` — `pharmakos-operator` | The library: `pharmakos-proto` only. Its tests may add `pharmakos-gateway` as a dev-dependency; an operator test that hosts a match lives in `crates/gamectl/tests`; filing on a miss is the gateway's (`begin_push`), executing a sealed playbook the sim's |
+| `crates/gateway` — `pharmakos-gateway` | `pharmakos-proto`, `pharmakos-plan-core`, `pharmakos-verifier`, `pharmakos-sim` *only* as `default-features = false` |
+| `crates/gamectl` — `pharmakos-gamectl` (bin `gamectl`) | `pharmakos-proto`, `pharmakos-plan-core`, `pharmakos-verifier`, `pharmakos-gateway`, `pharmakos-operator`, and `pharmakos-sim` *only* as `default-features = false`; it drives a match only through the gateway's `Host` and `Surface` (the external seat's through `serve::External`), never through the sim's `Runner` |
+| `crates/mesher` — `pharmakos-mesher`, **walled** | `dot_vox` later; nothing from the sim, and it links without gdext. Never depended on by `sim`, `plan-core`, `verifier`, `operator`, `gateway` or `gamectl` — `cargo xtask wall-guard` fails the build over it (`WALL_GUARDED_PACKAGES`, §4.9) |
+| `crates/client-gdext` — `pharmakos-client-gdext`, **thin** (rule 4) | `godot` (gdext), `pharmakos-proto`, `pharmakos-mesher` |
+| `crates/bench` — `pharmakos-bench`, **walled**, never shipped | `pharmakos-proto`, `pharmakos-verifier`, `pharmakos-gateway`, and `pharmakos-sim` *only* as `default-features = false`; no `CLIENT_WALL` line; no deterministic crate may depend on it (`WALL_GUARDED_PACKAGES`, §4.9) |
+| `xtask` | `cargo xtask ci` and friends. Dev-only, never shipped, std-only, no dependencies: nothing |
+
+> **Internal boundaries — decided (decisions-log items 56 and 70; in full in [`docs/agents/crate-map.md`](crate-map.md)).**
+> There is **no `math` crate**: the integer newtypes, the RNG streams, the canonical encoding, the
+> state hash, HPA\* and the map generator stay as modules inside `pharmakos-sim`; revisit only if
+> the skeleton finds the verifier's build time or its reach into the stepping API to be a real
+> problem. The greedy mesher is the one piece that moved, into its own walled crate, because the
+> client must use it without reaching the sim and it must link without gdext. Do not split the
+> workspace further on your own initiative.
+
+### From AGENTS.md: Dependency rules that CI enforces
+
+3. **The operator is not privileged.** `operator` sees the world only through `gp.api.v1` calls —
+   same snapshot, same verifier, same submit path as the human — made through a closure the gateway
+   binds to that seat's own token, plus the public rules text every client pins, and the doctrine
+   its seat is handed, checked by the schema's own check (decisions-log item 292). Its library names
+   no sim or gateway type and depends on `pharmakos-proto` alone; its tests may use
+   `pharmakos-gateway` as a dev-dependency, and an operator test that hosts a match lives in
+   `crates/gamectl/tests` (decisions-log item 113). An in-process seat (a built-in seat, or the
+   advisor whose safe playbook and suggestions for a human seat the host files) goes through the
+   same door, audit and fog filter as a socket, with its own rate limit
+   (`limit::IN_PROCESS_LIMITS`). An advisor's token is narrower than a seat's twice over: it never
+   holds `plan.submit`, and `serve.rs`'s `ADVISOR_METHODS` allow-list refuses every write and every
+   read of the seat's drafts. Its `get_briefing` still carries the seat's notebook; the operator
+   never reads it, and a test pins that (decisions-log item 111).

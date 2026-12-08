@@ -3,11 +3,11 @@ SPDX-FileCopyrightText: 2026 Pharmakos contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# No dry runs: how the gateway is held to it (AGENTS.md §3 rule 2)
+# No dry runs in full, and how the gateway is held to it (AGENTS.md §3 rule 2)
 
-This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). Rule 2's opening stays in AGENTS.md §3: `plan-core` and `verifier` may estimate and may never step or fork the sim, and the verifier never ranks. The paragraph below, moved verbatim, says how the gateway, which hosts the match, is held to the same rule, and it names each guard test. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/gateway/`, `crates/gamectl/` or `crates/sim/`, or to a confinement test.
+This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5). AGENTS.md §3 keeps rule 2's headline and a short form: `plan-core` and `verifier` may estimate and may never step or fork the sim, and the verifier never ranks. Rule 2's opening, and AGENTS.md's former summary of the paragraph below, are at the end of this file. The paragraph below, moved verbatim, says how the gateway, which hosts the match, is held to the same rule, and it names each guard test. Where AGENTS.md's short form and this text seem to differ, this text governs, and the pull request says so. "§N" and "rule N" below are AGENTS.md's. Read this before your first edit under `crates/sim/`, `crates/plan-core/`, `crates/verifier/`, `crates/gateway/` or `crates/gamectl/`, or to a confinement test. Read it as well before you review a pull request whose diff touches those paths.
 
-2. **No dry runs.** *(The rule's opening is in AGENTS.md §3; its paragraph on the gateway follows, verbatim.)*
+2. **No dry runs.** *(The rule's opening is at the end of this file; its paragraph on the gateway follows, verbatim.)*
    The gateway, which hosts the match, is held to the same rule: its planning methods
    that work on a playbook's text (`verify_plan`, `render_plan`, `patch_plan`,
    `instantiate_template`, `resolve_refs`) answer from the frozen snapshot and the rules table —
@@ -88,3 +88,53 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    write that fails answers that call and every later one with a typed `INTERNAL` saying what could
    not be written and what the disk holds, read back from the cache, and the host stops (`gamectl
    host` exits with code 4) (decisions-log item 202).
+
+## Moved from AGENTS.md (pass 2)
+
+The text below was in AGENTS.md until its second slimming pass and is moved here verbatim, except that its links are rewritten to resolve from this file and italic notes, which are not AGENTS.md's, say what each part was and which text governs; AGENTS.md keeps a short form of it. "§N", "rule N", "item N", "above" and "below" in it are AGENTS.md's.
+
+### From AGENTS.md: Dependency rules that CI enforces
+
+2. **No dry runs.** `plan-core` and `verifier` may estimate — travel over known terrain,
+   interface-time arithmetic, `$`/`kW` projection, placement legality, selector previews, mast
+   coverage. The verifier's travel is `walking.rs`'s lower bound (the admissible octile bound at the
+   rules table's step costs, between places the view names); the pathfinder stays in the sim and the
+   gateway, and plan-core reaches it only through the `TravelEstimator` seam its caller binds
+   (decisions-log item 133). They may never step or fork the sim, run mandates, programs, combat or
+   construction, model enemy behaviour, or evaluate rule conditions over a projected future. The
+   verifier checks targeting's names and descriptions and **never ranks** them: "nearest" is the
+   sim's and the gateway's, and `crates/verifier/tests/confinement.rs`'s `the_verifier_never_ranks`
+   is the tripwire (decisions-log item 131). Prefer depending on the sim's snapshot and knowledge
+   types only; if you find yourself wanting its stepping API, the design is wrong — stop and ask.
+
+   *AGENTS.md's former summary of the paragraph at the top of this file, which governs.*
+
+   The gateway, which hosts the match, is held to the same rule; how, method by method and seam by
+   seam with each guard test, is in [`docs/agents/no-dry-runs.md`](no-dry-runs.md). In
+   short: its planning methods that work on a playbook's text answer from the frozen snapshot and
+   the rules table (a Lull's previews over the hosted world, through the sim's own resolver and the
+   match's one lent planning scratch), and `set_value_text` and `new_rule` from the caller's text
+   and the rules table, and step nothing; its knowledge and view reads go through the fog filter
+   and step nothing; and the planning door answers `PHASE_CLOSED` outside a Lull. `resolve_refs`
+   (in a Push), `set_value_text`, `new_rule` and `compose_wall_box` (the caller's own beacon only)
+   also hold their own phase gate before they parse anything, `estimate_route` answers
+   `PHASE_CLOSED` outside a Lull before it parses anything, and `get_map_summary`'s `travel_ms` and
+   `reachable` are told to a seat in a Lull only, with no walk priced otherwise; `submit_plan` only
+   *compiles*, through the sim's `Plan::compile`, called once, from `compile_decoded` in
+   `surface/planning.rs`, with `PlanError` named only in `surface/plan_words.rs` and on that site
+   (`confinement.rs` holds both). The match is stepped and sealed in one module, `host.rs`, which
+   refuses at its start a rules table the verifier refuses; `Host::resume` is the one restore, and
+   `.restore(` stays in `host.rs`. No handler steps or seals, except the admin-scoped control
+   handlers in `surface/control.rs`, which drive only the live match through `Surface`'s driving
+   methods, and which may name none of `Runner`, `Host`, `World`, `host_mut`, `seal_plans`,
+   `seal_playbook`, `snapshot` or `.clone()`; the headless driver (`headless.rs`) may name, of the
+   stepping list, the surface's three driving methods and nothing else, none of those barred names,
+   and no token, clock or save seam; the in-process seats, the external seat's three crossings (one
+   call each, in `serve.rs`), the harness's seal (audited as `seal by harness`, under the cap every
+   way of sealing has), the save seams, the last Push's capture and restore and the `ended`
+   boundary are reached only from where [`no-dry-runs.md`](no-dry-runs.md) says, and
+   `crates/gateway/tests/confinement.rs` holds each. An ended match is never resumed (`gamectl
+   host` exits with code 2). A boundary is durable before anyone is told it happened, written in one
+   order: replay inputs, then audit lines, then the save, the commit record, written only once
+   everything before it landed; a failed write answers that call and every later one with a typed
+   `INTERNAL`, and the host stops (`gamectl host` exits with code 4).
