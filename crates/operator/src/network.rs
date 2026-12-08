@@ -115,6 +115,7 @@ pub(crate) fn network(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
     vouches: bool,
+    reads: &mut crate::reads::Reads,
 ) -> Result<Network, NetworkRound> {
     if !situation.view_complete() {
         return Err(NetworkRound::NotWanted);
@@ -126,7 +127,7 @@ pub(crate) fn network(
         return Err(NetworkRound::CoreNotVouched);
     }
     let partner = partner(situation, core.at, radius, vouches).ok_or(NetworkRound::NoPartner)?;
-    let list = core_list(wire, &core.id, &partner.0).map_err(NetworkRound::Refused)?;
+    let list = core_list(wire, reads, &core.id, &partner.0).map_err(NetworkRound::Refused)?;
     if !list.building {
         return Err(NetworkRound::CoreNotBuilding);
     }
@@ -218,10 +219,15 @@ struct CoreList {
 ///
 /// The refusal of `get_beacon`, and `MALFORMED` for a mandate the schema does
 /// not name or a target that does not read.
-fn core_list(wire: &mut Wire<'_, '_>, core: &str, partner: &str) -> Result<CoreList, Refused> {
+fn core_list(
+    wire: &mut Wire<'_, '_>,
+    reads: &mut crate::reads::Reads,
+    core: &str,
+    partner: &str,
+) -> Result<CoreList, Refused> {
     const MANDATE: &str = "gp.v1.BeaconFilter.MandateKind";
     let misread = |misread: Misread| misread.refused("get_beacon");
-    let answer = wire.call("get_beacon", object(vec![("beacon_id", string(core))]))?;
+    let answer = reads.beacon(wire, core)?;
     // Left out for a beacon with no mandate, as proto3 leaves out a default.
     let building = match answer.get("mandate") {
         None => false,

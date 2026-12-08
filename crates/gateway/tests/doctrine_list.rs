@@ -129,8 +129,8 @@ fn the_shipped_doctrines_are_listed_in_words_to_every_seat() {
         .collect();
     assert_eq!(
         cards.len(),
-        12,
-        "five cards and the pool's seven: {cards:#?}"
+        13,
+        "six cards and the pool's seven: {cards:#?}"
     );
     assert_eq!(
         cards.first().map(String::as_str),

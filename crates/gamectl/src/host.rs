@@ -508,6 +508,20 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | pharmakos_operator::NetworkRound::Withdrawn { .. }
         | pharmakos_operator::NetworkRound::Written { .. } => None,
     };
+    let guns =
+        match &played.guns {
+            pharmakos_operator::GunsRound::Refused(refused) => Some(
+                strings::operator_guns_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::GunsRound::Missing(rote) => {
+                Some(strings::operator_gun_rote_missing(rote))
+            }
+            pharmakos_operator::GunsRound::NotWanted
+            | pharmakos_operator::GunsRound::Basic
+            | pharmakos_operator::GunsRound::Withdrawn
+            | pharmakos_operator::GunsRound::NotSealed
+            | pharmakos_operator::GunsRound::Written { .. } => None,
+        };
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
@@ -517,6 +531,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         .chain(kin)
         .chain(rote)
         .chain(network)
+        .chain(guns)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
 }
@@ -797,7 +812,40 @@ mod tests {
             kin_unread: None,
             rote_missing: None,
             network: pharmakos_operator::NetworkRound::NotWanted,
+            guns: pharmakos_operator::GunsRound::NotWanted,
         }
+    }
+
+    /// The guns' step that could not be written is said: a refused call by
+    /// its code, a rote the library does not list by its name (M3's
+    /// `gun3`).
+    #[test]
+    fn the_guns_not_armed_are_said() {
+        let mut round = played(None, Vec::new());
+        round.guns = pharmakos_operator::GunsRound::Missing(String::from("core.kin"));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The doctrine arms a gun with the rote core.kin, which the library does not \
+                 list, so no gun at the core was armed this round."
+            ),
+            "{said}"
+        );
+        round.guns = pharmakos_operator::GunsRound::Refused(refused(
+            "get_beacon",
+            "RATE_LIMITED",
+            "too many calls",
+        ));
+        let said = refusals_said(0, &round).expect("said");
+        assert!(
+            said.contains(
+                "The gateway refused get_beacon with RATE_LIMITED (too many calls) for the guns \
+                 at the core, so none was armed this round."
+            ),
+            "{said}"
+        );
+        round.guns = pharmakos_operator::GunsRound::Withdrawn;
+        assert_eq!(refusals_said(0, &round), None);
     }
 
     /// A Sentry rote the doctrine names and the library does not list is

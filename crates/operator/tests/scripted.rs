@@ -35,10 +35,10 @@ use pharmakos_operator::easy::{
     SAFE_MAX_RAISED, STONE_CALLS, STONE_TARGETS_MAX, SURVEY_PROBE_CALLS, TAP_PROBE_LISTED_FLOOR,
     TAP_PROBE_VERIFIES,
 };
-use pharmakos_operator::easy::{KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
+use pharmakos_operator::easy::{CORE_LIST_CALLS, KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
 use pharmakos_operator::{
-    Easy, FailedStones, NetworkRound, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread,
-    Submitted, TapsUnread,
+    Easy, FailedStones, GunsRound, NetworkRound, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound,
+    StonesUnread, Submitted, TapsUnread,
 };
 use pharmakos_proto::json::{Json, read, write};
 
@@ -2213,6 +2213,7 @@ fn easy_never_exceeds_its_derived_call_budget() {
             - STONE_CALLS
             - SURVEY_PROBE_CALLS
             - LAST_SEAL_CALLS
+            - CORE_LIST_CALLS
             - SENTRY_CALLS
             - NETWORK_CALLS
     );
@@ -3942,7 +3943,7 @@ fn the_worst_stone_round_spends_every_term() {
     assert_eq!(played.network, NetworkRound::NotWanted);
     assert_eq!(
         played.calls,
-        EASY_CALL_BUDGET - 1 - LAST_SEAL_CALLS - SENTRY_CALLS - NETWORK_CALLS
+        EASY_CALL_BUDGET - 1 - LAST_SEAL_CALLS - CORE_LIST_CALLS - SENTRY_CALLS - NETWORK_CALLS
     );
 }
 
@@ -5731,7 +5732,7 @@ fn a_qualifying_round_spends_every_sentry_call() {
             .count(),
         1
     );
-    assert_eq!(SENTRY_CALLS, 2 + KIN_CALLS + ARC_CALLS);
+    assert_eq!(SENTRY_CALLS, 1 + KIN_CALLS + ARC_CALLS);
     assert!(played.calls <= EASY_CALL_BUDGET);
 }
 
@@ -6784,4 +6785,225 @@ fn a_reading_holds_at_its_edge() {
             Submitted::Safe,
         ),
     ]);
+}
+
+// ---------------------------------------------------------------------------
+// The guns at the core (M3's `gun3`; decisions-log item 306)
+// ---------------------------------------------------------------------------
+
+/// A gun rote's install row, as `get_vocabulary` sends the library's: `id`
+/// for `machine`, its cards the kin-mark rote's.
+fn gun_row(id: &str, machine: &str) -> String {
+    KIN_ROW
+        .replace("sentry.kin", id)
+        .replace(
+            r#""machine":"sentry""#,
+            &format!(r#""machine":"{machine}""#),
+        )
+        .replace("unanswered_in_arc", "unanswered_in_reach")
+}
+
+/// `kin(world, hold)` whose library also holds the core's gun's and the
+/// autocannon's kin-mark rotes.
+fn armed_world(world: Script, hold: (&'static str, Option<bool>)) -> Script {
+    let mut world = kin(world, hold);
+    if let Some(rotes) = world.rotes.as_mut() {
+        rotes.push(("core.kin", gun_row("core.kin", "core")));
+        rotes.push(("autocannon.kin", gun_row("autocannon.kin", "autocannon")));
+    }
+    world
+}
+
+/// The steps the patches after the composing one append to the route's end,
+/// labelled `label`.
+fn appended(transcript: &[String], label: &str) -> Vec<Json> {
+    transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .filter_map(|params| read(params).ok())
+        .filter_map(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+        .filter_map(|patch| match read(&patch) {
+            Ok(Json::Array(ops)) => Some(ops),
+            _ => None,
+        })
+        .flatten()
+        .filter(|op| op.get("path").and_then(text) == Some("/declarative/route/-"))
+        .filter_map(|op| op.get("value").cloned())
+        .filter(|step| step.get("label").and_then(text) == Some(label))
+        .collect()
+}
+
+/// At a vouched core Easy arms the core's gun with its kin-mark rote: one
+/// install row in a step of its own at the core, appended after the Sentry
+/// and sealed with the plan; at a core the Ledger has entered, the step
+/// vouches first; at a core not yet entered, the core's gun runs
+/// `core.basic`, stood down, and nothing is written. The library and the
+/// core's list are each read once, shared with the Sentry.
+#[test]
+fn easy_arms_the_cores_gun_with_its_kin_mark_rote_by_the_cores_holdfast() {
+    for (hold, rows, vouched) in [
+        (("vouched", None), vec!["install_rote"], false),
+        (("unkeyed", Some(true)), vec!["press", "install_rote"], true),
+    ] {
+        let (script, played) = play(armed_world(guarded([-12, 0]), hold));
+        assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+        assert_eq!(
+            played.guns,
+            GunsRound::Written {
+                rotes: vec![String::from("core.kin")],
+                vouched
+            },
+            "{hold:?}"
+        );
+        let steps = appended(&script.transcript, "arm_guns");
+        assert_eq!(steps.len(), 1, "{hold:?}");
+        let step = steps.first().unwrap();
+        assert_eq!(row_kinds(step), rows, "{hold:?}");
+        let compacted = compact(step);
+        assert!(
+            compacted.contains(r#""beacon": { "beacon_id": "b_00" }"#),
+            "{compacted}"
+        );
+        assert!(compacted.contains(r#""id": "core.kin""#), "{compacted}");
+        assert!(
+            played
+                .why
+                .contains("It arms the guns at its core with core.kin."),
+            "{}",
+            played.why
+        );
+        assert_eq!(calls_of(&script.transcript, "get_vocabulary"), 1);
+        assert_eq!(calls_of(&script.transcript, "get_beacon"), 1);
+        // Sealed on the one offer, the plan with the guns' step.
+        assert_eq!(calls_of(&script.transcript, "submit_plan"), 1);
+    }
+
+    let (script, played) = play(armed_world(guarded([-12, 0]), ("unkeyed", Some(false))));
+    assert_eq!(played.guns, GunsRound::Basic);
+    assert!(appended(&script.transcript, "arm_guns").is_empty());
+    assert!(!played.why.contains("arms the guns"), "{}", played.why);
+}
+
+/// An autocannon the view shows the seat, raised by the core's own Build
+/// list, is armed in the core's step beside the core's gun, in the card's
+/// order; one the core's list does not raise is not, and the core's list is
+/// still read once a round.
+#[test]
+fn an_autocannon_the_core_raises_is_armed_beside_the_cores_gun() {
+    let autocannon = |world: &mut Script| {
+        world.entities.push(Entity {
+            id: String::from("a_7"),
+            kind: "structure",
+            subtype: "autocannon",
+            owner: 0,
+            at: [36, 28, GROUND + 1],
+        });
+    };
+    let mut raised = armed_world(guarded([-12, 0]), ("vouched", None));
+    autocannon(&mut raised);
+    raised.core_targets = vec![
+        read(&format!(
+            r#"{{"blueprint_id":"autocannon","anchor":{{"voxel":{{"x":36,"y":28,"z":{}}}}}}}"#,
+            GROUND + 1
+        ))
+        .unwrap(),
+    ];
+    let (script, played) = play(raised);
+    assert_eq!(
+        played.guns,
+        GunsRound::Written {
+            rotes: vec![String::from("core.kin"), String::from("autocannon.kin")],
+            vouched: false
+        },
+        "{}",
+        played.why
+    );
+    let steps = appended(&script.transcript, "arm_guns");
+    assert_eq!(
+        row_kinds(steps.first().expect("the guns' step")),
+        ["install_rote", "install_rote"]
+    );
+    assert_eq!(calls_of(&script.transcript, "get_beacon"), 1);
+    assert!(
+        played
+            .why
+            .contains("It arms the guns at its core with core.kin and autocannon.kin."),
+        "{}",
+        played.why
+    );
+
+    let mut elsewhere = armed_world(guarded([-12, 0]), ("vouched", None));
+    autocannon(&mut elsewhere);
+    let (script, played) = play(elsewhere);
+    assert_eq!(
+        played.guns,
+        GunsRound::Written {
+            rotes: vec![String::from("core.kin")],
+            vouched: false
+        }
+    );
+    assert_eq!(calls_of(&script.transcript, "get_beacon"), 1);
+}
+
+/// A rote the card names that the library does not list writes no step and
+/// is said; a library that does not answer writes none either, and the
+/// round goes on to seal its own plan.
+#[test]
+fn a_gun_rote_the_library_lacks_writes_no_step_and_is_said() {
+    let (script, played) = play(kin(guarded([-12, 0]), ("vouched", None)));
+    assert_eq!(played.guns, GunsRound::Missing(String::from("core.kin")));
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(appended(&script.transcript, "arm_guns").is_empty());
+
+    let mut world = armed_world(guarded([-12, 0]), ("vouched", None));
+    world.rotes = None;
+    let (script, played) = play(world);
+    assert!(
+        matches!(&played.guns, GunsRound::Refused(refused) if refused.code == "FORBIDDEN_SCOPE"),
+        "{:?}",
+        played.guns
+    );
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert!(appended(&script.transcript, "arm_guns").is_empty());
+}
+
+/// The guns ride with the network: a plan with their steps that the seal
+/// finds not qualifying, or refuses at a door, is sealed without them, and
+/// the round says so of each.
+#[test]
+fn guns_the_seal_turns_down_are_sealed_without_with_the_network() {
+    for (offer, guns) in [
+        (Offer::NotQualify, GunsRound::Withdrawn),
+        (Offer::Refuse("INVALID_ARGUMENT"), GunsRound::NotSealed),
+    ] {
+        let mut world = networked(&[("b_01", [-12, 0], "unkeyed", Some(true))]);
+        if let Some(rotes) = world.rotes.as_mut() {
+            rotes.push(("core.kin", gun_row("core.kin", "core")));
+        }
+        world.offers.push_back(offer);
+        let (script, played) = play(world);
+        assert_eq!(played.guns, guns, "{offer:?}");
+        assert!(
+            !matches!(played.network, NetworkRound::Written { .. }),
+            "{:?}",
+            played.network
+        );
+        assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+        // One patch carried both: the guns' step first, then the network's.
+        let carried: Vec<String> = script
+            .transcript
+            .iter()
+            .filter(|line| line.starts_with("patch_plan ") && line.contains("arm_guns"))
+            .cloned()
+            .collect();
+        assert_eq!(carried.len(), 1, "{offer:?}");
+        let line = carried.first().unwrap();
+        let guns_at = line.find("arm_guns").unwrap();
+        let network_at = line
+            .find("commission_core")
+            .expect("the network rides along");
+        assert!(guns_at < network_at, "{line}");
+        // Offered with them, then sealed without them.
+        assert_eq!(calls_of(&script.transcript, "submit_plan"), 2);
+    }
 }

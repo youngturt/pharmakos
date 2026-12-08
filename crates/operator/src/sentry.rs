@@ -181,6 +181,8 @@ pub(crate) struct KinNotes<'round> {
     pub(crate) unread: &'round mut Option<Refused>,
     /// The rote not listed ([`crate::easy::Played::rote_missing`]).
     pub(crate) missing: &'round mut Option<String>,
+    /// The round's shared reads: the library's rotes and the core's list.
+    pub(crate) reads: &'round mut crate::reads::Reads,
 }
 
 /// What a Sentry step writes at the core for the kin-mark rote.
@@ -398,7 +400,7 @@ pub(crate) fn sentry(
         let kin = kin_rows(wire, situation, vouches, rotes, notes);
         return match turned(&core.id, standing, clear, order, tuning, kin.as_ref())? {
             Some(turn) => Ok(turn),
-            None => recycled(wire, &core.id, standing, clear, tuning),
+            None => recycled(wire, notes.reads, &core.id, standing, clear, tuning),
         };
     }
     if situation.economy.treasury < tuning.sentry_cost_dollars
@@ -425,7 +427,7 @@ pub(crate) fn sentry(
     }
     let (facing, column, clear) = chosen.ok_or(SentryRound::NoClearFacing)?;
     let kin = kin_rows(wire, situation, vouches, rotes, notes);
-    let stale = sentry_targets(wire, &core.id).map_err(SentryRound::Refused)?;
+    let stale = sentry_targets(wire, notes.reads, &core.id).map_err(SentryRound::Refused)?;
     let answer = wire
         .call(
             "compose_build_target",
@@ -494,7 +496,7 @@ fn kin_rows(
     let rote = pharmakos_proto::doctrine::rote_at(rotes, grade)
         .filter(|rote| *rote != BASIC_ROTE)?
         .to_owned();
-    let install = match rote_row(wire, &rote) {
+    let install = match notes.reads.rote_row(wire, &rote, SENTRY_BLUEPRINT) {
         Ok(Some(row)) => row,
         Ok(None) => {
             *notes.missing = Some(rote);
@@ -514,29 +516,6 @@ fn kin_rows(
     }
     rows.push(install);
     Some(KinRows { rows, kin, rote })
-}
-
-/// The install row of the library's rote `id`, as `get_vocabulary`'s rotes
-/// send it: `None` when the library holds no such rote.
-///
-/// # Errors
-///
-/// The gateway's refusal of `get_vocabulary`, or `MALFORMED` for an answer
-/// whose rotes, or whose rote's row, do not read.
-fn rote_row(wire: &mut Wire<'_, '_>, id: &str) -> Result<Option<Json>, Refused> {
-    let answer = wire.call("get_vocabulary", object(Vec::new()))?;
-    let rotes = array_of(&answer, "rotes").map_err(|misread| misread.refused("get_vocabulary"))?;
-    let Some(entry) = rotes
-        .iter()
-        .find(|entry| text_of(entry, "name").is_ok_and(|name| name == id))
-    else {
-        return Ok(None);
-    };
-    let row_text =
-        text_of(entry, "skeleton_json").map_err(|misread| misread.refused("get_vocabulary"))?;
-    let row = pharmakos_proto::json::read(row_text)
-        .map_err(|_| malformed("get_vocabulary", "the rote's row is not JSON"))?;
-    Ok(Some(row))
 }
 
 /// The turn of the Sentry that stands, by Easy's rule from where it stands
@@ -618,12 +597,13 @@ fn turned(
 /// none is anchored there.
 fn recycled(
     wire: &mut Wire<'_, '_>,
+    reads: &mut crate::reads::Reads,
     core: &str,
     standing: crate::situation::StandingSentry,
     clear: [bool; 4],
     tuning: &Tuning,
 ) -> Result<Sentry, SentryRound> {
-    let targets = sentry_targets(wire, core).map_err(SentryRound::Refused)?;
+    let targets = sentry_targets(wire, reads, core).map_err(SentryRound::Refused)?;
     let [x, y, _] = standing.at;
     let mut anchored = false;
     for anchor in &targets {
@@ -674,16 +654,20 @@ fn anchor_column(anchor: &Json) -> Result<Option<[i32; 2]>, Misread> {
 }
 
 /// The anchors of the Sentry targets on the core's Build list
-/// (`GetBeaconResponse.build_targets`): what a destroyed Sentry leaves, which
-/// the raise takes out before it adds its own.
+/// (`GetBeaconResponse.build_targets`, the round's one read of it): what a
+/// destroyed Sentry leaves, which the raise takes out before it adds its own.
 ///
 /// # Errors
 ///
 /// The refusal of `get_beacon`, and `MALFORMED` for a target that does not
 /// read.
-fn sentry_targets(wire: &mut Wire<'_, '_>, core: &str) -> Result<Vec<Json>, Refused> {
+fn sentry_targets(
+    wire: &mut Wire<'_, '_>,
+    reads: &mut crate::reads::Reads,
+    core: &str,
+) -> Result<Vec<Json>, Refused> {
     let misread = |misread: Misread| misread.refused("get_beacon");
-    let answer = wire.call("get_beacon", object(vec![("beacon_id", string(core))]))?;
+    let answer = reads.beacon(wire, core)?;
     let mut stale = Vec::new();
     for target in array_of(&answer, "build_targets").map_err(misread)? {
         if text_of(target, "blueprint_id").map_err(misread)? != SENTRY_BLUEPRINT {
@@ -729,7 +713,7 @@ fn removals(anchors: &[Json]) -> Vec<Json> {
 
 /// A step labelled `label` that visits the core and writes `rows`, skipped
 /// rather than retried if it fails.
-fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
+pub(crate) fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
     object(vec![
         ("label", string(label)),
         (

@@ -959,8 +959,19 @@ pub mod doctrine {
     pub const ONCE_COMMISSIONED: &str = "once commissioned";
     /// Between a rote and the next, which takes over at its grade.
     pub const THEN: &str = ", then ";
-    /// `vouch`.
-    pub const VOUCH: &str = "vouch for the core by hand, at the Sentry's visit";
+    /// `vouch`: written at each visit to the core that installs a rote,
+    /// the Sentry's and the guns' (decisions-log item 306).
+    pub const VOUCH: &str = "vouch for the core by hand, at the visits that install rotes there";
+    /// `arm_guns`, before its guns.
+    pub const ARM_GUNS: &str = "arm the guns at the core: ";
+    /// Between one kind of gun and the next in `arm_guns`.
+    pub const NEXT_GUN: &str = "; ";
+    /// The core's own gun, in `arm_guns`.
+    pub const CORE_GUN: &str = "the core's gun";
+    /// The core's autocannons, in `arm_guns`.
+    pub const AUTOCANNONS: &str = "its autocannons";
+    /// The core's mortars, in `arm_guns`.
+    pub const MORTARS: &str = "its mortars";
     /// `network`.
     pub const NETWORK: &str =
         "put the core and the Stake nearest it on your roll, joined by buried cable";

@@ -30,7 +30,7 @@
 //! beside the game's (`docs/LICENSING.md`, "A file that quotes `library/`").
 
 use pharmakos_proto::doctrine::{
-    Card, Checked, Choose, Entry, Goal, Grade, Lone, Member, Play, PoolOrder, Reading,
+    Card, Checked, Choose, Entry, Goal, Grade, Gun, Lone, Member, Play, PoolOrder, Reading,
 };
 pub use pharmakos_proto::doctrine::{DoctrineError, Place};
 use pharmakos_proto::gp::v1::Doctrine;
@@ -74,9 +74,11 @@ impl Steward {
     /// Spire; one pool of the guard post, the Survey post, the raid, the
     /// seams, the vents, the taps and the stepping stone, by worth over time;
     /// the Sentry at the core on `sentry.basic`, and on `sentry.kin` once it
-    /// is vouched; the core's vouch; and the network. Played by Easy's mind,
-    /// it is Easy as it was built before doctrines (S4's plan, section 8.4:
-    /// no chain moves).
+    /// is vouched; the core's vouch; the network; and the guns at the core,
+    /// each kind on its basic rote and on its kin-mark rote once the core is
+    /// vouched (M3's `gun3`; decisions-log item 306). Played by Easy's mind,
+    /// it was Easy as it was built before doctrines (S4's plan, section 8.4:
+    /// no chain moved), and the guns' card is the first it gained since.
     #[must_use]
     pub fn easy() -> Steward {
         let card = |card: usize, label: &str, play: Play| Card {
@@ -131,6 +133,25 @@ impl Steward {
                 )),
                 Entry::Play(card(4, "trust the core", Play::Vouch)),
                 Entry::Play(card(5, "the network", Play::Network)),
+                Entry::Play(card(
+                    6,
+                    "arm the guns",
+                    Play::Guns(
+                        [Gun::Core, Gun::Autocannon, Gun::Mortar]
+                            .into_iter()
+                            .map(|gun| {
+                                let kin = format!("{}.kin", gun.machine());
+                                (
+                                    gun,
+                                    vec![
+                                        (Grade::Unkeyed, String::from(gun.basic())),
+                                        (Grade::Vouched, kin),
+                                    ],
+                                )
+                            })
+                            .collect(),
+                    ),
+                )),
             ],
         }
     }
@@ -153,22 +174,35 @@ impl Steward {
         &self.note
     }
 
-    /// Every Sentry rote the doctrine names, in card order: what a reader
-    /// beside the library holds to the rotes it ships.
+    /// Every rote the doctrine names, with the machine it names it for
+    /// (`gp.v1.Rote.machine`), in card order and, within a card, in the
+    /// card's order: what a reader beside the library holds to the rotes it
+    /// ships for each machine.
     #[must_use]
-    pub fn sentry_rotes(&self) -> Vec<&str> {
-        self.cards
-            .iter()
-            .filter_map(|entry| match entry {
+    pub fn rotes(&self) -> Vec<(&'static str, &str)> {
+        let mut named = Vec::new();
+        for entry in &self.cards {
+            match entry {
                 Entry::Play(Card {
                     play: Play::Sentry(rotes),
                     ..
-                }) => Some(rotes),
-                Entry::Play(_) | Entry::Pool { .. } => None,
-            })
-            .flatten()
-            .map(|(_, rote)| rote.as_str())
-            .collect()
+                }) => named.extend(
+                    rotes
+                        .iter()
+                        .map(|(_, rote)| (crate::sentry::SENTRY_BLUEPRINT, rote.as_str())),
+                ),
+                Entry::Play(Card {
+                    play: Play::Guns(guns),
+                    ..
+                }) => {
+                    for (gun, rotes) in guns {
+                        named.extend(rotes.iter().map(|(_, rote)| (gun.machine(), rote.as_str())));
+                    }
+                }
+                Entry::Play(_) | Entry::Pool { .. } => {}
+            }
+        }
+        named
     }
 
     /// The card a goal of `kind` that the advisor ranked by worth over time
@@ -264,7 +298,13 @@ pub(crate) struct Round {
     pub(crate) vouch: bool,
     /// Whether a true card writes the network.
     pub(crate) network: bool,
+    /// The guns' rotes by kind and grade, when a true card arms them.
+    pub(crate) guns: Option<Vec<Armed>>,
 }
+
+/// One kind of gun an `arm_guns` card arms, with its rote at each grade it
+/// lists, lowest first.
+pub(crate) type Armed = (Gun, Vec<(Grade, String)>);
 
 impl Round {
     /// Take one true card's play in its card's place.
@@ -277,6 +317,7 @@ impl Round {
             }
             Play::Vouch => self.vouch = true,
             Play::Network => self.network = true,
+            Play::Guns(guns) => self.guns = Some(guns.clone()),
             Play::Lone(lone) => {
                 let order = match lone {
                     Lone::CoverSeam(choose)
@@ -434,7 +475,7 @@ impl Kinds {
 
 #[cfg(test)]
 mod tests {
-    use super::{Claim, Kind, Kinds, Order, Reading, Steward, Walk};
+    use super::{Claim, Gun, Kind, Kinds, Order, Reading, Steward, Walk};
     use pharmakos_proto::gp::v1::Doctrine;
 
     /// The library's `easy.jsonc`, its whole-line comments left out, since
@@ -473,8 +514,17 @@ mod tests {
     fn easy_is_the_librarys_doctrine() {
         assert_eq!(Steward::of(&library_easy()), Ok(Steward::easy()));
         assert_eq!(
-            Steward::easy().sentry_rotes(),
-            ["sentry.basic", "sentry.kin"]
+            Steward::easy().rotes(),
+            [
+                ("sentry", "sentry.basic"),
+                ("sentry", "sentry.kin"),
+                ("core", "core.basic"),
+                ("core", "core.kin"),
+                ("autocannon", "autocannon.basic"),
+                ("autocannon", "autocannon.kin"),
+                ("mortar", "mortar.basic"),
+                ("mortar", "mortar.kin"),
+            ]
         );
     }
 
@@ -499,6 +549,12 @@ mod tests {
         assert_eq!(round.kinds, Kinds::all());
         assert!(round.vouch && round.network);
         assert_eq!(round.sentry.map(|rotes| rotes.len()), Some(2));
+        assert_eq!(
+            round
+                .guns
+                .map(|guns| guns.iter().map(|(gun, _)| *gun).collect::<Vec<_>>()),
+            Some(vec![Gun::Core, Gun::Autocannon, Gun::Mortar])
+        );
     }
 
     /// Each card is read by its own reading; a false pool reads none of its
@@ -616,6 +672,6 @@ mod tests {
                 .with(Kind::Generator)
         );
         assert!(round.network && !round.vouch);
-        assert_eq!(steward.sentry_rotes(), Vec::<&str>::new());
+        assert_eq!(steward.rotes(), Vec::<(&str, &str)>::new());
     }
 }

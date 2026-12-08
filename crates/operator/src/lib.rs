@@ -85,9 +85,11 @@ pub mod wire;
 
 mod candidates;
 mod compose;
+mod guns;
 mod network;
 mod playbook;
 mod price;
+mod reads;
 mod safe;
 mod sentry;
 mod situation;
@@ -145,6 +147,7 @@ pub use easy::{
     Advice, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,
 };
+pub use guns::GunsRound;
 pub use network::NetworkRound;
 pub use sentry::{
     SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryFault, SentryRound,

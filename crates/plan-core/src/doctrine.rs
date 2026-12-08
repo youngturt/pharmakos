@@ -14,8 +14,8 @@
 //! table's ([`crate::strings`]).
 
 use pharmakos_proto::doctrine::{
-    Card, Checked, Choose, Compare, Entry, Goal, Grade, Lone, Member, Op, Play, PoolOrder, Reading,
-    card_name,
+    Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, Lone, Member, Op, Play, PoolOrder,
+    Reading, card_name,
 };
 use pharmakos_proto::json::grammar::{Said, escaped};
 use pharmakos_proto::said;
@@ -106,6 +106,7 @@ fn play_words(play: &Play) -> Said {
         Play::Sentry(rotes) => sentry_words(rotes),
         Play::Vouch => Said::from(words::VOUCH),
         Play::Network => Said::from(words::NETWORK),
+        Play::Guns(guns) => guns_words(guns),
     }
 }
 
@@ -152,13 +153,46 @@ fn chooser(choose: Choose) -> &'static str {
 /// grade in force), so each is said from its grade and the next follows it
 /// with "then": `sentry.basic from the start, then sentry.kin once vouched`.
 fn sentry_words(rotes: &[(Grade, String)]) -> Said {
+    match running(rotes) {
+        Some(all) => said!("{}{}", words::SENTRY, all),
+        None => Said::from(words::SENTRY),
+    }
+}
+
+/// The guns an `arm_guns` card arms, each kind with its rote at each grade
+/// it lists, as a Sentry's are said: `the core's gun running core.basic from
+/// the start, then core.kin once vouched`, the kinds in the card's order.
+fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
+    let gun = |(gun, rotes): &(Gun, Vec<(Grade, String)>)| {
+        let kind = match gun {
+            Gun::Core => words::CORE_GUN,
+            Gun::Autocannon => words::AUTOCANNONS,
+            Gun::Mortar => words::MORTARS,
+        };
+        match running(rotes) {
+            Some(all) => said!("{}{}", kind, all),
+            None => Said::from(kind),
+        }
+    };
+    let mut listed = guns.iter().map(gun);
+    let Some(first) = listed.next() else {
+        return Said::from(words::ARM_GUNS);
+    };
+    let all = listed.fold(first, |head, gun| {
+        said!("{}{}{}", head, words::NEXT_GUN, gun)
+    });
+    said!("{}{}", words::ARM_GUNS, all)
+}
+
+/// `, running` and each rote with its grade, lowest first, or `None` for no
+/// rote. A rote runs from its grade until the next grade listed, so the next
+/// follows it with "then".
+fn running(rotes: &[(Grade, String)]) -> Option<Said> {
     let at = |(grade, rote): &(Grade, String)| said!("{} {}", escaped(rote), grade_words(*grade));
     let mut listed = rotes.iter().map(at);
-    let Some(first) = listed.next() else {
-        return Said::from(words::SENTRY);
-    };
+    let first = listed.next()?;
     let all = listed.fold(first, |head, rote| said!("{}{}{}", head, words::THEN, rote));
-    said!("{}{}{}", words::SENTRY, words::RUNNING, all)
+    Some(said!("{}{}", words::RUNNING, all))
 }
 
 /// From when a Sentry's rote runs.
@@ -282,7 +316,27 @@ mod tests {
             [
                 "1: raise a Sentry at the core, running sentry.basic from the start, then \
                  sentry.kin once vouched, then sentry.mark once commissioned.",
-                "2: vouch for the core by hand, at the Sentry's visit.",
+                "2: vouch for the core by hand, at the visits that install rotes there.",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_guns_name_their_rotes_at_each_grade() {
+        assert_eq!(
+            sentences(
+                r#"{"when": {"always": {}}, "play": {"arm_guns": {"site": {"kind": "CORE"},
+                    "guns": [{"machine": "core", "rotes": [
+                               {"grade": "UNKEYED", "rote": "core.basic"},
+                               {"grade": "VOUCHED", "rote": "core.kin"}]},
+                             {"machine": "mortar", "rotes": [
+                               {"grade": "UNKEYED", "rote": "mortar.basic"},
+                               {"grade": "COMMISSIONED", "rote": "mortar.mark"}]}]}}}"#
+            ),
+            [
+                "1: arm the guns at the core: the core's gun, running core.basic from the start, \
+              then core.kin once vouched; its mortars, running mortar.basic from the start, then \
+              mortar.mark once commissioned."
             ]
         );
     }

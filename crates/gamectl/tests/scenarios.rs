@@ -1497,6 +1497,19 @@ fn case_scenario(file: &str) -> String {
     )
 }
 
+/// The rotes Easy's doctrine names in a scratch library, and not
+/// `sentry.mark`, which the `marked` doctrine names.
+const EASYS_ROTES: [&str; 8] = [
+    "sentry.basic",
+    "sentry.kin",
+    "core.basic",
+    "core.kin",
+    "autocannon.basic",
+    "autocannon.kin",
+    "mortar.basic",
+    "mortar.kin",
+];
+
 /// A doctrine file a `builtin` seat names is read and checked when the
 /// scenario is: each way it can fail is said with its own reason, a
 /// doctrine the check refuses with the card it refuses, and a Sentry rote
@@ -1512,7 +1525,7 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
     let _ignored = std::fs::remove_dir_all(&base);
     let rotes = base.join("library").join("rotes");
     std::fs::create_dir_all(&rotes).expect("the scratch library");
-    for rote in ["sentry.basic", "sentry.kin"] {
+    for rote in EASYS_ROTES {
         std::fs::copy(
             root().join(format!("library/rotes/{rote}.jsonc")),
             rotes.join(format!("{rote}.jsonc")),
@@ -1592,7 +1605,7 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
         ),
         (
             "marked.jsonc",
-            "names the rote `sentry.mark`, which the library does not ship",
+            "names the rote `sentry.mark` for the machine `sentry`, which the library does not ship",
         ),
     ] {
         let refused = load(file).expect_err(file).message;

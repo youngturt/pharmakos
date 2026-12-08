@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// core.basic.jsonc: the core's gun's basic rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// What the core's gun runs where nothing was installed: one card that holds
+// its fire on whatever moves in its reach, so the gun stands down. The core's
+// gun stands from the match's first tick, before any visit could change its
+// rote, and a raw gun fires on your own units, so it starts stood down (the
+// owner's answer, decisions-log item 303). Arm it at a visit to the core:
+// install `core.kin` once the core is vouched. The same card as
+// `core.stand_down`. The core's gun runs off the bore and draws nothing,
+// stood down or not.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "core.basic",
+  "machine": "core",
+  "cards": [
+    {"label": "hold", "when": {"motion_in_reach": {}}, "act": {"hold_fire": {}}}
+  ]
+}

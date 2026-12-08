@@ -295,6 +295,28 @@ pub fn operator_rote_missing(rote: &str) -> String {
     )
 }
 
+/// A built-in seat's guns at the core were not armed: the gateway refused
+/// a call composing or checking their step, or answered one malformed (M3's
+/// `gun3`; decisions-log item 306).
+#[must_use]
+pub fn operator_guns_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the guns at the core, so none \
+         was armed this round."
+    )
+}
+
+/// A built-in seat's doctrine arms a gun with a rote the library does not
+/// list, so no gun at the core was armed (M3's `gun3`).
+#[must_use]
+pub fn operator_gun_rote_missing(rote: &str) -> String {
+    format!(
+        "The doctrine arms a gun with the rote {}, which the library does not list, so no gun \
+         at the core was armed this round.",
+        pharmakos_proto::json::grammar::quoted(rote)
+    )
+}
+
 /// A built-in seat's network rows were not written: the gateway refused a
 /// call composing or checking them, or answered one malformed (S4's slice
 /// 3; decisions-log item 271).

@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// core.mark.jsonc: the core's gun's marking rote (M3's `gun3`;
+// decisions-log items 290 (3), 299 and 306; holdfast.md, section 12).
+//
+// It does what the kin-mark rote does, and shares what it sees with your
+// network. A gun at a Commissioned Stake (on your roll, joined by whole
+// buried cable to another Stake on your roll) marks each stranger it
+// challenges and gets no answer from, and every gun on the same network that
+// runs a marking rote can fire on a marked stranger inside its gun's range.
+//
+// Card 1 marks a stranger moving in the reach for the network; a mark is a
+// signal, not a shot, so card 2 fires on the same beat. Card 2 fires on a
+// stranger moving in the reach. Card 3 fires on a stranger another gun of the
+// network marked, inside this gun's range. Card 4 holds the fire while one of
+// your own units that has answered stands in range.
+//
+// Cards 1 and 3 need Commissioned in force at the gun's Stake, and cards 2
+// and 4 need Vouched. At a Stake that is only Vouched, or set apart from the
+// network, cards 1 and 3 are skipped and the gun works as the kin-mark rote
+// does; at an Unkeyed Stake every card is skipped, and you are told.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "core.mark",
+  "machine": "core",
+  "cards": [
+    {"label": "mark a stranger", "when": {"unanswered_in_reach": {}}, "act": {"mark": {}}},
+    {"label": "a stranger moves", "when": {"unanswered_in_reach": {}}, "act": {"fire": {}}},
+    {"label": "a marked stranger", "when": {"marked_in_range": {}}, "act": {"fire": {}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

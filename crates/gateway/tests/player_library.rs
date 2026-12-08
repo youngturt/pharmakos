@@ -35,6 +35,37 @@ use support::{
     seat_token, text_of,
 };
 
+/// The shipped library's rotes, in its order (file-name order): every
+/// machine's basic, kin-mark, marking and stand-down rotes (M3's `gun3`,
+/// decisions-log item 306).
+const SHIPPED_ROTES: [&str; 16] = [
+    "autocannon.basic",
+    "autocannon.kin",
+    "autocannon.mark",
+    "autocannon.stand_down",
+    "core.basic",
+    "core.kin",
+    "core.mark",
+    "core.stand_down",
+    "mortar.basic",
+    "mortar.kin",
+    "mortar.mark",
+    "mortar.stand_down",
+    "sentry.basic",
+    "sentry.kin",
+    "sentry.mark",
+    "sentry.stand_down",
+];
+
+/// The shipped library's rotes, then `more`.
+fn shipped_then(more: &[&str]) -> Vec<String> {
+    SHIPPED_ROTES
+        .iter()
+        .chain(more)
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
 /// Where the rote sits in [`TEXT`].
 const POINTER: &str = "/declarative/route/0/interface/rows/0/install_rote/rote";
 
@@ -156,15 +187,11 @@ fn a_rote_saved_by_the_human_seat_is_listed_to_it_and_to_no_other_seat() {
     let (mine, _) = rote_names(&mut surface, 0);
     assert_eq!(
         mine,
-        ["sentry.basic", "sentry.kin", "sentry.mark", "my.kin"],
+        shipped_then(&["my.kin"]),
         "shipped first, then the player's"
     );
     let (theirs, _) = rote_names(&mut surface, 1);
-    assert_eq!(
-        theirs,
-        ["sentry.basic", "sentry.kin", "sentry.mark"],
-        "never another seat's"
-    );
+    assert_eq!(theirs, shipped_then(&[]), "never another seat's");
 }
 
 #[test]
@@ -231,11 +258,7 @@ fn every_refusal_is_typed_and_writes_nothing() {
         "INVALID_ARGUMENT"
     );
     let (names, _) = rote_names(&mut elsewhere, 0);
-    assert_eq!(
-        names,
-        ["sentry.basic", "sentry.kin", "sentry.mark"],
-        "no player's library here"
-    );
+    assert_eq!(names, shipped_then(&[]), "no player's library here");
 }
 
 #[test]
@@ -249,8 +272,8 @@ fn a_player_file_under_a_shipped_name_and_files_past_the_count_are_refused_said(
     )
     .unwrap();
     std::fs::write(rotes.join("big.jsonc"), " ".repeat(MAX_ROTE_FILE_BYTES + 1)).unwrap();
-    // Two shipped rotes, so this many more fills the listing, and two past it.
-    let room = MAX_LISTED_ROTES - 2;
+    // The shipped rotes, so this many more fills the listing, and two past it.
+    let room = MAX_LISTED_ROTES - SHIPPED_ROTES.len();
     for index in 0..room + 2 {
         let id = format!("r{index:03}");
         std::fs::write(rotes.join(format!("{id}.jsonc")), rote_file_of(&id, "x")).unwrap();
@@ -263,7 +286,7 @@ fn a_player_file_under_a_shipped_name_and_files_past_the_count_are_refused_said(
         [
             (String::from("too_large"), String::from("1")),
             (String::from("rote_id_taken"), String::from("1")),
-            (String::from("over_the_count"), String::from("3")),
+            (String::from("over_the_count"), String::from("2")),
         ]
     );
     assert_eq!(
@@ -387,19 +410,10 @@ fn the_advisor_sees_the_shipped_rotes_alone_and_saves_nothing() {
     let told = told.lock().expect("told").clone();
     assert_eq!(
         told,
-        [
-            "sentry.basic",
-            "sentry.kin",
-            "sentry.mark",
-            "save_rote: FORBIDDEN_SCOPE"
-        ],
+        shipped_then(&["save_rote: FORBIDDEN_SCOPE"]),
         "the shipped rotes alone"
     );
     assert!(!folder.join("rotes").join("advised.jsonc").exists());
     let (mine, _) = rote_names(&mut surface, 0);
-    assert_eq!(
-        mine,
-        ["sentry.basic", "sentry.kin", "sentry.mark", "my.kin"],
-        "the client's own"
-    );
+    assert_eq!(mine, shipped_then(&["my.kin"]), "the client's own");
 }
