@@ -624,6 +624,25 @@ const ENTRY_SYMBOL: &str = "gdext_rust_init";
 /// disagreed.
 const CLIENT_CHECK_SCENE: &str = "res://scenes/client_check.tscn";
 
+/// The line the client check prints, once, when every check passed.
+const CLIENT_CHECK_OK: &str = "[client-check] OK";
+
+/// How a GDScript error begins in Godot's log: a script that failed to parse
+/// or load, or a function that stopped part way on a runtime error. Godot
+/// prints the line and carries on, so a run's exit code and the scene's own
+/// verdict both miss it; every Godot run xtask makes fails on it
+/// ([`script_errors`]), as `.github/workflows/ci.yml`'s watch run and clean
+/// launches do.
+const SCRIPT_ERROR: &str = "SCRIPT ERROR";
+
+/// The lines of a Godot run's log that report a GDScript error
+/// ([`SCRIPT_ERROR`]), in the order printed.
+fn script_errors(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| line.starts_with(SCRIPT_ERROR))
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Step table
 // ---------------------------------------------------------------------------
@@ -3600,7 +3619,11 @@ fn step_screenshot(ctx: &Ctx) -> Result<Outcome, String> {
     let mut rendered: Vec<(&Shot, Result<png::Image, String>)> = Vec::new();
     for shot in SHOTS {
         let actual_path = workspace.target_dir.join(shot.actual);
-        let image = render_shot(ctx, &godot, &xvfb_run, shot, &actual_path);
+        let log_path = workspace
+            .target_dir
+            .join("screenshot")
+            .join(format!("{}.log", shot.name));
+        let image = render_shot(ctx, &godot, &xvfb_run, shot, &actual_path, &log_path);
         match &image {
             Ok(image) => {
                 let variance = image.red_variance()?;
@@ -3629,25 +3652,31 @@ fn step_screenshot(ctx: &Ctx) -> Result<Outcome, String> {
     }
 }
 
-/// Renders one shot to `actual_path` and decodes it. A stale PNG from an
-/// earlier run is removed first, so it can never pass for this one.
+/// Renders one shot to `actual_path` and decodes it, Godot's output written
+/// to `log_path` and printed. A stale PNG from an earlier run is removed
+/// first, so it can never pass for this one; a non-zero exit or any
+/// `SCRIPT ERROR` line in the log fails the shot, since a frame drawn past a
+/// GDScript error may show only what ran before it.
 fn render_shot(
     ctx: &Ctx,
     godot: &str,
     xvfb_run: &str,
     shot: &Shot,
     actual_path: &Path,
+    log_path: &Path,
 ) -> Result<png::Image, String> {
-    if let Some(parent) = actual_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("creating {}: {error}", parent.display()))?;
+    for path in [actual_path, log_path] {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("creating {}: {error}", parent.display()))?;
+        }
     }
     if actual_path.exists() {
         fs::remove_file(actual_path)
             .map_err(|error| format!("removing {}: {error}", actual_path.display()))?;
     }
-    run(
-        ctx,
+    let status = package::run_logged(
+        ctx.require_tools,
         xvfb_run,
         &[
             "-a".to_owned(),
@@ -3662,7 +3691,29 @@ fn render_shot(
             format!("--scene={}", shot.scene),
             format!("--shot={}", actual_path.to_string_lossy()),
         ],
+        &ctx.root,
+        &[],
+        log_path,
     )?;
+    let log = package::read_text(log_path)?;
+    for line in log.lines() {
+        println!("      | {line}");
+    }
+    if !status.success() {
+        return Err(format!(
+            "Godot failed ({}); its output is above and in {}",
+            describe_exit(status),
+            log_path.display()
+        ));
+    }
+    let errors = script_errors(&log);
+    if !errors.is_empty() {
+        return Err(format!(
+            "Godot printed {} {SCRIPT_ERROR} line(s) while it drew the shot: {}",
+            errors.len(),
+            errors.join(" | ")
+        ));
+    }
     let bytes = fs::read(actual_path).map_err(|error| {
         format!(
             "{} was not produced ({error}). Godot rendered nothing — check that the run was \
@@ -3747,10 +3798,12 @@ fn judge_shot(ctx: &Ctx, shot: &Shot, image: Result<png::Image, String>) -> Resu
 /// ([`client_env`]): never the machine's, whose `user://` is the owner's real
 /// game folder (decisions-log item 129 (4)).
 ///
-/// With `--check`, the headless client check runs afterwards and its exit code
-/// is the step's: that is where T12's "assert the caught-panic count is 0"
-/// lives, and where paths A and B are compared inside the engine rather than
-/// only under `cargo test`.
+/// With `--check`, the headless client check runs afterwards, its output
+/// written to `<target>/client-check/client-check.log` and printed, and the
+/// step fails on a non-zero exit, on any `SCRIPT ERROR` line, or on anything
+/// but one `[client-check] OK` line ([`judge_client_check`]): that is where
+/// T12's "assert the caught-panic count is 0" lives, and where paths A and B
+/// are compared inside the engine rather than only under `cargo test`.
 ///
 /// A missing project, missing metadata or a workspace without the client crate
 /// is a failure (decisions-log item 116 (6)(g)); macOS is the one skip.
@@ -3808,8 +3861,9 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
         )));
     }
 
-    run_with_env(
-        ctx,
+    let log_path = client_check_log(&workspace.target_dir);
+    let status = package::run_logged(
+        ctx.require_tools,
         &godot,
         &[
             "--headless".to_owned(),
@@ -3817,22 +3871,76 @@ fn step_stage_client(ctx: &Ctx) -> Result<Outcome, String> {
             GODOT_PROJECT_DIR.to_owned(),
             CLIENT_CHECK_SCENE.to_owned(),
         ],
+        &ctx.root,
         &environment,
-    )
-    .map_err(|error| {
-        format!(
-            "{error}\n      The client check failed inside Godot. Its own report is above: a \
-             non-zero caught-panic count means gdext caught a panic at a `#[func]` boundary and \
-             turned it into a healthy-looking result, which is the failure the counter exists \
-             to make visible (spike G1 section 10.12)."
-        )
-    })?;
+        &log_path,
+    )?;
+    let exit = if status.success() {
+        Ok(())
+    } else {
+        Err(describe_exit(status))
+    };
+    let log = package::read_text(&log_path)?;
+    for line in log.lines() {
+        println!("      | {line}");
+    }
+    judge_client_check(&exit, &log)?;
 
     Ok(Outcome::Done(format!(
         "{library} staged ({staged_bytes} bytes, carries `{ENTRY_SYMBOL}`); {import_note}; the \
-         headless client check passed with no caught panics, with Godot's user folders under {}",
-        data.display()
+         headless client check passed with no caught panics and no GDScript error, with \
+         Godot's user folders under {} and its log at {}",
+        data.display(),
+        log_path.display()
     )))
+}
+
+/// The client check's log: `<target>/client-check/client-check.log`, beside
+/// its user folders and outside them, so emptying them keeps it.
+fn client_check_log(target_dir: &Path) -> PathBuf {
+    target_dir.join("client-check").join("client-check.log")
+}
+
+/// The client check's verdict from its exit (`Err` naming a non-zero one) and
+/// its log: every failure is said, not only the first. A non-zero exit is the
+/// check's own verdict; a `SCRIPT ERROR` line is one Godot printed and went on
+/// past, which the scene's verdict cannot see (a check script that failed to
+/// load, or a function that stopped part way and left its checks unrun); and
+/// a clean exit without exactly one `[client-check] OK` is a run that never
+/// reached its end.
+fn judge_client_check(exit: &Result<(), String>, log: &str) -> Result<(), String> {
+    let mut failures: Vec<String> = Vec::new();
+    if let Err(exit) = exit {
+        failures.push(format!(
+            "the client check failed inside Godot ({exit}). Its own report is above: a \
+             non-zero caught-panic count means gdext caught a panic at a `#[func]` boundary and \
+             turned it into a healthy-looking result, which is the failure the counter exists \
+             to make visible (spike G1 section 10.12)."
+        ));
+    }
+    let errors = script_errors(log);
+    if !errors.is_empty() {
+        failures.push(format!(
+            "the client check printed {} {SCRIPT_ERROR} line(s): Godot went on past a GDScript \
+             error, so a check may not have run at all: {}",
+            errors.len(),
+            errors.join(" | ")
+        ));
+    }
+    let ok = log
+        .lines()
+        .filter(|line| line.starts_with(CLIENT_CHECK_OK))
+        .count();
+    if exit.is_ok() && ok != 1 {
+        failures.push(format!(
+            "the client check exited cleanly and printed {ok} `{CLIENT_CHECK_OK}` lines, not one"
+        ));
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n      "))
+    }
 }
 
 /// The client check's own user folders: `<target>/client-check/data/`.
@@ -5818,6 +5926,60 @@ fn line_at(bytes: &[u8], offset: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clean run with its one OK line passes; a GDScript error fails it even
+    /// when the scene exits 0 and says OK, and every failure is said at once.
+    #[test]
+    fn the_client_check_fails_on_a_gdscript_error_whatever_its_exit() {
+        let clean = "[client-check] upload path: a\n[client-check] OK\n";
+        assert_eq!(judge_client_check(&Ok(()), clean), Ok(()));
+
+        let errored = "[client-check] upload path: a\n\
+            SCRIPT ERROR: Invalid call. Nonexistent function 'x' in base 'Nil'.\n   \
+            at: _check_the_sound (res://scripts/client_check.gd:812)\n\
+            SCRIPT ERROR: Parse Error: Identifier \"y\" not declared in the current scope.\n\
+            [client-check] OK\n";
+        let error = judge_client_check(&Ok(()), errored).expect_err("a script error fails it");
+        assert!(error.contains("printed 2 SCRIPT ERROR line(s)"), "{error}");
+        assert!(error.contains("Nonexistent function 'x'"), "{error}");
+        assert!(error.contains("Identifier \"y\""), "{error}");
+        assert!(!error.contains("caught-panic"), "{error}");
+
+        let both = judge_client_check(&Err("exit code 1".to_owned()), errored)
+            .expect_err("a failed exit fails it");
+        assert!(both.contains("(exit code 1)"), "{both}");
+        assert!(both.contains("caught-panic"), "{both}");
+        assert!(both.contains("printed 2 SCRIPT ERROR"), "{both}");
+    }
+
+    /// A clean exit must carry exactly one OK line: none is a run that never
+    /// reached its end, and two is not one check's report.
+    #[test]
+    fn the_client_check_needs_one_ok_line_on_a_clean_exit() {
+        let none = judge_client_check(&Ok(()), "[client-check] upload path: a\n")
+            .expect_err("no OK line fails it");
+        assert!(
+            none.contains("printed 0 `[client-check] OK` lines"),
+            "{none}"
+        );
+        let two = judge_client_check(&Ok(()), "[client-check] OK\n[client-check] OK\n")
+            .expect_err("two OK lines fail it");
+        assert!(two.contains("printed 2"), "{two}");
+        // A failed exit is said for itself, not again as a missing OK line.
+        let failed = judge_client_check(&Err("exit code 1".to_owned()), "")
+            .expect_err("a failed exit fails it");
+        assert!(!failed.contains("lines, not one"), "{failed}");
+    }
+
+    /// Only a line that begins with the marker is a GDScript error: a line
+    /// that quotes it, or Godot's engine `ERROR:` lines, are not.
+    #[test]
+    fn a_script_error_is_a_line_that_begins_with_the_marker() {
+        let log = "SCRIPT ERROR: a\r\n[check] said SCRIPT ERROR in passing\n\
+            ERROR: engine\n USER ERROR: pushed\nSCRIPT ERROR: b";
+        assert_eq!(script_errors(log), ["SCRIPT ERROR: a", "SCRIPT ERROR: b"]);
+        assert!(script_errors("").is_empty());
+    }
 
     #[test]
     fn reads_names_features_and_bins_from_metadata() {

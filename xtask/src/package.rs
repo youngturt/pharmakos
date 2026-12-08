@@ -63,8 +63,8 @@ use crate::{
     CLIENT_PACKAGE, CLIENT_STAGE_DIR, Ctx, ENTRY_SYMBOL, GDEXTENSION_FILE, GODOT_PROJECT_DIR,
     ProcessCargo, SCENARIO_BIN, child_command, colour, contains_bytes, describe_exit, find_bytes,
     first_difference, godot_program, import_project, metadata, print_diagnostic,
-    refuse_codegen_variables, render_command, resolved, run, scenario, sim_graph, tool_available,
-    walk, zip,
+    refuse_codegen_variables, render_command, resolved, run, scenario, script_errors, sim_graph,
+    tool_available, walk, zip,
 };
 
 /// The version string every zip carries: the one source (decisions-log item 142).
@@ -570,7 +570,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| format!("reading {}: {error}", path.display()))
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
+pub(crate) fn read_text(path: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&read(path)?).replace("\r\n", "\n"))
 }
 
@@ -837,7 +837,7 @@ fn build(ctx: &Ctx, platform: &Platform) -> Result<(PathBuf, PathBuf), String> {
 }
 
 /// Runs a command with its standard output and error both written to `log`.
-fn run_logged(
+pub(crate) fn run_logged(
     require_tools: bool,
     program: &str,
     args: &[String],
@@ -1018,10 +1018,7 @@ fn judge_smoke(status: ExitStatus, log: &str) -> Result<String, String> {
     for line in log.lines() {
         println!("      | {line}");
     }
-    let errors: Vec<&str> = log
-        .lines()
-        .filter(|line| line.starts_with("SCRIPT ERROR"))
-        .collect();
+    let errors = script_errors(log);
     let ok = log
         .lines()
         .filter(|line| line.starts_with(SMOKE_OK))

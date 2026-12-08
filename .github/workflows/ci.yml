@@ -1300,7 +1300,8 @@ jobs:
         # round 2's Lull comes back with the notebook, the drafts and the carried draft's
         # bytes. Across both hosts it asserts no caught panic, no dropped connection and no
         # refused call, and that both hosts exited.
-        # The scene's exit code is the verdict, and its one OK line names both hosts' pids.
+        # The scene's exit code is the verdict, with no SCRIPT ERROR line in its log, and its
+        # one OK line names both hosts' pids.
         #
         # This step is also where OS.execute_with_pipe is confirmed on Linux: the
         # owner measured it on Windows only (item 108 (2)).
@@ -1324,6 +1325,12 @@ jobs:
           if [ "${status}" -ne 0 ]; then
             echo "::error::the headless watch run failed (exit ${status}); its report is above"
             exit "${status}"
+          fi
+          # A GDScript error Godot printed and went on past fails the run, though the scene
+          # exited 0: a leg may have stopped part way (`script_errors` in xtask/src/main.rs).
+          if grep -q '^SCRIPT ERROR' watch_check.log; then
+            echo "::error::the headless watch run printed $(grep -c '^SCRIPT ERROR' watch_check.log) SCRIPT ERROR line(s); they are above"
+            exit 1
           fi
           grep -q '^\[watch-check\] OK' watch_check.log
 
@@ -2082,6 +2089,14 @@ jobs:
             echo "::error::the smoke check failed (exit ${status})"
             exit "${status}"
           fi
+          # A GDScript error Godot printed and went on past fails the run, as xtask's
+          # Godot runs do (`script_errors` in xtask/src/main.rs). The log may not have been
+          # printed, so only the line numbers are named.
+          errors="$(grep -c '^SCRIPT ERROR' smoke.log || true)"
+          if [ "${errors}" -ne 0 ]; then
+            echo "::error::the smoke check printed ${errors} SCRIPT ERROR line(s), on line(s) $(grep -n '^SCRIPT ERROR' smoke.log | cut -d: -f1 | paste -sd, -)"
+            exit 1
+          fi
           grep -q '^\[smoke\] OK' smoke.log
 
       - name: No gamectl is left once the game has exited
@@ -2168,6 +2183,14 @@ jobs:
           if [ "${status}" -ne 0 ]; then
             echo "::error::the smoke check failed (exit ${status})"
             exit "${status}"
+          fi
+          # A GDScript error Godot printed and went on past fails the run, as xtask's
+          # Godot runs do (`script_errors` in xtask/src/main.rs). The log may not have been
+          # printed, so only the line numbers are named.
+          errors="$(grep -c '^SCRIPT ERROR' smoke.log || true)"
+          if [ "${errors}" -ne 0 ]; then
+            echo "::error::the smoke check printed ${errors} SCRIPT ERROR line(s), on line(s) $(grep -n '^SCRIPT ERROR' smoke.log | cut -d: -f1 | paste -sd, -)"
+            exit 1
           fi
           grep -q '^\[smoke\] OK' smoke.log
 
