@@ -583,3 +583,30 @@ spend more than the seat has." in the seven cases that raise it (`budget_128_sen
 and the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and `save_round_one`
 goldens and the wizard's five reports moved by the version and the hash alone. A save stamped by
 `0.1.0-s4.8` does not resume, its verifier stamp refused.
+
+**Every gun is read (`VERIFIER_VERSION` 0.1.0-s4.10; decisions-log item 305).** Every
+`report_hash` moved, by the verifier's version (input 4); `REPORT_HASH_DOMAIN` did not move, and
+the snapshot's encoding is unchanged. The danger warnings now read the autocannon's and the
+mortar's reach and the core's gun as well as the Sentry's arc, so the five cases that raise an
+autocannon beside a beacon of the seat's own gain a `W0710` on it
+(`a_recycle_of_a_structure_this_playbook_builds`, `e0422_a_target_on_an_earlier_sites_column`,
+`e0422_a_target_on_its_own_beacons_column`, `w0503_a_recycle_in_the_visit_that_writes_its_target`
+and `w0714_two_targets_one_step_writes_on_one_column`): until `gun3` ships the sparing rotes, a
+raw autocannon fires on the seat's own moving units (item 302 (12)). Every Sentry's message is
+unchanged. The beginner words of `W0710` to `W0713` and `W0715`, which now speak of any gun, moved
+in `w0710_a_sentrys_arc_over_a_beacon`, `w0711_a_sentrys_arc_over_a_haul`,
+`w0713_a_sentrys_arc_over_a_build_site`, `w0715_a_sentrys_arc_over_a_cable_run`,
+`budget_128_cards` and `budget_128_sentries`, and `W0504`'s ("where the gun reads it") in
+`w0504_a_rote_above_its_stakes_grade` and `e0522_a_sentry_reading_its_reach`. The input of
+`w0713_a_sentrys_arc_over_a_build_site` changed: its Build site is a generator, where it was an
+autocannon, so that it raises only the Sentry's warning. One case is new,
+`i0008_a_mortar_that_spares_its_own`, on its own snapshot (`STAKE_CASES`, `stake_snapshot`: one
+unkeyed Stake of the seat's own at a known place) and in the cable fixture's scope, where that
+Stake is entered, both of which `crates/bench/src/quick.rs` restates. Its visit vouches the Stake
+before it installs the kin rote, because `I0008` is said only of a gun whose rote may fire at its
+Stake's grade, and the kin rote's firing card waits for a vouch. The
+catalogue gains `I0008`, and the templates of the arc warnings, `W0504` and `W0505` gain their
+gun's words, as does the docs reference. The gateway's `demo_*_verify`, `sighting_verify` and
+`save_round_one` goldens and the wizard's five reports moved by the version and the hash alone,
+and `get_vocabulary` gains each library rote's `spares` and the autocannon's and the mortar's
+reach and blast. A save stamped by `0.1.0-s4.9` does not resume, its verifier stamp refused.

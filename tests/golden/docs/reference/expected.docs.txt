@@ -1125,7 +1125,7 @@ gp.v1.StewardPool.Order
 
 ## Diagnostics
 
-143 codes. A code is language-neutral, append-only and never
+144 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1563,11 +1563,11 @@ W0503  WARNING  settings and recycle  raised at: lint
   A recycle names a structure the visited beacon already has. Check the structure's column on the map.
 
 W0504  WARNING  settings and recycle  raised at: semantics
-  this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.
-  Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the Sentry reads it.
+  this rote's cards from card {first} on that need `{id}` to be Vouched ({count} in all) are skipped by {machines} there until it is, and it may not be when this row runs; they read on down the list.
+  Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it.
 
 W0505  WARNING  settings and recycle  raised at: semantics
-  this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.
+  this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by {machines} there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.
   Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are.
 
 W0506  WARNING  settings and recycle  raised at: semantics
@@ -1639,28 +1639,28 @@ W0709  WARNING  schedule, conflicts and staleness  raised at: semantics
   This Attack beacon's raiders wait until your side has recently seen an enemy beacon, then raid the nearest one. Scouts help them find one sooner.
 
 W0710  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. One of your beacons may be in front of this Sentry, and your drones come and go there.
+  {gun}{until}, and {what} may stand in {area}; {kind} fires on whatever moves {aims}, your own units included, unless its rote spares them.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.
 
 W0711  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may cross its arc; your mining drones walk it, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your mining drones walk between their beacon and the seam, and that walk may pass in front of this Sentry.
+  {gun}{until}, and {what} may cross {area}; your mining drones walk it, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.
 
 W0712  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may cross its arc; under these rules a Sentry fires on its own seat's Keybearer, unless its rote spares it.
-  Under this match's rules a Sentry fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass in front of this Sentry.
+  {gun}{until}, and {what} may cross {area}; under these rules {kind} fires on its own seat's Keybearer, unless its rote spares it.
+  Under this match's rules a gun fires on its own Keybearer, unless its rote spares it. Your Keybearer's walk may pass where this gun fires.
 
 W0713  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may lie in its arc; your build drones walk to it and work there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk to each Build site and work there, and one of them may be in front of this Sentry.
+  {gun}{until}, and {what} may lie in {area}; your build drones walk to it and work there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.
 
 W0714  WARNING  schedule, conflicts and staleness  raised at: lint
   this Build target names column {x}, {y}, as an earlier Build target of this step does; a seat holds one Build target other than a wall on a column, so this one is not written.
   Two buildings cannot share a column. Move one of them to a column of its own.
 
 W0715  WARNING  schedule, conflicts and staleness  raised at: lint
-  {sentry}{until}, and {what} may lie in its arc; your build drones lay a cable along its run and mend it there, and a Sentry fires on whatever moves in the quarter in front of it, unless its rote spares your units.
-  A Sentry running the basic rote fires on anything that moves in front of it, your own drones included; a rote that challenges first, such as `sentry.kin`, spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be in front of this Sentry.
+  {gun}{until}, and {what} may lie in {area}; your build drones lay a cable along its run and mend it there, and {kind} fires on whatever moves {aims}, unless its rote spares your units.
+  A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk the line between the two Stakes to lay the cable, and part of it may be where this gun fires.
 
 W0716  WARNING  schedule, conflicts and staleness  raised at: lint
   `{id}` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.
@@ -1701,6 +1701,10 @@ I0006  INFO  information  raised at: structure
 I0007  INFO  information  raised at: the report builder
   {count} more `{code}` not listed: a report lists at most {max} of one code one by one{budget}.{verdict}
   Not shown: {count} more `{code}`. {next}
+
+I0008  INFO  information  raised at: lint
+  {gun} runs a rote that spares your units, but {what} may lie in {area}; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.
+  A shell that bursts hurts everything near where it lands. This gun's rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.
 
 ## Shipped doctrines (library/doctrines)
 

@@ -43,6 +43,17 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Saves are format version 10.** A match saved by `0.4.0-m2` or earlier does not load in this
   build, and its private replay does not play back: the world a save holds changed, and the save
   is refused by its stamp. Finish or abandon an older match before upgrading.
+- **The Ledger warns about every gun.** The warnings for a Sentry whose arc covers your
+  beacons, hauls, Build sites, cables or Keybearer now cover the autocannon's and the mortar's
+  reach as well. They also cover the core gun, once a visit gives it a rote that fires. Each
+  warning names the gun. Its Fix installs that gun's kin rote, which challenges before it fires,
+  or puts the kin rote in place of the rote the warned row installs. A mortar whose rote spares
+  your units, and may fire, still gets a note when your beacons, structures or other assets lie
+  within its shell's blast, because a shell aimed at an enemy beside them can hit them too.
+  Reports are verifier `0.1.0-s4.10`.
+- **The game now tells the editor more about guns.** It sends the grades at which each library
+  rote spares your own units, each gun's reach, and the mortar's blast. The editor does not
+  show these yet.
 
 ### Fixes
 

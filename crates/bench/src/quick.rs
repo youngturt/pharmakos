@@ -14,7 +14,7 @@
 //! integration test, which no other crate can import, so [`fixture_scope`],
 //! [`map_scope`], [`MAP_CASES`], [`fixture_snapshot`], [`short_scope`],
 //! [`SHORT_CASES`], [`segment_snapshot`], [`SEGMENT_CASES`], [`sight_scope`] and
-//! [`SIGHT_CASES`] restate it, and
+//! [`SIGHT_CASES`] (with the net, cable and Stake cases' own) restate it, and
 //! `tests/harness.rs` (`every_case_under_the_bench_fixture_is_its_committed_report`)
 //! holds the restatement to the committed reports: every
 //! case's report under this fixture must equal its `expected.report.json` byte
@@ -490,6 +490,7 @@ pub const CABLE_CASES: &[&str] = &[
     "w0718_a_cable_run_under_a_stake",
     "w0506_a_vouch_at_a_selector",
     "e0521_a_commission_at_an_entered_stake_with_no_vouch",
+    "i0008_a_mortar_that_spares_its_own",
 ];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
@@ -582,6 +583,43 @@ pub const NET_CASES: &[&str] = &[
     "a_commission_at_a_selector_turns_the_roll_warnings_off",
 ];
 
+/// The snapshot the cases [`STAKE_CASES`] name are checked against, as
+/// `crates/verifier/tests/verifier.rs` writes it in `stake_snapshot`: one
+/// Stake of the seat's own, unkeyed, at a known place, so that a gun homed
+/// there has a column to read from (M3's `gun2`).
+///
+/// # Errors
+///
+/// [`Error::Codec`] when the snapshot does not encode.
+pub fn stake_snapshot() -> Result<Vec<u8>, Error> {
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7],
+        beacon_seat: vec![0],
+        beacon_hp: vec![100],
+        beacon_free: vec![0],
+        beacon_ordinal: vec![1],
+        beacon_pressed: vec![0],
+        beacon_pos: vec![
+            Fx::from_voxels(80).raw(),
+            Fx::from_voxels(11).raw(),
+            Fx::from_voxels(55).raw(),
+        ],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .map_err(|error| Error::Codec {
+        what: "encoding the Stake snapshot".to_owned(),
+        reason: error.to_string(),
+    })
+}
+
+/// The cases checked against [`stake_snapshot`], as
+/// `crates/verifier/tests/verifier.rs` lists them in `STAKE_CASES`.
+pub const STAKE_CASES: &[&str] = &["i0008_a_mortar_that_spares_its_own"];
+
 /// Everything one QUICK call is a function of, apart from the playbook.
 #[derive(Debug)]
 pub struct Fixture {
@@ -595,17 +633,20 @@ pub struct Fixture {
     snapshot: Vec<u8>,
     segment_snapshot: Vec<u8>,
     net_snapshot: Vec<u8>,
+    stake_snapshot: Vec<u8>,
 }
 
 impl Fixture {
     /// The committed rules table, [`fixture_scope`], [`map_scope`],
     /// [`short_scope`], [`sight_scope`], [`cable_scope`], [`net_scope`],
-    /// [`fixture_snapshot`], [`segment_snapshot`] and [`net_snapshot`].
+    /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
+    /// [`stake_snapshot`].
     ///
     /// # Errors
     ///
     /// As [`committed_rules`], [`cable_scope`], [`net_scope`],
-    /// [`fixture_snapshot`], [`segment_snapshot`] and [`net_snapshot`].
+    /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
+    /// [`stake_snapshot`].
     pub fn committed(root: &Path) -> Result<Fixture, Error> {
         Ok(Fixture {
             rules: committed_rules(root)?,
@@ -618,6 +659,7 @@ impl Fixture {
             snapshot: fixture_snapshot()?,
             segment_snapshot: segment_snapshot()?,
             net_snapshot: net_snapshot()?,
+            stake_snapshot: stake_snapshot()?,
         })
     }
 
@@ -644,13 +686,16 @@ impl Fixture {
 
     /// The snapshot a case is checked against: [`segment_snapshot`] for the
     /// cases [`SEGMENT_CASES`] names, [`net_snapshot`] for [`NET_CASES`],
-    /// [`fixture_snapshot`] for every other.
+    /// [`stake_snapshot`] for [`STAKE_CASES`], [`fixture_snapshot`] for
+    /// every other.
     #[must_use]
     pub fn snapshot_for(&self, case: &Case) -> &[u8] {
         if SEGMENT_CASES.contains(&case.name.as_str()) {
             &self.segment_snapshot
         } else if NET_CASES.contains(&case.name.as_str()) {
             &self.net_snapshot
+        } else if STAKE_CASES.contains(&case.name.as_str()) {
+            &self.stake_snapshot
         } else {
             &self.snapshot
         }

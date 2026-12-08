@@ -63,7 +63,7 @@ use crate::viewfeed::{ShellKey, Sight, VIEW_PAGE_BYTES, ViewFeed, WallKey};
 const KIND_ENUM: &str = "gp.api.v1.ViewEntity.Kind";
 
 /// The grade enum's full name, for its wire spelling (S4's slice 2).
-const GRADE_ENUM: &str = "gp.api.v1.ViewEntity.Grade";
+pub(super) const GRADE_ENUM: &str = "gp.api.v1.ViewEntity.Grade";
 
 impl Surface {
     /// `get_view`: terrain and entities, as this viewer may see them.
@@ -383,7 +383,7 @@ struct Holdfast {
 }
 
 /// A grade's proto name, the wire spelling's source.
-const fn grade_proto_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
+pub(super) const fn grade_proto_name(grade: pharmakos_sim::holdfast::Grade) -> &'static str {
     match grade {
         pharmakos_sim::holdfast::Grade::Unkeyed => "UNKEYED",
         pharmakos_sim::holdfast::Grade::Vouched => "VOUCHED",

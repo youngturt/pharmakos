@@ -128,6 +128,12 @@ pub struct Limits {
     beacon_sphere_radius_voxels: i32,
     wall_min_height_voxels: i32,
     sentry_range_voxels: i32,
+    autocannon_range_voxels: i32,
+    mortar_range_voxels: i32,
+    core_range_voxels: i32,
+    autocannon_blast_voxels: Option<i32>,
+    mortar_blast_voxels: Option<i32>,
+    core_blast_voxels: Option<i32>,
     sentry_fires_on_own_keybearer: bool,
 }
 
@@ -166,6 +172,20 @@ impl Limits {
             .as_ref()
             .and_then(|sentry| sentry.weapon.as_ref())
             .ok_or(RulesGap::MissingBlock("structures.sentry.weapon"))?;
+        let autocannon_gun = structures
+            .autocannon
+            .as_ref()
+            .and_then(|autocannon| autocannon.weapon.as_ref())
+            .ok_or(RulesGap::MissingBlock("structures.autocannon.weapon"))?;
+        let mortar_gun = structures
+            .mortar
+            .as_ref()
+            .and_then(|mortar| mortar.weapon.as_ref())
+            .ok_or(RulesGap::MissingBlock("structures.mortar.weapon"))?;
+        let core_gun = beacon
+            .core_weapon
+            .as_ref()
+            .ok_or(RulesGap::MissingBlock("beacon.core_weapon"))?;
 
         Ok(Limits {
             size_budget_units: verifier.size_budget_units,
@@ -190,6 +210,27 @@ impl Limits {
             sentry_range_voxels: signed(
                 "structures.sentry.weapon.range_voxels",
                 sentry_gun.range_voxels,
+            )?,
+            autocannon_range_voxels: signed(
+                "structures.autocannon.weapon.range_voxels",
+                autocannon_gun.range_voxels,
+            )?,
+            mortar_range_voxels: signed(
+                "structures.mortar.weapon.range_voxels",
+                mortar_gun.range_voxels,
+            )?,
+            core_range_voxels: signed("beacon.core_weapon.range_voxels", core_gun.range_voxels)?,
+            autocannon_blast_voxels: blast(
+                "structures.autocannon.weapon.projectile.splash_radius_voxels",
+                autocannon_gun,
+            )?,
+            mortar_blast_voxels: blast(
+                "structures.mortar.weapon.projectile.splash_radius_voxels",
+                mortar_gun,
+            )?,
+            core_blast_voxels: blast(
+                "beacon.core_weapon.projectile.splash_radius_voxels",
+                core_gun,
             )?,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
         })
@@ -274,6 +315,55 @@ impl Limits {
         self.sentry_range_voxels
     }
 
+    /// How far an autocannon's gun reaches, in voxels
+    /// (`structures.autocannon.weapon.range_voxels`): the radius of its
+    /// danger area, which the Ledger's warnings read (M3's `gun2`).
+    #[must_use]
+    pub const fn autocannon_range_voxels(&self) -> i32 {
+        self.autocannon_range_voxels
+    }
+
+    /// How far a mortar's gun reaches, in voxels
+    /// (`structures.mortar.weapon.range_voxels`).
+    #[must_use]
+    pub const fn mortar_range_voxels(&self) -> i32 {
+        self.mortar_range_voxels
+    }
+
+    /// How far round where an autocannon's shell lands its blast reaches, in
+    /// voxels (`structures.autocannon.weapon.projectile.splash_radius_voxels`),
+    /// or `None` when its weapon fires no shell: the sim bursts a shell of any
+    /// weapon whose row has a projectile, so the Ledger reads it from the row
+    /// and not from the kind.
+    #[must_use]
+    pub const fn autocannon_blast_voxels(&self) -> Option<i32> {
+        self.autocannon_blast_voxels
+    }
+
+    /// How far round where a mortar's shell lands its blast reaches, in
+    /// voxels (`structures.mortar.weapon.projectile.splash_radius_voxels`),
+    /// or `None` when its weapon fires no shell: its danger area is its reach
+    /// widened by this.
+    #[must_use]
+    pub const fn mortar_blast_voxels(&self) -> Option<i32> {
+        self.mortar_blast_voxels
+    }
+
+    /// How far round where a core gun's shell lands its blast reaches, in
+    /// voxels (`beacon.core_weapon.projectile.splash_radius_voxels`), or
+    /// `None` when it fires no shell.
+    #[must_use]
+    pub const fn core_blast_voxels(&self) -> Option<i32> {
+        self.core_blast_voxels
+    }
+
+    /// How far a core's gun reaches, in voxels
+    /// (`beacon.core_weapon.range_voxels`).
+    #[must_use]
+    pub const fn core_range_voxels(&self) -> i32 {
+        self.core_range_voxels
+    }
+
     /// Whether a Sentry fires on its own seat's Keybearer
     /// (`structures.sentry_fires_on_own_keybearer`; decisions-log item 229,
     /// point 70). Only then is the commander's route a hazard in a Sentry's
@@ -303,6 +393,18 @@ impl Limits {
 /// (AGENTS.md section 4.3).
 fn signed(field: &'static str, value: u32) -> Result<i32, RulesGap> {
     i32::try_from(value).map_err(|_| RulesGap::OutOfRange { field, value })
+}
+
+/// A weapon's shell's blast radius, when its row has a projectile.
+fn blast(
+    field: &'static str,
+    weapon: &pharmakos_proto::gp::v1::rules_table::Weapon,
+) -> Result<Option<i32>, RulesGap> {
+    weapon
+        .projectile
+        .as_ref()
+        .map(|shell| signed(field, shell.splash_radius_voxels))
+        .transpose()
 }
 
 #[cfg(test)]

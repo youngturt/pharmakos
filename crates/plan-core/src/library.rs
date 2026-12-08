@@ -268,6 +268,10 @@ pub struct LibraryRote {
     /// `{"install_rote":{"rote":{...}}}`, which a client appends to a visit
     /// as it is.
     pub row_json: String,
+    /// The grades of holdfast in force, rising, at which its cards spare the
+    /// seat's own units, by the verifier's one definition
+    /// ([`pharmakos_verifier::rote_spares`]; `VocabularyEntry.spares`).
+    pub spares: Vec<pharmakos_sim::holdfast::Grade>,
 }
 
 /// The library's rotes and the files it refused, by name and reason
@@ -521,6 +525,7 @@ fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
         title: crate::render::rote_words(&rote),
         machine: rote.machine.clone(),
         row_json: compact(&row),
+        spares: pharmakos_verifier::rote_spares(&rote),
     })
 }
 

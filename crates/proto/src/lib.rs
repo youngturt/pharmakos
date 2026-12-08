@@ -176,6 +176,7 @@ pub mod json;
 pub mod library;
 pub mod scope;
 pub mod transport;
+pub mod vocabulary;
 
 mod wire;
 

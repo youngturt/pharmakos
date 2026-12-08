@@ -37,10 +37,10 @@
       "beginner": "There is no rule by that name in this playbook."
     }
   ],
-  "report_hash": "793Gaaamsqs=",
+  "report_hash": "hw6q7emV6bc=",
   "rules_hash": "fDzm/Zy9qFY=",
   "plan_fingerprint": "74c60TB+NQ0=",
-  "verifier_version": "0.1.0-s4.9",
+  "verifier_version": "0.1.0-s4.10",
   "size_units": 3,
   "size_budget": 128
 }
