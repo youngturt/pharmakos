@@ -9,7 +9,8 @@
 // gun stands from the match's first tick, before any visit could change its
 // rote, and a raw gun fires on your own units, so it starts stood down (the
 // owner's answer, decisions-log item 303). Arm it at a visit to the core:
-// install `core.kin` once the core is vouched. The same card as
+// install `core.kin` once the core is vouched, or `core.raw` at any grade,
+// which fires on your own units too. The same card as
 // `core.stand_down`. The core's gun runs off the bore and draws nothing,
 // stood down or not.
 //

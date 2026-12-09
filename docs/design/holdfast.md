@@ -579,12 +579,18 @@ the AI play harness and the defeat rule (`s4-plan.md`):
 
 ## 18. What is true only later, said plainly
 
-- **Until every gun runs cards (S4's second half), holdfast governs only the Sentry.** The
-  autocannon still identifies friends perfectly and for free, so a player can win without
-  vouching anything, and often should. The owner accepted this (item 229, point 51). The three
-  towers proves the mechanics (cards, friendly fire, press, Challenge, cable, Mark, the recap's
-  trace) on one tower; it does not yet make trust decide matches. What a Sentry buys in the
-  milestone is its price (a cheaper tower, a rules row) and the player's own cards.
+- **From M3, every gun runs cards** (decisions-log items 299 and 302 to 307). Until then holdfast
+  governed only the Sentry, and the autocannon identified friends perfectly and for free, so a
+  player could win without vouching anything (the owner accepted this for the three towers, item
+  229, point 51). Now the autocannon, the mortar and the core's gun fire through rotes as the
+  Sentry does: a gun runs its basic rote until a visit installs another, and at an Unkeyed Stake
+  only raw cards run, which fire on the seat's own as readily as on a stranger (its Keybearer
+  apart, item 300 (1)). The core's gun
+  starts stood down (item 303). In M3's re-run of the "never vouch" arena, Easy won 29 of 40
+  matches against an arm that never vouches, where at M1 each won 20; the arm's core gun, given a
+  raw rote, stood down every round, because Easy's traffic rule found the seat's own traffic in
+  its reach (decisions-log items 264 (4) and 310).
+  That is one arena's development evidence, not tuned on.
 - **Until surety and radio, a higher grade is an upgrade, not a trade.** In the three towers
   Vouched costs seconds and exposes nothing, so a player vouches every Stake the route passes. The
   decisions are in facing, in the cards (fire at once, or challenge and wait) and in where cable is
@@ -626,9 +632,12 @@ apart ("The senses of 'mark'").
 **Known weak points.** Each is measured by the AI play harness before its slice closes
 (`s4-plan.md`, section 7).
 
-1. **A Sentry stands beside guns that still identify perfectly** (section 18), so a player may
-   never build one, and "never vouch" may be the best line in the milestone. The cure is that
-   every gun runs a rote, which is S4's second half.
+1. **A Sentry stood beside guns that identified perfectly** (section 18), so in the three towers
+   a player might never build one, and "never vouch" might be the best line. Met at M3: every gun
+   runs a rote, and a seat that never vouches can arm its core gun only with a raw rote, which
+   fires on its own traffic (Easy's traffic rule stood it down every round); the
+   "never vouch" arm, even with Easy at M1 (20 wins each), won 11 of 40 at M3's close
+   (decisions-log item 310). Development evidence, not tuned on.
 2. **Round 1 could be nothing but friendly fire.** Only a seat's own drones move in round 1. The
    arc drawing, the Ledger's warning with its Fix, and the memo are there for this.
 3. **One rote may dominate.** If "challenge, then fire" is always right once unlocked, the cards

@@ -1314,11 +1314,16 @@ fn the_external_seat_keeps_no_players_library() {
             .collect(),
         other => panic!("`rotes` is {other:?}"),
     };
+    // Every machine's four rotes, and the core's raw rote (decisions-log item
+    // 310), in file-name order.
     let shipped: Vec<String> = ["autocannon", "core", "mortar", "sentry"]
         .iter()
         .flat_map(|machine| {
-            ["basic", "kin", "mark", "stand_down"]
+            let raw: &[&str] = if *machine == "core" { &["raw"] } else { &[] };
+            ["basic", "kin", "mark"]
                 .iter()
+                .chain(raw)
+                .chain(&["stand_down"])
                 .map(move |rote| format!("{machine}.{rote}"))
         })
         .collect();

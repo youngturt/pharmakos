@@ -1,0 +1,139 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/2/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/2/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/3/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/3/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target",
+      "message": "the autocannon this target raises, and the Build site at (64, 1), or the way to it, may lie in its reach; your build drones walk to it and work there, and an autocannon fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "map_refs": [
+        {
+          "x": 62,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
+      "message": "the mortar this target raises, and your beacon b_01 and one more of your beacons may stand in its reach or its shell's blast; a mortar fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
+      "message": "the mortar this target raises, and the haul between b_02 and the Scrap seam (104, 24) may cross its reach or its shell's blast; your mining drones walk it, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.",
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
+      "message": "the mortar this target raises, and the Build site at (62, 1), or the way to it, may lie in its reach or its shell's blast; your build drones walk to it and work there, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "10 more `I0003` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 10 more `I0003`. They say the same kind of thing as the ones shown."
+    }
+  ],
+  "report_hash": "kOlXmZfE1KQ=",
+  "rules_hash": "fDzm/Zy9qFY=",
+  "plan_fingerprint": "9Gx67B/Z4ng=",
+  "verifier_version": "0.1.0-s4.10",
+  "size_units": 128,
+  "size_budget": 128,
+  "left_out": [
+    {
+      "code": "I0003",
+      "count": 10,
+      "max": 4,
+      "severity": "INFO"
+    }
+  ]
+}
+

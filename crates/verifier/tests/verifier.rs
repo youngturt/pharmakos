@@ -292,6 +292,8 @@ const SHORT_CASES: &[&str] = &["w0601_an_existing_shortfall"];
 /// a feature, and the one whose lint reads the map around a fixed site.
 const MAP_CASES: &[&str] = &[
     "budget_128_cards",
+    "budget_128_gun_cards",
+    "budget_128_guns",
     "budget_128_sentries",
     "cover_the_nearest_vent",
     "e0111_covering_without_coverage",

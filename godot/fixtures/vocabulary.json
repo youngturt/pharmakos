@@ -1588,6 +1588,13 @@
         ]
       },
       {
+        "name": "core.raw",
+        "title": "install the rote core.raw for the machine core: card 1, anything that moves: when something moves within its reach, fire",
+        "parameters": [],
+        "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"core.raw\",\"machine\":\"core\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
+        "spares": []
+      },
+      {
         "name": "core.stand_down",
         "title": "install the rote core.stand_down for the machine core: card 1, hold: when something moves within its reach, hold fire",
         "parameters": [],
