@@ -780,6 +780,8 @@ message RulesTable {
     // and the Sentry, and unset on every other kind: the autocannon and the
     // core's gun run off the bore and draw nothing either way, so a value
     // there would be read by nothing, and the sim refuses it.
+    //
+    // PLACEHOLDER: tuning, 1 on the mortar and the Sentry — owner, at S4's stage demo.
     optional uint32 idle_draw_kw = 6;
   }
 

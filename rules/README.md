@@ -199,6 +199,23 @@ nightly result's with it. The slice moves every chain on its own account, since
 every match that reaches a settlement now enters its Stakes (holdfast.md,
 section 17).
 
+Revision 12 (S4's slice 3 rows; S4's plan, step 4; `docs/design/holdfast.md`,
+sections 6, 8 and 15; decisions-log item 266) adds five rows and moves no other
+value: `interface_times.press_commission_ms` and `press_strike_ms` 3000 each,
+the times of the roll's two presses; `structures.cable_cost_per_voxel` 1 and
+`cable_ms_per_voxel` 1000, a buried cable's price and time per voxel of its
+run, the time loaded only as a positive whole number of ticks; and
+`materials.cable_depth_voxels` 2, how deep a cable lies below the ground's top,
+0 refused. The rows move `rules_hash`, and every `report_hash` golden and the
+nightly result's with it; no chain moved, since nothing in a committed match
+lays cable or commissions (item 266).
+
+Revision 13 (S4's slice 3, Mark; decisions-log item 267) adds one row and moves
+no other value: `structures.mark_ms` 5000, how long a Sentry's mark lasts once
+its contact goes unmarked, loaded only as a positive whole number of ticks. The
+row moves `rules_hash`, and every `report_hash` golden and the nightly result's
+with it.
+
 Revision 14 (M3, every gun on cards; S4's plan, section 8.5, `gun1`;
 decisions-log items 299 (5) and 302) adds two rows and moves no other value:
 `structures.mortar.idle_draw_kw` 1 and `structures.sentry.idle_draw_kw` 1, what
@@ -350,9 +367,15 @@ so it is the first place the omission is visible.
 | `structures.resonance_spire_build_ms` 60000 | spec §8 ("A crystal lattice grows over about 60 s") | **PLACEHOLDER** — tuning, the spec's about 60 s, owner, at S3's demo, with `tune3`'s report. How long a Resonance Spire takes to go up while its beacon's fabricator works on it: the sim's `SPIRE_BUILD` given a row at its own value (revision 8), so no chain moves; the sim reads it at load (`RulesTable::spire_build_ticks`) and the constant is gone. The table loads only when it is a positive whole number of ticks, so it moves in steps of 50. The Spire's hit points are spread over the time by the tick, so the row prices time and `structures.resonance_spire`'s HP stays what the Spire withstands |
 | `interface_times.install_rote_ms` 4000 | `holdfast.md` §§12 and 15, S4's plan step 2 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of `install_rote`, which installs a rote at a beacon or turns one of its standing Sentries; between adding a Build target (2.5 s) and queueing a structure (5 s). Nothing reads it until slice 1's sim lane |
 | `interface_times.press_vouch_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a vouch press (`press` with `kind: VOUCH`): "a vouch press on site takes a few seconds" (revision 11) |
+| `interface_times.press_commission_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a commission press (`press` with `kind: COMMISSION`), priced as the vouch is |
+| `interface_times.press_strike_ms` 3000 | `holdfast.md` §§8 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a strike press (`press` with `kind: STRIKE`) |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
 | `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |
+| `structures.cable_cost_per_voxel` 1 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's price per voxel of its run, paid as each voxel is laid |
+| `structures.cable_ms_per_voxel` 1000 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. A `cable` target's time per voxel of its run, in which the drone digs the trench, lays the cable and covers it; loaded only as a positive whole number of ticks |
+| `structures.mark_ms` 5000 | `holdfast.md` §§4, 6, 12 and 15, S4's plan step 4, item 267 (revision 13) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's mark lasts once its contact goes unmarked; loaded only as a positive whole number of ticks |
+| `materials.cable_depth_voxels` 2 | `holdfast.md` §8, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How deep a cable lies below the ground's top as it lies when the column is laid, so only removing the ground to that depth cuts it; 0 is refused at load |
 | `structures.mortar.idle_draw_kw` 1, `structures.sentry.idle_draw_kw` 1 | `study.md` §5, decisions-log items 299 (5) and 302 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What a charged gun draws while the rote it runs holds no card that fires: the recorders and the sensor stay warm and the gun does not. At most the kind's `draw_kw`; the autocannon and the core's gun run off the bore and hold none (revision 14) |
 | `structures.sentry_fires_on_own_keybearer` false (omitted) | item 229 point 70, the owner's answer of 2026-11-28; every gun and its blast from M3 (items 300 (1) and 301 (2)) | Ruled, not a placeholder: a Sentry's fire never lands on its own seat's Keybearer, because every deployment carries its birthright, the package of trust its Keybearer hard-codes into it as it deploys, which stops it turning on that Keybearer. A raw gun still fires on its seat's drones and units. From M3 it governs every gun and its blast: no gun fires on its own Keybearer, and no shell lands where its own Keybearer could walk into the blast before it lands (decisions-log item 304). A row so that the other answer is data |
 
