@@ -89,7 +89,8 @@ the reports here. A case is named after the code it isolates,
 and a code that can be wrong in more than one shape gets more than one case —
 `E0111` has three, because an unset choice on `Fallback.posture`, on
 `Location.place` and on `BeaconRef.ref` are three different things for an author
-to have done. Three cases are meant to pass with no error:
+to have done. Seven cases are meant to pass with no error, and the last one
+listed here is meant to be refused:
 
 * `expand_east` — spec section 10's worked example, canonicalised. It must
   qualify and measure **6 size units** (decisions-log item 94's own worked
@@ -126,6 +127,21 @@ to have done. Three cases are meant to pass with no error:
   Sentries on the bench's anchor grid round the core, at every facing, with
   `allow_dormant_beacons` for the draw. The heaviest read of the arc warnings
   inside the budget, and against the map.
+* `budget_128_guns` — M3's many-guns case (S4's plan, section 8.5, P1 with
+  the card-heavy case extended to gun rotes): `budget_128_sentries`' visit on
+  the same anchor grid, with its 127 targets alternating autocannon and mortar
+  at rotation 0, so every gun's danger area (a reach circle, and the mortar's
+  reach widened by its blast) is read. Exactly on the size budget. Like the
+  Sentries case it carries one `E0422` warning (a target on the beacon's own
+  column waits) and `W0602`/`W0603` for the draw, and lists the first four of
+  `W0710`, `W0711` and `W0713`, the rest counted in `left_out`.
+* `budget_128_gun_cards` — M3's card-heavy case for guns, the gun twin of
+  `budget_128_cards`: fourteen visits to `b_01`, all on the size budget's 128
+  units. The first adds an autocannon at 62, 1, 55 and a mortar at 64, 1, 55
+  and installs an eight-card autocannon rote; the next thirteen each install
+  an eight-card rote, alternating mortar and autocannon. Every card is
+  `motion_in_reach`, `fire`. Against the map: `W0710`, `W0711` and two `W0713`,
+  and the visits' `I0003` lines past four counted in `left_out`.
 * `e0110_rows_past_the_budget` — one visit of 128 `recycle_structure` rows,
   129 units: refused `E0110` (item 254). Before every row cost at least a unit,
   a row that carried no target, card or area cost nothing, and a step could

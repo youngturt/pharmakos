@@ -1,0 +1,264 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0422",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/114/add_build_target/target/anchor/voxel",
+      "message": "your beacon `b_01` stands on column 80, 11, and one building stands on a column: this target waits, unbuilt, while the beacon stands.",
+      "beginner": "A beacon's column holds the beacon and nothing else. Choose a column beside it.",
+      "map_refs": [
+        {
+          "x": 80,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0603",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "related_paths": [
+        "/declarative/options/allow_dormant_beacons"
+      ],
+      "message": "the playbook adds 183 kW of draw beyond supply; `allow_dormant_beacons` accepts it, and the beacons past the supply stay dormant.",
+      "beginner": "Some of what this playbook switches on will have no power and will sit idle."
+    },
+    {
+      "code": "W0602",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "message": "committed spending of up to $ 9510 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook may spend more than the seat has."
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/add_build_target/target",
+      "message": "the autocannon this target raises, and the Build site at (64, 1), or the way to it, and 67 more Build sites, may lie in its reach; your build drones walk to it and work there, and an autocannon fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "map_refs": [
+        {
+          "x": 62,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
+      "message": "the mortar this target raises, and your beacon b_01 and one more of your beacons may stand in its reach or its shell's blast; a mortar fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
+      "message": "the mortar this target raises, and the haul between b_02 and the Scrap seam (104, 24) may cross its reach or its shell's blast; your mining drones walk it, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.",
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/1/add_build_target/target",
+      "message": "the mortar this target raises, and the Build site at (62, 1), or the way to it, and 125 more Build sites, may lie in its reach or its shell's blast; your build drones walk to it and work there, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "map_refs": [
+        {
+          "x": 64,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/2/add_build_target/target",
+      "message": "the autocannon this target raises, and your beacon b_01 may stand in its reach; an autocannon fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 66,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/2/add_build_target/target",
+      "message": "the autocannon this target raises, and the Build site at (62, 1), or the way to it, and 125 more Build sites, may lie in its reach; your build drones walk to it and work there, and an autocannon fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "map_refs": [
+        {
+          "x": 66,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/3/add_build_target/target",
+      "message": "the mortar this target raises, and your beacon b_01 and one more of your beacons may stand in its reach or its shell's blast; a mortar fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 68,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/3/add_build_target/target",
+      "message": "the mortar this target raises, and the haul between b_02 and the Scrap seam (104, 24) may cross its reach or its shell's blast; your mining drones walk it, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.",
+      "map_refs": [
+        {
+          "x": 68,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0713",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/3/add_build_target/target",
+      "message": "the mortar this target raises, and the Build site at (62, 1), or the way to it, and 125 more Build sites, may lie in its reach or its shell's blast; your build drones walk to it and work there, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your build drones walk to each Build site and work there, and one of them may be where this gun fires.",
+      "map_refs": [
+        {
+          "x": 68,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/4/add_build_target/target",
+      "message": "the autocannon this target raises, and your beacon b_01 may stand in its reach; an autocannon fires on whatever moves within its reach, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "map_refs": [
+        {
+          "x": 70,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/5/add_build_target/target",
+      "message": "the mortar this target raises, and the haul between b_02 and the Scrap seam (104, 24) may cross its reach or its shell's blast; your mining drones walk it, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.",
+      "map_refs": [
+        {
+          "x": 72,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "W0711",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/7/add_build_target/target",
+      "message": "the mortar this target raises, and the haul between b_02 and the Scrap seam (104, 24) may cross its reach or its shell's blast; your mining drones walk it, and a mortar fires on whatever moves within its reach, unless its rote spares your units.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. Your mining drones walk between their beacon and the seam, and that walk may pass where this gun fires.",
+      "map_refs": [
+        {
+          "x": 76,
+          "y": 1,
+          "z": 55
+        }
+      ]
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "119 more `W0710` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 119 more `W0710`. Deal with the ones shown, then check again to see the rest."
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "81 more `W0711` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 81 more `W0711`. Deal with the ones shown, then check again to see the rest."
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "123 more `W0713` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 123 more `W0713`. Deal with the ones shown, then check again to see the rest."
+    }
+  ],
+  "report_hash": "mzwVKLeJLo4=",
+  "rules_hash": "fDzm/Zy9qFY=",
+  "plan_fingerprint": "P7sn7gYO63U=",
+  "verifier_version": "0.1.0-s4.10",
+  "size_units": 128,
+  "size_budget": 128,
+  "left_out": [
+    {
+      "code": "W0710",
+      "count": 119,
+      "max": 4,
+      "severity": "WARNING"
+    },
+    {
+      "code": "W0711",
+      "count": 81,
+      "max": 4,
+      "severity": "WARNING"
+    },
+    {
+      "code": "W0713",
+      "count": 123,
+      "max": 4,
+      "severity": "WARNING"
+    }
+  ]
+}
+

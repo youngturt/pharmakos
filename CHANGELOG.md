@@ -48,7 +48,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   its kin-mark rote (`.kin`, which spares your own units once the gun's Stake is vouched), its
   marking rote (`.mark`, which shares strangers with your network once commissioned) and its
   stand-down rote (`.stand_down`, which holds its fire). `core.basic` is the core gun's start,
-  stood down.
+  stood down. The core's gun has a fifth, `core.raw`, the autocannon's raw card: it fires on
+  anything that moves in its reach at any grade, your own units included but never your own
+  Keybearer.
 - **Easy arms its core gun.** Once its core is vouched, the Easy opponent installs the kin-mark
   rote on its core gun, and on any autocannon or mortar its core raises, so its core gun fires on
   strangers and spares its own. A doctrine says so with its new "arm the guns" card; the other

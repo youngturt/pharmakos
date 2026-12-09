@@ -82,6 +82,41 @@ pub const BUDGET_CARDS_CASE: &str = "budget_128_cards";
 /// Published on its own beside [`BUDGET_CASE`], and in the pool.
 pub const BUDGET_SENTRIES_CASE: &str = "budget_128_sentries";
 
+/// M3's gun card-heavy case, exactly on the size budget and nearly all of it
+/// gun rote cards: an autocannon and a mortar raised, then fourteen rotes of
+/// eight cards installed for the two kinds in turn (S4's plan, section 8.5:
+/// "P1 with the card-heavy case extended to gun rotes"; decisions-log item
+/// 310). Published on its own beside [`BUDGET_CASE`], and in the pool.
+pub const BUDGET_GUN_CARDS_CASE: &str = "budget_128_gun_cards";
+
+/// M3's many-guns case, exactly on the size budget: one visit adding 127
+/// autocannons and mortars in turn on the many-Sentries case's grid, so the
+/// Ledger reads 127 danger areas (a reach circle, a mortar's widened by its
+/// blast) against the route, the gun warnings' heaviest read inside the
+/// budget (decisions-log item 310). Published on its own beside
+/// [`BUDGET_CASE`], and in the pool.
+pub const BUDGET_GUNS_CASE: &str = "budget_128_guns";
+
+/// The committed cases that sit exactly on the size budget beside
+/// [`BUDGET_CASE`], in the order every notice names them.
+pub const BESIDE_BUDGET_CASES: [&str; 4] = [
+    BUDGET_CARDS_CASE,
+    BUDGET_GUN_CARDS_CASE,
+    BUDGET_GUNS_CASE,
+    BUDGET_SENTRIES_CASE,
+];
+
+/// Every committed case that sits exactly on the size budget: [`BUDGET_CASE`],
+/// then [`BESIDE_BUDGET_CASES`]. The budget line measures each with the
+/// shapes.
+pub const AT_BUDGET_CASES: [&str; 5] = [
+    BUDGET_CASE,
+    BUDGET_CARDS_CASE,
+    BUDGET_GUN_CARDS_CASE,
+    BUDGET_GUNS_CASE,
+    BUDGET_SENTRIES_CASE,
+];
+
 /// One committed verifier case: its name and its exact bytes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Case {
@@ -104,9 +139,9 @@ pub fn cases_dir(root: &Path) -> PathBuf {
 ///
 /// # Errors
 ///
-/// When the directory cannot be read, holds no case, or holds none of
-/// [`BUDGET_CASE`], [`BUDGET_CARDS_CASE`] and [`BUDGET_SENTRIES_CASE`]: a
-/// measurement over fewer inputs than it names is not one.
+/// When the directory cannot be read, holds no case, or lacks one of
+/// [`AT_BUDGET_CASES`]: a measurement over fewer inputs than it names is not
+/// one.
 pub fn committed_cases(root: &Path) -> Result<Vec<Case>, Error> {
     let dir = cases_dir(root);
     let entries = fs::read_dir(&dir).map_err(|error| read_error(&dir, &error))?;
@@ -135,7 +170,7 @@ pub fn committed_cases(root: &Path) -> Result<Vec<Case>, Error> {
     if cases.is_empty() {
         return Err(Error::Empty(format!("{} holds no case", dir.display())));
     }
-    for named in [BUDGET_CASE, BUDGET_CARDS_CASE, BUDGET_SENTRIES_CASE] {
+    for named in AT_BUDGET_CASES {
         if !cases.iter().any(|case| case.name == named) {
             return Err(Error::Empty(format!(
                 "{} holds no {named}.json",
@@ -300,6 +335,8 @@ pub const SHORT_CASES: &[&str] = &["w0601_an_existing_shortfall"];
 /// around a fixed site.
 pub const MAP_CASES: &[&str] = &[
     "budget_128_cards",
+    "budget_128_gun_cards",
+    "budget_128_guns",
     "budget_128_sentries",
     "cover_the_nearest_vent",
     "e0111_covering_without_coverage",
@@ -774,12 +811,19 @@ pub struct QuickTiming {
     pub pooled: Summary,
     /// [`BUDGET_CASE`]'s calls alone.
     pub budget: Summary,
-    /// [`BUDGET_CARDS_CASE`]'s calls alone.
-    pub cards: Summary,
-    /// [`BUDGET_SENTRIES_CASE`]'s calls alone.
-    pub sentries: Summary,
+    /// Each case of [`BESIDE_BUDGET_CASES`], its calls alone, in that order.
+    pub beside: Vec<AtBudget>,
     /// The case whose own p99 was the highest, and that p99.
     pub slowest: (String, u128),
+}
+
+/// One committed case beside [`BUDGET_CASE`] on the size budget, timed alone.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AtBudget {
+    /// The case's name, one of [`BESIDE_BUDGET_CASES`].
+    pub name: &'static str,
+    /// Its calls alone.
+    pub summary: Summary,
 }
 
 /// Time QUICK over `cases`, each `plan.calls` times after `plan.warmup`
@@ -787,9 +831,8 @@ pub struct QuickTiming {
 ///
 /// # Errors
 ///
-/// When `cases` holds no [`BUDGET_CASE`], [`BUDGET_CARDS_CASE`] or
-/// [`BUDGET_SENTRIES_CASE`], `plan.calls` is zero, or a call cannot assemble
-/// its input.
+/// When `cases` lacks one of [`AT_BUDGET_CASES`], `plan.calls` is zero, or a
+/// call cannot assemble its input.
 pub fn measure(fixture: &Fixture, cases: &[Case], plan: QuickPlan) -> Result<QuickTiming, Error> {
     measure_at(fixture, cases, plan, Depth::Quick)
 }
@@ -818,8 +861,8 @@ pub fn measure_at(
     let mut pooled: Vec<u128> = Vec::with_capacity(room);
     let mut taken: Option<usize> = None;
     let mut budget: Option<Summary> = None;
-    let mut cards: Option<Summary> = None;
-    let mut sentries: Option<Summary> = None;
+    let mut beside: [Option<Summary>; BESIDE_BUDGET_CASES.len()] =
+        [None; BESIDE_BUDGET_CASES.len()];
     let mut slowest: (String, u128) = (String::new(), 0);
     for case in cases {
         for _ in 0..plan.warmup {
@@ -840,25 +883,31 @@ pub fn measure_at(
         }
         if case.name == BUDGET_CASE {
             budget = Some(summary);
-        } else if case.name == BUDGET_CARDS_CASE {
-            cards = Some(summary);
-        } else if case.name == BUDGET_SENTRIES_CASE {
-            sentries = Some(summary);
+        } else if let Some(slot) = BESIDE_BUDGET_CASES
+            .iter()
+            .position(|named| *named == case.name)
+            .and_then(|index| beside.get_mut(index))
+        {
+            *slot = Some(summary);
         }
     }
     let budget = budget.ok_or_else(|| Error::Empty(format!("the cases hold no {BUDGET_CASE}")))?;
-    let cards =
-        cards.ok_or_else(|| Error::Empty(format!("the cases hold no {BUDGET_CARDS_CASE}")))?;
-    let sentries = sentries
-        .ok_or_else(|| Error::Empty(format!("the cases hold no {BUDGET_SENTRIES_CASE}")))?;
+    let beside = BESIDE_BUDGET_CASES
+        .into_iter()
+        .zip(beside)
+        .map(|(name, summary)| {
+            summary
+                .map(|summary| AtBudget { name, summary })
+                .ok_or_else(|| Error::Empty(format!("the cases hold no {name}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let calls_per_case = taken.ok_or_else(|| Error::Empty("no case was timed".to_owned()))?;
     Ok(QuickTiming {
         cases: cases.len(),
         calls_per_case,
         pooled: Summary::of(pooled)?,
         budget,
-        cards,
-        sentries,
+        beside,
         slowest,
     })
 }
@@ -880,17 +929,22 @@ pub fn notices(timing: &QuickTiming, role: crate::provenance::Role, os: &str) ->
         ),
         format!(
             "::notice title=QUICK p99 at the size budget::{BUDGET_CASE}: {} p99, {} p50 on {os} \
-             over {} calls; {BUDGET_CARDS_CASE}: {} p99, {} p50 over {} calls; \
-             {BUDGET_SENTRIES_CASE}: {} p99, {} p50 over {} calls; slowest case by p99: {} at {}",
+             over {} calls; {}slowest case by p99: {} at {}",
             micros(timing.budget.p99_ns),
             micros(timing.budget.p50_ns),
             timing.budget.samples,
-            micros(timing.cards.p99_ns),
-            micros(timing.cards.p50_ns),
-            timing.cards.samples,
-            micros(timing.sentries.p99_ns),
-            micros(timing.sentries.p50_ns),
-            timing.sentries.samples,
+            timing
+                .beside
+                .iter()
+                .map(|at| format!(
+                    "{}: {} p99, {} p50 over {} calls; ",
+                    at.name,
+                    micros(at.summary.p99_ns),
+                    micros(at.summary.p50_ns),
+                    at.summary.samples,
+                ))
+                .collect::<Vec<_>>()
+                .concat(),
             timing.slowest.0,
             micros(timing.slowest.1),
         ),
@@ -920,20 +974,48 @@ mod tests {
                 max_ns: 500_000,
                 samples: 200,
             },
-            cards: Summary {
-                p50_ns: 350_000,
-                p99_ns: 380_000,
-                mean_ns: 355_000,
-                max_ns: 390_000,
-                samples: 200,
-            },
-            sentries: Summary {
-                p50_ns: 2_000_000,
-                p99_ns: 2_500_000,
-                mean_ns: 2_100_000,
-                max_ns: 2_600_000,
-                samples: 200,
-            },
+            beside: vec![
+                AtBudget {
+                    name: BUDGET_CARDS_CASE,
+                    summary: Summary {
+                        p50_ns: 350_000,
+                        p99_ns: 380_000,
+                        mean_ns: 355_000,
+                        max_ns: 390_000,
+                        samples: 200,
+                    },
+                },
+                AtBudget {
+                    name: BUDGET_GUN_CARDS_CASE,
+                    summary: Summary {
+                        p50_ns: 360_000,
+                        p99_ns: 385_000,
+                        mean_ns: 365_000,
+                        max_ns: 395_000,
+                        samples: 200,
+                    },
+                },
+                AtBudget {
+                    name: BUDGET_GUNS_CASE,
+                    summary: Summary {
+                        p50_ns: 1_500_000,
+                        p99_ns: 1_800_000,
+                        mean_ns: 1_600_000,
+                        max_ns: 1_900_000,
+                        samples: 200,
+                    },
+                },
+                AtBudget {
+                    name: BUDGET_SENTRIES_CASE,
+                    summary: Summary {
+                        p50_ns: 2_000_000,
+                        p99_ns: 2_500_000,
+                        mean_ns: 2_100_000,
+                        max_ns: 2_600_000,
+                        samples: 200,
+                    },
+                },
+            ],
             slowest: ("budget_128".to_owned(), 400_001),
         };
         assert_eq!(
@@ -946,10 +1028,23 @@ mod tests {
                     .to_owned(),
                 "::notice title=QUICK p99 at the size budget::budget_128: 400.001 us p99, \
                  300.000 us p50 on windows over 200 calls; budget_128_cards: 380.000 us p99, \
-                 350.000 us p50 over 200 calls; budget_128_sentries: 2500.000 us p99, 2000.000 us \
-                 p50 over 200 calls; slowest case by p99: budget_128 at 400.001 us"
+                 350.000 us p50 over 200 calls; budget_128_gun_cards: 385.000 us p99, 360.000 us \
+                 p50 over 200 calls; budget_128_guns: 1800.000 us p99, 1500.000 us p50 over 200 \
+                 calls; budget_128_sentries: 2500.000 us p99, 2000.000 us p50 over 200 calls; \
+                 slowest case by p99: budget_128 at 400.001 us"
                     .to_owned(),
             ]
+        );
+    }
+
+    /// The at-budget list is the budget case and then the cases beside it, so
+    /// the notices and the budget line name the same cases.
+    #[test]
+    fn the_at_budget_cases_are_the_budget_case_and_those_beside_it() {
+        assert!(
+            std::iter::once(BUDGET_CASE)
+                .chain(BESIDE_BUDGET_CASES)
+                .eq(AT_BUDGET_CASES)
         );
     }
 

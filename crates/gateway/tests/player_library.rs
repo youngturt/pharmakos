@@ -37,8 +37,8 @@ use support::{
 
 /// The shipped library's rotes, in its order (file-name order): every
 /// machine's basic, kin-mark, marking and stand-down rotes (M3's `gun3`,
-/// decisions-log item 306).
-const SHIPPED_ROTES: [&str; 16] = [
+/// decisions-log item 306), and the core's raw rote (item 310).
+const SHIPPED_ROTES: [&str; 17] = [
     "autocannon.basic",
     "autocannon.kin",
     "autocannon.mark",
@@ -46,6 +46,7 @@ const SHIPPED_ROTES: [&str; 16] = [
     "core.basic",
     "core.kin",
     "core.mark",
+    "core.raw",
     "core.stand_down",
     "mortar.basic",
     "mortar.kin",

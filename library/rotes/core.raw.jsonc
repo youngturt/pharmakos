@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// core.raw.jsonc: the core's gun firing on whatever moves in its reach, with
+// no grade asked (M3's close; decisions-log item 310). A raw card, so it runs
+// at any grade, an Unkeyed core included, and it fires on the seat's own units
+// as readily as on a stranger's: only the Keybearer is spared, by the rule
+// below every card (decisions-log item 300 (1)).
+//
+// The core's gun runs `core.basic`, which holds its fire, from the match's
+// start (decisions-log item 303); this rote is how a seat that never vouches
+// its core arms the core's gun at all.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "core.raw",
+  "machine": "core",
+  "cards": [
+    {"label": "anything that moves", "when": {"motion_in_reach": {}}, "act": {"fire": {}}}
+  ]
+}

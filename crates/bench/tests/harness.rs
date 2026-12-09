@@ -133,6 +133,9 @@ fn a_short_quick_measurement_covers_every_case() {
     assert_eq!(timing.cases, cases.len());
     assert_eq!(timing.pooled.samples, cases.len() * 2);
     assert_eq!(timing.budget.samples, 2);
+    let beside: Vec<&str> = timing.beside.iter().map(|at| at.name).collect();
+    assert_eq!(beside, quick::BESIDE_BUDGET_CASES);
+    assert!(timing.beside.iter().all(|at| at.summary.samples == 2));
     assert!(timing.pooled.p50_ns <= timing.pooled.p99_ns);
     assert!(cases.iter().any(|case| case.name == timing.slowest.0));
 }
@@ -263,7 +266,8 @@ fn every_shape_at_every_size_qualifies_on_its_budget() {
 }
 
 /// The budget line's measurement covers every shape at the committed budget
-/// and `budget_128`, and prints the line `cargo xtask p1-budget` reads.
+/// and every committed at-budget case, and prints the line `cargo xtask
+/// p1-budget` reads.
 #[test]
 fn the_p1_budget_line_covers_every_input() {
     let root = workspace_root();
@@ -299,7 +303,7 @@ fn the_p1_budget_line_covers_every_input() {
     // `a_cut_run_is_no_verdict`).
     assert!(
         line.contains(
-            " inputs=9 planned_inputs=9 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
+            " inputs=11 planned_inputs=11 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
              planned_calls=500 "
         ),
         "{line}"
