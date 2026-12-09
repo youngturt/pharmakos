@@ -511,6 +511,40 @@ impl ::prost::Name for SaveRoteResponse {
 const NAME: &'static str = "SaveRoteResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveRoteResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveRoteResponse".into() }}
+/// The calling seat's own Steward, saved to the player's library (M4's
+/// `stew0`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveDoctrineRequest {
+    /// The name it is saved under, which becomes its `id` and its file's name,
+    /// on `SaveRoteRequest.rote_id`'s grammar. A name off that grammar, a name a
+    /// shipped doctrine or a saved one already holds, and a library already
+    /// holding as many doctrines as `get_vocabulary` lists are each
+    /// INVALID_ARGUMENT, with words that say which.
+    #[prost(string, tag="1")]
+    pub doctrine_id: ::prost::alloc::string::String,
+    /// Its title, as the lobby's chooser will show it: one line of at most 64
+    /// characters, not blank, on `gp.v1.Doctrine.title`'s rule. Off it is
+    /// INVALID_ARGUMENT.
+    #[prost(string, tag="2")]
+    pub title: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SaveDoctrineRequest {
+const NAME: &'static str = "SaveDoctrineRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveDoctrineRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveDoctrineRequest".into() }}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SaveDoctrineResponse {
+    /// The name it was saved under, as the request gave it.
+    #[prost(string, tag="1")]
+    pub doctrine_id: ::prost::alloc::string::String,
+    /// The doctrine as `get_vocabulary`'s `doctrines` will list it.
+    #[prost(message, optional, tag="2")]
+    pub doctrine: ::core::option::Option<DoctrineSummary>,
+}
+impl ::prost::Name for SaveDoctrineResponse {
+const NAME: &'static str = "SaveDoctrineResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.SaveDoctrineResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.SaveDoctrineResponse".into() }}
 // =============================================================================
 // Knowledge
 // =============================================================================
@@ -1461,6 +1495,11 @@ pub mod refused_templates {
         NotADoctrine = 8,
         /// A doctrine whose `id` is not its file's name.
         DoctrineNamedOtherwise = 9,
+        /// A doctrine of the player's own library whose `id` a shipped doctrine
+        /// already holds: the shipped one is listed and this one is not, so a
+        /// name never means two doctrines (M4's `stew0`, as ROTE_ID_TAKEN for a
+        /// rote).
+        DoctrineIdTaken = 10,
     }
     impl Reason {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1479,6 +1518,7 @@ pub mod refused_templates {
                 Self::OverTheCount => "OVER_THE_COUNT",
                 Self::NotADoctrine => "NOT_A_DOCTRINE",
                 Self::DoctrineNamedOtherwise => "DOCTRINE_NAMED_OTHERWISE",
+                Self::DoctrineIdTaken => "DOCTRINE_ID_TAKEN",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1494,6 +1534,7 @@ pub mod refused_templates {
                 "OVER_THE_COUNT" => Some(Self::OverTheCount),
                 "NOT_A_DOCTRINE" => Some(Self::NotADoctrine),
                 "DOCTRINE_NAMED_OTHERWISE" => Some(Self::DoctrineNamedOtherwise),
+                "DOCTRINE_ID_TAKEN" => Some(Self::DoctrineIdTaken),
                 _ => None,
             }
         }
@@ -1594,8 +1635,12 @@ pub struct GetVocabularyResponse {
     /// Static, the same for every seat: a shipped doctrine is no seat's
     /// secret. At most a bounded count is listed, as rotes are, so the answer
     /// stays within its bound: the files past it are OVER_THE_COUNT in
-    /// `doctrines_refused`. Only the shipped library's: a player's own library
-    /// holds no doctrine.
+    /// `doctrines_refused`. Then, for the seat played at this machine only, the
+    /// doctrines of the player's own library (`save_doctrine`, M4's `stew0`),
+    /// in file-name order, each marked `own`: a seat may name one for its own
+    /// Steward, never a built-in seat's (AGENTS.md section 11: a player's own
+    /// doctrine at a built-in seat waits for S5). The count is the shipped
+    /// library's and the player's together, the shipped first.
     #[prost(message, repeated, tag="9")]
     pub doctrines: ::prost::alloc::vec::Vec<DoctrineSummary>,
     /// The doctrine files `doctrines` left out, by reason and count, as
@@ -1622,9 +1667,15 @@ pub struct DoctrineSummary {
     pub note: ::prost::alloc::string::String,
     /// Its cards in the player's words, one sentence a card in list order, a
     /// pool's cards after the pool's own sentence, each led by the card's
-    /// place ("2.3"). A card's label is quoted in it, never laid bare.
+    /// place ("2.3"). A card's label is quoted in it, never laid bare. A
+    /// switched-off card's sentence says so.
     #[prost(string, repeated, tag="4")]
     pub cards: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// From the player's own library (`save_doctrine`, M4's `stew0`), not the
+    /// shipped one: only the seat played at this machine may play it, and only
+    /// as its own Steward.
+    #[prost(bool, tag="5")]
+    pub own: bool,
 }
 impl ::prost::Name for DoctrineSummary {
 const NAME: &'static str = "DoctrineSummary";
@@ -3085,9 +3136,9 @@ pub struct GetStewardDraftResponse {
     /// same.
     #[prost(message, repeated, tag="2")]
     pub parts: ::prost::alloc::vec::Vec<StewardDraftPart>,
-    /// The id of the doctrine the Steward played (a library file's stem, or the
-    /// player's own once S4's `stew1` saves one), as `DoctrineSummary.id` names
-    /// it.
+    /// The id of the doctrine the Steward played (a library file's stem: the
+    /// shipped library's, or the player's own, `save_doctrine`), as
+    /// `DoctrineSummary.id` names it.
     #[prost(string, tag="3")]
     pub doctrine_id: ::prost::alloc::string::String,
 }
@@ -3118,6 +3169,136 @@ impl ::prost::Name for StewardDraftPart {
 const NAME: &'static str = "StewardDraftPart";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardDraftPart".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardDraftPart".into() }}
+/// The calling seat's own Steward (M4's `stew0`). Takes nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetStewardRequest {
+}
+impl ::prost::Name for GetStewardRequest {
+const NAME: &'static str = "GetStewardRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardRequest".into() }}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetStewardResponse {
+    #[prost(message, optional, tag="1")]
+    pub steward: ::core::option::Option<StewardDoctrine>,
+}
+impl ::prost::Name for GetStewardResponse {
+const NAME: &'static str = "GetStewardResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardResponse".into() }}
+/// One JSON Patch to the calling seat's own Steward's doctrine (M4's `stew0`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PatchDoctrineRequest {
+    /// A JSON Patch, as text, in `PatchPlanRequest.json_patch`'s dialect and
+    /// bounds: a forward patch at `StewardDoctrine.doctrine_jsonc`'s pointers
+    /// (a row's `member`, `off_chip` and `chips` name them), or the
+    /// `inverse_json_patch` an earlier answer handed back, sent unchanged.
+    #[prost(string, tag="1")]
+    pub json_patch: ::prost::alloc::string::String,
+    /// The `StewardDoctrine.fingerprint` the patch was made against. Required.
+    /// The gateway holds the doctrine, so a patch made against any other is
+    /// refused `STALE_SNAPSHOT` and changes nothing: a patch sent twice is
+    /// applied once, and an undo never lands on a doctrine it was not made for.
+    /// The client's answer is to read the Steward again (`get_steward`).
+    #[prost(string, tag="2")]
+    pub fingerprint: ::prost::alloc::string::String,
+}
+impl ::prost::Name for PatchDoctrineRequest {
+const NAME: &'static str = "PatchDoctrineRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.PatchDoctrineRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.PatchDoctrineRequest".into() }}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PatchDoctrineResponse {
+    /// The Steward as the patch left it.
+    #[prost(message, optional, tag="1")]
+    pub steward: ::core::option::Option<StewardDoctrine>,
+    /// The patch that undoes this one, as `PatchPlanResponse.inverse_json_patch`
+    /// is: valid only against `steward.doctrine_jsonc`, and sent back as it was
+    /// received, with `steward.fingerprint`.
+    #[prost(string, tag="2")]
+    pub inverse_json_patch: ::prost::alloc::string::String,
+}
+impl ::prost::Name for PatchDoctrineResponse {
+const NAME: &'static str = "PatchDoctrineResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.PatchDoctrineResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.PatchDoctrineResponse".into() }}
+/// A seat's own Steward as the rule list draws it (M4's `stew0`): the doctrine
+/// it advises by now, and each card as a row the player reorders, copies,
+/// removes, switches off and on, and chooses for, one JSON Patch a click.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardDoctrine {
+    /// The doctrine's text, JSONC, as the last patch left it (comments and
+    /// formatting kept), or as the match recorded it: what a patch's pointers
+    /// name.
+    #[prost(string, tag="1")]
+    pub doctrine_jsonc: ::prost::alloc::string::String,
+    /// Its id, the name the match recorded it under, which no patch changes.
+    #[prost(string, tag="2")]
+    pub doctrine_id: ::prost::alloc::string::String,
+    /// Its title.
+    #[prost(string, tag="3")]
+    pub title: ::prost::alloc::string::String,
+    /// Its cards in the player's words, one line a card in list order, a pool's
+    /// cards after the pool's own line: `DoctrineSummary.cards`' sentences, a
+    /// switched-off card's included.
+    #[prost(string, repeated, tag="4")]
+    pub prose: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// One row a line of `prose`, in its order.
+    #[prost(message, repeated, tag="5")]
+    pub cards: ::prost::alloc::vec::Vec<StewardCardRow>,
+    /// The doctrine's fingerprint, sixteen lower-case hex digits, as
+    /// `match.json` and the save write it: what `PatchDoctrineRequest` names.
+    /// Every patch that changes what the doctrine says changes it; comments and
+    /// spacing, which no pointer names, do not enter it.
+    #[prost(string, tag="6")]
+    pub fingerprint: ::prost::alloc::string::String,
+}
+impl ::prost::Name for StewardDoctrine {
+const NAME: &'static str = "StewardDoctrine";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardDoctrine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardDoctrine".into() }}
+/// One card of a seat's own Steward, as the rule list draws it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StewardCardRow {
+    /// RFC 6901 JSON Pointer of the card in `StewardDoctrine.doctrine_jsonc`:
+    /// "/cards/3", or a pool's card, "/cards/1/pool/cards/0".
+    #[prost(string, tag="1")]
+    pub pointer: ::prost::alloc::string::String,
+    /// Its place as the player reads it: "4", or a pool's card "2.1".
+    #[prost(string, tag="2")]
+    pub place: ::prost::alloc::string::String,
+    /// The zero-based line of `StewardDoctrine.prose` that is its sentence.
+    #[prost(uint32, tag="3")]
+    pub line: u32,
+    /// The card as a member of its list, the doctrine's cards or its pool's,
+    /// for a `move` from its `pointer` to its `before` or its `after`, a `copy`
+    /// to `list` + "/-", or a `remove` at its `pointer`, composed from a click as
+    /// a rote card's is (`RenderedRule.members`). Its `line` is this row's line
+    /// of `StewardDoctrine.prose`, and its title names the card ("card 4 of your
+    /// Steward"). The check after the patch says whether the doctrine may be
+    /// left that way.
+    #[prost(message, optional, tag="4")]
+    pub member: ::core::option::Option<ListMember>,
+    /// Whether the card is switched off now.
+    #[prost(bool, tag="5")]
+    pub off: bool,
+    /// The switch: a choice chip at the card's `off` member, `false` and `true`
+    /// ("plays", "switched off"), whose `pick_op` the client sends with the
+    /// other value. Its span is the card's name at the start of its line, and
+    /// its `line` this row's, as every chip's of the row is.
+    #[prost(message, optional, tag="6")]
+    pub off_chip: ::core::option::Option<Chip>,
+    /// The card's other closed choices, each a choice chip on its line at the
+    /// span of the words it chooses: a lone card's chooser
+    /// (`.../choose/kind`: nearest, richest, best worth for time). Empty for a
+    /// card with none.
+    #[prost(message, repeated, tag="7")]
+    pub chips: ::prost::alloc::vec::Vec<Chip>,
+}
+impl ::prost::Name for StewardCardRow {
+const NAME: &'static str = "StewardCardRow";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardCardRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardCardRow".into() }}
 // =============================================================================
 // Commit
 // =============================================================================
@@ -4062,6 +4243,18 @@ pub enum Method {
     /// a file that exists. Like `save_notes`, it changes nothing in the match.
     /// PHASE_CLOSED outside a Lull, as the planning methods are.
     SaveRote = 11,
+    /// "save_doctrine" — the calling seat's own Steward, the doctrine it advises
+    /// by now, written to the player's own library under a new name and title
+    /// the player gives, for a later match's lobby to offer as that seat's
+    /// Steward (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). As
+    /// `save_rote`: the player's library is a folder beside the private match
+    /// cache, never the shipped `library/`, and only the lobby's host keeps one;
+    /// there, only the seat played at this machine may save to it; written as
+    /// one `gp.v1.Doctrine`, never over a file that exists. It changes nothing in
+    /// the match: the Steward advises on under the name the match recorded.
+    /// PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+    /// only: no advisor's token calls it.
+    SaveDoctrine = 12,
     // --- Knowledge -----------------------------------------------------------
 
     /// "get_briefing" — the main one. Carries the notebook, the seat's displayed
@@ -4200,6 +4393,26 @@ pub enum Method {
     /// outside a Lull, as the planning methods are. The seat's own only: no
     /// advisor's token reads it.
     GetStewardDraft = 67,
+    /// "get_steward" — the calling seat's own Steward: the doctrine it advises by
+    /// now, as text, and its cards as the rule list draws them, each with the
+    /// pointers a click's JSON Patch names (M4, "your own Steward"; s4-plan.md
+    /// section 8.6). NOT_FOUND for a seat no Steward advises by a doctrine.
+    /// PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+    /// only: no advisor's token reads it.
+    GetSteward = 68,
+    /// "patch_doctrine" — one JSON Patch to the calling seat's own Steward's
+    /// doctrine, as `patch_plan` takes one for a playbook: the Steward advises by
+    /// the patched doctrine from its next draft on, the match's save records it
+    /// at the next boundary, and the answer is `get_steward`'s with the patch
+    /// that undoes this one. Unlike `patch_plan`, the gateway holds the text:
+    /// the Steward is the seat's, as its notebook is. A patch the doctrine's
+    /// check refuses (`pharmakos_proto::doctrine::check`), or one that changes
+    /// the doctrine's `id` (the name the match recorded it under;
+    /// `save_doctrine` gives a new one), changes nothing and is
+    /// INVALID_ARGUMENT, with words that name the card. NOT_FOUND and
+    /// PHASE_CLOSED as `get_steward`. The seat's own only: no advisor's token
+    /// calls it.
+    PatchDoctrine = 69,
     // --- Commit --------------------------------------------------------------
 
     /// "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -4257,6 +4470,7 @@ impl Method {
             Self::WaitFor => "METHOD_WAIT_FOR",
             Self::SaveNotes => "METHOD_SAVE_NOTES",
             Self::SaveRote => "METHOD_SAVE_ROTE",
+            Self::SaveDoctrine => "METHOD_SAVE_DOCTRINE",
             Self::GetBriefing => "METHOD_GET_BRIEFING",
             Self::GetRecap => "METHOD_GET_RECAP",
             Self::ListBeacons => "METHOD_LIST_BEACONS",
@@ -4287,6 +4501,8 @@ impl Method {
             Self::ComposeRecycleStructure => "METHOD_COMPOSE_RECYCLE_STRUCTURE",
             Self::ComposeTurnSentry => "METHOD_COMPOSE_TURN_SENTRY",
             Self::GetStewardDraft => "METHOD_GET_STEWARD_DRAFT",
+            Self::GetSteward => "METHOD_GET_STEWARD",
+            Self::PatchDoctrine => "METHOD_PATCH_DOCTRINE",
             Self::SubmitPlan => "METHOD_SUBMIT_PLAN",
             Self::SetReady => "METHOD_SET_READY",
             Self::GetSegmentFeed => "METHOD_GET_SEGMENT_FEED",
@@ -4305,6 +4521,7 @@ impl Method {
             "METHOD_WAIT_FOR" => Some(Self::WaitFor),
             "METHOD_SAVE_NOTES" => Some(Self::SaveNotes),
             "METHOD_SAVE_ROTE" => Some(Self::SaveRote),
+            "METHOD_SAVE_DOCTRINE" => Some(Self::SaveDoctrine),
             "METHOD_GET_BRIEFING" => Some(Self::GetBriefing),
             "METHOD_GET_RECAP" => Some(Self::GetRecap),
             "METHOD_LIST_BEACONS" => Some(Self::ListBeacons),
@@ -4335,6 +4552,8 @@ impl Method {
             "METHOD_COMPOSE_RECYCLE_STRUCTURE" => Some(Self::ComposeRecycleStructure),
             "METHOD_COMPOSE_TURN_SENTRY" => Some(Self::ComposeTurnSentry),
             "METHOD_GET_STEWARD_DRAFT" => Some(Self::GetStewardDraft),
+            "METHOD_GET_STEWARD" => Some(Self::GetSteward),
+            "METHOD_PATCH_DOCTRINE" => Some(Self::PatchDoctrine),
             "METHOD_SUBMIT_PLAN" => Some(Self::SubmitPlan),
             "METHOD_SET_READY" => Some(Self::SetReady),
             "METHOD_GET_SEGMENT_FEED" => Some(Self::GetSegmentFeed),

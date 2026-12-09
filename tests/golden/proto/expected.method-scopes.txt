@@ -8,6 +8,7 @@ get_status               observe
 wait_for                 observe
 save_notes               plan
 save_rote                plan
+save_doctrine            plan
 get_briefing             observe
 get_recap                observe
 list_beacons             observe
@@ -38,6 +39,8 @@ compose_build_target     plan
 compose_recycle_structure plan
 compose_turn_sentry      plan
 get_steward_draft        plan
+get_steward              plan
+patch_doctrine           plan
 submit_plan              plan.submit
 set_ready                plan.submit
 get_segment_feed         observe

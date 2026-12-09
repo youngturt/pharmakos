@@ -845,6 +845,7 @@ gp.v1.StewardCard
   when                         2   gp.v1.SituationReading
   play                         3   gp.v1.StewardPlay
   pool                         4   gp.v1.StewardPool
+  off                          5   bool
 
 gp.v1.StewardPlay
   oneof: play

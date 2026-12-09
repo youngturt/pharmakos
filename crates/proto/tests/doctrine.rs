@@ -113,6 +113,7 @@ fn play_card(play: steward_play::Play) -> StewardCard {
         label: String::new(),
         when: always(),
         act: Some(steward_card::Act::Play(StewardPlay { play: Some(play) })),
+        off: false,
     }
 }
 
@@ -125,6 +126,7 @@ fn variant(error: &DoctrineError) -> &'static str {
         DoctrineError::Title => "Title",
         DoctrineError::Note => "Note",
         DoctrineError::NoCard => "NoCard",
+        DoctrineError::NothingPlays => "NothingPlays",
         DoctrineError::TooManyCards => "TooManyCards",
         DoctrineError::Label(_) => "Label",
         DoctrineError::Reading(_) => "Reading",
@@ -146,7 +148,7 @@ fn variant(error: &DoctrineError) -> &'static str {
     }
 }
 
-const VARIANTS: usize = 23;
+const VARIANTS: usize = 24;
 
 type Change = fn(&mut Doctrine);
 
@@ -273,6 +275,7 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
                         order: 1,
                         cards: Vec::new(),
                     })),
+                    off: false,
                 };
                 pool(card(d, 2)).cards.push(inner);
             },
@@ -482,6 +485,41 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             DoctrineError::Twice(at(9, None)),
         ),
         (
+            "every card switched off",
+            |d| {
+                for card in &mut d.cards {
+                    card.off = true;
+                }
+            },
+            DoctrineError::NothingPlays,
+        ),
+        (
+            "every card off but a pool whose every card is off",
+            |d| {
+                for card in &mut d.cards {
+                    card.off = true;
+                }
+                card(d, 2).off = false;
+                for member in &mut pool(card(d, 2)).cards {
+                    member.off = true;
+                }
+            },
+            DoctrineError::NothingPlays,
+        ),
+        (
+            "the Sentry switched off beside a vouch",
+            |d| card(d, 4).off = true,
+            DoctrineError::VouchWithoutSentry(at(6, None)),
+        ),
+        (
+            "a switched-off card of two lines",
+            |d| {
+                card(d, 1).off = true;
+                card(d, 1).label = "a\nb".into();
+            },
+            DoctrineError::Label(at(2, None)),
+        ),
+        (
             "guns in a pool",
             |d| {
                 let armed = d.cards.remove(7);
@@ -512,6 +550,74 @@ fn every_refusal_is_reached_one_change_away() {
         assert!(!said.is_empty(), "{what}");
     }
     assert_eq!(reached.len(), VARIANTS, "{reached:?}");
+}
+
+#[test]
+fn a_switched_off_card_is_listed_in_its_place_and_never_played() {
+    let mut doctrine = good();
+    // A second card arming guns, switched off: no rule across cards reads it.
+    let mut again = doctrine.cards[7].clone();
+    again.off = true;
+    doctrine.cards.push(again);
+    // The Spire switched off, and the pool's raid.
+    card(&mut doctrine, 0).off = true;
+    pool(card(&mut doctrine, 2)).cards[0].off = true;
+    let checked = check(&doctrine).expect("taken");
+    assert_eq!(checked.listed().len(), 9);
+    assert_eq!(
+        checked.cards().len(),
+        7,
+        "the Spire and the second guns left out"
+    );
+    assert!(checked.is_off(at(1, None)));
+    assert!(checked.is_off(at(9, None)));
+    assert!(checked.is_off(at(3, Some(1))));
+    assert!(!checked.is_off(at(3, None)), "the pool itself plays");
+    assert!(!checked.is_off(at(3, Some(2))));
+    // The places stand: the pool is still card 3, its tap still 3.2.
+    let pooled = checked.cards().iter().find_map(|entry| match entry {
+        pharmakos_proto::doctrine::Entry::Pool { place, cards, .. } => Some((*place, cards)),
+        pharmakos_proto::doctrine::Entry::Play(_) => None,
+    });
+    let (place, members) = pooled.expect("the pool plays");
+    assert_eq!(place, at(3, None));
+    assert_eq!(
+        members
+            .iter()
+            .map(|member| member.place)
+            .collect::<Vec<_>>(),
+        vec![at(3, Some(2))]
+    );
+    // The mind is handed the cards that play, and nothing else.
+    let (_, _, _, played) = checked.clone().into_parts();
+    assert_eq!(played, checked.cards());
+}
+
+#[test]
+fn a_pool_whose_every_card_is_off_plays_nothing() {
+    let mut doctrine = good();
+    for member in &mut pool(card(&mut doctrine, 2)).cards {
+        member.off = true;
+    }
+    let checked = check(&doctrine).expect("taken");
+    assert_eq!(checked.listed().len(), 8);
+    assert_eq!(checked.cards().len(), 7);
+    assert!(
+        checked
+            .cards()
+            .iter()
+            .all(|entry| matches!(entry, pharmakos_proto::doctrine::Entry::Play(_)))
+    );
+}
+
+#[test]
+fn switching_a_card_off_and_on_again_gives_back_the_doctrine() {
+    let mut doctrine = good();
+    let before = check(&doctrine).expect("taken");
+    card(&mut doctrine, 3).off = true;
+    assert_ne!(check(&doctrine).expect("taken"), before);
+    card(&mut doctrine, 3).off = false;
+    assert_eq!(check(&doctrine).expect("taken"), before);
 }
 
 #[test]
@@ -560,7 +666,7 @@ impl Seeded {
 /// One random change, of the kinds the table makes and more.
 fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
     let cards = doctrine.cards.len();
-    match rng.below(15) {
+    match rng.below(16) {
         0 => {
             if cards > 0 {
                 doctrine.cards.remove(rng.below(cards));
@@ -734,6 +840,19 @@ fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
                             let copy = arm.guns.first().cloned();
                             arm.guns.extend(copy);
                         }
+                    }
+                }
+            }
+        }
+        14 => {
+            if cards > 0 {
+                let index = rng.below(cards);
+                let card = &mut doctrine.cards[index];
+                card.off = !card.off;
+                if let Some(steward_card::Act::Pool(pool)) = card.act.as_mut() {
+                    let members = pool.cards.len();
+                    if let Some(member) = pool.cards.get_mut(rng.below(members)) {
+                        member.off = !member.off;
                     }
                 }
             }

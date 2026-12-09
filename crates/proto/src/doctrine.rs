@@ -44,6 +44,12 @@
 //!   likewise ([`DoctrineError::GunRotes`]).
 //! - **Each kind of gun once** in the `arm_guns` card (decisions-log item
 //!   299; [`DoctrineError::GunRotes`]).
+//! - **A switched-off card** (`off`, M4's `stew0`) is checked whole and
+//!   played by no rule: it joins none of the rules above, which read the
+//!   cards that play; a pool whose every card is off plays nothing; and a
+//!   doctrine plays at least one card ([`DoctrineError::NothingPlays`]).
+//!   [`Checked::cards`] holds the cards that play and [`Checked::listed`]
+//!   every card, so the words say a switched-off card in its place.
 
 use crate::gp::v1::{
     self as gp, int_compare, situation_reading, steward_card, steward_play, steward_pool,
@@ -81,7 +87,13 @@ pub struct Checked {
     id: String,
     title: String,
     note: String,
+    /// The cards that play: a switched-off card left out, and a pool's
+    /// switched-off cards left out of it.
     cards: Vec<Entry>,
+    /// Every card, in list order, a switched-off one included.
+    listed: Vec<Entry>,
+    /// The places of the switched-off cards, in list order.
+    off: Vec<Place>,
 }
 
 impl Checked {
@@ -103,13 +115,29 @@ impl Checked {
         &self.note
     }
 
-    /// Its cards, in list order.
+    /// The cards that play, in list order: a switched-off card is left out,
+    /// and so is a pool that plays nothing.
     #[must_use]
     pub fn cards(&self) -> &[Entry] {
         &self.cards
     }
 
-    /// Its id, title, note and cards, for a mind that keeps them as its own.
+    /// Every card, in list order, a switched-off one included: what the
+    /// doctrine's words say, each card in its place.
+    #[must_use]
+    pub fn listed(&self) -> &[Entry] {
+        &self.listed
+    }
+
+    /// Whether the card at `place` is switched off: a pool's card is off
+    /// when it is, not when its pool is.
+    #[must_use]
+    pub fn is_off(&self, place: Place) -> bool {
+        self.off.contains(&place)
+    }
+
+    /// Its id, title, note and the cards that play, for a mind that keeps
+    /// them as its own.
     #[must_use]
     pub fn into_parts(self) -> (String, String, String, Vec<Entry>) {
         (self.id, self.title, self.note, self.cards)
@@ -453,6 +481,8 @@ pub enum DoctrineError {
     Note,
     /// No card.
     NoCard,
+    /// Every card switched off, or in a pool whose every card is.
+    NothingPlays,
     /// Past [`MAX_STEWARD_CARDS`] cards, every card counted, a pool's own
     /// card among them.
     TooManyCards,
@@ -558,6 +588,10 @@ impl core::fmt::Display for DoctrineError {
                  rising, each rote a name the library may hold, and `{BASIC_SENTRY_ROTE}` \
                  only as the first"
             ),
+            Self::NothingPlays => write!(
+                formatter,
+                "every card of the doctrine is switched off: a doctrine plays at least one"
+            ),
             Self::Twice(at) => write!(
                 formatter,
                 "card {at} plays what an earlier card already plays once a round at the core"
@@ -645,6 +679,8 @@ pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
     }
     let mut seen = Seen::default();
     let mut cards = Vec::with_capacity(doctrine.cards.len());
+    let mut listed = Vec::with_capacity(doctrine.cards.len());
+    let mut off = Vec::new();
     for (index, card) in doctrine.cards.iter().enumerate() {
         let place = Place {
             card: index.checked_add(1).ok_or(DoctrineError::TooManyCards)?,
@@ -652,21 +688,42 @@ pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
         };
         let label = label_of(card, place)?;
         let when = reading_of(card.when.as_ref(), place)?;
-        let entry = match card.act.as_ref() {
+        if card.off {
+            off.push(place);
+        }
+        match card.act.as_ref() {
             None => return Err(DoctrineError::NoAct(place)),
             Some(steward_card::Act::Play(play)) => {
                 let play = lone_of(play, place)?;
-                seen.mark(&play, place, when)?;
-                Entry::Play(Card {
+                if !card.off {
+                    seen.mark(&play, place, when)?;
+                }
+                let entry = Entry::Play(Card {
                     place,
                     label,
                     when,
                     play,
-                })
+                });
+                if !card.off {
+                    cards.push(entry.clone());
+                }
+                listed.push(entry);
             }
-            Some(steward_card::Act::Pool(pool)) => pool_of(pool, place, label, when)?,
-        };
-        cards.push(entry);
+            Some(steward_card::Act::Pool(pool)) => {
+                let (entry, members_off) = pool_of(pool, place, label, when)?;
+                let playing = if card.off {
+                    None
+                } else {
+                    playing_pool(&entry, &members_off)
+                };
+                off.extend(members_off);
+                cards.extend(playing);
+                listed.push(entry);
+            }
+        }
+    }
+    if cards.is_empty() {
+        return Err(DoctrineError::NothingPlays);
     }
     seen.vouch_is_carried()?;
     Ok(Checked {
@@ -674,17 +731,50 @@ pub fn check(doctrine: &gp::Doctrine) -> Result<Checked, DoctrineError> {
         title: doctrine.title.clone(),
         note: doctrine.note.clone(),
         cards,
+        listed,
+        off,
+    })
+}
+
+/// A pool as it plays, its switched-off cards left out (`off`), or `None`
+/// when none of its cards is on: a pool that plays nothing.
+fn playing_pool(pool: &Entry, off: &[Place]) -> Option<Entry> {
+    let Entry::Pool {
+        place,
+        label,
+        when,
+        order,
+        cards,
+    } = pool
+    else {
+        return None;
+    };
+    let on: Vec<Member> = cards
+        .iter()
+        .filter(|member| !off.contains(&member.place))
+        .cloned()
+        .collect();
+    if on.is_empty() {
+        return None;
+    }
+    Some(Entry::Pool {
+        place: *place,
+        label: label.clone(),
+        when: *when,
+        order: *order,
+        cards: on,
     })
 }
 
 /// A pool's card, its own `place`, `label` and `when` read: its order and
-/// its cards, each a play that offers candidates.
+/// its cards, each a play that offers candidates, every one of them, and the
+/// places of those switched off.
 fn pool_of(
     pool: &gp::StewardPool,
     place: Place,
     label: String,
     when: Reading,
-) -> Result<Entry, DoctrineError> {
+) -> Result<(Entry, Vec<Place>), DoctrineError> {
     let order = match named(pool.order, place)? {
         steward_pool::Order::BestWorthForTime => PoolOrder::BestWorthForTime,
         steward_pool::Order::Unspecified => return Err(DoctrineError::Pool(place)),
@@ -693,11 +783,15 @@ fn pool_of(
         return Err(DoctrineError::Pool(place));
     }
     let mut members = Vec::with_capacity(pool.cards.len());
+    let mut off = Vec::new();
     for (inner, member) in pool.cards.iter().enumerate() {
         let at = Place {
             card: place.card,
             member: Some(inner.checked_add(1).ok_or(DoctrineError::TooManyCards)?),
         };
+        if member.off {
+            off.push(at);
+        }
         let member_label = label_of(member, at)?;
         let member_when = reading_of(member.when.as_ref(), at)?;
         let goal = match member.act.as_ref() {
@@ -712,13 +806,16 @@ fn pool_of(
             goal,
         });
     }
-    Ok(Entry::Pool {
-        place,
-        label,
-        when,
-        order,
-        cards: members,
-    })
+    Ok((
+        Entry::Pool {
+            place,
+            label,
+            when,
+            order,
+            cards: members,
+        },
+        off,
+    ))
 }
 
 /// A machine's rote at each grade, as `RaiseSentry.rotes` and

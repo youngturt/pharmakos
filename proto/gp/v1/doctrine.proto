@@ -41,7 +41,8 @@
 // signal. A pool is a run of cards whose plays compete for the room by the
 // pool's order (Easy's "best worth for time", spec section 14); the winners
 // take the pool's place in the list. A list with no pool is a strict
-// priority list, the teaching form.
+// priority list, the teaching form. A card may be switched off (`off`, M4's
+// `stew0`): the Steward passes it by, and it keeps its place and its number.
 //
 // A PLAY KNOWS WHEN IT HAS NOTHING TO DO. Each play is one engine word,
 // written once in Rust in the operator, with the preconditions of its own
@@ -121,6 +122,18 @@ message StewardCard {
     // order. A pool holds no pool: one inside another is refused at load.
     StewardPool pool = 4;
   }
+
+  // Switched off (M4's `stew0`, the rule list's switch): the Steward passes
+  // the card by, as if the list did not hold it. A switched-off card's own
+  // shape is still checked whole; it keeps its place, so "card 4" names the
+  // same card either way; and it joins none of the rules across cards (one
+  // of each engine play at the core, a vouch carried by a Sentry), so a
+  // doctrine may hold a second Sentry card switched off. Switching a card on
+  // again is checked as every change is, across cards too: the second Sentry
+  // card stays off while the first plays. A pool whose every card is switched
+  // off plays nothing, as if it were switched off itself. A doctrine plays at
+  // least one card: one whose every card is switched off is refused.
+  bool off = 5;
 }
 
 // A run of cards ranked together (spec section 14's candidates). Only the

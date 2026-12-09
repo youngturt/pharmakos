@@ -29,6 +29,16 @@ section collects what lands, and the next tag's own pull request renames it to t
   (`0:bastion`): your Steward then advises you by it, so each suggestion names the card of that
   doctrine it came from, while the safe playbook stays Easy's own. `match.json` and the save
   record it as they record a built-in seat's. The lobby does not offer the choice yet.
+- Your own Steward can be read and edited over the gateway. `get_steward` answers its
+  doctrine one sentence a card, and `patch_doctrine` changes it one edit at a time: reorder a
+  card, switch it off, or change what a lone card chooses. A change the doctrine's check refuses
+  changes nothing, and each change comes with its undo. Your Steward advises by the doctrine as
+  you left it from the next Lull, and the save keeps your edit. `save_doctrine` saves it to your
+  own library under a new name. The rule list does not show it yet.
+- A doctrine's card can be switched off (`"off": true`). It keeps its place and its words, and
+  never plays.
+- The vocabulary lists the doctrines you saved, after the shipped ones, to your own seat alone.
+  The config line may name one for your own seat, never for a built-in seat.
 
 ### Saves and replays
 

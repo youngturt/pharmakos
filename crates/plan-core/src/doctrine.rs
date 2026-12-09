@@ -8,14 +8,21 @@
 //! A sentence leads with the card's name
 //! ([`pharmakos_proto::doctrine::card_name`]: its place, then its label,
 //! quoted and escaped), then says what the card does and when. A pool's own
-//! sentence comes first and each of its cards follows it. The words claim
-//! only what the doctrine says: what a card plays and the reading it waits
-//! for, never what a round will do with it. Every phrase is the string
+//! sentence comes first and each of its cards follows it. A switched-off
+//! card is said in its place, and says so after its sentence. The words
+//! claim only what the doctrine says: what a card plays and the reading it
+//! waits for, never what a round will do with it. Every phrase is the string
 //! table's ([`crate::strings`]).
+//!
+//! [`rows`] is the same words as the rule list draws them (M4's `stew0`,
+//! `gp.api.v1.StewardCardRow`): each card's sentence with its place, its
+//! switch, and the span of the words a chip chooses, counted in code points
+//! of the sentence, so the gateway names every pointer and the client counts
+//! nothing.
 
 use pharmakos_proto::doctrine::{
-    Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, Lone, Member, Op, Play, PoolOrder,
-    Reading, card_name,
+    Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, Lone, Member, Op, Place, Play,
+    PoolOrder, Reading, card_name,
 };
 use pharmakos_proto::json::grammar::{Said, escaped};
 use pharmakos_proto::said;
@@ -23,13 +30,83 @@ use pharmakos_proto::said;
 use crate::strings::doctrine as words;
 
 /// The doctrine's cards in words, one sentence a card in list order, a
-/// pool's cards after the pool's own sentence.
+/// pool's cards after the pool's own sentence, a switched-off card's
+/// included.
 #[must_use]
 pub fn render_doctrine(doctrine: &Checked) -> Vec<Said> {
-    let mut sentences = Vec::new();
-    for entry in doctrine.cards() {
+    rows(doctrine).into_iter().map(|row| row.sentence).collect()
+}
+
+/// One card as the rule list draws it (`gp.api.v1.StewardCardRow`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Row {
+    /// Where it stands.
+    pub place: Place,
+    /// Its sentence, as [`render_doctrine`] says it.
+    pub sentence: Said,
+    /// Whether it is switched off.
+    pub off: bool,
+    /// Where the card's name ends in `sentence`, in code points: the name
+    /// leads it, so its span starts at 0.
+    pub name_end: usize,
+    /// A lone card's chooser, and the span of its words.
+    pub chooser: Option<Chosen>,
+}
+
+/// A lone card's chooser, as a row shows it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Chosen {
+    /// The play's member in the card, as canonical JSON spells it:
+    /// `cover_seam`, `cover_vent`, `tap_vent` or `stepping_stone`.
+    pub play: &'static str,
+    /// What it chooses now.
+    pub choose: Choose,
+    /// The span of its words in the row's sentence, in code points, `start`
+    /// inclusive and `end` exclusive.
+    pub start: usize,
+    /// See `start`.
+    pub end: usize,
+}
+
+/// Every chooser, as a chip offers them: the value's JSON text and its words,
+/// in the schema's order.
+pub const CHOOSERS: [(Choose, &str, &str); 3] = [
+    (
+        Choose::Nearest,
+        chooser_value(Choose::Nearest),
+        words::CHOSEN_NEAREST,
+    ),
+    (
+        Choose::Richest,
+        chooser_value(Choose::Richest),
+        words::CHOSEN_RICHEST,
+    ),
+    (
+        Choose::BestWorthForTime,
+        chooser_value(Choose::BestWorthForTime),
+        words::CHOSEN_BY_WORTH,
+    ),
+];
+
+/// A chooser's value, as the JSON text a chip writes: `"NEAREST"` with its
+/// quotes.
+#[must_use]
+pub const fn chooser_value(choose: Choose) -> &'static str {
+    match choose {
+        Choose::Nearest => "\"NEAREST\"",
+        Choose::Richest => "\"RICHEST\"",
+        Choose::BestWorthForTime => "\"BEST_WORTH_FOR_TIME\"",
+    }
+}
+
+/// The doctrine's cards as rows, in list order, a pool's cards after the
+/// pool's own row, a switched-off card's included.
+#[must_use]
+pub fn rows(doctrine: &Checked) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for entry in doctrine.listed() {
         match entry {
-            Entry::Play(card) => sentences.push(card_sentence(card)),
+            Entry::Play(card) => rows.push(card_row(card, doctrine.is_off(card.place))),
             Entry::Pool {
                 place,
                 label,
@@ -37,24 +114,112 @@ pub fn render_doctrine(doctrine: &Checked) -> Vec<Said> {
                 order,
                 cards,
             } => {
-                sentences.push(sentence(
-                    card_name(*place, label),
-                    pool_words(*order),
-                    *when,
+                let name = card_name(*place, label);
+                let name_end = name.as_str().chars().count();
+                rows.push(row(
+                    *place,
+                    sentence(name, pool_words(*order), *when),
+                    doctrine.is_off(*place),
+                    name_end,
+                    None,
                 ));
-                sentences.extend(cards.iter().map(member_sentence));
+                rows.extend(
+                    cards
+                        .iter()
+                        .map(|member| member_row(member, doctrine.is_off(member.place))),
+                );
             }
         }
     }
-    sentences
+    rows
 }
 
+/// A row, its sentence closed by [`words::SWITCHED_OFF`] when it is off.
+fn row(place: Place, said: Said, off: bool, name_end: usize, chooser: Option<Chosen>) -> Row {
+    let sentence = if off {
+        said!("{} {}", said, words::SWITCHED_OFF)
+    } else {
+        said
+    };
+    Row {
+        place,
+        sentence,
+        off,
+        name_end,
+        chooser,
+    }
+}
+
+/// One card outside a pool, as a row: a lone card that names a chooser
+/// shows where its words stand.
+fn card_row(card: &Card, off: bool) -> Row {
+    let name = card_name(card.place, &card.label);
+    let name_end = name.as_str().chars().count();
+    let chooser = match card.play {
+        Play::Lone(lone) => chosen(lone, name_end),
+        Play::Spire | Play::Sentry(_) | Play::Vouch | Play::Network | Play::Guns(_) => None,
+    };
+    row(
+        card.place,
+        sentence(name, play_words(&card.play), card.when),
+        off,
+        name_end,
+        chooser,
+    )
+}
+
+/// One card of a pool, as a row.
+fn member_row(member: &Member, off: bool) -> Row {
+    let name = card_name(member.place, &member.label);
+    let name_end = name.as_str().chars().count();
+    row(
+        member.place,
+        sentence(name, goal_words(member.goal), member.when),
+        off,
+        name_end,
+        None,
+    )
+}
+
+/// Where a lone card's chooser stands in its sentence, which
+/// [`lone_words`] writes as `name: goal, chooser`, or `None` for a lone
+/// play that names none.
+fn chosen(lone: Lone, name_end: usize) -> Option<Chosen> {
+    let (play, choose) = match lone {
+        Lone::Guard | Lone::Survey | Lone::Raid => return None,
+        Lone::CoverSeam(choose) => ("cover_seam", choose),
+        Lone::CoverVent(choose) => ("cover_vent", choose),
+        Lone::Tap(choose) => ("tap_vent", choose),
+        Lone::Stone(choose) => ("stepping_stone", choose),
+    };
+    let goal = goal_words(lone.goal());
+    let start = name_end
+        .saturating_add(NAME_THEN.chars().count())
+        .saturating_add(goal.as_str().chars().count())
+        .saturating_add(GOAL_THEN.chars().count());
+    let end = start.saturating_add(chooser(choose).chars().count());
+    Some(Chosen {
+        play,
+        choose,
+        start,
+        end,
+    })
+}
+
+/// Between a card's name and what it does, as [`sentence`] writes it.
+const NAME_THEN: &str = ": ";
+
+/// Between a lone play's goal and its chooser, as [`lone_words`] writes it.
+const GOAL_THEN: &str = ", ";
+
 /// A doctrine as a listing sends it (`gp.api.v1.DoctrineSummary`): its id,
-/// title and note, and its cards in words ([`render_doctrine`]). The one
-/// builder the gateway's vocabulary and `gamectl doctrines` both use.
+/// title and note, its cards in words ([`render_doctrine`]), and whether it
+/// is the player's own (`own`, M4's `stew0`). The one builder the gateway's
+/// vocabulary and `gamectl doctrines` both use.
 #[must_use]
-pub fn summary(doctrine: &Checked) -> pharmakos_proto::gp::api::v1::DoctrineSummary {
+pub fn summary(doctrine: &Checked, own: bool) -> pharmakos_proto::gp::api::v1::DoctrineSummary {
     pharmakos_proto::gp::api::v1::DoctrineSummary {
+        own,
         id: doctrine.id().to_owned(),
         title: doctrine.title().to_owned(),
         note: doctrine.note().to_owned(),
@@ -63,24 +228,6 @@ pub fn summary(doctrine: &Checked) -> pharmakos_proto::gp::api::v1::DoctrineSumm
             .map(Said::into_string)
             .collect(),
     }
-}
-
-/// One card outside a pool.
-fn card_sentence(card: &Card) -> Said {
-    sentence(
-        card_name(card.place, &card.label),
-        play_words(&card.play),
-        card.when,
-    )
-}
-
-/// One card of a pool.
-fn member_sentence(member: &Member) -> Said {
-    sentence(
-        card_name(member.place, &member.label),
-        goal_words(member.goal),
-        member.when,
-    )
 }
 
 /// `name: does, when.` with no reading said for a card that always holds.
@@ -257,7 +404,7 @@ const fn op_words(compare: Compare) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{guns_words, render_doctrine};
+    use super::{CHOOSERS, guns_words, render_doctrine, rows};
 
     /// Check `cards` as a doctrine's.
     fn checked(cards: &str) -> pharmakos_proto::doctrine::Checked {
@@ -402,5 +549,71 @@ mod tests {
                  joined by buried cable."
             ]
         );
+    }
+
+    /// A switched-off card is said in its place, and says so; the cards
+    /// after it keep their numbers.
+    #[test]
+    fn a_switched_off_card_is_said_in_its_place() {
+        assert_eq!(
+            sentences(
+                r#"{"when": {"always": {}}, "play": {"raise_spire": {}}, "off": true},
+                   {"label": "worth", "when": {"always": {}},
+                    "pool": {"order": "BEST_WORTH_FOR_TIME", "cards": [
+                      {"when": {"always": {}}, "play": {"guard_core": {}}, "off": true},
+                      {"when": {"always": {}}, "play": {"survey_post": {}}}
+                    ]}}"#
+            ),
+            [
+                "1: queue the Resonance Spire at the core. Switched off.",
+                "2, \"worth\": fund the cards below together, the one worth most for its time \
+                 first.",
+                "2.1: place a Defend post beside the core. Switched off.",
+                "2.2: place a Survey post beside the core.",
+            ]
+        );
+    }
+
+    /// A row's spans are the words they name, counted in code points: the
+    /// card's name from the start, and a lone card's chooser, for every
+    /// chooser and every play that names one, a label of quote marks and
+    /// letters past ASCII included.
+    #[test]
+    fn a_rows_spans_are_the_words_they_name() {
+        let plays = ["cover_seam", "cover_vent", "tap_vent", "stepping_stone"];
+        for play in plays {
+            for (_, value, chooser_words) in CHOOSERS {
+                for label in ["", "ünder \\\"the\\\" ash"] {
+                    let card = format!(
+                        r#"{{"label": "{label}", "when": {{"round": {{"round": {{"op": "GE", "value": 2}}}}}}, "play": {{"{play}": {{"choose": {{"kind": {value}}}}}}}, "off": true}},
+                           {{"when": {{"always": {{}}}}, "play": {{"network": {{}}}}}}"#
+                    );
+                    let listed = rows(&checked(&card));
+                    let row = listed.first().expect("a row");
+                    let chars: Vec<char> = row.sentence.as_str().chars().collect();
+                    let span = |start: usize, end: usize| -> String {
+                        chars
+                            .get(start..end)
+                            .expect("in the sentence")
+                            .iter()
+                            .collect()
+                    };
+                    let name = span(0, row.name_end);
+                    assert!(name.starts_with('1'), "{name}");
+                    assert_eq!(&span(row.name_end, row.name_end + 2), ": ");
+                    let chosen = row.chooser.expect("a lone card names its chooser");
+                    assert_eq!(chosen.play, play);
+                    assert_eq!(
+                        span(chosen.start, chosen.end),
+                        chooser_words,
+                        "{play} {value}"
+                    );
+                    assert!(row.off);
+                    let network = listed.get(1).expect("a second row");
+                    assert!(network.chooser.is_none());
+                    assert!(!network.off);
+                }
+            }
+        }
     }
 }

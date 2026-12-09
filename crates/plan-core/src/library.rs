@@ -100,11 +100,15 @@ pub enum Refusal {
     NotADoctrine,
     /// A doctrine whose `id` is not its file's name.
     DoctrineNamedOtherwise,
+    /// In the player's [`DOCTRINES_FOLDER`]: a doctrine whose `id` a file of
+    /// the shipped library's holds (M4's `stew0`, as [`Refusal::RoteIdTaken`]
+    /// for a rote).
+    DoctrineIdTaken,
 }
 
 impl Refusal {
     /// Every reason, in declared order.
-    pub const ALL: [Refusal; 9] = [
+    pub const ALL: [Refusal; 10] = [
         Refusal::Unreadable,
         Refusal::TooLarge,
         Refusal::NotAPlaybook,
@@ -114,6 +118,7 @@ impl Refusal {
         Refusal::OverTheCount,
         Refusal::NotADoctrine,
         Refusal::DoctrineNamedOtherwise,
+        Refusal::DoctrineIdTaken,
     ];
 
     /// The wire's reason for it (`gp.api.v1.RefusedTemplates.Reason`): one
@@ -133,6 +138,7 @@ impl Refusal {
             Refusal::OverTheCount => Reason::OverTheCount,
             Refusal::NotADoctrine => Reason::NotADoctrine,
             Refusal::DoctrineNamedOtherwise => Reason::DoctrineNamedOtherwise,
+            Refusal::DoctrineIdTaken => Reason::DoctrineIdTaken,
         }
     }
 }
@@ -404,28 +410,41 @@ fn read_rote_file(folder: &Path, id: &str) -> Result<String, Refusal> {
 /// rule gives.
 #[must_use]
 pub fn rote_id_refusal(id: &str) -> Option<pharmakos_proto::json::grammar::Said> {
+    id_refusal(id, "a rote's name")
+}
+
+/// Why `id` is not a name a doctrine may be saved under, or `None` when it is
+/// one (M4's `stew0`): the library name a rote's is ([`rote_id_refusal`]).
+#[must_use]
+pub fn doctrine_id_refusal(id: &str) -> Option<pharmakos_proto::json::grammar::Said> {
+    id_refusal(id, "a doctrine's name")
+}
+
+/// Why `id` is not `what`, a library name, or `None` when it is one.
+fn id_refusal(id: &str, what: &'static str) -> Option<pharmakos_proto::json::grammar::Said> {
     use pharmakos_proto::library::IdFault;
     let quoted = pharmakos_proto::json::grammar::quoted(id);
     Some(match pharmakos_proto::library::id_fault(id)? {
         IdFault::Length => pharmakos_proto::said!(
-            "`{}` is not a rote's name: a name is 1 to {} characters",
+            "`{}` is not {}: a name is 1 to {} characters",
             quoted,
+            what,
             MAX_ROTE_ID_BYTES
         ),
         IdFault::Letters => pharmakos_proto::said!(
-            "`{}` is not a rote's name: a name is made of the letters a to z, the digits, \
-             `.`, `_` and `-`",
-            quoted
+            "`{}` is not {}: a name is made of the letters a to z, the digits, `.`, `_` and \
+             `-`",
+            quoted,
+            what
         ),
         IdFault::Ends => pharmakos_proto::said!(
-            "`{}` is not a rote's name: a name starts with a letter or a digit and does not \
-             end in `.`",
-            quoted
+            "`{}` is not {}: a name starts with a letter or a digit and does not end in `.`",
+            quoted,
+            what
         ),
-        IdFault::Device => pharmakos_proto::said!(
-            "`{}` is not a rote's name: it names a device on Windows",
-            quoted
-        ),
+        IdFault::Device => {
+            pharmakos_proto::said!("`{}` is not {}: it names a device on Windows", quoted, what)
+        }
     })
 }
 
@@ -603,22 +622,149 @@ pub type DoctrineListing = (Vec<DoctrineFile>, Vec<(String, Refusal)>);
 ///
 /// When the folder exists and cannot be read at all, as [`listing`].
 pub fn doctrines(folder: &Path) -> Result<DoctrineListing, Error> {
-    let mut found = Vec::new();
-    let mut refused = Vec::new();
-    let doctrines = folder.join(DOCTRINES_FOLDER);
-    if !doctrines.is_dir() {
-        return Ok((found, refused));
-    }
-    for id in file_stems(&doctrines)? {
-        match doctrine(folder, &id) {
-            Ok(_) if found.len() >= MAX_LISTED_DOCTRINES => {
-                refused.push((id, Refusal::OverTheCount));
+    let listed = doctrines_in(Some(folder), None)?;
+    Ok((listed.shipped, listed.refused))
+}
+
+/// The doctrines of the shipped library and of the player's own (M4's
+/// `stew0`), as `get_vocabulary` lists them to the seat played at this
+/// machine: [`doctrines`]' listing of `shipped`, then the player's own from
+/// `player`'s [`DOCTRINES_FOLDER`] in file-name order, the two counted
+/// together against [`MAX_LISTED_DOCTRINES`], the shipped first. A file of
+/// the player's whose name a shipped file holds is
+/// [`Refusal::DoctrineIdTaken`], so a name never means two doctrines; a
+/// player's folder that cannot be read is one [`Refusal::Unreadable`], and the
+/// shipped listing stands.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct DoctrinesIn {
+    /// The shipped library's, in file-name order.
+    pub shipped: Vec<DoctrineFile>,
+    /// The player's own, in file-name order.
+    pub own: Vec<DoctrineFile>,
+    /// Each file refused, by name and reason.
+    pub refused: Vec<(String, Refusal)>,
+    /// Every name a shipped doctrine file holds, listed or refused, in
+    /// order: a name no player's doctrine takes.
+    pub taken: Vec<String>,
+}
+
+/// See [`DoctrinesIn`].
+///
+/// # Errors
+///
+/// When the shipped library's folder exists and cannot be read at all, as
+/// [`listing`].
+pub fn doctrines_in(shipped: Option<&Path>, player: Option<&Path>) -> Result<DoctrinesIn, Error> {
+    let mut listed = DoctrinesIn::default();
+    let mut shipped_ids: Vec<String> = Vec::new();
+    if let Some(library) = shipped {
+        let folder = library.join(DOCTRINES_FOLDER);
+        if folder.is_dir() {
+            shipped_ids = file_stems(&folder)?;
+            for id in &shipped_ids {
+                let read = doctrine(library, id);
+                list_doctrine(id, read, &mut listed, false);
             }
-            Ok(read) => found.push(read),
-            Err(refusal) => refused.push((id, refusal.reason())),
         }
     }
-    Ok((found, refused))
+    listed.taken.clone_from(&shipped_ids);
+    if let Some(library) = player {
+        let folder = library.join(DOCTRINES_FOLDER);
+        if folder.is_dir() {
+            match file_stems(&folder) {
+                Ok(ids) => {
+                    for id in ids {
+                        if shipped_ids.binary_search(&id).is_ok() {
+                            listed.refused.push((id, Refusal::DoctrineIdTaken));
+                        } else {
+                            let read = doctrine(library, &id);
+                            list_doctrine(&id, read, &mut listed, true);
+                        }
+                    }
+                }
+                Err(_) => listed.refused.push((String::new(), Refusal::Unreadable)),
+            }
+        }
+    }
+    Ok(listed)
+}
+
+/// One doctrine file of a listing: listed while fewer than
+/// [`MAX_LISTED_DOCTRINES`] are, the shipped and the player's together, and
+/// refused by its reason otherwise.
+fn list_doctrine(
+    id: &str,
+    read: Result<DoctrineFile, DoctrineRefusal>,
+    listed: &mut DoctrinesIn,
+    own: bool,
+) {
+    let count = listed.shipped.len().saturating_add(listed.own.len());
+    match read {
+        Ok(_) if count >= MAX_LISTED_DOCTRINES => {
+            listed.refused.push((id.to_owned(), Refusal::OverTheCount));
+        }
+        Ok(read) if own => listed.own.push(read),
+        Ok(read) => listed.shipped.push(read),
+        Err(refusal) => listed.refused.push((id.to_owned(), refusal.reason())),
+    }
+}
+
+/// A saved doctrine file (M4's `stew0`): `doctrine`, a seat's own Steward as
+/// it plays now, renamed `id` and retitled `title`, as the file the player's
+/// library keeps and the doctrine that file lists as. The file is a header
+/// comment and the doctrine's canonical JSON, read back through the
+/// library's own reader before it is handed over, so what is written is what
+/// a later listing reads.
+///
+/// # Errors
+///
+/// When `id` is not a doctrine's name ([`doctrine_id_refusal`]); the title is
+/// not one the doctrine's check takes; the doctrine, so named, is one the
+/// check refuses; or its file would be past [`MAX_DOCTRINE_FILE_BYTES`].
+pub fn doctrine_save_file(
+    doctrine: &pharmakos_proto::gp::v1::Doctrine,
+    id: &str,
+    title: &str,
+) -> Result<(String, DoctrineFile), Error> {
+    if let Some(refused) = doctrine_id_refusal(id) {
+        return Err(Error::at("", refused));
+    }
+    let mut saved = doctrine.clone();
+    id.clone_into(&mut saved.id);
+    title.clone_into(&mut saved.title);
+    pharmakos_proto::doctrine::check(&saved).map_err(|error| {
+        Error::at(
+            "",
+            pharmakos_proto::json::grammar::Said::engine_error(&error),
+        )
+    })?;
+    let encoded = pharmakos_proto::json::encode_json(&saved)
+        .map_err(|_| Error::at("", "this doctrine could not be written as JSON"))?;
+    let file = format!(
+        "// {id}.{EXTENSION}: a Steward saved from the rule list (M4's `stew0`).\n\
+         //\n\
+         // One doctrine, saved under the name it was given: its `id` and this\n\
+         // file's name are the same.\n{}",
+        pharmakos_proto::json::write(&encoded)
+    );
+    if file.len() > MAX_DOCTRINE_FILE_BYTES {
+        return Err(Error::at(
+            "",
+            pharmakos_proto::said!(
+                "this doctrine's file would be {} bytes, past the {} a saved doctrine may hold: \
+                 shorten its labels or its note",
+                file.len(),
+                MAX_DOCTRINE_FILE_BYTES
+            ),
+        ));
+    }
+    let read = doctrine_text(id, &file).map_err(|_| {
+        Error::at(
+            "",
+            "this doctrine does not read back as the doctrine it was",
+        )
+    })?;
+    Ok((file, read))
 }
 
 /// The doctrine `id` of the library at `folder`, from its

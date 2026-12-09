@@ -145,6 +145,7 @@ pub mod last_push;
 pub mod plan_words;
 pub mod planning;
 mod sealed;
+pub mod steward;
 pub mod watch;
 
 pub use sealed::{Sealed, Unfiled};
@@ -567,6 +568,10 @@ pub struct Surface {
     /// lobby's host keeps ([`Surface::keep_player_library`]); `None` for every
     /// other host.
     player_library: Option<std::path::PathBuf>,
+    /// Each seat's own Steward that advises it by a doctrine (M4's `stew0`):
+    /// seated by the host ([`Surface::seat_steward`]), read and patched by
+    /// the seat's own `get_steward` and `patch_doctrine`.
+    stewards: std::collections::BTreeMap<SeatId, steward::Steward>,
     /// The human seat's beacons recycled in the segment being played: the
     /// sim reports a recycled beacon's death as `beacon_destroyed` too, and a
     /// beacon its own seat recycled is no dark Stake (decision 4's reading).
@@ -894,6 +899,7 @@ impl Surface {
             human_seat: None,
             seat_titles: Vec::new(),
             player_library: None,
+            stewards: std::collections::BTreeMap::new(),
             recycled: Vec::new(),
             end_saved: false,
         })
@@ -4260,6 +4266,7 @@ impl Surface {
             }
             Method::SaveNotes => self.save_notes(subject, request),
             Method::SaveRote => self.save_rote(subject, host_minted, request),
+            Method::SaveDoctrine => self.save_doctrine(subject, host_minted, request),
             Method::SetReady => self.set_ready(subject, request),
 
             // Knowledge.
@@ -4284,6 +4291,8 @@ impl Surface {
             Method::GetDraft => self.get_draft(subject, request),
             Method::GetSafePlan => self.get_safe_plan(subject),
             Method::GetStewardDraft => self.get_steward_draft(subject),
+            Method::GetSteward => self.get_steward(subject, host_minted),
+            Method::PatchDoctrine => self.patch_doctrine(subject, host_minted, request),
             Method::ResolveRefs => self.resolve_refs(subject, request),
             Method::SetValueText => self.set_value_text(subject, request),
             Method::NewRule => self.new_rule(request),

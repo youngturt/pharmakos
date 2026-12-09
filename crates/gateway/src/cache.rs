@@ -812,7 +812,57 @@ pub enum NotWritten {
 /// was written and whose temporary copy could not then be removed is
 /// `Failed` too, and its words say the rote was saved.
 pub fn write_new_rote(library: &Path, id: &str, text: &str) -> Result<(), NotWritten> {
-    let folder = library.join(pharmakos_plan_core::library::ROTES_FOLDER);
+    write_new(library, Kept::Rote, id, text)
+}
+
+/// Writes `text` as the new doctrine file `<id>.jsonc` of `library`'s
+/// doctrine folder (M4's `stew0`, `save_doctrine`), as [`write_new_rote`]
+/// writes a rote: the folder made when it is missing, never over a file that
+/// exists. `id` is a name
+/// [`pharmakos_plan_core::library::doctrine_id_refusal`] accepts.
+///
+/// # Errors
+///
+/// As [`write_new_rote`].
+pub fn write_new_doctrine(library: &Path, id: &str, text: &str) -> Result<(), NotWritten> {
+    write_new(library, Kept::Doctrine, id, text)
+}
+
+/// What the player's library keeps, each in a folder of its own.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// A rote, in [`pharmakos_plan_core::library::ROTES_FOLDER`].
+    Rote,
+    /// A doctrine, in [`pharmakos_plan_core::library::DOCTRINES_FOLDER`].
+    Doctrine,
+}
+
+impl Kept {
+    const fn folder(self) -> &'static str {
+        match self {
+            Kept::Rote => pharmakos_plan_core::library::ROTES_FOLDER,
+            Kept::Doctrine => pharmakos_plan_core::library::DOCTRINES_FOLDER,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Kept::Rote => "rote",
+            Kept::Doctrine => "doctrine",
+        }
+    }
+
+    const fn saving_as(self) -> &'static str {
+        match self {
+            Kept::Rote => "saving the rote as",
+            Kept::Doctrine => "saving the doctrine as",
+        }
+    }
+}
+
+/// [`write_new_rote`] and [`write_new_doctrine`]'s one write.
+fn write_new(library: &Path, kept: Kept, id: &str, text: &str) -> Result<(), NotWritten> {
+    let folder = library.join(kept.folder());
     fs::create_dir_all(&folder).map_err(|error| failed("making", &folder, &error))?;
     let extension = pharmakos_plan_core::library::EXTENSION;
     let path = folder.join(format!("{id}.{extension}"));
@@ -822,13 +872,14 @@ pub fn write_new_rote(library: &Path, id: &str, text: &str) -> Result<(), NotWri
         Ok(false) => {}
         Err(error) => return Err(failed("reading", &path, &error)),
     }
-    let temporary = new_temporary(&folder, id, text)?;
+    let temporary = new_temporary(&folder, kept, id, text)?;
     let linked = fs::hard_link(&temporary, &path);
     let removed = fs::remove_file(&temporary);
     match (linked, removed) {
         (Ok(()), Ok(())) => Ok(()),
         (Ok(()), Err(error)) => Err(NotWritten::Failed(Error::internal(said!(
-            "the rote was saved as {}, and its temporary copy {} could not be removed: {}",
+            "the {} was saved as {}, and its temporary copy {} could not be removed: {}",
+            kept.name(),
             crate::error::shown_path(&path),
             crate::error::shown_path(&temporary),
             crate::error::engine(&error)
@@ -836,14 +887,14 @@ pub fn write_new_rote(library: &Path, id: &str, text: &str) -> Result<(), NotWri
         (Err(error), _) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             Err(NotWritten::Taken)
         }
-        (Err(error), _) => Err(failed("saving the rote as", &path, &error)),
+        (Err(error), _) => Err(failed(kept.saving_as(), &path, &error)),
     }
 }
 
 /// Writes `text` to a temporary file of `folder` that this call makes new, and
 /// answers its path. A leading dot and no `.jsonc` ending: a listing never reads
 /// it.
-fn new_temporary(folder: &Path, id: &str, text: &str) -> Result<PathBuf, NotWritten> {
+fn new_temporary(folder: &Path, kept: Kept, id: &str, text: &str) -> Result<PathBuf, NotWritten> {
     for attempt in 0..ROTE_TEMPORARY_TRIES {
         let temporary = folder.join(format!(".{id}.{attempt}.partial"));
         let file = fs::OpenOptions::new()
@@ -861,7 +912,7 @@ fn new_temporary(folder: &Path, id: &str, text: &str) -> Result<PathBuf, NotWrit
         drop(file);
         return match written {
             Ok(()) => Ok(temporary),
-            // What was written is no rote. A remove the disk refuses too leaves
+            // What was written is no file kept. A remove the disk refuses too leaves
             // a leftover the next save skips, and the words say so.
             Err(error) => Err(match fs::remove_file(&temporary) {
                 Ok(()) => failed("writing", &temporary, &error),
@@ -875,7 +926,8 @@ fn new_temporary(folder: &Path, id: &str, text: &str) -> Result<PathBuf, NotWrit
         };
     }
     Err(NotWritten::Failed(Error::internal(said!(
-        "the rote was not saved: {} temporary copies of it are already in {}, left by earlier saves; remove them",
+        "the {} was not saved: {} temporary copies of it are already in {}, left by earlier saves; remove them",
+        kept.name(),
         ROTE_TEMPORARY_TRIES,
         crate::error::shown_path(folder)
     ))))

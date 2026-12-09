@@ -243,7 +243,7 @@ pub fn doctrines_json(root: &Path) -> Result<String, Failure> {
     let listing = GetVocabularyResponse {
         doctrines: listed
             .iter()
-            .map(|read| pharmakos_plan_core::doctrine::summary(&read.checked))
+            .map(|read| pharmakos_plan_core::doctrine::summary(&read.checked, false))
             .collect(),
         doctrines_refused: counts,
         ..GetVocabularyResponse::default()

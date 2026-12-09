@@ -560,7 +560,8 @@ to full quality once and changed only with the owner's explicit approval.
   Push (`last_push`, decisions-log item 177 (5)), and its third boundary, `ended`, is written when a
   match ends and never resumed (item 202); the private replay's inputs — `match.json` (the seed, the settings,
   the rules hash and, from S4's `seat1`, the doctrines the seats' Stewards play, the human seat's
-  among them from M4's `draft0`, written by
+  among them from M4's `draft0`, each as the match began it (the save records the human seat's
+  Steward as the player left it, decisions-log item 313), written by
   `crates/gateway/src/cache.rs`),
   `seats/<seat>/sealed/<round>.jsonc`, and `replay/<round>.hashes.txt` in the scenario hash-file
   format, which therefore lives on players' disks as well as under `tests/golden`; the audit log's
@@ -569,7 +570,8 @@ to full quality once and changed only with the owner's explicit approval.
   `serve::Config` fields that `serve::ConfigLine` reads (the seventh is the preset) and, from S4's
   slice 2, an optional eighth, the first round's match setting (decisions-log item 259), and, from
   S4's `seat1`, an optional ninth, the seats' shipped doctrines as `<seat>:<doctrine id>`
-  pairs (decisions-log item 294; a pair may name the human seat from M4's `draft0`, item 312),
+  pairs (decisions-log item 294; a pair may name the human seat from M4's `draft0`, item 312,
+  and the human seat's may name one of the player's own doctrines from M4's `stew0`, item 313),
   without `resume`, and no token
   (decisions-log items 113 and 114; the file is replaced atomically from a temporary file beside it,
   `.last_match.txt.<pid>.<count>.pharmakos-write`, while it is written, and its format is
@@ -748,12 +750,17 @@ share of that premise.
   or loads code, in any of them, and none may be added. The template/sample library is a local
   folder the gateway *reads* to list and instantiate; nothing in it executes. The one folder the
   gateway writes a player's text into outside the match cache is the player's own library, beside
-  that cache (`<data root>/library/rotes/`), through `save_rote` and `cache.rs`'s
-  `write_new_rote` alone: a new file under a checked name, never over one, kept only by the
+  that cache (`<data root>/library/rotes/` and `<data root>/library/doctrines/`), through
+  `save_rote` and `cache.rs`'s `write_new_rote`, and `save_doctrine` and `write_new_doctrine`,
+  alone (decisions-log item 313): a new file under a checked name, never over one, kept only by the
   lobby's host and read and written only for the seat played at this machine through its own
   client's token, so the gateway lets no program outside, and no advisor, leave text there or
-  read it. The folder is an ordinary user folder: a rote read from it is data, checked by the
-  Ledger where a playbook installs it, as any rote is (decisions-log item 263).
+  read it; the host also reads a doctrine from it when the config line names one for that
+  seat's own Steward, and never for a built-in seat. The folder is an ordinary user folder: a rote
+  read from it is data, checked by the Ledger where a playbook installs it, as any rote is
+  (decisions-log item 263), and a doctrine read from it is data, checked by the doctrine's one
+  check (`pharmakos_proto::doctrine::check`) before the Steward advises by it, as any doctrine
+  is.
 - **A player's text is quoted wherever a person is shown it.** Where a person is shown a sentence
   built by `proto`, `plan-core`, the verifier or the gateway, a player's text in it is quoted:
   `Quoted` is the text escaped and capped, and `Said` is built from a `&'static str`, a number, a

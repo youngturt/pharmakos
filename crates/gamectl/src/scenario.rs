@@ -926,9 +926,10 @@ fn seat_doctrine(
                 | Refusal::NotAPlaybook
                 | Refusal::NotARote
                 | Refusal::RoteNamedOtherwise => "is not one doctrine this build reads",
-                Refusal::Unreadable | Refusal::RoteIdTaken | Refusal::OverTheCount => {
-                    "could not be read"
-                }
+                Refusal::Unreadable
+                | Refusal::RoteIdTaken
+                | Refusal::DoctrineIdTaken
+                | Refusal::OverTheCount => "could not be read",
             };
             problems.at(pointer, format!("`{named}` {why}"));
             return None;

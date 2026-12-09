@@ -403,6 +403,17 @@ pub trait BuiltInSeat: Send {
 pub trait Advisor: Send {
     /// Advise this seat for the round the Lull has just opened.
     fn advise(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json) -> Advice;
+
+    /// Advise by `doctrine` from now on: the seat's own Steward as the
+    /// player left it with `patch_doctrine` (M4's `stew0`), which the host
+    /// hands over before the next Lull's advice whenever it has changed.
+    /// `false` when this advisor cannot advise by a doctrine, which is every
+    /// advisor that does not say it can: the host then files no advice that
+    /// Lull and says why in the audit log, rather than advise by a doctrine
+    /// the player has left ([`InProcessSeats::plan`]).
+    fn advise_by(&mut self, _doctrine: &pharmakos_proto::doctrine::Checked) -> bool {
+        false
+    }
 }
 
 /// What the host asks for each seat once the config line is read: the
@@ -1183,6 +1194,9 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
     let line = read_config(&mut lines)?;
     let config = line.config.clone();
     let mut operators = setup.operators;
+    let player_library = setup
+        .player_library
+        .then(|| data_root.join(crate::cache::PLAYER_LIBRARY_DIR));
     let OpenedMatch {
         cache,
         mut surface,
@@ -1190,9 +1204,15 @@ pub fn run_in<C: Read + Send + 'static, A: Write>(
         rules_hash,
         largest,
         doctrines,
-    } = open_match(&setup.rules_json, setup.library, data_root, &line)?;
-    if setup.player_library {
-        surface.keep_player_library(data_root.join(crate::cache::PLAYER_LIBRARY_DIR));
+    } = open_match(
+        &setup.rules_json,
+        setup.library,
+        player_library.as_deref(),
+        data_root,
+        &line,
+    )?;
+    if let Some(folder) = player_library {
+        surface.keep_player_library(folder);
     }
 
     let listener = Listener::bind(0)?;
@@ -1321,6 +1341,7 @@ struct OpenedMatch {
 fn open_match(
     rules_json: &str,
     library: Option<PathBuf>,
+    player_library: Option<&Path>,
     data_root: &Path,
     line: &ConfigLine,
 ) -> Result<OpenedMatch, Error> {
@@ -1357,7 +1378,12 @@ fn open_match(
         // a doctrine the library will not seat leaves no match folder behind.
         // (A factory that then cannot play or advise by one refuses the match
         // in `InProcessSeats::open_playing`, after `match.json` is written.)
-        let doctrines = crate::doctrine::from_library(library.as_deref(), &config.doctrines)?;
+        // The human seat's may be one of the player's own (M4's `stew0`).
+        let doctrines = crate::doctrine::from_library(
+            library.as_deref(),
+            player_library.zip(config.human_seat),
+            &config.doctrines,
+        )?;
         let cache = MatchCache::open(
             data_root,
             &config.match_id,
@@ -1672,6 +1698,10 @@ struct Advised {
     token: Token,
     handle: Handle,
     advisor: Box<dyn Advisor>,
+    /// The fingerprint of the doctrine the advisor advises by, when the seat
+    /// has its own Steward (M4's `stew0`): what [`InProcessSeats::plan`]
+    /// compares with the Steward's before each Lull's advice.
+    by: Option<u64>,
 }
 
 /// The seats this process plays or advises, with the tokens it minted for
@@ -1806,20 +1836,7 @@ impl InProcessSeats {
                 });
                 continue;
             }
-            let advisor = match chosen {
-                Some(chosen) => Some(operators.advisor_playing(raw, &chosen.checked).ok_or_else(
-                    || {
-                        Error::invalid(said!(
-                            "seat {}'s doctrine `{}` cannot advise by this host's built-in \
-                             operator",
-                            raw,
-                            pharmakos_proto::json::grammar::quoted(&chosen.id)
-                        ))
-                    },
-                )?),
-                None => operators.advisor(raw),
-            };
-            if let Some(advisor) = advisor {
+            if let Some(advisor) = advisor_of(operators, raw, chosen)? {
                 let (token, handle) =
                     surface
                         .tokens()
@@ -1831,11 +1848,17 @@ impl InProcessSeats {
                         scratch_view: true,
                     },
                 );
+                // The seat's own Steward, which its `get_steward` reads and
+                // its `patch_doctrine` changes (M4's `stew0`).
+                if let Some(chosen) = chosen {
+                    surface.seat_steward(chosen.clone());
+                }
                 advised.push(Advised {
                     seat: raw,
                     token,
                     handle,
                     advisor,
+                    by: chosen.map(|chosen| chosen.fingerprint),
                 });
             }
         }
@@ -1884,6 +1907,9 @@ impl InProcessSeats {
             played.operator.plan(played.seat, &mut call);
         }
         for advised in &mut self.advised {
+            if !advised.follows_its_steward(surface) {
+                continue;
+            }
             let (seat, token, handle) = (advised.seat, &advised.token, advised.handle);
             let mut call =
                 |request: &Request| -> Json { advisor_call(surface, seat, token, handle, request) };
@@ -1902,6 +1928,68 @@ impl InProcessSeats {
                 );
             }
         }
+    }
+}
+
+/// The advisor `operators` gives seat `raw`: by its chosen doctrine when the
+/// config line chose one, Easy's own otherwise.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] when a doctrine was chosen and
+/// the factory cannot advise by one: the match is refused at its opening,
+/// never advised by another mind than the one chosen.
+fn advisor_of(
+    operators: &mut dyn Operators,
+    raw: u8,
+    chosen: Option<&crate::doctrine::SeatDoctrine>,
+) -> Result<Option<Box<dyn Advisor>>, Error> {
+    match chosen {
+        Some(chosen) => operators
+            .advisor_playing(raw, &chosen.checked)
+            .map(Some)
+            .ok_or_else(|| {
+                Error::invalid(said!(
+                    "seat {}'s doctrine `{}` cannot advise by this host's built-in operator",
+                    raw,
+                    pharmakos_proto::json::grammar::quoted(&chosen.id)
+                ))
+            }),
+        None => Ok(operators.advisor(raw)),
+    }
+}
+
+impl Advised {
+    /// Hand the advisor the seat's own Steward when the player has changed
+    /// it since the advisor last took it (M4's `stew0`), and say whether the
+    /// advisor advises by the Steward as it stands: `true` for a seat with
+    /// no Steward of its own. An advisor that cannot take the change advises
+    /// nothing this Lull, and the audit log says why.
+    fn follows_its_steward(&mut self, surface: &mut Surface) -> bool {
+        let seat = SeatId::new(self.seat);
+        let Some(now) = surface.steward_of(seat) else {
+            return true;
+        };
+        if Some(now.fingerprint) == self.by {
+            return true;
+        }
+        let (fingerprint, checked) = (now.fingerprint, now.checked.clone());
+        if self.advisor.advise_by(&checked) {
+            self.by = Some(fingerprint);
+            return true;
+        }
+        let tick = surface.time().tick;
+        surface.audit().refused(
+            tick,
+            Some(Subject::Seat(seat)),
+            Some(self.handle),
+            "advise by doctrine",
+            &Error::invalid(
+                "this host's advisor cannot advise by the seat's Steward as the player left \
+                 it, so it files no advice this Lull",
+            ),
+        );
+        false
     }
 }
 
@@ -2037,7 +2125,7 @@ impl External {
             rules_hash,
             largest,
             doctrines,
-        } = open_match(&setup.rules_json, setup.library, data_root, line)?;
+        } = open_match(&setup.rules_json, setup.library, None, data_root, line)?;
 
         let minted_at = surface.time().tick;
         let match_id = surface.match_id().to_owned();
@@ -2712,7 +2800,7 @@ impl Writer {
     ) {
         let tick = surface.time().tick;
         let (boundary, round) = (state.boundary, state.round);
-        if let Err(error) = self.write_save(state) {
+        if let Err(error) = self.write_save(surface, state) {
             surface
                 .audit()
                 .refused(tick, None, None, "write save", &error);
@@ -2800,14 +2888,32 @@ impl Writer {
         }
     }
 
-    fn write_save(&self, state: crate::save::SavedMatch) -> Result<(), Error> {
+    fn write_save(&self, surface: &Surface, state: crate::save::SavedMatch) -> Result<(), Error> {
         let save = Save {
             stamp: Stamp::current(self.rules_hash),
             config: self.config.clone(),
-            doctrines: self.doctrines.clone(),
+            doctrines: self.doctrines_now(surface),
             state,
         };
         self.cache.write_save(&save.render())
+    }
+
+    /// The doctrines a save records: each seat's as the match opened it, a
+    /// seat's own Steward as the player has left it (M4's `stew0`), so a
+    /// resume advises by it. `match.json` keeps the ones the match began
+    /// with.
+    fn doctrines_now(&self, surface: &Surface) -> Vec<crate::doctrine::SeatDoctrine> {
+        self.doctrines
+            .iter()
+            .map(
+                |recorded| match surface.steward_of(SeatId::new(recorded.seat)) {
+                    // The person's own Steward, as the player left it.
+                    Some(now) => now.clone(),
+                    // A built-in seat's doctrine, which no method changes.
+                    None => recorded.clone(),
+                },
+            )
+            .collect()
     }
 
     /// Record the dropped connections' counts in the audit log, once.
@@ -2859,7 +2965,7 @@ impl Writer {
         let round = surface.time().round;
         let mut failures: Vec<Failure> = Vec::new();
         match surface.lull_save() {
-            Ok(state) => match self.write_save(state) {
+            Ok(state) => match self.write_save(surface, state) {
                 Ok(()) => {
                     surface.audit().record(
                         tick,
@@ -3679,8 +3785,9 @@ mod tests {
                 },
                 resume: false,
             };
-            let mut opened = open_match(&rules_json, Some(library.clone()), &data_root, &line)
-                .expect("a match with its doctrines");
+            let mut opened =
+                open_match(&rules_json, Some(library.clone()), None, &data_root, &line)
+                    .expect("a match with its doctrines");
             let _seated = InProcessSeats::open_playing(
                 &mut opened.surface,
                 &opened.seats,
@@ -3724,7 +3831,7 @@ mod tests {
                 },
                 resume: false,
             };
-            let error = open_match(&rules_json, library_at, &data_root, &line)
+            let error = open_match(&rules_json, library_at, None, &data_root, &line)
                 .map(|_| ())
                 .expect_err(why);
             assert_eq!(
@@ -3763,7 +3870,7 @@ mod tests {
             resume: false,
         };
 
-        let mut opened = open_match(&rules_json, Some(library.clone()), &data_root, &new)
+        let mut opened = open_match(&rules_json, Some(library.clone()), None, &data_root, &new)
             .expect("a match against Easy's doctrine by id");
         let [played] = opened.doctrines.as_slice() else {
             panic!("one seat's doctrine: {:?}", opened.doctrines);
@@ -3829,8 +3936,14 @@ mod tests {
             config: config.clone(),
             resume: true,
         };
-        let mut resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
-            .expect("the match resumes");
+        let mut resumed = open_match(
+            &rules_json,
+            Some(library.clone()),
+            None,
+            &data_root,
+            &resume,
+        )
+        .expect("the match resumes");
         assert_eq!(
             resumed.doctrines,
             vec![played],
@@ -3849,7 +3962,7 @@ mod tests {
             },
             resume: true,
         };
-        let error = open_match(&rules_json, Some(library), &data_root, &other)
+        let error = open_match(&rules_json, Some(library), None, &data_root, &other)
             .map(|_| ())
             .expect_err("another match than the saved one");
         assert!(error.message().contains("doctrines"), "{}", error.message());
@@ -3942,7 +4055,7 @@ mod tests {
             config: config.clone(),
             resume: false,
         };
-        let mut opened = open_match(&rules_json, Some(library.clone()), &data_root, &new)
+        let mut opened = open_match(&rules_json, Some(library.clone()), None, &data_root, &new)
             .expect("a match whose person's Steward plays Easy's doctrine");
         let seats: Vec<u8> = opened.doctrines.iter().map(|played| played.seat).collect();
         assert_eq!(seats, vec![0, 1], "both recorded, by seat");
@@ -3997,8 +4110,14 @@ mod tests {
             config: config.clone(),
             resume: true,
         };
-        let mut resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
-            .expect("the match resumes");
+        let mut resumed = open_match(
+            &rules_json,
+            Some(library.clone()),
+            None,
+            &data_root,
+            &resume,
+        )
+        .expect("the match resumes");
         assert_eq!(resumed.doctrines, doctrines, "the recorded doctrines");
         let mut recording = Recording::default();
         drop(seats_of(&mut resumed, &mut recording).expect("the resumed seats open"));
@@ -4013,10 +4132,219 @@ mod tests {
             },
             resume: true,
         };
-        let error = open_match(&rules_json, Some(library), &data_root, &other)
+        let error = open_match(&rules_json, Some(library), None, &data_root, &other)
             .map(|_| ())
             .expect_err("another match than the saved one");
         assert!(error.message().contains("doctrines"), "{}", error.message());
+    }
+
+    /// Easy's doctrine, as the match recorded it, with its first card
+    /// switched off: what a player's `patch_doctrine` leaves.
+    fn easy_edited(recorded: &crate::doctrine::SeatDoctrine) -> crate::doctrine::SeatDoctrine {
+        let (patched, _undo) = pharmakos_plan_core::patch_text(
+            &recorded.canonical,
+            r#"[{"op":"add","path":"/cards/0/off","value":true}]"#,
+        )
+        .expect("a patch");
+        let read = pharmakos_plan_core::library::doctrine_text(&recorded.id, &patched)
+            .expect("a doctrine");
+        crate::doctrine::SeatDoctrine::from_file(recorded.seat, &recorded.id, read)
+            .expect("checked")
+    }
+
+    /// M4's `stew0`: the host seats the person's own Steward when the seats
+    /// open, every save records it as the player left it, `match.json` keeps
+    /// the one the match began with, and a resume seats and advises by the
+    /// edited one.
+    #[test]
+    fn the_persons_edited_steward_is_saved_and_resumed() {
+        use super::{ConfigLine, open_match};
+        let DoctrineMatch {
+            rules_json,
+            library,
+            data_root,
+            easy: _,
+            config,
+        } = doctrine_match("edited-steward");
+        let config = Config {
+            doctrines: vec![(0, String::from("easy")), (1, String::from("easy"))],
+            ..config
+        };
+        let new = ConfigLine {
+            config: config.clone(),
+            resume: false,
+        };
+        let mut opened = open_match(&rules_json, Some(library.clone()), None, &data_root, &new)
+            .expect("a match");
+        let began = opened.doctrines.clone();
+        drop(seats_of(&mut opened, &mut Recording::default()).expect("the seats open"));
+        let person = began
+            .iter()
+            .find(|played| played.seat == 0)
+            .expect("the person's");
+        assert_eq!(
+            opened.surface.steward_of(super::SeatId::new(0)),
+            Some(person),
+            "seated as the match began"
+        );
+        assert_eq!(
+            opened.surface.steward_of(super::SeatId::new(1)),
+            None,
+            "a built-in seat has no Steward of the person's to edit"
+        );
+        let edited = easy_edited(person);
+        assert_ne!(edited.fingerprint, person.fingerprint);
+        opened.surface.seat_steward(edited.clone());
+
+        let writer = super::Writer {
+            cache: opened.cache,
+            config: config.clone(),
+            rules_hash: opened.rules_hash,
+            largest: opened.largest,
+            doctrines: began.clone(),
+            drops: None,
+            hold_end: false,
+            held_end: std::cell::RefCell::new(None),
+            drops_recorded: std::cell::Cell::new(false),
+            audit_broken: std::cell::Cell::new(false),
+        };
+        let state = opened.surface.lull_save().expect("a Lull save");
+        writer.write_save(&opened.surface, state).expect("saved");
+        let header = std::fs::read_to_string(writer.cache.directory().join("match.json"))
+            .expect("match.json");
+        assert!(
+            header.contains(&pharmakos_sim::hex(person.fingerprint))
+                && !header.contains(&pharmakos_sim::hex(edited.fingerprint)),
+            "match.json keeps the doctrine the match began with"
+        );
+        drop(writer);
+        drop(opened.surface);
+
+        let resume = ConfigLine {
+            config,
+            resume: true,
+        };
+        let mut resumed = open_match(&rules_json, Some(library), None, &data_root, &resume)
+            .expect("the match resumes");
+        let recorded: Vec<u64> = resumed
+            .doctrines
+            .iter()
+            .map(|played| played.fingerprint)
+            .collect();
+        let built_in = began
+            .iter()
+            .find(|played| played.seat == 1)
+            .expect("seat 1's");
+        assert_eq!(
+            recorded,
+            vec![edited.fingerprint, built_in.fingerprint],
+            "the person's as they left it, the built-in seat's as it began"
+        );
+        drop(seats_of(&mut resumed, &mut Recording::default()).expect("the resumed seats open"));
+        assert_eq!(
+            resumed.surface.steward_of(super::SeatId::new(0)),
+            Some(&edited)
+        );
+    }
+
+    /// M4's `stew0`: the config line may name a doctrine of the player's own
+    /// library for the person's seat, and never for a built-in seat; a
+    /// shipped doctrine's name is the shipped doctrine's.
+    #[test]
+    fn the_persons_seat_may_take_a_doctrine_of_the_players_own() {
+        use super::{ConfigLine, open_match};
+        let DoctrineMatch {
+            rules_json,
+            library,
+            data_root,
+            easy,
+            config,
+        } = doctrine_match("own-doctrine");
+        let player = data_root.join(crate::cache::PLAYER_LIBRARY_DIR);
+        std::fs::create_dir_all(player.join("doctrines")).expect("a player's library");
+        let mine = easy
+            .replacen("\"id\": \"easy\"", "\"id\": \"mine\"", 1)
+            .replacen("\"title\": \"Easy\"", "\"title\": \"Mine\"", 1);
+        assert_ne!(mine, easy, "renamed");
+        std::fs::write(player.join("doctrines/mine.jsonc"), &mine).expect("written");
+        // A player's file under a shipped name, which never stands for it.
+        std::fs::write(
+            player.join("doctrines/easy.jsonc"),
+            easy.replacen("\"title\": \"Easy\"", "\"title\": \"Not Easy\"", 1),
+        )
+        .expect("written");
+
+        let line = |doctrines: Vec<(u8, String)>| ConfigLine {
+            config: Config {
+                doctrines,
+                ..config.clone()
+            },
+            resume: false,
+        };
+        let opened = open_match(
+            &rules_json,
+            Some(library.clone()),
+            Some(player.as_path()),
+            &data_root,
+            &line(vec![(0, String::from("mine")), (1, String::from("easy"))]),
+        )
+        .expect("the person's Steward on a doctrine of their own");
+        let titles: Vec<(u8, String)> = opened
+            .doctrines
+            .iter()
+            .map(|played| (played.seat, played.checked.title().to_owned()))
+            .collect();
+        assert_eq!(
+            titles,
+            vec![(0, String::from("Mine")), (1, String::from("Easy"))],
+            "the person's own, and the shipped Easy for the built-in seat"
+        );
+        drop(opened);
+        let _ignored = std::fs::remove_dir_all(data_root.join(crate::cache::MATCHES_DIR));
+
+        for (doctrines, why) in [
+            (
+                vec![(1, String::from("mine"))],
+                "a built-in seat never plays a player's doctrine",
+            ),
+            (
+                vec![(0, String::from("absent"))],
+                "a doctrine in neither library",
+            ),
+        ] {
+            let error = open_match(
+                &rules_json,
+                Some(library.clone()),
+                Some(player.as_path()),
+                &data_root,
+                &line(doctrines),
+            )
+            .map(|_| ())
+            .expect_err(why);
+            assert_eq!(
+                error.code(),
+                crate::error::Code::InvalidArgument,
+                "{why}: {}",
+                error.message()
+            );
+        }
+        let shipped_wins = open_match(
+            &rules_json,
+            Some(library),
+            Some(player.as_path()),
+            &data_root,
+            &line(vec![(0, String::from("easy"))]),
+        )
+        .expect("a match");
+        let title = shipped_wins
+            .doctrines
+            .first()
+            .map(|played| played.checked.title().to_owned());
+        assert_eq!(
+            title.as_deref(),
+            Some("Easy"),
+            "the shipped Easy, not the player's file"
+        );
     }
 
     /// A factory that advises by any doctrine and plays none.

@@ -170,6 +170,19 @@ enum Method {
   // PHASE_CLOSED outside a Lull, as the planning methods are.
   METHOD_SAVE_ROTE = 11 [(required_scope) = SCOPE_PLAN];
 
+  // "save_doctrine" — the calling seat's own Steward, the doctrine it advises
+  // by now, written to the player's own library under a new name and title
+  // the player gives, for a later match's lobby to offer as that seat's
+  // Steward (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). As
+  // `save_rote`: the player's library is a folder beside the private match
+  // cache, never the shipped `library/`, and only the lobby's host keeps one;
+  // there, only the seat played at this machine may save to it; written as
+  // one `gp.v1.Doctrine`, never over a file that exists. It changes nothing in
+  // the match: the Steward advises on under the name the match recorded.
+  // PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+  // only: no advisor's token calls it.
+  METHOD_SAVE_DOCTRINE = 12 [(required_scope) = SCOPE_PLAN];
+
   // --- Knowledge -----------------------------------------------------------
 
   // "get_briefing" — the main one. Carries the notebook, the seat's displayed
@@ -337,6 +350,28 @@ enum Method {
   // outside a Lull, as the planning methods are. The seat's own only: no
   // advisor's token reads it.
   METHOD_GET_STEWARD_DRAFT = 67 [(required_scope) = SCOPE_PLAN];
+
+  // "get_steward" — the calling seat's own Steward: the doctrine it advises by
+  // now, as text, and its cards as the rule list draws them, each with the
+  // pointers a click's JSON Patch names (M4, "your own Steward"; s4-plan.md
+  // section 8.6). NOT_FOUND for a seat no Steward advises by a doctrine.
+  // PHASE_CLOSED outside a Lull, as the planning methods are. The seat's own
+  // only: no advisor's token reads it.
+  METHOD_GET_STEWARD = 68 [(required_scope) = SCOPE_PLAN];
+
+  // "patch_doctrine" — one JSON Patch to the calling seat's own Steward's
+  // doctrine, as `patch_plan` takes one for a playbook: the Steward advises by
+  // the patched doctrine from its next draft on, the match's save records it
+  // at the next boundary, and the answer is `get_steward`'s with the patch
+  // that undoes this one. Unlike `patch_plan`, the gateway holds the text:
+  // the Steward is the seat's, as its notebook is. A patch the doctrine's
+  // check refuses (`pharmakos_proto::doctrine::check`), or one that changes
+  // the doctrine's `id` (the name the match recorded it under;
+  // `save_doctrine` gives a new one), changes nothing and is
+  // INVALID_ARGUMENT, with words that name the card. NOT_FOUND and
+  // PHASE_CLOSED as `get_steward`. The seat's own only: no advisor's token
+  // calls it.
+  METHOD_PATCH_DOCTRINE = 69 [(required_scope) = SCOPE_PLAN];
 
   // --- Commit --------------------------------------------------------------
 
@@ -734,6 +769,30 @@ message SaveRoteResponse {
   // The rote in the player's words, as `get_vocabulary`'s `rotes` will title
   // it.
   string title = 2;
+}
+
+// The calling seat's own Steward, saved to the player's library (M4's
+// `stew0`).
+message SaveDoctrineRequest {
+  // The name it is saved under, which becomes its `id` and its file's name,
+  // on `SaveRoteRequest.rote_id`'s grammar. A name off that grammar, a name a
+  // shipped doctrine or a saved one already holds, and a library already
+  // holding as many doctrines as `get_vocabulary` lists are each
+  // INVALID_ARGUMENT, with words that say which.
+  string doctrine_id = 1;
+
+  // Its title, as the lobby's chooser will show it: one line of at most 64
+  // characters, not blank, on `gp.v1.Doctrine.title`'s rule. Off it is
+  // INVALID_ARGUMENT.
+  string title = 2;
+}
+
+message SaveDoctrineResponse {
+  // The name it was saved under, as the request gave it.
+  string doctrine_id = 1;
+
+  // The doctrine as `get_vocabulary`'s `doctrines` will list it.
+  DoctrineSummary doctrine = 2;
 }
 
 // =============================================================================
@@ -1509,6 +1568,12 @@ message RefusedTemplates {
 
     // A doctrine whose `id` is not its file's name.
     DOCTRINE_NAMED_OTHERWISE = 9;
+
+    // A doctrine of the player's own library whose `id` a shipped doctrine
+    // already holds: the shipped one is listed and this one is not, so a
+    // name never means two doctrines (M4's `stew0`, as ROTE_ID_TAKEN for a
+    // rote).
+    DOCTRINE_ID_TAKEN = 10;
   }
 }
 
@@ -1590,8 +1655,12 @@ message GetVocabularyResponse {
   // Static, the same for every seat: a shipped doctrine is no seat's
   // secret. At most a bounded count is listed, as rotes are, so the answer
   // stays within its bound: the files past it are OVER_THE_COUNT in
-  // `doctrines_refused`. Only the shipped library's: a player's own library
-  // holds no doctrine.
+  // `doctrines_refused`. Then, for the seat played at this machine only, the
+  // doctrines of the player's own library (`save_doctrine`, M4's `stew0`),
+  // in file-name order, each marked `own`: a seat may name one for its own
+  // Steward, never a built-in seat's (AGENTS.md section 11: a player's own
+  // doctrine at a built-in seat waits for S5). The count is the shipped
+  // library's and the player's together, the shipped first.
   repeated DoctrineSummary doctrines = 9;
 
   // The doctrine files `doctrines` left out, by reason and count, as
@@ -1613,8 +1682,14 @@ message DoctrineSummary {
 
   // Its cards in the player's words, one sentence a card in list order, a
   // pool's cards after the pool's own sentence, each led by the card's
-  // place ("2.3"). A card's label is quoted in it, never laid bare.
+  // place ("2.3"). A card's label is quoted in it, never laid bare. A
+  // switched-off card's sentence says so.
   repeated string cards = 4;
+
+  // From the player's own library (`save_doctrine`, M4's `stew0`), not the
+  // shipped one: only the seat played at this machine may play it, and only
+  // as its own Steward.
+  bool own = 5;
 }
 
 message VocabularyFamily {
@@ -2634,9 +2709,9 @@ message GetStewardDraftResponse {
   // same.
   repeated StewardDraftPart parts = 2;
 
-  // The id of the doctrine the Steward played (a library file's stem, or the
-  // player's own once S4's `stew1` saves one), as `DoctrineSummary.id` names
-  // it.
+  // The id of the doctrine the Steward played (a library file's stem: the
+  // shipped library's, or the player's own, `save_doctrine`), as
+  // `DoctrineSummary.id` names it.
   string doctrine_id = 3;
 }
 
@@ -2656,6 +2731,106 @@ message StewardDraftPart {
   // PLACEHOLDER: the wording — owner, S6, the operator's, from the one string
   // table.
   string line = 3;
+}
+
+// The calling seat's own Steward (M4's `stew0`). Takes nothing.
+message GetStewardRequest {}
+
+message GetStewardResponse {
+  StewardDoctrine steward = 1;
+}
+
+// One JSON Patch to the calling seat's own Steward's doctrine (M4's `stew0`).
+message PatchDoctrineRequest {
+  // A JSON Patch, as text, in `PatchPlanRequest.json_patch`'s dialect and
+  // bounds: a forward patch at `StewardDoctrine.doctrine_jsonc`'s pointers
+  // (a row's `member`, `off_chip` and `chips` name them), or the
+  // `inverse_json_patch` an earlier answer handed back, sent unchanged.
+  string json_patch = 1;
+
+  // The `StewardDoctrine.fingerprint` the patch was made against. Required.
+  // The gateway holds the doctrine, so a patch made against any other is
+  // refused `STALE_SNAPSHOT` and changes nothing: a patch sent twice is
+  // applied once, and an undo never lands on a doctrine it was not made for.
+  // The client's answer is to read the Steward again (`get_steward`).
+  string fingerprint = 2;
+}
+
+message PatchDoctrineResponse {
+  // The Steward as the patch left it.
+  StewardDoctrine steward = 1;
+
+  // The patch that undoes this one, as `PatchPlanResponse.inverse_json_patch`
+  // is: valid only against `steward.doctrine_jsonc`, and sent back as it was
+  // received, with `steward.fingerprint`.
+  string inverse_json_patch = 2;
+}
+
+// A seat's own Steward as the rule list draws it (M4's `stew0`): the doctrine
+// it advises by now, and each card as a row the player reorders, copies,
+// removes, switches off and on, and chooses for, one JSON Patch a click.
+message StewardDoctrine {
+  // The doctrine's text, JSONC, as the last patch left it (comments and
+  // formatting kept), or as the match recorded it: what a patch's pointers
+  // name.
+  string doctrine_jsonc = 1;
+
+  // Its id, the name the match recorded it under, which no patch changes.
+  string doctrine_id = 2;
+
+  // Its title.
+  string title = 3;
+
+  // Its cards in the player's words, one line a card in list order, a pool's
+  // cards after the pool's own line: `DoctrineSummary.cards`' sentences, a
+  // switched-off card's included.
+  repeated string prose = 4;
+
+  // One row a line of `prose`, in its order.
+  repeated StewardCardRow cards = 5;
+
+  // The doctrine's fingerprint, sixteen lower-case hex digits, as
+  // `match.json` and the save write it: what `PatchDoctrineRequest` names.
+  // Every patch that changes what the doctrine says changes it; comments and
+  // spacing, which no pointer names, do not enter it.
+  string fingerprint = 6;
+}
+
+// One card of a seat's own Steward, as the rule list draws it.
+message StewardCardRow {
+  // RFC 6901 JSON Pointer of the card in `StewardDoctrine.doctrine_jsonc`:
+  // "/cards/3", or a pool's card, "/cards/1/pool/cards/0".
+  string pointer = 1;
+
+  // Its place as the player reads it: "4", or a pool's card "2.1".
+  string place = 2;
+
+  // The zero-based line of `StewardDoctrine.prose` that is its sentence.
+  uint32 line = 3;
+
+  // The card as a member of its list, the doctrine's cards or its pool's,
+  // for a `move` from its `pointer` to its `before` or its `after`, a `copy`
+  // to `list` + "/-", or a `remove` at its `pointer`, composed from a click as
+  // a rote card's is (`RenderedRule.members`). Its `line` is this row's line
+  // of `StewardDoctrine.prose`, and its title names the card ("card 4 of your
+  // Steward"). The check after the patch says whether the doctrine may be
+  // left that way.
+  ListMember member = 4;
+
+  // Whether the card is switched off now.
+  bool off = 5;
+
+  // The switch: a choice chip at the card's `off` member, `false` and `true`
+  // ("plays", "switched off"), whose `pick_op` the client sends with the
+  // other value. Its span is the card's name at the start of its line, and
+  // its `line` this row's, as every chip's of the row is.
+  Chip off_chip = 6;
+
+  // The card's other closed choices, each a choice chip on its line at the
+  // span of the words it chooses: a lone card's chooser
+  // (`.../choose/kind`: nearest, richest, best worth for time). Empty for a
+  // card with none.
+  repeated Chip chips = 7;
 }
 
 // =============================================================================
