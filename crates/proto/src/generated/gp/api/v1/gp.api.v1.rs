@@ -3072,14 +3072,17 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardDraftReq
 /// What the editor opens on in a Lull; the player reads why, edits and seals.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetStewardDraftResponse {
-    /// The whole drafted playbook, canonical JSONC as plan-core writes it, with
-    /// each part's `line` also written beside it as a comment, so a file the
-    /// player saves keeps the reasons.
+    /// The whole drafted playbook, JSONC. The gateway files a draft only when
+    /// this text is a playbook it reads (within the playbook's size bound, with
+    /// a canonical form), so the seat can verify and submit it as it stands.
     #[prost(string, tag="1")]
     pub playbook_jsonc: ::prost::alloc::string::String,
-    /// One entry per part the Steward wrote, in file order: a route step, a
-    /// handler, a beacon's settings, a rote it installs. Every pointer resolves
-    /// in `playbook_jsonc`; the gateway files no draft whose pointers do not.
+    /// One entry per part the Steward wrote (a route step, a handler, a
+    /// beacon's settings, a rote it installs), in the order the Steward gave
+    /// them. The gateway files a draft only when it has at least one part, every
+    /// part names its card and its reason, and every pointer names a part of
+    /// `playbook_jsonc` as written (RFC 6901, read literally), no two parts the
+    /// same.
     #[prost(message, repeated, tag="2")]
     pub parts: ::prost::alloc::vec::Vec<StewardDraftPart>,
     /// The id of the doctrine the Steward played (a library file's stem, or the
@@ -3099,8 +3102,9 @@ pub struct StewardDraftPart {
     #[prost(string, tag="1")]
     pub pointer: ::prost::alloc::string::String,
     /// The card that wrote it, named as `InstantiateTemplateResponse.why_card`
-    /// names one: its place in the doctrine from 1, then its label quoted when
-    /// it has one (`4, "raid"`).
+    /// names one: its place in the doctrine from 1, a pool's card as the pool's
+    /// place and the card's own ("2.3"), then its label quoted when it has one
+    /// (`4, "raid"`, `2.3, "cover seams"`).
     #[prost(string, tag="2")]
     pub card: ::prost::alloc::string::String,
     /// Why, in one sentence of English, as the editor draws it beside the part.
