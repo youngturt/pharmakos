@@ -118,6 +118,11 @@
 #   * the pacer at 4x plays the Push, and the admin connection's `_status` footer reaches
 #     RECAP; the seat connection then catches up before the rows are counted, and the
 #     recap is read once through `get_recap`, its prose round 1's (S1's plan, task `ui`);
+#   * THE STEWARD'S DRAFT (M4's `draft2`, decisions-log item 316; `_stewards_draft_opened`), in
+#     the Probation client before the unsaved host: a two-seat match naming `first.watch` for
+#     the human seat opens round 1 on its draft, each part's card and line drawn as sent, and
+#     Redraft opens it again as one edit. The main match names no Steward for the human seat, so
+#     its rounds open as before, on last round's orders;
 #   * THE RESUME LEG: Continue leads into round 2's Lull, where the carried draft is opened
 #     through `get_draft`; Recycle this structure on the empty ground beside the commander
 #     asks the hosted gateway's `compose_recycle_structure` once (decisions-log item 251),
@@ -201,6 +206,7 @@ const Strings := preload("res://scripts/strings.gd")
 const Values := preload("res://scripts/values.gd")
 const LobbyScene := preload("res://scenes/lobby.tscn")
 const Lobby := preload("res://scripts/lobby.gd")
+const EditorPanel := preload("res://scripts/editor.gd")
 ## The remembered file the cut-line leg points the real lobby at: the check's own, never the
 ## lobby's `user://last_match.txt`.
 const ENDED_REMEMBERED := "user://watch_check_last_match.txt"
@@ -621,6 +627,9 @@ func _run_probation() -> void:
 		_finish()
 		return
 	if not await _ended_match_refused():
+		_finish()
+		return
+	if not await _stewards_draft_opened():
 		_finish()
 		return
 	if not await _unsaved_host_said():
@@ -2631,6 +2640,62 @@ func _ended_match_refused() -> bool:
 	if FileAccess.file_exists(path) and DirAccess.remove_absolute(path) != OK:
 		_failures.append("the ended-match leg could not remove %s" % path)
 		return false
+	return true
+
+
+## **The editor opens on the Steward's draft** (M4's `draft2`, decisions-log item 316): a
+## two-seat match whose config line names `first.watch` for the human seat reaches round 1's Lull,
+## where the editor reads `get_steward_draft` first and opens the round on it, with no refusal:
+## the panel names the doctrine and one line a part, each part naming its card, and no orders
+## were carried into round 1. Redraft reads the draft afresh and opens the same bytes in place
+## of the text on screen, as one edit Undo takes back. The host then exits with its standard
+## input closed. Returns false when a step failed, with the reason recorded.
+func _stewards_draft_opened() -> bool:
+	var line := HostLink.config_line(HostLink.match_id("watch-check-steward"), SEGMENT, 2, CHECK_SEED, CHECK_PRESET, HostLink.FIRST_ROUND, HostLink.doctrines_field("", 2))
+	if not line.strip_edges().ends_with("\t0:" + HostLink.STEWARD):
+		_failures.append("the Steward leg's line names no Steward for the human seat: `%s`" % line.strip_edges())
+		return false
+	if not link.start(_gamectl, _root, line):
+		_failures.append("the Steward leg could not start its host")
+		return false
+	var pid: int = link.host_pid()
+	editor.begin(HostLink.my_seat())
+	if not await _until(func() -> bool: return _state().get("phase", "") == "lull" and _state().get("view_settled", false), START_WAIT):
+		_failures.append("the Steward leg's host never reached a Lull with a complete keyframe")
+		return false
+	if not await _editor_until(func(s: Dictionary) -> bool: return String((s.get("steward_draft", {}) as Dictionary).get("state", "")) == "drafted" and String(s.get("status_key", "")) == "steward_opened" and not s.get("busy", true), "round 1 did not open on the Steward's draft"):
+		return false
+	var state := _editor()
+	var draft: Dictionary = state["steward_draft"]
+	var parts: Array = draft.get("parts", [])
+	if String(draft.get("doctrine_id", "")) != HostLink.STEWARD:
+		_failures.append("the Steward's draft names `%s`, not %s" % [draft.get("doctrine_id"), HostLink.STEWARD])
+	if parts.is_empty():
+		_failures.append("the Steward's draft came with no part")
+	for part in parts:
+		if String((part as Dictionary).get("card", "")) == "" or String((part as Dictionary).get("line", "")) == "":
+			_failures.append("a part of the Steward's draft names no card or gives no line: %s" % [part])
+	if draft.get("last_round_listed", true) or _count(state, "undo_depth") != 0 or not state.get("has_text", false):
+		_failures.append("round 1 opened on the draft with orders carried, an Undo or no text: %s" % [state])
+	var words: String = EditorPanel.steward_text(draft)
+	if not parts.is_empty() and not words.contains(String((parts[0] as Dictionary).get("line", ""))):
+		_failures.append("the panel does not draw the draft's first line as sent: `%s`" % words)
+	var opened: PackedByteArray = vista.bridge.editor_bytes()
+	if opened.is_empty():
+		_failures.append("the Steward's draft opened as no text")
+	vista.bridge.editor_redraft()
+	if not await _editor_until(func(s: Dictionary) -> bool: return String(s.get("status_key", "")) == "steward_opened" and _count(s, "undo_depth") == 1 and not s.get("busy", true) and not s.get("pending", true), "Redraft did not open the draft again as one edit"):
+		return false
+	if vista.bridge.editor_bytes() != opened:
+		_failures.append("Redraft opened other bytes than the Lull's draft (%d against %d)" % [vista.bridge.editor_bytes().size(), opened.size()])
+	if int(_editor().get("refusals", 0)) != 0:
+		_failures.append("the gateway refused %s of the editor's calls in the Steward leg" % _editor().get("refusals"))
+	print("[watch-check] round 1 opened on %s's draft: %d part(s), %d bytes; Redraft opened it again as one edit" % [HostLink.STEWARD, parts.size(), opened.size()])
+	link.quit()
+	if not await _until(func() -> bool: return not OS.is_process_running(pid), EXIT_WAIT):
+		_failures.append("the Steward leg's host (pid %d) was still running after its standard input closed" % pid)
+		return false
+	link.reset()
 	return true
 
 
