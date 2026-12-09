@@ -132,6 +132,9 @@ pub struct PharmakosBridge {
     /// The match's sounds (`crate::sound`): the cues heard from the feed's rows and each
     /// complete view the bridge takes, waiting for `sound_cues`.
     ear: Ear,
+    /// The lobby's switch for how each round's Lull opens the editor (M4's `draft2`): kept
+    /// across matches and handed to each match's editor at `watch_begin`.
+    round_opens: crate::steward_draft::RoundOpens,
 }
 
 impl fmt::Debug for PharmakosBridge {
@@ -170,6 +173,7 @@ impl INode3D for PharmakosBridge {
             narrator: crate::narrator::Narrator::default(),
             watching: crate::narrator::Watching::default(),
             ear: Ear::default(),
+            round_opens: crate::steward_draft::RoundOpens::default(),
         }
     }
 
@@ -592,6 +596,7 @@ impl PharmakosBridge {
             .guard("watch_begin", || self.playtest.match_begun());
         let mut rig = Rig::new();
         rig.set_lull_length(self.lulls);
+        rig.editor_mut().set_round_opens(self.round_opens);
         self.rig = Some(rig);
         // A new match: the next complete view is what is there, not what happened.
         let _ = self.panics.guard("sound_forget", || self.ear.forget());
@@ -2053,6 +2058,68 @@ impl PharmakosBridge {
                 .panics
                 .guard("editor_save_notes", || rig.editor_mut().save_notes(&notes));
         }
+    }
+
+    /// The lobby's switch (M4's `draft2`): `true` opens each round's Lull on the seat's own
+    /// Steward's draft, `false` without it, as the editor opened before M4. From the next
+    /// round on; the text on screen stays.
+    #[func]
+    fn editor_set_opens_on_draft(&mut self, on_draft: bool) {
+        self.round_opens = if on_draft {
+            crate::steward_draft::RoundOpens::StewardDraft
+        } else {
+            crate::steward_draft::RoundOpens::WithoutDraft
+        };
+        let opens = self.round_opens;
+        if let Some(rig) = self.rig.as_mut() {
+            let _ = self.panics.guard("editor_set_opens_on_draft", || {
+                rig.editor_mut().set_round_opens(opens);
+            });
+        }
+    }
+
+    /// Redraft: open the seat's own Steward's draft for this Lull in place of the text on
+    /// screen, which Undo gives back (M4's `draft2`). What came of it is on the status line.
+    #[func]
+    fn editor_redraft(&mut self) {
+        if let Some(rig) = self.rig.as_mut() {
+            let _ = self
+                .panics
+                .guard("editor_redraft", || rig.editor_mut().redraft());
+        }
+    }
+
+    /// Last round's orders: open the orders carried into this round in place of the text on
+    /// screen, which Undo gives back. `false` when nothing was asked: why is on the status
+    /// line.
+    #[func]
+    fn editor_open_last_round(&mut self) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        self.panics.guard_or("editor_open_last_round", false, || {
+            rig.editor_mut().open_last_round()
+        })
+    }
+
+    /// A `get_steward_draft` answer's text read with no gateway behind it, as the editor reads
+    /// one, as the panel's `steward_draft` key draws it: what the client check draws from a
+    /// fixture. A refused or unreadable answer is `{state: failed, failed: unreadable,
+    /// detail}`.
+    #[func]
+    fn editor_steward_draft_of_response(&mut self, text: GString) -> VarDictionary {
+        let text = text.to_string();
+        let draft = match crate::steward_draft::drafted_of_text(&text) {
+            Ok(drafted) => crate::steward_draft::StewardDraft::Drafted(drafted),
+            Err(error) => crate::steward_draft::StewardDraft::Failed(
+                crate::editor::ReadFailed::Unreadable(error.to_string()),
+            ),
+        };
+        crate::editor_view::steward_draft_dictionary(
+            &draft,
+            crate::steward_draft::RoundOpens::StewardDraft,
+            false,
+        )
     }
 
     /// Keep the playbook on screen as this seat's editor draft.

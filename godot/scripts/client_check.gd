@@ -343,6 +343,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	_check_the_recap_words(failures)
 	await _check_the_lobby_after_a_failure(failures)
 	await _check_the_opponents(failures)
+	await _check_the_stewards_draft(failures)
 	await _check_the_remembered_line(failures)
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
@@ -3316,6 +3317,52 @@ func _check_export_after_a_stopped_match(failures: Array[String]) -> void:
 ## **The lobby's opponents** (S4's `seat1b`): `gamectl doctrines`' listing through the bridge's
 ## own decode, the chooser's rows (Easy's own first, then every shipped doctrine but Easy's
 ## twin), the chosen doctrine written at every built-in seat, and Open's words as sent.
+## M4's `draft2`: the Steward's draft drawn as the gateway sent it, each part's card and line
+## as sent in the gateway's order; a Steward that drafted nothing in the gateway's words; an
+## answer the gateway does not file drawn as the bridge's refusal; and the lobby's switch, on
+## by default, handed to the bridge as it is toggled. Which doctrine drafts and what it writes
+## are the host's.
+func _check_the_stewards_draft(failures: Array[String]) -> void:
+	var bridge := get_node("Bridge")
+	var answer := JSON.stringify({"jsonrpc": "2.0", "id": 1, "result": {
+		"playbook_jsonc": "{}", "doctrine_id": "first.watch", "parts": [
+			{"pointer": "/route/0", "card": "4, \"raid\"", "line": "B2 is entered, so vouch it."},
+			{"pointer": "/route/1", "card": "2.3", "line": "Cover the seam."},
+		], "_status": {"phase": "lull"}}})
+	var drafted: Dictionary = bridge.editor_steward_draft_of_response(answer)
+	var words := EditorPanel.steward_text(drafted)
+	var expected := "\n".join([
+		Strings.text("steward_drafted", {"doctrine": "first.watch"}),
+		Strings.text("steward_part", {"card": "4, \"raid\"", "line": "B2 is entered, so vouch it."}),
+		Strings.text("steward_part", {"card": "2.3", "line": "Cover the seam."}),
+	])
+	if String(drafted.get("state", "")) != "drafted" or words != expected:
+		failures.append("the Steward's draft was drawn as `%s` from %s" % [words, drafted])
+	var switched_off := drafted.duplicate()
+	switched_off["opens"] = "without_draft"
+	if not EditorPanel.steward_text(switched_off).contains(Strings.text("steward_switched_off")):
+		failures.append("the switched-off draft does not say rounds open on last round's orders")
+	var said := "this seat's Steward drafted nothing this Lull"
+	if EditorPanel.steward_text({"state": "undrafted", "said": said}) != Strings.text("steward_undrafted", {"detail": said}):
+		failures.append("a Steward that drafted nothing was not said in the gateway's words")
+	var unfiled: Dictionary = bridge.editor_steward_draft_of_response(JSON.stringify({"result": {"playbook_jsonc": "{}", "doctrine_id": "d", "parts": []}}))
+	if String(unfiled.get("state", "")) != "failed" or String(unfiled.get("failed", "")) != "unreadable":
+		failures.append("a draft with no part was drawn: %s" % [unfiled])
+	elif not EditorPanel.steward_text(unfiled).begins_with(Strings.text("steward_unreadable", {"detail": ""})):
+		failures.append("an unreadable draft was said as `%s`" % EditorPanel.steward_text(unfiled))
+	var lobby: Node = LobbyScene.instantiate()
+	add_child(lobby)
+	await get_tree().process_frame
+	var switch: CheckButton = lobby._opens_on_draft
+	if switch == null or not switch.button_pressed or switch.text != Strings.text("lobby_opens_on_draft"):
+		failures.append("the lobby's switch is not there, on, in its words")
+	else:
+		switch.button_pressed = false
+		switch.button_pressed = true
+	lobby.queue_free()
+	await get_tree().process_frame
+
+
 func _check_the_opponents(failures: Array[String]) -> void:
 	var bridge := get_node("Bridge")
 	var listing := JSON.stringify({"doctrines": [

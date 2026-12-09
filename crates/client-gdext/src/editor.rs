@@ -79,6 +79,7 @@ use crate::enums;
 use crate::error::BridgeError;
 use crate::rig::proto3_text;
 use crate::rule_list::{self, ChipEditor, NameKind, RuleList};
+use crate::steward_draft::{self, RoundOpens, StewardDraft};
 use crate::targeting::{self, Chip, Feature, FeatureKind};
 use crate::variant::proto3_integer;
 use crate::variant::text_or_empty;
@@ -1229,9 +1230,17 @@ enum Job {
         /// field's popup, and no other, hears what became of it; `None` when no field sent it.
         field: Option<u64>,
     },
-    /// `get_draft`: open the draft `id` (the carried one) as the text.
+    /// `get_draft`: open the draft `id` (the carried one) as the text: as the Lull opens, or
+    /// `by_hand` (Last round's orders), when Undo gives the text before it back.
     GetDraft {
         id: String,
+        by_hand: bool,
+    },
+    /// `get_steward_draft`: the seat's own Steward's draft this Lull (M4's `draft2`), read as
+    /// the Lull opens and opened as [`RoundOpens`] says, or read again `by_hand` (Redraft) and
+    /// opened, when Undo gives the text before it back.
+    StewardDraft {
+        by_hand: bool,
     },
     /// `get_map_summary`: the features the vent click picks from, read every Lull.
     MapSummary,
@@ -1369,6 +1378,7 @@ impl Job {
                 | Self::New { .. }
                 | Self::RuleEdit { .. }
                 | Self::GetDraft { .. }
+                | Self::StewardDraft { .. }
                 | Self::SetOption { .. }
                 | Self::Visit { .. }
                 | Self::SetValue { .. }
@@ -1463,6 +1473,12 @@ enum Sent {
     GetDraft {
         id: String,
         round: u32,
+        by_hand: bool,
+    },
+    /// `get_steward_draft`, asked in `round` ([`Job::StewardDraft`]).
+    StewardDraft {
+        round: u32,
+        by_hand: bool,
     },
     /// `resolve_refs` for the text at `revision`: the chips.
     Resolve {
@@ -1566,7 +1582,13 @@ pub struct Editor {
     sealed: Option<String>,
     submitted: Option<Submitted>,
     round: u32,
-    carried_round: u32,
+    /// The round whose opening text is decided: the Steward's draft, last round's orders, or
+    /// neither. Decided once a round, so a list read again later opens nothing over the text.
+    opened_round: u32,
+    /// The seat's own Steward's draft this Lull, as read (M4's `draft2`).
+    steward: StewardDraft,
+    /// How each round's Lull opens the editor: the lobby's switch.
+    round_opens: RoundOpens,
     beacon_prose: String,
     status: Status,
     refusals: u32,
@@ -3656,6 +3678,15 @@ impl Editor {
             self.vocabulary_failed = None;
             self.beacon = None;
             self.beacon_failed = None;
+            // The Steward drafts afresh each Lull: last Lull's draft is last round's.
+            self.steward = StewardDraft::Unread;
+        }
+        // The Steward's draft first, before the round's text is decided, and again in the same
+        // Lull only when it was not read (a door shut on the read).
+        if !self.steward.settled() {
+            self.queue
+                .retain(|job| !matches!(job, Job::StewardDraft { by_hand: false }));
+            self.queue.push_back(Job::StewardDraft { by_hand: false });
         }
         // The vocabulary every Lull, never carried across one (decisions-log item 160 (4)), and again in
         // the same Lull only when it is not on hand.
@@ -3936,6 +3967,7 @@ impl Editor {
                         | Sent::Preview { .. }
                         | Sent::PreviewCheck
                         | Sent::GetDraft { .. }
+                        | Sent::StewardDraft { .. }
                         | Sent::Wire(_)
                 )
             )
@@ -4102,9 +4134,14 @@ impl Editor {
                     self.queue.push_front(Job::Instantiate);
                 }
             }
-            Sent::GetDraft { id, round } => {
+            Sent::GetDraft { id, round, by_hand } => {
                 if round == self.round {
-                    self.queue.push_front(Job::GetDraft { id });
+                    self.queue.push_front(Job::GetDraft { id, by_hand });
+                }
+            }
+            Sent::StewardDraft { round, by_hand } => {
+                if round == self.round {
+                    self.queue.push_front(Job::StewardDraft { by_hand });
                 }
             }
             Sent::Resolve { .. } => self.resolve_owed = true,
@@ -4326,7 +4363,12 @@ impl Editor {
         let asked = self.queue.iter().any(|job| {
             !matches!(
                 job,
-                Job::Briefing | Job::Drafts | Job::Templates | Job::MapSummary | Job::Vocabulary
+                Job::Briefing
+                    | Job::Drafts
+                    | Job::Templates
+                    | Job::MapSummary
+                    | Job::Vocabulary
+                    | Job::StewardDraft { by_hand: false }
             )
         });
         let waiting_ghost = self
@@ -4585,10 +4627,11 @@ impl Editor {
                 self.say("new_opened", "");
                 None
             }
-            Job::GetDraft { id } => {
+            Job::GetDraft { id, by_hand } => Some(self.send_get_draft(id, by_hand)),
+            Job::StewardDraft { by_hand } => {
                 let round = self.round;
-                let params = object(vec![("draft_id", Json::String(id.clone()))]);
-                Some(self.send(Sent::GetDraft { id, round }, "get_draft", params))
+                let sent = Sent::StewardDraft { round, by_hand };
+                Some(self.send(sent, "get_steward_draft", object(Vec::new())))
             }
             Job::MapSummary => {
                 Some(self.send(Sent::MapSummary, "get_map_summary", object(Vec::new())))
@@ -5040,6 +5083,7 @@ impl Editor {
             | Sent::Templates
             | Sent::Instantiate { .. }
             | Sent::GetDraft { .. }
+            | Sent::StewardDraft { .. }
             | Sent::Resolve { .. }
             | Sent::MapSummary) => self.settle_pr2(sent, result)?,
         }
@@ -5102,18 +5146,13 @@ impl Editor {
                     wizard.refusal = None;
                 }
             }
-            Sent::GetDraft { id: _, round } => {
-                let response: GetDraftResponse =
-                    json::decode_json(&body(result, "gp.api.v1.GetDraftResponse"))?;
-                if round == self.round {
-                    self.undo.clear();
-                    self.preview = None;
-                    self.ghost = None;
-                    // Last round's seal, from the gateway: no file of the player's.
-                    self.file = None;
-                    self.accept_text(response.playbook_jsonc);
-                    self.say("carried", &response.label);
-                }
+            Sent::GetDraft {
+                id: _,
+                round,
+                by_hand,
+            } => self.settle_get_draft(round, by_hand, result)?,
+            Sent::StewardDraft { round, by_hand } => {
+                self.settle_steward_draft(round, by_hand, result)?;
             }
             Sent::Resolve { revision } => {
                 if revision == self.revision
@@ -5396,7 +5435,7 @@ impl Editor {
             })
             .collect();
         self.known.drafts = true;
-        self.carry_forward();
+        self.open_round_text();
     }
 
     fn settle_submit(
@@ -5429,8 +5468,37 @@ impl Editor {
         Ok(())
     }
 
+    /// What the round's Lull opens the editor on, decided once a round: the seat's own
+    /// Steward's draft (M4's `draft2`; decisions-log item 290 (3), "the editor opens on the
+    /// draft each Lull"), unless the player switched that off in the lobby
+    /// ([`RoundOpens::WithoutDraft`]) or the Steward drafted nothing; then last round's orders,
+    /// as the editor opened before M4 ([`Editor::carry_forward`]). It waits on the draft's
+    /// read, so last round's orders never go on screen only to be replaced a moment later.
+    fn open_round_text(&mut self) {
+        if self.opened_round == self.round || !self.steward.settled() {
+            return;
+        }
+        if self.round_opens == RoundOpens::StewardDraft
+            && let StewardDraft::Drafted(drafted) = &self.steward
+        {
+            let (text, doctrine) = (drafted.playbook_jsonc.clone(), drafted.doctrine_id.clone());
+            self.opened_round = self.round;
+            // As last round's orders open: the text before it was last round's, so its Undo
+            // goes with it, and the draft is the gateway's, no file of the player's.
+            self.undo.clear();
+            self.preview = None;
+            self.ghost = None;
+            self.file = None;
+            self.accept_text(text);
+            self.say("steward_opened", &doctrine);
+            return;
+        }
+        self.carry_forward();
+    }
+
     /// Draft continuity (spec section 13): "each Lull opens with last round's playbook
-    /// pre-loaded as an editable draft, re-verified against the new snapshot".
+    /// pre-loaded as an editable draft, re-verified against the new snapshot", when the round
+    /// does not open on the Steward's draft ([`Editor::open_round_text`]).
     ///
     /// The gateway pre-loads the sealed playbook as the `carried` draft when the Lull opens,
     /// and `list_drafts` says it is there. The editor **fetches it with `get_draft` and opens
@@ -5452,20 +5520,163 @@ impl Editor {
     /// present is a preference the spec does not state; a click that opens any listed draft
     /// is a small draft browser ahead of S6's.
     fn carry_forward(&mut self) {
-        let carried = self
-            .drafts
-            .iter()
-            .any(|draft| draft.id == CARRIED_DRAFT_ID && draft.round == self.round);
-        if !carried || self.carried_round == self.round {
+        if !self.last_round_listed() || self.opened_round == self.round {
             return;
         }
-        self.carried_round = self.round;
+        self.opened_round = self.round;
         self.queue
             .retain(|job| !matches!(job, Job::GetDraft { .. }));
         self.queue.push_back(Job::GetDraft {
             id: CARRIED_DRAFT_ID.to_owned(),
+            by_hand: false,
         });
         self.touch();
+    }
+
+    /// Whether `list_drafts` lists last round's orders, carried into this round.
+    #[must_use]
+    pub fn last_round_listed(&self) -> bool {
+        self.drafts
+            .iter()
+            .any(|draft| draft.id == CARRIED_DRAFT_ID && draft.round == self.round)
+    }
+
+    /// Redraft: read the seat's own Steward's draft for this Lull again and open it in place
+    /// of the text on screen, which Undo gives back (M4's `draft2`). Read afresh, so the text
+    /// is the gateway's copy, as a carried draft's is. When the Steward drafted nothing, the
+    /// status line says the gateway's words and the text stays.
+    pub fn redraft(&mut self) {
+        if self.shut_to_asks() {
+            return;
+        }
+        self.queue
+            .retain(|job| !matches!(job, Job::StewardDraft { .. }));
+        self.queue.push_back(Job::StewardDraft { by_hand: true });
+        self.say("steward_asking", "");
+        self.touch();
+    }
+
+    /// Last round's orders: open the `carried` draft in place of the text on screen, which Undo
+    /// gives back, for a round that opened on the Steward's draft. Returns whether it was
+    /// asked; when `list_drafts` lists no orders carried into this round, the status line says
+    /// so.
+    pub fn open_last_round(&mut self) -> bool {
+        if self.shut_to_asks() {
+            return false;
+        }
+        if !self.last_round_listed() {
+            self.say("no_last_round", "");
+            return false;
+        }
+        self.queue
+            .retain(|job| !matches!(job, Job::GetDraft { .. }));
+        self.queue.push_back(Job::GetDraft {
+            id: CARRIED_DRAFT_ID.to_owned(),
+            by_hand: true,
+        });
+        self.touch();
+        true
+    }
+
+    /// The lobby's switch: how each round's Lull opens the editor from the next round on. The
+    /// text on screen stays as it is.
+    pub fn set_round_opens(&mut self, opens: RoundOpens) {
+        self.round_opens = opens;
+        self.touch();
+    }
+
+    /// How each round's Lull opens the editor.
+    #[must_use]
+    pub const fn round_opens(&self) -> RoundOpens {
+        self.round_opens
+    }
+
+    /// The seat's own Steward's draft this Lull, as read.
+    #[must_use]
+    pub const fn steward_draft(&self) -> &StewardDraft {
+        &self.steward
+    }
+
+    /// `get_draft` for the draft `id`, opened as the Lull opens or `by_hand`.
+    fn send_get_draft(&mut self, id: String, by_hand: bool) -> Call {
+        let round = self.round;
+        let params = object(vec![("draft_id", Json::String(id.clone()))]);
+        let sent = Sent::GetDraft { id, round, by_hand };
+        self.send(sent, "get_draft", params)
+    }
+
+    /// `get_draft`'s answer, asked in `round`: last round's orders on screen, as the Lull opens
+    /// (last round's text and its Undo go) or `by_hand` (Undo gives the text before it back).
+    fn settle_get_draft(
+        &mut self,
+        round: u32,
+        by_hand: bool,
+        result: &Json,
+    ) -> Result<(), BridgeError> {
+        let response: GetDraftResponse =
+            json::decode_json(&body(result, "gp.api.v1.GetDraftResponse"))?;
+        if round != self.round {
+            return Ok(());
+        }
+        if by_hand {
+            self.open_by_hand(response.playbook_jsonc);
+        } else {
+            self.undo.clear();
+            self.preview = None;
+            self.ghost = None;
+            // Last round's seal, from the gateway: no file of the player's.
+            self.file = None;
+            self.accept_text(response.playbook_jsonc);
+        }
+        self.say("carried", &response.label);
+        Ok(())
+    }
+
+    /// `get_steward_draft`'s answer, asked in `round`: the draft kept for the panel, opened at
+    /// once `by_hand` (Redraft), and the round's text decided ([`Editor::open_round_text`]).
+    /// An answer this client cannot read is kept as a read that did not come, so the round
+    /// opens as without the draft, and its reason is the error returned.
+    fn settle_steward_draft(
+        &mut self,
+        round: u32,
+        by_hand: bool,
+        result: &Json,
+    ) -> Result<(), BridgeError> {
+        if round != self.round {
+            return Ok(());
+        }
+        let read = steward_draft::drafted_of(result);
+        let outcome = match read {
+            Ok(drafted) => {
+                if by_hand {
+                    let doctrine = drafted.doctrine_id.clone();
+                    self.open_by_hand(drafted.playbook_jsonc.clone());
+                    self.say("steward_opened", &doctrine);
+                }
+                self.steward = StewardDraft::Drafted(drafted);
+                Ok(())
+            }
+            Err(error) => {
+                self.steward = StewardDraft::Failed(ReadFailed::Unreadable(error.to_string()));
+                Err(error)
+            }
+        };
+        self.open_round_text();
+        outcome
+    }
+
+    /// A text opened by hand in place of the text on screen (a Redraft, last round's orders):
+    /// Undo gives the text before it back with its file, as after a template's playbook, and
+    /// an open wizard's pages go, since another text is on screen.
+    fn open_by_hand(&mut self, text: String) {
+        self.opened_round = self.round;
+        self.undo.push(Undo::Restore {
+            text: self.text.clone(),
+            file: self.file.take(),
+        });
+        self.drop_settled_ghost();
+        self.wizard_close();
+        self.accept_text(text);
     }
 
     /// Undo of the wizard's playbook: the text before it, as it was (`None`: no text), and
@@ -5612,6 +5823,20 @@ impl Editor {
             }
             return Settled::Answered;
         }
+        // The Steward drafted nothing: the read's answer, said in the gateway's words where the
+        // draft is drawn, and never a refused call.
+        if let (Sent::StewardDraft { round, by_hand }, steward_draft::UNDRAFTED_CODE) = (sent, code)
+        {
+            if *round == self.round {
+                self.steward = StewardDraft::Undrafted(message.to_owned());
+                if *by_hand {
+                    self.say("steward_undrafted", message);
+                }
+                self.open_round_text();
+                self.touch();
+            }
+            return Settled::Answered;
+        }
         self.refused_by(sent, Refuser::Gateway, &format!("{code}: {message}"))
     }
 
@@ -5732,6 +5957,11 @@ impl Editor {
             Sent::Templates => {
                 self.templates = TemplateList::default();
                 self.templates_failed = Some(failed());
+            }
+            // The round's text waits on the draft's read no longer: it opens as without it.
+            Sent::StewardDraft { round, .. } if *round == self.round => {
+                self.steward = StewardDraft::Failed(failed());
+                self.open_round_text();
             }
             _ => {}
         }
@@ -6967,6 +7197,13 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 return;
             };
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":"remember the vent"}"#),
                 "get_vocabulary" => read(r#"{"families":[]}"#),
@@ -7107,6 +7344,13 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "render_plan" => read(EXPAND_AND_MINE_RENDER)
                     .get("result")
@@ -7212,6 +7456,13 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 return;
             };
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "render_plan" => render.clone(),
                 "estimate_route" => read(r#"{"reachable":true}"#),
@@ -7811,6 +8062,13 @@ mod tests {
                 assert!(editor.answered(Ok(&bad)).is_err(), "the client refuses it");
                 continue;
             }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "estimate_route" => read(r#"{"reachable":true}"#),
                 "resolve_refs" => read(r#"{"refs":[]}"#),
@@ -8081,6 +8339,13 @@ mod tests {
                 break;
             };
             asked.push(call.method);
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(
                     r#"{"notes":"n","prose":"Round 1 of 3, the Lull. This round: step 1 finds no vent you can cover."}"#,
@@ -8301,6 +8566,276 @@ mod tests {
         assert!(editor.prose_current(), "and rendered again");
     }
 
+    /// The Steward's drafted text in the editor tests (M4's `draft2`): one part, its line also
+    /// a comment in the text, as `draft1`'s operator writes it.
+    const STEWARD_TEXT: &str =
+        "{\n  // Card 4 of your Steward: B2 is entered, so vouch it.\n  \"route\": []\n}\n";
+
+    fn steward_answer() -> Json {
+        object(vec![
+            ("playbook_jsonc", Json::String(STEWARD_TEXT.to_owned())),
+            (
+                "parts",
+                read(
+                    r#"[{"pointer":"/route","card":"4, \"raid\"","line":"B2 is entered, so vouch it."}]"#,
+                ),
+            ),
+            ("doctrine_id", text("first.watch")),
+        ])
+    }
+
+    /// Answers every call the editor makes until it is quiet, `get_steward_draft` with
+    /// `steward` (`Ok`, the draft; `Err`, the gateway's code and words), `list_drafts` with
+    /// `drafts`, and `get_draft` with [`EXPAND_EAST`]; returns the methods asked, in order.
+    fn drain_steward(
+        editor: &mut Editor,
+        drafts: &str,
+        steward: Result<&Json, (&str, &str)>,
+    ) -> Vec<&'static str> {
+        let mut asked = Vec::new();
+        for _ in 0..32 {
+            let Some(call) = editor.next_call(false) else {
+                return asked;
+            };
+            asked.push(call.method);
+            if call.method == "get_steward_draft" {
+                let _ = editor.answered(steward);
+                continue;
+            }
+            let answer = match call.method {
+                "get_briefing" => read(r#"{"notes":""}"#),
+                "get_vocabulary" => read(r#"{"families":[]}"#),
+                "get_map_summary" => read(r#"{"features":[]}"#),
+                "resolve_refs" => read(r#"{"refs":[]}"#),
+                "list_drafts" => read(drafts),
+                "list_templates" => read(r#"{"templates":[]}"#),
+                "estimate_route" => read(r#"{"reachable":true}"#),
+                "render_plan" => read(r#"{"prose":"Playbook\n"}"#),
+                "get_draft" => object(vec![
+                    ("playbook_jsonc", Json::String(EXPAND_EAST.to_owned())),
+                    ("label", text("carried from round 1")),
+                    ("round", Json::Number("2".to_owned())),
+                ]),
+                _ => quick_report("", true),
+            };
+            editor.answered(Ok(&answer)).expect("reads");
+        }
+        panic!("the editor never went quiet");
+    }
+
+    const CARRIED_IN_ROUND_2: &str =
+        r#"{"drafts":[{"draft_id":"carried","label":"carried from round 1","round":2}]}"#;
+
+    /// **Each Lull opens on the Steward's draft** (M4's `draft2`; decisions-log item 290 (3)):
+    /// the draft is read before anything else, put on screen byte for byte in place of last
+    /// round's orders, which are not fetched, checked at once, and each part's line kept as
+    /// sent for the panel.
+    #[test]
+    fn a_lull_opens_on_the_stewards_draft_with_each_line_as_sent() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(2);
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(asked.first(), Some(&"get_steward_draft"), "{asked:?}");
+        assert!(!asked.contains(&"get_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(editor.status().key, "steward_opened");
+        assert_eq!(editor.status().detail, "first.watch");
+        assert!(editor.rows_current(), "checked against the new snapshot");
+        assert_eq!(
+            editor.undo_depth(),
+            0,
+            "last round's text is not this round's to undo"
+        );
+        let StewardDraft::Drafted(drafted) = editor.steward_draft() else {
+            panic!("{:?}", editor.steward_draft());
+        };
+        assert_eq!(drafted.parts.len(), 1);
+        assert_eq!(
+            drafted.parts.first().map(|part| part.card.as_str()),
+            Some("4, \"raid\"")
+        );
+        assert!(
+            editor.last_round_listed(),
+            "last round's orders stay one click away"
+        );
+        // The same round's Lull opened again (a door reopened): nothing is opened over the text.
+        editor.lull_opened(2);
+        let again = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(
+            !again.contains(&"get_steward_draft"),
+            "read once a Lull: {again:?}"
+        );
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **A Steward that drafted nothing is the read's answer, not a refusal**: the gateway's
+    /// words are kept for the panel, nothing is counted as refused, and the round opens as
+    /// without the draft, on last round's orders.
+    #[test]
+    fn a_round_whose_steward_drafted_nothing_opens_last_rounds_orders() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        let words = "this seat's Steward drafted nothing this Lull";
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Err(("NOT_FOUND", words)));
+        assert!(asked.contains(&"get_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert_eq!(editor.status().key, "carried");
+        assert_eq!(
+            editor.refusals(),
+            0,
+            "the Steward's answer, never a refused call"
+        );
+        assert_eq!(
+            editor.steward_draft(),
+            &StewardDraft::Undrafted(words.to_owned())
+        );
+    }
+
+    /// **A draft read that does not come does not hold the round's text back**: a refusal
+    /// other than the Steward's own answer is counted and said, an answer this client cannot
+    /// read is said, and either way the round opens on last round's orders.
+    #[test]
+    fn a_draft_read_that_does_not_come_opens_the_round_as_without_it() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        let _ = drain_steward(
+            &mut editor,
+            CARRIED_IN_ROUND_2,
+            Err(("RATE_LIMITED", "slow down")),
+        );
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert_eq!(editor.refusals(), 1);
+        assert_eq!(
+            editor.steward_draft(),
+            &StewardDraft::Failed(ReadFailed::Refused("RATE_LIMITED: slow down".to_owned()))
+        );
+
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&read("{}")));
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(
+            matches!(
+                editor.steward_draft(),
+                StewardDraft::Failed(ReadFailed::Unreadable(_))
+            ),
+            "{:?}",
+            editor.steward_draft()
+        );
+    }
+
+    /// **The round's text waits on the draft's read**: a dropped read is asked again, and last
+    /// round's orders, listed meanwhile, are not put on screen only to be replaced.
+    #[test]
+    fn a_dropped_draft_read_is_asked_again_before_the_round_opens() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        assert_eq!(method_of(editor.next_call(false)), "get_steward_draft");
+        editor.dropped();
+        // The list comes first this time; the round is not decided until the draft's read is.
+        editor.queue.push_front(Job::Drafts);
+        assert_eq!(method_of(editor.next_call(false)), "list_drafts");
+        editor
+            .answered(Ok(&read(CARRIED_IN_ROUND_2)))
+            .expect("reads");
+        assert!(
+            !editor.has_text(),
+            "nothing opened while the draft is unread"
+        );
+        assert!(
+            !editor
+                .queue
+                .iter()
+                .any(|job| matches!(job, Job::GetDraft { .. }))
+        );
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(asked.contains(&"get_steward_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **The lobby's switch**: a round opens on last round's orders, as before M4, and the
+    /// Steward's draft is still read and one click away: Redraft reads it afresh and opens it,
+    /// and Undo gives the orders back; Last round's orders opens them again, undoably.
+    #[test]
+    fn the_switch_opens_last_rounds_orders_and_keeps_the_draft_one_click_away() {
+        let mut editor = Editor::new("seat.0");
+        editor.set_round_opens(RoundOpens::WithoutDraft);
+        editor.lull_opened(2);
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(
+            asked.contains(&"get_steward_draft") && asked.contains(&"get_draft"),
+            "{asked:?}"
+        );
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+
+        editor.redraft();
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(
+            asked.first(),
+            Some(&"get_steward_draft"),
+            "read afresh: {asked:?}"
+        );
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(editor.status().key, "steward_opened");
+        assert!(editor.undo());
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(
+            editor.bytes(),
+            EXPAND_EAST.as_bytes(),
+            "Undo gives the orders back"
+        );
+
+        assert_eq!(editor.undo_depth(), 0, "nothing older to undo");
+        editor.redraft();
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(editor.open_last_round());
+        let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert!(asked.contains(&"get_draft"), "{asked:?}");
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(editor.undo());
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(
+            editor.bytes(),
+            STEWARD_TEXT.as_bytes(),
+            "Undo gives the draft back"
+        );
+    }
+
+    /// **Redraft when the Steward drafted nothing** says the gateway's words and leaves the
+    /// text; Last round's orders with none carried into the round says so and asks nothing.
+    #[test]
+    fn a_redraft_of_nothing_and_no_last_round_are_said() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        let words = "this seat's Steward drafted nothing this Lull";
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Err(("NOT_FOUND", words)));
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        editor.redraft();
+        assert_eq!(editor.status().key, "steward_asking");
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Err(("NOT_FOUND", words)));
+        assert_eq!(editor.status().key, "steward_undrafted");
+        assert_eq!(editor.status().detail, words);
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(!editor.open_last_round());
+        assert_eq!(editor.status().key, "no_last_round");
+        assert!(editor.next_call(false).is_none());
+        assert_eq!(editor.refusals(), 0);
+    }
+
+    /// **Round 1 opens on the draft too**, over no text, and a shut door asks for nothing.
+    #[test]
+    fn round_one_opens_on_the_draft_and_a_shut_door_asks_nothing() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(1);
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        editor.set_door(Door::Push);
+        editor.redraft();
+        assert!(!editor.open_last_round());
+        assert!(editor.next_call(false).is_none());
+    }
+
     #[test]
     fn a_restarted_editor_opens_the_carried_draft_through_get_draft() {
         // A new process after a resume: no text, nothing submitted, nothing sealed.
@@ -8313,6 +8848,13 @@ mod tests {
                 break;
             };
             methods.push(call.method);
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":"remember the vent"}"#),
                 "list_templates" => read(r#"{"templates":[]}"#),
@@ -8610,6 +9152,13 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 // Nothing is sealed or carried in round 1, so the gateway's prose has no
                 // "This round" sentence.
@@ -8870,6 +9419,13 @@ mod tests {
             if call.method == "list_templates" {
                 return;
             }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":""}"#),
                 "get_vocabulary" => read(r#"{"families":[]}"#),
@@ -8925,6 +9481,13 @@ mod tests {
                 let Some(call) = editor.next_call(false) else {
                     return asked;
                 };
+                if call.method == "get_steward_draft" {
+                    // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                    editor
+                        .answered(Err(("NOT_FOUND", "drafted nothing")))
+                        .expect("the draft's read");
+                    continue;
+                }
                 let answer = match call.method {
                     "list_templates" => {
                         asked += 1;
@@ -9075,6 +9638,13 @@ mod tests {
     /// Answers every call the editor owes, so a test can go on with an idle editor.
     fn drain_checks(editor: &mut Editor) {
         while let Some(call) = editor.next_call(false) {
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "verify_plan" => quick_report("", true),
                 "render_plan" => read(r#"{"prose":"","_status":{"phase":"lull"}}"#),
@@ -9528,6 +10098,13 @@ mod tests {
                 vocabulary(editor);
                 continue;
             }
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "get_briefing" => read(r#"{"notes":""}"#),
                 "list_drafts" => read(r#"{"drafts":[]}"#),
@@ -9730,6 +10307,13 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward_draft" {
+                // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+                editor
+                    .answered(Err(("NOT_FOUND", "drafted nothing")))
+                    .expect("the draft's read");
+                continue;
+            }
             let answer = match call.method {
                 "render_plan" => render.clone(),
                 "estimate_route" => read(r#"{"reachable":true}"#),

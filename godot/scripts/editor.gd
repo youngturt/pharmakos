@@ -305,6 +305,11 @@ var _meter_answers := -1
 var _forecast: Label
 var _this_round: Label
 var _this_round_box: VBoxContainer
+## The seat's own Steward's draft this Lull (M4's `draft2`): its words, Redraft and Last
+## round's orders.
+var _steward: Label
+var _redraft_button: Button
+var _last_round_button: Button
 var _chips: Label
 var _dormant: CheckBox
 ## Why the box's last click was refused, beside it (S3's `fixp`, P6b finding 9).
@@ -1092,6 +1097,11 @@ func _draw_state(state: Dictionary) -> void:
 	_draw_number_field(state.get("field", {}))
 	_fill_visit_menu(state)
 	_draw_this_round(String(state.get("this_round", "")))
+	var steward: Dictionary = state.get("steward_draft", {})
+	_steward.text = steward_text(steward)
+	_steward.accessibility_name = _steward.text
+	_redraft_button.disabled = not open
+	_last_round_button.disabled = not open or not steward.get("last_round_listed", false)
 	_draw_chips(state.get("chips", []), state.get("chips_current", false), state.get("has_text", false), unchecked_text(state, "chips"))
 	_draw_attack(state.get("attack_targets", []))
 	_draw_build(state.get("build_targets", []), state.get("planned_turns", []))
@@ -2079,6 +2089,34 @@ func _draw_notes(state: Dictionary) -> void:
 		_notes_status.text = Strings.text("status_notes_saved", {"detail": stored})
 
 
+## The seat's own Steward's draft this Lull (M4's `draft2`), as the bridge's `steward_draft`
+## key sends it, in words: the doctrine it played and, one line a part in the gateway's order,
+## the card that wrote the part and its line, each as sent; the gateway's sentence when the
+## Steward drafted nothing; a read that did not come in its own words, as the template list's.
+## Its `opens` is the lobby's switch: `without_draft` says rounds open on last round's orders.
+## It decides nothing: the draft's text is on screen, checked by the gateway.
+## A state this build has no words for is drawn as the bridge's refusal and logged. Static, so the
+## client check draws it from a fixture with no host.
+static func steward_text(draft: Dictionary) -> String:
+	var state := String(draft.get("state", ""))
+	match state:
+		"unread":
+			return Strings.text("steward_unread")
+		"undrafted":
+			return Strings.text("steward_undrafted", {"detail": draft.get("said", "")})
+		"failed":
+			return Strings.text("steward_" + String(draft.get("failed", "")), {"detail": draft.get("detail", "")})
+		"drafted":
+			var lines: PackedStringArray = [Strings.text("steward_drafted", {"doctrine": draft.get("doctrine_id", "")})]
+			if String(draft.get("opens", "")) == "without_draft":
+				lines.append(Strings.text("steward_switched_off"))
+			for part in draft.get("parts", []):
+				lines.append(Strings.text("steward_part", {"card": part.get("card", ""), "line": part.get("line", "")}))
+			return "\n".join(lines)
+	push_error("the bridge sent the Steward's draft in a state this build has no words for: %s" % state)
+	return Strings.text("steward_not_drawn", {"detail": state})
+
+
 func _draw_drafts(drafts: Array) -> void:
 	if drafts.is_empty():
 		_drafts.text = Strings.text("no_drafts")
@@ -2435,6 +2473,16 @@ func _build_panel() -> void:
 
 	_heading(column, "chips_heading")
 	_chips = _label(column)
+
+	# The Steward's draft (M4's `draft2`), below the checks and the route for the same reason.
+	_heading(column, "steward_heading")
+	_steward = _label(column)
+	var steward_buttons := HBoxContainer.new()
+	column.add_child(steward_buttons)
+	_redraft_button = _button(steward_buttons, "redraft", func() -> void: bridge.editor_redraft())
+	_redraft_button.tooltip_text = Strings.text("redraft_hint")
+	_last_round_button = _button(steward_buttons, "last_round", func() -> void: bridge.editor_open_last_round())
+	_last_round_button.tooltip_text = Strings.text("last_round_hint")
 
 	# Below the checks and the route, so the rows and their Fix buttons keep their place at
 	# the panel's top (F1's first-click check clicks them unscrolled).

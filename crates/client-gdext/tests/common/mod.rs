@@ -166,16 +166,7 @@ impl Gateway {
 
     /// Processes one request and returns the answer's text.
     pub(crate) fn serve(&mut self, frame: &Outgoing) -> String {
-        let request = json::read(&frame.text).expect("a request");
-        let id = match request.get("id") {
-            Some(Json::Number(id)) => id.clone(),
-            other => panic!("a request id, not {other:?}"),
-        };
-        let method = match request.get("method") {
-            Some(Json::String(method)) => method.clone(),
-            other => panic!("a method, not {other:?}"),
-        };
-        let params = request.get("params").cloned().unwrap_or(Json::Null);
+        let (id, method, params) = request_of(frame);
         *self.methods.entry(method.clone()).or_insert(0) += 1;
 
         if frame.link == SEAT && !self.admit() {
@@ -191,6 +182,9 @@ impl Gateway {
             return format!(
                 r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32602,"message":"no countdown here","data":{{"code":"INVALID_ARGUMENT"}}}}}}"#
             );
+        }
+        if method == "get_steward_draft" {
+            return undrafted(&id);
         }
         let result = match method.as_str() {
             name if FIXQ_METHODS.contains(&name) => fixq_answer(name, &params),
@@ -418,4 +412,27 @@ fn patched(params: &Json) -> String {
             Json::String("[]".to_owned()),
         ),
     ]))
+}
+
+/// The gateway's answer to `get_steward_draft` when the seat's Steward drafted nothing (M4's
+/// `draft2`): its own `NOT_FOUND` refusal.
+fn undrafted(id: &str) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32004,"message":"drafted nothing","data":{{"code":"NOT_FOUND"}}}}}}"#
+    )
+}
+
+/// A request's id, method and params, as the client sent them.
+fn request_of(frame: &Outgoing) -> (String, String, Json) {
+    let request = json::read(&frame.text).expect("a request");
+    let id = match request.get("id") {
+        Some(Json::Number(id)) => id.clone(),
+        other => panic!("a request id, not {other:?}"),
+    };
+    let method = match request.get("method") {
+        Some(Json::String(method)) => method.clone(),
+        other => panic!("a method, not {other:?}"),
+    };
+    let params = request.get("params").cloned().unwrap_or(Json::Null);
+    (id, method, params)
 }
