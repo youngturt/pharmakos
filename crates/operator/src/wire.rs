@@ -48,12 +48,40 @@ pub struct Refused {
 pub(crate) struct Wire<'c, 'a> {
     call: &'c mut Call<'a>,
     calls: u32,
+    /// The first refusal since the last [`Wire::take_fault`] that no round
+    /// plans for ([`EXPECTED_CODES`]): a refused call's own outcome is
+    /// handled where it is made, and this keeps the fault said (M4's
+    /// `draft1`: an undrafted round says why).
+    fault: Option<Refused>,
 }
+
+/// The refusals a round plans for: a place, a name or a beacon not found
+/// (an estimate's `covering` among them), and an argument the gateway
+/// refuses on its merits (a composition at a place it will not take). Every
+/// other code (a rate, a size, a phase, a scope, the gateway's own fault, an
+/// answer that does not read) is a fault of the round's.
+pub const EXPECTED_CODES: [&str; 2] = ["NOT_FOUND", "INVALID_ARGUMENT"];
 
 impl<'c, 'a> Wire<'c, 'a> {
     /// Wrap a call closure.
     pub(crate) fn new(call: &'c mut Call<'a>) -> Wire<'c, 'a> {
-        Wire { call, calls: 0 }
+        Wire {
+            call,
+            calls: 0,
+            fault: None,
+        }
+    }
+
+    /// Forget the refusal [`Wire::take_fault`] would answer: the caller has
+    /// said it its own way (the advice, before its draft).
+    pub(crate) fn forget_fault(&mut self) {
+        self.fault = None;
+    }
+
+    /// The first refusal no round plans for since the last time it was
+    /// taken, and none kept after it.
+    pub(crate) const fn take_fault(&mut self) -> Option<Refused> {
+        self.fault.take()
     }
 
     /// How many calls this wire has made.
@@ -70,6 +98,18 @@ impl<'c, 'a> Wire<'c, 'a> {
     /// count of calls would not fit, which no round within Easy's derived
     /// budget reaches.
     pub(crate) fn call(&mut self, method: &str, params: Json) -> Result<Json, Refused> {
+        let answer = self.answer(method, params);
+        if let Err(refused) = &answer
+            && self.fault.is_none()
+            && !EXPECTED_CODES.contains(&refused.code.as_str())
+        {
+            self.fault = Some(refused.clone());
+        }
+        answer
+    }
+
+    /// [`Wire::call`], before its fault is kept.
+    fn answer(&mut self, method: &str, params: Json) -> Result<Json, Refused> {
         self.calls = self.calls.checked_add(1).ok_or_else(|| Refused {
             method: method.to_owned(),
             code: String::from("OVER_BUDGET"),

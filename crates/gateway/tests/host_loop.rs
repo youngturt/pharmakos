@@ -606,6 +606,7 @@ impl Advisor for Advising {
             suggestions: Vec::new(),
             start_here: None,
             draft: None,
+            undrafted: None,
         }
     }
 }
@@ -1756,6 +1757,7 @@ impl Advisor for Guiding {
                 why: String::from("Start with hold_and_build: it is the advisor's pick."),
             }),
             draft: None,
+            undrafted: None,
         }
     }
 }

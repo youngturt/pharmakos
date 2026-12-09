@@ -3399,21 +3399,9 @@ impl Surface {
             suggestions,
             start_here,
             draft,
+            undrafted,
         } = advice;
-        // The Steward's draft is kept only whole: every part names its card
-        // and its reason, and points at a part of the draft. One that does not
-        // is the operator's fault, dropped and audited like a suggestion that
-        // would not instantiate, so the editor never opens on a draft whose
-        // reasons stand beside nothing.
-        let draft = match draft.map(|draft| Surface::check_draft(&draft).map(|()| draft)) {
-            Some(Ok(draft)) => Some(draft),
-            Some(Err(error)) => {
-                self.audit
-                    .refused(tick, Some(subject), None, "file advice draft", &error);
-                None
-            }
-            None => None,
-        };
+        let (draft, undrafted) = self.kept_draft(subject, draft, undrafted);
         let mut kept = Vec::with_capacity(suggestions.len());
         for suggestion in suggestions {
             match self.check_suggestion(&suggestion) {
@@ -3467,11 +3455,70 @@ impl Surface {
                     suggestions: kept,
                     start_here,
                     draft,
+                    undrafted,
                 },
                 safe,
             });
         }
         Ok(())
+    }
+
+    /// The Steward's draft as [`Surface::file_advice`] keeps it: only whole.
+    /// Every part names its card and its reason, and points at a part of the
+    /// draft ([`Surface::check_draft`]); one that does not is the operator's
+    /// fault, dropped and audited like a suggestion that would not
+    /// instantiate, so the editor never opens on a draft whose reasons stand
+    /// beside nothing. A round the operator says it could not draft
+    /// (`undrafted`, M4's `draft1`) leaves the same `file advice draft` line,
+    /// and its reason is kept, when it is one line within
+    /// [`crate::advice::MAX_DRAFT_LINE_CHARS`], for `get_steward_draft` to
+    /// tell the seat; a reason past that is the operator's fault twice over,
+    /// and the seat is told only that its Steward drafted nothing.
+    fn kept_draft(
+        &mut self,
+        subject: Subject,
+        draft: Option<crate::advice::Draft>,
+        undrafted: Option<String>,
+    ) -> (Option<crate::advice::Draft>, Option<String>) {
+        let tick = self.time.tick;
+        let error = match (draft, undrafted) {
+            // Both at once is the operator's fault: it drafted, or said why
+            // it could not, never both.
+            (Some(_), Some(_)) => Error::internal(
+                "the operator both drafted the Steward's round and said it could not",
+            ),
+            (Some(draft), None) => match Surface::check_draft(&draft) {
+                Ok(()) => return (Some(draft), None),
+                Err(error) => error,
+            },
+            (None, Some(why)) => {
+                self.audit.refused(
+                    tick,
+                    Some(subject),
+                    None,
+                    "file advice draft",
+                    &Error::internal("the operator could not draft the Steward's round"),
+                );
+                let kept = Surface::one_line_within(&why, crate::advice::MAX_DRAFT_LINE_CHARS)
+                    .then_some(why);
+                return (None, kept);
+            }
+            (None, None) => return (None, None),
+        };
+        self.audit
+            .refused(tick, Some(subject), None, "file advice draft", &error);
+        (None, None)
+    }
+
+    /// Whether `text` is one line within `most` characters, holding nothing
+    /// the quoting rule escapes and not only blanks: what bounds an answer
+    /// that carries a draft's words.
+    fn one_line_within(text: &str, most: usize) -> bool {
+        !text.trim().is_empty()
+            && text.chars().count() <= most
+            && !text
+                .chars()
+                .any(|c| c.is_control() || pharmakos_proto::json::grammar::hidden(c))
     }
 
     /// Whether a Steward's draft may be filed: it names its doctrine; its
@@ -3491,9 +3538,9 @@ impl Surface {
     /// the playbook's text is not echoed, and a pointer or reason the error
     /// names is quoted ([`pharmakos_proto::json::grammar::Said`]).
     fn check_draft(draft: &crate::advice::Draft) -> Result<(), Error> {
-        if draft.doctrine_id.trim().is_empty() {
+        if pharmakos_proto::library::id_fault(&draft.doctrine_id).is_some() {
             return Err(Error::invalid(
-                "a Steward's draft names the doctrine it played",
+                "a Steward's draft names the doctrine it played by a doctrine's id",
             ));
         }
         pharmakos_plan_core::decode_jsonc(&draft.playbook_jsonc).map_err(|error| {
@@ -3507,13 +3554,21 @@ impl Surface {
                 "a Steward's draft gives the reason for at least one part",
             ));
         }
-        if let Some(index) = draft
-            .parts
-            .iter()
-            .position(|part| part.card.trim().is_empty() || part.line.trim().is_empty())
-        {
+        if draft.parts.len() > crate::advice::MAX_DRAFT_PARTS {
             return Err(Error::invalid(said!(
-                "part {} of the Steward's draft names no card or gives no reason",
+                "a Steward's draft gives {} parts, past the {} it may",
+                draft.parts.len(),
+                crate::advice::MAX_DRAFT_PARTS
+            )));
+        }
+        if let Some(index) = draft.parts.iter().position(|part| {
+            part.pointer.len() > crate::advice::MAX_DRAFT_POINTER_BYTES
+                || !Surface::one_line_within(&part.card, crate::advice::MAX_DRAFT_CARD_CHARS)
+                || !Surface::one_line_within(&part.line, crate::advice::MAX_DRAFT_LINE_CHARS)
+        }) {
+            return Err(Error::invalid(said!(
+                "part {} of the Steward's draft gives a pointer, a card or a reason past its room, or \
+                 names no card or gives no reason on one line",
                 index
             )));
         }

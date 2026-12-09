@@ -93,7 +93,7 @@ use std::io::{IsTerminal as _, Write};
 use std::path::Path;
 
 use pharmakos_gateway::Code;
-use pharmakos_gateway::advice::{Advice, StartHere, SuggestedValue, Suggestion};
+use pharmakos_gateway::advice::{Advice, Draft, DraftPart, StartHere, SuggestedValue, Suggestion};
 use pharmakos_gateway::rpc::Request;
 use pharmakos_gateway::serve::{self, Advisor, BuiltInSeat, Operators, Setup};
 use pharmakos_operator::{
@@ -388,7 +388,11 @@ impl Operators for EasyOperators {
     }
 
     fn advisor(&mut self, _seat: u8) -> Option<Box<dyn Advisor>> {
-        Some(Box::new(EasyAdvisor(self.easy.clone())))
+        Some(Box::new(EasyAdvisor {
+            easy: self.easy.clone(),
+            steward: false,
+            may_draft: true,
+        }))
     }
 
     // The lobby's choice of a shipped doctrine for the person's own Steward
@@ -400,7 +404,11 @@ impl Operators for EasyOperators {
         doctrine: &pharmakos_proto::doctrine::Checked,
     ) -> Option<Box<dyn Advisor>> {
         let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
-        Some(Box::new(EasyAdvisor(self.easy.clone().playing(steward))))
+        Some(Box::new(EasyAdvisor {
+            easy: self.easy.clone().playing(steward),
+            steward: true,
+            may_draft: true,
+        }))
     }
 }
 
@@ -674,22 +682,41 @@ fn stones_unread(stones: &FailedStones) -> Option<String> {
     })
 }
 
-/// Easy advising a seat.
+/// Easy advising a seat. It drafts the seat's round only for a seat with a
+/// Steward of its own (M4's `draft1`), whose doctrine it plays, and only
+/// while its host files drafts (`stop_drafting`). A seat with none is
+/// advised by Easy's own doctrine and drafted nothing.
 #[derive(Debug)]
-struct EasyAdvisor(Easy);
+struct EasyAdvisor {
+    easy: Easy,
+    /// Whether the seat has a Steward of its own.
+    steward: bool,
+    /// Whether the host files drafts.
+    may_draft: bool,
+}
 
 impl Advisor for EasyAdvisor {
     fn advise(&mut self, seat: u8, call: &mut dyn FnMut(&Request) -> Json) -> Advice {
         let mut bridged = bridge(call);
-        advice_of(self.0.advise(seat, &mut bridged))
+        advice_of(if self.steward && self.may_draft {
+            self.easy.advise_drafting(seat, &mut bridged)
+        } else {
+            self.easy.advise(seat, &mut bridged)
+        })
     }
 
     // The person's own Steward as they left it in the rule list (M4's
-    // `stew0`): Easy's mind advising by it from the next Lull on.
+    // `stew0`): Easy's mind advising by it, and drafting its round, from the
+    // next Lull on.
     fn advise_by(&mut self, doctrine: &pharmakos_proto::doctrine::Checked) -> bool {
         let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
-        self.0 = self.0.clone().playing(steward);
+        self.easy = self.easy.clone().playing(steward);
+        self.steward = true;
         true
+    }
+
+    fn stop_drafting(&mut self) {
+        self.may_draft = false;
     }
 }
 
@@ -731,9 +758,42 @@ fn advice_of(advice: pharmakos_operator::Advice) -> Advice {
             template_id: start.template_id,
             why: start.why,
         }),
-        // The Steward's draft is S4's `draft1`'s: the advisor drafts no round
-        // yet, so `get_steward_draft` answers NOT_FOUND until it does.
-        draft: None,
+        // The round the seat's own Steward drafted (M4's `draft1`), which
+        // the gateway checks once more when it files it.
+        draft: advice.draft.map(|draft| Draft {
+            playbook_jsonc: draft.playbook_jsonc,
+            parts: draft
+                .parts
+                .into_iter()
+                .map(|part| DraftPart {
+                    pointer: part.pointer,
+                    card: part.card,
+                    line: part.line,
+                })
+                .collect(),
+            doctrine_id: draft.doctrine_id,
+        }),
+        undrafted: advice.undrafted.map(|undrafted| match undrafted {
+            pharmakos_operator::Undrafted::Unread => {
+                String::from("the drafted text does not read once its comments are gone")
+            }
+            pharmakos_operator::Undrafted::NoRoute => {
+                String::from("the drafted text carries no route")
+            }
+            pharmakos_operator::Undrafted::NoParts => {
+                String::from("no step of the drafted route is one a card wrote")
+            }
+            pharmakos_operator::Undrafted::Unplaced => {
+                String::from("a part's step was not found to write its comment above")
+            }
+            pharmakos_operator::Undrafted::NoCard => {
+                String::from("a step's claim names no card of the doctrine")
+            }
+            pharmakos_operator::Undrafted::Refused(refused) => format!(
+                "the gateway refused {} with {}, so the round's own plan was never taken",
+                refused.method, refused.code
+            ),
+        }),
     }
 }
 

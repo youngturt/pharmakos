@@ -522,6 +522,7 @@ fn an_advised_safe_playbook_reads_its_text_as_a_full_verify_does() {
                 suggestions: Vec::new(),
                 start_here: None,
                 draft: None,
+                undrafted: None,
             },
         )
         .expect("filed");
@@ -620,6 +621,7 @@ fn a_filing_after_a_resume_carries_its_round() {
                 suggestions: Vec::new(),
                 start_here: None,
                 draft: None,
+                undrafted: None,
             },
         )
         .expect("filed");
@@ -848,6 +850,7 @@ fn a_cable_seal_is_priced_once_at_its_run() {
                 suggestions: Vec::new(),
                 start_here: None,
                 draft: None,
+                undrafted: None,
             },
         )
         .expect("filed");

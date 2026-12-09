@@ -50,6 +50,7 @@ use std::sync::OnceLock;
 
 use pharmakos_gamectl::host::{EasyOperators, LIBRARY_PATH};
 use pharmakos_gateway::audit::Entry;
+use pharmakos_gateway::doctrine::SeatDoctrine;
 use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::host::{Host, Settings, SphereVision};
 use pharmakos_gateway::limit::IN_PROCESS_LIMITS;
@@ -59,7 +60,8 @@ use pharmakos_gateway::serve::InProcessSeats;
 use pharmakos_gateway::surface::{InProcess, Surface};
 use pharmakos_gateway::token::{Subject, Token};
 use pharmakos_operator::easy::{
-    EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET, SAFE_MAX_RAISED, SAFE_REACH_MS,
+    EASY_ADVISOR_CALL_BUDGET, EASY_CALL_BUDGET, EASY_STEWARD_ADVISOR_CALL_BUDGET, SAFE_MAX_RAISED,
+    SAFE_REACH_MS,
 };
 use pharmakos_operator::{Easy, FailedStones, PushUnread, StonesUnread, Submitted};
 use pharmakos_proto::json::Json;
@@ -1263,9 +1265,16 @@ fn easy_fits_the_in_process_limits() {
         // was; the owner raised it to 256 (item 272 (3)). M3's `gun3` reads
         // the core's list once a round for the Sentry, the guns and the
         // network, 1 call fewer, and its guns ride the network's patch and
-        // seal, none more (item 306).
+        // seal, none more (item 306). M4's `draft1` adds the Steward's
+        // draft to the advice of a seat with a Steward of its own: a built-in
+        // seat's round over the advice's reads, 99 calls (the 127 less the 16
+        // fixed reads, the 4 of the feed, the last seal's 1, the safe
+        // playbook's 6 and `set_ready`'s 1), 169 in all, within the 256 a
+        // tick.
         assert!(EASY_CALL_BUDGET == 127);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
+        assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET == 169);
+        assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET <= IN_PROCESS_LIMITS.per_tick);
     }
 }
 
@@ -3124,4 +3133,183 @@ fn sealed_sentry_anchor(seal: &str) -> [i32; 3] {
         None => 0,
         other => panic!("`{axis}` is {other:?}"),
     })
+}
+
+// ---------------------------------------------------------------------------
+// The Steward's draft (M4's `draft1`)
+// ---------------------------------------------------------------------------
+
+/// One planned round of a two-seat match, seat 0 human and advised, seat 1
+/// Easy's: seat 1's seal as text, the calls each seat's token made, and the
+/// surface after it.
+struct Stewarded {
+    sealed: Option<String>,
+    calls: Vec<(u8, Vec<String>)>,
+    surface: Surface,
+}
+
+/// [`Stewarded`] with seat 0 given `steward` as its own Steward, or none.
+fn stewarded_round(rules: &str, steward: Option<&SeatDoctrine>) -> Stewarded {
+    let label = format!("draft1-{}", steward.is_some());
+    let mut surface = open(&match_id(&label), SEED, 2, rules, 3);
+    let doctrines: Vec<SeatDoctrine> = steward.into_iter().cloned().collect();
+    for doctrine in &doctrines {
+        surface.seat_steward(doctrine.clone());
+    }
+    let mut factory = EasyOperators::new(rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open_playing(
+        &mut surface,
+        &seat_ids(2),
+        Some(0),
+        &mut factory,
+        &doctrines,
+    )
+    .expect("in-process seats");
+    seats.plan(&mut surface);
+    let calls = calls_by_seat(surface.audit().entries());
+    let sealed = surface
+        .seat_state(Subject::Seat(SeatId::new(1)), SeatId::new(1))
+        .expect("its own")
+        .sealed()
+        .map(|sealed| format!("{sealed:?}"));
+    Stewarded {
+        sealed,
+        calls,
+        surface,
+    }
+}
+
+/// The human seat's own Steward drafts its round through the host's own seam
+/// (M4's `draft1`): `get_steward_draft` answers a playbook the verifier
+/// qualifies at FULL depth, each part named by a card of the Steward's
+/// doctrine (`first.watch`, the lobby's default) with its reason written as a
+/// comment above it; the advisor that drafted it submitted nothing, said no
+/// ready and read none of the seat's drafts; and the built-in seat played
+/// exactly as it does beside a seat with no Steward.
+#[test]
+fn the_human_seats_steward_drafts_a_round_that_qualifies() {
+    let rules = rules_json();
+    let library = root().join(LIBRARY_PATH);
+    let steward = SeatDoctrine::from_library(&library, 0, "first.watch").expect("shipped");
+    let doctrine_text =
+        std::fs::read_to_string(library.join("doctrines").join("first.watch.jsonc"))
+            .expect("the doctrine's file");
+    let labels: Vec<String> = doctrine_text
+        .split("\"label\": \"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(|label| format!("\"{label}\""))
+        .collect();
+    assert!(!labels.is_empty());
+
+    let plain = stewarded_round(&rules, None);
+    let Stewarded {
+        sealed,
+        calls,
+        mut surface,
+    } = stewarded_round(&rules, Some(&steward));
+    assert_eq!(
+        sealed, plain.sealed,
+        "the built-in seat plays as it does beside no Steward"
+    );
+    let advisor: Vec<String> = calls
+        .iter()
+        .find(|(seat, _)| *seat == 0)
+        .map(|(_, methods)| methods.clone())
+        .expect("the advisor called");
+    for written in [
+        "submit_plan",
+        "set_ready",
+        "get_draft",
+        "save_draft",
+        "list_drafts",
+    ] {
+        assert!(
+            !advisor.iter().any(|method| method == written),
+            "the advisor called {written}: {advisor:?}"
+        );
+    }
+    assert!(
+        advisor.len() <= usize::try_from(EASY_STEWARD_ADVISOR_CALL_BUDGET).expect("fits"),
+        "{} calls",
+        advisor.len()
+    );
+
+    let human = in_process_token(&mut surface, 0);
+    let draft = result(
+        &call(
+            &mut surface,
+            &human,
+            "get_steward_draft",
+            Json::Object(Vec::new()),
+        ),
+        "get_steward_draft",
+    );
+    let text = match draft.get("playbook_jsonc") {
+        Some(Json::String(text)) => text.clone(),
+        other => panic!("a playbook: {other:?}"),
+    };
+    assert_eq!(
+        draft.get("doctrine_id"),
+        Some(&Json::String(String::from("first.watch")))
+    );
+    let Some(Json::Array(parts)) = draft.get("parts") else {
+        panic!("parts: {draft:?}");
+    };
+    assert!(!parts.is_empty(), "the round drafted a part of its own");
+    for part in parts {
+        assert_part_named(part, &labels, &text);
+    }
+    let verified = call(
+        &mut surface,
+        &human,
+        "verify_plan",
+        Json::Object(vec![
+            (String::from("playbook_jsonc"), Json::String(text)),
+            (String::from("depth"), Json::String(String::from("full"))),
+        ]),
+    );
+    assert_eq!(
+        result(&verified, "verify_plan")
+            .get("report")
+            .and_then(|report| report.get("qualifies")),
+        Some(&Json::Bool(true)),
+        "the draft qualifies as it stands"
+    );
+}
+
+/// One part of a Steward's draft names a card of the doctrine as
+/// `<place>, "<label>"` (its place a card's number from 1, or a pool's and
+/// its member's, `2.4`), and its reason is written directly above its step.
+fn assert_part_named(part: &Json, labels: &[String], text: &str) {
+    let field = |key: &str| match part.get(key) {
+        Some(Json::String(value)) => value.clone(),
+        other => panic!("{key}: {other:?}"),
+    };
+    let (card, line) = (field("card"), field("line"));
+    let (place, label) = card
+        .split_once(", ")
+        .unwrap_or_else(|| panic!("{card} is a numbered card"));
+    assert!(
+        place
+            .split('.')
+            .all(|number| number.parse::<u32>().is_ok_and(|number| number >= 1)),
+        "{card} is numbered from 1"
+    );
+    assert!(
+        labels.iter().any(|known| known == label),
+        "{card} names a card of first.watch"
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let comment = format!("// {card}: {line}");
+    let at = lines
+        .iter()
+        .position(|written| written.trim_start() == comment)
+        .unwrap_or_else(|| panic!("the part's reason is written: {comment}"));
+    assert!(
+        lines
+            .get(at + 1)
+            .is_some_and(|next| next.trim_start().starts_with('{')),
+        "the part's reason stands directly above its step: {comment}"
+    );
 }

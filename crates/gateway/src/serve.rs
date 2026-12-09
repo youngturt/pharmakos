@@ -130,9 +130,10 @@
 //!   submits and says it is ready, like any client (spec section 14's
 //!   operator, which is **T18**'s);
 //! * an [`Advisor`] advises a seat the operator does **not** play -- the
-//!   human's -- at the start of every Lull: that seat's own safe playbook and
+//!   human's -- at the start of every Lull: that seat's own safe playbook,
 //!   one suggestion per template for the editor's wizard (decisions-log item
-//!   111, decisions C2 and C5). Its token holds `observe`, `docs` and `plan`
+//!   111, decisions C2 and C5), and the round the seat's own Steward would
+//!   play, drafted (M4's `draft1`). Its token holds `observe`, `docs` and `plan`
 //!   and never `plan.submit`, and on top of the scopes this module keeps a
 //!   **method allow-list** ([`ADVISOR_METHODS`]): `save_notes`, `save_draft`,
 //!   `list_drafts`, `get_draft`, `submit_plan` and `set_ready` -- every
@@ -414,6 +415,12 @@ pub trait Advisor: Send {
     fn advise_by(&mut self, _doctrine: &pharmakos_proto::doctrine::Checked) -> bool {
         false
     }
+
+    /// Draft no round from now on, whatever Steward it advises by: the
+    /// external seat's host ([`InProcessSeats::without_drafts`], M4's
+    /// `draft1`), which would only strip the draft, so the advisor spends no
+    /// calls on one. An advisor that drafts nothing has nothing to stop.
+    fn stop_drafting(&mut self) {}
 }
 
 /// What the host asks for each seat once the config line is read: the
@@ -501,10 +508,16 @@ impl Operators for NoOperators {
 /// what the sim holds for the seat's own beacon, and not what the seat wrote,
 /// so it reads none of the seat's drafts or playbooks (item 111's line
 /// stands). `get_steward_draft` is off it (S4's `draft0`): the advisor files
-/// the seat's draft and never reads one back. Anything off it is answered
+/// the seat's draft and never reads one back. Of the planning compositions
+/// only `compose_build_target` is on it (M4's `draft1`): the advisor drafts
+/// the seat's round through a built-in seat's planner, whose Sentry asks it
+/// for the Sentry's Build target, and it writes nothing, reading the frozen
+/// planning world through the seat's own fog as `estimate_route` and
+/// `resolve_refs` do; the editor's edits and the other compositions, which
+/// the operator never calls, stay off it. Anything off it is answered
 /// `FORBIDDEN_SCOPE` and audited
 /// (`an_advisor_is_refused_every_method_off_its_allow_list`).
-pub const ADVISOR_METHODS: [Method; 20] = [
+pub const ADVISOR_METHODS: [Method; 21] = [
     Method::GetStatus,
     Method::WaitFor,
     Method::GetBriefing,
@@ -523,6 +536,7 @@ pub const ADVISOR_METHODS: [Method; 20] = [
     Method::PatchPlan,
     Method::GetSafePlan,
     Method::ResolveRefs,
+    Method::ComposeBuildTarget,
     Method::GetView,
     Method::GetSegmentFeed,
 ];
@@ -1717,6 +1731,9 @@ pub struct InProcessSeats {
     advised: Vec<Advised>,
     /// The last round planned, so each Lull is planned once.
     planned: u32,
+    /// Whether an advised seat is filed its Steward's draft: false for the
+    /// external seat's host ([`InProcessSeats::without_drafts`]).
+    drafts: bool,
 }
 
 impl std::fmt::Debug for InProcessSeats {
@@ -1726,6 +1743,7 @@ impl std::fmt::Debug for InProcessSeats {
             .field("played", &self.played_seats())
             .field("advised", &self.advised_seats())
             .field("planned", &self.planned)
+            .field("drafts", &self.drafts)
             .finish()
     }
 }
@@ -1866,7 +1884,23 @@ impl InProcessSeats {
             played,
             advised,
             planned: 0,
+            drafts: true,
         })
+    }
+
+    /// These seats, filing no advised seat its Steward's draft: the external
+    /// seat's host (decisions-log item 231). A program outside that plays a
+    /// seat is the player whose play a match measures, so it is never handed
+    /// a round the built-in operator drafted to seal as its own; its
+    /// `get_steward_draft` answers `NOT_FOUND`, as a seat's does in a Lull
+    /// its Steward drafted nothing (M4's `draft1`).
+    #[must_use]
+    pub fn without_drafts(mut self) -> InProcessSeats {
+        self.drafts = false;
+        for advised in &mut self.advised {
+            advised.advisor.stop_drafting();
+        }
+        self
     }
 
     /// The seats this process plays, ascending.
@@ -1913,7 +1947,11 @@ impl InProcessSeats {
             let (seat, token, handle) = (advised.seat, &advised.token, advised.handle);
             let mut call =
                 |request: &Request| -> Json { advisor_call(surface, seat, token, handle, request) };
-            let advice = advised.advisor.advise(seat, &mut call);
+            let mut advice = advised.advisor.advise(seat, &mut call);
+            if !self.drafts {
+                advice.draft = None;
+                advice.undrafted = None;
+            }
             if let Err(error) = surface.file_advice(SeatId::new(seat), advice) {
                 // Only a host that asked outside a Lull, or for a seat the
                 // match has not got, gets here: said in the log rather than
@@ -2150,13 +2188,16 @@ impl External {
             "external seat",
             crate::audit::Outcome::Ok,
         );
+        // The program outside is the player this match measures, so no
+        // round the operator drafted is filed for it to seal as its own.
         let in_process = InProcessSeats::open_playing(
             &mut surface,
             &seats,
             Some(raw),
             operators.as_mut(),
             &doctrines,
-        )?;
+        )?
+        .without_drafts();
         let mut external = External {
             surface,
             writer: Writer {

@@ -1193,6 +1193,7 @@ fn advice(start: Option<&str>, templates: &[&str]) -> Advice {
             why: format!("Start with {template}: it is the advisor's pick."),
         }),
         draft: None,
+        undrafted: None,
     }
 }
 
@@ -2286,6 +2287,7 @@ impl pharmakos_gateway::serve::Advisor for SealReader {
             suggestions: Vec::new(),
             start_here: None,
             draft: None,
+            undrafted: None,
         }
     }
 }

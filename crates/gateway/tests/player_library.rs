@@ -369,6 +369,7 @@ impl Advisor for ReadingAdvisor {
             suggestions: Vec::new(),
             start_here: None,
             draft: None,
+            undrafted: None,
         }
     }
 }

@@ -23,12 +23,18 @@ section collects what lands, and the next tag's own pull request renames it to t
 - The gateway has a new planning method, `get_steward_draft`: in a Lull it answers a seat
   the round its own Steward drafted for it, a whole playbook with, for each part, its JSON
   Pointer, the doctrine card that wrote it and one sentence of why. Only the seat itself is
-  told it; the advisor files the draft and cannot read it back. The advisor files no draft yet,
-  so the method answers that there is none until the next lane.
+  told it; the advisor files the draft and cannot read it back.
+- Your own Steward drafts your round each Lull: the round a built-in seat would play by your
+  doctrine, checked at full depth and never sealed, each part it wrote named by its card with
+  its reason, also written as a comment above it in the playbook. The lobby gives your seat
+  `first.watch` unless you name another. A round that drafts nothing of its own, such as one
+  that could only fall back to the safe playbook, files no draft. The editor does not open on
+  the draft yet.
 - The config line may name a doctrine for your own seat as well as for the built-in seats
   (`0:bastion`): your Steward then advises you by it, so each suggestion names the card of that
   doctrine it came from, while the safe playbook stays Easy's own. `match.json` and the save
-  record it as they record a built-in seat's. The lobby does not offer the choice yet.
+  record it as they record a built-in seat's. The lobby names `first.watch`, and offers no
+  other choice yet.
 - Your own Steward can be read and edited over the gateway. `get_steward` answers its
   doctrine one sentence a card, and `patch_doctrine` changes it one edit at a time: reorder a
   card, switch it off, or change what a lone card chooses. A change the doctrine's check refuses

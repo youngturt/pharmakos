@@ -79,9 +79,13 @@
 //! reads, and its step rides the composing `patch_plan`.
 //!
 //! An advisor makes the fixed reads, the three probes, the estimates, the
-//! instantiates and the safe playbook's calls, and nothing else: no stone,
+//! instantiates and the safe playbook's calls for its advice, with no stone
 //! and no read of the feed, which told it only whether the commander died
-//! until the defeat rule ([`EASY_ADVISOR_CALL_BUDGET`]).
+//! until the defeat rule ([`EASY_ADVISOR_CALL_BUDGET`]); and, for a seat with
+//! a Steward of its own, its draft (M4's `draft1`): a built-in seat's round
+//! over the same reads at [`Door::Draft`], less the feed, the last seal, the
+//! safe playbook and `set_ready` ([`DRAFT_CALLS`];
+//! [`EASY_STEWARD_ADVISOR_CALL_BUDGET`]).
 //! `easy_never_exceeds_its_derived_call_budget` asserts both on a worst-case
 //! scripted round, and the hosted tests in `crates/gamectl` assert them on
 //! every round they play.
@@ -91,6 +95,7 @@ use pharmakos_proto::json::Json;
 use crate::candidates::{self, Candidate};
 use crate::compose::{self, Composed};
 use crate::doctrine::{Claim, Kind as GoalKind, Steward};
+use crate::draft::{Draft, Undrafted, Written};
 use crate::playbook::{self, Declared};
 use crate::safe::{self, SafePlan};
 pub use crate::situation::PushUnread;
@@ -504,7 +509,7 @@ pub const EASY_CALL_BUDGET: u32 = FIXED_READS
     + COMMIT_CALLS
     + LAST_SEAL_CALLS;
 
-/// The most calls an advisor's round makes.
+/// The most calls an advisor's round makes ([`Easy::advise`]).
 pub const EASY_ADVISOR_CALL_BUDGET: u32 = FIXED_READS
     + TAP_PROBE_CALLS
     + GUARD_PROBE_CALLS
@@ -512,6 +517,36 @@ pub const EASY_ADVISOR_CALL_BUDGET: u32 = FIXED_READS
     + EASY_CANDIDATES
     + EASY_TEMPLATES
     + SAFE_CALLS;
+
+/// The most calls an advisor's round makes for a seat with a Steward of its
+/// own ([`Easy::advise_drafting`]): its advice's, and the draft of the
+/// Steward's round ([`DRAFT_CALLS`]).
+pub const EASY_STEWARD_ADVISOR_CALL_BUDGET: u32 = EASY_ADVISOR_CALL_BUDGET + DRAFT_CALLS;
+
+/// The most calls the Steward's draft adds to an advisor's round (M4's
+/// `draft1`): a built-in seat's round planned at [`Door::Draft`] over the
+/// situation the advice already read, so with none of the fixed reads, no
+/// feed and no last seal (it reads neither the feed nor the seat's carried
+/// seal), no safe playbook (a draft never falls back to one) and no
+/// `set_ready`, its commit's two offers each one FULL `verify_plan`
+/// ([`DRAFT_OFFER_CALLS`]).
+pub const DRAFT_CALLS: u32 = TAP_PROBE_CALLS
+    + GUARD_PROBE_CALLS
+    + RAID_PROBE_CALLS
+    + SURVEY_PROBE_CALLS
+    + EASY_CANDIDATES
+    + STONE_CALLS
+    + EASY_TEMPLATES
+    + CORE_LIST_CALLS
+    + SENTRY_CALLS
+    + NETWORK_CALLS
+    + COMPOSE_CALLS
+    + VERIFY_CALLS
+    + DRAFT_OFFER_CALLS;
+
+/// A draft's commit: the two offers a built-in seat's commit submits, each a
+/// FULL `verify_plan` at [`Door::Draft`], and no `set_ready`.
+pub const DRAFT_OFFER_CALLS: u32 = 2;
 
 // ---------------------------------------------------------------------------
 // What comes back
@@ -672,6 +707,32 @@ pub struct StartHere {
     pub why: String,
 }
 
+impl Played {
+    /// A round that has done nothing yet.
+    fn empty() -> Played {
+        Played {
+            round: 0,
+            submitted: Submitted::Nothing,
+            playbook_jsonc: None,
+            repairs: 0,
+            ready: false,
+            calls: 0,
+            why: String::new(),
+            refused: None,
+            estimates_refused: Vec::new(),
+            fundable: 0,
+            failed_stones: FailedStones::None,
+            taps_unread: None,
+            sentry: crate::SentryRound::NotWanted,
+            kin_unread: None,
+            rote_missing: None,
+            network: crate::NetworkRound::NotWanted,
+            guns: crate::GunsRound::NotWanted,
+            unarmed: Vec::new(),
+        }
+    }
+}
+
 /// What the operator advises one seat for one round.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Advice {
@@ -698,6 +759,50 @@ pub struct Advice {
     /// Why the tap probe could not say which taps are legal, as
     /// [`Played::taps_unread`].
     pub taps_unread: Option<crate::TapsUnread>,
+    /// The round the seat's own Steward drafted for it (M4's `draft1`; S4's
+    /// plan, section 8.6): the playbook its doctrine would seal, played
+    /// through a built-in seat's planner at [`Door::Draft`], with the card
+    /// behind each part. None when the seat has no Steward of its own
+    /// ([`Easy::advise`]), when the round composed nothing of its own (the
+    /// Steward would seal the safe playbook), when no card wrote a step of
+    /// it, or when the round was not read.
+    pub draft: Option<Draft>,
+    /// Why the round's own plan, taken, with steps cards wrote, was not
+    /// drafted: a fault in the planner's own text, never expected, said
+    /// rather than read as a round with no draft.
+    pub undrafted: Option<Undrafted>,
+}
+
+/// Where a round's plan goes when it is made: sealed, by a built-in seat, or
+/// drafted, by an advisor for the seat a person plays (M4's `draft1`).
+///
+/// One planner serves both, so a draft is what the seat's doctrine would seal
+/// were the Steward playing it. At the draft's door every offer the seal
+/// would take is a `verify_plan` at FULL depth instead, taken when it
+/// qualifies, and nothing is submitted, saved or made ready: an advisor
+/// never holds `plan.submit` (AGENTS.md section 3 rule 3), and the
+/// gateway's allow-list refuses it the seat's drafts and its readiness. So
+/// a draft does not remember last round's failed stones, which are read from
+/// the seat's own carried seal, a draft an advisor never reads (item 112
+/// (5)): it weighs every stone ([`FailedStones::None`]). And a plan the seal
+/// would refuse at a door after the verifier (the compile, say) is not known
+/// to the draft: the person's own submit is where that is said.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Door {
+    /// A built-in seat's: `submit_plan`, then `set_ready`.
+    Seal,
+    /// An advisor's: `verify_plan` at FULL depth, and nothing written.
+    Draft,
+}
+
+impl Door {
+    /// The method an offer at this door is.
+    const fn method(self) -> &'static str {
+        match self {
+            Door::Seal => "submit_plan",
+            Door::Draft => "verify_plan",
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -769,30 +874,13 @@ impl Easy {
     /// Play one seat's round: plan, submit, and say ready.
     pub fn play(&mut self, seat: u8, call: &mut Call<'_>) -> Played {
         let mut wire = Wire::new(call);
-        let mut round = Played {
-            round: 0,
-            submitted: Submitted::Nothing,
-            playbook_jsonc: None,
-            repairs: 0,
-            ready: false,
-            calls: 0,
-            why: String::new(),
-            refused: None,
-            estimates_refused: Vec::new(),
-            fundable: 0,
-            failed_stones: FailedStones::None,
-            taps_unread: None,
-            sentry: crate::SentryRound::NotWanted,
-            kin_unread: None,
-            rote_missing: None,
-            network: crate::NetworkRound::NotWanted,
-            guns: crate::GunsRound::NotWanted,
-            unarmed: Vec::new(),
-        };
+        let mut round = Played::empty();
         match Situation::read(&mut wire, seat, Steps::Read) {
             Ok(situation) => {
                 round.round = situation.round;
-                self.plan(&mut wire, &situation, &mut round);
+                // The steps the cards wrote name a draft's parts; a sealed
+                // round names none ([`Easy::plan`] at `Seal`).
+                let _unnamed = self.plan(&mut wire, &situation, &mut round, Door::Seal);
             }
             Err(refused) => round.refused = Some(refused),
         }
@@ -873,8 +961,18 @@ impl Easy {
         }
     }
 
-    /// Plan and submit.
-    fn plan(&self, wire: &mut Wire<'_, '_>, situation: &Situation, round: &mut Played) {
+    /// Plan, and offer the plan at `door`: a built-in seat's seal, or an
+    /// advisor's draft. Returns the steps the doctrine's cards wrote, by
+    /// label, with each card's name and why: the parts of a draft
+    /// ([`crate::draft::drafted`]); empty when the round's own plan was not
+    /// taken.
+    fn plan(
+        &self,
+        wire: &mut Wire<'_, '_>,
+        situation: &Situation,
+        round: &mut Played,
+        door: Door,
+    ) -> Result<Vec<Written>, Undrafted> {
         // The doctrine's cards, each read against what the seat is told now:
         // the claims on the round's purse in card order, and the rest.
         let cards = self
@@ -956,7 +1054,7 @@ impl Easy {
                 _ => (text, round.sentry.clone()),
             };
             let with = (&mut text, &mut reads);
-            let sealed = seal_with_the_rest(wire, situation, (&cards, &sites), with, round);
+            let sealed = seal_with_the_rest(wire, situation, (&cards, &sites), with, round, door);
             round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
                 (true, true, _, true) => crate::SentryRound::Withdrawn,
                 (true, _, false, _) => crate::SentryRound::Unfunded,
@@ -964,20 +1062,18 @@ impl Easy {
                 _ => sentry_round,
             };
             if !sealed {
-                seal_safe(wire, situation, &declared, round);
-                return;
+                if door == Door::Seal {
+                    seal_safe(wire, situation, &declared, round);
+                }
+                return Ok(Vec::new());
             }
             round.submitted = Submitted::Own;
-            let why = [
-                crate::guns::guns_why(&round.guns),
-                crate::network::network_why(&round.network),
-            ]
-            .into_iter()
-            .flatten()
-            .fold(composed.why.clone(), |why, more| format!("{why} {more}"));
-            round.why = with_stones(compose::with_seed(situation, &why), &round.failed_stones);
+            round.why = sealed_why(situation, &composed.why, round);
             round.playbook_jsonc = Some(text);
-            return;
+            return match door {
+                Door::Draft => written(&composed, &cards, round, sentry.as_ref()),
+                Door::Seal => Ok(Vec::new()),
+            };
         }
         if sentry.is_some() {
             round.sentry = if funded {
@@ -986,11 +1082,69 @@ impl Easy {
                 crate::SentryRound::Unfunded
             };
         }
-        seal_safe(wire, situation, &declared, round);
+        if door == Door::Seal {
+            seal_safe(wire, situation, &declared, round);
+        }
+        Ok(Vec::new())
+    }
+
+    /// The round the seat's own Steward would play, drafted (M4's
+    /// `draft1`): [`Easy::plan`] at [`Door::Draft`] over the situation the
+    /// advice read. None when the round's own plan was not taken, or no card
+    /// wrote a step of it.
+    ///
+    /// # Errors
+    ///
+    /// The [`Undrafted`] fault when the round's own plan was taken and could
+    /// not be drafted.
+    fn draft(
+        &self,
+        wire: &mut Wire<'_, '_>,
+        situation: &Situation,
+    ) -> Result<Option<Draft>, Undrafted> {
+        let mut round = Played::empty();
+        round.round = situation.round;
+        // The advice's own refusals are the advice's to say (`Advice::refused`
+        // and the rest); the draft says only its own.
+        wire.forget_fault();
+        let written = self.plan(wire, situation, &mut round, Door::Draft)?;
+        let fault = wire.take_fault();
+        let (Submitted::Own, Some(text)) = (round.submitted, round.playbook_jsonc) else {
+            // A round that never took its own plan drafts nothing; one that
+            // could not, because a call it needed was refused, says so.
+            return match fault {
+                Some(refused) => Err(Undrafted::Refused(refused)),
+                None => Ok(None),
+            };
+        };
+        // A plan no card wrote a step of (the template's own steps and the
+        // engine's alone) is no round of the Steward's to draft.
+        if written.is_empty() {
+            return Ok(None);
+        }
+        let (playbook_jsonc, parts) = crate::draft::drafted(&text, &written)?;
+        Ok(Some(Draft {
+            playbook_jsonc,
+            parts,
+            doctrine_id: self.steward.id().to_owned(),
+        }))
     }
 
     /// Advise one seat for the round its Lull has just opened.
     pub fn advise(&mut self, seat: u8, call: &mut Call<'_>) -> Advice {
+        self.advise_with(seat, call, false)
+    }
+
+    /// Advise one seat with a Steward of its own for the round its Lull has
+    /// just opened, and draft the round that Steward would play
+    /// ([`Advice::draft`]; M4's `draft1`). The Steward is this operator's
+    /// doctrine, as [`Easy::playing`] set it.
+    pub fn advise_drafting(&mut self, seat: u8, call: &mut Call<'_>) -> Advice {
+        self.advise_with(seat, call, true)
+    }
+
+    /// The advice, and the draft when `drafting`.
+    fn advise_with(&mut self, seat: u8, call: &mut Call<'_>, drafting: bool) -> Advice {
         let mut wire = Wire::new(call);
         let mut advice = Advice::default();
         let read = Situation::read(&mut wire, seat, Steps::Skip);
@@ -1042,6 +1196,12 @@ impl Easy {
             if let Some(plan) = safe {
                 advice.safe_playbook_jsonc = plan.jsonc;
             }
+            if drafting {
+                match self.draft(&mut wire, &situation) {
+                    Ok(draft) => advice.draft = draft,
+                    Err(undrafted) => advice.undrafted = Some(undrafted),
+                }
+            }
         }
         advice.calls = wire.calls();
         advice
@@ -1076,7 +1236,7 @@ fn seal_safe(
     round: &mut Played,
 ) {
     if let Some(safe) = safe::safe_playbook(wire, situation, declared)
-        && submit(wire, &safe.jsonc)
+        && submit(wire, Door::Seal, &safe.jsonc)
     {
         round.submitted = Submitted::Safe;
         round.why = with_stones(
@@ -1413,6 +1573,7 @@ fn seal_with_the_rest(
     (cards, sites): (&crate::doctrine::Round, &[[i32; 2]]),
     (text, reads): (&mut String, &mut crate::reads::Reads),
     round: &mut Played,
+    door: Door,
 ) -> bool {
     let guns = match cards.guns.as_deref() {
         Some(listed) => crate::guns::guns(
@@ -1433,7 +1594,7 @@ fn seal_with_the_rest(
     let (mut sealed_with, turned) = if ops.is_empty() {
         (None, None)
     } else {
-        match offered_with(wire, text, ops) {
+        match offered_with(wire, door, text, ops) {
             Ok(with) => (Some(with), None),
             Err(turned) => (None, Some(turned)),
         }
@@ -1449,7 +1610,7 @@ fn seal_with_the_rest(
             let firing = armed.firing_at();
             match report {
                 _ if firing.is_empty() => Ok(Vec::new()),
-                Ok(report) => warned_guns(report, &firing),
+                Ok(report) => warned_guns(report, &firing, door),
                 Err(refused) => Err(refused.clone()),
             }
         }
@@ -1462,7 +1623,7 @@ fn seal_with_the_rest(
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
                 let ops = last_ops(&again, &network);
-                last_word = match offered_with(wire, text, ops) {
+                last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
                         guns = again;
@@ -1498,7 +1659,7 @@ fn seal_with_the_rest(
             *text = with;
             true
         }
-        None => submit(wire, text),
+        None => submit(wire, door, text),
     }
 }
 
@@ -1539,37 +1700,82 @@ impl Turned {
 /// `verify_plan` does, so a plan the steps stop qualifying answers its report
 /// with `qualifies` false ([`Turned::Withdrawn`]), and one it refuses at a
 /// door after the verifier answers `INVALID_ARGUMENT` ([`Turned::NotSealed`]).
+/// At [`Door::Draft`] the offer is a FULL verify, taken when it qualifies.
 fn offered_with(
     wire: &mut Wire<'_, '_>,
+    door: Door,
     text: &str,
     ops: Vec<Json>,
 ) -> Result<(String, Result<Json, Refused>), Turned> {
     let with = patch_text(wire, text, &compact(&Json::Array(ops))).map_err(Turned::Refused)?;
-    let answer = match wire.call(
-        "submit_plan",
-        object(vec![("playbook_jsonc", string(&with))]),
-    ) {
-        Ok(answer) => answer,
+    let offered = match offer(wire, door, &with) {
+        Ok(offered) => offered,
         Err(refused) if refused.code == "INVALID_ARGUMENT" => return Err(Turned::NotSealed),
         Err(refused) => return Err(Turned::Refused(refused)),
     };
-    let misread = |misread: Misread| Turned::Refused(misread.refused("submit_plan"));
-    if bool_of(&answer, "accepted").map_err(misread)? {
-        // Sealed: the report is read for the Ledger's last word, and one
+    let misread = |misread: Misread| Turned::Refused(misread.refused(door.method()));
+    if offered.taken {
+        // Taken: the report is read for the Ledger's last word, and one
         // that is missing is said, never read as warning on nothing.
-        let report = answer
-            .get("report")
-            .cloned()
-            .ok_or_else(|| malformed("submit_plan", "the answer carries no report"));
+        let report = offered
+            .report
+            .ok_or_else(|| malformed(door.method(), "the answer carries no report"));
         return Ok((with, report));
     }
-    let report = answer
-        .get("report")
-        .ok_or_else(|| Turned::Refused(malformed("submit_plan", "the answer carries no report")))?;
-    if bool_of(report, "qualifies").map_err(misread)? {
+    let report = offered
+        .report
+        .ok_or_else(|| Turned::Refused(malformed(door.method(), "the answer carries no report")))?;
+    if bool_of(&report, "qualifies").map_err(misread)? {
         Err(Turned::NotSealed)
     } else {
         Err(Turned::Withdrawn)
+    }
+}
+
+/// What an offer at a door answered: whether it was taken, and its report.
+struct Offered {
+    /// Sealed, at the seal's door; qualifying, at the draft's.
+    taken: bool,
+    /// The verifier's report, when the answer carries one.
+    report: Option<Json>,
+}
+
+/// Offer `text` at `door`: `submit_plan`, or `verify_plan` at FULL depth.
+///
+/// # Errors
+///
+/// The call's refusal, and `MALFORMED` for an answer whose verdict does not
+/// read (a draft's answer with no report is one).
+fn offer(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered, Refused> {
+    let misread = |misread: Misread| misread.refused(door.method());
+    match door {
+        Door::Seal => {
+            let answer = wire.call(
+                "submit_plan",
+                object(vec![("playbook_jsonc", string(text))]),
+            )?;
+            Ok(Offered {
+                taken: bool_of(&answer, "accepted").map_err(misread)?,
+                report: answer.get("report").cloned(),
+            })
+        }
+        Door::Draft => {
+            let answer = wire.call(
+                "verify_plan",
+                object(vec![
+                    ("playbook_jsonc", string(text)),
+                    ("depth", string("full")),
+                ]),
+            )?;
+            let report = answer
+                .get("report")
+                .cloned()
+                .ok_or_else(|| malformed("verify_plan", "the answer carries no report"))?;
+            Ok(Offered {
+                taken: bool_of(&report, "qualifies").map_err(misread)?,
+                report: Some(report),
+            })
+        }
     }
 }
 
@@ -1615,8 +1821,9 @@ fn last_ops<G, N>(
 fn warned_guns(
     report: &Json,
     firing: &[[i32; 3]],
+    door: Door,
 ) -> Result<Vec<([i32; 3], crate::Warning)>, Refused> {
-    let misread = |misread: Misread| misread.refused("submit_plan");
+    let misread = |misread: Misread| misread.refused(door.method());
     let arc = |code: &str| ARC_WARNINGS.iter().copied().find(|arc| *arc == code);
     let mut warned = Vec::new();
     for diagnostic in array_of(report, "diagnostics").map_err(misread)? {
@@ -1792,14 +1999,92 @@ fn with_stones(why: String, stones: &FailedStones) -> String {
     )
 }
 
-/// Submit, and say whether it was accepted: a refusal, and an answer that
-/// does not read, are not an acceptance.
-fn submit(wire: &mut Wire<'_, '_>, text: &str) -> bool {
-    wire.call(
-        "submit_plan",
-        object(vec![("playbook_jsonc", string(text))]),
-    )
-    .is_ok_and(|answer| bool_of(&answer, "accepted") == Ok(true))
+/// The round's why once its own plan is taken: the composition's, then the
+/// guns' and the network's, after the seed line, with last round's stones
+/// said when they were not all known.
+fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
+    let why = [
+        crate::guns::guns_why(&round.guns),
+        crate::network::network_why(&round.network),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(composed.to_owned(), |why, more| format!("{why} {more}"));
+    with_stones(compose::with_seed(situation, &why), &round.failed_stones)
+}
+
+/// Offer `text` at `door`, and say whether it was taken: a refusal, and an
+/// answer that does not read, are not taken.
+fn submit(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> bool {
+    offer(wire, door, text).is_ok_and(|offered| offered.taken)
+}
+
+/// The steps the round's cards may have written, each with its card's name
+/// and why ([`crate::draft::Written`]): the composition's, named by the claim
+/// each came from, then the guns' and the network's when the round took
+/// them. A repair may take a goal back out, and the network writes the core's
+/// visit, the partner's or both, so a step listed here is a part only where
+/// the final text holds it ([`crate::draft::drafted`]).
+///
+/// # Errors
+///
+/// [`Undrafted::NoCard`] for a step whose claim names no card for its kind,
+/// which no claim a card made can be.
+fn written(
+    composed: &Composed,
+    cards: &crate::doctrine::Round,
+    round: &Played,
+    sentry: Option<&crate::sentry::Sentry>,
+) -> Result<Vec<Written>, Undrafted> {
+    let sentry_label = sentry.and_then(|sentry| crate::compose::label_of(&sentry.step));
+    let mut out: Vec<Written> = Vec::with_capacity(composed.authored.len().saturating_add(3));
+    for authored in &composed.authored {
+        let card = cards
+            .by
+            .get(authored.claim)
+            .and_then(|by| by.of(authored.kind))
+            .ok_or(Undrafted::NoCard)?;
+        // The Sentry's sentence as the arc check left it: its facing, a
+        // Fix's turn, or a warning that stands; none when its step was
+        // taken out, which then names no part.
+        let line = match (sentry, &sentry_label) {
+            (Some(sentry), Some(label)) if *label == authored.label => {
+                match crate::sentry::settled_why(sentry, &round.sentry) {
+                    Some(line) => line,
+                    None => continue,
+                }
+            }
+            _ => authored.line.clone(),
+        };
+        out.push(Written {
+            label: authored.label.clone(),
+            card: card.to_owned(),
+            line,
+        });
+    }
+    if let (Some(card), Some(line)) = (&cards.guns_card, crate::guns::guns_why(&round.guns)) {
+        out.push(Written {
+            label: String::from(crate::guns::ARM_GUNS),
+            card: card.clone(),
+            line,
+        });
+    }
+    if let (Some(card), Some(line)) = (
+        &cards.network_card,
+        crate::network::network_why(&round.network),
+    ) {
+        for label in [
+            crate::network::COMMISSION_CORE,
+            crate::network::COMMISSION_STAKE,
+        ] {
+            out.push(Written {
+                label: String::from(label),
+                card: card.clone(),
+                line: line.clone(),
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// One suggestion per template Easy knows and the library lists, in

@@ -3328,8 +3328,10 @@ func _check_the_opponents(failures: Array[String]) -> void:
 		return
 	if not (bridge.lobby_opponents_of_output("{\"doctrines\": [{\"title\": \"No id\"}]}") as Dictionary).has("failed"):
 		failures.append("the bridge drew a listed doctrine with no id")
-	if HostLink.doctrines_field("bastion", 3) != "1:bastion,2:bastion" or HostLink.doctrines_field("") != "":
+	if HostLink.doctrines_field("bastion", 3) != "0:first.watch,1:bastion,2:bastion" or HostLink.doctrines_field("") != "0:first.watch":
 		failures.append("the doctrine field is `%s`" % HostLink.doctrines_field("bastion", 3))
+	if HostLink.doctrines_field("bastion", 3, "") != "1:bastion,2:bastion" or HostLink.doctrines_field("", 3, "") != "":
+		failures.append("the doctrine field with no Steward is `%s`" % HostLink.doctrines_field("bastion", 3, ""))
 	var line := HostLink.config_line("m-x", "-", 2, "0x1", "custom", "-", "1:bastion")
 	if not line.ends_with("\tcustom\t-\t1:bastion\n") or not HostLink.config_line("m-x", "-").ends_with("\t-\n"):
 		failures.append("the config line with an opponent is `%s`" % line)

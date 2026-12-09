@@ -34,7 +34,8 @@
 //! * The Steward's draft ([`Advice::draft`]) is kept only when each of its
 //!   parts' pointers names a part of it, and answered to that seat alone by
 //!   `get_steward_draft`; one that fails is dropped with a `file advice
-//!   draft` audit line, never shown half-checked.
+//!   draft` audit line, never shown half-checked, and a round the operator
+//!   says it could not draft ([`Advice::undrafted`]) leaves the same line.
 //! * All of it is the **round's**: a Lull opening forgets the last one.
 
 /// One suggested value for one declared template parameter.
@@ -81,10 +82,43 @@ pub struct Advice {
     /// (M4, "your own Steward"; S4's plan section 8.6). Answered to that
     /// seat alone by `get_steward_draft`; never sealed and never saved.
     pub draft: Option<Draft>,
+    /// Why the Steward's round, which composed a plan of its own, was not
+    /// drafted, in one sentence of English: the operator's fault, never
+    /// expected, audited as a refused `file advice draft` rather than read as
+    /// a round with no draft, and told to the seat, quoted, by
+    /// `get_steward_draft`'s `NOT_FOUND` when it is one line within
+    /// [`MAX_DRAFT_LINE_CHARS`].
+    pub undrafted: Option<String>,
 }
 
+/// The most parts a Steward's draft gives (M4's `draft1`): one a route step,
+/// so at most the sim's own route ceiling.
+pub const MAX_DRAFT_PARTS: usize = pharmakos_sim::interpreter::MAX_ROUTE_STEPS;
+
+/// The longest pointer a part gives, in bytes: the Ledger's own room for a
+/// pointer it names (`pharmakos_verifier::MAX_POINTER_BYTES`).
+pub const MAX_DRAFT_POINTER_BYTES: usize = pharmakos_verifier::MAX_POINTER_BYTES;
+
+/// The longest name of a part's card, in characters: a card's place, at most
+/// `16.16` ([`pharmakos_proto::doctrine::MAX_STEWARD_CARDS`] a list), and its
+/// label quoted ([`pharmakos_proto::doctrine::card_name`]), each of the
+/// label's [`pharmakos_proto::doctrine::MAX_LABEL_CHARS`] characters written
+/// in at most two (a quote or a backslash, escaped).
+pub const MAX_DRAFT_CARD_CHARS: usize = 16 + 2 * pharmakos_proto::doctrine::MAX_LABEL_CHARS;
+
+/// The longest reason a part gives, in characters: a doctrine's note's room
+/// ([`pharmakos_proto::doctrine::MAX_NOTE_CHARS`]), which a sentence of the
+/// operator's fills nowhere near.
+pub const MAX_DRAFT_LINE_CHARS: usize = pharmakos_proto::doctrine::MAX_NOTE_CHARS;
+
 /// A Steward's draft of one round: a whole playbook, and the card behind
-/// each part of it (`gp.api.v1.GetStewardDraftResponse`).
+/// each part of it (`gp.api.v1.GetStewardDraftResponse`). Filed only within
+/// [`MAX_DRAFT_PARTS`], each its pointer within [`MAX_DRAFT_POINTER_BYTES`], its card's name within
+/// [`MAX_DRAFT_CARD_CHARS`] and its reason within [`MAX_DRAFT_LINE_CHARS`],
+/// each one line holding no character the quoting rule escapes, and its
+/// doctrine named by a doctrine's id, so the answer that carries it is
+/// bounded by its playbook's size and those (`tests/outgoing.rs` holds it
+/// within the answer's cap).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Draft {
     /// The drafted playbook, JSONC.
