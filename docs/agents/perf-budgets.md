@@ -30,8 +30,9 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
     "NOT A CERTIFYING FIGURE" banner (decisions-log item 218). Beside them,
     `cargo xtask perf-alarms [mesher|p1|p1-cap|p1-decision|p1-kinds|p3|g3|g3-watch|allocations]`,
     which is not a step, publishes the mesher p99, P1's figures from `pharmakos-bench` (QUICK's p50
-    and p99 over the committed cases and at `budget_128`, the figures at the transport cap, ns per
-    size unit per decision tick, and the decision tick's ns per counted unit by kind), P3's,
+    and p99 over the committed cases and at each committed at-budget case, `budget_128` and the
+    four beside it (`AT_BUDGET_CASES` in `crates/bench/src/quick.rs`), the figures at the
+    transport cap, ns per size unit per decision tick, and the decision tick's ns per counted unit by kind), P3's,
     G3′-real's figures and its watch (the view feed, each seat's peak sightings and the breach
     search at the gate's load), and the allocations
     per tick (the count `crates/sim/tests/allocations.rs`'s `tick::a_tick_allocates_nothing`

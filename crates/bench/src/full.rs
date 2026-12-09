@@ -59,7 +59,8 @@
 //! ([`crate::provenance::Role`]). `cargo xtask
 //! p1-budget` (E12) reads the one [`budget_report_line`] the bench's
 //! `p1_budget` test prints, the worst p99 of each depth over the shapes at the
-//! committed budget and `budget_128`, and the worst end-to-end p99 over the
+//! committed budget and the committed at-budget cases ([`AT_BUDGET_CASES`]),
+//! and the worst end-to-end p99 over the
 //! shapes, and fails at the bars doubled.
 //!
 //! # The verdicts
@@ -87,9 +88,8 @@ use pharmakos_sim::tables::SeatId;
 use crate::decision::{BENCH_SEATS, BENCH_SEED};
 use crate::error::Error;
 use crate::hosted::PlanningLull;
-use crate::quick::{
-    BUDGET_CARDS_CASE, BUDGET_CASE, BUDGET_SENTRIES_CASE, Case, Fixture, QuickPlan, QuickTiming,
-};
+pub use crate::quick::AT_BUDGET_CASES;
+use crate::quick::{AtBudget, BUDGET_CASE, Case, Fixture, QuickPlan, QuickTiming};
 use crate::shapes::{self, Core, Pad, Shape};
 use crate::stats::{Summary, micros, millis};
 
@@ -104,14 +104,9 @@ pub const BUDGET_PLAN: QuickPlan = QuickPlan {
 };
 
 /// The budget line's inputs: every shape of [`Shape::ALL`] at the committed
-/// budget, and the three committed cases that sit on it, `budget_128`,
-/// `budget_128_cards` and `budget_128_sentries` (decisions-log item 254). The
-/// line prints it as `planned_inputs`.
+/// budget, and the five committed cases of [`AT_BUDGET_CASES`] that sit on it
+/// (decisions-log items 254 and 310). The line prints it as `planned_inputs`.
 pub const BUDGET_INPUTS: usize = Shape::ALL.len() + AT_BUDGET_CASES.len();
-
-/// The committed cases that sit exactly on the size budget, measured with the
-/// shapes in the budget line.
-pub const AT_BUDGET_CASES: [&str; 3] = [BUDGET_CASE, BUDGET_CARDS_CASE, BUDGET_SENTRIES_CASE];
 
 /// The budget line's end-to-end inputs: every shape of [`Shape::ALL`] at the
 /// committed budget, sent compact through the hosted gateway. The line prints
@@ -693,8 +688,7 @@ pub fn cases_notice(full: &QuickTiming, role: crate::provenance::Role, os: &str)
     format!(
         "::notice title=FULL p99::{} p99, {} p50 on {os}, over {} committed verifier cases x {} \
          calls each, timed singly (Input::new then verify at FULL); {BUDGET_CASE}: {} p99, {} \
-         p50; {BUDGET_CARDS_CASE}: {} p99, {} p50; {BUDGET_SENTRIES_CASE}: {} p99, {} p50; \
-         slowest case by p99: {} at {}. Spec section 16's P1 bar is 50 ms p99 at the size \
+         p50; {}slowest case by p99: {} at {}. Spec section 16's P1 bar is 50 ms p99 at the size \
          budget; {}",
         micros(full.pooled.p99_ns),
         micros(full.pooled.p50_ns),
@@ -702,10 +696,16 @@ pub fn cases_notice(full: &QuickTiming, role: crate::provenance::Role, os: &str)
         full.calls_per_case,
         micros(full.budget.p99_ns),
         micros(full.budget.p50_ns),
-        micros(full.cards.p99_ns),
-        micros(full.cards.p50_ns),
-        micros(full.sentries.p99_ns),
-        micros(full.sentries.p50_ns),
+        full.beside
+            .iter()
+            .map(|at| format!(
+                "{}: {} p99, {} p50; ",
+                at.name,
+                micros(at.summary.p99_ns),
+                micros(at.summary.p50_ns),
+            ))
+            .collect::<Vec<_>>()
+            .concat(),
         full.slowest.0,
         micros(full.slowest.1),
         role.words("P1's FULL bar"),
@@ -926,36 +926,43 @@ pub fn budget_verdicts(curve: &Curve, bars: Bars, os: &str) -> Result<Vec<String
 #[must_use]
 pub fn cases_verdict(quick: &QuickTiming, full: &QuickTiming, bars: Bars, os: &str) -> String {
     let side = |figure: u128, bar: u128| Side::of(figure, bar).word();
+    // Each case on the budget with its p99 and its side of `bar`, the budget
+    // case first.
+    let at_budget = |timing: &QuickTiming, bar: u128| {
+        std::iter::once(AtBudget {
+            name: BUDGET_CASE,
+            summary: timing.budget,
+        })
+        .chain(timing.beside.iter().copied())
+        .map(|at| {
+            format!(
+                "{} {}: {}",
+                at.name,
+                millis(at.summary.p99_ns),
+                side(at.summary.p99_ns, bar)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+    };
     format!(
         "::notice title=P1 verdict (committed cases)::on {os}, {} cases x {} calls: QUICK pooled \
-         {} p99 against {}: {}, {BUDGET_CASE} {}: {}, {BUDGET_CARDS_CASE} {}: {}, \
-         {BUDGET_SENTRIES_CASE} {}: {}; FULL pooled {} p99 against {}: {}, {BUDGET_CASE} {}: {}, \
-         {BUDGET_CARDS_CASE} {}: {}, {BUDGET_SENTRIES_CASE} {}: {}",
+         {} p99 against {}: {}, {}; FULL pooled {} p99 against {}: {}, {}",
         quick.cases,
         quick.calls_per_case,
         millis(quick.pooled.p99_ns),
         millis(bars.quick),
         side(quick.pooled.p99_ns, bars.quick),
-        millis(quick.budget.p99_ns),
-        side(quick.budget.p99_ns, bars.quick),
-        millis(quick.cards.p99_ns),
-        side(quick.cards.p99_ns, bars.quick),
-        millis(quick.sentries.p99_ns),
-        side(quick.sentries.p99_ns, bars.quick),
+        at_budget(quick, bars.quick),
         millis(full.pooled.p99_ns),
         millis(bars.full),
         side(full.pooled.p99_ns, bars.full),
-        millis(full.budget.p99_ns),
-        side(full.budget.p99_ns, bars.full),
-        millis(full.cards.p99_ns),
-        side(full.cards.p99_ns, bars.full),
-        millis(full.sentries.p99_ns),
-        side(full.sentries.p99_ns, bars.full),
+        at_budget(full, bars.full),
     )
 }
 
-/// One input of the budget line: a shape at the committed budget, or
-/// `budget_128`.
+/// One input of the budget line: a shape at the committed budget, or one of
+/// the committed at-budget cases ([`AT_BUDGET_CASES`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct BudgetInput {
     /// The case's name.
@@ -967,7 +974,7 @@ pub struct BudgetInput {
 }
 
 /// What `cargo xtask p1-budget` reads: every shape at the committed budget,
-/// and the committed at-budget case.
+/// and every committed at-budget case ([`AT_BUDGET_CASES`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct BudgetFigures {
     /// The committed size budget.
@@ -1092,12 +1099,13 @@ pub fn budget_notice(figures: &BudgetFigures, os: &str) -> Result<String, Error>
     };
     Ok(format!(
         "::notice title=P1 budget::on {os}, at the committed budget of {} units (rules_hash {}), \
-         over {} inputs (every generated shape and {BUDGET_CASE}) x {} calls each: the worst \
-         QUICK p99 is {} ({quick_name}) and the worst FULL p99 {} ({full_name}); {end_to_end}; \
+         over {} inputs (every generated shape and the at-budget cases {}) x {} calls \
+         each: the worst QUICK p99 is {} ({quick_name}) and the worst FULL p99 {} ({full_name}); {end_to_end}; \
          the bars are QUICK {}, FULL {} and end to end {}, and the alarm fails at twice them",
         figures.budget_units,
         hex(figures.rules_hash),
         figures.inputs.len(),
+        AT_BUDGET_CASES.join(", "),
         figures.calls,
         millis(quick),
         millis(full),
@@ -1203,8 +1211,24 @@ mod tests {
                 ..at(20_000 * scale, 400_000 * scale)
             },
             budget: at(400_000 * scale, 480_000 * scale),
-            cards: at(300_000 * scale, 390_000 * scale),
-            sentries: at(2_000_000 * scale, 2_500_000 * scale),
+            beside: vec![
+                AtBudget {
+                    name: crate::quick::BUDGET_CARDS_CASE,
+                    summary: at(300_000 * scale, 390_000 * scale),
+                },
+                AtBudget {
+                    name: crate::quick::BUDGET_GUN_CARDS_CASE,
+                    summary: at(310_000 * scale, 395_000 * scale),
+                },
+                AtBudget {
+                    name: crate::quick::BUDGET_GUNS_CASE,
+                    summary: at(1_500_000 * scale, 1_800_000 * scale),
+                },
+                AtBudget {
+                    name: crate::quick::BUDGET_SENTRIES_CASE,
+                    summary: at(2_000_000 * scale, 2_500_000 * scale),
+                },
+            ],
             slowest: ("budget_128_sentries".to_owned(), 2_500_000 * scale),
         };
         assert_eq!(
@@ -1212,8 +1236,9 @@ mod tests {
             "::notice title=FULL p99::400.000 us p99, 20.000 us p50 on windows, over 150 committed \
              verifier cases x 200 calls each, timed singly (Input::new then verify at FULL); \
              budget_128: 480.000 us p99, 400.000 us p50; budget_128_cards: 390.000 us p99, \
-             300.000 us p50; budget_128_sentries: 2500.000 us p99, 2000.000 us p50; slowest case \
-             by p99: budget_128_sentries at 2500.000 us. Spec section 16's P1 bar is 50 ms p99 at \
+             300.000 us p50; budget_128_gun_cards: 395.000 us p99, 310.000 us p50; \
+             budget_128_guns: 1800.000 us p99, 1500.000 us p50; budget_128_sentries: 2500.000 us \
+             p99, 2000.000 us p50; slowest case by p99: budget_128_sentries at 2500.000 us. Spec section 16's P1 bar is 50 ms p99 at \
              the size budget; published here and gated nowhere (the gate, P1's FULL bar, is \
              certified on the owner's machine)"
         );
@@ -1226,9 +1251,11 @@ mod tests {
             cases_verdict(&timing(1), &timing(10), bars, "windows"),
             "::notice title=P1 verdict (committed cases)::on windows, 150 cases x 200 calls: QUICK \
              pooled 0.400 ms p99 against 5.000 ms: within, budget_128 0.480 ms: within, \
-             budget_128_cards 0.390 ms: within, budget_128_sentries 2.500 ms: within; FULL pooled \
+             budget_128_cards 0.390 ms: within, budget_128_gun_cards 0.395 ms: within, \
+             budget_128_guns 1.800 ms: within, budget_128_sentries 2.500 ms: within; FULL pooled \
              4.000 ms p99 against 50.000 ms: within, budget_128 4.800 ms: within, budget_128_cards \
-             3.900 ms: within, budget_128_sentries 25.000 ms: within"
+             3.900 ms: within, budget_128_gun_cards 3.950 ms: within, budget_128_guns 18.000 ms: \
+             within, budget_128_sentries 25.000 ms: within"
         );
     }
 
@@ -1265,10 +1292,19 @@ mod tests {
         };
         assert_eq!(
             budget_report_line(&figures),
-            "p1-budget-report v2 budget_units=128 inputs=2 planned_inputs=9 e2e_inputs=1 \
+            "p1-budget-report v2 budget_units=128 inputs=2 planned_inputs=11 e2e_inputs=1 \
              planned_e2e_inputs=6 calls=500 planned_calls=500 quick_p99_ns=4000000 \
              full_p99_ns=12000000 e2e_p99_ns=31000000 quick_bar_ns=5000000 \
              full_bar_ns=50000000 e2e_bar_ns=50000000"
+        );
+        let notice = budget_notice(&figures, "windows").expect("a notice");
+        assert!(
+            notice.contains(
+                "over 2 inputs (every generated shape and the at-budget cases budget_128, \
+                 budget_128_cards, budget_128_gun_cards, budget_128_guns, \
+                 budget_128_sentries) x 500 calls each"
+            ),
+            "{notice}"
         );
         assert_eq!(figures.worst(Depth::Quick), Some(("a", 4_000_000)));
         assert_eq!(figures.worst(Depth::Full), Some(("b", 12_000_000)));

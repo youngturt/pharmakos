@@ -173,7 +173,8 @@ fn sentry_basic_is_the_rote_the_sim_runs_and_the_scenario_installs() {
 /// down (`Machine::stand_down`), each named for its machine (M3's `gun3`;
 /// decisions-log item 306). And every machine ships the same four rotes: its
 /// basic one, its kin-mark one, its marking one and its stand-down one, each
-/// a rote whose every card its machine's sensor reads.
+/// a rote whose every card its machine's sensor reads; the core ships one more,
+/// `core.raw` (decisions-log item 310).
 #[test]
 fn every_machines_basic_and_stand_down_rotes_are_the_sims() {
     let rotes = rotes();
@@ -212,11 +213,23 @@ fn every_machines_basic_and_stand_down_rotes_are_the_sims() {
             }
         }
     }
+    // The core's raw rote (decisions-log item 310): the core's basic rote
+    // holds its fire (item 303), so the library ships the raw card the
+    // autocannon's basic rote runs, for the core's gun, which a seat that
+    // never vouches its core arms it with.
+    let raw = find("core.raw");
+    assert_eq!(raw.get("machine"), Some(&Json::String("core".to_owned())));
+    assert_eq!(
+        cards(raw),
+        cards(find("autocannon.basic")),
+        "core.raw is the raw card a gun's basic rote runs"
+    );
+    assert_ne!(cards(raw), cards(find("core.basic")));
     let ids: Vec<&str> = rotes.iter().map(|(stem, _)| stem.as_str()).collect();
     assert_eq!(
         ids.len(),
-        4 * pharmakos_sim::rote::MACHINES.len(),
-        "four rotes a machine and no other: {ids:?}"
+        4 * pharmakos_sim::rote::MACHINES.len() + 1,
+        "four rotes a machine, the core's raw rote and no other: {ids:?}"
     );
 }
 
@@ -258,6 +271,7 @@ fn the_rote_listing_offers_each_rote_with_its_install_row_and_refuses_the_rest()
             "core.basic",
             "core.kin",
             "core.mark",
+            "core.raw",
             "core.stand_down",
             "mortar.basic",
             "mortar.kin",

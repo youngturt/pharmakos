@@ -814,7 +814,8 @@ taking one is the owner's, at the milestone's review.
 - **The hottest path.** Every gun reading its rote each beat, then clear line and clear blast, then
   sleepers and the anomaly test, then line of sight. **F6:** if G3′-real's alarm or P1 breaks, the
   lane does not merge, and brings the figures with the cost model's options (as F3).
-- **"Never vouch" still wins after M3.** The harness's arm (item 264) measures it; recorded and
+- **"Never vouch" still wins after M3.** Measured at M3's close: in the harness's arena it won 11
+  of 40 against Easy (item 310). The arm stays in the arenas; if it wins again it is recorded and
   brought to the owner, not tuned (item 227, point 35).
 - **The game plays itself.** **F7:** if Playtest mode shows most drafts sealed unchanged, the
   figures come to the owner with the draft question's other options (a button; drafts in Probation
@@ -844,10 +845,10 @@ The weak points are `holdfast.md`'s (sections 18 and 19). The fallbacks are this
 the owner can veto), written now as AGENTS.md section 10 item 6 asks; taking one is the owner's,
 at the milestone review.
 
-1. **Holdfast governs only the Sentry until S4's second half**, so "never vouch" may win the
-   milestone's matches. Accepted by the owner (item 229, point 51). The milestone proves the
-   mechanics, not that trust decides matches; the harness's "never vouch" and "never commission"
-   arms record how far.
+1. **Holdfast governed only the Sentry until every gun ran cards**, so "never vouch" might win
+   the three towers' matches. Accepted by the owner (item 229, point 51). From M3 every gun runs a
+   rote, and the "never vouch" arm, even with Easy at M1, won 11 of 40 at M3's close (item 310);
+   the harness's "never vouch" and "never commission" arms keep recording it.
 2. **Round 1 could be nothing but friendly fire.** The arc drawing, the Ledger's warning with its
    Fix, and the memo answer it; the harness counts it in slice 1.
 3. **One rote may dominate**, making the cards an upgrade path. The reply delay is the first

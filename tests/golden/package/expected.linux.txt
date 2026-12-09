@@ -33,6 +33,7 @@ Pharmakos/library/rotes/autocannon.stand_down.jsonc
 Pharmakos/library/rotes/core.basic.jsonc
 Pharmakos/library/rotes/core.kin.jsonc
 Pharmakos/library/rotes/core.mark.jsonc
+Pharmakos/library/rotes/core.raw.jsonc
 Pharmakos/library/rotes/core.stand_down.jsonc
 Pharmakos/library/rotes/mortar.basic.jsonc
 Pharmakos/library/rotes/mortar.kin.jsonc
