@@ -10,8 +10,8 @@ use, what spoils that record, and what an enemy commander's hand can do to a sea
 answers point 46's research question and the five rounds of questions that followed it, all
 recorded in `decisions-log.md` item 290. It is planned for S4's second half, as milestones M5
 (research) and M6 (tampering) of `s4-plan.md` section 8, on the card grammar of the point-46
-answer (item 290 (1)) and the holdfast design (`holdfast.md`). Building tampering as a milestone
-of its own, apart from the radio batch, is proposed and held for the owner (section 7).
+answer (item 290 (1)) and the holdfast design (`holdfast.md`). Tampering is built as a milestone
+of its own, apart from the radio batch, as the owner ruled (decisions-log item 309 (2); section 7).
 
 Every rule here carries one of four labels, as in `holdfast.md`:
 
@@ -681,12 +681,11 @@ only when the one before it closes (item 227, point 37).*
 
 In `s4-plan.md` section 8: **M5, research** (lanes `study0` to `study4`) and **M6, tampering**
 (lanes `tamp0` to `tamp4`), after M3's guns on cards and M4's Steward, and before M7's sensing and
-M8's radio. Tampering as a milestone of its own is **proposed; held for the owner**: it changes
-point 37's placing (exploits and capture placed when S4 closes) and point 63's grouping (tamper
-designed with radio as one batch), both owner rulings (item 168 (12)). The main session proposes it
-because tampering needs M3's cards, M4's plays and M5's House and algs, and the attack side should
-be measured against a defence already built (item 290 (10), (11)); it is asked at the head of the
-owner's next batch, and where and when tampering is built is not decided until then. Every new
+M8's radio. Tampering as a milestone of its own is **ruled by the owner** (decisions-log item
+309 (2)), changing point 37's placing (exploits and capture placed when S4 closes) and point 63's
+grouping (tamper designed with radio as one batch). The main session proposed it because tampering
+needs M3's cards, M4's plays and M5's House and algs, and the attack side should be measured
+against a defence already built (item 290 (10), (11)). Every new
 column and table is hashed as a block after its rows, so a match with no House, no tamper row and no
 doubt keeps its chain; each pull request names every chain and golden it moves and the rule that
 moved it (AGENTS.md sections 4.8 and 5).
@@ -739,13 +738,11 @@ build, keeping point 57's rule 2 against the owner's lean toward a wipe, the wip
 9); own fire as a House and recap line with no effect on proof (3.4); "set apart" kept for its
 built meaning (2); the Ledger's grant of an alg, with `Licence` only its code name (3.1);
 `stand_down` in place of `hold` (5); kept and loose proof, credited per Stake per line (3.2, 3.3);
-doubt arriving with tampering (3.4). Held, not decided: tampering as a milestone of its own (7).
+doubt arriving with tampering (3.4). Ruled since (decisions-log item 309 (2)): tampering as a
+milestone of its own (7).
 
 ## 9. What stays held
 
-- **Tampering as a milestone of its own, apart from the radio batch** (section 7). It changes
-  point 37's placing (exploits and capture placed when S4 closes) and point 63's grouping (tamper
-  designed with radio as one batch); asked at the head of the owner's next batch.
 - **A sleeper's effects, what wakes it and what each side is told of it.** The owner was not sure
   yet on any of the three and will revisit them in detail (item 290 (13)). The main session's
   working draft is every line marked so: section 3.6's list, the seed's form and its "none aims a
