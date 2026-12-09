@@ -3855,6 +3855,24 @@ pub struct ViewEntity {
     /// Set exactly where `reach_voxels` is set on such a gun; unset elsewhere.
     #[prost(uint32, optional, tag="29")]
     pub blast_voxels: ::core::option::Option<u32>,
+    /// On a beacon whose record holds an underwrite: it is a guarantor (M4,
+    /// surety; holdfast.md, section 7), so every entered Stake of its seat
+    /// inside its holding with no hand vouch of its own has Vouched in force.
+    /// Told only to the beacon's own seat, and to a spectator with no fog, as
+    /// `pressed` is: an enemy is told the grade in force and nothing else of a
+    /// Stake's trust. Unset on everything else; the gateway never writes it
+    /// false.
+    #[prost(bool, optional, tag="30")]
+    pub underwritten: ::core::option::Option<bool>,
+    /// On a ward (M4, surety): the guarantors, by this viewer's names, whose
+    /// holdings cover the beacon as the sim worked them out at the last tick's
+    /// end, so a client draws the ward's badge and a line to each, which it
+    /// never computes. The ward's `grade` is VOUCHED through them, and falls on
+    /// the tick after the last of them is gone. Told only to the beacon's own
+    /// seat, and to a spectator with no fog. Empty on a Stake vouched by hand,
+    /// on one no guarantor covers, and on everything else.
+    #[prost(string, repeated, tag="31")]
+    pub guarantors: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {

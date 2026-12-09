@@ -23,10 +23,10 @@
       "beginner": "A part that every playbook must have is not here."
     }
   ],
-  "report_hash": "dIc70lQOziA=",
-  "rules_hash": "fDzm/Zy9qFY=",
+  "report_hash": "XHc3VzgRMp8=",
+  "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "QzZ4dW1bUTI=",
-  "verifier_version": "0.1.0-s4.10",
+  "verifier_version": "0.1.0-s4.11",
   "size_units": 1,
   "size_budget": 128
 }

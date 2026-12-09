@@ -3,11 +3,12 @@
 
 //! The world's side of holdfast (S4's slice 2; [`crate::holdfast`];
 //! `docs/design/holdfast.md`): the press, the settlement's entry, the match
-//! setting's vouch on a founding Stake, and the challenge pass.
+//! setting's vouch on a founding Stake, the surety pass (M4) and the
+//! challenge pass.
 
 use super::World;
 use crate::events::{Emission, EventKind};
-use crate::holdfast::{Grade, Press, VouchedBy};
+use crate::holdfast::{Grade, HoldfastDrop, Press, VouchedBy, WardChange};
 use crate::ids::Row;
 use crate::interpreter::StepFailure;
 use crate::knowledge::{AssetId, Position};
@@ -51,7 +52,202 @@ impl World {
         Some(crate::holdfast::grade_in_force(
             record,
             self.network.is_joined(row.index()),
+            self.wards.is_warded(row.index()),
         ))
+    }
+
+    /// Whether `beacon` was a ward at the last tick's end (M4, surety;
+    /// [`crate::holdfast::Wards`]): `false` for a beacon with no live row.
+    #[must_use]
+    pub fn is_warded(&self, beacon: BeaconId) -> bool {
+        self.beacons
+            .row_of(beacon)
+            .is_ok_and(|row| self.wards.is_warded(row.index()))
+    }
+
+    /// Whether `beacon` is a guarantor: it stands, of a seat, and its record
+    /// holds an underwrite on a hand vouch ([`crate::holdfast::is_guarantor`]).
+    #[must_use]
+    pub fn is_guarantor(&self, beacon: BeaconId) -> bool {
+        self.beacons
+            .row_of(beacon)
+            .is_ok_and(|row| self.guarantor_at(row.index()))
+    }
+
+    /// The guarantors whose holdings cover `beacon`, lowest id first (the
+    /// one `ward_covered` names first), when the beacon is a ward at the last
+    /// tick's end; empty
+    /// otherwise. The pass's own test ([`World::covers`]), read again from
+    /// the world as it stands, which is the world the last tick's end left
+    /// whenever a seat is told it.
+    #[must_use]
+    pub fn guarantors_of(&self, beacon: BeaconId) -> Vec<BeaconId> {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return Vec::new();
+        };
+        let ward = row.index();
+        if !self.wards.is_warded(ward) {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for guarantor in 0..self.beacons.ids().len() {
+            if self.covers(guarantor, ward)
+                && let Some(id) = self.beacons.ids().get(guarantor)
+            {
+                found.push(BeaconId::new(*id));
+            }
+        }
+        found.sort_unstable();
+        found
+    }
+
+    /// Whether the beacon at row `index` is a guarantor: it stands, of a
+    /// seat, and its record holds an underwrite on a hand vouch.
+    fn guarantor_at(&self, index: usize) -> bool {
+        self.beacons.stands(index)
+            && self
+                .beacons
+                .seats()
+                .get(index)
+                .is_some_and(|seat| SeatId::new(*seat).is_some())
+            && self
+                .beacons
+                .pressed()
+                .get(index)
+                .is_some_and(|record| crate::holdfast::is_guarantor(*record))
+    }
+
+    /// Whether the beacon at row `index` may be a ward of a guarantor of
+    /// `seat`: it stands, of that seat, the Ledger has entered it, and its
+    /// record holds no hand vouch (`holdfast.md`, section 7).
+    fn may_be_ward(&self, index: usize, seat: u8) -> bool {
+        if !self.beacons.stands(index) || self.beacons.seats().get(index) != Some(&seat) {
+            return false;
+        }
+        let unvouched = self
+            .beacons
+            .pressed()
+            .get(index)
+            .is_some_and(|record| *record & crate::holdfast::Pressed::VOUCHED == 0);
+        let entered = match (
+            self.beacons.ordinals().get(index),
+            self.seat_row(SeatId::new(seat)),
+        ) {
+            (Some(ordinal), Some(seat_index)) => {
+                self.holdfast.entered_of(seat_index).is_some_and(|entered| {
+                    crate::holdfast::may_vouch(self.match_state.first_round(), *ordinal, entered)
+                })
+            }
+            _ => false,
+        };
+        unvouched && entered
+    }
+
+    /// Whether the guarantor at row `guarantor` covers the beacon at row
+    /// `ward`: both of one seat, the first a guarantor, the second one that
+    /// may be a ward, and the second standing inside the first's holding (its
+    /// sphere, grown by a Resonance Spire as the ground it holds is).
+    fn covers(&self, guarantor: usize, ward: usize) -> bool {
+        if guarantor == ward || !self.guarantor_at(guarantor) {
+            return false;
+        }
+        let (Some(seat), Some(id), Some(at)) = (
+            self.beacons.seats().get(guarantor).copied(),
+            self.beacons.ids().get(guarantor).copied(),
+            self.beacons.positions().get(ward).copied(),
+        ) else {
+            return false;
+        };
+        self.may_be_ward(ward, seat)
+            && crate::mandate::Sphere::of(self, BeaconId::new(id))
+                .is_some_and(|sphere| sphere.holds_point(at))
+    }
+
+    /// The tick's surety pass, after the cable pass (M4; `holdfast.md`,
+    /// section 7): who is a ward is worked out again from the pressed
+    /// records, the Ledger's entry, the beacons' places and the guarantors'
+    /// holdings, and each change is told when `tell` ([`World::tell_wards`]).
+    /// It holds until the next tick's end, so a guarantor lost in one tick's
+    /// fighting drops its wards from the next.
+    pub(super) fn surety_pass(&mut self, tell: bool) {
+        let rows = self.beacons.ids().len();
+        let mut wards = core::mem::take(&mut self.wards);
+        wards.begin(rows);
+        for guarantor in 0..rows {
+            if !self.guarantor_at(guarantor) {
+                continue;
+            }
+            let (Some(seat), Some(id)) = (
+                self.beacons.seats().get(guarantor).copied(),
+                self.beacons.ids().get(guarantor).copied(),
+            ) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            let Some(sphere) = crate::mandate::Sphere::of(self, BeaconId::new(id)) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            for ward in 0..rows {
+                if ward != guarantor
+                    && self.may_be_ward(ward, seat)
+                    && self
+                        .beacons
+                        .positions()
+                        .get(ward)
+                        .is_some_and(|at| sphere.holds_point(*at))
+                {
+                    wards.cover_with(ward, BeaconId::new(id));
+                }
+            }
+        }
+        if tell {
+            self.tell_wards(&wards);
+        }
+        wards.forget_before();
+        self.wards = wards;
+    }
+
+    /// Tell each Stake whose ward-ness this pass changed: `ward_covered` for
+    /// one a guarantor now covers, and `ward_dropped` for one none covers now
+    /// while it stands with no hand vouch. A ward that fell is told by
+    /// `beacon_destroyed`, and one vouched by hand by `stake_vouched`.
+    fn tell_wards(&mut self, wards: &crate::holdfast::Wards) {
+        for change in wards.changes() {
+            let (row, kind, guarantor) = match change {
+                WardChange::Covered { row, by } => (row, EventKind::WardCovered, by),
+                WardChange::Dropped { row, was } => (row, EventKind::WardDropped, was),
+            };
+            let (Some(seat), Some(record), Some(beacon), Some(place)) = (
+                self.beacons
+                    .seats()
+                    .get(row)
+                    .map(|seat| SeatId::new(*seat))
+                    .filter(|seat| seat.is_some()),
+                self.beacons.pressed().get(row).copied(),
+                self.beacons.ids().get(row).copied(),
+                self.beacons.positions().get(row).copied(),
+            ) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            if !self.beacons.stands(row) || record & crate::holdfast::Pressed::VOUCHED != 0 {
+                continue;
+            }
+            let (Ok(guarantor), Ok(ward)) = (
+                AssetId::of_beacon(guarantor),
+                AssetId::of_beacon(BeaconId::new(beacon)),
+            ) else {
+                self.holdfast.count(HoldfastDrop::WardUnread);
+                continue;
+            };
+            let emission = Emission::of(kind)
+                .seat(seat)
+                .subject(ward)
+                .at(Position::from_array(place))
+                .value(i64::from(guarantor.raw()));
+            self.emit(self.tick, emission);
+        }
     }
 
     /// Whether the seat's network joins `beacon` to another Stake on the
@@ -143,8 +339,10 @@ impl World {
     ///
     /// [`StepFailure::NotEntered`] for a vouch at a beacon the Ledger has not
     /// entered ([`crate::holdfast::may_vouch`]),
-    /// [`StepFailure::NotVouchedByHand`] for a commission at a beacon whose
-    /// record holds no hand vouch ([`crate::holdfast::may_commission`]), and
+    /// [`StepFailure::NotVouchedByHand`] for a commission or an underwrite at
+    /// a beacon whose record holds no hand vouch
+    /// ([`crate::holdfast::may_commission`],
+    /// [`crate::holdfast::may_underwrite`]), a ward among them, and
     /// [`StepFailure::BeaconGone`] for a beacon with no live row; each
     /// presses nothing.
     pub(crate) fn commit_press(
@@ -189,6 +387,11 @@ impl World {
                     return Err(StepFailure::NotVouchedByHand);
                 }
             }
+            Press::Underwrite => {
+                if !crate::holdfast::may_underwrite(record) {
+                    return Err(StepFailure::NotVouchedByHand);
+                }
+            }
             Press::Strike => {}
         }
         let at = *self
@@ -206,6 +409,7 @@ impl World {
             Press::Vouch => (EventKind::StakeVouched, i64::from(VouchedBy::Press.id())),
             Press::Commission => (EventKind::StakeCommissioned, 0),
             Press::Strike => (EventKind::StakeStruck, 0),
+            Press::Underwrite => (EventKind::StakeUnderwritten, 0),
         };
         let mut emission = Emission::of(kind)
             .seat(seat)

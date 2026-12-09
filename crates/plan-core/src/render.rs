@@ -1356,8 +1356,8 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
         Some(interface_row::Row::InstallRote(install)) => {
             install_words(install, &at(here, "install_rote"))
         }
-        // A press, by its kind (S4's slice 2). Plain words: the kind is the
-        // row.
+        // A press, by its kind (S4's slices 2 and 3, M4's surety). Plain
+        // words: the kind is the row.
         Some(interface_row::Row::Press(press)) => {
             match pharmakos_proto::gp::v1::press_row::Kind::try_from(press.kind) {
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Vouch) => cat!(s::ROW_PRESS_VOUCH),
@@ -1365,6 +1365,9 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                     cat!(s::ROW_PRESS_COMMISSION)
                 }
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Strike) => cat!(s::ROW_PRESS_STRIKE),
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Underwrite) => {
+                    cat!(s::ROW_PRESS_UNDERWRITE)
+                }
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     cat!(s::ROW_PRESS_NOTHING)
                 }

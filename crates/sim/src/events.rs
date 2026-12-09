@@ -530,6 +530,34 @@ pub enum EventKind {
     /// is filed and before `shell_landed`. A demolition charge's blast is
     /// told by its own line and not by this one. Private to the seat.
     BlastHitOwn,
+    /// A Keybearer pledged a Stake as a guarantor by an underwrite press (M4,
+    /// surety; `holdfast.md`, section 7). `seat` is the beacon's seat,
+    /// `subject` the beacon, `at` its place; `value` is 0. Emitted when the
+    /// press row commits, before its `row_committed` line; an underwrite the
+    /// record already holds emits none. The wards it covers are told from
+    /// the tick's end, each by its own `ward_covered`. Private to the seat.
+    StakeUnderwritten,
+    /// A Stake became a ward (M4, surety): at this tick's end a guarantor's
+    /// holding covers it, while it is entered and holds no hand vouch, and
+    /// at the last tick's end none did. Its grade in force has risen from
+    /// Unkeyed to Vouched. `seat` is the beacon's seat, `subject` the
+    /// beacon, `at` its place, and `value` the raw asset id
+    /// ([`crate::knowledge::AssetId::raw`]) of the lowest-id guarantor that
+    /// covers it. Told in the tick's surety pass, after the cable pass's
+    /// lines. A ward that stays covered under another guarantor is told
+    /// nothing. Private to the seat.
+    WardCovered,
+    /// A ward lost its cover (M4, surety; `holdfast.md`, section 7): at the
+    /// last tick's end a guarantor's holding covered it, and at this tick's
+    /// end none does, while it stands with no hand vouch. Its grade in force
+    /// has fallen from Vouched to Unkeyed, so its Challenge cards are skipped
+    /// from this tick's end. `seat`, `subject` and `at` as `ward_covered`'s,
+    /// and `value` the raw asset id of the guarantor that covered it at the
+    /// last tick's end (the lowest-id one, where there were several). A ward
+    /// that fell is told by its own line, and one vouched by hand stops being
+    /// a ward by the `stake_vouched` line, and neither by this one. Private
+    /// to the seat.
+    WardDropped,
 }
 
 /// Where a `fired_on_card` value writes its machine ([`machine_bits`]).
@@ -564,7 +592,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 77] = [
+    pub const ALL: [EventKind; 80] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -642,6 +670,9 @@ impl EventKind {
         EventKind::StakeSetApart,
         EventKind::StakeJoined,
         EventKind::BlastHitOwn,
+        EventKind::StakeUnderwritten,
+        EventKind::WardCovered,
+        EventKind::WardDropped,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -727,6 +758,9 @@ impl EventKind {
             EventKind::StakeSetApart => 76,
             EventKind::StakeJoined => 77,
             EventKind::BlastHitOwn => 78,
+            EventKind::StakeUnderwritten => 79,
+            EventKind::WardCovered => 80,
+            EventKind::WardDropped => 81,
         }
     }
 
@@ -811,6 +845,9 @@ impl EventKind {
             76 => Some(EventKind::StakeSetApart),
             77 => Some(EventKind::StakeJoined),
             78 => Some(EventKind::BlastHitOwn),
+            79 => Some(EventKind::StakeUnderwritten),
+            80 => Some(EventKind::WardCovered),
+            81 => Some(EventKind::WardDropped),
             _ => None,
         }
     }
@@ -898,6 +935,9 @@ impl EventKind {
             EventKind::StakeSetApart => "stake_set_apart",
             EventKind::StakeJoined => "stake_joined",
             EventKind::BlastHitOwn => "blast_hit_own",
+            EventKind::StakeUnderwritten => "stake_underwritten",
+            EventKind::WardCovered => "ward_covered",
+            EventKind::WardDropped => "ward_dropped",
         }
     }
 

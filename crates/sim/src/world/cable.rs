@@ -522,6 +522,9 @@ impl World {
         self.network = network;
         // The tick's applied edits have been read for what cut a cable.
         self.applied.clear();
+        // Surety reads what the cable pass settled: the rows the tick freed
+        // are gone, and a ward is told after the joins.
+        self.surety_pass(tell);
     }
 
     /// Tell each Stake whose join this pass changed (decisions-log item 274;

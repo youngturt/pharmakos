@@ -23,10 +23,10 @@
       "beginner": "The seat has not earned the right to build this yet. A licence is earned at a settlement and lasts the match."
     }
   ],
-  "report_hash": "z10j8UzfuxQ=",
-  "rules_hash": "fDzm/Zy9qFY=",
+  "report_hash": "ZbyWWfFKF28=",
+  "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "0ujHKW90FiM=",
-  "verifier_version": "0.1.0-s4.10",
+  "verifier_version": "0.1.0-s4.11",
   "size_units": 2,
   "size_budget": 128
 }

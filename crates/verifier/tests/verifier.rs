@@ -508,6 +508,7 @@ fn net_scope() -> Scope {
         vouched: true,
         entered: true,
         roll: Roll::Joined,
+        warded: false,
     };
     cable_scope()
         .with_holdfast("b_01", joined)

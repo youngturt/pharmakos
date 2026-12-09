@@ -3892,7 +3892,8 @@
         "KIND_UNSPECIFIED",
         "VOUCH",
         "COMMISSION",
-        "STRIKE"
+        "STRIKE",
+        "UNDERWRITE"
       ]
     },
     "ProtectedAsset": {

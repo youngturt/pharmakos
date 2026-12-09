@@ -128,6 +128,9 @@ pub const ROW_PRESS_COMMISSION: &str = "put it on the roll by hand";
 /// `press` with `kind: STRIKE` (S4's slice 3): the Keybearer takes the Stake
 /// off the seat's roll.
 pub const ROW_PRESS_STRIKE: &str = "strike it from the roll by hand";
+/// `press` with `kind: UNDERWRITE` (M4, surety; holdfast.md, section 7).
+pub const ROW_PRESS_UNDERWRITE: &str =
+    "underwrite it by hand, so it vouches for every entered Stake of yours in its holding";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `add_build_target`.

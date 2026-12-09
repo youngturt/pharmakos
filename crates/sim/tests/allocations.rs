@@ -1948,7 +1948,8 @@ mod tick {
 
     /// A Sentry of `home`'s seat raised eight columns east and six south of
     /// it, facing north across the crowds' lane, running `sentry.kin` at a
-    /// vouched Stake: laid out between ticks, where a placement may allocate.
+    /// vouched and underwritten Stake: laid out between ticks, where a
+    /// placement may allocate.
     fn kin_sentry_beside(world: &mut World, home: pharmakos_sim::tables::BeaconId) {
         use pharmakos_sim::holdfast::Press;
         use pharmakos_sim::rote::{Act, Card, Reading};
@@ -1981,6 +1982,14 @@ mod tick {
             world.press_directly(home, Press::Vouch),
             "the Stake is vouched"
         );
+        // M4's surety: the Stake is a guarantor too, so every counted tick's
+        // end runs the surety pass over a standing guarantor, its holding
+        // and every row that might be its ward.
+        assert!(
+            world.press_directly(home, Press::Underwrite),
+            "the Stake is underwritten"
+        );
+        assert!(world.is_guarantor(home));
     }
 
     /// The served walk "nearest" ranks by, and the estimator's clear queries

@@ -286,6 +286,17 @@ pub fn event_text(event: &Event) -> String {
         EventKind::StakeJoined => format!(
             "A Stake of {seat} on the roll joined the network: Commissioned is in force there."
         ),
+        // M4, surety (`holdfast.md`, section 7): the pledge, and each ward's
+        // cover as the tick's end found it.
+        EventKind::StakeUnderwritten => format!(
+            "A Stake of {seat} was underwritten by hand: it vouches for every entered Stake of its seat in its holding."
+        ),
+        EventKind::WardCovered => format!(
+            "A Stake of {seat} is a ward: a guarantor's holding covers it, so Vouched is in force there."
+        ),
+        EventKind::WardDropped => format!(
+            "A ward of {seat} lost its cover: no guarantor's holding covers it now, so it is Unkeyed and its Challenge cards are skipped."
+        ),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -2131,6 +2142,34 @@ mod tests {
             text,
             "A Build beacon of seat 2 refilled a crater to the ground it was made at."
         );
+    }
+
+    /// M4's surety (`sur0`; decisions-log item 314 (4)): the pledge and each
+    /// ward's cover name their seat, as the other holdfast lines do; the line's
+    /// place says which Stake, and the view names its guarantors. The value,
+    /// a guarantor's asset id, never reaches the words.
+    #[test]
+    fn the_surety_lines_name_their_seat_and_never_a_raw_id() {
+        assert_eq!(
+            event_text(&event(EventKind::StakeUnderwritten, Some(0), 0)),
+            "A Stake of seat 0 was underwritten by hand: it vouches for every entered Stake of \
+             its seat in its holding."
+        );
+        let covered = event_text(&event(EventKind::WardCovered, Some(1), 4_000_000_017));
+        assert_eq!(
+            covered,
+            "A Stake of seat 1 is a ward: a guarantor's holding covers it, so Vouched is in \
+             force there."
+        );
+        let dropped = event_text(&event(EventKind::WardDropped, Some(2), 4_000_000_017));
+        assert_eq!(
+            dropped,
+            "A ward of seat 2 lost its cover: no guarantor's holding covers it now, so it is \
+             Unkeyed and its Challenge cards are skipped."
+        );
+        for line in [covered, dropped] {
+            assert!(!line.contains("4000000017"), "{line}");
+        }
     }
 
     /// S2's `surv`: the Survey's reports name the seat they belong to, and a

@@ -734,6 +734,22 @@ fn every_holdfast_fact_of_the_view_moves_the_report_hash_and_the_default_is_no_f
         plain
     );
     assert_ne!(hash(&scope().with_enters_at_once(true)), plain);
+    // M4's `sur0`: a ward is read as Vouched in force, so the same Stake
+    // entered and warded is another view from the same Stake entered alone.
+    assert_ne!(
+        hash(
+            &scope()
+                .with_holdfast(
+                    "b_01",
+                    StakeHoldfast {
+                        warded: true,
+                        ..entered()
+                    },
+                )
+                .expect("own")
+        ),
+        hash(&scope().with_holdfast("b_01", entered()).expect("own"))
+    );
     // A fact about a beacon the view does not hold as the seat's own is
     // refused.
     assert!(scope().with_holdfast("b_99", entered()).is_err());

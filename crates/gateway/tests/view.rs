@@ -588,6 +588,10 @@ fn no_view_ever_carries_a_destination_a_step_a_mandate_or_a_power_state() {
         "grade",
         "pressed",
         "entered",
+        // M4's surety (`sur0`): to a beacon's own seat alone, a guarantor's
+        // mark and a ward's guarantors by the viewer's names.
+        "underwritten",
+        "guarantors",
         // M3's `gun4` (decisions-log item 307): a gun with no arc's reach and,
         // where its shell bursts, its blast, the rules table's numbers, to
         // every viewer that sees the gun: an autocannon, a mortar, a core.
