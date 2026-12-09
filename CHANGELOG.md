@@ -13,10 +13,21 @@ milestone build inside stage N, `1.0.0` is v1, and between tags `main` carries t
 built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` share the
 `0.1.0-dev+skeleton` section.
 
-## 0.4.0-dev
+## 0.4.0-m3
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m2` tag and S4's next tag. This
-section collects what lands, and the next tag's own pull request renames it to that tag's version.
+S4's third milestone build (decisions-log items 298 to 310). **Every gun now fires by its cards**,
+as the Sentry does: the autocannon, the mortar and each beacon's core gun run the rote a visit
+installs for them. A gun with none runs its basic rote: the autocannon's and the mortar's fire on
+anything that moves, your own units included, and the core gun's holds its fire. Each gun's
+danger area is drawn, the Ledger warns about every gun, and the Easy opponent arms its core gun
+once its core is vouched. Unsigned zips for Windows x86_64 and Linux x86_64, published as a
+prerelease. It holds everything `0.4.0-m2` holds; S4 closes at `0.4.0`.
+
+### Saves and replays
+
+A match saved by `0.4.0-m2` or earlier does not load in this build, and its private replay does
+not play back: the world a save holds changed, and the save is refused by its stamp. Finish or
+abandon an older match before upgrading. Within this build, saves are at format version 10.
 
 ### Every gun on cards
 
@@ -25,9 +36,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   planned gun's reach is outlined where the text places it. Install a rote's list says, under each
   rote, the grades at which it spares your own units.
 - **Every gun runs a rote.** The autocannon, the mortar and each beacon's core gun now fire by the
-  cards of the rote installed for them, as the Sentry does. A gun with no rote installed runs its
-  basic rote: it fires on anything that moves within its reach, your own units included, so a
-  raw gun is a danger to your own side until you give it cards that spare them. The core gun,
+  cards of the rote installed for them, as the Sentry does. An autocannon or mortar with no rote
+  installed runs its basic rote: it fires on anything that moves within its reach, your own
+  units included, so a raw gun is a danger to your own side until you give it cards that spare
+  them. The core gun,
   the autocannon and the mortar read all the way round; the Sentry keeps its quarter.
 - **The core gun starts stood down.** It fires on nothing until a visit to the core installs a
   rote for it.
@@ -35,57 +47,54 @@ section collects what lands, and the next tag's own pull request renames it to t
   where your Keybearer could walk into its blast before it lands.** A contact either rule would
   put in the blast is passed over for the next one. These rules govern only where a gun fires: a
   card that marks a contact marks it wherever it stands. A mortar no longer holds its fire
-  because one of your other assets would be in the blast: that is now the rote's job.
+  because one of your other assets would be in the blast: a shell aimed at an enemy can now hit
+  your own units and structures beside it, and the Ledger notes where.
 - **A breach is its own beacon's order.** A breach asks only the guns of the Attack beacon that
   found it to shell the wall, whatever their cards say, and a gun shelling a breach draws its
   full power even if its rote stands it down.
 - **A gun with no card that fires stands down** and draws less power: 1 kW for a Sentry or a
   mortar. The autocannon and the core gun run off the core and draw nothing either way.
 - **The feed and the recap name the gun**, "An Autocannon of seat 0", "A core gun of seat 1",
-  and the recap tells when your own shells' blasts hit your own assets. Either is the friendly
-  fire notice's trigger in Probation.
+  and the recap tells when your own shells' blasts hit your own assets. In a Probation match
+  either one now prompts the friendly-fire memo.
 - **Every gun ships its rotes.** The library now holds four rotes for each gun: its basic rote,
   its kin-mark rote (`.kin`, which spares your own units once the gun's Stake is vouched), its
   marking rote (`.mark`, which shares strangers with your network once commissioned) and its
   stand-down rote (`.stand_down`, which holds its fire). `core.basic` is the core gun's start,
-  stood down. The core's gun has a fifth, `core.raw`, the autocannon's raw card: it fires on
+  stood down. The core gun has a fifth, `core.raw`, which arms it without a vouch: it fires on
   anything that moves in its reach at any grade, your own units included but never your own
   Keybearer.
 - **Easy arms its core gun.** Once its core is vouched, the Easy opponent installs the kin-mark
   rote on its core gun, and on any autocannon or mortar its core raises, so its core gun fires on
   strangers and spares its own. A doctrine says so with its new "arm the guns" card; the other
   shipped opponents leave their core guns stood down.
-- **Easy keeps its guns with no arc off its own ways.** When a gun at Easy's core (its core gun,
+- **Easy keeps its guns with no arc off its own paths.** When a gun at Easy's core (its core gun,
   or an autocannon or mortar its core's Build list raises) is on a rote that may fire on Easy's
-  own units, and a way Easy walks runs inside its danger area, Easy stands that kind of gun down
-  for the round, and puts it back on its card's rote once the way is clear. When the Ledger still
+  own units, and a path Easy walks runs inside its danger area, Easy stands that kind of gun down
+  for the round, and puts it back on its card's rote once the path is clear. When the Ledger still
   warns that a gun it left firing fires on its own, Easy seals again with that gun stood down.
-  The "arm the guns" card says so. Every rote the library ships for the core gun spares your own
-  units, and Easy raises no autocannon or mortar of its own, so this changes no match against the
+  The "arm the guns" card says so. Every rote Easy installs on its core gun spares its own units,
+  and Easy raises no autocannon or mortar of its own, so this changes no match against the
   shipped Easy today; it applies to the guns a scenario or a doctrine gives it.
-- **Saves are format version 10.** A match saved by `0.4.0-m2` or earlier does not load in this
-  build, and its private replay does not play back: the world a save holds changed, and the save
-  is refused by its stamp. Finish or abandon an older match before upgrading.
 - **The Ledger warns about every gun.** The warnings for a Sentry whose arc covers your
   beacons, hauls, Build sites, cables or Keybearer now cover the autocannon's and the mortar's
   reach as well. They also cover the core gun, once a visit gives it a rote that fires. Each
-  warning names the gun. Its Fix installs that gun's kin rote, which challenges before it fires,
-  or puts the kin rote in place of the rote the warned row installs. A mortar whose rote spares
-  your units, and may fire, still gets a note when your beacons, structures or other assets lie
+  warning names the gun. Its Fix installs that gun's kin-mark rote, which challenges before it
+  fires, or puts the kin-mark rote in place of the rote the warned row installs. A mortar whose
+  rote spares your units, and may fire, still gets a note when your beacons, structures or other assets lie
   within its shell's blast, because a shell aimed at an enemy beside them can hit them too.
   Reports are verifier `0.1.0-s4.10`.
-- **The game now tells the editor more about guns.** It sends the grades at which each library
-  rote spares your own units, each gun's reach, and the mortar's blast. The editor does not
-  show these yet.
 
 ### Fixes
 
-- **Opponents now raid the enemy beacons they have seen.** Before an opponent raids, it checks its route to the
-  target. For an enemy beacon it could see, it named that beacon in a way the game answers only
+- **Opponents now raid the enemy beacons they have seen.** Before an opponent raids, it checks
+  its route to the target. For an enemy beacon it could see, it named that beacon in a way the game answers only
   for a seat's own beacons, so the check was refused and the raid set aside. It now checks the
   route to the beacon's place. In 160 test matches on the map `gamectl arena` plays, Raider now
   raids in 33 of its 40 and Network in 31 of its 40, where before no opponent raided at all.
-  This fixes `0.4.0-m2`'s known issue (decisions-log items 297 (2) and 298).
+  This fixes the cause `0.4.0-m2`'s known issue named; wins against Easy are still about even
+  (First Watch 19, Bastion 20, Raider 15 and Network 20 of 40 each; decisions-log items 297 (2)
+  and 298).
 - **Captions name an opponent by the doctrine it plays.** A built-in seat seated with Bastion,
   First Watch, Network or Raider was called "Easy" in every caption. It is now called by the title
   the lobby's chooser showed: "Bastion's raider is down." Two seats with the same title are told
