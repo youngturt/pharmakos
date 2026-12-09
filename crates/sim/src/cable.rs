@@ -37,7 +37,7 @@ use std::num::NonZeroU32;
 /// tick allocates nothing; a seat's room is its beacon share times this
 /// ([`seat_cable_room_of`]).
 ///
-/// PLACEHOLDER: cables a Stake, 4 — owner, at the three towers' close.
+/// PLACEHOLDER: cables a Stake, 4 — owner, at S4's stage demo.
 pub const CABLES_PER_BEACON: u32 = 4;
 
 /// How many cables one seat may have named in all in a match whose seats

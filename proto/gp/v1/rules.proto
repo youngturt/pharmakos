@@ -296,7 +296,7 @@ message RulesTable {
     // commander hands over a short list of cards. Nothing reads it until
     // S4's slice 1 builds the row.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 install_rote_ms = 11;            // 4000
 
     // The `recycle_structure` row's time (decisions-log item 249): the
@@ -307,18 +307,18 @@ message RulesTable {
     // section 6: "a vouch press on site takes a few seconds"). The sim, the
     // verifier and the operator price the row by it.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_vouch_ms = 13;             // 3000
 
     // A commission press (`kind: COMMISSION`; S4's slice 3, holdfast.md,
     // section 6), priced as the vouch is.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_commission_ms = 14;        // 3000
 
     // A strike press (`kind: STRIKE`; holdfast.md, section 8).
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_strike_ms = 15;            // 3000
   }
 
@@ -780,6 +780,8 @@ message RulesTable {
     // and the Sentry, and unset on every other kind: the autocannon and the
     // core's gun run off the bore and draw nothing either way, so a value
     // there would be read by nothing, and the sim refuses it.
+    //
+    // PLACEHOLDER: tuning, 1 on the mortar and the Sentry — owner, at S4's stage demo.
     optional uint32 idle_draw_kw = 6;
   }
 
@@ -939,9 +941,9 @@ message RulesTable {
     // at once and hits anything", so it is the cheap tower whose price is the
     // friends it shoots. Nothing reads the row until slice 1's sim lane.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     //
-    // PLACEHOLDER: the Sentry's gun — owner, at the three towers' close.
+    // PLACEHOLDER: the Sentry's gun — owner, at S4's stage demo.
     StructureKind sentry = 12;          // 50 / 400 / 2; sees 16; gun 16 / 12 / 250
 
     // Whether a Sentry's fire may land on its own seat's Keybearer. The owner
@@ -974,28 +976,28 @@ message RulesTable {
     // item 299), since the challenge is the key's question and answer, not
     // the gun's.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 sentry_challenge_ms = 14;          // 1000
 
     // A `cable` target's price per voxel of its run (S4's slice 3;
     // holdfast.md, section 8: "at a price and a time per voxel of length"),
     // paid as each voxel is laid.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 cable_cost_per_voxel = 15;         // 1
 
     // A `cable` target's time per voxel of its run: the drone digs the
     // trench, lays the cable and covers it. The sim reads it at load,
     // refused unless it is a positive whole number of ticks.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 cable_ms_per_voxel = 16;           // 1000
 
     // How long a mark lasts once its contact goes unmarked, in game
     // milliseconds (S4's slice 3; `gp.v1.MarkedInRange`). The sim reads it
     // at load, refused unless it is a positive whole number of ticks.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 mark_ms = 17;                      // 5000
   }
 
@@ -1149,7 +1151,7 @@ message RulesTable {
     // depth cuts it (a charge, a deep enough crater, another seat's dig). 0 is refused at
     // load: a cable on the surface is not buried.
     //
-    // PLACEHOLDER: tuning — owner, at the three towers' close.
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 cable_depth_voxels = 4;                 // 2
 
     // One terrain kind's blast levels each.

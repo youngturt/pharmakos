@@ -51,7 +51,7 @@ use crate::tables::{QuarterTurns, StructureKind};
 /// nothing, and a rote is read whole on every beat by every machine that
 /// runs it.
 ///
-/// PLACEHOLDER: the most cards a rote holds, 8 — owner, at the three towers' close.
+/// PLACEHOLDER: the most cards a rote holds, 8 — owner, at S4's stage demo.
 pub const MAX_ROTE_CARDS: usize = 8;
 
 /// What a card reads. Additive only: an id is never reused or renumbered.
