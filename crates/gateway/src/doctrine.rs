@@ -64,14 +64,24 @@ impl SeatDoctrine {
                 pharmakos_proto::json::grammar::quoted(&reason)
             ))
         })?;
-        let doctrine: Doctrine =
-            pharmakos_proto::json::decode_json(&read.canonical).map_err(|error| {
-                Error::internal(said!(
-                    "seat {}'s doctrine, read and checked, does not decode again: {}",
-                    seat,
-                    pharmakos_proto::json::grammar::Said::engine_error(&error)
-                ))
-            })?;
+        SeatDoctrine::from_file(seat, id, read)
+    }
+
+    /// The doctrine `read` holds, named `id`, for `seat`: a library file's,
+    /// or the text a patch of the seat's own Steward left (M4's `stew0`),
+    /// read and checked by plan-core's library reader, then written
+    /// canonically and fingerprinted.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the doctrine, read and checked,
+    /// does not decode again or cannot be written canonically.
+    pub fn from_file(
+        seat: u8,
+        id: &str,
+        read: pharmakos_plan_core::library::DoctrineFile,
+    ) -> Result<SeatDoctrine, Error> {
+        let doctrine = Self::decoded(&read, seat)?;
         let canonical = canonical_text(&doctrine, seat)?;
         let fingerprint = pharmakos_sim::hash::doctrine_fingerprint(canonical.as_bytes());
         Ok(SeatDoctrine {
@@ -80,6 +90,38 @@ impl SeatDoctrine {
             canonical,
             fingerprint,
             checked: read.checked,
+        })
+    }
+
+    /// The `gp.v1.Doctrine` `read`'s canonical JSON holds.
+    fn decoded(
+        read: &pharmakos_plan_core::library::DoctrineFile,
+        seat: u8,
+    ) -> Result<Doctrine, Error> {
+        pharmakos_proto::json::decode_json(&read.canonical).map_err(|error| {
+            Error::internal(said!(
+                "seat {}'s doctrine, read and checked, does not decode again: {}",
+                seat,
+                pharmakos_proto::json::grammar::Said::engine_error(&error)
+            ))
+        })
+    }
+
+    /// The doctrine as a message, from its canonical text: what a saved copy
+    /// renames (M4's `stew0`).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the recorded text does not
+    /// decode, which [`SeatDoctrine::from_record`] and
+    /// [`SeatDoctrine::from_file`] never let stand.
+    pub fn message(&self) -> Result<Doctrine, Error> {
+        pharmakos_proto::json::decode(&self.canonical).map_err(|error| {
+            Error::internal(said!(
+                "seat {}'s doctrine, recorded, does not decode again: {}",
+                self.seat,
+                pharmakos_proto::json::grammar::Said::engine_error(&error)
+            ))
         })
     }
 
@@ -148,6 +190,7 @@ impl SeatDoctrine {
 /// host has no library, and as [`SeatDoctrine::from_library`].
 pub fn from_library(
     library: Option<&std::path::Path>,
+    player: Option<(&std::path::Path, u8)>,
     named: &[(u8, String)],
 ) -> Result<Vec<SeatDoctrine>, Error> {
     if named.is_empty() {
@@ -161,7 +204,35 @@ pub fn from_library(
     };
     named
         .iter()
-        .map(|(seat, id)| SeatDoctrine::from_library(library, *seat, id))
+        .map(|(seat, id)| match player {
+            // The seat played at this machine may take one of the player's
+            // own (M4's `stew0`) as the vocabulary lists them to it: a name a
+            // shipped file holds is the shipped doctrine's, and a file past
+            // the listing's count is none. No built-in seat plays one
+            // (AGENTS.md section 11).
+            Some((own, human)) if *seat == human => {
+                let listed = pharmakos_plan_core::library::doctrines_in(Some(library), Some(own))
+                    .map_err(|error| {
+                    Error::internal(said!(
+                        "the shipped doctrines could not be read: {}",
+                        error.said()
+                    ))
+                })?;
+                if listed.taken.binary_search(id).is_ok() {
+                    return SeatDoctrine::from_library(library, *seat, id);
+                }
+                match listed.own.into_iter().find(|read| read.checked.id() == id) {
+                    Some(read) => SeatDoctrine::from_file(*seat, id, read),
+                    None => Err(Error::invalid(said!(
+                        "seat {}'s doctrine `{}` is neither a shipped doctrine nor one of the \
+                         player's own that the library lists",
+                        seat,
+                        pharmakos_proto::json::grammar::quoted(id)
+                    ))),
+                }
+            }
+            _ => SeatDoctrine::from_library(library, *seat, id),
+        })
         .collect()
 }
 

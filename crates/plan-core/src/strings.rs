@@ -1004,6 +1004,18 @@ pub mod doctrine {
     pub const CHOSEN_RICHEST: &str = "the richest";
     /// The chooser `BEST_WORTH_FOR_TIME`, and a lone guard, survey or raid.
     pub const CHOSEN_BY_WORTH: &str = "the one worth most for its time";
+    /// After a switched-off card's sentence (M4's `stew0`).
+    pub const SWITCHED_OFF: &str = "Switched off.";
+    /// The switch's value `false`, a card that plays, as the rule list's
+    /// chip names it.
+    pub const SWITCH_PLAYS: &str = "plays";
+    /// The switch's value `true`, as the rule list's chip names it.
+    pub const SWITCH_OFF: &str = "switched off";
+    /// A card as a member of its list, before its place: "card 4 of your
+    /// Steward".
+    pub const CARD: &str = "card ";
+    /// After a card's place in a member's title.
+    pub const OF_YOUR_STEWARD: &str = " of your Steward";
     /// `threat_at_core`.
     pub const THREAT_AT_CORE: &str = "while an enemy you see threatens your core";
     /// `sightings_stale`.

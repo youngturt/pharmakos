@@ -267,7 +267,7 @@ impl Surface {
             .player_library_for(subject, host_minted)
             .map(std::path::Path::to_path_buf);
         let (rotes, rotes_refused) = self.library_rotes(player.as_deref())?;
-        let (doctrines, doctrines_refused) = self.library_doctrines()?;
+        let (doctrines, doctrines_refused) = self.library_doctrines(player.as_deref())?;
         let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
             Json::Array(entries.iter().map(vocabulary_entry).collect())
         };
@@ -314,7 +314,19 @@ impl Surface {
             (String::from("rotes_refused"), Json::Array(rotes_refused)),
             (
                 String::from("doctrines"),
-                Json::Array(doctrines.iter().map(doctrine_summary).collect()),
+                Json::Array(
+                    doctrines
+                        .shipped
+                        .iter()
+                        .map(|read| doctrine_summary_json(read, false))
+                        .chain(
+                            doctrines
+                                .own
+                                .iter()
+                                .map(|read| doctrine_summary_json(read, true)),
+                        )
+                        .collect(),
+                ),
             ),
             (
                 String::from("doctrines_refused"),
@@ -323,12 +335,14 @@ impl Surface {
         ]))
     }
 
-    /// The shipped library's doctrines for `get_vocabulary` (S4's plan,
-    /// section 8.4), read and never stored, as the rotes are, each file the
-    /// read refused counted by its reason. A folder that cannot be read at
-    /// all is one unreadable file, said and counted, and the rest of the
-    /// vocabulary stands. Static, the same for every seat: a player's own
-    /// library holds no doctrine.
+    /// The library's doctrines for `get_vocabulary` (S4's plan, section 8.4),
+    /// read and never stored, as the rotes are, each file the read refused
+    /// counted by its reason: the shipped library's, the same for every seat,
+    /// and then, for the seat played at this machine (`player`), its own
+    /// (M4's `stew0`). A shipped folder that cannot be read at all is one
+    /// unreadable file, said and counted, and the rest of the vocabulary
+    /// stands; a player's folder that cannot be read is one too, and the
+    /// shipped doctrines stand.
     ///
     /// # Errors
     ///
@@ -336,29 +350,27 @@ impl Surface {
     /// past a `uint32`.
     fn library_doctrines(
         &mut self,
-    ) -> Result<(Vec<pharmakos_plan_core::library::DoctrineFile>, Vec<Json>), Error> {
+        player: Option<&std::path::Path>,
+    ) -> Result<(pharmakos_plan_core::library::DoctrinesIn, Vec<Json>), Error> {
         // No library is no doctrine, which is not a refusal; a folder that
         // cannot be read at all is one unreadable file, said and counted.
-        let (doctrines, refused) = match self
-            .host()?
-            .library()
-            .map(pharmakos_plan_core::library::doctrines)
-        {
-            None => (Vec::new(), Vec::new()),
-            Some(Ok(listed)) => listed,
-            Some(Err(_)) => (
-                Vec::new(),
-                vec![(
+        let shipped = self.host()?.library();
+        let mut listed = match pharmakos_plan_core::library::doctrines_in(shipped, player) {
+            Ok(listed) => listed,
+            Err(_) => pharmakos_plan_core::library::DoctrinesIn {
+                refused: vec![(
                     String::new(),
                     pharmakos_plan_core::library::Refusal::Unreadable,
                 )],
-            ),
+                ..pharmakos_plan_core::library::DoctrinesIn::default()
+            },
         };
+        let refused = std::mem::take(&mut listed.refused);
         for (_, reason) in &refused {
             self.audit.library_refused(*reason);
         }
         let refused = refused_counts(refused.iter().map(|(_, reason)| *reason))?;
-        Ok((doctrines, refused))
+        Ok((listed, refused))
     }
 
     /// The library's rotes for `get_vocabulary` (decisions-log item 255), read
@@ -2386,12 +2398,17 @@ fn refused_counts(
     Ok(entries)
 }
 
-/// One `gp.api.v1.DoctrineSummary`: a shipped doctrine's id, title and note,
-/// and its cards in words, one sentence a card
-/// (`pharmakos_plan_core::doctrine::render_doctrine`).
-fn doctrine_summary(read: &pharmakos_plan_core::library::DoctrineFile) -> Json {
-    let summary = pharmakos_plan_core::doctrine::summary(&read.checked);
-    Json::Object(vec![
+/// One `gp.api.v1.DoctrineSummary`: a doctrine's id, title and note, its
+/// cards in words, one sentence a card
+/// (`pharmakos_plan_core::doctrine::render_doctrine`), and, for one of the
+/// player's own library (M4's `stew0`), `own`, written only when true, as
+/// proto3 leaves `false` out.
+pub(super) fn doctrine_summary_json(
+    read: &pharmakos_plan_core::library::DoctrineFile,
+    own: bool,
+) -> Json {
+    let summary = pharmakos_plan_core::doctrine::summary(&read.checked, own);
+    let mut fields = vec![
         (String::from("id"), Json::String(summary.id)),
         (String::from("title"), Json::String(summary.title)),
         (String::from("note"), Json::String(summary.note)),
@@ -2399,7 +2416,11 @@ fn doctrine_summary(read: &pharmakos_plan_core::library::DoctrineFile) -> Json {
             String::from("cards"),
             Json::Array(summary.cards.into_iter().map(Json::String).collect()),
         ),
-    ])
+    ];
+    if summary.own {
+        fields.push((String::from("own"), Json::Bool(true)));
+    }
+    Json::Object(fields)
 }
 
 /// One `gp.api.v1.VerifyReport` as JSON.
@@ -2683,48 +2704,7 @@ fn rendered_rule(rule: &pharmakos_plan_core::RenderedRule) -> Json {
         (String::from("line_count"), number(rule.line_count)),
         (
             String::from("chips"),
-            Json::Array(
-                rule.chips
-                    .iter()
-                    .map(|chip| {
-                        let mut fields = vec![
-                            (String::from("pointer"), Json::String(chip.pointer.clone())),
-                            (String::from("line"), number(chip.line)),
-                            (String::from("start"), number(chip.start)),
-                            (String::from("end"), number(chip.end)),
-                            (String::from("shape"), crate::view::value_shape(&chip.shape)),
-                            (
-                                String::from("value_json"),
-                                Json::String(chip.value_json.clone()),
-                            ),
-                            // S3's `fixq`: every field written, the empty text
-                            // of a choice or a reference and `false` included.
-                            (
-                                String::from("value_text"),
-                                Json::String(chip.value_text.clone()),
-                            ),
-                            (String::from("outside"), Json::Bool(chip.outside)),
-                            (
-                                String::from("pick_op"),
-                                Json::String(pharmakos_proto::scope::wire_name(
-                                    "gp.api.v1.ConditionSlot.PickOp",
-                                    chip.pick.proto_name(),
-                                )),
-                            ),
-                        ];
-                        // S3's `zerotitle`: written only where the value has
-                        // words of its own; proto3's empty string is the
-                        // absence.
-                        if let Some(title) = chip.value_title {
-                            fields.push((
-                                String::from("value_title"),
-                                Json::String(title.to_owned()),
-                            ));
-                        }
-                        Json::Object(fields)
-                    })
-                    .collect(),
-            ),
+            Json::Array(rule.chips.iter().map(chip_json).collect()),
         ),
         (
             String::from("slots"),
@@ -2755,6 +2735,43 @@ fn rendered_rule(rule: &pharmakos_plan_core::RenderedRule) -> Json {
             ),
         ),
     ])
+}
+
+/// One `gp.api.v1.Chip`: a rendered rule's, or a Steward's row's (M4's
+/// `stew0`).
+pub(super) fn chip_json(chip: &pharmakos_plan_core::render::Chip) -> Json {
+    let number = |value: u32| Json::Number(value.to_string());
+    let mut fields = vec![
+        (String::from("pointer"), Json::String(chip.pointer.clone())),
+        (String::from("line"), number(chip.line)),
+        (String::from("start"), number(chip.start)),
+        (String::from("end"), number(chip.end)),
+        (String::from("shape"), crate::view::value_shape(&chip.shape)),
+        (
+            String::from("value_json"),
+            Json::String(chip.value_json.clone()),
+        ),
+        // S3's `fixq`: every field written, the empty text of a choice or a
+        // reference and `false` included.
+        (
+            String::from("value_text"),
+            Json::String(chip.value_text.clone()),
+        ),
+        (String::from("outside"), Json::Bool(chip.outside)),
+        (
+            String::from("pick_op"),
+            Json::String(pharmakos_proto::scope::wire_name(
+                "gp.api.v1.ConditionSlot.PickOp",
+                chip.pick.proto_name(),
+            )),
+        ),
+    ];
+    // S3's `zerotitle`: written only where the value has words of its own;
+    // proto3's empty string is the absence.
+    if let Some(title) = chip.value_title {
+        fields.push((String::from("value_title"), Json::String(title.to_owned())));
+    }
+    Json::Object(fields)
 }
 
 /// One `gp.api.v1.ConditionSlot`, every field written, the empty predicate

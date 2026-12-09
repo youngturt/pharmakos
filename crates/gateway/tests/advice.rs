@@ -807,8 +807,9 @@ fn a_built_in_seats_sealed_plan_is_the_same_with_and_without_an_advisor_running(
 /// once. S3's `fixq`: the editor's planning edits are not on the advisor's
 /// allow-list either; the operator calls none of them (nor item 251's and
 /// item 256's compositions). S4's `draft0`: nor the seat's own Steward's
-/// draft, which the advisor files and never reads back.
-const REFUSED: [(&str, &str); 13] = [
+/// draft, which the advisor files and never reads back. M4's `stew0`: nor the
+/// seat's own Steward, which the advisor never reads, changes or saves.
+const REFUSED: [(&str, &str); 16] = [
     ("save_notes", r#"{"notes":"written by the operator"}"#),
     ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
     ("list_drafts", "{}"),
@@ -831,6 +832,15 @@ const REFUSED: [(&str, &str); 13] = [
     ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
     ("compose_turn_sentry", r#"{"at":{"x":1,"y":1,"z":1}}"#),
     ("get_steward_draft", "{}"),
+    ("get_steward", "{}"),
+    (
+        "patch_doctrine",
+        r#"{"json_patch":"[]","fingerprint":"0000000000000000"}"#,
+    ),
+    (
+        "save_doctrine",
+        r#"{"doctrine_id":"theirs","title":"Theirs"}"#,
+    ),
 ];
 
 /// The five methods the design names -- every write and the drafts -- are

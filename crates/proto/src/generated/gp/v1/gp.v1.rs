@@ -3396,6 +3396,18 @@ pub struct StewardCard {
     /// The reading that makes the card act. Required.
     #[prost(message, optional, tag="2")]
     pub when: ::core::option::Option<SituationReading>,
+    /// Switched off (M4's `stew0`, the rule list's switch): the Steward passes
+    /// the card by, as if the list did not hold it. A switched-off card's own
+    /// shape is still checked whole; it keeps its place, so "card 4" names the
+    /// same card either way; and it joins none of the rules across cards (one
+    /// of each engine play at the core, a vouch carried by a Sentry), so a
+    /// doctrine may hold a second Sentry card switched off. Switching a card on
+    /// again is checked as every change is, across cards too: the second Sentry
+    /// card stays off while the first plays. A pool whose every card is switched
+    /// off plays nothing, as if it were switched off itself. A doctrine plays at
+    /// least one card: one whose every card is switched off is refused.
+    #[prost(bool, tag="5")]
+    pub off: bool,
     /// What the card does. Required: one of the two. A oneof's name is not a
     /// member in canonical JSON, so a card writes its play or its pool
     /// directly: `{"label": "the Spire", "when": {"always": {}}, "play":

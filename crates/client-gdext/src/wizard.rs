@@ -80,6 +80,9 @@ pub enum RefusedReason {
     NotADoctrine,
     /// A doctrine whose id is not its file's name.
     DoctrineNamedOtherwise,
+    /// A doctrine of the player's library named as a shipped doctrine (M4's
+    /// `stew0`).
+    DoctrineIdTaken,
 }
 
 impl RefusedReason {
@@ -96,6 +99,7 @@ impl RefusedReason {
             Self::OverTheCount => "over_the_count",
             Self::NotADoctrine => "not_a_doctrine",
             Self::DoctrineNamedOtherwise => "doctrine_named_otherwise",
+            Self::DoctrineIdTaken => "doctrine_id_taken",
         }
     }
 }
@@ -368,6 +372,7 @@ pub(crate) fn refused_of(
                 Ok(Reason::OverTheCount) => RefusedReason::OverTheCount,
                 Ok(Reason::NotADoctrine) => RefusedReason::NotADoctrine,
                 Ok(Reason::DoctrineNamedOtherwise) => RefusedReason::DoctrineNamedOtherwise,
+                Ok(Reason::DoctrineIdTaken) => RefusedReason::DoctrineIdTaken,
                 Ok(Reason::Unspecified) | Err(_) => {
                     return Err(unreadable_list(
                         &format!("/refused/{index}/reason"),

@@ -683,6 +683,14 @@ impl Advisor for EasyAdvisor {
         let mut bridged = bridge(call);
         advice_of(self.0.advise(seat, &mut bridged))
     }
+
+    // The person's own Steward as they left it in the rule list (M4's
+    // `stew0`): Easy's mind advising by it from the next Lull on.
+    fn advise_by(&mut self, doctrine: &pharmakos_proto::doctrine::Checked) -> bool {
+        let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
+        self.0 = self.0.clone().playing(steward);
+        true
+    }
 }
 
 /// The operator's call closure over the gateway's: a method name and params
