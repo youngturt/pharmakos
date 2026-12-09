@@ -568,7 +568,7 @@ cluster.
 | Lane | What and where | Reviews |
 |---|---|---|
 | `draft0` the draft's wire | `gp.api.v1` (advice carries a whole draft and, per part, its JSON Pointer and the card that wrote it); the human seat's chosen doctrine in `match.json` and the save, as canonical bytes | two |
-| `draft1` the advisor drafts | `crates/operator` (the advisor runs the seat's doctrine, `first.watch` by default, through the full compose, within the advisor's in-process limit, item 272 (3)); `crates/gateway` (`serve.rs`'s advisor files the draft; `ADVISOR_METHODS` unchanged, so the advisor still never holds `plan.submit`, AGENTS.md section 3 rule 3); each part's line also written as a JSONC comment, so a saved file keeps it | two (the advisor's allow-list) |
+| `draft1` the advisor drafts | `crates/operator` (the advisor runs the seat's doctrine, `first.watch` by default, through the full compose, within the advisor's in-process limit, item 272 (3)); `crates/gateway` (`serve.rs`'s advisor files the draft; `ADVISOR_METHODS` gains only `compose_build_target`, which writes nothing, so the advisor still never holds `plan.submit`, AGENTS.md section 3 rule 3; decisions-log item 315 (4)); each part's line also written as a JSONC comment, so a saved file keeps it | two (the advisor's allow-list) |
 | `draft2` the editor opens on the draft | `crates/client-gdext/src/editor.rs` and `godot/scripts/editor.gd` (the draft opened each Lull, each line drawn as sent, Redraft, and a lobby switch to start blank); AGENTS.md section 3 rule 4's line | two (a decoder of answers) |
 | `stew0` the Steward's wire | `gp.api.v1` (`get_steward`, `patch_doctrine` and `save_doctrine`, with their refusals) and `gp.v1.StewardCard.off`; the generated tree; `get_schema`'s and `gamectl docs`' goldens; and, because the gateway serves every method the schema declares (decisions-log item 313 (1)), the gateway's half: the three handlers beside `save_rote`, on `cache.rs`'s new-file-only path, the player's own doctrines under item 263's rule, the advisor following the player's edit, and AGENTS.md section 7's bullet naming doctrines; merged after `draft0` and before `sur0` | two (proto, the player's library write path) |
 | `stew1` the Steward in the rule list | `crates/client-gdext/src/rule_list.rs` and `godot/scripts/rule_list.gd` (doctrine cards as chips: reorder, switch off, chooser; one JSON Patch per click, as rote cards are, item 255; save under a name); `crates/verifier` (a doctrine's check: decode, structure, levels, bounds, names; it never runs one) | two (a decoder) |
@@ -836,8 +836,9 @@ taking one is the owner's, at the milestone's review.
   re-blesses (M3, M7) in one half. Each is additive where it can be, single-concern, explained and
   reviewed twice.
 - **The draft reaches past the advisor's rights.** It must not: the advisor keeps
-  `ADVISOR_METHODS` and never holds `plan.submit` (AGENTS.md section 3 rule 3); `draft1`'s second
-  review reads exactly that.
+  `ADVISOR_METHODS`, which gains only the one composition that writes nothing (decisions-log item
+  315 (4)), and never holds `plan.submit` (AGENTS.md section 3 rule 3); `draft1`'s second review
+  reads exactly that.
 - **The half is long.** Seven milestones. Each ends playable and is tagged on the owner's word.
 
 ## 9. Known weak points and fallbacks, written before the stage starts

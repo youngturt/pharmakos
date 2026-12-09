@@ -31,11 +31,16 @@
 //!   `instantiate_template{suggested: true}`, and the one the operator says
 //!   to start with is marked on that seat's `list_templates` in a Probation
 //!   match's first Lull ([`Advice::start_here`]; S3's plan, E25).
-//! * The Steward's draft ([`Advice::draft`]) is kept only when each of its
-//!   parts' pointers names a part of it, and answered to that seat alone by
+//! * The Steward's draft ([`Advice::drafting`]) is kept only when it passes
+//!   [`Draft::check`], and answered to that seat alone by
 //!   `get_steward_draft`; one that fails is dropped with a `file advice
-//!   draft` audit line, never shown half-checked.
+//!   draft` audit line, never shown half-checked, and a round the operator
+//!   says it could not draft ([`Drafting::Undrafted`]) leaves the same line
+//!   and is told to the seat.
 //! * All of it is the **round's**: a Lull opening forgets the last one.
+
+use crate::error::Error;
+use pharmakos_proto::said;
 
 /// One suggested value for one declared template parameter.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -77,14 +82,166 @@ pub struct Advice {
     /// match's first Lull `list_templates` marks it for the seat it was filed
     /// for, with its reason.
     pub start_here: Option<StartHere>,
-    /// The round the seat's own Steward drafted for it, if it drafted one
-    /// (M4, "your own Steward"; S4's plan section 8.6). Answered to that
-    /// seat alone by `get_steward_draft`; never sealed and never saved.
-    pub draft: Option<Draft>,
+    /// What the seat's own Steward made of its round (M4, "your own
+    /// Steward"; S4's plan section 8.6): a draft, why it could not make one,
+    /// or nothing. Answered to that seat alone by `get_steward_draft`; never
+    /// sealed and never saved.
+    pub drafting: Drafting,
 }
 
+/// What a seat's own Steward made of its round (M4's `draft1`): one of
+/// three, so an advice can never both carry a draft and say it could not
+/// make one.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum Drafting {
+    /// No draft: the seat has no Steward of its own, or the round composed
+    /// nothing of its own.
+    #[default]
+    Nothing,
+    /// The round the Steward drafted.
+    Drafted(Draft),
+    /// Why the round, which composed a plan of its own, was not drafted, in
+    /// one sentence of English: the operator's fault, never expected,
+    /// audited as a refused `file advice draft` rather than read as a round
+    /// with no draft, and told to the seat, escaped, by
+    /// `get_steward_draft`'s `NOT_FOUND`. A sentence not on one line within
+    /// [`MAX_DRAFT_LINE_CHARS`] is not told, and the seat is told so.
+    Undrafted(String),
+}
+
+impl Draft {
+    /// Whether a Steward's draft may be filed: it names its doctrine; its
+    /// text is a playbook, within the playbook's size bound and with a
+    /// canonical form ([`pharmakos_plan_core::decode_jsonc`]), so the seat can
+    /// send it back through `verify_plan` and `submit_plan`; it has at least
+    /// one part and at most [`MAX_DRAFT_PARTS`], its doctrine named by a
+    /// doctrine's id, each part's pointer within [`MAX_DRAFT_POINTER_BYTES`],
+    /// each naming its card within [`MAX_DRAFT_CARD_CHARS`] and its reason
+    /// within [`MAX_DRAFT_LINE_CHARS`], each on one line holding nothing the
+    /// quoting rule escapes; and each part's pointer
+    /// names a part of the text as written
+    /// ([`pharmakos_plan_core::pointers_resolve`]), no two parts the same
+    /// part. The parts are therefore at most the text's nodes, and the answer
+    /// that carries them is held to the outgoing cap by `Surface::call`, as
+    /// every answer is (AGENTS.md section 7).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::InvalidArgument`] saying which of those failed;
+    /// the playbook's text is not echoed, and a pointer or reason the error
+    /// names is quoted ([`pharmakos_proto::json::grammar::Said`]).
+    pub fn check(&self) -> Result<(), Error> {
+        let draft = self;
+        if pharmakos_proto::library::id_fault(&draft.doctrine_id).is_some() {
+            return Err(Error::invalid(
+                "a Steward's draft names the doctrine it played by a doctrine's id",
+            ));
+        }
+        pharmakos_plan_core::decode_jsonc(&draft.playbook_jsonc).map_err(|error| {
+            Error::invalid(said!(
+                "a Steward's draft is not a playbook this build reads: {}",
+                error.shown()
+            ))
+        })?;
+        if draft.parts.is_empty() {
+            return Err(Error::invalid(
+                "a Steward's draft gives the reason for at least one part",
+            ));
+        }
+        if draft.parts.len() > MAX_DRAFT_PARTS {
+            return Err(Error::invalid(said!(
+                "a Steward's draft gives {} parts, past the {} it may",
+                draft.parts.len(),
+                MAX_DRAFT_PARTS
+            )));
+        }
+        for (index, part) in draft.parts.iter().enumerate() {
+            if part.pointer.len() > MAX_DRAFT_POINTER_BYTES {
+                return Err(Error::invalid(said!(
+                    "part {} of the Steward's draft gives a pointer past the {} bytes it may",
+                    index,
+                    MAX_DRAFT_POINTER_BYTES
+                )));
+            }
+            if !one_line_within(&part.card, MAX_DRAFT_CARD_CHARS) {
+                return Err(Error::invalid(said!(
+                    "part {} of the Steward's draft names no card on one line within {} characters",
+                    index,
+                    MAX_DRAFT_CARD_CHARS
+                )));
+            }
+            if !one_line_within(&part.line, MAX_DRAFT_LINE_CHARS) {
+                return Err(Error::invalid(said!(
+                    "part {} of the Steward's draft gives no reason on one line within {} characters",
+                    index,
+                    MAX_DRAFT_LINE_CHARS
+                )));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        if let Some(index) = draft
+            .parts
+            .iter()
+            .position(|part| !seen.insert(part.pointer.as_str()))
+        {
+            return Err(Error::invalid(said!(
+                "part {} of the Steward's draft points where an earlier part does",
+                index
+            )));
+        }
+        pharmakos_plan_core::pointers_resolve(
+            &draft.playbook_jsonc,
+            draft.parts.iter().map(|part| part.pointer.as_str()),
+        )
+        .map_err(|error| Error::invalid(error.shown()))
+    }
+}
+
+/// Whether `text` is one line within `most` characters, holding nothing
+/// the quoting rule escapes and not only blanks: what bounds an answer
+/// that carries a draft's words.
+pub(crate) fn one_line_within(text: &str, most: usize) -> bool {
+    !text.trim().is_empty()
+        && text.chars().count() <= most
+        && !text
+            .chars()
+            .any(|c| c.is_control() || pharmakos_proto::json::grammar::hidden(c))
+}
+
+/// What the seat is told in place of an operator's reason that is not one
+/// line within [`MAX_DRAFT_LINE_CHARS`] (M4's `draft1`): that there was a
+/// reason, and that it is not shown, never that nothing was drafted.
+pub const UNDRAFTED_UNSHOWN: &str =
+    "its reason is not shown, since the operator did not give it on one line within its room";
+
+/// The most parts a Steward's draft gives (M4's `draft1`): one a route step,
+/// so at most the sim's own route ceiling.
+pub const MAX_DRAFT_PARTS: usize = pharmakos_sim::interpreter::MAX_ROUTE_STEPS;
+
+/// The longest pointer a part gives, in bytes: the Ledger's own room for a
+/// pointer it names (`pharmakos_verifier::MAX_POINTER_BYTES`).
+pub const MAX_DRAFT_POINTER_BYTES: usize = pharmakos_verifier::MAX_POINTER_BYTES;
+
+/// The longest name of a part's card, in characters: a card's place, at most
+/// `16.16` ([`pharmakos_proto::doctrine::MAX_STEWARD_CARDS`] a list), and its
+/// label quoted ([`pharmakos_proto::doctrine::card_name`]), each of the
+/// label's [`pharmakos_proto::doctrine::MAX_LABEL_CHARS`] characters written
+/// in at most two (a quote or a backslash, escaped).
+pub const MAX_DRAFT_CARD_CHARS: usize = 16 + 2 * pharmakos_proto::doctrine::MAX_LABEL_CHARS;
+
+/// The longest reason a part gives, in characters: a doctrine's note's room
+/// ([`pharmakos_proto::doctrine::MAX_NOTE_CHARS`]), which a sentence of the
+/// operator's fills nowhere near.
+pub const MAX_DRAFT_LINE_CHARS: usize = pharmakos_proto::doctrine::MAX_NOTE_CHARS;
+
 /// A Steward's draft of one round: a whole playbook, and the card behind
-/// each part of it (`gp.api.v1.GetStewardDraftResponse`).
+/// each part of it (`gp.api.v1.GetStewardDraftResponse`). Filed only within
+/// [`MAX_DRAFT_PARTS`], each its pointer within [`MAX_DRAFT_POINTER_BYTES`], its card's name within
+/// [`MAX_DRAFT_CARD_CHARS`] and its reason within [`MAX_DRAFT_LINE_CHARS`],
+/// each one line holding no character the quoting rule escapes, and its
+/// doctrine named by a doctrine's id, so the answer that carries it is
+/// bounded by its playbook's size and those (`tests/outgoing.rs` holds it
+/// within the answer's cap).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Draft {
     /// The drafted playbook, JSONC.

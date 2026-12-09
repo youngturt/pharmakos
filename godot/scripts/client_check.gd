@@ -3328,8 +3328,10 @@ func _check_the_opponents(failures: Array[String]) -> void:
 		return
 	if not (bridge.lobby_opponents_of_output("{\"doctrines\": [{\"title\": \"No id\"}]}") as Dictionary).has("failed"):
 		failures.append("the bridge drew a listed doctrine with no id")
-	if HostLink.doctrines_field("bastion", 3) != "1:bastion,2:bastion" or HostLink.doctrines_field("") != "":
+	if HostLink.doctrines_field("bastion", 3) != "0:first.watch,1:bastion,2:bastion" or HostLink.doctrines_field("") != "0:first.watch":
 		failures.append("the doctrine field is `%s`" % HostLink.doctrines_field("bastion", 3))
+	if HostLink.doctrines_field("bastion", 3, "") != "1:bastion,2:bastion" or HostLink.doctrines_field("", 3, "") != "":
+		failures.append("the doctrine field with no Steward is `%s`" % HostLink.doctrines_field("bastion", 3, ""))
 	var line := HostLink.config_line("m-x", "-", 2, "0x1", "custom", "-", "1:bastion")
 	if not line.ends_with("\tcustom\t-\t1:bastion\n") or not HostLink.config_line("m-x", "-").ends_with("\t-\n"):
 		failures.append("the config line with an opponent is `%s`" % line)
@@ -3348,11 +3350,12 @@ func _check_the_opponents(failures: Array[String]) -> void:
 	lobby._toggle_opponent_words()
 	if not lobby._opponent_words.visible or lobby._opponent_words.text != lobby.opponent_words():
 		failures.append("Open did not show the chosen opponent's words")
-	if not lobby.new_match_line().ends_with("\t1:bastion\n"):
+	# The human seat's own Steward plays `first.watch` (M4's `draft1`), beside the built-in seat's.
+	if not lobby.new_match_line().ends_with("\t0:first.watch,1:bastion\n"):
 		failures.append("New match writes `%s`, not Bastion at the built-in seat" % lobby.new_match_line().strip_edges())
 	lobby._opponent.select(0)
-	if lobby.new_match_line().split("\t").size() != 8:
-		failures.append("Easy's own writes a ninth field: `%s`" % lobby.new_match_line().strip_edges())
+	if lobby.new_match_line().split("\t").size() != 9 or not lobby.new_match_line().ends_with("\t0:first.watch\n"):
+		failures.append("Easy's own writes a doctrine at a built-in seat: `%s`" % lobby.new_match_line().strip_edges())
 	# A listing that failed leaves Easy's own alone and says why; a listing that left files out
 	# says them in the template list's words.
 	lobby.take_opponents({"failed": "a reason"})

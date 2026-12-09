@@ -1426,10 +1426,26 @@ impl Surface {
     /// nothing this Lull, or the draft it gave was not filed.
     pub(super) fn get_steward_draft(&self, subject: crate::token::Subject) -> Result<Json, Error> {
         let seat = Surface::seat_of(subject, "a Steward's draft")?;
-        let draft = self
+        let draft = match self
             .current_advice(seat)
-            .and_then(|advised| advised.advice().draft.as_ref())
-            .ok_or_else(|| Error::not_found("this seat's Steward drafted nothing this Lull"))?;
+            .map(|advised| &advised.advice().drafting)
+        {
+            Some(crate::advice::Drafting::Drafted(draft)) => draft,
+            // The operator's sentence, escaped: its words, never a player's,
+            // checked one line within its room where it was filed, so it is
+            // told whole.
+            Some(crate::advice::Drafting::Undrafted(why)) => {
+                return Err(Error::not_found(said!(
+                    "this seat's Steward could not draft its round this Lull: {}",
+                    pharmakos_proto::json::grammar::escaped(why)
+                )));
+            }
+            Some(crate::advice::Drafting::Nothing) | None => {
+                return Err(Error::not_found(
+                    "this seat's Steward drafted nothing this Lull",
+                ));
+            }
+        };
         let parts: Vec<Json> = draft
             .parts
             .iter()

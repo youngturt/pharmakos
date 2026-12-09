@@ -276,6 +276,16 @@ impl Steward {
                             },
                             one: false,
                         }));
+                        // Each kind's card: the first of the pool's true
+                        // cards that offers it, as the walk takes it.
+                        let mut by_kind: Vec<(Kind, String)> = Vec::new();
+                        for member in cards.iter().filter(|member| reads(member.when)) {
+                            let kind = Kind::of(member.goal);
+                            if by_kind.iter().all(|(held, _)| *held != kind) {
+                                by_kind.push((kind, named(member.place, &member.label)));
+                            }
+                        }
+                        round.by.push(ClaimCard::ByKind(by_kind));
                     }
                 }
             }
@@ -300,6 +310,44 @@ pub(crate) struct Round {
     pub(crate) network: bool,
     /// The guns' rotes by kind and grade, when a true card arms them.
     pub(crate) guns: Option<Vec<Armed>>,
+    /// The card each claim comes from, in `claims`' order: what a Steward's
+    /// draft names beside each part it writes (M4's `draft1`).
+    pub(crate) by: Vec<ClaimCard>,
+    /// The card that arms the guns, by its name, when one does.
+    pub(crate) guns_card: Option<String>,
+    /// The card that writes the network, by its name, when one does.
+    pub(crate) network_card: Option<String>,
+}
+
+/// The card a claim on the round's purse comes from, by its name
+/// ([`pharmakos_proto::doctrine::card_name`]: `2.4, "cover seams"`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum ClaimCard {
+    /// One card: the Spire's, the Sentry's, or a lone card's walk.
+    One(String),
+    /// A pool's walk: for each kind it takes, the first of its true cards
+    /// that offers that kind.
+    ByKind(Vec<(Kind, String)>),
+}
+
+impl ClaimCard {
+    /// The card behind a goal of `kind` this claim funded; a lone card's
+    /// whatever the kind.
+    pub(crate) fn of(&self, kind: Option<Kind>) -> Option<&str> {
+        match (self, kind) {
+            (ClaimCard::One(name), _) => Some(name),
+            (ClaimCard::ByKind(cards), Some(kind)) => cards
+                .iter()
+                .find(|(held, _)| *held == kind)
+                .map(|(_, name)| name.as_str()),
+            (ClaimCard::ByKind(_), None) => None,
+        }
+    }
+}
+
+/// A card's name, as a draft and a suggestion name it.
+fn named(place: Place, label: &str) -> String {
+    pharmakos_proto::doctrine::card_name(place, label).into_string()
 }
 
 /// One kind of gun an `arm_guns` card arms, with its rote at each grade it
@@ -309,15 +357,26 @@ pub(crate) type Armed = (Gun, Vec<(Grade, String)>);
 impl Round {
     /// Take one true card's play in its card's place.
     fn take(&mut self, card: &Card) {
+        let name = || named(card.place, &card.label);
         match &card.play {
-            Play::Spire => self.claims.push(Claim::Spire),
+            Play::Spire => {
+                self.claims.push(Claim::Spire);
+                self.by.push(ClaimCard::One(name()));
+            }
             Play::Sentry(rotes) => {
                 self.sentry = Some(rotes.clone());
                 self.claims.push(Claim::Sentry);
+                self.by.push(ClaimCard::One(name()));
             }
             Play::Vouch => self.vouch = true,
-            Play::Network => self.network = true,
-            Play::Guns(guns) => self.guns = Some(guns.clone()),
+            Play::Network => {
+                self.network = true;
+                self.network_card = Some(name());
+            }
+            Play::Guns(guns) => {
+                self.guns = Some(guns.clone());
+                self.guns_card = Some(name());
+            }
             Play::Lone(lone) => {
                 let order = match lone {
                     Lone::CoverSeam(choose)
@@ -335,6 +394,7 @@ impl Round {
                     order,
                     one: true,
                 }));
+                self.by.push(ClaimCard::One(name()));
             }
         }
     }

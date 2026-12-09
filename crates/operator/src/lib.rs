@@ -85,6 +85,7 @@ pub mod wire;
 
 mod candidates;
 mod compose;
+mod draft;
 mod guns;
 mod network;
 mod playbook;
@@ -144,8 +145,9 @@ pub mod steps {
     }
 }
 pub use candidates::TapsUnread;
+pub use draft::{Draft, DraftPart, Drafting, Undrafted};
 pub use easy::{
-    Advice, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
+    Advice, Door, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,
 };
 pub use guns::{GunsRound, LastWord, OverTraffic, StoodDown, Unarmed, Warning};

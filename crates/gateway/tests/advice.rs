@@ -23,7 +23,10 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use pharmakos_gateway::advice::{Advice, SuggestedValue, Suggestion};
+use pharmakos_gateway::advice::{
+    Advice, Drafting, MAX_DRAFT_CARD_CHARS, MAX_DRAFT_LINE_CHARS, MAX_DRAFT_PARTS,
+    MAX_DRAFT_POINTER_BYTES, SuggestedValue, Suggestion, UNDRAFTED_UNSHOWN,
+};
 use pharmakos_gateway::fog::{FogPolicy, Vision};
 use pharmakos_gateway::host::safe_playbook;
 use pharmakos_gateway::rpc::{self, Request};
@@ -260,7 +263,7 @@ fn reading_advisor(transcript: Arc<Mutex<Vec<String>>>) -> impl Advisor {
                 &format!("Seat {seat}'s first beacon is where the Generator goes."),
             )],
             start_here: None,
-            draft: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     })
 }
@@ -308,7 +311,7 @@ fn a_suggestions_card_is_sent_as_filed() {
                 safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                 suggestions: vec![suggestion],
                 start_here: None,
-                draft: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             }),
         ),
     );
@@ -353,7 +356,7 @@ fn a_suggested_instantiation_reports_every_declared_parameter_in_order() {
                      your core in its own.",
                 )],
                 start_here: None,
-                draft: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             }),
         ),
     );
@@ -483,7 +486,7 @@ fn an_explicit_parameter_beats_a_suggestion() {
                 safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                 suggestions: vec![hold_and_build([150, 13, 118], "Because.")],
                 start_here: None,
-                draft: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             }),
         ),
     );
@@ -532,7 +535,7 @@ fn advice_for_one_seat_never_reaches_another() {
             &format!("For seat {seat} alone."),
         )],
         start_here: None,
-        draft: None,
+        drafting: pharmakos_gateway::advice::Drafting::Nothing,
     };
     for policy in [FogPolicy::fogged(), FogPolicy::casual()] {
         let mut surface = match_with(policy.clone());
@@ -806,10 +809,12 @@ fn a_built_in_seats_sealed_plan_is_the_same_with_and_without_an_advisor_running(
 /// advisor never reads a seat's drafts, one at a time any more than all at
 /// once. S3's `fixq`: the editor's planning edits are not on the advisor's
 /// allow-list either; the operator calls none of them (nor item 251's and
-/// item 256's compositions). S4's `draft0`: nor the seat's own Steward's
+/// item 256's compositions but `compose_build_target`, which M4's `draft1`
+/// put on the list: the advisor's draft raises the Sentry as a built-in
+/// seat does, and asks it for the Sentry's target). S4's `draft0`: nor the seat's own Steward's
 /// draft, which the advisor files and never reads back. M4's `stew0`: nor the
 /// seat's own Steward, which the advisor never reads, changes or saves.
-const REFUSED: [(&str, &str); 16] = [
+const REFUSED: [(&str, &str); 15] = [
     ("save_notes", r#"{"notes":"written by the operator"}"#),
     ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
     ("list_drafts", "{}"),
@@ -824,10 +829,6 @@ const REFUSED: [(&str, &str); 16] = [
     (
         "compose_wall_box",
         r#"{"beacon_id":"b_00","blueprint_id":"wall","corner_a":{"x":1,"y":1,"z":1},"corner_b":{"x":2,"y":1,"z":1}}"#,
-    ),
-    (
-        "compose_build_target",
-        r#"{"beacon_id":"b_00","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
     ),
     ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
     ("compose_turn_sentry", r#"{"at":{"x":1,"y":1,"z":1}}"#),
@@ -878,17 +879,33 @@ fn an_advisor_is_refused_every_method_off_its_allow_list() {
                         held.push((method.to_owned(), outcome(&response)));
                     }
                 }
+                // On the list from M4's `draft1`: asked for a Sentry's
+                // target, it writes nothing, so it is answered on its
+                // merits; here a beacon the seat does not own.
+                let response = call(&ask(
+                    "compose_build_target",
+                    r#"{"beacon_id":"b_99","blueprint_id":"sentry","at":{"x":1,"y":1,"z":1}}"#,
+                ));
+                if let Ok(mut held) = kept.lock() {
+                    held.push((String::from("compose_build_target"), outcome(&response)));
+                }
                 Advice {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: Vec::new(),
                     start_here: None,
-                    draft: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Nothing,
                 }
             }),
         ),
     );
 
-    let answers = answers.lock().expect("the answers").clone();
+    let mut answers = answers.lock().expect("the answers").clone();
+    let composed = answers.pop().expect("the composition's answer");
+    assert_eq!(composed.0, "compose_build_target");
+    assert_eq!(
+        composed.1, "NOT_FOUND",
+        "the advisor's draft may ask for a Sentry's target, answered on its merits"
+    );
     let expected: Vec<(String, String)> = REFUSED
         .iter()
         .map(|(method, _)| ((*method).to_owned(), String::from("FORBIDDEN_SCOPE")))
@@ -984,7 +1001,7 @@ fn the_advisor_leaves_the_humans_view_feed_as_it_found_it() {
                             safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                             suggestions: Vec::new(),
                             start_here: None,
-                            draft: None,
+                            drafting: pharmakos_gateway::advice::Drafting::Nothing,
                         }
                     }),
                 ),
@@ -1074,7 +1091,7 @@ fn an_advised_safe_playbook_that_does_not_qualify_is_replaced_by_the_fallback_an
                     safe_playbook_jsonc: advised.clone(),
                     suggestions: Vec::new(),
                     start_here: None,
-                    draft: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Nothing,
                 }),
             ),
         );
@@ -1179,7 +1196,7 @@ fn a_suggestion_that_would_not_instantiate_is_dropped_and_audited() {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: vec![suggestion.clone()],
                     start_here: None,
-                    draft: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Nothing,
                 }),
             ),
         );
@@ -1523,7 +1540,7 @@ fn advice_with(draft: pharmakos_gateway::advice::Draft) -> Advice {
         safe_playbook_jsonc: safe_playbook().expect("the fallback"),
         suggestions: Vec::new(),
         start_here: None,
-        draft: Some(draft),
+        drafting: pharmakos_gateway::advice::Drafting::Drafted(draft),
     }
 }
 
@@ -1641,6 +1658,70 @@ fn a_steward_draft_is_answered_to_its_own_seat_alone_in_a_lull() {
     );
 }
 
+/// The draft `steward_draft` gives both parts, after `change`.
+fn changed_draft(
+    change: &dyn Fn(&mut pharmakos_gateway::advice::Draft),
+) -> pharmakos_gateway::advice::Draft {
+    let mut draft = steward_draft(["/declarative/route/0", "/declarative/handlers/0"]);
+    change(&mut draft);
+    draft
+}
+
+/// The draft `steward_draft` gives both parts, its first part changed.
+fn first_part_changed(
+    change: &dyn Fn(&mut pharmakos_gateway::advice::DraftPart),
+) -> pharmakos_gateway::advice::Draft {
+    changed_draft(&|d| d.parts.iter_mut().take(1).for_each(change))
+}
+
+/// File `draft` with an advice whose safe playbook is the seat's own, and
+/// hold that the draft is dropped with a `file advice draft` line while the
+/// rest of the advice stands.
+fn assert_draft_dropped(label: &str, draft: pharmakos_gateway::advice::Draft) {
+    let own_safe = safe_with_wait(11_000);
+    let mut surface = hosted();
+    let human = support::seat_token(&mut surface, 0);
+    let advice = Advice {
+        safe_playbook_jsonc: own_safe.clone(),
+        ..advice_with(draft)
+    };
+    let _seats = run_seats(
+        &mut surface,
+        Given::default().advises(0, fixed_advisor(advice)),
+    );
+    let line = surface
+        .audit()
+        .entries()
+        .iter()
+        .rev()
+        .find(|entry| entry.action == "file advice draft")
+        .cloned()
+        .unwrap_or_else(|| panic!("{label}: the drop is audited"));
+    assert_eq!(line.subject, Some(Subject::Seat(SeatId::new(0))));
+    assert_eq!(line.outcome.render(), "INVALID_ARGUMENT", "{label}");
+    assert_eq!(
+        text_of(
+            &result(
+                &support::call(&mut surface, &human, "get_safe_plan", "{}"),
+                "get_safe_plan",
+            ),
+            "playbook_jsonc",
+        ),
+        own_safe,
+        "{label}: the rest of the advice stands"
+    );
+    assert_eq!(
+        outcome(&support::call(
+            &mut surface,
+            &human,
+            "get_steward_draft",
+            "{}"
+        )),
+        "NOT_FOUND",
+        "{label}: never shown half-checked"
+    );
+}
+
 /// A draft is filed only whole: one that names no doctrine, whose text is no
 /// playbook, that gives no part, a part with no card or no reason, two parts
 /// at one place, or a pointer that names no part of the draft as written, is
@@ -1648,30 +1729,25 @@ fn a_steward_draft_is_answered_to_its_own_seat_alone_in_a_lull() {
 /// stands: the seat is still shown its own advised safe playbook.
 #[test]
 fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
-    let both = ["/declarative/route/0", "/declarative/handlers/0"];
-    let changed = |change: &dyn Fn(&mut pharmakos_gateway::advice::Draft)| {
-        let mut draft = steward_draft(both);
-        change(&mut draft);
-        draft
-    };
-    let own_safe = safe_with_wait(11_000);
     for (label, draft) in [
         (
             "no doctrine",
-            changed(&|d| d.doctrine_id = String::from("  ")),
+            changed_draft(&|d| d.doctrine_id = String::from("  ")),
         ),
         (
             "no playbook",
-            changed(&|d| d.playbook_jsonc = String::from("{\"declarative\": {\"route\": 7}}")),
+            changed_draft(&|d| {
+                d.playbook_jsonc = String::from("{\"declarative\": {\"route\": 7}}");
+            }),
         ),
-        ("no part", changed(&|d| d.parts.clear())),
+        ("no part", changed_draft(&|d| d.parts.clear())),
         (
             "no card",
-            changed(&|d| d.parts.iter_mut().for_each(|p| p.card = String::new())),
+            changed_draft(&|d| d.parts.iter_mut().for_each(|p| p.card = String::new())),
         ),
         (
             "no reason",
-            changed(&|d| d.parts.iter_mut().for_each(|p| p.line = String::from(" "))),
+            changed_draft(&|d| d.parts.iter_mut().for_each(|p| p.line = String::from(" "))),
         ),
         (
             "one place twice",
@@ -1694,11 +1770,114 @@ fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
             steward_draft(["declarative", "/declarative/handlers/0"]),
         ),
     ] {
+        assert_draft_dropped(label, draft);
+    }
+}
+
+/// What bounds the answer that carries a draft (M4's `draft1`): a doctrine
+/// named by no doctrine's id, more parts than `MAX_DRAFT_PARTS`, a pointer,
+/// card or reason past its room, or a card or reason not on one line (a line
+/// break, a line separator, a control character). Each is refused by its own
+/// check, read from `Draft::check`'s words, and a draft past one is dropped
+/// at filing as any draft not whole is.
+#[test]
+fn a_steward_draft_past_its_bounds_is_dropped_and_audited() {
+    for (label, draft, said) in [
+        (
+            "a doctrine named by no id",
+            changed_draft(&|d| d.doctrine_id = String::from("Not An Id")),
+            "by a doctrine's id",
+        ),
+        (
+            "more parts than its room",
+            changed_draft(&|d| {
+                d.parts = d
+                    .parts
+                    .iter()
+                    .cycle()
+                    .take(MAX_DRAFT_PARTS + 1)
+                    .cloned()
+                    .collect();
+            }),
+            "parts, past the",
+        ),
+        (
+            "a pointer past its room",
+            first_part_changed(&|p| p.pointer = "/x".repeat(MAX_DRAFT_POINTER_BYTES)),
+            "gives a pointer past the",
+        ),
+        (
+            "a card past its room",
+            first_part_changed(&|p| p.card = "x".repeat(MAX_DRAFT_CARD_CHARS + 1)),
+            "names no card on one line",
+        ),
+        (
+            "a reason past its room",
+            first_part_changed(&|p| p.line = "x".repeat(MAX_DRAFT_LINE_CHARS + 1)),
+            "gives no reason on one line",
+        ),
+        (
+            "a card on two lines",
+            first_part_changed(&|p| p.card = String::from("1, \"keep\nsafe\"")),
+            "names no card on one line",
+        ),
+        (
+            "a reason holding a line separator",
+            first_part_changed(&|p| p.line = String::from("Walk\u{2028}first.")),
+            "gives no reason on one line",
+        ),
+        (
+            "a reason holding a control character",
+            first_part_changed(&|p| p.line = String::from("Walk\u{1}first.")),
+            "gives no reason on one line",
+        ),
+    ] {
+        let refused = draft.check().expect_err(label);
+        assert!(
+            refused.message().contains(said),
+            "{label}: refused by its own check, not another: {}",
+            refused.message()
+        );
+        assert_draft_dropped(label, draft);
+    }
+    // At each room exactly, the draft is filed.
+    let at_room = first_part_changed(&|p| {
+        p.card = "x".repeat(MAX_DRAFT_CARD_CHARS);
+        p.line = "x".repeat(MAX_DRAFT_LINE_CHARS);
+    });
+    assert_eq!(at_room.check().map_err(|e| e.message().to_owned()), Ok(()));
+}
+
+/// A round the operator says it could not draft (M4's `draft1`) is audited
+/// as a refused `file advice draft`, `INTERNAL`, which names no reason, and
+/// the seat is told why, whole, by `get_steward_draft`'s `NOT_FOUND`: the
+/// host's own sentence runs past a quote's 64 characters and is still told
+/// whole. A reason not on one line within its room is not told, and the
+/// seat is told that it is not shown (`UNDRAFTED_UNSHOWN`), never that
+/// nothing was drafted.
+#[test]
+fn an_undrafted_round_is_audited_and_told_to_its_seat() {
+    let why =
+        "a call the draft made, verify_plan, was answered RATE_LIMITED, which no round plans for";
+    assert!(why.chars().count() > 64, "longer than a quote");
+    let marker = "MARKER";
+    for (label, undrafted, told) in [
+        ("undrafted", why.to_owned(), Some(why)),
+        ("on two lines", format!("{marker}\nand more"), None),
+        (
+            "past its room",
+            format!("{marker} {}", "x".repeat(MAX_DRAFT_LINE_CHARS)),
+            None,
+        ),
+    ] {
         let mut surface = hosted();
         let human = support::seat_token(&mut surface, 0);
         let advice = Advice {
-            safe_playbook_jsonc: own_safe.clone(),
-            ..advice_with(draft)
+            drafting: Drafting::Undrafted(undrafted),
+            ..advice_with(steward_draft([
+                "/declarative/route/0",
+                "/declarative/handlers/0",
+            ]))
         };
         let _seats = run_seats(
             &mut surface,
@@ -1711,29 +1890,109 @@ fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
             .rev()
             .find(|entry| entry.action == "file advice draft")
             .cloned()
-            .unwrap_or_else(|| panic!("{label}: the drop is audited"));
+            .unwrap_or_else(|| panic!("{label}: audited"));
         assert_eq!(line.subject, Some(Subject::Seat(SeatId::new(0))));
-        assert_eq!(line.outcome.render(), "INVALID_ARGUMENT", "{label}");
+        assert_eq!(line.outcome.render(), "INTERNAL", "{label}");
+        let answer = support::call(&mut surface, &human, "get_steward_draft", "{}");
+        assert_eq!(outcome(&answer), "NOT_FOUND", "{label}");
+        let message = answer
+            .get("error")
+            .and_then(|error| error.get("message"))
+            .and_then(|message| match message {
+                Json::String(text) => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label}: a message: {answer:?}"));
+        assert!(message.contains("could not draft"), "{label}: {message}");
+        if let Some(told) = told {
+            assert!(message.contains(told), "{label}: told whole: {message}");
+        } else {
+            assert!(message.contains(UNDRAFTED_UNSHOWN), "{label}: {message}");
+            assert!(!message.contains(marker), "{label}: not told: {message}");
+        }
+    }
+}
+
+/// An advisor that drafts the round `steward_draft` gives until it is told
+/// to stop, and counts how often it was told.
+struct DraftingAdvisor {
+    stopped: Arc<Mutex<u32>>,
+}
+
+impl Advisor for DraftingAdvisor {
+    fn advise(&mut self, _seat: u8, _call: &mut dyn FnMut(&Request) -> Json) -> Advice {
+        let stopped = *self.stopped.lock().expect("the count");
+        if stopped == 0 {
+            advice_with(steward_draft([
+                "/declarative/route/0",
+                "/declarative/handlers/0",
+            ]))
+        } else {
+            Advice {
+                drafting: Drafting::Nothing,
+                ..advice_with(steward_draft([
+                    "/declarative/route/0",
+                    "/declarative/handlers/0",
+                ]))
+            }
+        }
+    }
+
+    fn stop_drafting(&mut self) {
+        *self.stopped.lock().expect("the count") += 1;
+    }
+}
+
+/// Seats opened `without_drafts` (the external seat's host, M4's `draft1`)
+/// tell every advisor to stop drafting, once, so it spends no call on a
+/// draft, and file no draft; the same seats opened as the lobby opens them
+/// file the advisor's draft, so the stop is what keeps it out.
+#[test]
+fn seats_without_drafts_tell_every_advisor_to_draft_nothing() {
+    for without in [false, true] {
+        let stopped = [Arc::new(Mutex::new(0)), Arc::new(Mutex::new(0))];
+        let mut surface = hosted();
+        let human = support::seat_token(&mut surface, 0);
+        let mut factory = Given::default()
+            .advises(
+                0,
+                DraftingAdvisor {
+                    stopped: Arc::clone(&stopped[0]),
+                },
+            )
+            .advises(
+                1,
+                DraftingAdvisor {
+                    stopped: Arc::clone(&stopped[1]),
+                },
+            );
+        let seats = InProcessSeats::open(
+            &mut surface,
+            &[SeatId::new(0), SeatId::new(1)],
+            Some(0),
+            &mut factory,
+        )
+        .expect("in-process seats");
+        let mut seats = if without {
+            seats.without_drafts()
+        } else {
+            seats
+        };
+        seats.plan(&mut surface);
+        let told: Vec<u32> = stopped
+            .iter()
+            .map(|count| *count.lock().expect("the count"))
+            .collect();
         assert_eq!(
-            text_of(
-                &result(
-                    &support::call(&mut surface, &human, "get_safe_plan", "{}"),
-                    "get_safe_plan",
-                ),
-                "playbook_jsonc",
-            ),
-            own_safe,
-            "{label}: the rest of the advice stands"
+            told,
+            if without { [1, 1] } else { [0, 0] },
+            "without: {without}"
         );
+        let answer = support::call(&mut surface, &human, "get_steward_draft", "{}");
         assert_eq!(
-            outcome(&support::call(
-                &mut surface,
-                &human,
-                "get_steward_draft",
-                "{}"
-            )),
-            "NOT_FOUND",
-            "{label}: never shown half-checked"
+            outcome(&answer),
+            if without { "NOT_FOUND" } else { "ok" },
+            "without: {without}"
         );
     }
 }

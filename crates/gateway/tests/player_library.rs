@@ -368,7 +368,7 @@ impl Advisor for ReadingAdvisor {
             safe_playbook_jsonc: safe_playbook().expect("the fallback"),
             suggestions: Vec::new(),
             start_here: None,
-            draft: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }

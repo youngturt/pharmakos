@@ -1192,7 +1192,7 @@ fn advice(start: Option<&str>, templates: &[&str]) -> Advice {
             template_id: template.to_owned(),
             why: format!("Start with {template}: it is the advisor's pick."),
         }),
-        draft: None,
+        drafting: pharmakos_gateway::advice::Drafting::Nothing,
     }
 }
 
@@ -2285,7 +2285,7 @@ impl pharmakos_gateway::serve::Advisor for SealReader {
             safe_playbook_jsonc: String::new(),
             suggestions: Vec::new(),
             start_here: None,
-            draft: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }
