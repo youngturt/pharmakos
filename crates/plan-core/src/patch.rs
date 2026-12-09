@@ -928,9 +928,11 @@ fn walk_twice(value: &Json, message: &str, pointer: &str, found: &mut Vec<Writte
     }
 }
 
-/// Checks that every pointer names a node of a playbook's text, read as a
-/// `test` operation reads its path: under either of a field's names, as the
-/// file spells it.
+/// Checks that every pointer names a node of a playbook's text **as the
+/// text is written**: each token is a member name the file writes, or an
+/// index, read literally by RFC 6901, so a plain pointer reader resolves it
+/// in the same text. A field's other spelling (`cooldownMs` where the file
+/// writes `cooldown_ms`) names nothing here, unlike a JSON Patch's path.
 ///
 /// The gateway files a Steward's draft only when each of its parts' pointers
 /// names a part of the draft (`gp.api.v1.StewardDraftPart.pointer`; S4's
@@ -947,8 +949,7 @@ pub fn pointers_resolve<'p>(
 ) -> Result<(), Error> {
     let document = Document::parse(playbook_jsonc)?;
     for pointer in pointers {
-        let path = as_the_file_spells(&document, pointer)?;
-        resolve(&document, &path)?;
+        resolve(&document, pointer)?;
     }
     Ok(())
 }
@@ -1490,8 +1491,8 @@ mod tests {
     use crate::jsonc::Document;
 
     /// A Steward's draft's pointers (S4's `draft0`): each must name a node of
-    /// the draft, read as a `test` reads its path; the first that names none
-    /// is refused at its own pointer, and a malformed one is refused too.
+    /// the draft as the text writes it; the first that names none is refused
+    /// at its own pointer, and a malformed one is refused too.
     #[test]
     fn pointers_resolve_names_the_first_that_names_nothing() {
         use super::pointers_resolve;
@@ -1504,6 +1505,12 @@ mod tests {
         let member = pointers_resolve(text, ["/z"]).expect_err("no member z");
         assert_eq!(member.pointer(), "/z", "{}", member.message());
         assert!(pointers_resolve(text, ["a"]).is_err(), "not a JSON Pointer");
+        // Literal: a field's other spelling names nothing in this text.
+        let playbook = "{\"declarative\": {\"handlers\": [{\"cooldown_ms\": 1}]}}";
+        assert!(pointers_resolve(playbook, ["/declarative/handlers/0/cooldown_ms"]).is_ok());
+        let other = pointers_resolve(playbook, ["/declarative/handlers/0/cooldownMs"])
+            .expect_err("the spelling the file does not write");
+        assert_eq!(other.pointer(), "/declarative/handlers/0/cooldownMs");
         assert!(pointers_resolve("{", ["/a"]).is_err(), "not JSONC");
     }
 

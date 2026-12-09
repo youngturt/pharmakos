@@ -631,7 +631,7 @@ its own): the lane that moves one of them re-copies its fixture.
 
 ### `save_round_one/`
 
-Re-blessed three times: lane `retreat` (#230) moved `VERIFIER_VERSION` from `0.1.0-s3.5`
+Re-blessed by these lanes: lane `retreat` (#230) moved `VERIFIER_VERSION` from `0.1.0-s3.5`
 to `0.1.0-s3.6`, and lane `vcap` from `0.1.0-s3.6` to `0.1.0-s3.7`, each moving the stamp's
 `verifier_version` and both seals' `report_hash` (the report hash takes the verifier
 version as an input); and lane `opsave` (#227) made the save format version 4, moving the

@@ -1500,7 +1500,8 @@ impl Save {
             voxels = mul(voxels, side)?;
         }
         let snapshot = mul(voxels, SNAPSHOT_BYTES_PER_VOXEL)?;
-        // Each built-in seat's doctrine record (S4's `seat1`).
+        // Each seat's doctrine record (S4's `seat1`; the human seat's from
+        // M4's `draft0`): one room per seat of the match.
         let doctrines = mul(u64::from(config.seats), count(DOCTRINE_RECORD_BYTES)?)?;
         add(
             add(add(add(FIXED_BYTES, seats)?, feed)?, snapshot)?,

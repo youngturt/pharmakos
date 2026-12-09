@@ -25,9 +25,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   Pointer, the doctrine card that wrote it and one sentence of why. Only the seat itself is
   told it; the advisor files the draft and cannot read it back. The advisor files no draft yet,
   so the method answers that there is none until the next lane.
-- The lobby's config line may name a doctrine for your own seat as well as for the built-in
-  seats (`0:bastion`): your Steward then advises you by it, its safe playbook and its
-  suggestions included. `match.json` and the save record it as they record a built-in seat's.
+- The config line may name a doctrine for your own seat as well as for the built-in seats
+  (`0:bastion`): your Steward then advises you by it, so each suggestion names the card of that
+  doctrine it came from, while the safe playbook stays Easy's own. `match.json` and the save
+  record it as they record a built-in seat's. The lobby does not offer the choice yet.
 
 ### Saves and replays
 

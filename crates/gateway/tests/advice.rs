@@ -1631,26 +1631,42 @@ fn a_steward_draft_is_answered_to_its_own_seat_alone_in_a_lull() {
     );
 }
 
-/// A draft is filed only whole: one that names no doctrine, a part with no
-/// card or no reason, or a pointer that names no part of the draft is
+/// A draft is filed only whole: one that names no doctrine, whose text is no
+/// playbook, that gives no part, a part with no card or no reason, two parts
+/// at one place, or a pointer that names no part of the draft as written, is
 /// dropped with a `file advice draft` line, and the rest of the advice
-/// stands.
+/// stands: the seat is still shown its own advised safe playbook.
 #[test]
 fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
-    let mut no_doctrine = steward_draft(["/declarative/route/0", "/declarative/handlers/0"]);
-    no_doctrine.doctrine_id = String::from("  ");
-    let mut no_card = steward_draft(["/declarative/route/0", "/declarative/handlers/0"]);
-    if let Some(part) = no_card.parts.get_mut(1) {
-        part.card = String::new();
-    }
-    let mut no_line = steward_draft(["/declarative/route/0", "/declarative/handlers/0"]);
-    if let Some(part) = no_line.parts.get_mut(0) {
-        part.line = String::from(" ");
-    }
+    let both = ["/declarative/route/0", "/declarative/handlers/0"];
+    let changed = |change: &dyn Fn(&mut pharmakos_gateway::advice::Draft)| {
+        let mut draft = steward_draft(both);
+        change(&mut draft);
+        draft
+    };
+    let own_safe = safe_with_wait(11_000);
     for (label, draft) in [
-        ("no doctrine", no_doctrine),
-        ("no card", no_card),
-        ("no reason", no_line),
+        (
+            "no doctrine",
+            changed(&|d| d.doctrine_id = String::from("  ")),
+        ),
+        (
+            "no playbook",
+            changed(&|d| d.playbook_jsonc = String::from("{\"declarative\": {\"route\": 7}}")),
+        ),
+        ("no part", changed(&|d| d.parts.clear())),
+        (
+            "no card",
+            changed(&|d| d.parts.iter_mut().for_each(|p| p.card = String::new())),
+        ),
+        (
+            "no reason",
+            changed(&|d| d.parts.iter_mut().for_each(|p| p.line = String::from(" "))),
+        ),
+        (
+            "one place twice",
+            steward_draft(["/declarative/route/0", "/declarative/route/0"]),
+        ),
         (
             "a pointer past the list",
             steward_draft(["/declarative/route/0", "/declarative/handlers/1"]),
@@ -1660,29 +1676,44 @@ fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
             steward_draft(["/declarative/route/0", "/declarative/rotes"]),
         ),
         (
+            "the spelling the file does not write",
+            steward_draft(["/declarative/route/0", "/declarative/handlers/0/cooldownMs"]),
+        ),
+        (
             "not a pointer",
             steward_draft(["declarative", "/declarative/handlers/0"]),
         ),
     ] {
         let mut surface = hosted();
         let human = support::seat_token(&mut surface, 0);
+        let advice = Advice {
+            safe_playbook_jsonc: own_safe.clone(),
+            ..advice_with(draft)
+        };
         let _seats = run_seats(
             &mut surface,
-            Given::default().advises(0, fixed_advisor(advice_with(draft))),
+            Given::default().advises(0, fixed_advisor(advice)),
         );
-        let entries = surface.audit().entries();
-        let line = entries
+        let line = surface
+            .audit()
+            .entries()
             .iter()
             .rev()
             .find(|entry| entry.action == "file advice draft")
+            .cloned()
             .unwrap_or_else(|| panic!("{label}: the drop is audited"));
         assert_eq!(line.subject, Some(Subject::Seat(SeatId::new(0))));
         assert_eq!(line.outcome.render(), "INVALID_ARGUMENT", "{label}");
-        assert!(
-            entries
-                .iter()
-                .any(|entry| entry.action == "file advice" && entry.outcome.render() == "ok"),
-            "{label}: the safe playbook still stands"
+        assert_eq!(
+            text_of(
+                &result(
+                    &support::call(&mut surface, &human, "get_safe_plan", "{}"),
+                    "get_safe_plan",
+                ),
+                "playbook_jsonc",
+            ),
+            own_safe,
+            "{label}: the rest of the advice stands"
         );
         assert_eq!(
             outcome(&support::call(

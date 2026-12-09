@@ -26,9 +26,9 @@
 //! the shipped doctrine each seat's Steward plays, `<seat>:<doctrine id>`
 //! pairs joined by `,` (`1:raider,2:bastion`), or `-` for none; a seat not
 //! named plays Easy's own. A built-in seat's Steward plays the seat by it;
-//! the human seat's, from M4's `draft0`, advises the person by it (its safe
-//! playbook, its suggestions and, from `draft1`, its draft of the round), and
-//! never seals. A line naming doctrines writes the setting's field, `-` for
+//! the human seat's, from M4's `draft0`, advises the person by it (the card
+//! each suggestion names and, from `draft1`, its draft of the round; the safe
+//! playbook stays Easy's own), and never seals. A line naming doctrines writes the setting's field, `-` for
 //! the preset's own, before them. The host reads each from the library once,
 //! when the match opens, and `match.json` and the save carry the doctrine's
 //! canonical text and fingerprint: a resume plays the saved text, never the
@@ -1303,8 +1303,9 @@ struct OpenedMatch {
     rules_hash: u64,
     /// The largest a save of this match can be ([`Save::max_bytes`]).
     largest: u64,
-    /// The doctrines its built-in seats play (S4's `seat1`): read from the
-    /// library for a new match, from the save for a resumed one.
+    /// The doctrines its seats' Stewards play (S4's `seat1`; the human
+    /// seat's from M4's `draft0`): read from the library for a new match, from
+    /// the save for a resumed one.
     doctrines: Vec<crate::doctrine::SeatDoctrine>,
 }
 
@@ -1354,6 +1355,8 @@ fn open_match(
     } else {
         // Each chosen doctrine read and checked before anything is written:
         // a doctrine the library will not seat leaves no match folder behind.
+        // (A factory that then cannot play or advise by one refuses the match
+        // in `InProcessSeats::open_playing`, after `match.json` is written.)
         let doctrines = crate::doctrine::from_library(library.as_deref(), &config.doctrines)?;
         let cache = MatchCache::open(
             data_root,
@@ -2554,8 +2557,8 @@ struct Writer {
     /// The largest a save of this match can be ([`Save::max_bytes`]): what
     /// [`Writer::on_disk`] reads the save to.
     largest: u64,
-    /// The doctrines the match's built-in seats play (S4's `seat1`), which
-    /// every save records.
+    /// The doctrines the match's seats' Stewards play (S4's `seat1`; the
+    /// human seat's from M4's `draft0`), which every save records.
     doctrines: Vec<crate::doctrine::SeatDoctrine>,
     /// The dispatcher's counts of the connections it dropped, written into
     /// the audit log once, as the match closes or stops. None for a host
@@ -3902,6 +3905,20 @@ mod tests {
         }
     }
 
+    /// `opened`'s in-process seats, seat 0 the person's, from `factory`.
+    fn seats_of(
+        opened: &mut super::OpenedMatch,
+        factory: &mut dyn super::Operators,
+    ) -> Result<super::InProcessSeats, crate::error::Error> {
+        super::InProcessSeats::open_playing(
+            &mut opened.surface,
+            &opened.seats,
+            Some(0),
+            factory,
+            &opened.doctrines,
+        )
+    }
+
     /// M4's `draft0`: a doctrine the line names for the person's seat is
     /// recorded in `match.json` and the save as a built-in seat's is, and the
     /// person's own Steward advises by it, never plays the seat; a factory
@@ -3909,12 +3926,12 @@ mod tests {
     /// resume advises by the recorded text.
     #[test]
     fn the_persons_doctrine_is_recorded_and_their_steward_advises_by_it() {
-        use super::{ConfigLine, InProcessSeats, NoOperators, open_match};
+        use super::{ConfigLine, open_match};
         let DoctrineMatch {
             rules_json,
             library,
             data_root,
-            easy: _,
+            easy,
             config,
         } = doctrine_match("advisor-doctrine");
         let config = Config {
@@ -3942,14 +3959,7 @@ mod tests {
         );
 
         let mut recording = Recording::default();
-        let seats_open = InProcessSeats::open_playing(
-            &mut opened.surface,
-            &opened.seats,
-            Some(0),
-            &mut recording,
-            &opened.doctrines,
-        )
-        .expect("the seats open");
+        let seats_open = seats_of(&mut opened, &mut recording).expect("the seats open");
         assert_eq!(seats_open.played_seats(), vec![1]);
         assert_eq!(seats_open.advised_seats(), vec![0]);
         drop(seats_open);
@@ -3960,30 +3970,16 @@ mod tests {
             "advised by the chosen doctrine, never played"
         );
 
-        let error = InProcessSeats::open_playing(
-            &mut opened.surface,
-            &opened.seats,
-            Some(0),
-            &mut AdviseOnlyEasy,
-            &opened.doctrines,
-        )
-        .map(|_| ())
-        .expect_err("no person advised by another mind");
-        assert!(
-            error.message().contains("cannot advise"),
-            "{}",
-            error.message()
-        );
-        let error = InProcessSeats::open_playing(
-            &mut opened.surface,
-            &opened.seats,
-            Some(0),
-            &mut NoOperators,
-            &opened.doctrines,
-        )
-        .map(|_| ())
-        .expect_err("nor a seat played by another mind");
-        assert_eq!(error.code(), Code::InvalidArgument);
+        let refusing: [(&mut dyn super::Operators, &str); 2] = [
+            (&mut AdviseOnlyEasy, "cannot advise"),
+            (&mut AdviseByAny, "cannot be played"),
+        ];
+        for (factory, refusal) in refusing {
+            let error = seats_of(&mut opened, factory)
+                .map(|_| ())
+                .expect_err("no seat played or advised by another mind");
+            assert!(error.message().contains(refusal), "{}", error.message());
+        }
 
         let save = crate::save::Save {
             stamp: crate::save::Stamp::current(opened.rules_hash),
@@ -3994,13 +3990,54 @@ mod tests {
         opened.cache.write_save(&save.render()).expect("saved");
         let doctrines = opened.doctrines.clone();
         drop(opened);
+        // The library's file changes: the resume advises and plays by the
+        // recorded text.
+        retitle_easy(&library, &easy, "Easy, changed");
         let resume = ConfigLine {
-            config,
+            config: config.clone(),
             resume: true,
         };
-        let resumed =
-            open_match(&rules_json, Some(library), &data_root, &resume).expect("the match resumes");
+        let mut resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
+            .expect("the match resumes");
         assert_eq!(resumed.doctrines, doctrines, "the recorded doctrines");
+        let mut recording = Recording::default();
+        drop(seats_of(&mut resumed, &mut recording).expect("the resumed seats open"));
+        assert_eq!(recording.advised, vec![(0, String::from("easy"))]);
+        drop(resumed);
+
+        // A resume line that names the person's doctrine otherwise is refused.
+        let other = ConfigLine {
+            config: Config {
+                doctrines: vec![(1, String::from("easy"))],
+                ..config
+            },
+            resume: true,
+        };
+        let error = open_match(&rules_json, Some(library), &data_root, &other)
+            .map(|_| ())
+            .expect_err("another match than the saved one");
+        assert!(error.message().contains("doctrines"), "{}", error.message());
+    }
+
+    /// A factory that advises by any doctrine and plays none.
+    struct AdviseByAny;
+
+    impl super::Operators for AdviseByAny {
+        fn built_in(&mut self, _seat: u8) -> Option<Box<dyn super::BuiltInSeat>> {
+            Some(Box::new(Idle))
+        }
+
+        fn advisor(&mut self, _seat: u8) -> Option<Box<dyn super::Advisor>> {
+            Some(Box::new(Silent))
+        }
+
+        fn advisor_playing(
+            &mut self,
+            _seat: u8,
+            _doctrine: &pharmakos_proto::doctrine::Checked,
+        ) -> Option<Box<dyn super::Advisor>> {
+            Some(Box::new(Silent))
+        }
     }
 
     /// A factory that plays a chosen doctrine and advises only by Easy's own.

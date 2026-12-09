@@ -107,6 +107,15 @@ fn lobby() -> Surface {
 /// [`lobby`], played under `preset`, as `serve::run` plays a config line's.
 /// A Probation match's Lull carries no countdown (S3's plan, E7).
 fn lobby_under(preset: Preset) -> Surface {
+    lobby_advised(preset, &[])
+}
+
+/// [`lobby_under`], the human seat's own Steward advising by `doctrines`'s
+/// (M4's `draft0`), as a config line naming the human seat's doctrine opens it.
+fn lobby_advised(
+    preset: Preset,
+    doctrines: &[pharmakos_gateway::doctrine::SeatDoctrine],
+) -> Surface {
     let rules = std::fs::read_to_string(root().join("rules").join("rules.v1.json"))
         .expect("the rules text");
     let host = Host::open_from(
@@ -145,8 +154,9 @@ fn lobby_under(preset: Preset) -> Surface {
             .expect("a custom match takes a countdown");
     }
     let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
-    let mut easy = InProcessSeats::open(&mut surface, &seats, Some(HUMAN), &mut factory)
-        .expect("in-process seats");
+    let mut easy =
+        InProcessSeats::open_playing(&mut surface, &seats, Some(HUMAN), &mut factory, doctrines)
+            .expect("in-process seats");
     assert_eq!(easy.advised_seats(), [HUMAN], "the human seat is advised");
     easy.plan(&mut surface);
     surface
@@ -585,5 +595,64 @@ fn a_seat_nobody_edits_is_still_earning_in_the_lobbys_third_round() {
     assert!(
         delivered.last().is_some_and(|last| *last > 0),
         "the seat nobody edits delivers ore in the lobby's last round: {delivered:?}"
+    );
+}
+
+/// M4's `draft0`: a doctrine the config line names for the human seat is the
+/// one its Steward advises by. With the shipped `network` doctrine chosen, each
+/// suggestion names that doctrine's card, at its place there, where Easy's own
+/// names Easy's; the safe playbook is Easy's own either way.
+#[test]
+fn the_human_seats_chosen_doctrine_names_the_card_behind_each_suggestion() {
+    let network = pharmakos_gateway::doctrine::SeatDoctrine::from_library(
+        &root().join(LIBRARY_PATH),
+        HUMAN,
+        "network",
+    )
+    .expect("the shipped network doctrine");
+    let cards = |surface: &mut Surface| -> Vec<String> {
+        let token = human_token(surface);
+        ["defend_the_core", "hold_and_build"]
+            .iter()
+            .map(|template| {
+                let answer = call(
+                    surface,
+                    &token,
+                    "instantiate_template",
+                    Json::Object(vec![
+                        (
+                            String::from("template_id"),
+                            Json::String((*template).to_owned()),
+                        ),
+                        (String::from("suggested"), Json::Bool(true)),
+                    ]),
+                );
+                text_of(&answer, "why_card")
+            })
+            .collect()
+    };
+    let safe = |surface: &mut Surface| -> String {
+        let token = human_token(surface);
+        text_of(
+            &call(surface, &token, "get_safe_plan", Json::Object(Vec::new())),
+            "playbook_jsonc",
+        )
+    };
+    let mut own = lobby();
+    let mut chosen = lobby_advised(Preset::Custom, &[network]);
+    assert_eq!(
+        cards(&mut own),
+        ["2.1, \"guard the core\"", "2.5, \"cover vents\""],
+        "Easy's own"
+    );
+    assert_eq!(
+        cards(&mut chosen),
+        ["5.1, \"guard the core\"", "5.5, \"cover vents\""],
+        "the chosen doctrine's cards"
+    );
+    assert_eq!(
+        safe(&mut own),
+        safe(&mut chosen),
+        "the safe playbook is Easy's own"
     );
 }

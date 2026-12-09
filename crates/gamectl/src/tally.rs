@@ -131,7 +131,8 @@ const HEADER_FILE: &str = "match.json";
 const HEADER_RULES_HASH: &str = "rules_hash";
 
 /// The most of [`HEADER_FILE`] that is read: its fixed fields, a few hundred
-/// bytes, and from S4's `seat1` each built-in seat's recorded doctrine
+/// bytes, and from S4's `seat1` each seat's recorded doctrine (the human
+/// seat's from M4's `draft0`)
 /// (`pharmakos_gateway::save::DOCTRINE_RECORD_BYTES`) for as many seats as a
 /// match may hold; a longer file is not one.
 const HEADER_CAP: usize = 64 * 1024 + pharmakos_gateway::save::DOCTRINE_RECORD_BYTES * HEADER_SEATS;
