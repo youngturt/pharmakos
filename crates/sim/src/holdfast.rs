@@ -336,7 +336,7 @@ impl VouchedBy {
 /// waits ([`HoldfastDrop::ChallengeRoom`]): a machine's sealed question can be
 /// put to so many at once, and it puts it to what is nearest.
 ///
-/// PLACEHOLDER: the most contacts a machine challenges at once, 8 — owner, at the three towers' close.
+/// PLACEHOLDER: the most contacts a machine challenges at once, 8 — owner, at S4's stage demo.
 pub const MAX_CHALLENGES: usize = 8;
 
 /// One challenge a machine holds.

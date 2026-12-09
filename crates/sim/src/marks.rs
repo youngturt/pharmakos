@@ -29,7 +29,7 @@ use crate::tables::{BeaconId, SeatId};
 /// its room posts no new mark until one lapses, and each refusal is counted
 /// ([`MarkTable::refused`]), never hashed.
 ///
-/// PLACEHOLDER: marks a seat holds at once, 16 — owner, at the three towers' close.
+/// PLACEHOLDER: marks a seat holds at once, 16 — owner, at S4's stage demo.
 pub const MARKS_PER_SEAT: u32 = 16;
 
 /// One mark.

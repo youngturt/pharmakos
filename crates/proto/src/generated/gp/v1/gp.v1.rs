@@ -4390,7 +4390,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// commander hands over a short list of cards. Nothing reads it until
         /// S4's slice 1 builds the row.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 4000
         #[prost(int32, tag="11")]
@@ -4405,7 +4405,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// section 6: "a vouch press on site takes a few seconds"). The sim, the
         /// verifier and the operator price the row by it.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 3000
         #[prost(int32, tag="13")]
@@ -4413,14 +4413,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// A commission press (`kind: COMMISSION`; S4's slice 3, holdfast.md,
         /// section 6), priced as the vouch is.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 3000
         #[prost(int32, tag="14")]
         pub press_commission_ms: i32,
         /// A strike press (`kind: STRIKE`; holdfast.md, section 8).
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 3000
         #[prost(int32, tag="15")]
@@ -5241,9 +5241,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// at once and hits anything", so it is the cheap tower whose price is the
         /// friends it shoots. Nothing reads the row until slice 1's sim lane.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
-        /// PLACEHOLDER: the Sentry's gun — owner, at the three towers' close.
+        /// PLACEHOLDER: the Sentry's gun — owner, at S4's stage demo.
         ///
         /// 50 / 400 / 2; sees 16; gun 16 / 12 / 250
         #[prost(message, optional, tag="12")]
@@ -5280,7 +5280,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// item 299), since the challenge is the key's question and answer, not
         /// the gun's.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 1000
         #[prost(uint32, tag="14")]
@@ -5289,7 +5289,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// holdfast.md, section 8: "at a price and a time per voxel of length"),
         /// paid as each voxel is laid.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 1
         #[prost(uint32, tag="15")]
@@ -5298,7 +5298,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// trench, lays the cable and covers it. The sim reads it at load,
         /// refused unless it is a positive whole number of ticks.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 1000
         #[prost(uint32, tag="16")]
@@ -5307,7 +5307,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// milliseconds (S4's slice 3; `gp.v1.MarkedInRange`). The sim reads it
         /// at load, refused unless it is a positive whole number of ticks.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 5000
         #[prost(uint32, tag="17")]
@@ -5524,7 +5524,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Collapse".i
         /// depth cuts it (a charge, a deep enough crater, another seat's dig). 0 is refused at
         /// load: a cable on the surface is not buried.
         ///
-        /// PLACEHOLDER: tuning — owner, at the three towers' close.
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///
         /// 2
         #[prost(uint32, tag="4")]
