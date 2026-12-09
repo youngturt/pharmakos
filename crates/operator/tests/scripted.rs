@@ -35,11 +35,14 @@ use pharmakos_operator::easy::{
     SAFE_MAX_RAISED, STONE_CALLS, STONE_TARGETS_MAX, SURVEY_PROBE_CALLS, TAP_PROBE_LISTED_FLOOR,
     TAP_PROBE_VERIFIES,
 };
-use pharmakos_operator::easy::{CORE_LIST_CALLS, KIN_CALLS, NETWORK_CALLS, SENTRY_CALLS};
+use pharmakos_operator::easy::{
+    CORE_LIST_CALLS, DRAFT_CALLS, EASY_STEWARD_ADVISOR_CALL_BUDGET, KIN_CALLS, NETWORK_CALLS,
+    SENTRY_CALLS,
+};
 use pharmakos_operator::{
-    Easy, FailedStones, GunsRound, LastWord, NetworkRound, OverTraffic, PushUnread,
+    Drafting, Easy, FailedStones, GunsRound, LastWord, NetworkRound, OverTraffic, PushUnread,
     SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown, Submitted, TapsUnread, Unarmed,
-    Warning,
+    Undrafted, Warning,
 };
 use pharmakos_proto::doctrine::Gun;
 use pharmakos_proto::json::{Json, read, write};
@@ -141,6 +144,18 @@ enum QuickFault {
     LeftOutNotAList,
     /// A `left_out` entry's `code` is a number, not a string.
     LeftOutCodeNotText,
+}
+
+/// How every FULL `verify_plan` answers before the verifier's own rules
+/// (M4's `draft1`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Full {
+    /// As the verifier's rules say.
+    Verified,
+    /// Refused with this code.
+    Refused(&'static str),
+    /// With no report.
+    Unreported,
 }
 
 /// How `submit_plan` answers one offer.
@@ -339,6 +354,19 @@ struct Script {
     /// Sentry carries, in order, one entry a verify (decisions-log item 241);
     /// the list spent, no warning.
     arc_warns: std::cell::RefCell<std::collections::VecDeque<ArcWarn>>,
+    /// The texts a patch writing the round's last steps (`arm_guns`, the
+    /// network's visits) answered: an offer at the draft's door is a FULL
+    /// `verify_plan` of one (M4's `draft1`).
+    offer_texts: std::cell::RefCell<BTreeSet<String>>,
+    /// How every FULL `verify_plan` answers, before the verifier's rules.
+    full: Full,
+    /// Refuse the first call of this method with this code, and no later
+    /// one (taken when it refuses): a refusal only the advice, which calls
+    /// first, meets.
+    refuse_first: Option<(&'static str, &'static str)>,
+    /// How each such FULL verify answers, in turn, as `offers` answers a
+    /// seal; when empty, as any other verify.
+    draft_offers: std::cell::RefCell<std::collections::VecDeque<Offer>>,
     transcript: Vec<String>,
 }
 
@@ -411,6 +439,10 @@ impl Script {
             reaches: BTreeMap::new(),
             sentry_fails: None,
             refuse_patch: None,
+            offer_texts: std::cell::RefCell::new(BTreeSet::new()),
+            full: Full::Verified,
+            refuse_first: None,
+            draft_offers: std::cell::RefCell::new(std::collections::VecDeque::new()),
             arc_warns: std::cell::RefCell::new(std::collections::VecDeque::new()),
             transcript: Vec::new(),
         }
@@ -578,6 +610,11 @@ impl Script {
         self.transcript
             .push(format!("{method} {}", compact(params)));
         if let Some(code) = self.refuse_everything {
+            return Script::refuse(code);
+        }
+        if self.refuse_first.is_some_and(|(name, _)| name == method)
+            && let Some((_, code)) = self.refuse_first.take()
+        {
             return Script::refuse(code);
         }
         let cursor = params.get("cursor").and_then(text).unwrap_or("").to_owned();
@@ -865,6 +902,54 @@ impl Script {
         ]))
     }
 
+    /// A FULL `verify_plan` the script answers before the verifier's own
+    /// rules: every one refused or unreported ([`Script::full`]), or an offer at the
+    /// draft's door ([`Script::draft_offers`]).
+    fn full_verify_scripted(&self, params: &Json) -> Option<Json> {
+        if params.get("depth").and_then(text) == Some("full") {
+            match self.full {
+                Full::Verified => {}
+                Full::Refused(code) => return Some(Script::refuse(code)),
+                Full::Unreported => return Some(self.ok(obj(vec![]))),
+            }
+        }
+        if params.get("depth").and_then(text) == Some("full")
+            && params
+                .get("playbook_jsonc")
+                .and_then(text)
+                .is_some_and(|offered| self.offer_texts.borrow().contains(offered))
+            && let Some(offer) = self.draft_offers.borrow_mut().pop_front()
+        {
+            return Some(self.offered_by_verify(offer));
+        }
+        None
+    }
+
+    /// An offer at the draft's door, answered as `submit_plan` answers the
+    /// same offer at a seal's, less `accepted`.
+    fn offered_by_verify(&self, offer: Offer) -> Json {
+        let mut report = Vec::new();
+        let qualifies = match offer {
+            Offer::Accept => true,
+            Offer::AcceptWarned(code, at) => {
+                report.push((
+                    "diagnostics",
+                    Json::Array(vec![obj(vec![
+                        ("code", Json::String(code.to_owned())),
+                        ("severity", Json::String(String::from("warning"))),
+                        ("map_refs", Json::Array(vec![voxel_json(at)])),
+                    ])]),
+                ));
+                true
+            }
+            Offer::NotQualify => false,
+            Offer::Refuse(code) => return Script::refuse(code),
+            other => panic!("{other:?} is not scripted at the draft's door"),
+        };
+        report.push(("qualifies", Json::Bool(qualifies)));
+        self.ok(obj(vec![("report", obj(report))]))
+    }
+
     /// `get_vocabulary`'s rotes, or its refusal when the script holds none.
     fn get_vocabulary(&self) -> Json {
         let Some(rotes) = &self.rotes else {
@@ -1111,6 +1196,9 @@ impl Script {
     }
 
     fn verify_plan(&self, params: &Json) -> Json {
+        if let Some(answer) = self.full_verify_scripted(params) {
+            return answer;
+        }
         let mut diagnostics: Vec<Json> = Script::taps_in(params)
             .into_iter()
             .filter(|(_, beacon, _)| !self.build_beacons.contains(beacon))
@@ -1259,6 +1347,15 @@ impl Script {
                 .is_some_and(|patch| patch.contains(held))
         {
             return Script::refuse("INVALID_ARGUMENT");
+        }
+        if params
+            .get("json_patch")
+            .and_then(text)
+            .is_some_and(|patch| patch.contains("arm_guns") || patch.contains("commission_"))
+        {
+            self.offer_texts
+                .borrow_mut()
+                .insert(format!("{text_in}// patched\n"));
         }
         self.ok(obj(vec![
             (
@@ -1570,6 +1667,16 @@ fn advise(mut script: Script) -> (Script, pharmakos_operator::Advice) {
     let seat = script.seat;
     let mut call = |method: &str, params: Json| script.answer(method, &params);
     let advice = easy.advise(seat, &mut call);
+    (script, advice)
+}
+
+/// Advise one round against a script for a seat with a Steward of its own,
+/// drafting its round (M4's `draft1`).
+fn advise_drafting(mut script: Script) -> (Script, pharmakos_operator::Advice) {
+    let mut easy = Easy::new(&rules_json()).expect("the rules text reads");
+    let seat = script.seat;
+    let mut call = |method: &str, params: Json| script.answer(method, &params);
+    let advice = easy.advise_drafting(seat, &mut call);
     (script, advice)
 }
 
@@ -7548,4 +7655,237 @@ fn a_kind_with_no_stand_down_rote_is_said_and_left() {
     assert_eq!(played.unarmed, [Unarmed::NoStandDown(Gun::Core)]);
     assert_eq!(played.guns, GunsRound::NoneArmed);
     assert!(appended(&script.transcript, "arm_guns").is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// The Steward's draft (M4's `draft1`)
+// ---------------------------------------------------------------------------
+
+/// The calls a drafting advisor may make: every read a round makes, and
+/// `verify_plan` and `patch_plan`, which write nothing. Never a seal, a
+/// ready, a read of the seat's drafts or of its last Push's feed.
+/// Every name is on the gateway's `ADVISOR_METHODS`, which
+/// `crates/gamectl/tests/operator.rs` holds a hosted drafting advisor to
+/// (this crate takes no dependency on the gateway).
+const DRAFT_READS: [&str; 15] = [
+    "get_status",
+    "get_briefing",
+    "list_beacons",
+    "get_economy_forecast",
+    "get_map_summary",
+    "get_view",
+    "list_templates",
+    "estimate_route",
+    "resolve_refs",
+    "instantiate_template",
+    "verify_plan",
+    "patch_plan",
+    "compose_build_target",
+    "get_beacon",
+    "get_vocabulary",
+];
+
+/// A drafting advisor stays inside its derived budget on the worst round the
+/// script can build, and only reads: it submits nothing, says no ready and
+/// reads neither the seat's drafts nor its feed. An advisor without a
+/// Steward of its own drafts nothing and spends nothing on it.
+#[test]
+fn a_drafting_advisor_stays_in_its_budget_and_only_reads() {
+    let (script, advice) = advise_drafting(worst_round());
+    assert_eq!(
+        advice.calls,
+        u32::try_from(script.transcript.len()).unwrap()
+    );
+    assert!(
+        advice.calls <= EASY_STEWARD_ADVISOR_CALL_BUDGET,
+        "{} calls against a budget of {EASY_STEWARD_ADVISOR_CALL_BUDGET}",
+        advice.calls
+    );
+    assert!(
+        advice.calls > EASY_ADVISOR_CALL_BUDGET,
+        "the draft was planned"
+    );
+    assert_eq!(
+        EASY_STEWARD_ADVISOR_CALL_BUDGET,
+        EASY_ADVISOR_CALL_BUDGET + DRAFT_CALLS
+    );
+    let unread: Vec<&str> = methods(&script.transcript)
+        .into_iter()
+        .filter(|name| !DRAFT_READS.contains(name))
+        .collect();
+    assert!(
+        unread.is_empty(),
+        "a drafting advisor only reads: {unread:?}"
+    );
+
+    let (plain, advice) = advise(worst_round());
+    assert_eq!(advice.drafting, Drafting::Nothing);
+    assert!(
+        advice.calls <= EASY_ADVISOR_CALL_BUDGET,
+        "{:#?}",
+        plain.transcript
+    );
+}
+
+/// A round whose plan qualifies is drafted: every part names the card that
+/// wrote it and says why on one line, the line stands as a comment above
+/// its step, and the draft is the plan the round offered, verified FULL and
+/// never submitted.
+#[test]
+fn a_qualifying_round_is_drafted_with_each_part_named() {
+    let (script, advice) = advise_drafting(guarded([-12, 0]));
+    let draft = match advice.drafting {
+        Drafting::Drafted(draft) => draft,
+        other => panic!("a draft: {other:?}"),
+    };
+    assert!(!draft.parts.is_empty());
+    let lines: Vec<&str> = draft.playbook_jsonc.lines().collect();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| draft
+                .parts
+                .iter()
+                .any(|part| { line.trim_start() == format!("// {}: {}", part.card, part.line) }))
+            .count(),
+        draft.parts.len(),
+        "one comment a part: {}",
+        draft.playbook_jsonc
+    );
+    for part in &draft.parts {
+        assert!(
+            part.pointer.starts_with("/declarative/route/"),
+            "{}",
+            part.pointer
+        );
+        // The comment stands on the line right above its step.
+        let comment = format!("// {}: {}", part.card, part.line);
+        let at = lines
+            .iter()
+            .position(|line| line.trim_start() == comment)
+            .unwrap_or_else(|| panic!("{comment} in {}", draft.playbook_jsonc));
+        assert!(
+            lines
+                .get(at + 1)
+                .is_some_and(|next| next.trim_start().starts_with('{')),
+            "a step follows {comment}"
+        );
+        assert!(!part.card.is_empty() && !part.line.is_empty());
+        assert!(!part.line.contains('\n'));
+        assert!(
+            draft
+                .playbook_jsonc
+                .contains(&format!("// {}: {}", part.card, part.line)),
+            "the part's line stands above it: {}",
+            draft.playbook_jsonc
+        );
+    }
+    assert!(
+        script
+            .transcript
+            .iter()
+            .any(|line| line.starts_with("verify_plan") && line.contains(r#""full""#)),
+        "the draft was verified FULL"
+    );
+    assert!(
+        !script
+            .transcript
+            .iter()
+            .any(|line| line.starts_with("submit_plan") || line.starts_with("set_ready")),
+        "{:#?}",
+        script.transcript
+    );
+}
+
+/// The draft's worst qualifying round stays inside its derived budget: the
+/// Sentry's arc warned and turned by the Ledger's Fix, the guns' last steps
+/// offered, the Ledger's warning on an autocannon left firing, and the guns
+/// stood down at a second offer. Both offers are FULL verifies; nothing is
+/// submitted and no ready is said.
+#[test]
+fn the_worst_drafted_round_stays_in_its_budget_and_only_reads() {
+    let world = with_autocannon(sited(vec!["autocannon.kin"]), 1);
+    world
+        .arc_warns
+        .borrow_mut()
+        .extend([ArcWarn::Fix(2), ArcWarn::Fix(3)]);
+    world.draft_offers.borrow_mut().extend([
+        Offer::AcceptWarned("W0713", [44, 20, GROUND + 1]),
+        Offer::Accept,
+    ]);
+    let (script, advice) = advise_drafting(world);
+    assert!(
+        matches!(advice.drafting, Drafting::Drafted(_)),
+        "a draft: {:?}",
+        advice.drafting
+    );
+    assert!(
+        script.draft_offers.borrow().is_empty(),
+        "both offers were made: {:#?}",
+        script.transcript
+    );
+    assert_eq!(
+        advice.calls,
+        u32::try_from(script.transcript.len()).unwrap()
+    );
+    assert!(
+        advice.calls <= EASY_STEWARD_ADVISOR_CALL_BUDGET,
+        "{} calls against {EASY_STEWARD_ADVISOR_CALL_BUDGET}",
+        advice.calls
+    );
+    let unread: Vec<&str> = methods(&script.transcript)
+        .into_iter()
+        .filter(|name| !DRAFT_READS.contains(name))
+        .collect();
+    assert!(
+        unread.is_empty(),
+        "a drafting advisor only reads: {unread:?}"
+    );
+}
+
+/// A call the draft needed refused for a reason no round plans for is said
+/// as `Undrafted::Refused`, naming the call, never read as a round with no
+/// draft; a refusal the advice met before the draft is the advice's.
+#[test]
+fn a_draft_whose_call_is_refused_says_so() {
+    let mut world = guarded([-12, 0]);
+    world.full = Full::Refused("RATE_LIMITED");
+    let (_, advice) = advise_drafting(world);
+    match advice.drafting {
+        Drafting::Undrafted(Undrafted::Refused(refused)) => {
+            assert_eq!(refused.method, "verify_plan");
+            assert_eq!(refused.code, "RATE_LIMITED");
+        }
+        other => panic!("said as refused: {other:?}"),
+    }
+    // A refusal the advice met, before the draft began, is the advice's
+    // (its first `estimate_route`, the guard post's, read as a post not
+    // known): the draft, whose own calls all answer, is filed, never said as
+    // refused for a call it did not make.
+    let mut world = guarded([-12, 0]);
+    world.refuse_first = Some(("estimate_route", "RATE_LIMITED"));
+    let (script, advice) = advise_drafting(world);
+    assert!(script.refuse_first.is_none(), "the advice met the refusal");
+    assert!(
+        matches!(advice.drafting, Drafting::Drafted(_)),
+        "{:?}",
+        advice.drafting
+    );
+}
+
+/// An offer at the draft's door whose answer does not read is the round's
+/// fault, said as `Undrafted::Refused` with `MALFORMED`, never a round that
+/// drafted nothing.
+#[test]
+fn a_draft_whose_offer_does_not_read_says_so() {
+    let mut world = guarded([-12, 0]);
+    world.full = Full::Unreported;
+    let (_, advice) = advise_drafting(world);
+    match advice.drafting {
+        Drafting::Undrafted(Undrafted::Refused(refused)) => {
+            assert_eq!(refused.method, "verify_plan");
+            assert_eq!(refused.code, "MALFORMED");
+        }
+        other => panic!("said as misread: {other:?}"),
+    }
 }

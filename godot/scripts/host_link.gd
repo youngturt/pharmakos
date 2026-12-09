@@ -219,16 +219,22 @@ static func config_line(match_id: String, ladder: String, seats: int = MATCH_SEA
 	return line + "\n"
 
 
+## The doctrine the person's own Steward starts from (M4's `draft1`; S4's plan, section 8.6): the
+## library's `first.watch`, which drafts the person's round each Lull.
+const STEWARD := "first.watch"
+
+
 ## The config line's doctrine field for the opponent `id` at every built-in seat of a match of
-## `seats` (S4's `seat1b`): `<seat>:<id>` for each seat but the person's, joined by `,`; empty
-## for "" (Easy's own). A choice written as chosen; whether the host seats it is the host's.
-static func doctrines_field(id: String, seats: int = MATCH_SEATS) -> String:
-	if id == "":
-		return ""
+## `seats` (S4's `seat1b`), and the person's own Steward's, `steward`, at the person's seat (M4's
+## `draft1`): `<seat>:<id>` for each seat in seat order, joined by `,`; no pair for a built-in
+## seat when `id` is "" (Easy's own), none for the person's when `steward` is "", and empty when
+## neither is named. A choice written as chosen; whether the host seats it is the host's.
+static func doctrines_field(id: String, seats: int = MATCH_SEATS, steward: String = STEWARD) -> String:
 	var pairs := PackedStringArray()
 	for seat in seats:
-		if seat != HUMAN_SEAT:
-			pairs.append("%d:%s" % [seat, id])
+		var named := steward if seat == HUMAN_SEAT else id
+		if named != "":
+			pairs.append("%d:%s" % [seat, named])
 	return ",".join(pairs)
 
 

@@ -1017,6 +1017,31 @@ fn sentry_action_why(sentry: &Sentry) -> String {
     }
 }
 
+/// The Sentry's step's sentence as the round left it (M4's `draft1`): the
+/// facing the arc check settled on, a Fix's turn included, and, for a step
+/// the Ledger warned on whose removal was refused, that the warning stands.
+/// None when no step of it is left in the plan.
+pub(crate) fn settled_why(sentry: &Sentry, round: &crate::SentryRound) -> Option<String> {
+    let faced = |facing: u32| {
+        let mut settled = sentry.clone();
+        settled.facing = facing;
+        sentry_why(&settled)
+    };
+    match round {
+        crate::SentryRound::Raised { facing }
+        | crate::SentryRound::Turned { facing }
+        | crate::SentryRound::Faced { facing, .. }
+        | crate::SentryRound::Kinned { facing }
+        | crate::SentryRound::Recycled { facing } => Some(faced(*facing)),
+        crate::SentryRound::Kept { .. } => Some(format!(
+            "{} The Ledger warns that its arc may cover your own units, and the step could not \
+             be taken out.",
+            sentry_why(sentry)
+        )),
+        _ => None,
+    }
+}
+
 /// A facing in words.
 const fn facing_word(facing: u32) -> &'static str {
     match facing {

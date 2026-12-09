@@ -26,10 +26,15 @@
 
 mod support;
 
+use pharmakos_gateway::advice::{
+    Advice, Draft, DraftPart, MAX_DRAFT_CARD_CHARS, MAX_DRAFT_LINE_CHARS, MAX_DRAFT_PARTS,
+};
+use pharmakos_gateway::doctrine::SeatDoctrine;
 use pharmakos_gateway::error::Code;
 use pharmakos_gateway::fog::Blind;
 use pharmakos_gateway::frame::Opcode;
 use pharmakos_gateway::handshake::Policy;
+use pharmakos_gateway::host::safe_playbook;
 use pharmakos_gateway::limit::Limits;
 use pharmakos_gateway::rpc;
 use pharmakos_gateway::scopes::{Method, method_wire_name};
@@ -41,6 +46,11 @@ use pharmakos_proto::json::{self, Json};
 use pharmakos_proto::transport::{MAX_ANSWER_BYTES, MAX_ID_BYTES, MAX_MESSAGE_BYTES};
 use pharmakos_sim::tables::SeatId;
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
+
+use pharmakos_proto::doctrine::{
+    MAX_LABEL_CHARS, MAX_NOTE_CHARS, MAX_STEWARD_CARDS, MAX_TITLE_CHARS,
+};
 
 use support::{admin_token, hosted, seat_token};
 
@@ -669,6 +679,108 @@ fn an_in_budget_playbook_at_the_inbound_cap_answers_whole() {
             bytes <= spare,
             "the worst in-budget render is {bytes} bytes, past three quarters of the cap ({spare})"
         );
+    }
+}
+
+/// **The Steward's answers fit whole** (M4's `draft1`; carried from `draft0`
+/// and `stew0`): the fullest draft the gateway files and the fullest Steward
+/// it keeps are answered whole by `get_steward_draft` and `get_steward`, each
+/// within three quarters of the cap. The draft is an in-budget playbook at
+/// the inbound cap with [`MAX_DRAFT_PARTS`] parts, each card and reason at its
+/// room in four-byte characters, the widest a character the filing takes can
+/// send; the Steward is a doctrine at every room the check gives, in the
+/// same characters.
+#[test]
+fn the_fullest_stewards_draft_and_steward_answer_whole() {
+    let spare = MAX_ANSWER_BYTES
+        .saturating_mul(3)
+        .checked_div(4)
+        .expect("a cap");
+    let wide = |chars: usize| "\u{1f702}".repeat(chars);
+
+    // The fullest Steward, from a scratch library.
+    let library = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("outgoing-fullest-steward");
+    let _ = std::fs::remove_dir_all(&library);
+    std::fs::create_dir_all(library.join("doctrines")).expect("a scratch library");
+    let label = wide(MAX_LABEL_CHARS);
+    let card = format!(
+        "{{\"label\": \"{label}\", \"when\": {{\"kw_headroom\": {{\"kw\": {{\"op\": \"GE\", \
+         \"value\": -2147483648}}}}}}, \"play\": {{\"cover_vent\": {{\"choose\": {{\"kind\": \
+         \"BEST_WORTH_FOR_TIME\"}}}}}}}}"
+    );
+    let text = format!(
+        "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"fullest\", \"title\": \"{}\", \
+         \"note\": \"{}\", \"cards\": [{}]}}\n",
+        wide(MAX_TITLE_CHARS),
+        wide(MAX_NOTE_CHARS),
+        vec![card; MAX_STEWARD_CARDS].join(", ")
+    );
+    std::fs::write(library.join("doctrines").join("fullest.jsonc"), text).expect("written");
+    let doctrine = SeatDoctrine::from_library(&library, 0, "fullest").expect("the check takes it");
+
+    for label in ["x", r"\u0001", "\u{1F600}"] {
+        let mut surface = hosted(2, support::SEGMENT_MS, 3);
+        unlimited(&mut surface);
+        surface.seat_steward(doctrine.clone());
+        let playbook = match largest("submit_plan", |n| in_budget(label, n)).get("playbook_jsonc") {
+            Some(Json::String(text)) => text.clone(),
+            _ => panic!("a playbook"),
+        };
+        // A part at every route step, and one at each step's condition.
+        let steps = 128_usize;
+        let pointers = (0..steps)
+            .map(|index| format!("/declarative/route/{index}"))
+            .chain((0..steps).map(|index| format!("/declarative/route/{index}/skip_if")));
+        let parts: Vec<DraftPart> = pointers
+            .take(MAX_DRAFT_PARTS)
+            .map(|pointer| DraftPart {
+                pointer,
+                card: format!(
+                    "16.16, \"{}\"",
+                    wide(MAX_DRAFT_CARD_CHARS.checked_sub(9).expect("a place"))
+                ),
+                line: wide(MAX_DRAFT_LINE_CHARS),
+            })
+            .collect();
+        assert_eq!(parts.len(), MAX_DRAFT_PARTS);
+        surface
+            .file_advice(
+                SeatId::new(0),
+                Advice {
+                    safe_playbook_jsonc: safe_playbook().expect("the fallback"),
+                    suggestions: Vec::new(),
+                    start_here: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Drafted(Draft {
+                        playbook_jsonc: playbook,
+                        parts,
+                        doctrine_id: String::from("fullest"),
+                    }),
+                },
+            )
+            .expect("filed");
+        let seat = seat_token(&mut surface, 0);
+        for method in ["get_steward_draft", "get_steward"] {
+            let answer = answer_text(
+                &mut surface,
+                &seat,
+                &request_text("1", method, &Json::Object(Vec::new())),
+            );
+            println!(
+                "the fullest, label {label:?}: {method} answers {} bytes",
+                answer.len()
+            );
+            let value = json::read(&answer).expect("JSON");
+            assert!(
+                value.get("result").is_some(),
+                "{method} answered: {}",
+                code_of(&answer)
+            );
+            assert!(
+                answer.len() <= spare,
+                "{method}: {} bytes, past {spare}",
+                answer.len()
+            );
+        }
     }
 }
 

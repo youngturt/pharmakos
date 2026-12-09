@@ -28,6 +28,7 @@ const SOURCES: &[&str] = &[
     "src/candidates.rs",
     "src/compose.rs",
     "src/doctrine.rs",
+    "src/draft.rs",
     "src/easy.rs",
     "src/guns.rs",
     "src/lib.rs",
@@ -378,28 +379,25 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     ),
     (
         "src/easy.rs",
-        ".is_ok_and(|answer| bool_of(&answer, \"accepted\") == Ok(true))",
+        "offer(wire, door, text).is_ok_and(|offered| offered.taken)",
         1,
-        "only an answer that reads `accepted: true` is an acceptance",
+        "an offer refused or unread is not taken, and the round falls back as a refused seal \
+         always has; the wire keeps the first refusal no round plans for, which a draft says as \
+         `Undrafted::Refused` (M4's `draft1`)",
+    ),
+    (
+        "src/safe.rs",
+        "let qualifies = verified.is_ok_and(|answer| {",
+        1,
+        "only a verify that answers `qualifies: true` qualifies the filled safe playbook; any \
+         other answer files the template as written, the stated fallback",
     ),
     ("src/easy.rs", ".ok()?;", 2, POLICY),
-    (
-        "src/easy.rs",
-        "if bool_of(report, \"qualifies\").ok()? {",
-        1,
-        POLICY,
-    ),
     (
         "src/easy.rs",
         "if let Ok(situation) = read {",
         1,
         "the refusal is kept in `refused` one line before",
-    ),
-    (
-        "src/easy.rs",
-        "let next = if let Some(json_patch) = machine_fix(report).ok()? {",
-        1,
-        POLICY,
     ),
     (
         "src/easy.rs",
@@ -497,6 +495,7 @@ const NEEDLES: &[&str] = &[
     "let Ok(",
     "Err(_) =>",
     "== Ok(",
+    "is_ok_and(",
 ];
 
 /// Every needle's line in the crate's shipped code, as `(file, the line)`.
