@@ -189,8 +189,8 @@ traffic an enemy has turned against it, so both arrive with radio (section 11).
 ## 7. Surety: one press that covers neighbours (after the three towers)
 
 *Surety is ruled, with its price, and is built after the three towers (item 229, point 57); its
-price on the cable network was settled for its wards by the speaking rules (point 69). Its
-mechanics are decided.*
+price on the cable network was settled for its wards by the speaking rules (point 69), and for
+the guarantor by decisions-log item 309 (3). Its mechanics are decided.*
 
 A Keybearer may **underwrite** a Stake it has vouched by hand: one more press there. The pledge
 is a **surety**; the Stake that carries it is a **guarantor**; a Stake it covers is its **ward**.
@@ -211,7 +211,8 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
 - **The price.** Surety never admits a Stake to the network (ruled: point 69): a ward cannot be
   commissioned until a hand vouches for it, and a ward later vouched by hand stops being a ward.
   Surety buys Challenge for a whole cluster with one walk; the network is only for Stakes a hand
-  has vouched one by one. Whether the guarantor itself may be commissioned is open (section 20).
+  has vouched one by one. The guarantor itself may be commissioned, since a hand vouched it
+  (decisions-log item 309 (3)).
 - **The price on radio.** Point 57's price as put, that "that Stake and the ones it covers can
   then never join the radio network", stands for radio until the radio batch says otherwise (the
   main session's reading; section 20).
@@ -368,8 +369,8 @@ owner as its own batch:
   site. A Stake may listen without broadcasting, which cannot be overheard.
 - *Changed by decisions-log item 290 (10):* tampering needs no Lapsed key-core. Only a commander
   tampers, by hand, at any enemy machine or key-core it reaches (section 21; `study.md` section
-  3.5). Building it as a milestone of its own (M6), apart from this batch, is proposed and held for
-  the owner: it changes point 37's placing and point 63's grouping (`s4-plan.md` section 8.8).
+  3.5). It is built as a milestone of its own (M6), apart from this batch, as the owner ruled
+  (decisions-log item 309 (2); `s4-plan.md` section 8.8).
   Proposed for this batch (held): whether, with radio, a Lapsed key-core takes tampering acts at
   half time. Whether a finished act also makes the Ledger cast a Stake out, **Outcast**, back to
   raw cards until its own Keybearer purges it, stays the radio batch's (section 20, item 3).
@@ -468,7 +469,7 @@ owner as its own batch:
 | What rote does a new machine run? | The one last installed at its Stake for its kind; otherwise its kind's basic rote. |
 | A Stake under two guarantors loses one. | Nothing changes until the last is gone. |
 | The guarantor's Spire is lost and its holding shrinks. | Wards left outside drop to Unkeyed on the next tick. |
-| Can a ward join the network? | Not until a hand vouches for it (item 229, point 69). Whether a guarantor can is open. |
+| Can a ward join the network? | Not until a hand vouches for it (item 229, point 69). A guarantor can (item 309 (3)). |
 | A ward is later vouched by hand. | It stops being a ward. It keeps Vouched if its guarantor falls, and may be commissioned. |
 | A cable is cut. | The Stakes beyond the cut leave that part of the network on the next tick. A Stake with no join left works as Vouched. Build drones re-lay the length if the writ is set to rebuild. |
 | Can a cable be seen, tapped or cut by accident? | No. It is buried: an enemy cannot see it, nothing taps it, and only removing the ground to its depth cuts it: a blast, a charge or an enemy's dig. A seat's own mining and terraforming leave it alone. |
@@ -536,7 +537,7 @@ owner as its own batch:
 **S4's second half.** Planned in `s4-plan.md` section 8 (decisions-log item 290): Easy as a
 doctrine and the shipped ladder; every gun onto cards (item 229, point 51); the player's own
 Steward, with surety (section 7); research; tampering (section 21; as a milestone of its own,
-proposed and held for the owner); each machine sensing for itself; then radio with the Signal
+M6, decisions-log item 309 (2)); each machine sensing for itself; then radio with the Signal
 spar, and the trust phase of section 11.
 
 **S5 "Commanders".** A commander holds rank, not holdfast. Rank decides what a commander may
@@ -649,13 +650,12 @@ lists calls the main session has decided, which the owner can veto.
 1. **Whether a raw Sentry fires on its own seat's Keybearer** (item 229, point 70). Answered by
    the owner on 2026-11-28: it does not (decisions-log item 237 (1)). It is one rules-table
    value, false. The number stays so the list keeps its order.
-2. **Whether a guarantor may be commissioned.** The ruling (point 69) bars only the wards; point
-   57's price as put covered the guarantor too, and the design's earlier wording ("a guarantor and
-   its wards cannot be commissioned") is wider. It matters only once surety is built, in S4's
-   second half.
-3. **The radio batch:** Lapsed, Outcast, forged marks (whether tampering leaves the batch for a
-   milestone of its own is proposed and held, decisions-log item 290 (10) and (16)), the two
-   proposals of `study.md` section 6.3, whether a seat may cast out its own Stake, what radio is
+2. **Whether a guarantor may be commissioned.** Answered by the owner on 2026-12-08: it may
+   (decisions-log item 309 (3)). The ruling (point 69) bars only the wards. The number stays so
+   the list keeps its order.
+3. **The radio batch:** Lapsed, Outcast, forged marks (tampering has left the batch for a
+   milestone of its own, M6, decisions-log item 309 (2)), the two proposals of `study.md`
+   section 6.3, whether a seat may cast out its own Stake, what radio is
    for when cable reaches everywhere a seat holds, and whether point 57's price as put still binds
    radio (until that batch says otherwise it stands, on the main session's reading; section 7).
 4. **Bound's form** (section 16), for S5.
@@ -675,7 +675,7 @@ lists calls the main session has decided, which the owner can veto.
 
 *Ruled and decided in decisions-log item 290; the design is `study.md`, and it is planned for
 milestones M5 and M6 of S4's second half (`s4-plan.md` sections 8.7 and 8.8). Tampering's own
-milestone, M6, is proposed and held for the owner.*
+milestone, M6, is the owner's ruling (decisions-log item 309 (2)).*
 
 - **The record beside holdfast.** Holdfast says where a word may run; research says which words a
   seat holds at all. A seat earns **algs** (arming, clear line, clear blast, target choice) and
@@ -699,7 +699,7 @@ milestone, M6, is proposed and held for the owner.*
   key-core is needed (section 11, changed there). No act makes a machine or a Stake answer to
   the toucher's seat in S4; that waits for beacon capture's placing at S4's close (item 227, point
   37). The birthright still holds below every card (section 9).
-- **Held** (`study.md` section 9): tampering as a milestone of its own, apart from radio; a
-  sleeper's effects, what wakes it and what each side is told of it; whether an enemy hand should
-  ever wipe a pressed grade (built: the grade stays, keeping point 57's rule 2); the radio batch's
-  proposals; turning and capture; carry-over between matches.
+- **Held** (`study.md` section 9): a sleeper's effects, what wakes it and what each side is
+  told of it; whether an enemy hand should ever wipe a pressed grade (built: the grade stays,
+  keeping point 57's rule 2); the radio batch's proposals; turning and capture; carry-over between
+  matches.
