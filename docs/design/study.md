@@ -307,9 +307,9 @@ no effect on proof, the run or the clean book.
 
 A seat learns of a mark against its Stake only from its own sensors, its own machines and its own
 House: fog stays exact (decided, item 290 (8)). Own fire's House and recap line arrives with the
-House in M5; marks against a Stake, and with them doubt, arrive with tampering (M6, whose placement
-is held, section 7), since before it no hand can change anything at another seat's Stake (decided,
-item 290 (10)).
+House in M5; marks against a Stake, and with them doubt, arrive with tampering (M6,
+decisions-log item 309 (2); section 7), since before it no hand can change anything at another
+seat's Stake (decided, item 290 (10)).
 
 ### 3.5 Tampering
 
@@ -682,13 +682,13 @@ only when the one before it closes (item 227, point 37).*
 In `s4-plan.md` section 8: **M5, research** (lanes `study0` to `study4`) and **M6, tampering**
 (lanes `tamp0` to `tamp4`), after M3's guns on cards and M4's Steward, and before M7's sensing and
 M8's radio. Tampering as a milestone of its own is **ruled by the owner** (decisions-log item
-309 (2)), changing point 37's placing (exploits and capture placed when S4 closes) and point 63's
-grouping (tamper designed with radio as one batch). The main session proposed it because tampering
-needs M3's cards, M4's plays and M5's House and algs, and the attack side should be measured
-against a defence already built (item 290 (10), (11)). Every new
-column and table is hashed as a block after its rows, so a match with no House, no tamper row and no
-doubt keeps its chain; each pull request names every chain and golden it moves and the rule that
-moved it (AGENTS.md sections 4.8 and 5).
+309 (2)): strip, plant and seed leave the place point 37 left them (S4's close) and point 63's
+batch (radio), while beacon capture and turning stay placed at S4's close (item 290 (11)). The
+main session proposed it because tampering needs M3's cards, M4's plays and M5's House and algs,
+and the attack side should be measured against a defence already built (item 290 (10), (11)).
+Every new column and table is hashed as a block after its rows, so a match with no House, no
+tamper row and no doubt keeps its chain; each pull request names every chain and golden it moves
+and the rule that moved it (AGENTS.md sections 4.8 and 5).
 
 The play harness measures before each of the two milestones closes: time to the first alg under
 each first-round setting; how often own fire hits a seat's own, and how often a Stake falls in
@@ -729,7 +729,8 @@ row is the owner's direction rather than a ruling, and says so.
 Also resting on rulings recorded elsewhere: holdfast's ladder, press model and network rules (item
 229, points 49, 53, 57, 65, 69); the birthright (item 237 (1)); the defeat rule (item 235); every
 gun on cards (item 229, point 51); balance paused (item 227, point 35); the card grammar at three
-clocks and the shipped ladder (item 290 (1)).
+clocks and the shipped ladder (item 290 (1)); tampering built as a milestone of its own, M6
+(item 309 (2); section 7).
 
 **The main session's decisions in this design** (the owner can veto each): its answer to the
 owner's question in (9), that an attack and an outage are never a mark against a Stake and an
@@ -738,8 +739,7 @@ build, keeping point 57's rule 2 against the owner's lean toward a wipe, the wip
 9); own fire as a House and recap line with no effect on proof (3.4); "set apart" kept for its
 built meaning (2); the Ledger's grant of an alg, with `Licence` only its code name (3.1);
 `stand_down` in place of `hold` (5); kept and loose proof, credited per Stake per line (3.2, 3.3);
-doubt arriving with tampering (3.4). Ruled since (decisions-log item 309 (2)): tampering as a
-milestone of its own (7).
+doubt arriving with tampering (3.4).
 
 ## 9. What stays held
 

@@ -189,8 +189,8 @@ traffic an enemy has turned against it, so both arrive with radio (section 11).
 ## 7. Surety: one press that covers neighbours (after the three towers)
 
 *Surety is ruled, with its price, and is built after the three towers (item 229, point 57); its
-price on the cable network was settled for its wards by the speaking rules (point 69). Its
-mechanics are decided.*
+price on the cable network was settled for its wards by the speaking rules (point 69), and for
+the guarantor by decisions-log item 309 (3). Its mechanics are decided.*
 
 A Keybearer may **underwrite** a Stake it has vouched by hand: one more press there. The pledge
 is a **surety**; the Stake that carries it is a **guarantor**; a Stake it covers is its **ward**.
@@ -653,9 +653,9 @@ lists calls the main session has decided, which the owner can veto.
 2. **Whether a guarantor may be commissioned.** Answered by the owner on 2026-12-08: it may
    (decisions-log item 309 (3)). The ruling (point 69) bars only the wards. The number stays so
    the list keeps its order.
-3. **The radio batch:** Lapsed, Outcast, forged marks (tampering has left the batch for a milestone of
-   its own, M6, decisions-log item 309 (2)), the two
-   proposals of `study.md` section 6.3, whether a seat may cast out its own Stake, what radio is
+3. **The radio batch:** Lapsed, Outcast, forged marks (tampering has left the batch for a
+   milestone of its own, M6, decisions-log item 309 (2)), the two proposals of `study.md`
+   section 6.3, whether a seat may cast out its own Stake, what radio is
    for when cable reaches everywhere a seat holds, and whether point 57's price as put still binds
    radio (until that batch says otherwise it stands, on the main session's reading; section 7).
 4. **Bound's form** (section 16), for S5.
@@ -699,7 +699,7 @@ milestone, M6, is the owner's ruling (decisions-log item 309 (2)).*
   key-core is needed (section 11, changed there). No act makes a machine or a Stake answer to
   the toucher's seat in S4; that waits for beacon capture's placing at S4's close (item 227, point
   37). The birthright still holds below every card (section 9).
-- **Held** (`study.md` section 9): a
-  sleeper's effects, what wakes it and what each side is told of it; whether an enemy hand should
-  ever wipe a pressed grade (built: the grade stays, keeping point 57's rule 2); the radio batch's
-  proposals; turning and capture; carry-over between matches.
+- **Held** (`study.md` section 9): a sleeper's effects, what wakes it and what each side is
+  told of it; whether an enemy hand should ever wipe a pressed grade (built: the grade stays,
+  keeping point 57's rule 2); the radio batch's proposals; turning and capture; carry-over between
+  matches.
