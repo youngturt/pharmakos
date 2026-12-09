@@ -145,7 +145,7 @@ pub mod steps {
     }
 }
 pub use candidates::TapsUnread;
-pub use draft::{Draft, DraftPart, Undrafted};
+pub use draft::{Draft, DraftPart, Drafting, Undrafted};
 pub use easy::{
     Advice, Door, Easy, FailedStones, Played, StartHere, StonesUnread, Submitted, SuggestedValue,
     Suggestion,

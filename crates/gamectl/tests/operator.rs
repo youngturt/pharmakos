@@ -3229,6 +3229,17 @@ fn the_human_seats_steward_drafts_a_round_that_qualifies() {
             "the advisor called {written}: {advisor:?}"
         );
     }
+    // Every call is on the advisor's allow-list, which the operator's own
+    // scripted tests cannot read (`DRAFT_READS`).
+    let allowed: Vec<String> = pharmakos_gateway::serve::ADVISOR_METHODS
+        .iter()
+        .map(|method| pharmakos_gateway::scopes::method_wire_name(*method))
+        .collect();
+    let off_list: Vec<&String> = advisor
+        .iter()
+        .filter(|method| !allowed.contains(method))
+        .collect();
+    assert!(off_list.is_empty(), "off the allow-list: {off_list:?}");
     assert!(
         advisor.len() <= usize::try_from(EASY_STEWARD_ADVISOR_CALL_BUDGET).expect("fits"),
         "{} calls",
@@ -3312,4 +3323,38 @@ fn assert_part_named(part: &Json, labels: &[String], text: &str) {
             .is_some_and(|next| next.trim_start().starts_with('{')),
         "the part's reason stands directly above its step: {comment}"
     );
+}
+
+/// Each sentence the host files for a round its Steward could not draft
+/// (M4's `draft1`) is one the gateway tells the seat whole: one line within
+/// `MAX_DRAFT_LINE_CHARS`, holding no character the quoting rule escapes,
+/// the longest method and code included.
+#[test]
+fn every_undrafted_sentence_is_told_whole() {
+    use pharmakos_operator::{Refused, Undrafted};
+    for undrafted in [
+        Undrafted::Unread,
+        Undrafted::NoRoute,
+        Undrafted::NoParts,
+        Undrafted::Unplaced,
+        Undrafted::NoCard,
+        Undrafted::Refused(Refused {
+            method: String::from("compose_build_target"),
+            code: String::from("RESPONSE_TOO_LARGE"),
+            message: String::from("a message the sentence leaves out"),
+        }),
+    ] {
+        let sentence = pharmakos_gamectl::host::undrafted_sentence(undrafted.clone());
+        assert!(!sentence.trim().is_empty(), "{undrafted:?}");
+        assert!(
+            sentence.chars().count() <= pharmakos_gateway::advice::MAX_DRAFT_LINE_CHARS,
+            "{undrafted:?}"
+        );
+        assert!(
+            !sentence
+                .chars()
+                .any(|c| c.is_control() || pharmakos_proto::json::grammar::hidden(c)),
+            "{undrafted:?}: {sentence}"
+        );
+    }
 }

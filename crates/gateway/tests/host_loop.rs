@@ -605,8 +605,7 @@ impl Advisor for Advising {
             safe_playbook_jsonc: pharmakos_gateway::host::safe_playbook().expect("the fallback"),
             suggestions: Vec::new(),
             start_here: None,
-            draft: None,
-            undrafted: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }
@@ -1756,8 +1755,7 @@ impl Advisor for Guiding {
                 template_id: String::from("hold_and_build"),
                 why: String::from("Start with hold_and_build: it is the advisor's pick."),
             }),
-            draft: None,
-            undrafted: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     }
 }

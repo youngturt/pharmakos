@@ -61,6 +61,21 @@ pub(crate) struct Written {
     pub(crate) line: String,
 }
 
+/// What a seat's own Steward made of its round (M4's `draft1`): one of
+/// three, so an advice never both carries a draft and says it could not
+/// make one.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum Drafting {
+    /// No draft: the advice drafts nothing (the seat has no Steward of its
+    /// own), the round composed nothing of its own, or no card wrote a step.
+    #[default]
+    Nothing,
+    /// The round the Steward drafted.
+    Drafted(Draft),
+    /// Why the round could not be drafted.
+    Undrafted(Undrafted),
+}
+
 /// Why a round its planner took was not drafted: each a fault in the
 /// planner's own text, an answer of the gateway's that verified, so none is
 /// expected; each is said rather than read as a round with no draft.

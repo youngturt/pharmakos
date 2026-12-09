@@ -750,12 +750,11 @@ fn the_fullest_stewards_draft_and_steward_answer_whole() {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: Vec::new(),
                     start_here: None,
-                    draft: Some(Draft {
+                    drafting: pharmakos_gateway::advice::Drafting::Drafted(Draft {
                         playbook_jsonc: playbook,
                         parts,
                         doctrine_id: String::from("fullest"),
                     }),
-                    undrafted: None,
                 },
             )
             .expect("filed");

@@ -395,21 +395,9 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     ("src/easy.rs", ".ok()?;", 2, POLICY),
     (
         "src/easy.rs",
-        "if bool_of(report, \"qualifies\").ok()? {",
-        1,
-        POLICY,
-    ),
-    (
-        "src/easy.rs",
         "if let Ok(situation) = read {",
         1,
         "the refusal is kept in `refused` one line before",
-    ),
-    (
-        "src/easy.rs",
-        "let next = if let Some(json_patch) = machine_fix(report).ok()? {",
-        1,
-        POLICY,
     ),
     (
         "src/easy.rs",

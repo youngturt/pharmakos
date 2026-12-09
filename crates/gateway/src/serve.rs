@@ -1949,8 +1949,7 @@ impl InProcessSeats {
                 |request: &Request| -> Json { advisor_call(surface, seat, token, handle, request) };
             let mut advice = advised.advisor.advise(seat, &mut call);
             if !self.drafts {
-                advice.draft = None;
-                advice.undrafted = None;
+                advice.drafting = crate::advice::Drafting::Nothing;
             }
             if let Err(error) = surface.file_advice(SeatId::new(seat), advice) {
                 // Only a host that asked outside a Lull, or for a seat the

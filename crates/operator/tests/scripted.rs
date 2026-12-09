@@ -40,7 +40,7 @@ use pharmakos_operator::easy::{
     SENTRY_CALLS,
 };
 use pharmakos_operator::{
-    Easy, FailedStones, GunsRound, LastWord, NetworkRound, OverTraffic, PushUnread,
+    Drafting, Easy, FailedStones, GunsRound, LastWord, NetworkRound, OverTraffic, PushUnread,
     SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown, Submitted, TapsUnread, Unarmed,
     Undrafted, Warning,
 };
@@ -144,6 +144,18 @@ enum QuickFault {
     LeftOutNotAList,
     /// A `left_out` entry's `code` is a number, not a string.
     LeftOutCodeNotText,
+}
+
+/// How every FULL `verify_plan` answers before the verifier's own rules
+/// (M4's `draft1`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Full {
+    /// As the verifier's rules say.
+    Verified,
+    /// Refused with this code.
+    Refused(&'static str),
+    /// With no report.
+    Unreported,
 }
 
 /// How `submit_plan` answers one offer.
@@ -346,8 +358,12 @@ struct Script {
     /// network's visits) answered: an offer at the draft's door is a FULL
     /// `verify_plan` of one (M4's `draft1`).
     offer_texts: std::cell::RefCell<BTreeSet<String>>,
-    /// Refuse every FULL `verify_plan` with this code.
-    refuse_full: Option<&'static str>,
+    /// How every FULL `verify_plan` answers, before the verifier's rules.
+    full: Full,
+    /// Refuse the first call of this method with this code, and no later
+    /// one (taken when it refuses): a refusal only the advice, which calls
+    /// first, meets.
+    refuse_first: Option<(&'static str, &'static str)>,
     /// How each such FULL verify answers, in turn, as `offers` answers a
     /// seal; when empty, as any other verify.
     draft_offers: std::cell::RefCell<std::collections::VecDeque<Offer>>,
@@ -424,7 +440,8 @@ impl Script {
             sentry_fails: None,
             refuse_patch: None,
             offer_texts: std::cell::RefCell::new(BTreeSet::new()),
-            refuse_full: None,
+            full: Full::Verified,
+            refuse_first: None,
             draft_offers: std::cell::RefCell::new(std::collections::VecDeque::new()),
             arc_warns: std::cell::RefCell::new(std::collections::VecDeque::new()),
             transcript: Vec::new(),
@@ -593,6 +610,11 @@ impl Script {
         self.transcript
             .push(format!("{method} {}", compact(params)));
         if let Some(code) = self.refuse_everything {
+            return Script::refuse(code);
+        }
+        if self.refuse_first.is_some_and(|(name, _)| name == method)
+            && let Some((_, code)) = self.refuse_first.take()
+        {
             return Script::refuse(code);
         }
         let cursor = params.get("cursor").and_then(text).unwrap_or("").to_owned();
@@ -881,13 +903,15 @@ impl Script {
     }
 
     /// A FULL `verify_plan` the script answers before the verifier's own
-    /// rules: every one refused ([`Script::refuse_full`]), or an offer at the
+    /// rules: every one refused or unreported ([`Script::full`]), or an offer at the
     /// draft's door ([`Script::draft_offers`]).
     fn full_verify_scripted(&self, params: &Json) -> Option<Json> {
-        if let Some(code) = self.refuse_full
-            && params.get("depth").and_then(text) == Some("full")
-        {
-            return Some(Script::refuse(code));
+        if params.get("depth").and_then(text) == Some("full") {
+            match self.full {
+                Full::Verified => {}
+                Full::Refused(code) => return Some(Script::refuse(code)),
+                Full::Unreported => return Some(self.ok(obj(vec![]))),
+            }
         }
         if params.get("depth").and_then(text) == Some("full")
             && params
@@ -7640,7 +7664,10 @@ fn a_kind_with_no_stand_down_rote_is_said_and_left() {
 /// The calls a drafting advisor may make: every read a round makes, and
 /// `verify_plan` and `patch_plan`, which write nothing. Never a seal, a
 /// ready, a read of the seat's drafts or of its last Push's feed.
-const DRAFT_READS: [&str; 16] = [
+/// Every name is on the gateway's `ADVISOR_METHODS`, which
+/// `crates/gamectl/tests/operator.rs` holds a hosted drafting advisor to
+/// (this crate takes no dependency on the gateway).
+const DRAFT_READS: [&str; 15] = [
     "get_status",
     "get_briefing",
     "list_beacons",
@@ -7656,7 +7683,6 @@ const DRAFT_READS: [&str; 16] = [
     "compose_build_target",
     "get_beacon",
     "get_vocabulary",
-    "get_rules_text",
 ];
 
 /// A drafting advisor stays inside its derived budget on the worst round the
@@ -7693,7 +7719,7 @@ fn a_drafting_advisor_stays_in_its_budget_and_only_reads() {
     );
 
     let (plain, advice) = advise(worst_round());
-    assert!(advice.draft.is_none() && advice.undrafted.is_none());
+    assert_eq!(advice.drafting, Drafting::Nothing);
     assert!(
         advice.calls <= EASY_ADVISOR_CALL_BUDGET,
         "{:#?}",
@@ -7708,9 +7734,10 @@ fn a_drafting_advisor_stays_in_its_budget_and_only_reads() {
 #[test]
 fn a_qualifying_round_is_drafted_with_each_part_named() {
     let (script, advice) = advise_drafting(guarded([-12, 0]));
-    let draft = advice
-        .draft
-        .unwrap_or_else(|| panic!("a draft: {:?}", advice.undrafted));
+    let draft = match advice.drafting {
+        Drafting::Drafted(draft) => draft,
+        other => panic!("a draft: {other:?}"),
+    };
     assert!(!draft.parts.is_empty());
     let lines: Vec<&str> = draft.playbook_jsonc.lines().collect();
     assert_eq!(
@@ -7787,7 +7814,11 @@ fn the_worst_drafted_round_stays_in_its_budget_and_only_reads() {
         Offer::Accept,
     ]);
     let (script, advice) = advise_drafting(world);
-    assert!(advice.draft.is_some(), "a draft: {:?}", advice.undrafted);
+    assert!(
+        matches!(advice.drafting, Drafting::Drafted(_)),
+        "a draft: {:?}",
+        advice.drafting
+    );
     assert!(
         script.draft_offers.borrow().is_empty(),
         "both offers were made: {:#?}",
@@ -7818,14 +7849,43 @@ fn the_worst_drafted_round_stays_in_its_budget_and_only_reads() {
 #[test]
 fn a_draft_whose_call_is_refused_says_so() {
     let mut world = guarded([-12, 0]);
-    world.refuse_full = Some("RATE_LIMITED");
+    world.full = Full::Refused("RATE_LIMITED");
     let (_, advice) = advise_drafting(world);
-    assert!(advice.draft.is_none());
-    match advice.undrafted {
-        Some(Undrafted::Refused(refused)) => {
+    match advice.drafting {
+        Drafting::Undrafted(Undrafted::Refused(refused)) => {
             assert_eq!(refused.method, "verify_plan");
             assert_eq!(refused.code, "RATE_LIMITED");
         }
         other => panic!("said as refused: {other:?}"),
+    }
+    // A refusal the advice met, before the draft began, is the advice's
+    // (its first `estimate_route`, the guard post's, read as a post not
+    // known): the draft, whose own calls all answer, is filed, never said as
+    // refused for a call it did not make.
+    let mut world = guarded([-12, 0]);
+    world.refuse_first = Some(("estimate_route", "RATE_LIMITED"));
+    let (script, advice) = advise_drafting(world);
+    assert!(script.refuse_first.is_none(), "the advice met the refusal");
+    assert!(
+        matches!(advice.drafting, Drafting::Drafted(_)),
+        "{:?}",
+        advice.drafting
+    );
+}
+
+/// An offer at the draft's door whose answer does not read is the round's
+/// fault, said as `Undrafted::Refused` with `MALFORMED`, never a round that
+/// drafted nothing.
+#[test]
+fn a_draft_whose_offer_does_not_read_says_so() {
+    let mut world = guarded([-12, 0]);
+    world.full = Full::Unreported;
+    let (_, advice) = advise_drafting(world);
+    match advice.drafting {
+        Drafting::Undrafted(Undrafted::Refused(refused)) => {
+            assert_eq!(refused.method, "verify_plan");
+            assert_eq!(refused.code, "MALFORMED");
+        }
+        other => panic!("said as misread: {other:?}"),
     }
 }

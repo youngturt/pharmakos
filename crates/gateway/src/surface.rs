@@ -3398,10 +3398,9 @@ impl Surface {
             safe_playbook_jsonc,
             suggestions,
             start_here,
-            draft,
-            undrafted,
+            drafting,
         } = advice;
-        let (draft, undrafted) = self.kept_draft(subject, draft, undrafted);
+        let drafting = self.kept_draft(subject, drafting);
         let mut kept = Vec::with_capacity(suggestions.len());
         for suggestion in suggestions {
             match self.check_suggestion(&suggestion) {
@@ -3454,8 +3453,7 @@ impl Surface {
                     safe_playbook_jsonc,
                     suggestions: kept,
                     start_here,
-                    draft,
-                    undrafted,
+                    drafting,
                 },
                 safe,
             });
@@ -3465,129 +3463,55 @@ impl Surface {
 
     /// The Steward's draft as [`Surface::file_advice`] keeps it: only whole.
     /// Every part names its card and its reason, and points at a part of the
-    /// draft ([`Surface::check_draft`]); one that does not is the operator's
+    /// draft ([`crate::advice::Draft::check`]); one that does not is the operator's
     /// fault, dropped and audited like a suggestion that would not
     /// instantiate, so the editor never opens on a draft whose reasons stand
-    /// beside nothing. A round the operator says it could not draft
-    /// (`undrafted`, M4's `draft1`) leaves the same `file advice draft` line,
-    /// and its reason is kept, when it is one line within
-    /// [`crate::advice::MAX_DRAFT_LINE_CHARS`], for `get_steward_draft` to
-    /// tell the seat; a reason past that is the operator's fault twice over,
-    /// and the seat is told only that its Steward drafted nothing.
+    /// beside nothing. A round the operator says it could not draft (M4's
+    /// `draft1`) leaves the same `file advice draft` line, `INTERNAL`, and its
+    /// reason is kept for `get_steward_draft` to tell the seat when it is one
+    /// line within [`crate::advice::MAX_DRAFT_LINE_CHARS`]; a reason past
+    /// that is the operator's fault twice over, audited as such, and the seat
+    /// is told that its Steward could not draft and that the reason is not
+    /// shown ([`crate::advice::UNDRAFTED_UNSHOWN`]).
     fn kept_draft(
         &mut self,
         subject: Subject,
-        draft: Option<crate::advice::Draft>,
-        undrafted: Option<String>,
-    ) -> (Option<crate::advice::Draft>, Option<String>) {
+        drafting: crate::advice::Drafting,
+    ) -> crate::advice::Drafting {
+        use crate::advice::Drafting;
         let tick = self.time.tick;
-        let error = match (draft, undrafted) {
-            // Both at once is the operator's fault: it drafted, or said why
-            // it could not, never both.
-            (Some(_), Some(_)) => Error::internal(
-                "the operator both drafted the Steward's round and said it could not",
-            ),
-            (Some(draft), None) => match Surface::check_draft(&draft) {
-                Ok(()) => return (Some(draft), None),
-                Err(error) => error,
+        match drafting {
+            Drafting::Nothing => Drafting::Nothing,
+            Drafting::Drafted(draft) => match draft.check() {
+                Ok(()) => Drafting::Drafted(draft),
+                Err(error) => {
+                    self.audit
+                        .refused(tick, Some(subject), None, "file advice draft", &error);
+                    Drafting::Nothing
+                }
             },
-            (None, Some(why)) => {
+            Drafting::Undrafted(why) => {
+                let shown =
+                    crate::advice::one_line_within(&why, crate::advice::MAX_DRAFT_LINE_CHARS);
                 self.audit.refused(
                     tick,
                     Some(subject),
                     None,
                     "file advice draft",
-                    &Error::internal("the operator could not draft the Steward's round"),
+                    &Error::internal(if shown {
+                        "the operator could not draft the Steward's round"
+                    } else {
+                        "the operator could not draft the Steward's round, and its reason is not \
+                         one line within its room"
+                    }),
                 );
-                let kept = Surface::one_line_within(&why, crate::advice::MAX_DRAFT_LINE_CHARS)
-                    .then_some(why);
-                return (None, kept);
+                Drafting::Undrafted(if shown {
+                    why
+                } else {
+                    String::from(crate::advice::UNDRAFTED_UNSHOWN)
+                })
             }
-            (None, None) => return (None, None),
-        };
-        self.audit
-            .refused(tick, Some(subject), None, "file advice draft", &error);
-        (None, None)
-    }
-
-    /// Whether `text` is one line within `most` characters, holding nothing
-    /// the quoting rule escapes and not only blanks: what bounds an answer
-    /// that carries a draft's words.
-    fn one_line_within(text: &str, most: usize) -> bool {
-        !text.trim().is_empty()
-            && text.chars().count() <= most
-            && !text
-                .chars()
-                .any(|c| c.is_control() || pharmakos_proto::json::grammar::hidden(c))
-    }
-
-    /// Whether a Steward's draft may be filed: it names its doctrine; its
-    /// text is a playbook, within the playbook's size bound and with a
-    /// canonical form ([`pharmakos_plan_core::decode_jsonc`]), so the seat can
-    /// send it back through `verify_plan` and `submit_plan`; it has at least
-    /// one part, each naming its card and its reason; and each part's pointer
-    /// names a part of the text as written
-    /// ([`pharmakos_plan_core::pointers_resolve`]), no two parts the same
-    /// part. The parts are therefore at most the text's nodes, and the answer
-    /// that carries them is held to the outgoing cap by `Surface::call`, as
-    /// every answer is (AGENTS.md section 7).
-    ///
-    /// # Errors
-    ///
-    /// [`crate::error::Code::InvalidArgument`] saying which of those failed;
-    /// the playbook's text is not echoed, and a pointer or reason the error
-    /// names is quoted ([`pharmakos_proto::json::grammar::Said`]).
-    fn check_draft(draft: &crate::advice::Draft) -> Result<(), Error> {
-        if pharmakos_proto::library::id_fault(&draft.doctrine_id).is_some() {
-            return Err(Error::invalid(
-                "a Steward's draft names the doctrine it played by a doctrine's id",
-            ));
         }
-        pharmakos_plan_core::decode_jsonc(&draft.playbook_jsonc).map_err(|error| {
-            Error::invalid(said!(
-                "a Steward's draft is not a playbook this build reads: {}",
-                error.shown()
-            ))
-        })?;
-        if draft.parts.is_empty() {
-            return Err(Error::invalid(
-                "a Steward's draft gives the reason for at least one part",
-            ));
-        }
-        if draft.parts.len() > crate::advice::MAX_DRAFT_PARTS {
-            return Err(Error::invalid(said!(
-                "a Steward's draft gives {} parts, past the {} it may",
-                draft.parts.len(),
-                crate::advice::MAX_DRAFT_PARTS
-            )));
-        }
-        if let Some(index) = draft.parts.iter().position(|part| {
-            part.pointer.len() > crate::advice::MAX_DRAFT_POINTER_BYTES
-                || !Surface::one_line_within(&part.card, crate::advice::MAX_DRAFT_CARD_CHARS)
-                || !Surface::one_line_within(&part.line, crate::advice::MAX_DRAFT_LINE_CHARS)
-        }) {
-            return Err(Error::invalid(said!(
-                "part {} of the Steward's draft gives a pointer, a card or a reason past its room, or \
-                 names no card or gives no reason on one line",
-                index
-            )));
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        if let Some(index) = draft
-            .parts
-            .iter()
-            .position(|part| !seen.insert(part.pointer.as_str()))
-        {
-            return Err(Error::invalid(said!(
-                "part {} of the Steward's draft points where an earlier part does",
-                index
-            )));
-        }
-        pharmakos_plan_core::pointers_resolve(
-            &draft.playbook_jsonc,
-            draft.parts.iter().map(|part| part.pointer.as_str()),
-        )
-        .map_err(|error| Error::invalid(error.shown()))
     }
 
     /// Seal `playbook_jsonc` for `seat` though the verifier refuses it: the

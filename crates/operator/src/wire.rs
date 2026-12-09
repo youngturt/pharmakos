@@ -100,12 +100,19 @@ impl<'c, 'a> Wire<'c, 'a> {
     pub(crate) fn call(&mut self, method: &str, params: Json) -> Result<Json, Refused> {
         let answer = self.answer(method, params);
         if let Err(refused) = &answer
-            && self.fault.is_none()
             && !EXPECTED_CODES.contains(&refused.code.as_str())
         {
-            self.fault = Some(refused.clone());
+            self.keep_fault(refused);
         }
         answer
+    }
+
+    /// Keep `refused` as the fault [`Wire::take_fault`] answers, unless one
+    /// is kept already: the first is the cause.
+    pub(crate) fn keep_fault(&mut self, refused: &Refused) {
+        if self.fault.is_none() {
+            self.fault = Some(refused.clone());
+        }
     }
 
     /// [`Wire::call`], before its fault is kept.

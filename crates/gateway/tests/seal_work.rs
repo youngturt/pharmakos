@@ -521,8 +521,7 @@ fn an_advised_safe_playbook_reads_its_text_as_a_full_verify_does() {
                 safe_playbook_jsonc: playbook.clone(),
                 suggestions: Vec::new(),
                 start_here: None,
-                draft: None,
-                undrafted: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             },
         )
         .expect("filed");
@@ -620,8 +619,7 @@ fn a_filing_after_a_resume_carries_its_round() {
                 safe_playbook_jsonc: advised.clone(),
                 suggestions: Vec::new(),
                 start_here: None,
-                draft: None,
-                undrafted: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             },
         )
         .expect("filed");
@@ -849,8 +847,7 @@ fn a_cable_seal_is_priced_once_at_its_run() {
                 safe_playbook_jsonc: text.clone(),
                 suggestions: Vec::new(),
                 start_here: None,
-                draft: None,
-                undrafted: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             },
         )
         .expect("filed");

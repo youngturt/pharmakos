@@ -24,8 +24,8 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use pharmakos_gateway::advice::{
-    Advice, MAX_DRAFT_CARD_CHARS, MAX_DRAFT_LINE_CHARS, MAX_DRAFT_PARTS, MAX_DRAFT_POINTER_BYTES,
-    SuggestedValue, Suggestion,
+    Advice, Drafting, MAX_DRAFT_CARD_CHARS, MAX_DRAFT_LINE_CHARS, MAX_DRAFT_PARTS,
+    MAX_DRAFT_POINTER_BYTES, SuggestedValue, Suggestion, UNDRAFTED_UNSHOWN,
 };
 use pharmakos_gateway::fog::{FogPolicy, Vision};
 use pharmakos_gateway::host::safe_playbook;
@@ -263,8 +263,7 @@ fn reading_advisor(transcript: Arc<Mutex<Vec<String>>>) -> impl Advisor {
                 &format!("Seat {seat}'s first beacon is where the Generator goes."),
             )],
             start_here: None,
-            draft: None,
-            undrafted: None,
+            drafting: pharmakos_gateway::advice::Drafting::Nothing,
         }
     })
 }
@@ -312,8 +311,7 @@ fn a_suggestions_card_is_sent_as_filed() {
                 safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                 suggestions: vec![suggestion],
                 start_here: None,
-                draft: None,
-                undrafted: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             }),
         ),
     );
@@ -358,8 +356,7 @@ fn a_suggested_instantiation_reports_every_declared_parameter_in_order() {
                      your core in its own.",
                 )],
                 start_here: None,
-                draft: None,
-                undrafted: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             }),
         ),
     );
@@ -489,8 +486,7 @@ fn an_explicit_parameter_beats_a_suggestion() {
                 safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                 suggestions: vec![hold_and_build([150, 13, 118], "Because.")],
                 start_here: None,
-                draft: None,
-                undrafted: None,
+                drafting: pharmakos_gateway::advice::Drafting::Nothing,
             }),
         ),
     );
@@ -539,8 +535,7 @@ fn advice_for_one_seat_never_reaches_another() {
             &format!("For seat {seat} alone."),
         )],
         start_here: None,
-        draft: None,
-        undrafted: None,
+        drafting: pharmakos_gateway::advice::Drafting::Nothing,
     };
     for policy in [FogPolicy::fogged(), FogPolicy::casual()] {
         let mut surface = match_with(policy.clone());
@@ -898,8 +893,7 @@ fn an_advisor_is_refused_every_method_off_its_allow_list() {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: Vec::new(),
                     start_here: None,
-                    draft: None,
-                    undrafted: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Nothing,
                 }
             }),
         ),
@@ -1007,8 +1001,7 @@ fn the_advisor_leaves_the_humans_view_feed_as_it_found_it() {
                             safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                             suggestions: Vec::new(),
                             start_here: None,
-                            draft: None,
-                            undrafted: None,
+                            drafting: pharmakos_gateway::advice::Drafting::Nothing,
                         }
                     }),
                 ),
@@ -1098,8 +1091,7 @@ fn an_advised_safe_playbook_that_does_not_qualify_is_replaced_by_the_fallback_an
                     safe_playbook_jsonc: advised.clone(),
                     suggestions: Vec::new(),
                     start_here: None,
-                    draft: None,
-                    undrafted: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Nothing,
                 }),
             ),
         );
@@ -1204,8 +1196,7 @@ fn a_suggestion_that_would_not_instantiate_is_dropped_and_audited() {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: vec![suggestion.clone()],
                     start_here: None,
-                    draft: None,
-                    undrafted: None,
+                    drafting: pharmakos_gateway::advice::Drafting::Nothing,
                 }),
             ),
         );
@@ -1549,8 +1540,7 @@ fn advice_with(draft: pharmakos_gateway::advice::Draft) -> Advice {
         safe_playbook_jsonc: safe_playbook().expect("the fallback"),
         suggestions: Vec::new(),
         start_here: None,
-        draft: Some(draft),
-        undrafted: None,
+        drafting: pharmakos_gateway::advice::Drafting::Drafted(draft),
     }
 }
 
@@ -1787,14 +1777,16 @@ fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
 /// What bounds the answer that carries a draft (M4's `draft1`): a doctrine
 /// named by no doctrine's id, more parts than `MAX_DRAFT_PARTS`, a pointer,
 /// card or reason past its room, or a card or reason not on one line (a line
-/// break, a line separator, a control character) drops the draft as any
-/// draft not whole is dropped.
+/// break, a line separator, a control character). Each is refused by its own
+/// check, read from `Draft::check`'s words, and a draft past one is dropped
+/// at filing as any draft not whole is.
 #[test]
 fn a_steward_draft_past_its_bounds_is_dropped_and_audited() {
-    for (label, draft) in [
+    for (label, draft, said) in [
         (
             "a doctrine named by no id",
             changed_draft(&|d| d.doctrine_id = String::from("Not An Id")),
+            "by a doctrine's id",
         ),
         (
             "more parts than its room",
@@ -1807,63 +1799,85 @@ fn a_steward_draft_past_its_bounds_is_dropped_and_audited() {
                     .cloned()
                     .collect();
             }),
+            "parts, past the",
         ),
         (
             "a pointer past its room",
             first_part_changed(&|p| p.pointer = "/x".repeat(MAX_DRAFT_POINTER_BYTES)),
+            "gives a pointer past the",
         ),
         (
             "a card past its room",
             first_part_changed(&|p| p.card = "x".repeat(MAX_DRAFT_CARD_CHARS + 1)),
+            "names no card on one line",
         ),
         (
             "a reason past its room",
             first_part_changed(&|p| p.line = "x".repeat(MAX_DRAFT_LINE_CHARS + 1)),
+            "gives no reason on one line",
         ),
         (
             "a card on two lines",
             first_part_changed(&|p| p.card = String::from("1, \"keep\nsafe\"")),
+            "names no card on one line",
         ),
         (
             "a reason holding a line separator",
             first_part_changed(&|p| p.line = String::from("Walk\u{2028}first.")),
+            "gives no reason on one line",
         ),
         (
             "a reason holding a control character",
             first_part_changed(&|p| p.line = String::from("Walk\u{1}first.")),
+            "gives no reason on one line",
         ),
     ] {
+        let refused = draft.check().expect_err(label);
+        assert!(
+            refused.message().contains(said),
+            "{label}: refused by its own check, not another: {}",
+            refused.message()
+        );
         assert_draft_dropped(label, draft);
     }
+    // At each room exactly, the draft is filed.
+    let at_room = first_part_changed(&|p| {
+        p.card = "x".repeat(MAX_DRAFT_CARD_CHARS);
+        p.line = "x".repeat(MAX_DRAFT_LINE_CHARS);
+    });
+    assert_eq!(at_room.check().map_err(|e| e.message().to_owned()), Ok(()));
 }
 
 /// A round the operator says it could not draft (M4's `draft1`) is audited
 /// as a refused `file advice draft`, `INTERNAL`, which names no reason, and
-/// the seat is told why, quoted, by `get_steward_draft`'s `NOT_FOUND`. A
-/// reason not on one line within its room is not told; a draft filed with
-/// a reason beside it is the operator's fault too, and is dropped the same
-/// way, with no reason told.
+/// the seat is told why, whole, by `get_steward_draft`'s `NOT_FOUND`: the
+/// host's own sentence runs past a quote's 64 characters and is still told
+/// whole. A reason not on one line within its room is not told, and the
+/// seat is told that it is not shown (`UNDRAFTED_UNSHOWN`), never that
+/// nothing was drafted.
 #[test]
 fn an_undrafted_round_is_audited_and_told_to_its_seat() {
-    let why = "the gateway refused verify_plan with RATE_LIMITED";
-    let both = ["/declarative/route/0", "/declarative/handlers/0"];
-    for (label, draft, undrafted, told) in [
-        ("undrafted", None, why.to_owned(), true),
-        ("on two lines", None, format!("{why}\nand more"), false),
+    let why =
+        "a call the draft made, verify_plan, was answered RATE_LIMITED, which no round plans for";
+    assert!(why.chars().count() > 64, "longer than a quote");
+    let marker = "MARKER";
+    for (label, undrafted, told) in [
+        ("undrafted", why.to_owned(), Some(why)),
+        ("on two lines", format!("{marker}\nand more"), None),
         (
             "past its room",
+            format!("{marker} {}", "x".repeat(MAX_DRAFT_LINE_CHARS)),
             None,
-            "x".repeat(MAX_DRAFT_LINE_CHARS + 1),
-            false,
         ),
-        ("both", Some(steward_draft(both)), why.to_owned(), false),
     ] {
         let mut surface = hosted();
         let human = support::seat_token(&mut surface, 0);
         let advice = Advice {
-            draft,
-            undrafted: Some(undrafted),
-            ..advice_with(steward_draft(both))
+            drafting: Drafting::Undrafted(undrafted),
+            ..advice_with(steward_draft([
+                "/declarative/route/0",
+                "/declarative/handlers/0",
+            ]))
         };
         let _seats = run_seats(
             &mut surface,
@@ -1889,6 +1903,96 @@ fn an_undrafted_round_is_audited_and_told_to_its_seat() {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("{label}: a message: {answer:?}"));
-        assert_eq!(message.contains("RATE_LIMITED"), told, "{label}: {message}");
+        assert!(message.contains("could not draft"), "{label}: {message}");
+        if let Some(told) = told {
+            assert!(message.contains(told), "{label}: told whole: {message}");
+        } else {
+            assert!(message.contains(UNDRAFTED_UNSHOWN), "{label}: {message}");
+            assert!(!message.contains(marker), "{label}: not told: {message}");
+        }
+    }
+}
+
+/// An advisor that drafts the round `steward_draft` gives until it is told
+/// to stop, and counts how often it was told.
+struct DraftingAdvisor {
+    stopped: Arc<Mutex<u32>>,
+}
+
+impl Advisor for DraftingAdvisor {
+    fn advise(&mut self, _seat: u8, _call: &mut dyn FnMut(&Request) -> Json) -> Advice {
+        let stopped = *self.stopped.lock().expect("the count");
+        if stopped == 0 {
+            advice_with(steward_draft([
+                "/declarative/route/0",
+                "/declarative/handlers/0",
+            ]))
+        } else {
+            Advice {
+                drafting: Drafting::Nothing,
+                ..advice_with(steward_draft([
+                    "/declarative/route/0",
+                    "/declarative/handlers/0",
+                ]))
+            }
+        }
+    }
+
+    fn stop_drafting(&mut self) {
+        *self.stopped.lock().expect("the count") += 1;
+    }
+}
+
+/// Seats opened `without_drafts` (the external seat's host, M4's `draft1`)
+/// tell every advisor to stop drafting, once, so it spends no call on a
+/// draft, and file no draft; the same seats opened as the lobby opens them
+/// file the advisor's draft, so the stop is what keeps it out.
+#[test]
+fn seats_without_drafts_tell_every_advisor_to_draft_nothing() {
+    for without in [false, true] {
+        let stopped = [Arc::new(Mutex::new(0)), Arc::new(Mutex::new(0))];
+        let mut surface = hosted();
+        let human = support::seat_token(&mut surface, 0);
+        let mut factory = Given::default()
+            .advises(
+                0,
+                DraftingAdvisor {
+                    stopped: Arc::clone(&stopped[0]),
+                },
+            )
+            .advises(
+                1,
+                DraftingAdvisor {
+                    stopped: Arc::clone(&stopped[1]),
+                },
+            );
+        let seats = InProcessSeats::open(
+            &mut surface,
+            &[SeatId::new(0), SeatId::new(1)],
+            Some(0),
+            &mut factory,
+        )
+        .expect("in-process seats");
+        let mut seats = if without {
+            seats.without_drafts()
+        } else {
+            seats
+        };
+        seats.plan(&mut surface);
+        let told: Vec<u32> = stopped
+            .iter()
+            .map(|count| *count.lock().expect("the count"))
+            .collect();
+        assert_eq!(
+            told,
+            if without { [1, 1] } else { [0, 0] },
+            "without: {without}"
+        );
+        let answer = support::call(&mut surface, &human, "get_steward_draft", "{}");
+        assert_eq!(
+            outcome(&answer),
+            if without { "NOT_FOUND" } else { "ok" },
+            "without: {without}"
+        );
     }
 }

@@ -759,18 +759,15 @@ pub struct Advice {
     /// Why the tap probe could not say which taps are legal, as
     /// [`Played::taps_unread`].
     pub taps_unread: Option<crate::TapsUnread>,
-    /// The round the seat's own Steward drafted for it (M4's `draft1`; S4's
+    /// What the seat's own Steward made of its round (M4's `draft1`; S4's
     /// plan, section 8.6): the playbook its doctrine would seal, played
     /// through a built-in seat's planner at [`Door::Draft`], with the card
-    /// behind each part. None when the seat has no Steward of its own
-    /// ([`Easy::advise`]), when the round composed nothing of its own (the
-    /// Steward would seal the safe playbook), when no card wrote a step of
-    /// it, or when the round was not read.
-    pub draft: Option<Draft>,
-    /// Why the round's own plan, taken, with steps cards wrote, was not
-    /// drafted: a fault in the planner's own text, never expected, said
-    /// rather than read as a round with no draft.
-    pub undrafted: Option<Undrafted>,
+    /// behind each part; or why it could not be drafted. Nothing when the
+    /// seat has no Steward of its own ([`Easy::advise`]), when the round
+    /// composed nothing of its own (the Steward would seal the safe
+    /// playbook), when no card wrote a step of it, or when the round was not
+    /// read.
+    pub drafting: crate::Drafting,
 }
 
 /// Where a round's plan goes when it is made: sealed, by a built-in seat, or
@@ -1108,14 +1105,17 @@ impl Easy {
         // and the rest); the draft says only its own.
         wire.forget_fault();
         let written = self.plan(wire, situation, &mut round, Door::Draft)?;
-        let fault = wire.take_fault();
+        // A call the draft made that was refused for a reason no round plans
+        // for, or answered and did not read, means the draft is not the round
+        // the Steward plays in a sound match, whether or not its plan was
+        // taken (a refused offer of the guns' steps leaves them out): said,
+        // never filed as the round.
+        if let Some(refused) = wire.take_fault() {
+            return Err(Undrafted::Refused(refused));
+        }
         let (Submitted::Own, Some(text)) = (round.submitted, round.playbook_jsonc) else {
-            // A round that never took its own plan drafts nothing; one that
-            // could not, because a call it needed was refused, says so.
-            return match fault {
-                Some(refused) => Err(Undrafted::Refused(refused)),
-                None => Ok(None),
-            };
+            // A round that never took its own plan drafts nothing.
+            return Ok(None);
         };
         // A plan no card wrote a step of (the template's own steps and the
         // engine's alone) is no round of the Steward's to draft.
@@ -1137,7 +1137,7 @@ impl Easy {
 
     /// Advise one seat with a Steward of its own for the round its Lull has
     /// just opened, and draft the round that Steward would play
-    /// ([`Advice::draft`]; M4's `draft1`). The Steward is this operator's
+    /// ([`Advice::drafting`]; M4's `draft1`). The Steward is this operator's
     /// doctrine, as [`Easy::playing`] set it.
     pub fn advise_drafting(&mut self, seat: u8, call: &mut Call<'_>) -> Advice {
         self.advise_with(seat, call, true)
@@ -1197,10 +1197,11 @@ impl Easy {
                 advice.safe_playbook_jsonc = plan.jsonc;
             }
             if drafting {
-                match self.draft(&mut wire, &situation) {
-                    Ok(draft) => advice.draft = draft,
-                    Err(undrafted) => advice.undrafted = Some(undrafted),
-                }
+                advice.drafting = match self.draft(&mut wire, &situation) {
+                    Ok(Some(draft)) => crate::Drafting::Drafted(draft),
+                    Ok(None) => crate::Drafting::Nothing,
+                    Err(undrafted) => crate::Drafting::Undrafted(undrafted),
+                };
             }
         }
         advice.calls = wire.calls();
@@ -1254,7 +1255,8 @@ fn seal_safe(
 /// own machine-applicable fix for its first error when there is one; else,
 /// while no fix has been applied, taking out the last goal the greedy
 /// insertion added; else there is nothing left to try. An answer that does not
-/// read is a plan that did not qualify.
+/// read is a plan that did not qualify, and is kept as the round's fault
+/// ([`Wire::keep_fault`]), so a draft says it rather than draft nothing.
 fn verified(
     wire: &mut Wire<'_, '_>,
     declared: &[Declared],
@@ -1276,15 +1278,32 @@ fn verified(
                 ]),
             )
             .ok()?;
-        let report = answer.get("report")?;
-        if bool_of(report, "qualifies").ok()? {
+        let Some(report) = answer.get("report") else {
+            wire.keep_fault(&malformed("verify_plan", "the answer carries no report"));
+            return None;
+        };
+        let qualifies = match bool_of(report, "qualifies") {
+            Ok(qualifies) => qualifies,
+            Err(misread) => {
+                wire.keep_fault(&misread.refused("verify_plan"));
+                return None;
+            }
+        };
+        if qualifies {
             return Some((text, report.clone()));
         }
         if *repairs >= EASY_REPAIRS {
             return None;
         }
         *repairs = repairs.checked_add(1)?;
-        let next = if let Some(json_patch) = machine_fix(report).ok()? {
+        let fix = match machine_fix(report) {
+            Ok(fix) => fix,
+            Err(misread) => {
+                wire.keep_fault(&misread.refused("verify_plan"));
+                return None;
+            }
+        };
+        let next = if let Some(json_patch) = fix {
             // The removals name route steps by the index they had in the
             // composed text; a fix may have moved them, so from here on they
             // are not used (a stale index could take out the wrong step).
@@ -1370,23 +1389,27 @@ fn arc_checked(
                     match turned_by_fix(wire, &text, &warning.step, (json_patch, *facing)) {
                         Ok(Some((turned, facing))) => return (turned, sealed(facing, true)),
                         Ok(None) => dropped(),
-                        Err(refused) => crate::SentryRound::Unchecked { refused },
+                        Err(refused) => {
+                            wire.keep_fault(&refused);
+                            crate::SentryRound::Unchecked { refused }
+                        }
                     }
                 }
                 // Easy's own rule refuses the Fix's facing, or none was offered.
                 Fix::Offered(..) | Fix::None => dropped(),
-                Fix::Unreadable(misread) => crate::SentryRound::Unchecked {
-                    refused: misread.refused("verify_plan"),
-                },
+                Fix::Unreadable(misread) => {
+                    let refused = misread.refused("verify_plan");
+                    wire.keep_fault(&refused);
+                    crate::SentryRound::Unchecked { refused }
+                }
             };
             (kept, warning.step)
         }
-        Err(misread) => (
-            crate::SentryRound::Unchecked {
-                refused: misread.refused("verify_plan"),
-            },
-            step.to_owned(),
-        ),
+        Err(misread) => {
+            let refused = misread.refused("verify_plan");
+            wire.keep_fault(&refused);
+            (crate::SentryRound::Unchecked { refused }, step.to_owned())
+        }
     };
     let code = match &kept {
         crate::SentryRound::Dropped { code } => Some(code.clone()),
@@ -1747,6 +1770,19 @@ struct Offered {
 /// The call's refusal, and `MALFORMED` for an answer whose verdict does not
 /// read (a draft's answer with no report is one).
 fn offer(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered, Refused> {
+    let offered = offer_read(wire, door, text);
+    // An answer that came and did not read is the round's fault as much as
+    // a refusal is: kept beside the wire's own (M4's `draft1`).
+    if let Err(refused) = &offered
+        && refused.code == "MALFORMED"
+    {
+        wire.keep_fault(refused);
+    }
+    offered
+}
+
+/// [`offer`], before a misread is kept as the round's fault.
+fn offer_read(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered, Refused> {
     let misread = |misread: Misread| misread.refused(door.method());
     match door {
         Door::Seal => {

@@ -93,7 +93,9 @@ use std::io::{IsTerminal as _, Write};
 use std::path::Path;
 
 use pharmakos_gateway::Code;
-use pharmakos_gateway::advice::{Advice, Draft, DraftPart, StartHere, SuggestedValue, Suggestion};
+use pharmakos_gateway::advice::{
+    Advice, Draft, DraftPart, Drafting, StartHere, SuggestedValue, Suggestion,
+};
 use pharmakos_gateway::rpc::Request;
 use pharmakos_gateway::serve::{self, Advisor, BuiltInSeat, Operators, Setup};
 use pharmakos_operator::{
@@ -760,40 +762,50 @@ fn advice_of(advice: pharmakos_operator::Advice) -> Advice {
         }),
         // The round the seat's own Steward drafted (M4's `draft1`), which
         // the gateway checks once more when it files it.
-        draft: advice.draft.map(|draft| Draft {
-            playbook_jsonc: draft.playbook_jsonc,
-            parts: draft
-                .parts
-                .into_iter()
-                .map(|part| DraftPart {
-                    pointer: part.pointer,
-                    card: part.card,
-                    line: part.line,
-                })
-                .collect(),
-            doctrine_id: draft.doctrine_id,
-        }),
-        undrafted: advice.undrafted.map(|undrafted| match undrafted {
-            pharmakos_operator::Undrafted::Unread => {
-                String::from("the drafted text does not read once its comments are gone")
+        drafting: match advice.drafting {
+            pharmakos_operator::Drafting::Nothing => Drafting::Nothing,
+            pharmakos_operator::Drafting::Drafted(draft) => Drafting::Drafted(Draft {
+                playbook_jsonc: draft.playbook_jsonc,
+                parts: draft
+                    .parts
+                    .into_iter()
+                    .map(|part| DraftPart {
+                        pointer: part.pointer,
+                        card: part.card,
+                        line: part.line,
+                    })
+                    .collect(),
+                doctrine_id: draft.doctrine_id,
+            }),
+            pharmakos_operator::Drafting::Undrafted(undrafted) => {
+                Drafting::Undrafted(undrafted_sentence(undrafted))
             }
-            pharmakos_operator::Undrafted::NoRoute => {
-                String::from("the drafted text carries no route")
-            }
-            pharmakos_operator::Undrafted::NoParts => {
-                String::from("no step of the drafted route is one a card wrote")
-            }
-            pharmakos_operator::Undrafted::Unplaced => {
-                String::from("a part's step was not found to write its comment above")
-            }
-            pharmakos_operator::Undrafted::NoCard => {
-                String::from("a step's claim names no card of the doctrine")
-            }
-            pharmakos_operator::Undrafted::Refused(refused) => format!(
-                "the gateway refused {} with {}, so the round's own plan was never taken",
-                refused.method, refused.code
-            ),
-        }),
+        },
+    }
+}
+
+/// Why the Steward's round could not be drafted, in one sentence of English
+/// on one line, as the gateway files it (M4's `draft1`).
+#[must_use]
+pub fn undrafted_sentence(undrafted: pharmakos_operator::Undrafted) -> String {
+    match undrafted {
+        pharmakos_operator::Undrafted::Unread => {
+            String::from("the drafted text does not read once its comments are gone")
+        }
+        pharmakos_operator::Undrafted::NoRoute => String::from("the drafted text carries no route"),
+        pharmakos_operator::Undrafted::NoParts => {
+            String::from("no step of the drafted route is one a card wrote")
+        }
+        pharmakos_operator::Undrafted::Unplaced => {
+            String::from("a part's step was not found to write its comment above")
+        }
+        pharmakos_operator::Undrafted::NoCard => {
+            String::from("a step's claim names no card of the doctrine")
+        }
+        pharmakos_operator::Undrafted::Refused(refused) => format!(
+            "a call the draft made, {}, was answered {}, which no round plans for",
+            refused.method, refused.code
+        ),
     }
 }
 
