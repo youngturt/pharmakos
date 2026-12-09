@@ -377,6 +377,10 @@ pub struct StakeHoldfast {
     pub entered: bool,
     /// Where it stands on the seat's roll (S4's slice 3).
     pub roll: Roll,
+    /// A guarantor's holding covered it at the frozen tick, so it is a ward
+    /// with Vouched in force though no hand has vouched it (M4, surety;
+    /// `holdfast.md`, section 7; [`pharmakos_sim::holdfast::Wards`]).
+    pub warded: bool,
 }
 
 /// Where one of the seat's own Stakes stands on its roll at the frozen tick
@@ -398,7 +402,7 @@ impl StakeHoldfast {
     /// ([`pharmakos_sim::holdfast::grade_in_force`]).
     #[must_use]
     pub const fn grade(self) -> pharmakos_sim::holdfast::Grade {
-        pharmakos_sim::holdfast::grade_in_force(self.record(), self.joined())
+        pharmakos_sim::holdfast::grade_in_force(self.record(), self.joined(), self.warded)
     }
 
     /// Whether the network joined it to another Stake on the roll.
@@ -1033,7 +1037,8 @@ impl Scope {
     /// length-prefixed. The features and the commander widened this
     /// encoding in S1, the sightings in S2 (task `vfy2`), and the licences,
     /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
-    /// and the roll and the cables in its slice 3, and `REPORT_HASH_DOMAIN`
+    /// and the roll and the cables in its slice 3, and a Stake's ward in M4's
+    /// `sur0`, and `REPORT_HASH_DOMAIN`
     /// moved each time, so every `report_hash` moved once each time, the
     /// view's content otherwise unchanged.
     ///
@@ -1124,6 +1129,8 @@ impl Scope {
                 Roll::SetApart => 1,
                 Roll::Joined => 2,
             });
+            // M4's `sur0`: whether a guarantor's holding covers it.
+            enc.bool(facts.warded);
         }
         enc.bool(self.enters_at_once);
         // S4's slice 3: the seat's own cables, each its two ends in the

@@ -1233,8 +1233,18 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 14,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, and revision 14 the stood-down guns' draw"
+        table.revision, 15,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, and revision 15 the underwrite's time"
+    );
+    // Revision 15 (M4's `sur0`; decisions-log item 314 (2)): the underwrite
+    // press, priced as the vouch is.
+    assert_eq!(
+        table
+            .interface_times
+            .as_ref()
+            .expect("interface times")
+            .press_underwrite_ms,
+        3000
     );
     // Revision 14 (M3; decisions-log item 302 (9)): a stood-down gun's draw,
     // on the two guns that draw from the grid, and on no other kind.

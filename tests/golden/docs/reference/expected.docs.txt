@@ -629,6 +629,7 @@ gp.v1.RulesTable.InterfaceTimes
   press_vouch_ms               13  int32
   press_commission_ms          14  int32
   press_strike_ms              15  int32
+  press_underwrite_ms          16  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -1101,6 +1102,7 @@ gp.v1.PressRow.Kind
   VOUCH                            1
   COMMISSION                       2
   STRIKE                           3
+  UNDERWRITE                       4
 
 gp.v1.RulesTable.Match.FirstRound
   FIRST_ROUND_UNSPECIFIED          0

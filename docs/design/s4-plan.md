@@ -420,7 +420,7 @@ M3  gun0 ─► gun1 ─┬─► gun2 (Ledger) ─► site (traffic rule)
 M4  draft0 ─► stew0 ─► sur0 (the milestone's three contract pull requests, in that order)
     draft0 ─► draft1 ─► draft2 (the editor opens on the draft)
     stew0 ─► stew1 (the Steward in the rule list, save_doctrine)
-    sur0 ─► sur1 ─► sur2 ─► sur3 ─► sur4;  ladder2                           ─► tag v0.4.0-m4
+    sur0 (with sur1) ─► sur2 ─► sur3 ─► sur4;  ladder2                       ─► tag v0.4.0-m4
 M5  study0 ─► study1 ─┬► study2 (Ledger) ┬► study3 (Easy, library)
                       └► study4 (client) ┘                                   ─► tag v0.4.0-m5
 M6  tamp0 ─► tamp1 ─┬► tamp2 (Ledger) ┬► tamp3 (Easy, sapper)
@@ -572,12 +572,13 @@ cluster.
 | `draft2` the editor opens on the draft | `crates/client-gdext/src/editor.rs` and `godot/scripts/editor.gd` (the draft opened each Lull, each line drawn as sent, Redraft, and a lobby switch to start blank); AGENTS.md section 3 rule 4's line | two (a decoder of answers) |
 | `stew0` the Steward's wire | `gp.api.v1` (`get_steward`, `patch_doctrine` and `save_doctrine`, with their refusals) and `gp.v1.StewardCard.off`; the generated tree; `get_schema`'s and `gamectl docs`' goldens; and, because the gateway serves every method the schema declares (decisions-log item 313 (1)), the gateway's half: the three handlers beside `save_rote`, on `cache.rs`'s new-file-only path, the player's own doctrines under item 263's rule, the advisor following the player's edit, and AGENTS.md section 7's bullet naming doctrines; merged after `draft0` and before `sur0` | two (proto, the player's library write path) |
 | `stew1` the Steward in the rule list | `crates/client-gdext/src/rule_list.rs` and `godot/scripts/rule_list.gd` (doctrine cards as chips: reorder, switch off, chooser; one JSON Patch per click, as rote cards are, item 255; save under a name); `crates/verifier` (a doctrine's check: decode, structure, levels, bounds, names; it never runs one) | two (a decoder) |
-| `sur0` to `sur4` surety | proto (the press row's kind gains underwrite) and rules rows; `crates/sim/src/holdfast.rs` and `world/holdfast.rs` (the guarantor's pledge; a ward's Vouched worked out live each tick, never stored); the verifier (warnings naming the guarantor, `holdfast.md` section 7); the operator (the underwrite play; whether Easy's doctrine uses it is the lane's to decide and state); the client (the underwrite row, the ward's badge) | two each |
+| `sur0` to `sur4` surety | `sur0`: proto (the press row's kind gains underwrite; the view's `underwritten` and `guarantors`) and the rules row, and, because a press kind on the wire is a press the sim runs (decisions-log item 314 (1)), `sur1`'s sim in the same pull request: `crates/sim/src/holdfast.rs` and `world/holdfast.rs` (the guarantor's pledge; a ward's Vouched worked out live each tick, never stored); `sur2` the Ledger: the verifier (warnings naming the guarantor, `holdfast.md` section 7); the operator (the underwrite play; whether Easy's doctrine uses it is the lane's to decide and state); the client (the underwrite row, the ward's badge) | two each |
 | `ladder2` | `first.watch` and the four rungs re-written for gun cards and surety, re-recorded | one, or two with a golden |
 
 Shared files sequenced: `crates/client-gdext/src/editor.rs` and `bridge.rs` (`draft2`, then
 `stew1`'s client part); `crates/gateway/src/serve.rs` and `save.rs` (`draft0`'s save part, then
-`draft1`); `crates/operator/src/lib.rs` (`draft1`, then `sur3`). The sim is `sur1`'s alone.
+`draft1`); `crates/operator/src/lib.rs` (`draft1`, then `sur3`). The sim is `sur0`'s alone, which carries
+`sur1`'s (decisions-log item 314 (1)).
 
 **Before it.** Answered: a guarantor may be commissioned, its wards still barred until a hand
 vouches each (decisions-log item 309 (3); `holdfast.md` section 7).

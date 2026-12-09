@@ -898,7 +898,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // match's start, decisions-log item 303), which its pull request lists.
     assert_eq!(
         hex(rules().rules_hash()),
-        "7c3ce6fd9cbda856",
+        "7418825d75841a16",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

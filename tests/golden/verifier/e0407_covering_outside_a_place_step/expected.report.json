@@ -23,10 +23,10 @@
       "beginner": "\"A site covering a vent\" says where a new beacon goes, so it belongs in a place-beacon step and nowhere else."
     }
   ],
-  "report_hash": "J33VFVzep28=",
-  "rules_hash": "fDzm/Zy9qFY=",
+  "report_hash": "hKS4oAmBffA=",
+  "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "cR1KZ7Zg2ds=",
-  "verifier_version": "0.1.0-s4.10",
+  "verifier_version": "0.1.0-s4.11",
   "size_units": 1,
   "size_budget": 128
 }

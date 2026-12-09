@@ -36,6 +36,17 @@
 //! mover may cross the arc before it is read, and only from an earlier beat,
 //! so the order machines act in changes nothing.
 //!
+//! # Surety
+//!
+//! A Stake vouched by hand may be **underwritten** (M4; `holdfast.md`,
+//! section 7): the press puts [`Pressed::UNDERWRITTEN`] on its record, and
+//! the Stake is a **guarantor** while it stands. Every entered Stake of its
+//! seat inside its holding that holds no hand vouch of its own is then a
+//! **ward**, with Vouched in force. Who is a ward is worked out at each
+//! tick's end, after the network, and never stored ([`Wards`]): a ward falls
+//! on the tick after its last guarantor falls or its holding shrinks away
+//! from it. A ward is never admitted to the network ([`may_join`]).
+//!
 //! # The skipped card
 //!
 //! A card that needs a grade above the one in force at its machine's Stake is
@@ -45,7 +56,7 @@
 
 use crate::knowledge::AssetId;
 use crate::reserved::Reserved;
-use crate::tables::UnitId;
+use crate::tables::{BeaconId, UnitId};
 
 /// A grade of holdfast (`holdfast.md`, section 6). Ordered: a higher grade
 /// unlocks every word a lower one does. Additive only: an id is never reused
@@ -99,16 +110,22 @@ impl Pressed {
     /// strike takes it off.
     pub const COMMISSIONED: u8 = 2;
 
+    /// A guarantor's pledge (M4, surety): an underwrite press, at a Stake
+    /// vouched by hand (`holdfast.md`, section 7). No press takes it off.
+    pub const UNDERWRITTEN: u8 = 4;
+
     /// Every bit this build defines.
-    pub const KNOWN: u8 = Pressed::VOUCHED | Pressed::COMMISSIONED;
+    pub const KNOWN: u8 = Pressed::VOUCHED | Pressed::COMMISSIONED | Pressed::UNDERWRITTEN;
 
     /// Whether `record` holds only bits this build defines, and no
-    /// commission without the hand vouch it rests on: a record no press
-    /// could have written is refused wherever one is read back.
+    /// commission or underwrite without the hand vouch each rests on: a
+    /// record no press could have written is refused wherever one is read
+    /// back.
     #[must_use]
     pub const fn is_known(record: u8) -> bool {
         record & !Pressed::KNOWN == 0
-            && (record & Pressed::COMMISSIONED == 0 || record & Pressed::VOUCHED != 0)
+            && (record & (Pressed::COMMISSIONED | Pressed::UNDERWRITTEN) == 0
+                || record & Pressed::VOUCHED != 0)
     }
 }
 
@@ -131,21 +148,41 @@ pub const fn grade_of_record(record: u8) -> Grade {
 /// another, worked out once a tick from the whole cables
 /// ([`crate::cable::Network`]): Commissioned is in force only at a Stake on
 /// the roll that is joined; one that is not is set apart and works as
-/// Vouched (the speaking rules).
+/// Vouched (the speaking rules). `warded` is whether a guarantor's holding
+/// covers the Stake, worked out once a tick ([`Wards`]): a Stake with no
+/// hand vouch that is a ward has Vouched in force (surety, section 7).
 #[must_use]
-pub const fn grade_in_force(record: u8, joined: bool) -> Grade {
+pub const fn grade_in_force(record: u8, joined: bool, warded: bool) -> Grade {
     match grade_of_record(record) {
         Grade::Commissioned if !joined => Grade::Vouched,
+        Grade::Unkeyed if warded => Grade::Vouched,
         grade => grade,
     }
 }
 
 /// Whether a Stake whose pressed record is `record` may join the seat's
-/// network: on the roll, and Vouched in force there (slice 3 builds no
-/// surety, so Vouched in force is the hand vouch on the record).
+/// network: on the roll, and vouched by hand. Surety never admits a Stake
+/// to the network (`holdfast.md`, section 7, the price): a ward's Vouched
+/// in force does not count.
 #[must_use]
 pub const fn may_join(record: u8) -> bool {
     record & Pressed::COMMISSIONED != 0 && record & Pressed::VOUCHED != 0
+}
+
+/// Whether an underwrite may be pressed at a Stake whose pressed record is
+/// `record`: only at one vouched by hand (`holdfast.md`, section 7: one step
+/// only, so a ward, which holds no hand vouch, cannot be underwritten). The
+/// run-time twin of the Ledger's refusal.
+#[must_use]
+pub const fn may_underwrite(record: u8) -> bool {
+    record & Pressed::VOUCHED != 0
+}
+
+/// Whether a Stake whose pressed record is `record` is a guarantor while it
+/// stands: underwritten, on a hand vouch.
+#[must_use]
+pub const fn is_guarantor(record: u8) -> bool {
+    record & Pressed::UNDERWRITTEN != 0 && record & Pressed::VOUCHED != 0
 }
 
 /// Whether a commission may be pressed at a Stake whose pressed record is
@@ -255,11 +292,18 @@ pub enum Press {
     Commission,
     /// The strike: off the seat's roll (S4's slice 3).
     Strike,
+    /// The underwrite: a guarantor's pledge (M4, surety).
+    Underwrite,
 }
 
 impl Press {
     /// Every kind, in ascending id order.
-    pub const ALL: [Press; 3] = [Press::Vouch, Press::Commission, Press::Strike];
+    pub const ALL: [Press; 4] = [
+        Press::Vouch,
+        Press::Commission,
+        Press::Strike,
+        Press::Underwrite,
+    ];
 
     /// The `gp.v1.PressRow.Kind` wire value.
     #[must_use]
@@ -268,6 +312,7 @@ impl Press {
             Press::Vouch => 1,
             Press::Commission => 2,
             Press::Strike => 3,
+            Press::Underwrite => 4,
         }
     }
 
@@ -280,13 +325,14 @@ impl Press {
             .find(|press| i32::from(press.id()) == value)
     }
 
-    /// The bit of the pressed record the press writes: sets for a vouch and a
-    /// commission, clears for a strike.
+    /// The bit of the pressed record the press writes: sets for a vouch, a
+    /// commission and an underwrite, clears for a strike.
     #[must_use]
     pub const fn bit(self) -> u8 {
         match self {
             Press::Vouch => Pressed::VOUCHED,
             Press::Commission | Press::Strike => Pressed::COMMISSIONED,
+            Press::Underwrite => Pressed::UNDERWRITTEN,
         }
     }
 
@@ -294,7 +340,7 @@ impl Press {
     #[must_use]
     pub const fn applied(self, record: u8) -> u8 {
         match self {
-            Press::Vouch | Press::Commission => record | self.bit(),
+            Press::Vouch | Press::Commission | Press::Underwrite => record | self.bit(),
             Press::Strike => record & !self.bit(),
         }
     }
@@ -324,6 +370,100 @@ impl VouchedBy {
             VouchedBy::Press => 1,
             VouchedBy::Setting => 2,
         }
+    }
+}
+
+/// One row whose ward-ness a pass changed ([`Wards::changes`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WardChange {
+    /// The row is a ward now: `by` is the lowest-id guarantor that covers it.
+    Covered {
+        /// The beacon row.
+        row: usize,
+        /// The guarantor that covers it, lowest id first.
+        by: BeaconId,
+    },
+    /// The row was a ward and no guarantor covers it now: `was` covered it.
+    Dropped {
+        /// The beacon row.
+        row: usize,
+        /// The guarantor that covered it at the last pass.
+        was: BeaconId,
+    },
+}
+
+/// Who is a ward, as the last tick's end worked it out (M4, surety;
+/// `holdfast.md`, section 7): for each beacon row, the lowest-id guarantor
+/// whose holding covers it, or `None`. Derived from the pressed records, the
+/// Ledger's entry, the beacons' places and the holdings, so never hashed or
+/// saved: a restore works it out again, as it does the network
+/// ([`crate::cable::Network`]).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Wards {
+    /// Each beacon row's cover.
+    cover: Reserved<Option<BeaconId>>,
+    /// Each beacon row's cover as the last pass left it, held from the start
+    /// of a pass ([`Wards::begin`]) to its [`Wards::changes`] read, and empty
+    /// between passes, so it is never state.
+    before: Reserved<Option<BeaconId>>,
+}
+
+impl Wards {
+    /// Room for `beacon_rows` beacon rows, as the world's one statement of its
+    /// tables' rooms gives it.
+    pub fn reserve(&mut self, beacon_rows: u32) {
+        let rows = crate::math::index::row(beacon_rows);
+        self.cover.reserve_total(rows);
+        self.before.reserve_total(rows);
+    }
+
+    /// Whether the beacon at row `index` was a ward at the last tick's end.
+    #[must_use]
+    pub fn is_warded(&self, index: usize) -> bool {
+        self.cover(index).is_some()
+    }
+
+    /// The lowest-id guarantor that covered the beacon at row `index` at the
+    /// last tick's end, or `None` for one no guarantor covered.
+    #[must_use]
+    pub fn cover(&self, index: usize) -> Option<BeaconId> {
+        self.cover.get(index).copied().flatten()
+    }
+
+    /// Start a pass over `rows` beacon rows: the last pass's covers are kept
+    /// for [`Wards::changes`], and every row starts uncovered.
+    pub(crate) fn begin(&mut self, rows: usize) {
+        self.before.clear();
+        self.before.extend_from_slice(&self.cover);
+        self.cover.clear();
+        self.cover.resize(rows, None);
+    }
+
+    /// Say `guarantor` covers row `index`: the lower id is kept.
+    pub(crate) fn cover_with(&mut self, index: usize, guarantor: BeaconId) {
+        if let Some(slot) = self.cover.get_mut(index)
+            && slot.is_none_or(|held| guarantor < held)
+        {
+            *slot = Some(guarantor);
+        }
+    }
+
+    /// Each row whose ward-ness this pass changed, in row order. A row that
+    /// stays a ward under another guarantor is no change.
+    pub(crate) fn changes(&self) -> impl Iterator<Item = WardChange> + '_ {
+        self.cover.iter().enumerate().filter_map(|(row, now)| {
+            let was = self.before.get(row).copied().flatten();
+            match (was, *now) {
+                (None, Some(by)) => Some(WardChange::Covered { row, by }),
+                (Some(was), None) => Some(WardChange::Dropped { row, was }),
+                _ => None,
+            }
+        })
+    }
+
+    /// End a pass: the last pass's covers are dropped.
+    pub(crate) fn forget_before(&mut self) {
+        self.before.clear();
     }
 }
 
@@ -372,11 +512,20 @@ pub enum HoldfastDrop {
     /// every structure the world can stand, so no run reaches it; a counted
     /// reason, never a silent one, in case that bound ever moves.
     SkipRoom,
+    /// A surety pass could not read a row it needed: a guarantor's or a
+    /// ward's seat, id, record, place or holding, or a guarantor's id as an
+    /// asset. The pass reads only rows of the table and covers only with a
+    /// standing beacon's id, so no run reaches it; counted, never silent.
+    WardUnread,
 }
 
 impl HoldfastDrop {
     /// Every reason, in id order.
-    pub const ALL: [HoldfastDrop; 2] = [HoldfastDrop::ChallengeRoom, HoldfastDrop::SkipRoom];
+    pub const ALL: [HoldfastDrop; 3] = [
+        HoldfastDrop::ChallengeRoom,
+        HoldfastDrop::SkipRoom,
+        HoldfastDrop::WardUnread,
+    ];
 
     /// The reason's slot in [`HoldfastTable::drops`].
     #[must_use]
@@ -384,6 +533,7 @@ impl HoldfastDrop {
         match self {
             HoldfastDrop::ChallengeRoom => 0,
             HoldfastDrop::SkipRoom => 1,
+            HoldfastDrop::WardUnread => 2,
         }
     }
 
@@ -393,6 +543,7 @@ impl HoldfastDrop {
         match self {
             HoldfastDrop::ChallengeRoom => "challenge_room",
             HoldfastDrop::SkipRoom => "skip_room",
+            HoldfastDrop::WardUnread => "ward_unread",
         }
     }
 }
@@ -423,7 +574,7 @@ pub struct HoldfastTable {
     challenge_room: usize,
     skips: Reserved<SkipRow>,
     skip_room: usize,
-    drops: [u64; 2],
+    drops: [u64; 3],
 }
 
 impl HoldfastTable {
@@ -441,7 +592,7 @@ impl HoldfastTable {
             challenge_room,
             skips: Reserved::with_capacity(machines),
             skip_room: machines,
-            drops: [0; 2],
+            drops: [0; 3],
         };
         table.entered.extend(core::iter::repeat_n(0, seats));
         table
@@ -639,11 +790,11 @@ impl HoldfastTable {
     /// How many drops of each reason, by [`HoldfastDrop::slot`]: never hashed
     /// or saved.
     #[must_use]
-    pub const fn drops(&self) -> [u64; 2] {
+    pub const fn drops(&self) -> [u64; 3] {
         self.drops
     }
 
-    fn count(&mut self, reason: HoldfastDrop) {
+    pub(crate) fn count(&mut self, reason: HoldfastDrop) {
         if let Some(slot) = self.drops.get_mut(reason.slot()) {
             *slot = slot.saturating_add(1);
         }
@@ -734,11 +885,14 @@ mod tests {
 
     #[test]
     fn a_record_with_a_vouch_is_vouched_and_one_without_is_unkeyed() {
-        assert_eq!(grade_in_force(0, false), Grade::Unkeyed);
-        assert_eq!(grade_in_force(Pressed::VOUCHED, false), Grade::Vouched);
+        assert_eq!(grade_in_force(0, false, false), Grade::Unkeyed);
+        assert_eq!(
+            grade_in_force(Pressed::VOUCHED, false, false),
+            Grade::Vouched
+        );
         assert!(Grade::Vouched > Grade::Unkeyed);
         assert!(Pressed::is_known(Pressed::VOUCHED));
-        assert!(!Pressed::is_known(4), "a bit this build does not define");
+        assert!(!Pressed::is_known(8), "a bit this build does not define");
         assert!(
             !Pressed::is_known(Pressed::COMMISSIONED),
             "a commission with no hand vouch under it is no record a press writes"
@@ -750,13 +904,16 @@ mod tests {
         let record = Pressed::VOUCHED | Pressed::COMMISSIONED;
         assert!(Pressed::is_known(record));
         assert_eq!(grade_of_record(record), Grade::Commissioned);
-        assert_eq!(grade_in_force(record, true), Grade::Commissioned);
+        assert_eq!(grade_in_force(record, true, false), Grade::Commissioned);
         assert_eq!(
-            grade_in_force(record, false),
+            grade_in_force(record, false, false),
             Grade::Vouched,
             "set apart, it works as Vouched"
         );
-        assert_eq!(grade_in_force(Pressed::VOUCHED, true), Grade::Vouched);
+        assert_eq!(
+            grade_in_force(Pressed::VOUCHED, true, false),
+            Grade::Vouched
+        );
         assert!(may_join(record));
         assert!(!may_join(Pressed::VOUCHED));
         assert!(may_commission(Pressed::VOUCHED));
@@ -775,8 +932,89 @@ mod tests {
         );
         for press in Press::ALL {
             assert_eq!(Press::of_wire(i32::from(press.id())), Some(press));
+            assert_eq!(
+                pharmakos_proto::gp::v1::press_row::Kind::try_from(i32::from(press.id()))
+                    .map(|kind| kind.as_str_name()),
+                Ok(match press {
+                    Press::Vouch => "VOUCH",
+                    Press::Commission => "COMMISSION",
+                    Press::Strike => "STRIKE",
+                    Press::Underwrite => "UNDERWRITE",
+                }),
+                "the sim's press and the wire's kind share an id"
+            );
         }
         assert_eq!(Press::of_wire(0), None);
+    }
+
+    #[test]
+    fn a_ward_has_vouched_in_force_and_nothing_more() {
+        assert_eq!(grade_in_force(0, false, true), Grade::Vouched);
+        assert_eq!(
+            grade_in_force(0, true, true),
+            Grade::Vouched,
+            "a ward is never joined into Commissioned"
+        );
+        assert_eq!(
+            grade_in_force(Pressed::VOUCHED | Pressed::COMMISSIONED, true, true),
+            Grade::Commissioned,
+            "a Stake vouched by hand keeps its own grade"
+        );
+        assert!(!may_join(0), "surety never admits a Stake to the network");
+        assert!(!may_commission(0));
+    }
+
+    #[test]
+    fn an_underwrite_rests_on_a_hand_vouch_and_holds() {
+        assert!(may_underwrite(Pressed::VOUCHED));
+        assert!(
+            !may_underwrite(0),
+            "one step only: a ward has no hand vouch"
+        );
+        let record = Press::Underwrite.applied(Pressed::VOUCHED);
+        assert!(Pressed::is_known(record));
+        assert!(is_guarantor(record));
+        assert!(Press::Underwrite.holds(record));
+        assert_eq!(grade_of_record(record), Grade::Vouched);
+        assert!(
+            !Pressed::is_known(Pressed::UNDERWRITTEN),
+            "an underwrite with no hand vouch under it is no record a press writes"
+        );
+        assert!(!is_guarantor(Pressed::UNDERWRITTEN));
+        assert_eq!(
+            Press::Strike.applied(Press::Commission.applied(record)),
+            record,
+            "a strike takes the commission off and leaves the pledge"
+        );
+    }
+
+    #[test]
+    fn a_pass_keeps_the_lowest_guarantor_and_names_each_change_once() {
+        let (three, five, nine) = (BeaconId::new(3), BeaconId::new(5), BeaconId::new(9));
+        let mut wards = Wards::default();
+        wards.reserve(4);
+        wards.begin(4);
+        wards.cover_with(1, nine);
+        wards.cover_with(1, three);
+        wards.cover_with(1, nine);
+        wards.cover_with(2, five);
+        assert_eq!(wards.cover(1), Some(three));
+        assert!(!wards.is_warded(0));
+        assert_eq!(
+            wards.changes().collect::<Vec<_>>(),
+            [
+                WardChange::Covered { row: 1, by: three },
+                WardChange::Covered { row: 2, by: five }
+            ]
+        );
+        wards.forget_before();
+        wards.begin(4);
+        wards.cover_with(1, nine);
+        assert_eq!(
+            wards.changes().collect::<Vec<_>>(),
+            [WardChange::Dropped { row: 2, was: five }],
+            "a ward still covered by another guarantor is no change"
+        );
     }
 
     #[test]

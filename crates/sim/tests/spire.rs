@@ -567,6 +567,11 @@ const GROWS: &[&str] = &[
     "sim:mandate.rs::stands_inside_sphere",
     "sim:world.rs::queue_target",
     "sim:world/site.rs::check_wall",
+    // M4, surety (`holdfast.md`, section 7): a guarantor's holding is its
+    // sphere grown by a Spire, as the ground it holds is, so a ward outside
+    // it falls when the Spire is lost.
+    "sim:world/holdfast.rs::covers",
+    "sim:world/holdfast.rs::surety_pass",
     "gateway:surface/planning.rs::sized_wall",
     // The gateway's composition of a Build target on one column, judged by
     // the mandate's own test (decisions-log item 243).

@@ -740,6 +740,11 @@ pub struct World {
     /// from the voxels, the cables and the pressed records, so never hashed
     /// or saved; a restore works it out again.
     network: crate::cable::Network,
+    /// Who is a ward, as the last tick's end worked it out (M4, surety;
+    /// [`crate::holdfast::Wards`]). Derived from the pressed records, the
+    /// Ledger's entry, the beacons' places and the guarantors' holdings, so
+    /// never hashed or saved; a restore works it out again.
+    wards: crate::holdfast::Wards,
     /// Every mark a seat's machines have posted ([`crate::marks::MarkTable`];
     /// S4's slice 3). Hashed state, as a block after the targets' cable
     /// ends, and carried by the snapshot.
@@ -1737,6 +1742,7 @@ impl World {
             ),
             cables: crate::cable::CableTable::with_capacity(cable_room_of(config.seats)),
             network: crate::cable::Network::default(),
+            wards: crate::holdfast::Wards::default(),
             marks: crate::marks::MarkTable::with_room(config.seats),
             stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
@@ -2035,6 +2041,7 @@ impl World {
         let cables = cable_room_of(self.seats.len());
         self.cables.reserve_rows(cables);
         self.network.reserve(self.beacon_limit, cables);
+        self.wards.reserve(self.beacon_limit);
         self.marks.reserve_for(self.seats.len());
         self.reserve_route_zones();
     }
@@ -10729,7 +10736,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "7c3ce6fd9cbda856",
+            "7418825d75841a16",
             "the committed table's rules hash is the one every golden names"
         );
     }

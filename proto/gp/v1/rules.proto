@@ -320,6 +320,12 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_strike_ms = 15;            // 3000
+
+    // An underwrite press (`kind: UNDERWRITE`; M4, surety; holdfast.md,
+    // section 7), priced as the vouch is.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    int32 press_underwrite_ms = 16;        // 3000
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read

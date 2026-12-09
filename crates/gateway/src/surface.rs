@@ -3237,6 +3237,11 @@ impl Surface {
             | EventKind::CableLaid
             | EventKind::StakeSetApart
             | EventKind::StakeJoined
+            // M4: surety's pledge and its wards are their seat's alone, as
+            // the roll is (`holdfast.md`, section 13).
+            | EventKind::StakeUnderwritten
+            | EventKind::WardCovered
+            | EventKind::WardDropped
             // M3: a blast that hit the seat's own is its seat's alone, as its
             // friendly fire is (decisions-log item 301 (4)).
             | EventKind::BlastHitOwn => event.seat.map(Audience::Private).ok_or_else(|| {
@@ -4819,6 +4824,7 @@ fn push_own_licence_facts(
                 (true, false) => pharmakos_verifier::Roll::SetApart,
                 (true, true) => pharmakos_verifier::Roll::Joined,
             },
+            warded: world.is_warded(beacon),
         };
         scope.set_holdfast(&name, facts).map_err(refused)?;
     }
@@ -5932,9 +5938,12 @@ mod tests {
         //
         // Plus M3's `blast_hit_own` (decisions-log item 302 (7)): a seat's
         // own gun's shell landing on its own.
+        //
+        // Plus M4's three, `stake_underwritten`, `ward_covered` and
+        // `ward_dropped` (decisions-log item 314 (4)): a seat's own surety.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),

@@ -498,6 +498,84 @@ fn visible_entities<V: Vision>(
     Ok(out)
 }
 
+/// A listed beacon's trust (S4's slice 2; `holdfast.md`, section 13): its
+/// grade in force to every viewer, and the hollow mark and the pip to its own
+/// seat alone.
+///
+/// # Errors
+///
+/// `INTERNAL` when the sim has no grade or pressed record for a beacon the
+/// view lists, or names no seat of the match for it.
+fn holdfast_of(
+    world: &World,
+    viewer: Viewer,
+    owner: u8,
+    beacon: BeaconId,
+) -> Result<Holdfast, Error> {
+    let in_force = world
+        .grade_in_force(beacon)
+        .ok_or_else(|| Error::internal("a beacon the view lists has no grade in force"))?;
+    // The hollow mark and the pip are the beacon's own seat's alone; an
+    // enemy is told the grade in force and nothing else of its trust.
+    let (pressed, entered) = if private_to(viewer, Some(owner)) {
+        let record = world
+            .pressed_grade(beacon)
+            .ok_or_else(|| Error::internal("a beacon the view lists has no pressed record"))?;
+        let entered = if record >= pharmakos_sim::holdfast::Grade::Vouched {
+            None
+        } else {
+            Some(world.is_entered(beacon).ok_or_else(|| {
+                Error::internal("a beacon the view lists names no seat of the match")
+            })?)
+        };
+        ((record > in_force).then_some(record), entered)
+    } else {
+        (None, None)
+    };
+    Ok(Holdfast {
+        in_force,
+        pressed,
+        entered,
+    })
+}
+
+/// What the beacon's own seat is told of a Stake's surety (M4, `sur0`;
+/// decisions-log item 314 (5)): `underwritten` on a guarantor, and on a ward
+/// the guarantors that cover it, by the viewer's own names.
+///
+/// # Errors
+///
+/// `INTERNAL` when the sim names a guarantor with no beacon row, or as
+/// [`ViewFeed::beacon_name`].
+fn surety_fields(
+    views: &mut ViewFeed,
+    world: &World,
+    viewer: Viewer,
+    beacon: BeaconId,
+) -> Result<Vec<(String, Json)>, Error> {
+    let mut surety = Vec::new();
+    if world.is_guarantor(beacon) {
+        surety.push((String::from("underwritten"), Json::Bool(true)));
+    }
+    let guarantors = world.guarantors_of(beacon);
+    if !guarantors.is_empty() {
+        let mut names = Vec::with_capacity(guarantors.len());
+        for guarantor in guarantors {
+            let row = world
+                .beacons()
+                .row_of(guarantor)
+                .map_err(|_| Error::internal("the sim named a guarantor with no beacon row"))?;
+            names.push(Json::String(views.beacon_name(
+                viewer,
+                world,
+                row.index(),
+            )?));
+        }
+        surety.push((String::from("guarantors"), Json::Array(names)));
+    }
+    Ok(surety)
+}
+
 /// The beacons of [`visible_entities`], in table order.
 ///
 /// # Errors
@@ -535,26 +613,7 @@ fn visible_beacons<V: Vision>(
             None
         };
         let beacon = BeaconId::new(id);
-        let in_force = world
-            .grade_in_force(beacon)
-            .ok_or_else(|| Error::internal("a beacon the view lists has no grade in force"))?;
-        // The hollow mark and the pip are the beacon's own seat's alone; an
-        // enemy is told the grade in force and nothing else of its trust.
-        let (pressed, entered) = if private_to(viewer, Some(owner)) {
-            let record = world
-                .pressed_grade(beacon)
-                .ok_or_else(|| Error::internal("a beacon the view lists has no pressed record"))?;
-            let entered = if record >= pharmakos_sim::holdfast::Grade::Vouched {
-                None
-            } else {
-                Some(world.is_entered(beacon).ok_or_else(|| {
-                    Error::internal("a beacon the view lists names no seat of the match")
-                })?)
-            };
-            ((record > in_force).then_some(record), entered)
-        } else {
-            (None, None)
-        };
+        let holdfast = holdfast_of(world, viewer, owner, beacon)?;
         // A seat's core is its one armed beacon (`beacon.core_weapon`), a
         // gun with no arc whose reach every viewer that sees it is told
         // (decisions-log items 299 and 307).
@@ -567,11 +626,7 @@ fn visible_beacons<V: Vision>(
             } else {
                 None
             },
-            holdfast: Some(Holdfast {
-                in_force,
-                pressed,
-                entered,
-            }),
+            holdfast: Some(holdfast),
             ..Condition::default()
         };
         // The viewer's own name for it: a seat's own `b_NN`, anybody else's
@@ -600,6 +655,15 @@ fn visible_beacons<V: Vision>(
                     Json::Number(radius.to_string()),
                 ),
             );
+        }
+        // Surety (M4; `holdfast.md`, section 7): a guarantor's mark and a
+        // ward's guarantors are the beacon's own seat's alone, as the hollow
+        // mark is.
+        if private_to(viewer, Some(owner)) {
+            let surety = surety_fields(views, world, viewer, beacon)?;
+            if let Json::Object(entries) = &mut listed {
+                entries.extend(surety);
+            }
         }
         let asset = if armed {
             Some(asset_of(pharmakos_sim::knowledge::AssetId::of_beacon(

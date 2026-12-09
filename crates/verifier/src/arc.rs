@@ -810,18 +810,19 @@ impl Written<'_> {
             let Some(ordinal) = snapshot.beacon_ordinal.get(row).copied() else {
                 continue;
             };
-            let joined = self
+            let facts = self
                 .scope
-                .holdfast(&pharmakos_sim::tables::own_beacon_name(ordinal))
-                .joined();
+                .holdfast(&pharmakos_sim::tables::own_beacon_name(ordinal));
             let here =
                 |beacon: Option<Column>| beacon.is_none_or(|column| id_of(column) == Some(*id));
-            let mut grade = pharmakos_sim::holdfast::grade_in_force(record, joined);
+            let mut grade =
+                pharmakos_sim::holdfast::grade_in_force(record, facts.joined(), facts.warded);
             // A vouch is the one row that may raise a Stake to a grade that
             // wakes a card firing on the seat's own units; Commissioned wakes
             // only marks (`no_card_that_may_fire_on_its_own_needs_more_than_vouched`).
-            // Surety, which raises a guarantor's wards, must be read here
-            // when it is built (`holdfast.md`, section 7).
+            // A ward at the frozen tick is read through its facts above; an
+            // underwrite this playbook plans is read by the Ledger's surety
+            // check (`sur2`; `holdfast.md`, section 7).
             if self.vouches.iter().any(|vouch| here(*vouch)) {
                 grade = grade.max(Grade::Vouched);
             }

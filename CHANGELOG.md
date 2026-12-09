@@ -45,6 +45,16 @@ section collects what lands, and the next tag's own pull request renames it to t
 - The save is format version 11: `doctrines` may hold the human seat's. A version-10 or older
   save still loads, its human seat advised by Easy's own.
 
+### Surety (M4)
+
+- A Keybearer may now underwrite a Stake it has vouched by hand: a press row of kind
+  `UNDERWRITE`, 3 s on site. The Stake becomes a guarantor, and every entered Stake of the
+  seat inside its holding that no hand has vouched has Vouched in force while any guarantor
+  covering it stands. A ward never joins the cable network and cannot be commissioned or
+  underwritten. The feed tells the seat when a pledge is pressed, when a Stake becomes a ward
+  and when it loses its cover; the view tells it which of its Stakes are guarantors and each
+  ward's guarantors. Rules revision 15 adds `interface_times.press_underwrite_ms`.
+
 ## 0.4.0-m3
 
 S4's third milestone build (decisions-log items 298 to 310). **Every gun now fires by its cards**,

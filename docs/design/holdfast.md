@@ -213,6 +213,14 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
   Surety buys Challenge for a whole cluster with one walk; the network is only for Stakes a hand
   has vouched one by one. The guarantor itself may be commissioned, since a hand vouched it
   (decisions-log item 309 (3)).
+- **As built** (`sur0`, decisions-log item 314). The pledge is the press row's `underwrite`
+  kind, priced by its own rules row; a pledge at a Stake no hand has vouched fails
+  `not_vouched_by_hand`. A ward is worked out at each tick's end, after the cable pass, from the
+  guarantors that stand: a guarantor that is dark still covers, as "standing" says. The feed
+  tells a seat, at the Stake's place, when it becomes a ward (`ward_covered`) and when it loses
+  its last cover (`ward_dropped`); the view tells the seat its guarantors and each ward's
+  guarantors by name. An enemy is told only the grade in force (section 13). The recap's line
+  that names a fallen guarantor and its dropped wards is the client's lane, `sur4`.
 - **The price on radio.** Point 57's price as put, that "that Stake and the ones it covers can
   then never join the radio network", stands for radio until the radio batch says otherwise (the
   main session's reading; section 20).

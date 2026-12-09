@@ -458,6 +458,7 @@ fn entered(scope: Scope) -> Scope {
                 vouched: false,
                 entered: true,
                 roll: Roll::Off,
+                warded: false,
             },
         )
         .expect("the core is in the scope")

@@ -478,7 +478,11 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// mortar whose blast reaches the seat's own is noted (`I0008`), the Fix
 /// installs the gun's kin rote, and the arc warnings' and `W0504`/`W0505`'s
 /// words name the gun. Its reports are not comparable with `0.1.0-s4.9`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.10";
+/// `0.1.0-s4.11` reads a Stake that is a ward as Vouched in force and prices
+/// the underwrite press (M4's `sur0`; decisions-log item 314 (6)): a card
+/// `0.1.0-s4.10` warned would be skipped at a ward now runs. Its reports are
+/// not comparable with `0.1.0-s4.10`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.11";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

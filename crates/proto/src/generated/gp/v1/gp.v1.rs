@@ -714,8 +714,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow".into()
 /// changes nothing.
 ///
 /// Every kind of press shares this row. Slice 2 builds the vouch; slice 3
-/// the commission and the strike; the underwrite and the oath arrive with
-/// later stages, each a value added at the end of `Kind`.
+/// the commission and the strike; M4 the underwrite (surety); the oath
+/// arrives with a later stage, a value added at the end of `Kind`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PressRow {
     /// Which press. Required.
@@ -752,6 +752,21 @@ pub mod press_row {
         /// the seat's roll. A beacon not on the roll is struck by nothing: the
         /// press commits and changes nothing.
         Strike = 3,
+        /// The underwrite (M4, surety; holdfast.md, section 7): the Keybearer
+        /// pledges the beacon as a guarantor. From the end of the tick it is
+        /// pressed, every entered Stake of the seat that stands inside the
+        /// guarantor's holding (its sphere, grown by a Resonance Spire as the
+        /// ground it holds is) and holds no hand vouch of its own is a ward:
+        /// Vouched is in force there with no walk, worked out live at each
+        /// tick's end and never stored, so a ward falls on the tick after its
+        /// last guarantor falls or its holding shrinks away from it. Only a
+        /// beacon vouched by hand may underwrite: one whose record holds no hand
+        /// vouch, a ward among them, fails its step with the reason
+        /// `not_vouched_by_hand` and presses nothing, so every Stake is at most
+        /// one step from a hand. A ward is never admitted to the network: a
+        /// commission still needs a hand vouch. An underwrite holds while the
+        /// beacon stands; no press takes it off.
+        Underwrite = 4,
     }
     impl Kind {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -764,6 +779,7 @@ pub mod press_row {
                 Self::Vouch => "VOUCH",
                 Self::Commission => "COMMISSION",
                 Self::Strike => "STRIKE",
+                Self::Underwrite => "UNDERWRITE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -773,6 +789,7 @@ pub mod press_row {
                 "VOUCH" => Some(Self::Vouch),
                 "COMMISSION" => Some(Self::Commission),
                 "STRIKE" => Some(Self::Strike),
+                "UNDERWRITE" => Some(Self::Underwrite),
                 _ => None,
             }
         }
@@ -4437,6 +4454,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 3000
         #[prost(int32, tag="15")]
         pub press_strike_ms: i32,
+        /// An underwrite press (`kind: UNDERWRITE`; M4, surety; holdfast.md,
+        /// section 7), priced as the vouch is.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 3000
+        #[prost(int32, tag="16")]
+        pub press_underwrite_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";

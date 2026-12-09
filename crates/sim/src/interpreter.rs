@@ -373,6 +373,7 @@ pub struct InterfaceTimes {
     press_vouch: i32,
     press_commission: i32,
     press_strike: i32,
+    press_underwrite: i32,
 }
 
 impl InterfaceTimes {
@@ -438,6 +439,10 @@ impl InterfaceTimes {
                 times.press_commission_ms,
             )?,
             press_strike: rate("interface_times.press_strike_ms", times.press_strike_ms)?,
+            press_underwrite: rate(
+                "interface_times.press_underwrite_ms",
+                times.press_underwrite_ms,
+            )?,
         })
     }
 
@@ -717,6 +722,7 @@ impl Row {
                 crate::holdfast::Press::Vouch => i64::from(times.press_vouch),
                 crate::holdfast::Press::Commission => i64::from(times.press_commission),
                 crate::holdfast::Press::Strike => i64::from(times.press_strike),
+                crate::holdfast::Press::Underwrite => i64::from(times.press_underwrite),
             },
             Row::Settings {
                 fields, targets, ..
@@ -1547,6 +1553,7 @@ fn compile_row(
                 Ok(gp::v1::press_row::Kind::Vouch) => crate::holdfast::Press::Vouch,
                 Ok(gp::v1::press_row::Kind::Commission) => crate::holdfast::Press::Commission,
                 Ok(gp::v1::press_row::Kind::Strike) => crate::holdfast::Press::Strike,
+                Ok(gp::v1::press_row::Kind::Underwrite) => crate::holdfast::Press::Underwrite,
                 Ok(gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     return Err(PlanError::UnsetEnum("press.kind"));
                 }
