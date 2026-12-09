@@ -3350,11 +3350,12 @@ func _check_the_opponents(failures: Array[String]) -> void:
 	lobby._toggle_opponent_words()
 	if not lobby._opponent_words.visible or lobby._opponent_words.text != lobby.opponent_words():
 		failures.append("Open did not show the chosen opponent's words")
-	if not lobby.new_match_line().ends_with("\t1:bastion\n"):
+	# The human seat's own Steward plays `first.watch` (M4's `draft1`), beside the built-in seat's.
+	if not lobby.new_match_line().ends_with("\t0:first.watch,1:bastion\n"):
 		failures.append("New match writes `%s`, not Bastion at the built-in seat" % lobby.new_match_line().strip_edges())
 	lobby._opponent.select(0)
-	if lobby.new_match_line().split("\t").size() != 8:
-		failures.append("Easy's own writes a ninth field: `%s`" % lobby.new_match_line().strip_edges())
+	if lobby.new_match_line().split("\t").size() != 9 or not lobby.new_match_line().ends_with("\t0:first.watch\n"):
+		failures.append("Easy's own writes a doctrine at a built-in seat: `%s`" % lobby.new_match_line().strip_edges())
 	# A listing that failed leaves Easy's own alone and says why; a listing that left files out
 	# says them in the template list's words.
 	lobby.take_opponents({"failed": "a reason"})
