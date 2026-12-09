@@ -3061,6 +3061,63 @@ impl ::prost::Name for GetSafePlanResponse {
 const NAME: &'static str = "GetSafePlanResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetSafePlanResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetSafePlanResponse".into() }}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetStewardDraftRequest {
+}
+impl ::prost::Name for GetStewardDraftRequest {
+const NAME: &'static str = "GetStewardDraftRequest";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardDraftRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardDraftRequest".into() }}
+/// The round a seat's own Steward drafted for it (M4; s4-plan.md section 8.6).
+/// What the editor opens on in a Lull; the player reads why, edits and seals.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetStewardDraftResponse {
+    /// The whole drafted playbook, JSONC. The gateway files a draft only when
+    /// this text is a playbook it reads (within the playbook's size bound, with
+    /// a canonical form), so the seat can verify and submit it as it stands.
+    #[prost(string, tag="1")]
+    pub playbook_jsonc: ::prost::alloc::string::String,
+    /// One entry per part the Steward wrote (a route step, a handler, a
+    /// beacon's settings, a rote it installs), in the order the Steward gave
+    /// them. The gateway files a draft only when it has at least one part, every
+    /// part names its card and its reason, and every pointer names a part of
+    /// `playbook_jsonc` as written (RFC 6901, read literally), no two parts the
+    /// same.
+    #[prost(message, repeated, tag="2")]
+    pub parts: ::prost::alloc::vec::Vec<StewardDraftPart>,
+    /// The id of the doctrine the Steward played (a library file's stem, or the
+    /// player's own once S4's `stew1` saves one), as `DoctrineSummary.id` names
+    /// it.
+    #[prost(string, tag="3")]
+    pub doctrine_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for GetStewardDraftResponse {
+const NAME: &'static str = "GetStewardDraftResponse";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetStewardDraftResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetStewardDraftResponse".into() }}
+/// One part of a Steward's draft, and the card that wrote it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StewardDraftPart {
+    /// The part's JSON Pointer in the draft's playbook.
+    #[prost(string, tag="1")]
+    pub pointer: ::prost::alloc::string::String,
+    /// The card that wrote it, named as `InstantiateTemplateResponse.why_card`
+    /// names one: its place in the doctrine from 1, a pool's card as the pool's
+    /// place and the card's own ("2.3"), then its label quoted when it has one
+    /// (`4, "raid"`, `2.3, "cover seams"`).
+    #[prost(string, tag="2")]
+    pub card: ::prost::alloc::string::String,
+    /// Why, in one sentence of English, as the editor draws it beside the part.
+    ///
+    /// PLACEHOLDER: the wording — owner, S6, the operator's, from the one string
+    /// table.
+    #[prost(string, tag="3")]
+    pub line: ::prost::alloc::string::String,
+}
+impl ::prost::Name for StewardDraftPart {
+const NAME: &'static str = "StewardDraftPart";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StewardDraftPart".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StewardDraftPart".into() }}
 // =============================================================================
 // Commit
 // =============================================================================
@@ -4133,6 +4190,16 @@ pub enum Method {
     /// world and steps nothing (AGENTS.md section 3 rule 2). The calling seat's
     /// own Sentries only.
     ComposeTurnSentry = 66,
+    /// "get_steward_draft" — the round the calling seat's own Steward drafted
+    /// for it this Lull: a whole playbook, and for each part of it the JSON
+    /// Pointer of the part, the doctrine card that wrote it and one sentence of
+    /// why (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). Advice
+    /// and never an order: nothing seals a draft, and a seat seals what it
+    /// submits. NOT_FOUND when its Steward drafted nothing this Lull. Not
+    /// "get_draft", which is one of the seat's own saved drafts. PHASE_CLOSED
+    /// outside a Lull, as the planning methods are. The seat's own only: no
+    /// advisor's token reads it.
+    GetStewardDraft = 67,
     // --- Commit --------------------------------------------------------------
 
     /// "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -4219,6 +4286,7 @@ impl Method {
             Self::ComposeBuildTarget => "METHOD_COMPOSE_BUILD_TARGET",
             Self::ComposeRecycleStructure => "METHOD_COMPOSE_RECYCLE_STRUCTURE",
             Self::ComposeTurnSentry => "METHOD_COMPOSE_TURN_SENTRY",
+            Self::GetStewardDraft => "METHOD_GET_STEWARD_DRAFT",
             Self::SubmitPlan => "METHOD_SUBMIT_PLAN",
             Self::SetReady => "METHOD_SET_READY",
             Self::GetSegmentFeed => "METHOD_GET_SEGMENT_FEED",
@@ -4266,6 +4334,7 @@ impl Method {
             "METHOD_COMPOSE_BUILD_TARGET" => Some(Self::ComposeBuildTarget),
             "METHOD_COMPOSE_RECYCLE_STRUCTURE" => Some(Self::ComposeRecycleStructure),
             "METHOD_COMPOSE_TURN_SENTRY" => Some(Self::ComposeTurnSentry),
+            "METHOD_GET_STEWARD_DRAFT" => Some(Self::GetStewardDraft),
             "METHOD_SUBMIT_PLAN" => Some(Self::SubmitPlan),
             "METHOD_SET_READY" => Some(Self::SetReady),
             "METHOD_GET_SEGMENT_FEED" => Some(Self::GetSegmentFeed),

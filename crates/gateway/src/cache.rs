@@ -132,8 +132,10 @@ pub struct Header {
     pub first_round: pharmakos_sim::holdfast::FirstRound,
     /// The rules table's hash.
     pub rules_hash: u64,
-    /// The doctrines the match's built-in seats play, each its seat, id,
-    /// fingerprint and canonical text (S4's `seat1`, decisions-log item 294).
+    /// The doctrines the match's seats' Stewards play, each its seat, id,
+    /// fingerprint and canonical text (S4's `seat1`, decisions-log item 294):
+    /// a built-in seat's plays it, and the human seat's advises by it (M4's
+    /// `draft0`).
     pub doctrines: Vec<crate::doctrine::SeatDoctrine>,
 }
 
@@ -307,9 +309,9 @@ impl MatchCache {
             .collect::<Vec<String>>()
             .join(", ");
         let first_round = header.first_round.name();
-        // Each built-in seat's doctrine, its canonical text written as a JSON
-        // string, so the file says exactly what each seat plays (S4's
-        // `seat1`).
+        // Each seat's doctrine, its canonical text written as a JSON string,
+        // so the file says exactly what each seat's Steward plays (S4's
+        // `seat1`; the human seat's from M4's `draft0`).
         let quote = |text: &str| {
             pharmakos_proto::json::write(&pharmakos_proto::json::Json::String(text.to_owned()))
                 .trim_end()

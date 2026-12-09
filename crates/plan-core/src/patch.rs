@@ -928,6 +928,32 @@ fn walk_twice(value: &Json, message: &str, pointer: &str, found: &mut Vec<Writte
     }
 }
 
+/// Checks that every pointer names a node of a playbook's text **as the
+/// text is written**: each token is a member name the file writes, or an
+/// index, read literally by RFC 6901, so a plain pointer reader resolves it
+/// in the same text. A field's other spelling (`cooldownMs` where the file
+/// writes `cooldown_ms`) names nothing here, unlike a JSON Patch's path.
+///
+/// The gateway files a Steward's draft only when each of its parts' pointers
+/// names a part of the draft (`gp.api.v1.StewardDraftPart.pointer`; S4's
+/// `draft0`), so the editor never draws a reason beside nothing.
+///
+/// # Errors
+///
+/// A syntax error in the text, as [`patch_text`] reports one; a malformed
+/// pointer ([`split_pointer`]'s errors); and the first pointer, in the order
+/// given, that names no node, at that pointer.
+pub fn pointers_resolve<'p>(
+    playbook_jsonc: &str,
+    pointers: impl IntoIterator<Item = &'p str>,
+) -> Result<(), Error> {
+    let document = Document::parse(playbook_jsonc)?;
+    for pointer in pointers {
+        resolve(&document, pointer)?;
+    }
+    Ok(())
+}
+
 /// Applies a patch given as text and returns the patched file and the
 /// inverse patch's text.
 ///
@@ -1463,6 +1489,30 @@ fn array_index(token: &str, len: usize, appending: bool, pointer: &str) -> Resul
 mod tests {
     use super::{Patch, apply, patch_text};
     use crate::jsonc::Document;
+
+    /// A Steward's draft's pointers (S4's `draft0`): each must name a node of
+    /// the draft as the text writes it; the first that names none is refused
+    /// at its own pointer, and a malformed one is refused too.
+    #[test]
+    fn pointers_resolve_names_the_first_that_names_nothing() {
+        use super::pointers_resolve;
+        let text = "{\n  // why\n  \"a\": 1,\n  \"b\": [10, {\"c\": 2}]\n}\n";
+        assert!(pointers_resolve(text, ["", "/a", "/b", "/b/0", "/b/1/c"]).is_ok());
+        assert!(pointers_resolve(text, []).is_ok());
+        let missing =
+            pointers_resolve(text, ["/a", "/b/2", "/z"]).expect_err("/b/2 is past the end");
+        assert_eq!(missing.pointer(), "/b/2", "{}", missing.message());
+        let member = pointers_resolve(text, ["/z"]).expect_err("no member z");
+        assert_eq!(member.pointer(), "/z", "{}", member.message());
+        assert!(pointers_resolve(text, ["a"]).is_err(), "not a JSON Pointer");
+        // Literal: a field's other spelling names nothing in this text.
+        let playbook = "{\"declarative\": {\"handlers\": [{\"cooldown_ms\": 1}]}}";
+        assert!(pointers_resolve(playbook, ["/declarative/handlers/0/cooldown_ms"]).is_ok());
+        let other = pointers_resolve(playbook, ["/declarative/handlers/0/cooldownMs"])
+            .expect_err("the spelling the file does not write");
+        assert_eq!(other.pointer(), "/declarative/handlers/0/cooldownMs");
+        assert!(pointers_resolve("{", ["/a"]).is_err(), "not JSONC");
+    }
 
     /// The exact-restoration refusal, forced (fix pass 6, item 6): an
     /// inverse that gives other bytes back is refused as `Bound::Inverse`;

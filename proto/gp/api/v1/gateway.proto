@@ -327,6 +327,17 @@ enum Method {
   // own Sentries only.
   METHOD_COMPOSE_TURN_SENTRY = 66 [(required_scope) = SCOPE_PLAN];
 
+  // "get_steward_draft" — the round the calling seat's own Steward drafted
+  // for it this Lull: a whole playbook, and for each part of it the JSON
+  // Pointer of the part, the doctrine card that wrote it and one sentence of
+  // why (M4, "your own Steward"; docs/design/s4-plan.md section 8.6). Advice
+  // and never an order: nothing seals a draft, and a seat seals what it
+  // submits. NOT_FOUND when its Steward drafted nothing this Lull. Not
+  // "get_draft", which is one of the seat's own saved drafts. PHASE_CLOSED
+  // outside a Lull, as the planning methods are. The seat's own only: no
+  // advisor's token reads it.
+  METHOD_GET_STEWARD_DRAFT = 67 [(required_scope) = SCOPE_PLAN];
+
   // --- Commit --------------------------------------------------------------
 
   // "submit_plan" — always runs FULL. The latest verified submission replaces
@@ -2603,6 +2614,48 @@ message GetSafePlanRequest {}
 
 message GetSafePlanResponse {
   string playbook_jsonc = 1;
+}
+
+message GetStewardDraftRequest {}
+
+// The round a seat's own Steward drafted for it (M4; s4-plan.md section 8.6).
+// What the editor opens on in a Lull; the player reads why, edits and seals.
+message GetStewardDraftResponse {
+  // The whole drafted playbook, JSONC. The gateway files a draft only when
+  // this text is a playbook it reads (within the playbook's size bound, with
+  // a canonical form), so the seat can verify and submit it as it stands.
+  string playbook_jsonc = 1;
+
+  // One entry per part the Steward wrote (a route step, a handler, a
+  // beacon's settings, a rote it installs), in the order the Steward gave
+  // them. The gateway files a draft only when it has at least one part, every
+  // part names its card and its reason, and every pointer names a part of
+  // `playbook_jsonc` as written (RFC 6901, read literally), no two parts the
+  // same.
+  repeated StewardDraftPart parts = 2;
+
+  // The id of the doctrine the Steward played (a library file's stem, or the
+  // player's own once S4's `stew1` saves one), as `DoctrineSummary.id` names
+  // it.
+  string doctrine_id = 3;
+}
+
+// One part of a Steward's draft, and the card that wrote it.
+message StewardDraftPart {
+  // The part's JSON Pointer in the draft's playbook.
+  string pointer = 1;
+
+  // The card that wrote it, named as `InstantiateTemplateResponse.why_card`
+  // names one: its place in the doctrine from 1, a pool's card as the pool's
+  // place and the card's own ("2.3"), then its label quoted when it has one
+  // (`4, "raid"`, `2.3, "cover seams"`).
+  string card = 2;
+
+  // Why, in one sentence of English, as the editor draws it beside the part.
+  //
+  // PLACEHOLDER: the wording — owner, S6, the operator's, from the one string
+  // table.
+  string line = 3;
 }
 
 // =============================================================================

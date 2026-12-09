@@ -1397,6 +1397,51 @@ impl Surface {
         )]))
     }
 
+    /// `get_steward_draft`: the round the calling seat's own Steward drafted
+    /// for it this Lull (M4, "your own Steward"; S4's plan section 8.6).
+    ///
+    /// **The seat's own**, as [`Surface::get_safe_plan`] is: what
+    /// [`Surface::file_advice`] kept for this seat this round, every part's
+    /// pointer checked against the draft when it was filed. Advice and never
+    /// an order: nothing here seals, and the seat seals what it submits.
+    /// Phase-gated like every `plan` method, by the scope the schema
+    /// annotates it with; an advisor's token never holds it
+    /// ([`crate::serve::ADVISOR_METHODS`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::seat_of`]; `NOT_FOUND` when the seat's Steward drafted
+    /// nothing this Lull, or the draft it gave was not filed.
+    pub(super) fn get_steward_draft(&self, subject: crate::token::Subject) -> Result<Json, Error> {
+        let seat = Surface::seat_of(subject, "a Steward's draft")?;
+        let draft = self
+            .current_advice(seat)
+            .and_then(|advised| advised.advice().draft.as_ref())
+            .ok_or_else(|| Error::not_found("this seat's Steward drafted nothing this Lull"))?;
+        let parts: Vec<Json> = draft
+            .parts
+            .iter()
+            .map(|part| {
+                Json::Object(vec![
+                    (String::from("pointer"), Json::String(part.pointer.clone())),
+                    (String::from("card"), Json::String(part.card.clone())),
+                    (String::from("line"), Json::String(part.line.clone())),
+                ])
+            })
+            .collect();
+        Ok(Json::Object(vec![
+            (
+                String::from("playbook_jsonc"),
+                Json::String(draft.playbook_jsonc.clone()),
+            ),
+            (String::from("parts"), Json::Array(parts)),
+            (
+                String::from("doctrine_id"),
+                Json::String(draft.doctrine_id.clone()),
+            ),
+        ]))
+    }
+
     /// `resolve_refs`: what each feature reference in a playbook reads now
     /// (`docs/design/targeting.md`, "Surfaces"; the register's S1-48 lists it
     /// beside `get_map_summary.features`).

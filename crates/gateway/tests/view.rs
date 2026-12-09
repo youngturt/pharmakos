@@ -880,6 +880,7 @@ fn a_nofog_spectator_sees_every_edit_and_entity_and_never_a_playbook_draft_or_no
         ("list_drafts", "{}"),
         ("get_briefing", "{}"),
         ("get_safe_plan", "{}"),
+        ("get_steward_draft", "{}"),
         ("save_notes", r#"{"notes":"x"}"#),
     ] {
         let response = call(&mut surface, &spectator, method, params);

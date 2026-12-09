@@ -23,13 +23,16 @@
 //! ```
 //!
 //! The ninth field is optional too (S4's `seat1`, decisions-log item 294):
-//! the shipped doctrine each built-in seat plays, `<seat>:<doctrine id>`
+//! the shipped doctrine each seat's Steward plays, `<seat>:<doctrine id>`
 //! pairs joined by `,` (`1:raider,2:bastion`), or `-` for none; a seat not
-//! named plays Easy's own. A line naming doctrines writes the setting's
-//! field, `-` for the preset's own, before them. The host reads each from the
-//! library once, when the match opens, and `match.json` and the save carry
-//! the doctrine's canonical text and fingerprint: a resume plays the saved
-//! text, never the library's again, and its line repeats the ids.
+//! named plays Easy's own. A built-in seat's Steward plays the seat by it;
+//! the human seat's, from M4's `draft0`, advises the person by it (the card
+//! each suggestion names and, from `draft1`, its draft of the round; the safe
+//! playbook stays Easy's own), and never seals. A line naming doctrines writes the setting's field, `-` for
+//! the preset's own, before them. The host reads each from the library once,
+//! when the match opens, and `match.json` and the save carry the doctrine's
+//! canonical text and fingerprint: a resume plays the saved text, never the
+//! library's again, and its line repeats the ids.
 //!
 //! The seventh field is the match's **preset**, `probation` or `custom` (S3's
 //! plan, E6; [`crate::probation`]), and it is required: a line without it --
@@ -433,6 +436,21 @@ pub trait Operators: Send {
     /// then shown and filed the gateway's fallback safe playbook, and its
     /// wizard is pre-filled with the templates' own values.
     fn advisor(&mut self, seat: u8) -> Option<Box<dyn Advisor>>;
+
+    /// The operator that advises the human's `seat` by `doctrine`, the
+    /// shipped doctrine the config line chose for that seat's Steward (M4's
+    /// `draft0`), in place of [`Operators::advisor`]'s. `None` when this
+    /// factory cannot advise by a doctrine, which is every factory that does
+    /// not say it can: the match is then refused at its opening, never
+    /// advised by another mind than the one chosen
+    /// ([`InProcessSeats::open_playing`]).
+    fn advisor_playing(
+        &mut self,
+        _seat: u8,
+        _doctrine: &pharmakos_proto::doctrine::Checked,
+    ) -> Option<Box<dyn Advisor>> {
+        None
+    }
 }
 
 /// The skeleton's factory until **T18**: it plays nobody and advises nobody.
@@ -471,8 +489,10 @@ impl Operators for NoOperators {
 /// writ, its settings, a Build beacon's targets): that detail is world state,
 /// what the sim holds for the seat's own beacon, and not what the seat wrote,
 /// so it reads none of the seat's drafts or playbooks (item 111's line
-/// stands). Anything off it is answered `FORBIDDEN_SCOPE`
-/// and audited (`an_advisor_is_refused_every_method_off_its_allow_list`).
+/// stands). `get_steward_draft` is off it (S4's `draft0`): the advisor files
+/// the seat's draft and never reads one back. Anything off it is answered
+/// `FORBIDDEN_SCOPE` and audited
+/// (`an_advisor_is_refused_every_method_off_its_allow_list`).
 pub const ADVISOR_METHODS: [Method; 20] = [
     Method::GetStatus,
     Method::WaitFor,
@@ -545,10 +565,10 @@ pub struct Config {
     /// The first round's match setting the lobby chose (S4's slice 2), or
     /// `None` for the preset's own ([`Config::first_round_in_play`]).
     pub first_round: Option<pharmakos_sim::holdfast::FirstRound>,
-    /// The shipped doctrine each built-in seat the lobby chose one for plays,
-    /// by seat, lowest first (S4's `seat1`, decisions-log item 294): a seat
-    /// not listed plays Easy's own. Never the human's seat, and a seat at
-    /// most once.
+    /// The shipped doctrine each seat's Steward the lobby chose one for
+    /// plays, by seat, lowest first (S4's `seat1`, decisions-log item 294): a
+    /// seat not listed plays Easy's own. A built-in seat is played by it, and
+    /// the human's seat advised by it (M4's `draft0`). A seat at most once.
     pub doctrines: Vec<(u8, String)>,
 }
 
@@ -576,29 +596,20 @@ fn parse_first_round(
     }
 }
 
-/// `doctrines`, each a built-in seat's: a seat of the match that is not the
-/// person's.
+/// `doctrines`, each a seat of the match's: a built-in seat's, which its
+/// Steward plays, or the person's, which their Steward advises by (M4's
+/// `draft0`; until then a doctrine was chosen for a built-in seat only).
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::InvalidArgument`] for a pair naming a seat past the
-/// match's or the person's seat.
-fn built_in_doctrines(
-    doctrines: Vec<(u8, String)>,
-    seats: u32,
-    human_seat: Option<u8>,
-) -> Result<Vec<(u8, String)>, Error> {
+/// match's.
+fn seat_doctrines(doctrines: Vec<(u8, String)>, seats: u32) -> Result<Vec<(u8, String)>, Error> {
     for (seat, _) in &doctrines {
         if u32::from(*seat) >= seats {
             return Err(Error::invalid(said!(
                 "this match has {} seats and a doctrine is chosen for seat {}",
                 seats,
-                *seat
-            )));
-        }
-        if human_seat == Some(*seat) {
-            return Err(Error::invalid(said!(
-                "seat {} is the person's, and a doctrine is chosen only for a built-in seat",
                 *seat
             )));
         }
@@ -762,7 +773,7 @@ impl Config {
         // the doctrines' field ([`ConfigLine::parse`] refuses it).
         let doctrines = match (fields.get(7).copied(), fields.get(8).copied()) {
             (Some("resume"), _) | (_, None | Some("resume")) => Vec::new(),
-            (_, Some(field)) => built_in_doctrines(parse_doctrines(field)?, seats, human_seat)?,
+            (_, Some(field)) => seat_doctrines(parse_doctrines(field)?, seats)?,
         };
         Ok(Config {
             match_id,
@@ -1292,8 +1303,9 @@ struct OpenedMatch {
     rules_hash: u64,
     /// The largest a save of this match can be ([`Save::max_bytes`]).
     largest: u64,
-    /// The doctrines its built-in seats play (S4's `seat1`): read from the
-    /// library for a new match, from the save for a resumed one.
+    /// The doctrines its seats' Stewards play (S4's `seat1`; the human
+    /// seat's from M4's `draft0`): read from the library for a new match, from
+    /// the save for a resumed one.
     doctrines: Vec<crate::doctrine::SeatDoctrine>,
 }
 
@@ -1343,6 +1355,8 @@ fn open_match(
     } else {
         // Each chosen doctrine read and checked before anything is written:
         // a doctrine the library will not seat leaves no match folder behind.
+        // (A factory that then cannot play or advise by one refuses the match
+        // in `InProcessSeats::open_playing`, after `match.json` is written.)
         let doctrines = crate::doctrine::from_library(library.as_deref(), &config.doctrines)?;
         let cache = MatchCache::open(
             data_root,
@@ -1709,16 +1723,18 @@ impl InProcessSeats {
         InProcessSeats::open_playing(surface, seats, human_seat, operators, &[])
     }
 
-    /// [`InProcessSeats::open`], each seat `doctrines` names played by its
-    /// doctrine ([`Operators::built_in_playing`]) and every other built-in
-    /// seat by [`Operators::built_in`] (S4's `seat1`).
+    /// [`InProcessSeats::open`], each built-in seat `doctrines` names played
+    /// by its doctrine ([`Operators::built_in_playing`]) and every other
+    /// built-in seat by [`Operators::built_in`] (S4's `seat1`); the human's
+    /// seat, when `doctrines` names it, advised by its doctrine
+    /// ([`Operators::advisor_playing`], M4's `draft0`).
     ///
     /// # Errors
     ///
     /// As [`InProcessSeats::open`]; and
-    /// [`crate::error::Code::InvalidArgument`] for a doctrine named for the
-    /// human's seat, or one the factory cannot play: the match does not open
-    /// with another mind in the chosen one's place.
+    /// [`crate::error::Code::InvalidArgument`] for a doctrine named for no
+    /// seat of the match, or one the factory cannot play or advise by: the
+    /// match does not open with another mind in the chosen one's place.
     pub fn open_playing(
         surface: &mut Surface,
         seats: &[SeatId],
@@ -1730,9 +1746,9 @@ impl InProcessSeats {
         ordered.sort_unstable();
         ordered.dedup();
         for chosen in doctrines {
-            if Some(chosen.seat) == human_seat || ordered.binary_search(&chosen.seat).is_err() {
+            if ordered.binary_search(&chosen.seat).is_err() {
                 return Err(Error::invalid(said!(
-                    "seat {} is given a doctrine and is no built-in seat of this match",
+                    "seat {} is given a doctrine and is no seat of this match",
                     chosen.seat
                 )));
             }
@@ -1745,6 +1761,9 @@ impl InProcessSeats {
             let subject = Subject::Seat(SeatId::new(raw));
             let chosen = doctrines.iter().find(|chosen| chosen.seat == raw);
             let operator = match chosen {
+                // The human's seat is advised by its doctrine, below, and
+                // never played.
+                Some(_) if Some(raw) == human_seat => None,
                 Some(chosen) => Some(
                     operators
                         .built_in_playing(raw, &chosen.checked)
@@ -1787,7 +1806,20 @@ impl InProcessSeats {
                 });
                 continue;
             }
-            if let Some(advisor) = operators.advisor(raw) {
+            let advisor = match chosen {
+                Some(chosen) => Some(operators.advisor_playing(raw, &chosen.checked).ok_or_else(
+                    || {
+                        Error::invalid(said!(
+                            "seat {}'s doctrine `{}` cannot advise by this host's built-in \
+                             operator",
+                            raw,
+                            pharmakos_proto::json::grammar::quoted(&chosen.id)
+                        ))
+                    },
+                )?),
+                None => operators.advisor(raw),
+            };
+            if let Some(advisor) = advisor {
                 let (token, handle) =
                     surface
                         .tokens()
@@ -2525,8 +2557,8 @@ struct Writer {
     /// The largest a save of this match can be ([`Save::max_bytes`]): what
     /// [`Writer::on_disk`] reads the save to.
     largest: u64,
-    /// The doctrines the match's built-in seats play (S4's `seat1`), which
-    /// every save records.
+    /// The doctrines the match's seats' Stewards play (S4's `seat1`; the
+    /// human seat's from M4's `draft0`), which every save records.
     doctrines: Vec<crate::doctrine::SeatDoctrine>,
     /// The dispatcher's counts of the connections it dropped, written into
     /// the audit log once, as the match closes or stops. None for a host
@@ -3434,8 +3466,9 @@ mod tests {
 
     /// The seats' doctrines ride the config line ninth (S4's `seat1`): a line
     /// naming them writes the setting's `-` before them and reads back as
-    /// itself, as does its resume line; a pair that is not a built-in seat's
-    /// doctrine is refused, never dropped.
+    /// itself, as does its resume line; a pair that names no seat of the
+    /// match's doctrine is refused, never dropped, and from M4's `draft0` a
+    /// pair may name the person's seat.
     #[test]
     fn a_configs_doctrines_survive_their_own_line_and_a_bad_pair_is_refused() {
         let named = Config {
@@ -3476,8 +3509,18 @@ mod tests {
             named.doctrines,
             "read by seat, lowest first"
         );
+        // M4's `draft0`: the person's own Steward advises by a doctrine the
+        // line names for their seat.
+        let advised = Config {
+            doctrines: vec![(0, String::from("bastion")), (2, String::from("easy"))],
+            ..named.clone()
+        };
+        assert!(advised.render().ends_with("\t-\t0:bastion,2:easy\n"));
+        assert_eq!(
+            Config::parse(&advised.render()).expect("its own line"),
+            advised
+        );
         for (field, why) in [
-            ("0:easy", "the person's seat"),
             ("3:easy", "past the match's seats"),
             ("1:easy,1:bastion", "a seat twice"),
             ("1:Easy", "not a library name"),
@@ -3810,5 +3853,211 @@ mod tests {
             .map(|_| ())
             .expect_err("another match than the saved one");
         assert!(error.message().contains("doctrines"), "{}", error.message());
+    }
+
+    /// A factory that says which seats it was asked to play and to advise,
+    /// and by which doctrine.
+    #[derive(Default)]
+    struct Recording {
+        played: Vec<(u8, String)>,
+        advised: Vec<(u8, String)>,
+    }
+
+    struct Silent;
+
+    impl super::Advisor for Silent {
+        fn advise(
+            &mut self,
+            _seat: u8,
+            _call: &mut dyn FnMut(&super::Request) -> super::Json,
+        ) -> crate::advice::Advice {
+            crate::advice::Advice::default()
+        }
+    }
+
+    impl super::Operators for Recording {
+        fn built_in(&mut self, seat: u8) -> Option<Box<dyn super::BuiltInSeat>> {
+            self.played.push((seat, String::new()));
+            Some(Box::new(Idle))
+        }
+
+        fn built_in_playing(
+            &mut self,
+            seat: u8,
+            doctrine: &pharmakos_proto::doctrine::Checked,
+        ) -> Option<Box<dyn super::BuiltInSeat>> {
+            self.played.push((seat, doctrine.id().to_owned()));
+            Some(Box::new(Idle))
+        }
+
+        fn advisor(&mut self, seat: u8) -> Option<Box<dyn super::Advisor>> {
+            self.advised.push((seat, String::new()));
+            Some(Box::new(Silent))
+        }
+
+        fn advisor_playing(
+            &mut self,
+            seat: u8,
+            doctrine: &pharmakos_proto::doctrine::Checked,
+        ) -> Option<Box<dyn super::Advisor>> {
+            self.advised.push((seat, doctrine.id().to_owned()));
+            Some(Box::new(Silent))
+        }
+    }
+
+    /// `opened`'s in-process seats, seat 0 the person's, from `factory`.
+    fn seats_of(
+        opened: &mut super::OpenedMatch,
+        factory: &mut dyn super::Operators,
+    ) -> Result<super::InProcessSeats, crate::error::Error> {
+        super::InProcessSeats::open_playing(
+            &mut opened.surface,
+            &opened.seats,
+            Some(0),
+            factory,
+            &opened.doctrines,
+        )
+    }
+
+    /// M4's `draft0`: a doctrine the line names for the person's seat is
+    /// recorded in `match.json` and the save as a built-in seat's is, and the
+    /// person's own Steward advises by it, never plays the seat; a factory
+    /// that cannot advise by a doctrine is refused, never Easy's own; and a
+    /// resume advises by the recorded text.
+    #[test]
+    fn the_persons_doctrine_is_recorded_and_their_steward_advises_by_it() {
+        use super::{ConfigLine, open_match};
+        let DoctrineMatch {
+            rules_json,
+            library,
+            data_root,
+            easy,
+            config,
+        } = doctrine_match("advisor-doctrine");
+        let config = Config {
+            doctrines: vec![(0, String::from("easy")), (1, String::from("easy"))],
+            ..config
+        };
+        let new = ConfigLine {
+            config: config.clone(),
+            resume: false,
+        };
+        let mut opened = open_match(&rules_json, Some(library.clone()), &data_root, &new)
+            .expect("a match whose person's Steward plays Easy's doctrine");
+        let seats: Vec<u8> = opened.doctrines.iter().map(|played| played.seat).collect();
+        assert_eq!(seats, vec![0, 1], "both recorded, by seat");
+        let header = std::fs::read_to_string(opened.cache.directory().join("match.json"))
+            .expect("match.json");
+        let header = pharmakos_proto::json::read(&header).expect("match.json is JSON");
+        let recorded = match header.get("doctrines") {
+            Some(pharmakos_proto::json::Json::Array(listed)) => listed.len(),
+            other => panic!("match.json lists the doctrines: {other:?}"),
+        };
+        assert_eq!(
+            recorded, 2,
+            "the person's recorded beside the built-in seat's"
+        );
+
+        let mut recording = Recording::default();
+        let seats_open = seats_of(&mut opened, &mut recording).expect("the seats open");
+        assert_eq!(seats_open.played_seats(), vec![1]);
+        assert_eq!(seats_open.advised_seats(), vec![0]);
+        drop(seats_open);
+        assert_eq!(recording.played, vec![(1, String::from("easy"))]);
+        assert_eq!(
+            recording.advised,
+            vec![(0, String::from("easy"))],
+            "advised by the chosen doctrine, never played"
+        );
+
+        let refusing: [(&mut dyn super::Operators, &str); 2] = [
+            (&mut AdviseOnlyEasy, "cannot advise"),
+            (&mut AdviseByAny, "cannot be played"),
+        ];
+        for (factory, refusal) in refusing {
+            let error = seats_of(&mut opened, factory)
+                .map(|_| ())
+                .expect_err("no seat played or advised by another mind");
+            assert!(error.message().contains(refusal), "{}", error.message());
+        }
+
+        let save = crate::save::Save {
+            stamp: crate::save::Stamp::current(opened.rules_hash),
+            config: config.clone(),
+            doctrines: opened.doctrines.clone(),
+            state: opened.surface.lull_save().expect("a Lull save"),
+        };
+        opened.cache.write_save(&save.render()).expect("saved");
+        let doctrines = opened.doctrines.clone();
+        drop(opened);
+        // The library's file changes: the resume advises and plays by the
+        // recorded text.
+        retitle_easy(&library, &easy, "Easy, changed");
+        let resume = ConfigLine {
+            config: config.clone(),
+            resume: true,
+        };
+        let mut resumed = open_match(&rules_json, Some(library.clone()), &data_root, &resume)
+            .expect("the match resumes");
+        assert_eq!(resumed.doctrines, doctrines, "the recorded doctrines");
+        let mut recording = Recording::default();
+        drop(seats_of(&mut resumed, &mut recording).expect("the resumed seats open"));
+        assert_eq!(recording.advised, vec![(0, String::from("easy"))]);
+        drop(resumed);
+
+        // A resume line that names the person's doctrine otherwise is refused.
+        let other = ConfigLine {
+            config: Config {
+                doctrines: vec![(1, String::from("easy"))],
+                ..config
+            },
+            resume: true,
+        };
+        let error = open_match(&rules_json, Some(library), &data_root, &other)
+            .map(|_| ())
+            .expect_err("another match than the saved one");
+        assert!(error.message().contains("doctrines"), "{}", error.message());
+    }
+
+    /// A factory that advises by any doctrine and plays none.
+    struct AdviseByAny;
+
+    impl super::Operators for AdviseByAny {
+        fn built_in(&mut self, _seat: u8) -> Option<Box<dyn super::BuiltInSeat>> {
+            Some(Box::new(Idle))
+        }
+
+        fn advisor(&mut self, _seat: u8) -> Option<Box<dyn super::Advisor>> {
+            Some(Box::new(Silent))
+        }
+
+        fn advisor_playing(
+            &mut self,
+            _seat: u8,
+            _doctrine: &pharmakos_proto::doctrine::Checked,
+        ) -> Option<Box<dyn super::Advisor>> {
+            Some(Box::new(Silent))
+        }
+    }
+
+    /// A factory that plays a chosen doctrine and advises only by Easy's own.
+    struct AdviseOnlyEasy;
+
+    impl super::Operators for AdviseOnlyEasy {
+        fn built_in(&mut self, _seat: u8) -> Option<Box<dyn super::BuiltInSeat>> {
+            Some(Box::new(Idle))
+        }
+
+        fn built_in_playing(
+            &mut self,
+            _seat: u8,
+            _doctrine: &pharmakos_proto::doctrine::Checked,
+        ) -> Option<Box<dyn super::BuiltInSeat>> {
+            Some(Box::new(Idle))
+        }
+
+        fn advisor(&mut self, _seat: u8) -> Option<Box<dyn super::Advisor>> {
+            Some(Box::new(Silent))
+        }
     }
 }

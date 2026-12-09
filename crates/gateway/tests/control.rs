@@ -685,7 +685,12 @@ fn all_ready_reaches_the_admin_and_nothing_else_about_a_seat_does() {
     assert_eq!(answer.get("all_ready"), Some(&Json::Bool(true)));
 
     // And `admin` still reads nothing of either seat's own state.
-    for method in ["list_drafts", "get_briefing", "get_safe_plan"] {
+    for method in [
+        "list_drafts",
+        "get_briefing",
+        "get_safe_plan",
+        "get_steward_draft",
+    ] {
         let response = call(&mut surface, &admin, method, "{}");
         assert_ne!(
             code(&response),

@@ -631,7 +631,7 @@ its own): the lane that moves one of them re-copies its fixture.
 
 ### `save_round_one/`
 
-Re-blessed three times: lane `retreat` (#230) moved `VERIFIER_VERSION` from `0.1.0-s3.5`
+Re-blessed by these lanes: lane `retreat` (#230) moved `VERIFIER_VERSION` from `0.1.0-s3.5`
 to `0.1.0-s3.6`, and lane `vcap` from `0.1.0-s3.6` to `0.1.0-s3.7`, each moving the stamp's
 `verifier_version` and both seals' `report_hash` (the report hash takes the verifier
 version as an input); and lane `opsave` (#227) made the save format version 4, moving the
@@ -644,7 +644,12 @@ recap's count of Sentry fire, and round 1's files hold no recap. S4's slice 2
 each saved feed line's `place`, `null` on every line of round 1's `lull` file, which are
 all public. Lane `memos` (decisions-log item 285) made it version 8, moving the stamp's
 `format_version` and nothing else: the new shape is each memo's round, and this match issues
-no memo.
+no memo. Lane `seat1` (decisions-log item 294) made it version 9, adding `doctrines`, empty
+here because no seat of this match plays a chosen doctrine. M3's `gun1` (decisions-log items
+299 and 301) made it version 10, moving the stamp's `format_version` and nothing else: its new
+shapes are in the last Push's gun fire, and round 1's files hold no recap. M4's `draft0`
+(decisions-log item 312) made it version 11, moving the stamp's `format_version` and nothing
+else: `doctrines` may now hold the human seat's, and this match names none.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

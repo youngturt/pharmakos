@@ -233,6 +233,7 @@ fn reading_advisor(transcript: Arc<Mutex<Vec<String>>>) -> impl Advisor {
             // Off the allow-list: refused, and the refusal is part of what it
             // was told.
             ("list_drafts", String::from("{}")),
+            ("get_steward_draft", String::from("{}")),
         ] {
             let response = call(&ask(method, &params));
             note(method, &response);
@@ -259,6 +260,7 @@ fn reading_advisor(transcript: Arc<Mutex<Vec<String>>>) -> impl Advisor {
                 &format!("Seat {seat}'s first beacon is where the Generator goes."),
             )],
             start_here: None,
+            draft: None,
         }
     })
 }
@@ -306,6 +308,7 @@ fn a_suggestions_card_is_sent_as_filed() {
                 safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                 suggestions: vec![suggestion],
                 start_here: None,
+                draft: None,
             }),
         ),
     );
@@ -350,6 +353,7 @@ fn a_suggested_instantiation_reports_every_declared_parameter_in_order() {
                      your core in its own.",
                 )],
                 start_here: None,
+                draft: None,
             }),
         ),
     );
@@ -479,6 +483,7 @@ fn an_explicit_parameter_beats_a_suggestion() {
                 safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                 suggestions: vec![hold_and_build([150, 13, 118], "Because.")],
                 start_here: None,
+                draft: None,
             }),
         ),
     );
@@ -527,6 +532,7 @@ fn advice_for_one_seat_never_reaches_another() {
             &format!("For seat {seat} alone."),
         )],
         start_here: None,
+        draft: None,
     };
     for policy in [FogPolicy::fogged(), FogPolicy::casual()] {
         let mut surface = match_with(policy.clone());
@@ -655,18 +661,18 @@ fn a_seats_advice_is_the_same_whatever_its_own_notebook_and_drafts_hold() {
     let (quiet, quiet_advice) = run(false);
     let (noisy, noisy_advice) = run(true);
     assert!(quiet_advice.is_some(), "the advice was filed");
-    assert_eq!(quiet.len(), 12, "every call the advisor made was answered");
-    // Answered, not rate-limited: the advisor's thirteen calls land on one
+    assert_eq!(quiet.len(), 13, "every call the advisor made was answered");
+    // Answered, not rate-limited: the advisor's fourteen calls land on one
     // Lull tick, past a socket's CALLS_PER_TICK, so this holds only because
     // its token counts against IN_PROCESS_LIMITS.
-    // Twelve written down, and the `list_beacons` it advises from.
+    // Thirteen written down, and the `list_beacons` it advises from.
     let calls = u32::try_from(quiet.len().saturating_add(1)).expect("fits");
     assert!(
         calls > pharmakos_gateway::limit::CALLS_PER_TICK,
         "the round is longer than a socket's per-tick cap, so this pins the in-process rate"
     );
     for line in &quiet {
-        if line.starts_with("list_drafts") {
+        if line.starts_with("list_drafts") || line.starts_with("get_steward_draft") {
             continue;
         }
         assert!(
@@ -679,6 +685,12 @@ fn a_seats_advice_is_the_same_whatever_its_own_notebook_and_drafts_hold() {
             .iter()
             .any(|line| line.starts_with("list_drafts") && line.contains("FORBIDDEN_SCOPE")),
         "the drafts were refused to it: {quiet:?}"
+    );
+    assert!(
+        quiet
+            .iter()
+            .any(|line| line.starts_with("get_steward_draft") && line.contains("FORBIDDEN_SCOPE")),
+        "and the seat's Steward's draft: {quiet:?}"
     );
     assert_eq!(quiet, noisy, "what the advisor was told");
     assert_eq!(quiet_advice, noisy_advice, "what it advised");
@@ -794,8 +806,9 @@ fn a_built_in_seats_sealed_plan_is_the_same_with_and_without_an_advisor_running(
 /// advisor never reads a seat's drafts, one at a time any more than all at
 /// once. S3's `fixq`: the editor's planning edits are not on the advisor's
 /// allow-list either; the operator calls none of them (nor item 251's and
-/// item 256's compositions).
-const REFUSED: [(&str, &str); 12] = [
+/// item 256's compositions). S4's `draft0`: nor the seat's own Steward's
+/// draft, which the advisor files and never reads back.
+const REFUSED: [(&str, &str); 13] = [
     ("save_notes", r#"{"notes":"written by the operator"}"#),
     ("save_draft", r#"{"label":"x","playbook_jsonc":"{}"}"#),
     ("list_drafts", "{}"),
@@ -817,6 +830,7 @@ const REFUSED: [(&str, &str); 12] = [
     ),
     ("compose_recycle_structure", r#"{"at":{"x":1,"y":1,"z":1}}"#),
     ("compose_turn_sentry", r#"{"at":{"x":1,"y":1,"z":1}}"#),
+    ("get_steward_draft", "{}"),
 ];
 
 /// The five methods the design names -- every write and the drafts -- are
@@ -858,6 +872,7 @@ fn an_advisor_is_refused_every_method_off_its_allow_list() {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: Vec::new(),
                     start_here: None,
+                    draft: None,
                 }
             }),
         ),
@@ -959,6 +974,7 @@ fn the_advisor_leaves_the_humans_view_feed_as_it_found_it() {
                             safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                             suggestions: Vec::new(),
                             start_here: None,
+                            draft: None,
                         }
                     }),
                 ),
@@ -1048,6 +1064,7 @@ fn an_advised_safe_playbook_that_does_not_qualify_is_replaced_by_the_fallback_an
                     safe_playbook_jsonc: advised.clone(),
                     suggestions: Vec::new(),
                     start_here: None,
+                    draft: None,
                 }),
             ),
         );
@@ -1152,6 +1169,7 @@ fn a_suggestion_that_would_not_instantiate_is_dropped_and_audited() {
                     safe_playbook_jsonc: safe_playbook().expect("the fallback"),
                     suggestions: vec![suggestion.clone()],
                     start_here: None,
+                    draft: None,
                 }),
             ),
         );
@@ -1460,6 +1478,252 @@ fn another_seats_beacon_carries_its_owner_and_what_decision_5_shows() {
                 .find(|row| text_of(row, "beacon_id") == theirs)
                 .cloned(),
             "{policy:?}: get_beacon answers the same summary as the listing"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The Steward's draft (M4, "your own Steward"; S4's `draft0`)
+// ---------------------------------------------------------------------------
+
+/// A Steward's draft over the fallback playbook, its two parts pointing at
+/// the route's step and the flee handler.
+fn steward_draft(pointers: [&str; 2]) -> pharmakos_gateway::advice::Draft {
+    pharmakos_gateway::advice::Draft {
+        playbook_jsonc: safe_playbook().expect("the fallback"),
+        parts: vec![
+            pharmakos_gateway::advice::DraftPart {
+                pointer: pointers[0].to_owned(),
+                card: String::from("1, \"keep safe\""),
+                line: String::from("Walk to the safest beacon first."),
+            },
+            pharmakos_gateway::advice::DraftPart {
+                pointer: pointers[1].to_owned(),
+                card: String::from("2, \"flee\""),
+                line: String::from("Run when hurt."),
+            },
+        ],
+        doctrine_id: String::from("easy"),
+    }
+}
+
+/// The advice that carries one draft, its safe playbook the fallback.
+fn advice_with(draft: pharmakos_gateway::advice::Draft) -> Advice {
+    Advice {
+        safe_playbook_jsonc: safe_playbook().expect("the fallback"),
+        suggestions: Vec::new(),
+        start_here: None,
+        draft: Some(draft),
+    }
+}
+
+/// Each part of a `get_steward_draft` answer: its pointer, card and line.
+fn draft_parts(answer: &Json) -> Vec<[String; 3]> {
+    let Some(Json::Array(parts)) = answer.get("parts") else {
+        return Vec::new();
+    };
+    parts
+        .iter()
+        .map(|part| {
+            [
+                text_of(part, "pointer"),
+                text_of(part, "card"),
+                text_of(part, "line"),
+            ]
+        })
+        .collect()
+}
+
+/// A filed draft is answered whole to its own seat in a Lull, and to nobody
+/// else: another seat, the lobby and a spectator are not told it, and the
+/// Push closes the door.
+#[test]
+fn a_steward_draft_is_answered_to_its_own_seat_alone_in_a_lull() {
+    let mut surface = hosted();
+    let human = support::seat_token(&mut surface, 0);
+    let other = support::seat_token(&mut surface, 1);
+    let _seats = run_seats(
+        &mut surface,
+        Given::default().advises(
+            0,
+            fixed_advisor(advice_with(steward_draft([
+                "/declarative/route/0",
+                "/declarative/handlers/0",
+            ]))),
+        ),
+    );
+    assert!(
+        surface
+            .audit()
+            .entries()
+            .iter()
+            .all(|entry| entry.action != "file advice draft"),
+        "a whole draft is filed with no refusal"
+    );
+    let answer = result(
+        &support::call(&mut surface, &human, "get_steward_draft", "{}"),
+        "get_steward_draft",
+    );
+    assert_eq!(
+        text_of(&answer, "playbook_jsonc"),
+        safe_playbook().expect("the fallback")
+    );
+    assert_eq!(text_of(&answer, "doctrine_id"), "easy");
+    assert_eq!(
+        draft_parts(&answer),
+        vec![
+            [
+                String::from("/declarative/route/0"),
+                String::from("1, \"keep safe\""),
+                String::from("Walk to the safest beacon first."),
+            ],
+            [
+                String::from("/declarative/handlers/0"),
+                String::from("2, \"flee\""),
+                String::from("Run when hurt."),
+            ],
+        ],
+        "every part, in the order the Steward gave them"
+    );
+
+    assert_eq!(
+        outcome(&support::call(
+            &mut surface,
+            &other,
+            "get_steward_draft",
+            "{}"
+        )),
+        "NOT_FOUND",
+        "another seat's Steward drafted nothing, and seat 0's is not its to read"
+    );
+    let lobby = support::admin_token(&mut surface);
+    assert_eq!(
+        outcome(&support::call(
+            &mut surface,
+            &lobby,
+            "get_steward_draft",
+            "{}"
+        )),
+        "FORBIDDEN_SCOPE"
+    );
+    let spectator = support::spectator_token(&mut surface, true);
+    assert_eq!(
+        outcome(&support::call(
+            &mut surface,
+            &spectator,
+            "get_steward_draft",
+            "{}"
+        )),
+        "FORBIDDEN_SCOPE",
+        "a nofog spectator holds no plan scope"
+    );
+
+    assert!(surface.begin_push().expect("the Push opens"));
+    assert_eq!(
+        outcome(&support::call(
+            &mut surface,
+            &human,
+            "get_steward_draft",
+            "{}"
+        )),
+        "PHASE_CLOSED",
+        "a draft is for the round being planned"
+    );
+}
+
+/// A draft is filed only whole: one that names no doctrine, whose text is no
+/// playbook, that gives no part, a part with no card or no reason, two parts
+/// at one place, or a pointer that names no part of the draft as written, is
+/// dropped with a `file advice draft` line, and the rest of the advice
+/// stands: the seat is still shown its own advised safe playbook.
+#[test]
+fn a_steward_draft_that_is_not_whole_is_dropped_and_audited() {
+    let both = ["/declarative/route/0", "/declarative/handlers/0"];
+    let changed = |change: &dyn Fn(&mut pharmakos_gateway::advice::Draft)| {
+        let mut draft = steward_draft(both);
+        change(&mut draft);
+        draft
+    };
+    let own_safe = safe_with_wait(11_000);
+    for (label, draft) in [
+        (
+            "no doctrine",
+            changed(&|d| d.doctrine_id = String::from("  ")),
+        ),
+        (
+            "no playbook",
+            changed(&|d| d.playbook_jsonc = String::from("{\"declarative\": {\"route\": 7}}")),
+        ),
+        ("no part", changed(&|d| d.parts.clear())),
+        (
+            "no card",
+            changed(&|d| d.parts.iter_mut().for_each(|p| p.card = String::new())),
+        ),
+        (
+            "no reason",
+            changed(&|d| d.parts.iter_mut().for_each(|p| p.line = String::from(" "))),
+        ),
+        (
+            "one place twice",
+            steward_draft(["/declarative/route/0", "/declarative/route/0"]),
+        ),
+        (
+            "a pointer past the list",
+            steward_draft(["/declarative/route/0", "/declarative/handlers/1"]),
+        ),
+        (
+            "a member the draft lacks",
+            steward_draft(["/declarative/route/0", "/declarative/rotes"]),
+        ),
+        (
+            "the spelling the file does not write",
+            steward_draft(["/declarative/route/0", "/declarative/handlers/0/cooldownMs"]),
+        ),
+        (
+            "not a pointer",
+            steward_draft(["declarative", "/declarative/handlers/0"]),
+        ),
+    ] {
+        let mut surface = hosted();
+        let human = support::seat_token(&mut surface, 0);
+        let advice = Advice {
+            safe_playbook_jsonc: own_safe.clone(),
+            ..advice_with(draft)
+        };
+        let _seats = run_seats(
+            &mut surface,
+            Given::default().advises(0, fixed_advisor(advice)),
+        );
+        let line = surface
+            .audit()
+            .entries()
+            .iter()
+            .rev()
+            .find(|entry| entry.action == "file advice draft")
+            .cloned()
+            .unwrap_or_else(|| panic!("{label}: the drop is audited"));
+        assert_eq!(line.subject, Some(Subject::Seat(SeatId::new(0))));
+        assert_eq!(line.outcome.render(), "INVALID_ARGUMENT", "{label}");
+        assert_eq!(
+            text_of(
+                &result(
+                    &support::call(&mut surface, &human, "get_safe_plan", "{}"),
+                    "get_safe_plan",
+                ),
+                "playbook_jsonc",
+            ),
+            own_safe,
+            "{label}: the rest of the advice stands"
+        );
+        assert_eq!(
+            outcome(&support::call(
+                &mut surface,
+                &human,
+                "get_steward_draft",
+                "{}"
+            )),
+            "NOT_FOUND",
+            "{label}: never shown half-checked"
         );
     }
 }

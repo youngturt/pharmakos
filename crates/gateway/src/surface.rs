@@ -3387,7 +3387,22 @@ impl Surface {
             safe_playbook_jsonc,
             suggestions,
             start_here,
+            draft,
         } = advice;
+        // The Steward's draft is kept only whole: every part names its card
+        // and its reason, and points at a part of the draft. One that does not
+        // is the operator's fault, dropped and audited like a suggestion that
+        // would not instantiate, so the editor never opens on a draft whose
+        // reasons stand beside nothing.
+        let draft = match draft.map(|draft| Surface::check_draft(&draft).map(|()| draft)) {
+            Some(Ok(draft)) => Some(draft),
+            Some(Err(error)) => {
+                self.audit
+                    .refused(tick, Some(subject), None, "file advice draft", &error);
+                None
+            }
+            None => None,
+        };
         let mut kept = Vec::with_capacity(suggestions.len());
         for suggestion in suggestions {
             match self.check_suggestion(&suggestion) {
@@ -3440,11 +3455,73 @@ impl Surface {
                     safe_playbook_jsonc,
                     suggestions: kept,
                     start_here,
+                    draft,
                 },
                 safe,
             });
         }
         Ok(())
+    }
+
+    /// Whether a Steward's draft may be filed: it names its doctrine; its
+    /// text is a playbook, within the playbook's size bound and with a
+    /// canonical form ([`pharmakos_plan_core::decode_jsonc`]), so the seat can
+    /// send it back through `verify_plan` and `submit_plan`; it has at least
+    /// one part, each naming its card and its reason; and each part's pointer
+    /// names a part of the text as written
+    /// ([`pharmakos_plan_core::pointers_resolve`]), no two parts the same
+    /// part. The parts are therefore at most the text's nodes, and the answer
+    /// that carries them is held to the outgoing cap by `Surface::call`, as
+    /// every answer is (AGENTS.md section 7).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::InvalidArgument`] saying which of those failed;
+    /// the playbook's text is not echoed, and a pointer or reason the error
+    /// names is quoted ([`pharmakos_proto::json::grammar::Said`]).
+    fn check_draft(draft: &crate::advice::Draft) -> Result<(), Error> {
+        if draft.doctrine_id.trim().is_empty() {
+            return Err(Error::invalid(
+                "a Steward's draft names the doctrine it played",
+            ));
+        }
+        pharmakos_plan_core::decode_jsonc(&draft.playbook_jsonc).map_err(|error| {
+            Error::invalid(said!(
+                "a Steward's draft is not a playbook this build reads: {}",
+                error.shown()
+            ))
+        })?;
+        if draft.parts.is_empty() {
+            return Err(Error::invalid(
+                "a Steward's draft gives the reason for at least one part",
+            ));
+        }
+        if let Some(index) = draft
+            .parts
+            .iter()
+            .position(|part| part.card.trim().is_empty() || part.line.trim().is_empty())
+        {
+            return Err(Error::invalid(said!(
+                "part {} of the Steward's draft names no card or gives no reason",
+                index
+            )));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        if let Some(index) = draft
+            .parts
+            .iter()
+            .position(|part| !seen.insert(part.pointer.as_str()))
+        {
+            return Err(Error::invalid(said!(
+                "part {} of the Steward's draft points where an earlier part does",
+                index
+            )));
+        }
+        pharmakos_plan_core::pointers_resolve(
+            &draft.playbook_jsonc,
+            draft.parts.iter().map(|part| part.pointer.as_str()),
+        )
+        .map_err(|error| Error::invalid(error.shown()))
     }
 
     /// Seal `playbook_jsonc` for `seat` though the verifier refuses it: the
@@ -4206,6 +4283,7 @@ impl Surface {
             Method::ListDrafts => self.list_drafts(subject),
             Method::GetDraft => self.get_draft(subject, request),
             Method::GetSafePlan => self.get_safe_plan(subject),
+            Method::GetStewardDraft => self.get_steward_draft(subject),
             Method::ResolveRefs => self.resolve_refs(subject, request),
             Method::SetValueText => self.set_value_text(subject, request),
             Method::NewRule => self.new_rule(request),

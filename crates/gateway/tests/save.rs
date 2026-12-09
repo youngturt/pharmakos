@@ -1812,8 +1812,9 @@ fn a_version_5_save_still_resumes() {
     }
     .render();
     assert!(
-        again.contains("\"format_version\": 10") && again.contains("\"first_round\": null"),
-        "saved again as version 10, with no setting"
+        again.contains(&format!("\"format_version\": {SAVE_FORMAT_VERSION}"))
+            && again.contains("\"first_round\": null"),
+        "saved again as this build's version, with no setting"
     );
 
     for (damaged, why) in [
