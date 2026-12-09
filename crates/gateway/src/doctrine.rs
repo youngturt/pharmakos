@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Pharmakos contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The doctrine each built-in seat plays (S4's `seat1`, decisions-log item
-//! 294): read once from the shipped library when a match opens, as the config
-//! line names it, and recorded with its canonical text and fingerprint in
+//! The doctrine each seat's Steward plays (S4's `seat1`, decisions-log item
+//! 294; the human seat's, which its Steward advises by, from M4's `draft0`):
+//! read once from the shipped library when a match opens, as the config line
+//! names it, and recorded with its canonical text and fingerprint in
 //! `match.json` and the save, so the bytes a match plays are those it
 //! recorded. A resume plays the saved text, never the library's again: a
 //! library changed between the two does not change a match already begun.
@@ -19,7 +20,8 @@ use pharmakos_proto::said;
 
 use crate::error::Error;
 
-/// One built-in seat's doctrine, as a match plays and records it.
+/// One seat's doctrine, as a match plays and records it: a built-in seat's
+/// Steward plays the seat by it, and the human seat's advises by it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SeatDoctrine {
     /// The seat.

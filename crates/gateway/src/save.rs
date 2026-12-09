@@ -200,11 +200,24 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// a rote then, and the own-blast count absent, `None`, which the recap says
 /// was not kept.
 ///
+/// **11 is M4's `draft0`** (S4's plan section 8.6): `doctrines` may record
+/// the human seat's too, the doctrine that seat's own Steward advises by,
+/// with its seat, id, fingerprint and canonical text as a built-in seat's,
+/// and a resume advises by that text, never the library's again. It is
+/// **additive**: a version-10 or older save still loads
+/// ([`ADVISOR_DOCTRINE_ABSENT`]) with the human seat advised by Easy's own,
+/// as every such match was, and one of those versions that records a
+/// doctrine for the human seat is refused, as it always was.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 10;
+pub const SAVE_FORMAT_VERSION: u32 = 11;
+
+/// The last format version written before `doctrines` could record the
+/// human seat's: still read, the human seat advised by Easy's own.
+pub const ADVISOR_DOCTRINE_ABSENT: u32 = 10;
 
 /// The last format version written before each row of gun fire named its
 /// machine and the record counted own blasts: still read, each row a
@@ -452,8 +465,9 @@ pub struct Save {
     pub stamp: Stamp,
     /// The config line the match was hosted with.
     pub config: Config,
-    /// The doctrines its built-in seats play, by seat (S4's `seat1`): what a
-    /// resume plays, never the library's again. Empty before version 9.
+    /// The doctrines its seats' Stewards play, by seat (S4's `seat1`): what
+    /// a resume plays, never the library's again; from version 11 the human
+    /// seat's too, which its Steward advises by. Empty before version 9.
     pub doctrines: Vec<crate::doctrine::SeatDoctrine>,
     /// The match itself.
     pub state: SavedMatch,
@@ -872,11 +886,12 @@ const fn memos_carry_rounds(format_version: u32) -> bool {
     format_version > MEMO_ROUND_ABSENT
 }
 
-/// The built-in seats' doctrines a save recorded (S4's `seat1`): required
-/// from version 9, each read back through the one check and its fingerprint
-/// taken again ([`crate::doctrine::SeatDoctrine::from_record`]), by seat,
-/// each seat at most once and no seat the person's or past the match's;
-/// absent before it, where every built-in seat played Easy's own.
+/// The seats' doctrines a save recorded (S4's `seat1`): required from
+/// version 9, each read back through the one check and its fingerprint taken
+/// again ([`crate::doctrine::SeatDoctrine::from_record`]), by seat, each seat
+/// at most once and no seat past the match's, nor the person's before
+/// version 11 (M4's `draft0`); absent before version 9, where every built-in
+/// seat played Easy's own.
 fn parse_doctrines(
     root: &Json,
     format_version: u32,
@@ -896,9 +911,17 @@ fn parse_doctrines(
     for recorded in array_at(root, "doctrines")? {
         let seat = u8::try_from(integer(member(recorded, "seat")?, "seat")?)
             .map_err(|_| damaged("a doctrine's seat is not a seat"))?;
-        if u32::from(seat) >= config.seats || config.human_seat == Some(seat) {
+        if u32::from(seat) >= config.seats {
             return Err(damaged(said!(
-                "it records a doctrine for seat {}, which is no built-in seat of the match",
+                "it records a doctrine for seat {}, which is no seat of the match",
+                seat
+            )));
+        }
+        if format_version <= ADVISOR_DOCTRINE_ABSENT && config.human_seat == Some(seat) {
+            return Err(damaged(said!(
+                "it is format version {} and records a doctrine for the person's seat {}, which \
+                 that version never wrote",
+                format_version,
                 seat
             )));
         }
@@ -1625,17 +1648,19 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 10);
-        for other in [2_u32, 11] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 11);
+        for other in [2_u32, 12] {
             let text = save().render().replace(
-                "\"format_version\": 10",
+                &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),
             );
             let error = Save::parse(&text).expect_err("another version");
             assert_eq!(error.code(), Code::InvalidArgument);
             assert!(
                 error.message().contains(&format!("format version {other}"))
-                    && error.message().contains("reads version 10")
+                    && error
+                        .message()
+                        .contains(&format!("reads version {}", super::SAVE_FORMAT_VERSION))
                     && error.message().contains("start a new match"),
                 "{}",
                 error.message()
@@ -1749,9 +1774,10 @@ mod tests {
 
     #[test]
     fn a_pre_s1_save_is_refused() {
-        let text = save()
-            .render()
-            .replace("\"format_version\": 10", "\"format_version\": 1");
+        let text = save().render().replace(
+            &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
+            "\"format_version\": 1",
+        );
         let error = Save::parse(&text).expect_err("a pre-S1 save");
         assert_eq!(error.code(), Code::InvalidArgument);
         assert!(
@@ -2140,15 +2166,56 @@ mod tests {
 
     /// Easy's doctrine for seat 1, as a match records it.
     fn easy_at_seat_1() -> crate::doctrine::SeatDoctrine {
+        easy_at(1)
+    }
+
+    fn easy_at(seat: u8) -> crate::doctrine::SeatDoctrine {
         let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
-        crate::doctrine::SeatDoctrine::from_library(&library, 1, "easy").expect("Easy's doctrine")
+        crate::doctrine::SeatDoctrine::from_library(&library, seat, "easy")
+            .expect("Easy's doctrine")
+    }
+
+    /// M4's `draft0`: a version-11 save records the person's seat's doctrine,
+    /// which its Steward advises by, beside a built-in seat's, and reads back
+    /// as itself; a version-10 save that records one for the person's seat is
+    /// refused, as that version never wrote one, and a version-10 save that
+    /// records none still loads.
+    #[test]
+    fn a_save_records_the_persons_doctrine_from_version_11() {
+        let mut written = save();
+        assert_eq!(written.config.human_seat, Some(0), "the fixture's person");
+        written.doctrines = vec![easy_at(0), easy_at_seat_1()];
+        written.config.doctrines = vec![(0, String::from("easy")), (1, String::from("easy"))];
+        let text = written.render();
+        assert_eq!(Save::parse(&text).expect("its own file"), written);
+
+        let older = text.replacen("\"format_version\": 11", "\"format_version\": 10", 1);
+        assert_ne!(older, text);
+        let error = Save::parse(&older).expect_err("version 10 never recorded the person's");
+        assert_eq!(error.code(), Code::InvalidArgument);
+        assert!(
+            error.message().contains("the person's seat 0"),
+            "{}",
+            error.message()
+        );
+
+        let mut ten = save();
+        ten.stamp.format_version = super::ADVISOR_DOCTRINE_ABSENT;
+        ten.doctrines = vec![easy_at_seat_1()];
+        ten.config.doctrines = vec![(1, String::from("easy"))];
+        assert_eq!(
+            Save::parse(&ten.render()).expect("a version-10 save loads"),
+            ten,
+            "the person advised by Easy's own"
+        );
     }
 
     /// A version-9 save records each built-in seat's doctrine and reads back
     /// as itself, its config naming the doctrines it records; a recorded
-    /// doctrine whose text is not its fingerprint's, one for the person's
-    /// seat, one for a seat past the match's, and one a version-8 save holds
-    /// are each refused, never played.
+    /// doctrine whose text is not its fingerprint's, one for a seat past the
+    /// match's, and one a version-8 save holds are each refused, never
+    /// played (one for the person's seat is refused before version 11:
+    /// `a_save_records_the_persons_doctrine_from_version_11`).
     #[test]
     fn a_save_records_its_doctrines_and_a_damaged_record_is_refused() {
         let mut written = save();
@@ -2168,14 +2235,6 @@ mod tests {
             (
                 text.replacen(
                     "\"seat\": 1,\n      \"id\": \"easy\"",
-                    "\"seat\": 0,\n      \"id\": \"easy\"",
-                    1,
-                ),
-                "the person's seat",
-            ),
-            (
-                text.replacen(
-                    "\"seat\": 1,\n      \"id\": \"easy\"",
                     "\"seat\": 5,\n      \"id\": \"easy\"",
                     1,
                 ),
@@ -2186,7 +2245,7 @@ mod tests {
                 "a text that is another doctrine",
             ),
             (
-                text.replacen("\"format_version\": 10", "\"format_version\": 8", 1),
+                text.replacen("\"format_version\": 11", "\"format_version\": 8", 1),
                 "a version-8 save that records doctrines",
             ),
             (

@@ -31,6 +31,10 @@
 //!   `instantiate_template{suggested: true}`, and the one the operator says
 //!   to start with is marked on that seat's `list_templates` in a Probation
 //!   match's first Lull ([`Advice::start_here`]; S3's plan, E25).
+//! * The Steward's draft ([`Advice::draft`]) is kept only when each of its
+//!   parts' pointers names a part of it, and answered to that seat alone by
+//!   `get_steward_draft`; one that fails is dropped with a `file advice
+//!   draft` audit line, never shown half-checked.
 //! * All of it is the **round's**: a Lull opening forgets the last one.
 
 /// One suggested value for one declared template parameter.
@@ -73,6 +77,35 @@ pub struct Advice {
     /// match's first Lull `list_templates` marks it for the seat it was filed
     /// for, with its reason.
     pub start_here: Option<StartHere>,
+    /// The round the seat's own Steward drafted for it, if it drafted one
+    /// (M4, "your own Steward"; S4's plan section 8.6). Answered to that
+    /// seat alone by `get_steward_draft`; never sealed and never saved.
+    pub draft: Option<Draft>,
+}
+
+/// A Steward's draft of one round: a whole playbook, and the card behind
+/// each part of it (`gp.api.v1.GetStewardDraftResponse`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Draft {
+    /// The drafted playbook, JSONC.
+    pub playbook_jsonc: String,
+    /// Each part the Steward wrote, in file order.
+    pub parts: Vec<DraftPart>,
+    /// The id of the doctrine the Steward played, as `DoctrineSummary.id`
+    /// names it.
+    pub doctrine_id: String,
+}
+
+/// One part of a Steward's draft (`gp.api.v1.StewardDraftPart`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DraftPart {
+    /// The part's JSON Pointer in the draft's playbook.
+    pub pointer: String,
+    /// The card that wrote it, by its name (`4, "raid"`), as
+    /// [`Suggestion::why_card`] names one.
+    pub card: String,
+    /// Why, in one sentence of English.
+    pub line: String,
 }
 
 /// The guided first pick: which template, and the one sentence a newcomer is

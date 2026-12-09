@@ -390,6 +390,18 @@ impl Operators for EasyOperators {
     fn advisor(&mut self, _seat: u8) -> Option<Box<dyn Advisor>> {
         Some(Box::new(EasyAdvisor(self.easy.clone())))
     }
+
+    // The lobby's choice of a shipped doctrine for the person's own Steward
+    // (M4's `draft0`), checked by the gateway from the library or the save:
+    // Easy's mind advising by it.
+    fn advisor_playing(
+        &mut self,
+        _seat: u8,
+        doctrine: &pharmakos_proto::doctrine::Checked,
+    ) -> Option<Box<dyn Advisor>> {
+        let steward = pharmakos_operator::doctrine::Steward::checked(doctrine.clone());
+        Some(Box::new(EasyAdvisor(self.easy.clone().playing(steward))))
+    }
 }
 
 /// Easy playing a seat, and where its round says what was refused: this
@@ -711,6 +723,9 @@ fn advice_of(advice: pharmakos_operator::Advice) -> Advice {
             template_id: start.template_id,
             why: start.why,
         }),
+        // The Steward's draft is S4's `draft1`'s: the advisor drafts no round
+        // yet, so `get_steward_draft` answers NOT_FOUND until it does.
+        draft: None,
     }
 }
 

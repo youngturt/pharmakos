@@ -37,6 +37,7 @@ compose_wall_box         plan
 compose_build_target     plan
 compose_recycle_structure plan
 compose_turn_sentry      plan
+get_steward_draft        plan
 submit_plan              plan.submit
 set_ready                plan.submit
 get_segment_feed         observe

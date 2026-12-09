@@ -18,6 +18,22 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m3` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+### Your own Steward (M4)
+
+- The gateway has a new planning method, `get_steward_draft`: in a Lull it answers a seat
+  the round its own Steward drafted for it, a whole playbook with, for each part, its JSON
+  Pointer, the doctrine card that wrote it and one sentence of why. Only the seat itself is
+  told it; the advisor files the draft and cannot read it back. The advisor files no draft yet,
+  so the method answers that there is none until the next lane.
+- The lobby's config line may name a doctrine for your own seat as well as for the built-in
+  seats (`0:bastion`): your Steward then advises you by it, its safe playbook and its
+  suggestions included. `match.json` and the save record it as they record a built-in seat's.
+
+### Saves and replays
+
+- The save is format version 11: `doctrines` may hold the human seat's. A version-10 or older
+  save still loads, its human seat advised by Easy's own.
+
 ## 0.4.0-m3
 
 S4's third milestone build (decisions-log items 298 to 310). **Every gun now fires by its cards**,

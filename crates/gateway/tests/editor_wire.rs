@@ -260,6 +260,7 @@ fn the_new_planning_methods_are_closed_in_a_push() {
             "compose_turn_sentry",
             String::from(r#"{"at":{"x":1,"y":1,"z":1},"rotation_quarter_turns":1}"#),
         ),
+        ("get_steward_draft", String::from("{}")),
     ] {
         let response = call(&mut surface, &token, method, &params);
         assert_eq!(code(&response), "PHASE_CLOSED", "{method}: {response:?}");
