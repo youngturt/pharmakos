@@ -84,6 +84,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   holding, one press after the network's steps. Easy's own doctrine does not play it yet. The
   operator now reads a ward as one, so a network that takes a ward for its partner vouches for
   it by hand before the commission.
+- The map shows surety: a guarantor carries a lit badge and a ward a hollow one beside its
+  grade, with a dashed line from each guarantor to its ward. A Stake's menu names a ward's
+  guarantors and offers Underwrite where your hand has vouched the Stake and no pledge is there
+  yet; Commission is no longer offered on a ward, which has no hand vouch.
 
 ## 0.4.0-m3
 
