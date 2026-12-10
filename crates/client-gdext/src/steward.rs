@@ -29,7 +29,7 @@ use pharmakos_proto::json::{self, Json};
 
 use crate::enums;
 use crate::error::BridgeError;
-use crate::rule_list::{self, ChipEditor, RuleChip, RuleMember, Segment};
+use crate::rule_list::{self, ChipEditor, RuleChip, RuleMember, Segment, SlotOp};
 use crate::view::split_footer;
 
 /// One card of the Steward, as the rule list draws it.
@@ -151,13 +151,21 @@ fn steward_of(steward: Option<StewardDoctrine>) -> Result<StewardList, BridgeErr
     let lines = steward.prose;
     let mut chips = Vec::new();
     let mut cards = Vec::with_capacity(steward.cards.len());
+    // One row a line of the prose, in its order (`StewardDoctrine.cards`), so no line goes
+    // undrawn and no two cards share one.
+    if steward.cards.len() != lines.len() {
+        return Err(BridgeError::Rpc(format!(
+            "the Steward came with {} cards for {} lines",
+            steward.cards.len(),
+            lines.len()
+        )));
+    }
     for (number, row) in steward.cards.iter().enumerate() {
         let line = rule_list::index(row.line, "a card's line")?;
-        if line >= lines.len() {
+        if line != number {
             return Err(BridgeError::Rpc(format!(
-                "the card {} stands on line {line} of {}",
-                row.pointer,
-                lines.len()
+                "the card {} stands on line {line}, not its own {number}",
+                row.pointer
             )));
         }
         let member = row.member.as_ref().ok_or_else(|| {
@@ -232,6 +240,13 @@ fn choice_on(
             read.pointer
         )));
     }
+    // A Steward's chip always names its op (`Chip.pick_op`), so a click can always be sent.
+    if read.op == SlotOp::None {
+        return Err(BridgeError::Rpc(format!(
+            "the chip {} names no op",
+            read.pointer
+        )));
+    }
     let at = chips.len();
     chips.push(read);
     Ok(at)
@@ -241,31 +256,63 @@ fn choice_on(
 mod tests {
     use super::*;
 
-    /// A `get_steward` answer of two cards, a lone card with a chooser and a switched-off card:
-    /// the fixture the client check draws.
+    /// `get_steward`'s answer for a seat advised by First Watch, with a lone card that chooses
+    /// and a card switched off: the gateway's golden, which the client check draws too.
     const ANSWER: &str = include_str!("../../../godot/fixtures/own_steward.json");
 
+    /// The answer's `result`, as the editor is handed it.
     fn answer() -> Json {
-        json::read(ANSWER).expect("JSON")
+        json::read(ANSWER)
+            .expect("JSON")
+            .get("result")
+            .cloned()
+            .expect("a result")
+    }
+
+    /// The member `key` of an object.
+    fn member<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
+        match value {
+            Json::Object(entries) => entries
+                .iter_mut()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value)
+                .expect("the member"),
+            other => panic!("no object: {other:?}"),
+        }
+    }
+
+    /// The item `index` of an array.
+    fn item(value: &mut Json, index: usize) -> &mut Json {
+        match value {
+            Json::Array(items) => items.get_mut(index).expect("the item"),
+            other => panic!("no array: {other:?}"),
+        }
+    }
+
+    /// A change to an answer, and what it makes of it.
+    type Bend = (&'static str, fn(&mut Json));
+
+    /// The answer's card `index`.
+    fn card(answer: &mut Json, index: usize) -> &mut Json {
+        item(member(member(answer, "steward"), "cards"), index)
     }
 
     #[test]
     fn a_steward_is_read_as_sent() {
         let list = steward_list_of(&answer()).expect("a Steward");
         assert_eq!(list.doctrine_id, "first.watch");
-        assert_eq!(list.fingerprint, "0123456789abcdef");
-        assert_eq!(list.cards.len(), 2);
+        assert_eq!(list.title, "First Watch");
+        assert_eq!(list.cards.len(), list.lines.len());
         let first = list.cards.first().expect("a first card");
         assert_eq!(first.member.after, "/cards/1");
         assert!(!first.off);
-        assert_eq!(first.chips.len(), 1);
+        assert!(first.chips.is_empty());
         assert_eq!(
             list.chips
                 .get(first.off_chip)
                 .map(|chip| chip.pointer.as_str()),
             Some("/cards/0/off")
         );
-        assert!(list.cards.get(1).is_some_and(|card| card.off));
         assert_eq!(
             list.segments
                 .first()
@@ -273,42 +320,75 @@ mod tests {
                 .and_then(|run| run.chip),
             Some(first.off_chip)
         );
+        assert!(
+            list.cards
+                .iter()
+                .any(|card| card.pointer == "/cards/3" && card.off)
+        );
+        let chooser = list
+            .cards
+            .iter()
+            .find(|card| card.pointer == "/cards/4")
+            .and_then(|card| card.chips.first())
+            .and_then(|chip| list.chips.get(*chip))
+            .expect("the lone card's chooser");
+        assert_eq!(chooser.pointer, "/cards/4/play/cover_seam/choose/kind");
+        assert_eq!(chooser.op, SlotOp::Replace);
     }
 
     #[test]
     fn an_answer_of_a_shape_the_gateway_does_not_send_is_refused_whole() {
-        for (from, to) in [
-            (r#""fingerprint":"0123456789abcdef""#, r#""fingerprint":"""#),
-            (r#""line":1,"member""#, r#""line":7,"member""#),
-            (
-                r#""member":{"pointer":"/cards/1""#,
-                r#""member":{"pointer":"/cards/0""#,
-            ),
-            (
-                r#""shape":{"choice":{"values":["\"NEAREST\"","\"RICHEST\""],"titles":["nearest","richest"]}}"#,
-                r#""shape":{"integer":{}}"#,
-            ),
-        ] {
-            assert_eq!(ANSWER.matches(from).count(), 1, "{from}");
-            let bent = json::read(&ANSWER.replace(from, to)).expect("JSON");
-            assert!(steward_list_of(&bent).is_err(), "{to}");
+        let bends: [Bend; 7] = [
+            ("no fingerprint", |answer| {
+                *member(member(answer, "steward"), "fingerprint") = Json::String(String::new());
+            }),
+            ("a card off its own line", |answer| {
+                *member(card(answer, 1), "line") = Json::Number("2".to_owned());
+            }),
+            ("a member that is not its card's", |answer| {
+                *member(member(card(answer, 1), "member"), "pointer") =
+                    Json::String("/cards/0".to_owned());
+            }),
+            ("a card with no switch", |answer| {
+                if let Json::Object(entries) = card(answer, 1) {
+                    entries.retain(|(name, _)| name != "off_chip");
+                }
+            }),
+            ("a chooser that is not a choice", |answer| {
+                let chooser = item(member(card(answer, 10), "chips"), 0);
+                *member(chooser, "shape") = json::read(r#"{"integer":{}}"#).expect("JSON");
+            }),
+            ("a chooser that names no op", |answer| {
+                let chooser = item(member(card(answer, 10), "chips"), 0);
+                *member(chooser, "pick_op") = Json::String("unspecified".to_owned());
+            }),
+            ("a line with no card", |answer| {
+                if let Json::Array(cards) = member(member(answer, "steward"), "cards") {
+                    cards.pop();
+                }
+            }),
+        ];
+        for (what, bend) in bends {
+            let mut bent = answer();
+            bend(&mut bent);
+            let refused = steward_list_of(&bent);
+            assert!(
+                matches!(refused, Err(BridgeError::Rpc(_))),
+                "{what}: {refused:?}"
+            );
         }
-        let switchless =
-            json::read(&ANSWER.replace(r#""off":true,"off_chip""#, r#""off":true,"unused""#));
-        assert!(switchless.is_err() || steward_list_of(&switchless.expect("JSON")).is_err());
     }
 
     #[test]
     fn a_patch_with_no_undoing_patch_is_refused() {
-        let steward = ANSWER
-            .trim_end()
-            .strip_prefix('{')
-            .and_then(|rest| rest.strip_suffix('}'))
-            .expect("an object");
-        let with =
-            json::read(&format!(r#"{{{steward},"inverse_json_patch":"[]"}}"#)).expect("JSON");
+        let mut with = answer();
+        if let Json::Object(entries) = &mut with {
+            entries.push((
+                "inverse_json_patch".to_owned(),
+                Json::String("[]".to_owned()),
+            ));
+        }
         assert!(patched_of(&with).is_ok());
-        let without = json::read(&format!("{{{steward}}}")).expect("JSON");
-        assert!(patched_of(&without).is_err());
+        assert!(patched_of(&answer()).is_err());
     }
 }

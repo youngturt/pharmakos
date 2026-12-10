@@ -783,8 +783,8 @@ pub(crate) fn steward_draft_dictionary(
     out
 }
 
-/// The seat's own Steward as the rule list draws it (M4's `stew1`): `state` (`unread`, `read`
-/// or `failed`, with `failed` and `detail` as [`failed_into`] writes them), `rendering` (the id
+/// The seat's own Steward as the rule list draws it (M4's `stew1`): `state` (`unread`, `none`
+/// with the gateway's words under `said`, `read` or `failed`, with `failed` and `detail` as [`failed_into`] writes them), `rendering` (the id
 /// a control names back), `editable` and `blocked` (the refusal's name, `""` when it takes an
 /// edit), `undoable`, `refusal` (`{key, detail}`, empty when none), and for a Steward read
 /// `doctrine_id`, `title`, `lines` (each `{segments}`, its runs `{text, chip}`), `chips`
@@ -794,6 +794,10 @@ pub(crate) fn own_steward_dictionary(editor: &Editor) -> VarDictionary {
     let mut out = VarDictionary::new();
     let (state, failed) = match editor.own_steward() {
         OwnSteward::Unread => ("unread", None),
+        OwnSteward::None(said) => {
+            out.set(&"said".to_variant(), &said.to_variant());
+            ("none", None)
+        }
         OwnSteward::Read(_) => ("read", None),
         OwnSteward::Failed(failed) => ("failed", Some(failed)),
     };

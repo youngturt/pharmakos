@@ -230,19 +230,26 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    drawing what the gateway sent or composing one JSON Patch from a click: `steward.rs` in full
    (`StewardList`, `StewardCard`, `steward_list_of`, `patched_of`, `saved_of` and
    `steward_list_of_text`, which cut the doctrine's prose where the gateway says, as
-   `rule_list_of` does, and refuse an answer of a shape it does not send: no fingerprint, a card on
-   a line past the prose, a member that is not its card's, a card with no switch, a chip that is
-   not a choice); `editor.rs`'s `OwnSteward`, `DoctrineUndo`, `STALE_DOCTRINE_CODE`,
+   `rule_list_of` does, and refuse an answer of a shape it does not send: no fingerprint, a card
+   count other than the prose's lines, a card off its own line, a member that is not its card's, a
+   card with no switch, a chip that is not a choice or names no op); `editor.rs`'s `OwnSteward`
+   (with `None`, the gateway's `NO_STEWARD_CODE` drawn as the read's answer), `DoctrineUndo`
+   (held within `UNDO_ROOM_BYTES` by `bound_doctrine_undo`, and dropped by `take_read_steward`
+   when a read shows another doctrine), `STALE_DOCTRINE_CODE`,
    `Job::OwnSteward` (read every Lull, after the reads the round opens on), `Job::PatchDoctrine`
    and `Job::SaveDoctrine`, `steward_choose` and `steward_card` (one `replace`, `add`, `move`,
    `copy` or `remove` at the pointers sent, made against the fingerprint sent), `doctrine_undo`
    (the inverse patch the gateway handed back, sent unchanged), `save_doctrine` (a name and a
    title sent as typed), `steward_blocked` and the reading again after a patch refused as made
-   against another doctrine, with `library_dropped` and `settle_library`; `editor_view.rs`'s
+   against another doctrine (said as possibly made for a patch sent again), with
+   `library_dropped`, `settle_library`, `own_steward_call`, `patch_doctrine_call` and
+   `save_doctrine_call`; `editor_view.rs`'s
    `own_steward` key (`own_steward_dictionary`); the bridge's `editor_steward_choose`,
    `editor_steward_card`, `editor_doctrine_undo`, `editor_save_doctrine` and
-   `editor_own_steward_of_response`; `rule_list.gd`'s `fill_steward`; `editor.gd`'s
+   `editor_own_steward_of_response` (with `Editor::show_steward`); `rule_list.gd`'s
+   `fill_steward`; `editor.gd`'s
    `_draw_own_steward`, `own_steward_text`, `_on_steward_chip`, `_on_steward_card`,
-   `_on_save_doctrine` and `_send_doctrine_name`; the fixture `godot/fixtures/own_steward.json`;
-   and the check `client_check.gd`'s `_check_the_stewards_rule_list`, whether a doctrine may be
+   `_on_save_doctrine` and `_send_doctrine_name`; the fixture `godot/fixtures/own_steward.json`,
+   a byte copy of the gateway's golden; and the check `client_check.gd`'s
+   `_check_the_stewards_rule_list` with `_draw_steward`, whether a doctrine may be
    left as edited, and under what name it may be saved, being the gateway's.

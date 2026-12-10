@@ -1,1 +1,476 @@
-{"steward":{"doctrine_jsonc":"{}","doctrine_id":"first.watch","title":"First watch","prose":["1. Raid the nearest seam.","2. Switched off: vouch the core."],"cards":[{"pointer":"/cards/0","place":"1","line":0,"member":{"pointer":"/cards/0","list":"/cards","line":0,"place":1,"after":"/cards/1","title":"card 1 of your Steward"},"off_chip":{"pointer":"/cards/0/off","line":0,"start":0,"end":2,"value_json":"false","shape":{"choice":{"values":["false","true"],"titles":["plays","switched off"]}},"pick_op":"add"},"chips":[{"pointer":"/cards/0/choose/kind","line":0,"start":12,"end":19,"value_json":"\"NEAREST\"","shape":{"choice":{"values":["\"NEAREST\"","\"RICHEST\""],"titles":["nearest","richest"]}},"pick_op":"replace"}]},{"pointer":"/cards/1","place":"2","line":1,"member":{"pointer":"/cards/1","list":"/cards","line":1,"place":2,"before":"/cards/0","title":"card 2 of your Steward"},"off":true,"off_chip":{"pointer":"/cards/1/off","line":1,"start":0,"end":2,"value_json":"true","shape":{"choice":{"values":["false","true"],"titles":["plays","switched off"]}},"pick_op":"replace"}}],"fingerprint":"0123456789abcdef"}}
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "steward": {
+      "doctrine_jsonc": "{\n  \"schema_version\": {\n    \"major\": 1\n  },\n  \"id\": \"first.watch\",\n  \"title\": \"First Watch\",\n  \"note\": \"Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.\",\n  \"cards\": [\n    {\n      \"label\": \"the Spire\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"raise_spire\": {}\n      }\n    },\n    {\n      \"label\": \"what is worth the time\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"pool\": {\n        \"order\": \"BEST_WORTH_FOR_TIME\",\n        \"cards\": [\n          {\n            \"label\": \"guard the core\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"guard_core\": {}\n            }\n          },\n          {\n            \"label\": \"look again\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"survey_post\": {}\n            }\n          },\n          {\n            \"label\": \"cover seams\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"cover_seam\": {}\n            }\n          },\n          {\n            \"label\": \"cover vents\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"cover_vent\": {}\n            }\n          },\n          {\n            \"label\": \"tap vents\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"tap_vent\": {}\n            }\n          },\n          {\n            \"label\": \"step out\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"stepping_stone\": {}\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"label\": \"a home Sentry\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"raise_sentry\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          },\n          \"rotes\": [\n            {\n              \"grade\": \"UNKEYED\",\n              \"rote\": \"sentry.basic\"\n            },\n            {\n              \"grade\": \"VOUCHED\",\n              \"rote\": \"sentry.kin\"\n            }\n          ]\n        }\n      }\n    },\n    {\n      \"label\": \"trust the core\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"vouch\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          }\n        }\n      }\n    ,\"off\":true}\n  ,{\"label\":\"seams\",\"when\":{\"always\":{}},\"play\":{\"cover_seam\":{\"choose\":{\"kind\":\"NEAREST\"}}}}]\n}\n",
+      "doctrine_id": "first.watch",
+      "title": "First Watch",
+      "prose": [
+        "1, \"the Spire\": queue the Resonance Spire at the core.",
+        "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+        "2.1, \"guard the core\": place a Defend post beside the core.",
+        "2.2, \"look again\": place a Survey post beside the core.",
+        "2.3, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "2.4, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "2.5, \"tap vents\": tap a vent a beacon of yours covers.",
+        "2.6, \"step out\": place a stepping stone toward ground further out.",
+        "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
+        "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there. Switched off.",
+        "5, \"seams\": place a Mine beacon on a seam no beacon of yours covers, the nearest."
+      ],
+      "cards": [
+        {
+          "pointer": "/cards/0",
+          "place": "1",
+          "line": 0,
+          "member": {
+            "pointer": "/cards/0",
+            "list": "/cards",
+            "line": 0,
+            "place": 1,
+            "before": "",
+            "after": "/cards/1",
+            "title": "card 1 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/0/off",
+            "line": 0,
+            "start": 0,
+            "end": 14,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1",
+          "place": "2",
+          "line": 1,
+          "member": {
+            "pointer": "/cards/1",
+            "list": "/cards",
+            "line": 1,
+            "place": 2,
+            "before": "/cards/0",
+            "after": "/cards/2",
+            "title": "card 2 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/off",
+            "line": 1,
+            "start": 0,
+            "end": 27,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1/pool/cards/0",
+          "place": "2.1",
+          "line": 2,
+          "member": {
+            "pointer": "/cards/1/pool/cards/0",
+            "list": "/cards/1/pool/cards",
+            "line": 2,
+            "place": 1,
+            "before": "",
+            "after": "/cards/1/pool/cards/1",
+            "title": "card 2.1 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/pool/cards/0/off",
+            "line": 2,
+            "start": 0,
+            "end": 21,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1/pool/cards/1",
+          "place": "2.2",
+          "line": 3,
+          "member": {
+            "pointer": "/cards/1/pool/cards/1",
+            "list": "/cards/1/pool/cards",
+            "line": 3,
+            "place": 2,
+            "before": "/cards/1/pool/cards/0",
+            "after": "/cards/1/pool/cards/2",
+            "title": "card 2.2 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/pool/cards/1/off",
+            "line": 3,
+            "start": 0,
+            "end": 17,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1/pool/cards/2",
+          "place": "2.3",
+          "line": 4,
+          "member": {
+            "pointer": "/cards/1/pool/cards/2",
+            "list": "/cards/1/pool/cards",
+            "line": 4,
+            "place": 3,
+            "before": "/cards/1/pool/cards/1",
+            "after": "/cards/1/pool/cards/3",
+            "title": "card 2.3 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/pool/cards/2/off",
+            "line": 4,
+            "start": 0,
+            "end": 18,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1/pool/cards/3",
+          "place": "2.4",
+          "line": 5,
+          "member": {
+            "pointer": "/cards/1/pool/cards/3",
+            "list": "/cards/1/pool/cards",
+            "line": 5,
+            "place": 4,
+            "before": "/cards/1/pool/cards/2",
+            "after": "/cards/1/pool/cards/4",
+            "title": "card 2.4 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/pool/cards/3/off",
+            "line": 5,
+            "start": 0,
+            "end": 18,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1/pool/cards/4",
+          "place": "2.5",
+          "line": 6,
+          "member": {
+            "pointer": "/cards/1/pool/cards/4",
+            "list": "/cards/1/pool/cards",
+            "line": 6,
+            "place": 5,
+            "before": "/cards/1/pool/cards/3",
+            "after": "/cards/1/pool/cards/5",
+            "title": "card 2.5 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/pool/cards/4/off",
+            "line": 6,
+            "start": 0,
+            "end": 16,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/1/pool/cards/5",
+          "place": "2.6",
+          "line": 7,
+          "member": {
+            "pointer": "/cards/1/pool/cards/5",
+            "list": "/cards/1/pool/cards",
+            "line": 7,
+            "place": 6,
+            "before": "/cards/1/pool/cards/4",
+            "after": "",
+            "title": "card 2.6 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/1/pool/cards/5/off",
+            "line": 7,
+            "start": 0,
+            "end": 15,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/2",
+          "place": "3",
+          "line": 8,
+          "member": {
+            "pointer": "/cards/2",
+            "list": "/cards",
+            "line": 8,
+            "place": 3,
+            "before": "/cards/1",
+            "after": "/cards/3",
+            "title": "card 3 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/2/off",
+            "line": 8,
+            "start": 0,
+            "end": 18,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/3",
+          "place": "4",
+          "line": 9,
+          "member": {
+            "pointer": "/cards/3",
+            "list": "/cards",
+            "line": 9,
+            "place": 4,
+            "before": "/cards/2",
+            "after": "/cards/4",
+            "title": "card 4 of your Steward"
+          },
+          "off": true,
+          "off_chip": {
+            "pointer": "/cards/3/off",
+            "line": 9,
+            "start": 0,
+            "end": 19,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "true",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "replace"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/4",
+          "place": "5",
+          "line": 10,
+          "member": {
+            "pointer": "/cards/4",
+            "list": "/cards",
+            "line": 10,
+            "place": 5,
+            "before": "/cards/3",
+            "after": "",
+            "title": "card 5 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/4/off",
+            "line": 10,
+            "start": 0,
+            "end": 10,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": [
+            {
+              "pointer": "/cards/4/play/cover_seam/choose/kind",
+              "line": 10,
+              "start": 69,
+              "end": 80,
+              "shape": {
+                "choice": {
+                  "values": [
+                    "\"NEAREST\"",
+                    "\"RICHEST\"",
+                    "\"BEST_WORTH_FOR_TIME\""
+                  ],
+                  "titles": [
+                    "the nearest",
+                    "the richest",
+                    "the one worth most for its time"
+                  ]
+                }
+              },
+              "value_json": "\"NEAREST\"",
+              "value_text": "",
+              "outside": false,
+              "pick_op": "replace"
+            }
+          ]
+        }
+      ],
+      "fingerprint": "039c2e80e3e05fc0"
+    },
+    "_status": {
+      "phase": "lull",
+      "phase_remaining_ms": 600000,
+      "segment_length_ms": 1000,
+      "round": 1
+    }
+  }
+}

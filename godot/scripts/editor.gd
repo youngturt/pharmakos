@@ -322,6 +322,8 @@ var _doctrine_title: LineEdit
 ## The Steward's chips as last drawn, which a chip click opens the choice menu on.
 var _steward_chips: Array = []
 var _steward_rendering := -1
+## Why the Steward takes no edit, by name ("" when it takes one), as the bridge sent it.
+var _steward_blocked := ""
 var _chips: Label
 var _dormant: CheckBox
 ## Why the box's last click was refused, beside it (S3's `fixp`, P6b finding 9).
@@ -2117,6 +2119,7 @@ func _draw_own_steward(steward: Dictionary) -> void:
 		_choice_menu.hide()
 	_steward_rendering = rendered
 	_steward_chips = steward.get("chips", [])
+	_steward_blocked = String(steward.get("blocked", ""))
 	RuleList.fill_steward(_own_steward_box, steward, Callable(self, "_on_steward_chip"), Callable(self, "_on_steward_card"))
 	_doctrine_undo_button.disabled = not editable or not steward.get("undoable", false)
 	_doctrine_save_button.disabled = String(steward.get("state", "")) != "read" or String(steward.get("blocked", "")) == "shut"
@@ -2128,6 +2131,8 @@ static func own_steward_text(steward: Dictionary) -> String:
 	match state:
 		"unread":
 			return Strings.text("own_steward_unread")
+		"none":
+			return Strings.text("own_steward_none", {"detail": steward.get("said", "")})
 		"read":
 			return Strings.text("own_steward_read", {"title": steward.get("title", ""), "doctrine": steward.get("doctrine_id", "")})
 		"failed":
@@ -2137,6 +2142,10 @@ static func own_steward_text(steward: Dictionary) -> String:
 
 ## A click on one of the Steward's chips: the choice menu on its values, by the gateway's titles.
 func _on_steward_chip(index: int) -> void:
+	# No menu opens while the Steward takes no edit: the bridge's reason is said instead.
+	if _steward_blocked != "":
+		_say_local("status_rule_refused_" + _steward_blocked, {})
+		return
 	if index < 0 or index >= _steward_chips.size():
 		_say_local("status_rule_refused_no_such_chip", {})
 		return

@@ -3367,41 +3367,37 @@ func _check_the_stewards_draft(failures: Array[String]) -> void:
 	await get_tree().process_frame
 
 
-## **The Steward's rule list** (M4's `stew1`): a `get_steward` answer (the fixture
-## `own_steward.json`, which the crate's tests read too) through the bridge's own decode, drawn by `RuleList.fill_steward` as the panel draws it: one row per card with its
-## switch and its chooser as chips, four controls under each, a move past either end disabled, the
-## words as sent, and no control taking a click with no door open behind it.
+## **The Steward's rule list** (M4's `stew1`): `get_steward`'s answer (the fixture
+## `own_steward.json`, a byte copy of the gateway's golden) through the bridge's own decode,
+## drawn by `RuleList.fill_steward` as the panel draws it: one row a card in the gateway's words,
+## four controls under each, none taking a click with no door open behind it, and, where the
+## bridge says the Steward takes an edit, Up and Down only where the gateway sent a card on that
+## side.
 func _check_the_stewards_rule_list(failures: Array[String]) -> void:
 	var bridge := get_node("Bridge")
 	var answer := FileAccess.get_file_as_string("res://fixtures/own_steward.json")
+	var sent: Dictionary = (JSON.parse_string(answer) as Dictionary)["result"]["steward"]
+	var prose: Array = sent["prose"]
 	var steward: Dictionary = bridge.editor_own_steward_of_response(answer)
-	if String(steward.get("state", "")) != "read" or (steward.get("cards", []) as Array).size() != 2 or (steward.get("chips", []) as Array).size() != 3:
+	var cards: Array = steward.get("cards", [])
+	if String(steward.get("state", "")) != "read" or cards.size() != prose.size():
 		failures.append("the Steward was read as %s" % [steward])
 		return
 	var words := EditorPanel.own_steward_text(steward)
-	if words != Strings.text("own_steward_read", {"title": "First watch", "doctrine": "first.watch"}):
+	if words != Strings.text("own_steward_read", {"title": sent["title"], "doctrine": sent["doctrine_id"]}):
 		failures.append("the Steward was said as `%s`" % words)
 	if steward.get("editable", true):
 		failures.append("a Steward with no door open behind it takes a click")
-	var box := VBoxContainer.new()
-	add_child(box)
-	var clicks: Array = []
-	var drew := RuleList.fill_steward(box, steward, func(chip: int) -> void: clicks.append(chip), func(_card: int, _pointer: String, _rendering: int, _edit: String) -> void: clicks.append("card"))
-	if not drew or RuleList.fill_steward(box, steward, func(_chip: int) -> void: pass, func(_a: int, _b: String, _c: int, _d: String) -> void: pass):
-		failures.append("the Steward's list was not drawn once and only once")
-	var rows: Array = []
-	var controls: Array = []
-	for child in box.get_children():
-		if child.has_meta("steward_card"):
-			rows.append(child)
-		elif child.has_meta("steward_controls"):
-			controls.append(child)
-	if rows.size() != 2 or controls.size() != 2:
-		failures.append("the Steward's list drew %d rows and %d control rows, not 2 and 2" % [rows.size(), controls.size()])
+	var drawn := _draw_steward(steward)
+	var rows: Array = drawn[0]
+	var controls: Array = drawn[1]
+	if rows.size() != prose.size() or controls.size() != prose.size():
+		failures.append("the Steward's list drew %d rows and %d control rows for %d cards" % [rows.size(), controls.size(), prose.size()])
 	else:
-		var first_text := (rows[0] as RichTextLabel).get_parsed_text()
-		if first_text != "1. Raid the nearest seam.":
-			failures.append("the Steward's first card reads `%s`" % first_text)
+		for index in rows.size():
+			var text := (rows[index] as RichTextLabel).get_parsed_text()
+			if text != String(prose[index]):
+				failures.append("the Steward's card %d reads `%s`, not `%s`" % [index, text, prose[index]])
 		for row_controls in controls:
 			for button in (row_controls as HBoxContainer).get_children():
 				if not (button as Button).disabled:
@@ -3411,7 +3407,21 @@ func _check_the_stewards_rule_list(failures: Array[String]) -> void:
 			named.append(String((button as Button).get_meta("card_edit")))
 		if named != PackedStringArray(["earlier", "later", "copy", "remove"]):
 			failures.append("the Steward's card controls are %s" % [named])
-	box.queue_free()
+	# Where the Steward takes an edit, Up and Down follow the neighbours the gateway sent.
+	var open := steward.duplicate(true)
+	open["editable"] = true
+	var opened: Array = _draw_steward(open)[1]
+	for index in mini(opened.size(), cards.size()):
+		var card: Dictionary = cards[index]
+		for button in (opened[index] as HBoxContainer).get_children():
+			var edit := String((button as Button).get_meta("card_edit"))
+			var expected := true
+			if edit == "earlier":
+				expected = card.get("has_before", false)
+			elif edit == "later":
+				expected = card.get("has_after", false)
+			if (button as Button).disabled == expected:
+				failures.append("the Steward's card %d draws %s %s" % [index, edit, "disabled" if expected else "enabled"])
 	var unread: Dictionary = bridge.editor_own_steward_of_response(JSON.stringify({"result": {"steward": {"doctrine_id": "d", "cards": []}}}))
 	if String(unread.get("state", "")) != "failed" or String(unread.get("failed", "")) != "unreadable":
 		failures.append("a Steward with no fingerprint was drawn: %s" % [unread])
@@ -3419,6 +3429,25 @@ func _check_the_stewards_rule_list(failures: Array[String]) -> void:
 		failures.append("an unreadable Steward was said as `%s`" % EditorPanel.own_steward_text(unread))
 	if EditorPanel.own_steward_text({"state": "unread"}) != Strings.text("own_steward_unread"):
 		failures.append("a Steward not read yet was not said so")
+	var said := "no Steward advises this seat"
+	if EditorPanel.own_steward_text({"state": "none", "said": said}) != Strings.text("own_steward_none", {"detail": said}):
+		failures.append("a seat with no Steward of its own was not said in the gateway's words")
+
+
+## The Steward drawn into a fresh box, as its rows and its rows of controls.
+func _draw_steward(steward: Dictionary) -> Array:
+	var box := VBoxContainer.new()
+	add_child(box)
+	RuleList.fill_steward(box, steward, func(_chip: int) -> void: pass, func(_a: int, _b: String, _c: int, _d: String) -> void: pass)
+	var rows: Array = []
+	var controls: Array = []
+	for child in box.get_children():
+		if child.has_meta("steward_card"):
+			rows.append(child)
+		elif child.has_meta("steward_controls"):
+			controls.append(child)
+	box.queue_free()
+	return [rows, controls]
 
 
 ## **The lobby's opponents** (S4's `seat1b`): `gamectl doctrines`' listing through the bridge's

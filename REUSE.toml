@@ -271,6 +271,10 @@ path = [
     "tests/golden/docs/reference/expected.docs.txt",
     # S4's `seat1b` (decisions-log item 295): `gamectl doctrines`' listing.
     "tests/golden/docs/doctrines/expected.listing.json",
+    # M4's `stew1` (decisions-log item 318): `get_steward`'s answer and its
+    # Godot copy hold library/doctrines/first.watch.jsonc's own words.
+    "tests/golden/gateway/get_steward/**",
+    "godot/fixtures/own_steward.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Pharmakos contributors"

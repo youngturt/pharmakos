@@ -187,10 +187,7 @@ impl Gateway {
             return undrafted(&id);
         }
         if method == "get_steward" {
-            return format!(
-                r#"{{"jsonrpc":"2.0","id":{id},"result":{}}}"#,
-                OWN_STEWARD.trim_end()
-            );
+            return own_steward(&id);
         }
         let result = match method.as_str() {
             name if FIXQ_METHODS.contains(&name) => fixq_answer(name, &params),
@@ -418,6 +415,19 @@ fn patched(params: &Json) -> String {
             Json::String("[]".to_owned()),
         ),
     ]))
+}
+
+/// The gateway's golden `get_steward` answer, under the call's `id` (M4's `stew1`).
+fn own_steward(id: &str) -> String {
+    let mut answer = json::read(OWN_STEWARD).expect("the golden");
+    if let Json::Object(entries) = &mut answer {
+        for (name, value) in entries.iter_mut() {
+            if name == "id" {
+                *value = Json::Number(id.to_owned());
+            }
+        }
+    }
+    json::write(&answer)
 }
 
 /// The seat's own Steward as `get_steward` answers it (M4's `stew1`): the fixture the client

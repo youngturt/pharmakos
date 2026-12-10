@@ -4650,11 +4650,20 @@ mod tests {
                 for frame in self.poll(now) {
                     if method_of(&frame) == "get_steward" {
                         drafts = true;
-                        let answer = format!(
-                            r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#,
-                            id_of(&frame),
-                            include_str!("../../../godot/fixtures/own_steward.json")
-                        );
+                        let mut answer = pharmakos_proto::json::read(include_str!(
+                            "../../../godot/fixtures/own_steward.json"
+                        ))
+                        .expect("the golden");
+                        if let pharmakos_proto::json::Json::Object(entries) = &mut answer {
+                            for (name, value) in entries.iter_mut() {
+                                if name == "id" {
+                                    *value = pharmakos_proto::json::Json::Number(
+                                        id_of(&frame).to_string(),
+                                    );
+                                }
+                            }
+                        }
+                        let answer = pharmakos_proto::json::write(&answer);
                         self.receive(frame.link, &answer)
                             .expect("the Steward's read");
                     } else if method_of(&frame) == "get_steward_draft" {
