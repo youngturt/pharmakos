@@ -212,11 +212,16 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `UNDRAFTED_CODE` and `drafted_of`, with its refusals of an answer the gateway does not file: no
    playbook, no doctrine, no part, a part naming no card or giving no line); `editor.rs`'s
    `Job::StewardDraft`, read first as each Lull opens, `open_round_text`, which opens the round on
-   the draft or, the switch off or no draft read, as `carry_forward` did, deciding no rule,
+   the draft, on last round's orders as `carry_forward` did when no draft was read, or blank with
+   the switch off, deciding no rule, `open_for_round`, which keeps the player's own unsealed text
+   for Undo (a comparison of texts with the one this client sealed, reading no value), the Undo
+   history's room (`UNDO_ROOM_BYTES`, `UndoHistory`, `Undo::held_bytes` and `UndoForgot`, a
+   count of the bytes the editor's own copies hold, deciding no rule, with `undo_forgotten` and
+   `editor_view.rs`'s `undo_forgotten_room` key),
    `redraft`, `open_last_round`, `open_by_hand`, `last_round_listed`, `set_round_opens` and the
    handling of the read's `NOT_FOUND`, the Steward's answer, drawn in the gateway's words and not
    counted as a refused call; `editor_view.rs`'s `steward_draft` key; the bridge's
-   `editor_set_opens_on_draft`, `editor_redraft`, `editor_open_last_round` and
+   `editor_set_opens_on_draft`, `editor_opens_on_draft`, `editor_redraft`, `editor_open_last_round` and
    `editor_steward_draft_of_response`, and the switch it keeps across matches; `editor.gd`'s
    `steward_text` and its section with Redraft and Last round's orders, and `lobby.gd`'s switch,
    a choice handed to the bridge as made; and the check `client_check.gd`'s

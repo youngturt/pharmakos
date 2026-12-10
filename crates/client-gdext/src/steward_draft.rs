@@ -89,13 +89,13 @@ impl StewardDraft {
 /// "with a lobby switch to start blank").
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum RoundOpens {
-    /// On the Steward's draft, when it drafted one; otherwise as without it.
+    /// On the Steward's draft, when it drafted one; otherwise on last round's orders, as the
+    /// editor opened before M4 (spec section 13's continuity).
     #[default]
     StewardDraft,
-    /// Without the Steward's draft: as the editor opened before M4 (round 1 with no text, a
-    /// later round on last round's orders, spec section 13's continuity). The draft is still
-    /// read, drawn and one click away (Redraft).
-    WithoutDraft,
+    /// Blank: each round opens with no text. The Steward's draft is still read and drawn, and
+    /// it and last round's orders are each one click away (Redraft, Last round's orders).
+    Blank,
 }
 
 /// A `get_steward_draft` result as a [`Drafted`].
@@ -249,6 +249,146 @@ mod tests {
             drafted_of_text(r#"{"error":{"code":-32004,"message":"drafted nothing"}}"#),
             Err(BridgeError::Rpc(_))
         ));
+    }
+
+    /// Cases the damage property plays.
+    const DAMAGE_CASES: u64 = 4_000;
+
+    /// xorshift64*, std-only and seeded per case (`crates/gateway/tests/last_push.rs`'s).
+    struct Rng(u64);
+
+    impl Rng {
+        const fn new(case: u64) -> Self {
+            Self(case.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+        }
+
+        const fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, bound: usize) -> usize {
+            let bound = u64::try_from(bound.max(1)).expect("a small bound");
+            usize::try_from(self.next() % bound).expect("below a usize bound")
+        }
+    }
+
+    fn pick<'a>(items: &[&'a str], rng: &mut Rng) -> &'a str {
+        items
+            .get(rng.below(items.len()))
+            .copied()
+            .expect("a pick from a list that is not empty")
+    }
+
+    fn nodes(value: &Json) -> usize {
+        1 + match value {
+            Json::Array(items) => items.iter().map(nodes).sum(),
+            Json::Object(entries) => entries.iter().map(|(_, entry)| nodes(entry)).sum(),
+            _ => 0,
+        }
+    }
+
+    /// `value` with its `at`th node (pre-order) damaged one way `rng` picks.
+    fn damage(value: &Json, at: &mut usize, rng: &mut Rng) -> Json {
+        if *at == 0 {
+            *at = usize::MAX;
+            return damaged_node(value, rng);
+        }
+        *at = at.saturating_sub(1);
+        match value {
+            Json::Array(items) => {
+                Json::Array(items.iter().map(|item| damage(item, at, rng)).collect())
+            }
+            Json::Object(entries) => Json::Object(
+                entries
+                    .iter()
+                    .map(|(key, entry)| (key.clone(), damage(entry, at, rng)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+
+    /// One node, damaged: replaced by a value of another type, emptied, cut or grown, a
+    /// member dropped, renamed or added, a string made long or odd.
+    fn damaged_node(value: &Json, rng: &mut Rng) -> Json {
+        const STRINGS: [&str; 6] = ["", "\u{0}", "\u{202e}x", "\"", "lull", "NOT_FOUND"];
+        const NUMBERS: [&str; 4] = ["0", "-1", "1e400", "18446744073709551616"];
+        let long = || Json::String("x".repeat(70_000));
+        match (value, rng.below(6)) {
+            (_, 0) => Json::Null,
+            (_, 1) => Json::Number(pick(&NUMBERS, rng).to_owned()),
+            (_, 2) => Json::String(pick(&STRINGS, rng).to_owned()),
+            (Json::Array(items), 3) => {
+                let mut items = items.clone();
+                if items.is_empty() || rng.below(2) == 0 {
+                    items.extend(items.clone());
+                    items.push(Json::Object(Vec::new()));
+                } else {
+                    items.truncate(rng.below(items.len()));
+                }
+                Json::Array(items)
+            }
+            (Json::Object(entries), 4) => {
+                let mut entries = entries.clone();
+                match rng.below(3) {
+                    0 if !entries.is_empty() => {
+                        let at = rng.below(entries.len());
+                        entries.remove(at);
+                    }
+                    1 if !entries.is_empty() => {
+                        let at = rng.below(entries.len());
+                        if let Some(entry) = entries.get_mut(at) {
+                            entry.0.push('_');
+                        }
+                    }
+                    _ => entries.push(("weight".to_owned(), Json::Number("3".to_owned()))),
+                }
+                Json::Object(entries)
+            }
+            (Json::String(_), _) => long(),
+            (_, _) => Json::Array(vec![value.clone()]),
+        }
+    }
+
+    /// The decoder of an answer from outside the client, under damage: only the typed error
+    /// escapes, never a panic, and a damaged answer is never read as a different draft (the
+    /// global verification rule for a decoder of outside input).
+    #[test]
+    fn only_the_typed_error_escapes_the_drafts_decoder() {
+        let whole = json::read(&answer(
+            r#"[{"pointer":"/route/0","card":"4, \"raid\"","line":"B2 is entered."},{"pointer":"","card":"2","line":"Cover it."}]"#,
+        ))
+        .expect("a whole answer");
+        let mut read = 0_u64;
+        let mut refused = 0_u64;
+        for case in 0..DAMAGE_CASES {
+            let mut rng = Rng::new(case);
+            let mut at = rng.below(nodes(&whole));
+            let damaged = damage(&whole, &mut at, &mut rng);
+            match drafted_of(&damaged) {
+                Ok(drafted) => {
+                    read += 1;
+                    assert!(
+                        !drafted.playbook_jsonc.is_empty()
+                            && !drafted.doctrine_id.is_empty()
+                            && !drafted.parts.is_empty()
+                            && drafted
+                                .parts
+                                .iter()
+                                .all(|part| !part.card.is_empty() && !part.line.is_empty()),
+                        "case {case}: a draft the gateway does not file was read: {drafted:?}"
+                    );
+                }
+                Err(BridgeError::Schema { .. }) => refused += 1,
+                Err(other) => panic!("case {case}: an error of another kind: {other:?}"),
+            }
+        }
+        assert!(read > 0 && refused > 0, "read {read}, refused {refused}");
     }
 
     #[test]

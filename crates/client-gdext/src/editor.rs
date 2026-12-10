@@ -1414,6 +1414,97 @@ enum Undo {
     },
 }
 
+impl Undo {
+    /// The bytes the entry holds: what the history's room counts.
+    fn held_bytes(&self) -> usize {
+        match self {
+            Self::Patch(text) | Self::Text(text) => text.len(),
+            // The bytes of whichever of the two are there: an absent one holds none.
+            Self::Restore { text, file } => text.iter().chain(file).map(String::len).sum(),
+        }
+    }
+}
+
+/// The room of the Undo history, in bytes of the texts and patches it holds: sixty-four texts
+/// the transport can carry to the gateway (`MAX_MESSAGE_BYTES`, which every check of the text
+/// on screen is sent within). Each entry holds at most one text or one patch of it, so the
+/// history is a stated amount of memory however long a Lull runs: a Redraft, a template or New
+/// pushes a whole copy of the text each time, and only the seat's rate limit bounds how often.
+/// Past the room, the oldest entries go, each counted under [`UndoForgot`]; the newest entry
+/// always stays, so the last edit can always be undone.
+pub const UNDO_ROOM_BYTES: usize = 64 * pharmakos_proto::transport::MAX_MESSAGE_BYTES;
+
+/// Why the Undo history let an entry go: an enumerated reason for every drop.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UndoForgot {
+    /// The history held more than [`UNDO_ROOM_BYTES`]; its oldest entry went.
+    Room,
+}
+
+impl UndoForgot {
+    /// The reason's name, as the editor state carries it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Room => "room",
+        }
+    }
+}
+
+/// What Undo can take back, newest last, within [`UNDO_ROOM_BYTES`].
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+struct UndoHistory {
+    entries: VecDeque<Undo>,
+    /// The bytes `entries` hold, as [`Undo::held_bytes`] counts them.
+    held: usize,
+    /// The entries let go for room since the editor began, by reason.
+    forgot_for_room: u64,
+}
+
+impl UndoHistory {
+    fn push(&mut self, entry: Undo) {
+        self.held = self.held.saturating_add(entry.held_bytes());
+        self.entries.push_back(entry);
+        while self.held > UNDO_ROOM_BYTES && self.entries.len() > 1 {
+            if let Some(oldest) = self.entries.pop_front() {
+                self.held = self.held.saturating_sub(oldest.held_bytes());
+                self.forget(UndoForgot::Room);
+            }
+        }
+    }
+
+    fn forget(&mut self, reason: UndoForgot) {
+        match reason {
+            UndoForgot::Room => self.forgot_for_room = self.forgot_for_room.saturating_add(1),
+        }
+    }
+
+    fn pop(&mut self) -> Option<Undo> {
+        let entry = self.entries.pop_back()?;
+        self.held = self.held.saturating_sub(entry.held_bytes());
+        Some(entry)
+    }
+
+    fn last(&self) -> Option<&Undo> {
+        self.entries.back()
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// A new text's history: the entries go, which is no drop (they undo a text no longer
+    /// on screen), and the count stays.
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.held = 0;
+    }
+}
+
 /// The call in flight, with what the answer is needed for.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Sent {
@@ -1560,7 +1651,7 @@ pub struct Editor {
     seat: String,
     text: Option<String>,
     revision: u64,
-    undo: Vec<Undo>,
+    undo: UndoHistory,
     queue: VecDeque<Job>,
     in_flight: Option<Sent>,
     owed: Owed,
@@ -4179,6 +4270,15 @@ impl Editor {
         self.undo.len()
     }
 
+    /// How many edits the Undo history let go, by reason, since the editor began: each the
+    /// oldest, past [`UNDO_ROOM_BYTES`].
+    #[must_use]
+    pub const fn undo_forgotten(&self, reason: UndoForgot) -> u64 {
+        match reason {
+            UndoForgot::Room => self.undo.forgot_for_room,
+        }
+    }
+
     /// The rows on screen.
     #[must_use]
     pub fn rows(&self) -> &[Row] {
@@ -5470,30 +5570,62 @@ impl Editor {
 
     /// What the round's Lull opens the editor on, decided once a round: the seat's own
     /// Steward's draft (M4's `draft2`; decisions-log item 290 (3), "the editor opens on the
-    /// draft each Lull"), unless the player switched that off in the lobby
-    /// ([`RoundOpens::WithoutDraft`]) or the Steward drafted nothing; then last round's orders,
-    /// as the editor opened before M4 ([`Editor::carry_forward`]). It waits on the draft's
-    /// read, so last round's orders never go on screen only to be replaced a moment later.
+    /// draft each Lull"), or, when the Steward drafted nothing, last round's orders, as the
+    /// editor opened before M4 ([`Editor::carry_forward`]); or no text, when the player
+    /// switched the lobby's switch off (item 290 (3)'s "start blank"; [`RoundOpens::Blank`]).
+    /// It waits on the draft's read, so last round's orders never go on screen only to be
+    /// replaced a moment later. Whatever it opens, the player's own text on screen is kept for
+    /// Undo ([`Editor::open_for_round`]).
     fn open_round_text(&mut self) {
         if self.opened_round == self.round || !self.steward.settled() {
             return;
         }
-        if self.round_opens == RoundOpens::StewardDraft
-            && let StewardDraft::Drafted(drafted) = &self.steward
-        {
-            let (text, doctrine) = (drafted.playbook_jsonc.clone(), drafted.doctrine_id.clone());
-            self.opened_round = self.round;
-            // As last round's orders open: the text before it was last round's, so its Undo
-            // goes with it, and the draft is the gateway's, no file of the player's.
-            self.undo.clear();
-            self.preview = None;
-            self.ghost = None;
-            self.file = None;
-            self.accept_text(text);
-            self.say("steward_opened", &doctrine);
+        match (&self.round_opens, &self.steward) {
+            (RoundOpens::Blank, _) => {
+                let had_text = self.text.is_some();
+                self.open_for_round(None);
+                if had_text {
+                    self.say("opened_blank", "");
+                }
+            }
+            (RoundOpens::StewardDraft, StewardDraft::Drafted(drafted)) => {
+                let (text, doctrine) =
+                    (drafted.playbook_jsonc.clone(), drafted.doctrine_id.clone());
+                self.open_for_round(Some(text));
+                self.say("steward_opened", &doctrine);
+            }
+            (RoundOpens::StewardDraft, _) => self.carry_forward(),
+        }
+    }
+
+    /// The round's text opened as the Lull opens (`None`: no text), with no file of the
+    /// player's. The text it replaces goes with its Undo when it is the last text this client
+    /// sealed, which comes back as last round's orders; any other text, the player's own that
+    /// was not sealed (a round whose safe playbook the gateway filed, an edit after the seal, a
+    /// file opened before the Lull), is kept as one Undo, so opening a round never loses the
+    /// player's work.
+    fn open_for_round(&mut self, text: Option<String>) {
+        self.opened_round = self.round;
+        let own = self.text.is_some() && self.text != self.sealed;
+        if text.is_none() && self.text.is_none() {
             return;
         }
-        self.carry_forward();
+        self.undo.clear();
+        if own {
+            self.undo.push(Undo::Restore {
+                text: self.text.clone(),
+                file: self.file.take(),
+            });
+        }
+        self.preview = None;
+        self.ghost = None;
+        match text {
+            Some(text) => {
+                self.file = None;
+                self.accept_text(text);
+            }
+            None => self.restore(None, None),
+        }
     }
 
     /// Draft continuity (spec section 13): "each Lull opens with last round's playbook
@@ -5621,12 +5753,8 @@ impl Editor {
         if by_hand {
             self.open_by_hand(response.playbook_jsonc);
         } else {
-            self.undo.clear();
-            self.preview = None;
-            self.ghost = None;
             // Last round's seal, from the gateway: no file of the player's.
-            self.file = None;
-            self.accept_text(response.playbook_jsonc);
+            self.open_for_round(Some(response.playbook_jsonc));
         }
         self.say("carried", &response.label);
         Ok(())
@@ -5657,7 +5785,11 @@ impl Editor {
                 Ok(())
             }
             Err(error) => {
-                self.steward = StewardDraft::Failed(ReadFailed::Unreadable(error.to_string()));
+                // A Redraft that cannot be read leaves the draft already read on the panel,
+                // still the text's source; why it failed is on the status line.
+                if !(by_hand && matches!(self.steward, StewardDraft::Drafted(_))) {
+                    self.steward = StewardDraft::Failed(ReadFailed::Unreadable(error.to_string()));
+                }
                 Err(error)
             }
         };
@@ -5668,8 +5800,13 @@ impl Editor {
     /// A text opened by hand in place of the text on screen (a Redraft, last round's orders):
     /// Undo gives the text before it back with its file, as after a template's playbook, and
     /// an open wizard's pages go, since another text is on screen.
+    /// Asked before the round's own text was decided, it opens as the round's text would:
+    /// last round's sealed text is not this round's to undo, the player's own is.
     fn open_by_hand(&mut self, text: String) {
-        self.opened_round = self.round;
+        if self.opened_round != self.round {
+            self.open_for_round(Some(text));
+            return;
+        }
         self.undo.push(Undo::Restore {
             text: self.text.clone(),
             file: self.file.take(),
@@ -5958,6 +6095,12 @@ impl Editor {
                 self.templates = TemplateList::default();
                 self.templates_failed = Some(failed());
             }
+            // A refused Redraft leaves the draft already read on the panel; the status line
+            // says the refusal.
+            Sent::StewardDraft {
+                round,
+                by_hand: true,
+            } if *round == self.round && matches!(self.steward, StewardDraft::Drafted(_)) => {}
             // The round's text waits on the draft's read no longer: it opens as without it.
             Sent::StewardDraft { round, .. } if *round == self.round => {
                 self.steward = StewardDraft::Failed(failed());
@@ -8626,13 +8769,20 @@ mod tests {
     const CARRIED_IN_ROUND_2: &str =
         r#"{"drafts":[{"draft_id":"carried","label":"carried from round 1","round":2}]}"#;
 
+    /// An editor with `text` on screen, which this client sealed last round.
+    fn sealed(text: &str) -> Editor {
+        let mut editor = loaded(text);
+        editor.sealed = Some(text.to_owned());
+        editor
+    }
+
     /// **Each Lull opens on the Steward's draft** (M4's `draft2`; decisions-log item 290 (3)):
     /// the draft is read before anything else, put on screen byte for byte in place of last
     /// round's orders, which are not fetched, checked at once, and each part's line kept as
     /// sent for the panel.
     #[test]
     fn a_lull_opens_on_the_stewards_draft_with_each_line_as_sent() {
-        let mut editor = loaded(EXPAND_EAST);
+        let mut editor = sealed(EXPAND_EAST);
         editor.lull_opened(2);
         let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
         assert_eq!(asked.first(), Some(&"get_steward_draft"), "{asked:?}");
@@ -8753,21 +8903,29 @@ mod tests {
         assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
     }
 
-    /// **The lobby's switch**: a round opens on last round's orders, as before M4, and the
+    /// **The lobby's switch, off** (decisions-log item 290 (3), "start blank"): a round opens
+    /// with no text, last round's sealed orders going as they do when a draft opens, and the
     /// Steward's draft is still read and one click away: Redraft reads it afresh and opens it,
-    /// and Undo gives the orders back; Last round's orders opens them again, undoably.
+    /// and Undo gives the blank back; Last round's orders opens them, undoably.
     #[test]
-    fn the_switch_opens_last_rounds_orders_and_keeps_the_draft_one_click_away() {
-        let mut editor = Editor::new("seat.0");
-        editor.set_round_opens(RoundOpens::WithoutDraft);
+    fn the_switch_opens_each_round_blank_with_the_draft_and_the_orders_one_click_away() {
+        let mut editor = sealed(EXPAND_EAST);
+        editor.set_round_opens(RoundOpens::Blank);
         editor.lull_opened(2);
         let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
         assert!(
-            asked.contains(&"get_steward_draft") && asked.contains(&"get_draft"),
+            asked.contains(&"get_steward_draft") && !asked.contains(&"get_draft"),
             "{asked:?}"
         );
-        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+        assert!(!editor.has_text(), "the round opens blank");
+        assert_eq!(editor.status().key, "opened_blank");
+        assert_eq!(
+            editor.undo_depth(),
+            0,
+            "last round's sealed text is not this round's to undo"
+        );
         assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+        assert!(editor.last_round_listed());
 
         editor.redraft();
         let asked = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
@@ -8780,13 +8938,9 @@ mod tests {
         assert_eq!(editor.status().key, "steward_opened");
         assert!(editor.undo());
         let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
-        assert_eq!(
-            editor.bytes(),
-            EXPAND_EAST.as_bytes(),
-            "Undo gives the orders back"
-        );
-
+        assert!(!editor.has_text(), "Undo gives the blank back");
         assert_eq!(editor.undo_depth(), 0, "nothing older to undo");
+
         editor.redraft();
         let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
         assert!(editor.open_last_round());
@@ -8800,6 +8954,147 @@ mod tests {
             STEWARD_TEXT.as_bytes(),
             "Undo gives the draft back"
         );
+    }
+
+    /// **Opening a round never loses the player's own text** (the draft2 reviews' finding):
+    /// a round whose safe playbook the gateway filed carries nothing forward, so the text on
+    /// screen is the player's, never sealed; the draft (or, switched off, the blank) opens over
+    /// it, and Undo gives it back with its file.
+    #[test]
+    fn a_round_opening_keeps_the_players_unsealed_text_for_undo() {
+        for opens in [RoundOpens::StewardDraft, RoundOpens::Blank] {
+            let mut editor = loaded(EXPAND_EAST);
+            editor.set_round_opens(opens);
+            editor.lull_opened(2);
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            match opens {
+                RoundOpens::StewardDraft => assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes()),
+                RoundOpens::Blank => assert!(!editor.has_text()),
+            }
+            assert_eq!(editor.undo_depth(), 1, "{opens:?}");
+            assert!(editor.undo());
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(
+                editor.bytes(),
+                EXPAND_EAST.as_bytes(),
+                "{opens:?}: the player's text is back"
+            );
+        }
+        // An edit after the seal is the player's too.
+        let mut editor = sealed(EXPAND_EAST);
+        editor.sealed = Some("{}".to_owned());
+        editor.lull_opened(2);
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(editor.undo_depth(), 1);
+    }
+
+    /// **Redraft asked before the round's text is decided** opens as the round's text would:
+    /// last round's sealed text goes with no Undo back to it.
+    #[test]
+    fn a_redraft_before_the_round_opens_opens_it_as_the_round() {
+        let mut editor = sealed(EXPAND_EAST);
+        editor.lull_opened(2);
+        editor.redraft();
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+        assert_eq!(
+            editor.undo_depth(),
+            0,
+            "last round's text is not this round's to undo"
+        );
+    }
+
+    /// **A Redraft that does not come leaves the draft already read on the panel**: refused or
+    /// unreadable, the panel keeps the parts of the text on screen, and the status line and the
+    /// returned error say why.
+    #[test]
+    fn a_failed_redraft_keeps_the_draft_on_the_panel() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(1);
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        editor.redraft();
+        let _ = drain_steward(
+            &mut editor,
+            r#"{"drafts":[]}"#,
+            Err(("RATE_LIMITED", "slow down")),
+        );
+        assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+        assert_eq!(editor.refusals(), 1);
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+
+        editor.redraft();
+        assert_eq!(method_of(editor.next_call(false)), "get_steward_draft");
+        assert!(
+            matches!(
+                editor.answered(Ok(&read("{}"))),
+                Err(BridgeError::Schema { .. })
+            ),
+            "the decode's error comes back to be said"
+        );
+        assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+    }
+
+    /// **The Undo history has a stated room**: past [`UNDO_ROOM_BYTES`] the oldest entries go,
+    /// each counted under [`UndoForgot::Room`], the newest stays however large, and Undo still
+    /// takes back the newest edits in order.
+    #[test]
+    fn the_undo_history_keeps_its_room_and_counts_what_it_lets_go() {
+        let text = |mark: char| {
+            mark.to_string()
+                .repeat(pharmakos_proto::transport::MAX_MESSAGE_BYTES)
+        };
+        let mut editor = Editor::new("seat.0");
+        for at in 0..70_u32 {
+            let mark = char::from_digit(at.rem_euclid(10), 10).expect("a digit");
+            editor.undo.push(Undo::Text(text(mark)));
+        }
+        assert_eq!(editor.undo_depth(), 64);
+        assert_eq!(editor.undo_forgotten(UndoForgot::Room), 6);
+        assert!(editor.undo.held <= UNDO_ROOM_BYTES);
+        assert_eq!(
+            editor.undo.last(),
+            Some(&Undo::Text(text('9'))),
+            "the newest edit is undone first"
+        );
+        assert_eq!(editor.undo.pop(), Some(Undo::Text(text('9'))));
+        assert_eq!(editor.undo_depth(), 63);
+
+        // One entry past the whole room stays alone: the last edit can always be undone.
+        editor.undo.push(Undo::Restore {
+            text: Some("x".repeat(UNDO_ROOM_BYTES)),
+            file: Some("plan.jsonc".to_owned()),
+        });
+        assert_eq!(editor.undo_depth(), 1);
+        assert_eq!(editor.undo_forgotten(UndoForgot::Room), 69);
+
+        // A new text's history goes with no drop counted.
+        editor.undo.clear();
+        assert_eq!(editor.undo_depth(), 0);
+        assert_eq!(editor.undo.held, 0);
+        assert_eq!(editor.undo_forgotten(UndoForgot::Room), 69);
+        assert_eq!(UndoForgot::Room.name(), "room");
+    }
+
+    /// **An answer from an earlier round opens nothing**: the read in flight as the next
+    /// round's Lull opens is dropped, and the new round reads its own.
+    #[test]
+    fn a_draft_read_from_an_earlier_round_opens_nothing() {
+        let mut editor = Editor::new("seat.0");
+        editor.lull_opened(2);
+        assert_eq!(method_of(editor.next_call(false)), "get_steward_draft");
+        editor.lull_opened(3);
+        editor
+            .answered(Ok(&steward_answer()))
+            .expect("an answer for round 2, dropped");
+        assert!(!editor.has_text());
+        assert_eq!(editor.steward_draft(), &StewardDraft::Unread);
+        let asked = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+        assert!(
+            asked.contains(&"get_steward_draft"),
+            "round 3 reads its own: {asked:?}"
+        );
+        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
     }
 
     /// **Redraft when the Steward drafted nothing** says the gateway's words and leaves the

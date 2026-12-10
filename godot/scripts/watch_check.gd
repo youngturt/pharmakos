@@ -206,7 +206,6 @@ const Strings := preload("res://scripts/strings.gd")
 const Values := preload("res://scripts/values.gd")
 const LobbyScene := preload("res://scenes/lobby.tscn")
 const Lobby := preload("res://scripts/lobby.gd")
-const EditorPanel := preload("res://scripts/editor.gd")
 ## The remembered file the cut-line leg points the real lobby at: the check's own, never the
 ## lobby's `user://last_match.txt`.
 const ENDED_REMEMBERED := "user://watch_check_last_match.txt"
@@ -2677,9 +2676,13 @@ func _stewards_draft_opened() -> bool:
 			_failures.append("a part of the Steward's draft names no card or gives no line: %s" % [part])
 	if draft.get("last_round_listed", true) or _count(state, "undo_depth") != 0 or not state.get("has_text", false):
 		_failures.append("round 1 opened on the draft with orders carried, an Undo or no text: %s" % [state])
-	var words: String = EditorPanel.steward_text(draft)
-	if not parts.is_empty() and not words.contains(String((parts[0] as Dictionary).get("line", ""))):
-		_failures.append("the panel does not draw the draft's first line as sent: `%s`" % words)
+	# What the panel draws, read from its own label: each part's card and line as sent.
+	editor.refresh()
+	var drawn: String = editor._steward.text
+	for part in parts:
+		var said := Strings.text("steward_part", {"card": (part as Dictionary).get("card", ""), "line": (part as Dictionary).get("line", "")})
+		if not drawn.contains(said):
+			_failures.append("the panel does not draw a part of the draft as sent: `%s` is not in `%s`" % [said, drawn])
 	var opened: PackedByteArray = vista.bridge.editor_bytes()
 	if opened.is_empty():
 		_failures.append("the Steward's draft opened as no text")

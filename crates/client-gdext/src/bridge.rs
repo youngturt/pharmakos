@@ -2061,14 +2061,15 @@ impl PharmakosBridge {
     }
 
     /// The lobby's switch (M4's `draft2`): `true` opens each round's Lull on the seat's own
-    /// Steward's draft, `false` without it, as the editor opened before M4. From the next
-    /// round on; the text on screen stays.
+    /// Steward's draft, `false` blank (decisions-log item 290 (3)'s "start blank"). From the
+    /// next round on; the text on screen stays. Kept across matches, each handed it at
+    /// `watch_begin`.
     #[func]
     fn editor_set_opens_on_draft(&mut self, on_draft: bool) {
         self.round_opens = if on_draft {
             crate::steward_draft::RoundOpens::StewardDraft
         } else {
-            crate::steward_draft::RoundOpens::WithoutDraft
+            crate::steward_draft::RoundOpens::Blank
         };
         let opens = self.round_opens;
         if let Some(rig) = self.rig.as_mut() {
@@ -2076,6 +2077,13 @@ impl PharmakosBridge {
                 rig.editor_mut().set_round_opens(opens);
             });
         }
+    }
+
+    /// The lobby's switch as the bridge holds it, to hand to the next match's editor:
+    /// `true` opens each round on the Steward's draft, `false` blank.
+    #[func]
+    fn editor_opens_on_draft(&self) -> bool {
+        self.round_opens == crate::steward_draft::RoundOpens::StewardDraft
     }
 
     /// Redraft: open the seat's own Steward's draft for this Lull in place of the text on

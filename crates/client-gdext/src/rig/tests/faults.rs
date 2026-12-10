@@ -183,9 +183,19 @@ mod tests {
         )
     }
 
-    /// The right answer to `method`.
+    /// The right answer to `method`. The Steward's draft (M4's `draft2`) is drafted for an even
+    /// id and drafted nothing (the gateway's `NOT_FOUND`, an answer and not a refusal) for an
+    /// odd one, so both of the read's right answers go through every invariant.
     fn right(id: i64, method: &str, footer: Footer) -> String {
+        if method == "get_steward_draft" && id.rem_euclid(2) == 1 {
+            return format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32004,"message":"this seat's Steward drafted nothing this Lull","data":{{"code":"NOT_FOUND"}}}}}}"#
+            );
+        }
         let extra = match method {
+            "get_steward_draft" => {
+                r#""playbook_jsonc":"{}","doctrine_id":"first.watch","parts":[{"pointer":"","card":"1","line":"Hold."}],"#
+            }
             "get_view" => r#""next_cursor":"c9","complete":true,"#,
             "get_segment_feed" => r#""events":[],"next_cursor":"f1","#,
             "report_host_clock" => r#""all_ready":false,"#,

@@ -17,7 +17,7 @@ use pharmakos_proto::json;
 
 use crate::editor::{
     Check, Editor, FieldAsk, ReadFailed, Route, Row, RuleEditRefusal, Selector, SizeMeter, Target,
-    Unchecked, rows_of,
+    Unchecked, UndoForgot, rows_of,
 };
 use crate::error::BridgeError;
 use crate::rig::{Meter, Recap};
@@ -137,6 +137,8 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
     put("has_text", editor.has_text().to_variant());
     put("revision", counter(editor.revision()));
     put("undo_depth", count(editor.undo_depth()));
+    let forgotten = counter(editor.undo_forgotten(UndoForgot::Room));
+    put("undo_forgotten_room", forgotten);
     put("busy", editor.busy().to_variant());
     put("settled", editor.settled().to_variant());
     put("pending", editor.has_pending_jobs().to_variant());
@@ -718,8 +720,6 @@ pub(crate) fn library_refused_array(refused: &[crate::wizard::RefusedRow]) -> Va
     out
 }
 
-/// Why a read did not come, under `failed` (`refused` or `unreadable`, `""` when it came or is
-/// on its way) and `detail` (the gateway's words or the decode's reason).
 /// The seat's drafts as `list_drafts` summarised them, each `{id, label, round}`.
 fn drafts_array(editor: &Editor) -> VarArray {
     let mut drafts = VarArray::new();
@@ -737,7 +737,7 @@ fn drafts_array(editor: &Editor) -> VarArray {
 /// `undrafted` or `failed`); for a draft, `doctrine_id` and `parts`, each `{pointer, card,
 /// line}` as sent; for none, `said`, the gateway's sentence; for a read that did not come,
 /// `failed` and `detail` as every read's; `opens`, the lobby's switch (`steward_draft` or
-/// `without_draft`); and `last_round_listed`, whether orders were carried into this round.
+/// `blank`); and `last_round_listed`, whether orders were carried into this round.
 pub(crate) fn steward_draft_dictionary(
     draft: &StewardDraft,
     opens: RoundOpens,
@@ -747,7 +747,7 @@ pub(crate) fn steward_draft_dictionary(
     out.set(&"state".to_variant(), &draft.name().to_variant());
     let opens = match opens {
         RoundOpens::StewardDraft => "steward_draft",
-        RoundOpens::WithoutDraft => "without_draft",
+        RoundOpens::Blank => "blank",
     };
     out.set(&"opens".to_variant(), &opens.to_variant());
     out.set(
@@ -781,6 +781,8 @@ pub(crate) fn steward_draft_dictionary(
     out
 }
 
+/// Why a read did not come, under `failed` (`refused` or `unreadable`, `""` when it came or is
+/// on its way) and `detail` (the gateway's words or the decode's reason).
 fn failed_into(out: &mut VarDictionary, failed: Option<&ReadFailed>) {
     let (key, detail) = match failed {
         Some(failed) => (failed.name(), failed.detail()),

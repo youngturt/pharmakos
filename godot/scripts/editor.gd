@@ -2093,7 +2093,7 @@ func _draw_notes(state: Dictionary) -> void:
 ## key sends it, in words: the doctrine it played and, one line a part in the gateway's order,
 ## the card that wrote the part and its line, each as sent; the gateway's sentence when the
 ## Steward drafted nothing; a read that did not come in its own words, as the template list's.
-## Its `opens` is the lobby's switch: `without_draft` says rounds open on last round's orders.
+## Its `opens` is the lobby's switch: `blank` says rounds open with no text.
 ## It decides nothing: the draft's text is on screen, checked by the gateway.
 ## A state this build has no words for is drawn as the bridge's refusal and logged. Static, so the
 ## client check draws it from a fixture with no host.
@@ -2108,7 +2108,7 @@ static func steward_text(draft: Dictionary) -> String:
 			return Strings.text("steward_" + String(draft.get("failed", "")), {"detail": draft.get("detail", "")})
 		"drafted":
 			var lines: PackedStringArray = [Strings.text("steward_drafted", {"doctrine": draft.get("doctrine_id", "")})]
-			if String(draft.get("opens", "")) == "without_draft":
+			if String(draft.get("opens", "")) == "blank":
 				lines.append(Strings.text("steward_switched_off"))
 			for part in draft.get("parts", []):
 				lines.append(Strings.text("steward_part", {"card": part.get("card", ""), "line": part.get("line", "")}))

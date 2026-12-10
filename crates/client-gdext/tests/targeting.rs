@@ -91,7 +91,6 @@ fn method_of(frame: &Outgoing) -> String {
     }
 }
 
-/// An answer to `frame` with `result` and a footer in `phase` of round 1.
 /// The gateway's answer to `get_steward_draft` when the seat's Steward drafted nothing
 /// (M4's `draft2`).
 fn undrafted(frame: &Outgoing) -> String {
@@ -105,6 +104,7 @@ fn undrafted(frame: &Outgoing) -> String {
     )
 }
 
+/// An answer to `frame` with `result` and a footer in `phase` of round 1.
 fn plain(frame: &Outgoing, result: &str, phase: &str) -> String {
     let id = json::read(&frame.text)
         .expect("a request")
