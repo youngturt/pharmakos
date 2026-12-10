@@ -219,8 +219,11 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
   guarantors that stand: a guarantor that is dark still covers, as "standing" says. The feed
   tells a seat, at the Stake's place, when it becomes a ward (`ward_covered`) and when it loses
   its last cover (`ward_dropped`); the view tells the seat its guarantors and each ward's
-  guarantors by name. An enemy is told only the grade in force (section 13). The recap's line
-  that names a fallen guarantor and its dropped wards is the client's lane, `sur4`.
+  guarantors by name. An enemy is told only the grade in force (section 13). The recap names
+  each of the seat's guarantors that fell and the wards it dropped, at the time on the Push's
+  clock ("Guarantor b_01 fell at 4:12: b_03 and b_04 dropped to Unkeyed."), and in a sentence
+  of its own a ward a standing guarantor's holding stopped covering (`sur4r`, decisions-log
+  item 321).
 - **The Ledger** (`sur2`, decisions-log item 317). An underwrite needs a hand vouch first, as a
   commission does: refused (`E0523`) or warned (`W0507`) by the commission's rule. A ward has
   Vouched in force, so its rote's cards are not warned skipped; where one guarantor alone
