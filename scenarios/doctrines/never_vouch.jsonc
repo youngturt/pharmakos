@@ -5,7 +5,8 @@
 // harness's arm that measures what a vouch by hand is worth (decisions-log items
 // 264 and 290 (1)). Its Sentry takes the kin-mark rote only at a core the match's
 // first-round setting vouched, and its network commissions only Stakes vouched so.
-// Its pledge never holds: an underwrite needs a hand vouch first.
+// Its pledge holds only at a core the match's first-round setting vouched, as an
+// underwrite needs a hand vouch first.
 // A scenario's built-in seat plays it by this file's path; nothing ships it.
 {
   "schema_version": {"major": 1},

@@ -6457,11 +6457,7 @@ fn easy_without_the_pledge() -> Steward {
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect();
     let mut doctrine: pharmakos_proto::gp::v1::Doctrine =
-        pharmakos_proto::json::decode(&json.join(
-            "
-",
-        ))
-        .expect("Easy's doctrine decodes");
+        pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes");
     let before = doctrine.cards.len();
     doctrine
         .cards
@@ -6573,7 +6569,7 @@ fn an_underwrite_pledges_at_a_vouched_core_for_the_stakes_in_its_holding() {
 /// No pledge where it would fail or add nothing: a core no hand has
 /// vouched, a core that is a guarantor already, and a holding with no Stake
 /// left to cover (vouched by hand, a ward already, or not entered); and none
-/// from Easy's own doctrine, which has no `underwrite` card.
+/// from a doctrine with no `underwrite` card, Easy less its pledge.
 #[test]
 fn an_underwrite_is_written_only_where_it_would_cover_a_stake() {
     let mut unvouched = networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]);

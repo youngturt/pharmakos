@@ -33,10 +33,10 @@
 //! it fails, so it never displaces a goal; it rides in the same patch and the
 //! same offer to the seal, so it costs no call beyond the last steps' patch and seal.
 //!
-//! Easy's own doctrine plays no `underwrite` card (the lane's decision,
-//! which S4's plan leaves to it; the owner can veto): `first.watch` and the
-//! ladder's rungs take the play up in `ladder2`, so the goldens Easy's
-//! output pins move once.
+//! Easy, First Watch and Network play an `underwrite` card from M4's
+//! `ladder2` (decisions-log item 322; the main session's design, and the
+//! owner can veto), so a player's own Steward, which starts from First
+//! Watch, pledges its core too.
 
 use pharmakos_proto::json::Json;
 

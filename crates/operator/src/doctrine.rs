@@ -601,7 +601,7 @@ mod tests {
 
     /// Easy's round is the fixed order Easy played before doctrines: the
     /// Spire, one walk over every kind by worth over time, the Sentry; with
-    /// the vouch and the network.
+    /// the vouch, the pledge and the network.
     #[test]
     fn easys_round_is_easy_as_built() {
         let round = Steward::easy().round(|_| true);
@@ -619,6 +619,7 @@ mod tests {
         );
         assert_eq!(round.kinds, Kinds::all());
         assert!(round.vouch && round.network);
+        assert!(round.underwrite, "Easy pledges its core (item 322)");
         assert_eq!(round.sentry.map(|rotes| rotes.len()), Some(2));
         assert_eq!(
             round

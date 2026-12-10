@@ -93,9 +93,9 @@
     { "assert": "event_fired", "event": "settled", "by_tick": 3600,
       "note": "Round 1's recap settles on the tick its Push ends, the first settlement of the match." },
     { "assert": "event_fired", "event": "stake_underwritten", "seat": 1, "by_tick": 6000,
-      "note": "M4's `ladder2` (decisions-log item 322): Easy at seat 1 underwrites its core once its hand vouch holds and the pledge would cover an entered Stake in its holding, which moved the chain from tick 5603." },
+      "note": "M4's `ladder2` (decisions-log item 322): Easy at seat 1 underwrites its core once its hand vouch holds and the pledge would cover an entered Stake in its holding, first at tick 5901, when the press ends; the walk toward it moved the chain from tick 5606. The deadline is that tick and a fifth, capped at the match's last tick." },
     { "assert": "event_fired", "event": "ward_covered", "seat": 1, "by_tick": 6000,
-      "note": "The pledge covers a Stake of seat 1's: it becomes a ward, Vouched in force with no walk of its own." },
+      "note": "The pledge covers a Stake of seat 1's: it becomes a ward, Vouched in force with no walk of its own, first at tick 5901, the pledge's own tick's end." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/against-easy-three-rounds/expected.hashes.txt",
       "note": "All 6 000 ticks of the three rounds, byte-identical on Windows, Linux and macOS and compared across them by the cross-OS guard. This chain moves with the operator and the template library as well as with the seed, the playbooks and the rules; re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }

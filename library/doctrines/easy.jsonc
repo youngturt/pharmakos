@@ -25,7 +25,10 @@
 // cable. Card 7 arms the guns at the core: the core's gun, which starts
 // stood down, on the kin-mark rote once the core is vouched, and any
 // autocannon or mortar the core raises on its basic rote, then on the
-// kin-mark rote once vouched.
+// kin-mark rote once vouched. A card's place orders only what the round
+// funds: the guns', the network's and the pledge's steps always come last, in
+// that order, and the pledge is written only in a round after the vouch is on
+// the core's record.
 //
 // How many places Easy weighs and how much of the segment its route fills are
 // the mind's, not the doctrine's: the same cards played by a harder mind look

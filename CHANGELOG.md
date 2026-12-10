@@ -96,8 +96,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 - The shipped doctrines take up the guns and surety. Easy, First Watch and Network vouch for
   their core and then underwrite it, so the entered Stakes in its holding have Vouched in force
   with no walk of their own; First Watch and Network arm the guns at the core as Easy does.
-  Bastion arms its guns on their basic rotes alone, as its Sentry runs, so its core gun stays
-  stood down. Raider is unchanged: its open core is its weakness. A player's own Steward starts
+  Bastion and Raider are unchanged. A player's own Steward starts
   from First Watch, so its draft now pledges the core and arms its guns.
 
 ## 0.4.0-m3

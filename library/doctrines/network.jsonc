@@ -14,7 +14,10 @@
 // displace a goal. Card 5 queues the Resonance Spire once the licence is
 // held. Card 6 is Easy's pool. Card 7 arms the guns at the core as Easy
 // does: the core's gun on the kin-mark rote once the core is vouched, and any
-// autocannon or mortar on its basic rote, then the kin-mark rote.
+// autocannon or mortar on its basic rote, then the kin-mark rote. A card's
+// place orders only what the round funds: the guns', the network's and the
+// pledge's steps always come last, in that order, and the pledge is written
+// only in a round after the vouch is on the core's record.
 //
 // Its weakness, said in its note: the marking rote shares what its Sentry sees
 // only with other Sentries on the same network, and its one Sentry stands at
@@ -23,7 +26,7 @@
   "schema_version": {"major": 1},
   "id": "network",
   "title": "Network",
-  "note": "Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
+  "note": "Vouches for its core, pledges it for the Stakes around it, and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
   "cards": [
     {"label": "a marking Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
       "site": {"kind": "CORE"},

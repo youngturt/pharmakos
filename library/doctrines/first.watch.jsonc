@@ -17,7 +17,10 @@
 // vouches the cluster. Card 6 arms the guns at the core: the core's gun,
 // which starts stood down, on the kin-mark rote once the core is vouched,
 // and any autocannon or mortar the core raises on its basic rote, then on the
-// kin-mark rote once vouched.
+// kin-mark rote once vouched. A card's place orders only what the round
+// funds: the guns' and the pledge's steps always come last, in that order,
+// and the pledge is written only in a round after the vouch is on the core's
+// record.
 //
 // It raids nobody and lays no network. Its weakness, said in its note: an
 // opponent that builds faster is never set back by it.
