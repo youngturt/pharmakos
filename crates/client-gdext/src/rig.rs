@@ -3003,7 +3003,7 @@ mod tests {
         let mut rig = Rig::new();
         rig.opened(ADMIN);
         rig.opened(SEAT);
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         assert_eq!(sent.len(), 2);
         let status = sent.first().expect("admin first");
         assert_eq!(method_of(status), "get_status");
@@ -3038,7 +3038,7 @@ mod tests {
     fn settle(rig: &mut Rig, now: u64) {
         for _ in 0..16 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            let sent = rig.poll(now);
+            let sent = rig.polled(now);
             if sent.is_empty() {
                 return;
             }
@@ -3060,7 +3060,7 @@ mod tests {
     #[test]
     fn a_lull_reports_the_clock_and_ends_when_every_seat_is_ready() {
         let mut rig = in_lull();
-        let sent = rig.poll(CLOCK_REPORT_US);
+        let sent = rig.polled(CLOCK_REPORT_US);
         let clock = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -3072,7 +3072,7 @@ mod tests {
             &answer(id_of(clock), r#"{"all_ready":true}"#, "lull"),
         )
         .expect("reads");
-        let sent = rig.poll(CLOCK_REPORT_US + 1);
+        let sent = rig.polled(CLOCK_REPORT_US + 1);
         let end = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -3084,7 +3084,7 @@ mod tests {
     fn a_push_is_paced_and_the_seat_follows_each_advance() {
         let mut rig = in_lull();
         rig.end_lull();
-        let sent = rig.poll(1);
+        let sent = rig.polled(1);
         let end = sent.first().expect("end_lull");
         assert_eq!(method_of(end), "end_lull");
         rig.receive(ADMIN, &answer(id_of(end), "{}", "push"))
@@ -3093,7 +3093,7 @@ mod tests {
         assert!(rig.set_speed(4));
         settle(&mut rig, 1);
 
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let advance = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -3106,7 +3106,7 @@ mod tests {
         )
         .expect("reads");
         // The meter first (one small call), then the view.
-        let sent = rig.poll(2 + PACER_PERIOD_US);
+        let sent = rig.polled(2 + PACER_PERIOD_US);
         let meter = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3114,7 +3114,7 @@ mod tests {
         assert_eq!(method_of(meter), "get_economy_forecast");
         rig.receive(SEAT, &answer(id_of(meter), "{}", "push"))
             .expect("reads");
-        let sent = rig.poll(3 + PACER_PERIOD_US);
+        let sent = rig.polled(3 + PACER_PERIOD_US);
         assert!(
             sent.iter()
                 .any(|frame| frame.link == SEAT && method_of(frame) == "get_view"),
@@ -3126,7 +3126,7 @@ mod tests {
     fn a_seat_answer_never_moves_the_phase() {
         let mut rig = in_lull();
         rig.due.view = true;
-        let sent = rig.poll(1);
+        let sent = rig.polled(1);
         let view = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3149,7 +3149,7 @@ mod tests {
     fn a_stale_cursor_asks_for_a_keyframe_again() {
         let mut rig = in_lull();
         rig.due.view = true;
-        let sent = rig.poll(1);
+        let sent = rig.polled(1);
         let view = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3160,7 +3160,7 @@ mod tests {
         );
         let got = rig.receive(SEAT, &refusal).expect("reads");
         assert!(got.error.is_some());
-        let sent = rig.poll(2);
+        let sent = rig.polled(2);
         let again = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3176,7 +3176,7 @@ mod tests {
         let mut rig = in_lull();
         rig.due.view = true;
         let view_frame = |rig: &mut Rig, now: u64| {
-            rig.poll(now)
+            rig.polled(now)
                 .into_iter()
                 .find(|frame| frame.link == SEAT && method_of(frame) == "get_view")
                 .expect("a view call")
@@ -3215,7 +3215,7 @@ mod tests {
     #[test]
     fn a_quiet_connection_sends_a_keepalive_and_a_drop_is_counted() {
         let mut rig = in_lull();
-        let sent = rig.poll(KEEPALIVE_US + 10);
+        let sent = rig.polled(KEEPALIVE_US + 10);
         assert!(
             sent.iter()
                 .any(|frame| frame.link == SEAT && method_of(frame) == "get_status"),
@@ -3232,7 +3232,7 @@ mod tests {
     fn in_push() -> Rig {
         let mut rig = in_lull();
         rig.end_lull();
-        let sent = rig.poll(1);
+        let sent = rig.polled(1);
         let end = sent.first().expect("end_lull");
         rig.receive(ADMIN, &answer(id_of(end), "{}", "push"))
             .expect("reads");
@@ -3245,7 +3245,7 @@ mod tests {
     fn the_host_clock_is_reported_in_a_recap_and_after_the_match_ends() {
         for phase in ["recap", "ended"] {
             let mut rig = in_push();
-            let sent = rig.poll(1 + PACER_PERIOD_US);
+            let sent = rig.polled(1 + PACER_PERIOD_US);
             let advance = sent
                 .iter()
                 .find(|frame| frame.link == ADMIN)
@@ -3256,7 +3256,7 @@ mod tests {
             )
             .expect("reads");
             assert_eq!(rig.phase().name(), phase);
-            let sent = rig.poll(2 + PACER_PERIOD_US);
+            let sent = rig.polled(2 + PACER_PERIOD_US);
             let clock = sent
                 .iter()
                 .find(|frame| frame.link == ADMIN)
@@ -3269,7 +3269,7 @@ mod tests {
             );
             rig.receive(ADMIN, &answer(id_of(clock), "{}", phase))
                 .expect("reads");
-            let sent = rig.poll(2 + PACER_PERIOD_US + CLOCK_REPORT_US);
+            let sent = rig.polled(2 + PACER_PERIOD_US + CLOCK_REPORT_US);
             assert!(
                 sent.iter()
                     .any(|frame| frame.link == ADMIN && method_of(frame) == "report_host_clock"),
@@ -3281,7 +3281,7 @@ mod tests {
     #[test]
     fn an_unreadable_footer_leaves_nothing_waiting() {
         let mut rig = in_push();
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let advance = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -3292,7 +3292,7 @@ mod tests {
         );
         rig.receive(ADMIN, &broken)
             .expect_err("the footer is not a Status");
-        let sent = rig.poll(1 + 2 * PACER_PERIOD_US);
+        let sent = rig.polled(1 + 2 * PACER_PERIOD_US);
         assert!(
             sent.iter()
                 .any(|frame| frame.link == ADMIN && method_of(frame) == "advance_push"),
@@ -3304,7 +3304,7 @@ mod tests {
     fn an_unknown_phase_is_asked_about_at_the_clocks_cadence() {
         let mut rig = Rig::new();
         rig.opened(ADMIN);
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         let status = sent.first().expect("the first get_status");
         let no_phase = format!(
             r#"{{"jsonrpc":"2.0","id":{},"result":{{"_status":{{"round":1}}}}}}"#,
@@ -3312,8 +3312,8 @@ mod tests {
         );
         rig.receive(ADMIN, &no_phase).expect("reads");
         assert_eq!(rig.phase(), Phase::Unknown);
-        assert!(rig.poll(1).is_empty(), "not again at once");
-        let sent = rig.poll(CLOCK_REPORT_US);
+        assert!(rig.polled(1).is_empty(), "not again at once");
+        let sent = rig.polled(CLOCK_REPORT_US);
         assert_eq!(sent.len(), 1, "{sent:?}");
     }
 
@@ -3321,7 +3321,7 @@ mod tests {
     fn a_page_the_client_refused_is_asked_for_again_as_a_keyframe() {
         let mut rig = in_lull();
         rig.due.view = true;
-        let sent = rig.poll(1);
+        let sent = rig.polled(1);
         let view = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3339,12 +3339,12 @@ mod tests {
         assert_eq!(rig.view_refusals(), 1);
         assert!(!rig.view_settled());
         assert!(
-            !rig.poll(2)
+            !rig.polled(2)
                 .iter()
                 .any(|frame| frame.link == SEAT && method_of(frame) == "get_view"),
             "not in a loop"
         );
-        let sent = rig.poll(2 + KEEPALIVE_US);
+        let sent = rig.polled(2 + KEEPALIVE_US);
         let again = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3367,7 +3367,7 @@ mod tests {
     fn editing() -> Rig {
         let mut rig = in_lull();
         assert!(rig.editor_mut().load(b"{}"));
-        let sent = rig.poll(2);
+        let sent = rig.polled(2);
         let check = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3384,7 +3384,7 @@ mod tests {
         .expect("reads");
         assert!(rig.editor().has_text());
         // The rule list for the loaded text.
-        let sent = rig.poll(2);
+        let sent = rig.polled(2);
         let render = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -3409,7 +3409,7 @@ mod tests {
         let mut now: u64 = 2;
         let estimate = loop {
             assert!(now < 20_000_000, "the route was never priced");
-            let sent = rig.poll(now);
+            let sent = rig.polled(now);
             now += 1_000_000;
             let Some(frame) = sent.iter().find(|frame| frame.link == SEAT) else {
                 continue;
@@ -3471,7 +3471,7 @@ mod tests {
         let mut rig = editing();
         let notes = "x".repeat(pharmakos_proto::transport::MAX_MESSAGE_BYTES);
         rig.editor_mut().save_notes(&notes);
-        let sent = rig.poll(3);
+        let sent = rig.polled(3);
         assert!(
             sent.iter()
                 .all(|frame| frame.link != SEAT || method_of(frame) != "save_notes"),
@@ -3482,7 +3482,7 @@ mod tests {
         assert_eq!(rig.drops(), [0, 0], "the connection stays up");
         assert_eq!(rig.editor().refusals(), 0, "not the gateway's refusal");
         for now in 4..12 {
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 assert_ne!(method_of(&frame), "save_notes", "never asked again");
             }
         }
@@ -3519,7 +3519,7 @@ mod tests {
         let sent_notes = |notes: &str| {
             let mut rig = editing();
             rig.editor_mut().save_notes(notes);
-            let sent = rig.poll(3);
+            let sent = rig.polled(3);
             let frame = sent
                 .iter()
                 .find(|frame| frame.link == SEAT && method_of(frame) == "save_notes");
@@ -3564,7 +3564,7 @@ mod tests {
     fn a_send_the_transport_refuses_is_settled_and_never_asked_again() {
         let mut rig = editing();
         rig.editor_mut().save_notes("notes");
-        let sent = rig.poll(3);
+        let sent = rig.polled(3);
         assert!(sent.iter().any(|frame| method_of(frame) == "save_notes"));
         rig.send_failed(SEAT, 6);
         assert_eq!(rig.send_failures(), [0, 1]);
@@ -3577,7 +3577,7 @@ mod tests {
             "not left in flight"
         );
         for now in 4..12 {
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 assert_ne!(method_of(&frame), "save_notes", "never asked again");
                 let _ = rig.receive(
                     frame.link,
@@ -3609,7 +3609,7 @@ mod tests {
                 if rig.link_action(SEAT) == Some(LinkAction::Connect) {
                     rig.opened(SEAT);
                 }
-                for frame in rig.poll(now) {
+                for frame in rig.polled(now) {
                     if frame.link == SEAT && frame.text.contains("too big an answer") {
                         sent_loads += 1;
                         rig.closed(SEAT, Close::ThisMessage(1009));
@@ -3665,7 +3665,7 @@ mod tests {
                     if rig.link_action(SEAT) == Some(LinkAction::Connect) {
                         rig.opened(SEAT);
                     }
-                    for frame in rig.poll(now) {
+                    for frame in rig.polled(now) {
                         if frame.link == SEAT && frame.text.contains("closes the link") {
                             rig.closed(SEAT, Close::ThisMessage(code));
                         } else {
@@ -3689,7 +3689,7 @@ mod tests {
 
     /// The seat's first poll after it opens: the keyframe, sent and in flight.
     fn keyframe_in_flight(rig: &mut Rig, now: u64) {
-        let frames = rig.poll(now);
+        let frames = rig.polled(now);
         assert!(
             frames
                 .iter()
@@ -3705,7 +3705,7 @@ mod tests {
         for step in 0..polls {
             let now = from_us.saturating_add(step.saturating_mul(50_000));
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 if frame.link == SEAT {
                     asked.push(method_of(&frame));
                 }
@@ -3733,7 +3733,7 @@ mod tests {
         rig.opened(ADMIN);
         rig.opened(SEAT);
         rig.closed(SEAT, Close::Connection);
-        rig.poll(1);
+        rig.polled(1);
         assert_eq!(rig.link_action(SEAT), Some(LinkAction::Connect));
         assert_eq!(rig.give_up(SEAT), None, "one close is no give-up");
 
@@ -3770,7 +3770,7 @@ mod tests {
                 .get(usize::from(attempt))
                 .expect("a wait per attempt");
             if wait > 0 {
-                rig.poll(now.saturating_add(wait).saturating_sub(1));
+                rig.polled(now.saturating_add(wait).saturating_sub(1));
                 assert_eq!(
                     rig.link_action(SEAT),
                     Some(LinkAction::Wait),
@@ -3778,7 +3778,7 @@ mod tests {
                 );
             }
             now = now.saturating_add(wait);
-            rig.poll(now);
+            rig.polled(now);
             assert_eq!(
                 rig.link_action(SEAT),
                 Some(LinkAction::Connect),
@@ -3809,11 +3809,11 @@ mod tests {
         rig.opened(ADMIN);
         rig.opened(SEAT);
         rig.closed(SEAT, Close::ThisMessage(1009));
-        rig.poll(1);
+        rig.polled(1);
         rig.opened(SEAT);
         let _ = seat_calls(&mut rig, 1, 1);
         assert_eq!(rig.link_attempts(SEAT), Some(1));
-        rig.poll(crate::pacer::KEEPALIVE_US.saturating_add(2));
+        rig.polled(crate::pacer::KEEPALIVE_US.saturating_add(2));
         assert_eq!(
             rig.link_attempts(SEAT),
             Some(0),
@@ -3877,7 +3877,7 @@ mod tests {
         let status = loop {
             now += 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            let frames = rig.poll(now);
+            let frames = rig.polled(now);
             if let Some(frame) = frames
                 .iter()
                 .find(|frame| frame.link == SEAT && method_of(frame) == "get_status")
@@ -3892,14 +3892,14 @@ mod tests {
         rig.closed(status.link, Close::ThisMessage(1009));
         assert!(!rig.view_held(), "only the map view can be held");
         assert!(rig.reads.status, "the status read is carried");
-        rig.poll(now);
+        rig.polled(now);
         assert_eq!(rig.link_action(SEAT), Some(LinkAction::Connect));
         rig.opened(SEAT);
         let mut sent_ready = false;
         for _ in 0..80 {
             now += 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 sent_ready |= method_of(&frame) == "set_ready";
                 let text = match method_of(&frame).as_str() {
                     "get_view" => served(
@@ -3967,7 +3967,7 @@ mod tests {
         rig.opened(SEAT);
         let mut now = 1;
         let status = loop {
-            let frames = rig.poll(now);
+            let frames = rig.polled(now);
             if let Some(frame) = frames
                 .iter()
                 .find(|frame| frame.link == SEAT && method_of(frame) == "get_status")
@@ -4013,7 +4013,7 @@ mod tests {
         for _ in 0..40 {
             now += CLOCK_REPORT_US + 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = if frame.link == ADMIN {
                     served(id_of(&frame), r#""all_ready":false,"#, "push", 1)
                 } else {
@@ -4042,7 +4042,7 @@ mod tests {
             .into_iter()
             .find(|frame| frame.link == ADMIN)
             .expect("the admin's first call");
-        let _ = rig.poll(60_000_001);
+        let _ = rig.polled(60_000_001);
         assert_eq!(
             rig.last_unfinished, None,
             "a call was timed out across the stall"
@@ -4123,16 +4123,16 @@ mod tests {
     fn a_connect_or_a_close_that_never_completes_is_aborted_and_counted() {
         let mut rig = Rig::new();
         let mut now = 1_u64;
-        let _ = rig.poll(now);
+        let _ = rig.polled(now);
         assert!(!rig.transport(SEAT, Transport::Connecting));
         now = now.saturating_add(CONNECT_DEADLINE_US).saturating_sub(10);
-        let _ = rig.poll(now);
+        let _ = rig.polled(now);
         assert!(
             !rig.transport(SEAT, Transport::Connecting),
             "aborted before its deadline"
         );
         now = now.saturating_add(20);
-        let _ = rig.poll(now);
+        let _ = rig.polled(now);
         assert!(
             rig.transport(SEAT, Transport::Connecting),
             "a connect past its deadline"
@@ -4145,13 +4145,13 @@ mod tests {
         assert!(!rig.transport(ADMIN, Transport::Open));
         assert!(!rig.transport(ADMIN, Transport::Closing));
         now = now.saturating_add(CLOSE_GRACE_US).saturating_sub(10);
-        let _ = rig.poll(now);
+        let _ = rig.polled(now);
         assert!(
             !rig.transport(ADMIN, Transport::Closing),
             "aborted before its grace"
         );
         now = now.saturating_add(20);
-        let _ = rig.poll(now);
+        let _ = rig.polled(now);
         assert!(
             rig.transport(ADMIN, Transport::Closing),
             "a close past its grace"
@@ -4163,14 +4163,14 @@ mod tests {
         let mut sent = false;
         for _ in 0..20 {
             now = now.saturating_add(1_000_000);
-            if rig.poll(now).iter().any(|frame| frame.link == ADMIN) {
+            if rig.polled(now).iter().any(|frame| frame.link == ADMIN) {
                 sent = true;
                 break;
             }
         }
         assert!(sent, "the admin link sent nothing");
-        let _ = rig.poll(now.saturating_add(CALL_DEADLINE_US).saturating_add(2));
-        let _ = rig.poll(now.saturating_add(CALL_DEADLINE_US).saturating_add(3));
+        let _ = rig.polled(now.saturating_add(CALL_DEADLINE_US).saturating_add(2));
+        let _ = rig.polled(now.saturating_add(CALL_DEADLINE_US).saturating_add(3));
         assert!(
             rig.transport(ADMIN, Transport::Open),
             "an open link that owes a close"
@@ -4190,7 +4190,7 @@ mod tests {
         let mut rig = Rig::new();
         rig.opened(ADMIN);
         rig.opened(SEAT);
-        let frames = rig.poll(1);
+        let frames = rig.polled(1);
         let status = frames
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -4216,8 +4216,8 @@ mod tests {
         // Silent past the deadline: timed out at the next poll after one past it, said, and the
         // link owes a close.
         let late = CALL_DEADLINE_US.saturating_add(2);
-        rig.poll(late);
-        rig.poll(late.saturating_add(1));
+        rig.polled(late);
+        rig.polled(late.saturating_add(1));
         // Both links' calls were silent: the seat's view timed out too, and both were settled.
         assert_eq!(rig.ledger().unfinished, 2);
         assert_eq!(
@@ -4226,7 +4226,7 @@ mod tests {
         );
         assert!(rig.link_must_close(ADMIN));
         assert!(
-            rig.poll(late.saturating_add(2))
+            rig.polled(late.saturating_add(2))
                 .iter()
                 .all(|frame| frame.link != ADMIN),
             "a link that owes a close sent more"
@@ -4267,7 +4267,7 @@ mod tests {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
             // The player asks again every step: refused each time.
             rig.editor_mut().save_notes("again");
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 match method_of(&frame).as_str() {
                     "save_notes" => notes += 1,
                     "set_ready" => sent = true,
@@ -4310,7 +4310,7 @@ mod tests {
         for _ in 0..600 {
             now += 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = if method_of(&frame) == "set_ready" && lost < 2 {
                     lost += 1;
                     format!(r#"{{"jsonrpc":"2.0","id":{}}}"#, id_of(&frame))
@@ -4346,7 +4346,7 @@ mod tests {
         for _ in 0..2000 {
             now += 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = if method_of(&frame) == "set_ready" {
                     format!(r#"{{"jsonrpc":"2.0","id":{}}}"#, id_of(&frame))
                 } else {
@@ -4385,7 +4385,7 @@ mod tests {
         let end = loop {
             now += 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            let frames = rig.poll(now);
+            let frames = rig.polled(now);
             if let Some(frame) = frames.iter().find(|frame| method_of(frame) == "end_lull") {
                 break frame.clone();
             }
@@ -4398,7 +4398,7 @@ mod tests {
             end.link,
             &format!(r#"{{"jsonrpc":"2.0","id":{}}}"#, id_of(&end)),
         );
-        let next = rig.poll(now.saturating_add(1));
+        let next = rig.polled(now.saturating_add(1));
         assert!(
             next.iter()
                 .any(|frame| frame.link == ADMIN && method_of(frame) == "get_status"),
@@ -4421,7 +4421,7 @@ mod tests {
         let ready = loop {
             now += 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            let frames = rig.poll(now);
+            let frames = rig.polled(now);
             if let Some(frame) = frames.iter().find(|frame| method_of(frame) == "set_ready") {
                 break frame.clone();
             }
@@ -4469,7 +4469,7 @@ mod tests {
         rig.opened(SEAT);
         assert!(rig.link_open(SEAT));
         assert!(
-            rig.poll(2)
+            rig.polled(2)
                 .iter()
                 .all(|frame| !(frame.link == SEAT && method_of(frame) == "get_view")),
             "a keyframe asked again at once"
@@ -4490,13 +4490,13 @@ mod tests {
         for (close, again) in [(Close::ThisMessage(1009), false), (Close::Connection, true)] {
             let mut rig = editing();
             assert!(rig.editor_mut().submit());
-            let sent = rig.poll(3);
+            let sent = rig.polled(3);
             assert!(sent.iter().any(|frame| method_of(frame) == "submit_plan"));
             rig.closed(SEAT, close);
             rig.opened(SEAT);
             let mut resent = false;
             for now in 4..12 {
-                for frame in rig.poll(now) {
+                for frame in rig.polled(now) {
                     if method_of(&frame) == "submit_plan" {
                         resent = true;
                     }
@@ -4526,7 +4526,7 @@ mod tests {
         let mut rig = editing();
         assert!(rig.editor_mut().submit());
         rig.ready();
-        let sent = rig.poll(3);
+        let sent = rig.polled(3);
         let first = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -4543,7 +4543,7 @@ mod tests {
         .expect("reads");
         // The seal changes the Lull's "this round" sentence, so the briefing is read again,
         // and Ready waits behind it too.
-        let sent = rig.poll(4);
+        let sent = rig.polled(4);
         let briefing = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -4553,7 +4553,7 @@ mod tests {
             .expect("reads");
         // The accepted seal is asked of the gateway (S3's `prob`), and Ready waits behind that
         // read too, so the seal is told in the Lull it was sealed in.
-        let sent = rig.poll(4);
+        let sent = rig.polled(4);
         let status = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -4573,7 +4573,7 @@ mod tests {
             Some(true),
             "as the gateway told it"
         );
-        let sent = rig.poll(4);
+        let sent = rig.polled(4);
         let next = sent
             .iter()
             .find(|frame| frame.link == SEAT)
@@ -4591,7 +4591,7 @@ mod tests {
         assert_eq!(rig.editor().status().key, "closed_ready");
         assert!(!rig.editor().has_pending_jobs());
         assert!(
-            !rig.poll(5)
+            !rig.polled(5)
                 .iter()
                 .any(|frame| frame.link == SEAT && method_of(frame) == "patch_plan"),
             "no planning call after Ready"
@@ -4610,7 +4610,7 @@ mod tests {
             &crate::editor::Target::Beacon("b_00".to_owned())
         ));
         rig.end_lull();
-        let sent = rig.poll(3);
+        let sent = rig.polled(3);
         let end = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -4636,6 +4636,35 @@ mod tests {
         settle(&mut rig, 4);
         assert!(!rig.editor().has_pending_jobs());
         assert_eq!(rig.editor().refusals(), 0, "nothing was sent to be refused");
+    }
+
+    impl Rig {
+        /// [`Rig::poll`] against a gateway whose seat has no Steward's draft this Lull (M4's
+        /// `draft2`): each `get_steward_draft` is answered with the gateway's `NOT_FOUND` at
+        /// once, and the rig is polled again at `now` for what it sends next, so every other
+        /// frame comes back as the rig would send it.
+        fn polled(&mut self, now: u64) -> Vec<Outgoing> {
+            let mut out = Vec::new();
+            for _ in 0..4 {
+                let mut drafts = false;
+                for frame in self.poll(now) {
+                    if method_of(&frame) == "get_steward_draft" {
+                        drafts = true;
+                        self.receive(
+                            frame.link,
+                            &refusal(id_of(&frame), "NOT_FOUND", "drafted nothing"),
+                        )
+                        .expect("the draft's read");
+                    } else {
+                        out.push(frame);
+                    }
+                }
+                if !drafts {
+                    break;
+                }
+            }
+            out
+        }
     }
 
     /// A refusal answer to the call in flight on the seat connection, with `code`.
@@ -4714,7 +4743,7 @@ mod tests {
     fn a_refused_save_draft_stays_said_when_other_planning_calls_are_answered() {
         let mut rig = editing();
         let seat_frame = |rig: &mut Rig, at: u64| {
-            rig.poll(at)
+            rig.polled(at)
                 .into_iter()
                 .find(|frame| frame.link == SEAT)
                 .expect("a seat call")
@@ -4815,7 +4844,7 @@ mod tests {
         let mut fed = false;
         for step in 2..12_u64 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(PACER_PERIOD_US.saturating_add(step)) {
+            for frame in rig.polled(PACER_PERIOD_US.saturating_add(step)) {
                 let result = match method_of(&frame).as_str() {
                     "get_segment_feed" => {
                         fed = true;
@@ -4873,7 +4902,7 @@ mod tests {
         let mut seat_calls = 0_u32;
         // Answer every seat call at once, with no clock report in between.
         for step in 0..64_u64 {
-            let sent = rig.poll(3 + step);
+            let sent = rig.polled(3 + step);
             for frame in sent.iter().filter(|frame| frame.link == SEAT) {
                 seat_calls += 1;
                 let result = match method_of(frame).as_str() {
@@ -4898,7 +4927,7 @@ mod tests {
     /// answer refilled the seat's budget.
     fn clock_answer(rig: &mut Rig, now: u64, phase: &str) -> (i64, bool) {
         rig.seat_calls_left = 0;
-        let sent = rig.poll(now);
+        let sent = rig.polled(now);
         let clock = sent
             .iter()
             .find(|frame| frame.link == ADMIN && method_of(frame) == "report_host_clock")
@@ -4996,7 +5025,7 @@ mod tests {
         let mut rig = Rig::new();
         rig.opened(ADMIN);
         rig.opened(SEAT);
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         let status = sent.first().expect("admin first");
         let view = sent.get(1).expect("seat second");
         rig.receive(ADMIN, &answer(id_of(status), "{}", "lull"))
@@ -5016,7 +5045,7 @@ mod tests {
         for step in 1..16_u64 {
             // A clock report every step, so the seat's budget refills as it would live.
             let now = CLOCK_REPORT_US.saturating_mul(step);
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let result = match method_of(&frame).as_str() {
                     "get_economy_forecast" => {
                         assert_eq!(frame.link, SEAT, "the meter rides the seat connection");
@@ -5051,7 +5080,7 @@ mod tests {
     fn the_meter_follows_the_match_in_a_push() {
         let mut rig = in_push();
         let before = rig.meter().answers;
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let advance = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -5085,7 +5114,7 @@ mod tests {
             later_ms: Some(300_000),
         });
         rig.opened(ADMIN);
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         let status = sent.first().expect("the first get_status");
         rig.receive(ADMIN, &answer_with(id_of(status), "{}", footer))
             .expect("reads");
@@ -5094,7 +5123,7 @@ mod tests {
 
     /// The countdown the rig reports next, read off the `report_host_clock` it sends.
     fn reported_countdown(rig: &mut Rig, now: u64) -> Option<i64> {
-        let sent = rig.poll(now);
+        let sent = rig.polled(now);
         let clock = sent
             .iter()
             .find(|frame| frame.link == ADMIN && method_of(frame) == "report_host_clock")
@@ -5143,7 +5172,7 @@ mod tests {
         let mut out = Vec::new();
         for poll in 0..polls {
             let now = start.saturating_add(poll.saturating_mul(CLOCK_REPORT_US));
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 if frame.link != ADMIN {
                     continue;
                 }
@@ -5176,7 +5205,7 @@ mod tests {
         answer_as: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<(String, Option<i64>, Option<i64>)> {
         let mut out = Vec::new();
-        for frame in rig.poll(now) {
+        for frame in rig.polled(now) {
             if frame.link != ADMIN {
                 continue;
             }
@@ -5308,7 +5337,7 @@ mod tests {
         let mut refused = 0_usize;
         let mut now = start;
         for _ in 0..polls {
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 if frame.link != ADMIN {
                     continue;
                 }
@@ -5469,7 +5498,7 @@ mod tests {
         let mut sent = 0_usize;
         let mut now = 1_000_000_u64;
         for _ in 0..1_000 {
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 if frame.link != ADMIN {
                     continue;
                 }
@@ -5642,7 +5671,7 @@ mod tests {
     fn an_untimed_lull_reports_no_countdown() {
         let mut rig = Rig::new();
         rig.opened(ADMIN);
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         let status = sent.first().expect("the first get_status");
         rig.receive(
             ADMIN,
@@ -5665,7 +5694,7 @@ mod tests {
             opened_with(r#"{"phase":"lull","phase_remaining_ms":0,"round":1,"untimed":true}"#);
         assert!(rig.untimed());
         assert_eq!(rig.timer_text(), "", "the footer has no countdown yet");
-        let sent = rig.poll(1);
+        let sent = rig.polled(1);
         let clock = sent
             .iter()
             .find(|frame| method_of(frame) == "report_host_clock")
@@ -5689,7 +5718,7 @@ mod tests {
     #[test]
     fn a_recap_is_read_once_and_drawn_as_the_gateway_wrote_it() {
         let mut rig = in_push();
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let advance = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -5705,7 +5734,7 @@ mod tests {
         for step in 2..12_u64 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
             let now = PACER_PERIOD_US.saturating_add(step);
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let result = match method_of(&frame).as_str() {
                     "get_recap" => {
                         asked += 1;
@@ -5737,7 +5766,7 @@ mod tests {
     #[test]
     fn a_backlog_at_the_pushs_end_is_read_out_after_it() {
         let mut rig = in_push();
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let advance = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -5752,7 +5781,7 @@ mod tests {
         for step in 2..16_u64 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
             let now = PACER_PERIOD_US.saturating_add(step);
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let result = match method_of(&frame).as_str() {
                     "get_segment_feed" => {
                         cursors.push(rig.feed_cursor.clone());
@@ -5859,7 +5888,7 @@ mod tests {
     #[test]
     fn a_refused_recap_is_kept_for_the_column() {
         let mut rig = in_push();
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let advance = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -5873,7 +5902,7 @@ mod tests {
         for step in 2..12_u64 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
             let now = PACER_PERIOD_US.saturating_add(step);
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = if method_of(&frame) == "get_recap" {
                     asked += 1;
                     format!(
@@ -5919,7 +5948,7 @@ mod tests {
             (r#"{"treasury_now":200}"#, None, None),
         ] {
             let mut rig = in_push();
-            let sent = rig.poll(1 + PACER_PERIOD_US);
+            let sent = rig.polled(1 + PACER_PERIOD_US);
             let advance = sent
                 .iter()
                 .find(|frame| frame.link == ADMIN)
@@ -5929,7 +5958,7 @@ mod tests {
                 &answer(id_of(advance), r#"{"advanced_ms":400}"#, "push"),
             )
             .expect("reads");
-            let sent = rig.poll(2 + PACER_PERIOD_US);
+            let sent = rig.polled(2 + PACER_PERIOD_US);
             let meter = sent
                 .iter()
                 .find(|frame| frame.link == SEAT)
@@ -5948,7 +5977,7 @@ mod tests {
         let mut rig = Rig::new();
         rig.opened(ADMIN);
         rig.opened(SEAT);
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         let status = sent.first().expect("admin first");
         let view = sent.get(1).expect("seat second");
         let got = rig
@@ -5967,7 +5996,7 @@ mod tests {
         .expect("reads");
         assert!(rig.set_speed(4));
         settle(&mut rig, 1);
-        let sent = rig.poll(1 + PACER_PERIOD_US);
+        let sent = rig.polled(1 + PACER_PERIOD_US);
         let admin: Vec<String> = sent
             .iter()
             .filter(|frame| frame.link == ADMIN)
@@ -6014,7 +6043,7 @@ mod tests {
 
     /// The rig's first admin call, answered with `fixture`.
     fn first_status(rig: &mut Rig, fixture: &str) {
-        let sent = rig.poll(0);
+        let sent = rig.polled(0);
         let status = sent
             .iter()
             .find(|frame| frame.link == ADMIN)
@@ -6108,7 +6137,7 @@ mod tests {
         let mut asked = 0;
         for _ in 0..8 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(1) {
+            for frame in rig.polled(1) {
                 let method = method_of(&frame);
                 let result = match method.as_str() {
                     "get_status" if frame.link == SEAT => {
@@ -6153,7 +6182,7 @@ mod tests {
         assert_eq!(rig.sealed_this_round(), Some(false));
         // An accepted submission: the old "not sealed" goes at once.
         assert!(rig.editor_mut().submit());
-        let sent = rig.poll(3);
+        let sent = rig.polled(3);
         let submit = sent
             .iter()
             .find(|frame| method_of(frame) == "submit_plan")
@@ -6177,7 +6206,7 @@ mod tests {
         for step in 0..6_u64 {
             let now = 4 + step * (crate::pacer::KEEPALIVE_US + 1);
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = if method_of(&frame) == "get_status" && frame.link == SEAT {
                     asked += 1;
                     refusal(id_of(&frame), "RATE_LIMITED", "slow down")
@@ -6204,7 +6233,7 @@ mod tests {
         let mut refused_now = false;
         for now in 40_000_000_u64..40_000_020 {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = if method_of(&frame) == "get_status" && frame.link == SEAT {
                     refused_now = true;
                     refusal(id_of(&frame), "RATE_LIMITED", "slow down")
@@ -6246,7 +6275,7 @@ mod tests {
         let mut now = 1_u64;
         let serve = |rig: &mut Rig, now: u64, refused: &mut usize| {
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = match method_of(&frame).as_str() {
                     "get_status" if frame.link == SEAT => {
                         *refused += 1;
@@ -6443,7 +6472,7 @@ mod tests {
             // at every step and the phase the schedule names reaches the rig.
             now += CLOCK_REPORT_US + 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let method = method_of(&frame);
                 let extra = match method.as_str() {
                     "get_status" if frame.link == SEAT => {
@@ -6523,7 +6552,7 @@ mod tests {
         for _ in 0..12 {
             now += CLOCK_REPORT_US + 50_000;
             rig.seat_calls_left = SEAT_CALLS_PER_REFILL;
-            for frame in rig.poll(now) {
+            for frame in rig.polled(now) {
                 let text = match method_of(&frame).as_str() {
                     "get_status" if frame.link == SEAT => {
                         refused += 1;
@@ -6592,7 +6621,7 @@ mod tests {
                 assert!(rig.editor_mut().submit());
                 submitted = true;
             }
-            for frame in rig.poll(step) {
+            for frame in rig.polled(step) {
                 let method = method_of(&frame);
                 let result = match method.as_str() {
                     "get_status" if frame.link == SEAT => {

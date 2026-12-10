@@ -17,11 +17,12 @@ use pharmakos_proto::json;
 
 use crate::editor::{
     Check, Editor, FieldAsk, ReadFailed, Route, Row, RuleEditRefusal, Selector, SizeMeter, Target,
-    Unchecked, rows_of,
+    Unchecked, UndoForgot, rows_of,
 };
 use crate::error::BridgeError;
 use crate::rig::{Meter, Recap};
 use crate::rule_list::{ChipEditor, NameKind, RuleChip, RuleList};
+use crate::steward_draft::{RoundOpens, StewardDraft};
 use crate::targeting::{
     AttackAim, AttackMark, BuildAnchor, BuildMark, Chip, ChipFeature, FeatureKind, FeatureName,
 };
@@ -136,6 +137,8 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
     put("has_text", editor.has_text().to_variant());
     put("revision", counter(editor.revision()));
     put("undo_depth", count(editor.undo_depth()));
+    let forgotten = counter(editor.undo_forgotten(UndoForgot::Room));
+    put("undo_forgotten_room", forgotten);
     put("busy", editor.busy().to_variant());
     put("settled", editor.settled().to_variant());
     put("pending", editor.has_pending_jobs().to_variant());
@@ -161,16 +164,17 @@ pub(crate) fn state_dictionary(editor: &Editor) -> VarDictionary {
         "notes_saved",
         editor.notes_saved().map_or(-1, i64::from).to_variant(),
     );
-    let mut drafts = VarArray::new();
-    for draft in editor.drafts() {
-        let mut one = VarDictionary::new();
-        one.set(&"id".to_variant(), &draft.id.to_variant());
-        one.set(&"label".to_variant(), &draft.label.to_variant());
-        one.set(&"round".to_variant(), &i64::from(draft.round).to_variant());
-        drafts.push(&one.to_variant());
-    }
-    put("drafts", drafts.to_variant());
+    put("drafts", drafts_array(editor).to_variant());
     put("drafts_known", editor.drafts_known().to_variant());
+    put(
+        "steward_draft",
+        steward_draft_dictionary(
+            editor.steward_draft(),
+            editor.round_opens(),
+            editor.last_round_listed(),
+        )
+        .to_variant(),
+    );
 
     let submitted = editor.submitted();
     put("submitted", submitted.is_some().to_variant());
@@ -713,6 +717,67 @@ pub(crate) fn library_refused_array(refused: &[crate::wizard::RefusedRow]) -> Va
         one.set(&"count".to_variant(), &i64::from(entry.count).to_variant());
         out.push(&one.to_variant());
     }
+    out
+}
+
+/// The seat's drafts as `list_drafts` summarised them, each `{id, label, round}`.
+fn drafts_array(editor: &Editor) -> VarArray {
+    let mut drafts = VarArray::new();
+    for draft in editor.drafts() {
+        let mut one = VarDictionary::new();
+        one.set(&"id".to_variant(), &draft.id.to_variant());
+        one.set(&"label".to_variant(), &draft.label.to_variant());
+        one.set(&"round".to_variant(), &i64::from(draft.round).to_variant());
+        drafts.push(&one.to_variant());
+    }
+    drafts
+}
+
+/// The seat's own Steward's draft this Lull (M4's `draft2`): `state` (`unread`, `drafted`,
+/// `undrafted` or `failed`); for a draft, `doctrine_id` and `parts`, each `{pointer, card,
+/// line}` as sent; for none, `said`, the gateway's sentence; for a read that did not come,
+/// `failed` and `detail` as every read's; `opens`, the lobby's switch (`steward_draft` or
+/// `blank`); and `last_round_listed`, whether orders were carried into this round.
+pub(crate) fn steward_draft_dictionary(
+    draft: &StewardDraft,
+    opens: RoundOpens,
+    last_round_listed: bool,
+) -> VarDictionary {
+    let mut out = VarDictionary::new();
+    out.set(&"state".to_variant(), &draft.name().to_variant());
+    let opens = match opens {
+        RoundOpens::StewardDraft => "steward_draft",
+        RoundOpens::Blank => "blank",
+    };
+    out.set(&"opens".to_variant(), &opens.to_variant());
+    out.set(
+        &"last_round_listed".to_variant(),
+        &last_round_listed.to_variant(),
+    );
+    let mut parts = VarArray::new();
+    let (mut doctrine, mut said) = ("", "");
+    match draft {
+        StewardDraft::Drafted(drafted) => {
+            doctrine = &drafted.doctrine_id;
+            for part in &drafted.parts {
+                let mut one = VarDictionary::new();
+                one.set(&"pointer".to_variant(), &part.pointer.to_variant());
+                one.set(&"card".to_variant(), &part.card.to_variant());
+                one.set(&"line".to_variant(), &part.line.to_variant());
+                parts.push(&one.to_variant());
+            }
+        }
+        StewardDraft::Undrafted(words) => said = words,
+        StewardDraft::Unread | StewardDraft::Failed(_) => {}
+    }
+    out.set(&"doctrine_id".to_variant(), &doctrine.to_variant());
+    out.set(&"parts".to_variant(), &parts.to_variant());
+    out.set(&"said".to_variant(), &said.to_variant());
+    let failed = match draft {
+        StewardDraft::Failed(failed) => Some(failed),
+        _ => None,
+    };
+    failed_into(&mut out, failed);
     out
 }
 

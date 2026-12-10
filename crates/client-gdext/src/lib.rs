@@ -133,6 +133,7 @@ pub mod rig;
 pub mod rule_list;
 pub mod rules;
 pub mod sound;
+pub mod steward_draft;
 pub mod surface;
 pub mod synth;
 pub mod targeting;

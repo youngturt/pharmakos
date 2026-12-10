@@ -290,6 +290,8 @@ fn an_editing_burst_is_not_rate_limited_under_the_default_limits() {
             // The template list once in this Lull: asked at every Lull's opening (S3's
             // `prob`), so a round's guided mark is that round's alone.
             assert_eq!(count("list_templates"), 1, "{context}");
+            // The seat's own Steward's draft once in this Lull, read as it opens (M4's `draft2`).
+            assert_eq!(count("get_steward_draft"), 1, "{context}");
             // `get_status`: the admin's first call, and the seat's: owed at its open (this
             // Lull's opening read) and again after the accepted submission (S3's `prob`), one
             // call when the two are owed at once, as in this burst, whose planning calls go
