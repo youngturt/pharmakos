@@ -383,7 +383,6 @@ pub(crate) fn run_from_env(extra: &[&String]) -> bool {
 mod tests {
     use super::*;
     use std::fs;
-    use std::path::PathBuf;
     use std::process::Command;
 
     fn paths(list: &[&str]) -> Vec<String> {
@@ -586,12 +585,7 @@ mod tests {
 
     #[test]
     fn the_output_line_is_appended() {
-        let dir = env::temp_dir().join(format!(
-            "pharmakos-xtask-ci-scope-{}-output",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::scratch::Scratch::new("ci-scope", "output");
         let file = dir.join("github_output");
         fs::write(&file, "earlier=1\n").expect("write");
         write_output(&file, true).expect("appends");
@@ -600,7 +594,6 @@ mod tests {
             fs::read_to_string(&file).expect("read"),
             "earlier=1\nprose_only=true\nprose_only=false\n"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     // --- the real command, on repositories built here ------------------------
@@ -611,19 +604,14 @@ mod tests {
     /// first parent is the base branch's tip and its second the pull request's
     /// head.
     struct Repo {
-        dir: PathBuf,
+        dir: crate::scratch::Scratch,
     }
 
     impl Repo {
         /// A repository with a base commit holding one file of each kind the
         /// cases below touch.
         fn new(name: &str) -> Repo {
-            let dir = env::temp_dir().join(format!(
-                "pharmakos-xtask-ci-scope-{}-{name}",
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).expect("temp dir");
+            let dir = crate::scratch::Scratch::new("ci-scope", name);
             let repo = Repo { dir };
             repo.git(&["init", "-q", "-b", "main"]);
             for (path, text) in [
@@ -720,12 +708,6 @@ mod tests {
 
         fn decide(&self, head: &str) -> Scope {
             decide(Some(PULL_REQUEST), Some(head), &self.dir)
-        }
-    }
-
-    impl Drop for Repo {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
         }
     }
 
@@ -994,10 +976,7 @@ mod tests {
             "{scope:?}"
         );
         // A directory that does not exist: git cannot even start there.
-        let missing = env::temp_dir().join(format!(
-            "pharmakos-xtask-ci-scope-{}-does-not-exist",
-            std::process::id()
-        ));
+        let missing = crate::scratch::path("ci-scope", "does-not-exist");
         let scope = decide(Some(PULL_REQUEST), Some(&"a".repeat(40)), &missing);
         assert!(
             matches!(&scope, Scope::Full(reason) if reason.starts_with("error: ")),
@@ -1008,12 +987,7 @@ mod tests {
     impl Repo {
         /// A repository with no commit at all.
         fn new_empty(name: &str) -> Repo {
-            let dir = env::temp_dir().join(format!(
-                "pharmakos-xtask-ci-scope-{}-{name}",
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).expect("temp dir");
+            let dir = crate::scratch::Scratch::new("ci-scope", name);
             let repo = Repo { dir };
             repo.git(&["init", "-q", "-b", "main"]);
             repo

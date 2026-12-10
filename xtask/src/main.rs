@@ -248,6 +248,8 @@ mod resolved;
 mod runner;
 mod scenario;
 mod scope;
+#[cfg(test)]
+mod scratch;
 mod shard;
 mod zip;
 
@@ -6119,7 +6121,7 @@ mod tests {
     /// what was there, and answers the child's own exit status.
     #[test]
     fn a_teed_run_logs_both_streams_and_keeps_the_exit_status() {
-        let folder = std::env::temp_dir().join(format!("xtask-teed-{}", std::process::id()));
+        let folder = crate::scratch::Scratch::new("teed", "run");
         let log = folder.join("nested").join("run.log");
         fs::create_dir_all(folder.join("nested")).expect("the folder is made");
         fs::write(&log, "stale\n").expect("a stale log is written");
@@ -6147,7 +6149,6 @@ mod tests {
         assert!(!text.contains("stale"), "{text}");
         assert!(text.contains("out-line"), "{text}");
         assert_eq!(script_errors(&text).len(), 1, "{text}");
-        fs::remove_dir_all(&folder).expect("the folder is removed");
     }
 
     /// Only a line that begins with the marker is a GDScript error: a line
@@ -6626,8 +6627,7 @@ mod tests {
 
     #[test]
     fn hash_chains_are_validated() {
-        let dir = env::temp_dir().join("pharmakos-xtask-tests");
-        fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::scratch::Scratch::new("hash-chains", "validated");
 
         let good = dir.join("good.txt");
         fs::write(&good, "0\t0123456789abcdef\n1\tfedcba9876543210\n").expect("write");
@@ -6818,8 +6818,7 @@ overflow-checks = true\n";
     /// is not there leaves nothing to check.
     #[test]
     fn an_unreadable_cargo_config_is_a_failure_not_a_pass() {
-        let dir = std::env::temp_dir().join(format!("xtask-read-config-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("a scratch folder");
+        let dir = crate::scratch::Scratch::new("read-config", "unreadable");
         // A folder where the file should be: there, and not readable as text.
         let error = read_config(&dir).expect_err("a folder is not a config");
         assert!(error.contains("cannot read"), "{error}");
@@ -6833,7 +6832,6 @@ overflow-checks = true\n";
         let not_utf8 = dir.join("binary.toml");
         fs::write(&not_utf8, [0xff_u8, 0xfe, 0x00]).expect("write");
         assert!(read_config(&not_utf8).is_err());
-        fs::remove_dir_all(&dir).expect("the scratch folder goes");
     }
 
     #[test]
@@ -7225,6 +7223,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
             ("runner.rs", include_str!("runner.rs")),
             ("scenario.rs", include_str!("scenario.rs")),
             ("scope.rs", include_str!("scope.rs")),
+            ("scratch.rs", include_str!("scratch.rs")),
             ("shard.rs", include_str!("shard.rs")),
             ("zip.rs", include_str!("zip.rs")),
         ];
@@ -7536,10 +7535,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
 
     #[test]
     fn the_client_check_keeps_its_user_folders_under_the_target_directory() {
-        let target = env::temp_dir().join(format!(
-            "pharmakos-xtask-client-data-{}",
-            std::process::id()
-        ));
+        let target = crate::scratch::Scratch::new("client-data", "target");
         let data = client_data_dir(&target);
         let environment = client_env(&data);
         let keys: Vec<&str> = environment.iter().map(|(key, _)| key.as_str()).collect();
@@ -7566,21 +7562,14 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
             assert!(Path::new(folder).is_dir(), "{folder}");
         }
         // Never a folder outside the target directory, nor the directory itself.
-        let elsewhere = env::temp_dir().join(format!(
-            "pharmakos-xtask-not-the-target-{}",
-            std::process::id()
-        ));
+        let elsewhere = crate::scratch::path("client-data", "not-the-target");
         assert!(reset_client_data(&target, &elsewhere, &environment).is_err());
         assert!(reset_client_data(&target, &target, &environment).is_err());
-        fs::remove_dir_all(&target).expect("clean up");
     }
 
     #[test]
     fn emptying_the_fresh_outputs_removes_a_stale_actual() {
-        let parent = env::temp_dir().join(format!(
-            "pharmakos-xtask-fresh-outputs-{}",
-            std::process::id()
-        ));
+        let parent = crate::scratch::Scratch::new("fresh-outputs", "stale-actual");
         let golden = parent.join("golden");
         let stale = golden
             .join("scenarios")
@@ -7592,7 +7581,6 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
         assert!(!golden.exists());
         // Already empty is the state it wants, not an error.
         empty_fresh_outputs(&golden).expect("nothing to empty");
-        fs::remove_dir_all(&parent).expect("clean up");
     }
 
     #[test]
@@ -7620,7 +7608,7 @@ pharmakos-mesher v0.1.0 (/repo/crates/mesher) (*)
 
     #[test]
     fn a_tool_is_found_by_path_without_running_it() {
-        let dir = env::temp_dir().join("pharmakos-xtask-find-on-path");
+        let dir = crate::scratch::Scratch::new("find-on-path", "probe");
         let empty = dir.join("empty");
         let full = dir.join("full");
         fs::create_dir_all(&empty).expect("temp dir");

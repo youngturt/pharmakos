@@ -331,14 +331,12 @@ mod tests {
     struct Tree {
         golden: PathBuf,
         actual: PathBuf,
+        /// The folder both live in, removed when the tree drops.
+        _base: crate::scratch::Scratch,
     }
 
     fn scratch(name: &str) -> Tree {
-        let base = std::env::temp_dir()
-            .join("pharmakos-xtask-tests")
-            .join("golden")
-            .join(name);
-        let _ = fs::remove_dir_all(&base);
+        let base = crate::scratch::Scratch::new("golden", name);
         let golden = base.join("tests").join("golden");
         let actual = base.join("target").join("golden");
         fs::create_dir_all(golden.join("prose").join("case")).expect("golden dir");
@@ -348,7 +346,11 @@ mod tests {
             "# prose goldens\n\nA diff here means `render_plan` says something different.\n",
         )
         .expect("area readme");
-        Tree { golden, actual }
+        Tree {
+            golden,
+            actual,
+            _base: base,
+        }
     }
 
     fn put(tree: &Tree, expected: &str, actual: &str) {
@@ -505,16 +507,13 @@ mod tests {
 
     #[test]
     fn a_tree_of_only_self_compared_goldens_reports_nothing_to_do() {
-        let base = std::env::temp_dir()
-            .join("pharmakos-xtask-tests")
-            .join("golden")
-            .join("only-self-compared");
-        let _ = fs::remove_dir_all(&base);
+        let base = crate::scratch::Scratch::new("golden", "only-self-compared");
         let golden = base.join("tests").join("golden");
         fs::create_dir_all(&golden).expect("golden dir");
         let tree = Tree {
             golden: golden.clone(),
             actual: base.join("target").join("golden"),
+            _base: base,
         };
         put_area(&tree, "determinism", "expected.hashes.txt", b"0\t0000\n");
         put_area(&tree, "vista", "expected.vista.png", b"\x89PNG\r\n\x1a\n");
@@ -547,12 +546,7 @@ mod tests {
 
     #[test]
     fn an_empty_tree_reports_no_goldens() {
-        let base = std::env::temp_dir()
-            .join("pharmakos-xtask-tests")
-            .join("golden")
-            .join("empty");
-        let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).expect("dir");
+        let base = crate::scratch::Scratch::new("golden", "empty");
         assert!(!has_goldens(&base).expect("readable"));
     }
 
