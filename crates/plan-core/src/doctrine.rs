@@ -157,7 +157,12 @@ fn card_row(card: &Card, off: bool) -> Row {
     let name_end = name.as_str().chars().count();
     let chooser = match card.play {
         Play::Lone(lone) => chosen(lone, name_end),
-        Play::Spire | Play::Sentry(_) | Play::Vouch | Play::Network | Play::Guns(_) => None,
+        Play::Spire
+        | Play::Sentry(_)
+        | Play::Vouch
+        | Play::Network
+        | Play::Guns(_)
+        | Play::Underwrite => None,
     };
     row(
         card.place,
@@ -254,6 +259,7 @@ fn play_words(play: &Play) -> Said {
         Play::Vouch => Said::from(words::VOUCH),
         Play::Network => Said::from(words::NETWORK),
         Play::Guns(guns) => guns_words(guns),
+        Play::Underwrite => Said::from(words::UNDERWRITE),
     }
 }
 

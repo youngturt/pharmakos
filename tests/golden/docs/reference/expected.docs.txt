@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-160 messages. A field's name is the one the canonical form writes, which is
+161 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -862,6 +862,7 @@ gp.v1.StewardPlay
   vouch                        10  gp.v1.StewardPlay.Vouch
   network                      11  gp.v1.StewardPlay.Network
   arm_guns                     12  gp.v1.StewardPlay.ArmGuns
+  underwrite                   13  gp.v1.StewardPlay.Underwrite
 
 gp.v1.StewardPlay.ArmGuns
   site                         1   gp.v1.StewardPlay.Site
@@ -907,6 +908,9 @@ gp.v1.StewardPlay.SurveyPost
 
 gp.v1.StewardPlay.TapVent
   choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.Underwrite
+  site                         1   gp.v1.StewardPlay.Site
 
 gp.v1.StewardPlay.Vouch
   site                         1   gp.v1.StewardPlay.Site

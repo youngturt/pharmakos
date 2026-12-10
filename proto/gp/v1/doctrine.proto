@@ -281,6 +281,12 @@ message StewardPlay {
     // there. At most one card of a doctrine arms guns. The built-in operator
     // plays it from M3's operator lane (S4's plan, section 8.5, `gun3`).
     ArmGuns arm_guns = 12;
+
+    // Underwrite a Stake the seat's own hand has vouched, so every entered
+    // Stake of the seat inside its holding with no hand vouch of its own has
+    // Vouched in force (M4, surety; holdfast.md, section 7). At most one card
+    // of a doctrine underwrites; see `Underwrite` for when it is written.
+    Underwrite underwrite = 13;
   }
 
   // A choice among a play's candidates, for a card outside a pool. Inside a
@@ -453,4 +459,16 @@ message StewardPlay {
   // item 271): the partner is the seat's own Stake nearest the core within
   // its sphere whose record holds a vouch or which the Ledger has entered.
   message Network {}
+
+  // The pledge at a site whose record holds a hand vouch, written once it
+  // would cover a Stake: when some entered Stake of the seat inside the
+  // site's holding has no hand vouch and no guarantor, other than the Stake
+  // the round's network vouches for by hand, and the site carries no
+  // underwrite yet. The vouch it needs is the `vouch` card's, or any
+  // hand's; until the record holds one, nothing is written (the Ledger's
+  // `E0523`).
+  message Underwrite {
+    // Where. Required.
+    Site site = 1;
+  }
 }

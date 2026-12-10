@@ -67,7 +67,7 @@
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
 //! | the core's list ([`CORE_LIST_CALLS`]) | one `get_beacon` of the core, read at most once a round and shared ([`crate::reads`]) by the Sentry, for the Sentry targets a destroyed Sentry left on its list, the guns, for the autocannons and mortars it raises, and the network, for its mandate and its cables; a built-in seat's only |
 //! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `compose_build_target` (to recycle one hemmed in, none); one `get_vocabulary`, the library's rotes, read at most once a round and shared with the guns ([`KIN_CALLS`]), for the kin-mark rote's install row when the view says the core may be vouched or is; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
-//! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), one `patch_plan` appending the guns' step and the network's to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
+//! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), or the pledge has a step ([`crate::surety`]), one `patch_plan` appending the guns' step, the network's and the pledge's ([`crate::surety`]) to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
 //! | the safe playbook | [`SAFE_CALLS`]: at most [`SAFE_ESTIMATES`] `estimate_route`, one `instantiate_template` with the route, one `verify_plan` |
@@ -613,6 +613,9 @@ pub struct Played {
     /// What became of the round's network (S4's slice 3;
     /// [`crate::network`]).
     pub network: crate::NetworkRound,
+    /// What became of the round's underwrite (M4's `sur3`;
+    /// [`crate::surety`]).
+    pub surety: crate::SuretyRound,
     /// What became of the round's guns at the core (M3's `gun3`;
     /// [`crate::guns`]).
     pub guns: crate::GunsRound,
@@ -727,6 +730,7 @@ impl Played {
             kin_unread: None,
             rote_missing: None,
             network: crate::NetworkRound::NotWanted,
+            surety: crate::SuretyRound::NotWanted,
             guns: crate::GunsRound::NotWanted,
             unarmed: Vec::new(),
         }
@@ -1584,12 +1588,14 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
 }
 
 /// Seal `text` with the round's last steps appended to its route: the guns'
-/// ([`crate::guns`]), then the network's ([`crate::network`]), in one patch
-/// and one offer to the seal, which verifies at FULL depth as `verify_plan`
-/// does. Turned down, the plan goes without them, so they never cost the
-/// round its own plan. `text` becomes what was sealed; the answer is whether
-/// anything was sealed, and `round` is told what became of the guns and the
-/// network.
+/// ([`crate::guns`]), then the network's ([`crate::network`]), then the
+/// pledge ([`crate::surety`]), in one patch and one offer to the seal, which
+/// verifies at FULL depth as `verify_plan` does. Turned down, the plan goes
+/// without all three, so they never cost the round its own plan; they fall
+/// together, since a second offer without the pledge would take the round
+/// past its derived budget ([`EASY_CALL_BUDGET`]). `text` becomes
+/// what was sealed; the answer is whether anything was sealed, and `round` is
+/// told what became of the guns, the network and the pledge.
 fn seal_with_the_rest(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
@@ -1612,8 +1618,9 @@ fn seal_with_the_rest(
     } else {
         Err(crate::NetworkRound::NotWanted)
     };
-    let ops = last_ops(&guns, &network);
-    // Nothing to offer when neither has a step: the plan goes alone.
+    let surety = pledge_of(cards, situation, &network);
+    let ops = last_ops(&guns, &network, &surety);
+    // Nothing to offer when none has a step: the plan goes alone.
     let (mut sealed_with, turned) = if ops.is_empty() {
         (None, None)
     } else {
@@ -1645,7 +1652,7 @@ fn seal_with_the_rest(
             (None, no_stand_down) => last_word = crate::LastWord::NoStandDown(no_stand_down),
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
-                let ops = last_ops(&again, &network);
+                let ops = last_ops(&again, &network, &surety);
                 last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
@@ -1677,6 +1684,13 @@ fn seal_with_the_rest(
             partner: network.partner,
         },
     };
+    round.surety = match (surety, &turned) {
+        (Err(why), _) => why,
+        (Ok(surety), Some(turned)) => turned.surety(surety.wards),
+        (Ok(surety), None) => crate::SuretyRound::Written {
+            wards: surety.wards,
+        },
+    };
     match sealed_with {
         Some((with, _)) => {
             *text = with;
@@ -1685,6 +1699,31 @@ fn seal_with_the_rest(
         None => submit(wire, door, text),
     }
 }
+
+/// The round's pledge, when its card asks for one ([`crate::surety`]). The
+/// network's partner is vouched by hand in the same Push when its step writes
+/// a vouch there, so it is no ward to count.
+fn pledge_of(
+    cards: &crate::doctrine::Round,
+    situation: &Situation,
+    network: &NetworkStep,
+) -> SuretyStep {
+    if !cards.underwrite {
+        return Err(crate::SuretyRound::NotWanted);
+    }
+    // A network not written vouches for nobody this round.
+    let vouched = match network {
+        Ok(network) if network.vouches_partner() => Some(network.partner.as_str()),
+        Ok(_) | Err(_) => None,
+    };
+    crate::surety::surety(situation, vouched)
+}
+
+/// The network's steps, or why there are none.
+type NetworkStep = Result<crate::network::Network, crate::NetworkRound>;
+
+/// The pledge's step, or why there is none.
+type SuretyStep = Result<crate::surety::Surety, crate::SuretyRound>;
 
 /// Why the plan with the round's last steps went unsealed.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1713,6 +1752,15 @@ impl Turned {
             Turned::Withdrawn => crate::NetworkRound::Withdrawn { partner },
             Turned::NotSealed => crate::NetworkRound::NotSealed,
             Turned::Refused(refused) => crate::NetworkRound::Refused(refused.clone()),
+        }
+    }
+
+    /// What became of the underwrite that would cover these wards.
+    fn surety(&self, wards: Vec<String>) -> crate::SuretyRound {
+        match self {
+            Turned::Withdrawn => crate::SuretyRound::Withdrawn { wards },
+            Turned::NotSealed => crate::SuretyRound::NotSealed,
+            Turned::Refused(refused) => crate::SuretyRound::Refused(refused.clone()),
         }
     }
 }
@@ -1818,11 +1866,13 @@ fn offer_read(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered
 /// The operations adding the round's last steps to the qualifying plan: the
 /// guns' step at the route's start when it stands a kind down, so the gun
 /// holds its fire from the commander's first visit, and otherwise at its end;
-/// then the network's steps at its end. A side that has no step (its `Err`,
-/// which says why, is the caller's to keep) adds none.
-fn last_ops<G, N>(
+/// then the network's steps at its end, then the underwrite's. A side that
+/// has no step (its `Err`, which says why, is the caller's to keep) adds
+/// none.
+fn last_ops<G, N, S>(
     guns: &Result<crate::guns::Guns, G>,
     network: &Result<crate::network::Network, N>,
+    surety: &Result<crate::surety::Surety, S>,
 ) -> Vec<Json> {
     let mut ops = Vec::new();
     if let Ok(guns) = guns {
@@ -1833,7 +1883,11 @@ fn last_ops<G, N>(
         };
         ops.push(crate::playbook::op("add", at, Some(guns.step.clone())));
     }
-    for step in network.iter().flat_map(|network| network.steps.iter()) {
+    let steps = network
+        .iter()
+        .flat_map(|network| network.steps.iter())
+        .chain(surety.iter().map(|surety| &surety.step));
+    for step in steps {
         ops.push(crate::playbook::op(
             "add",
             "/declarative/route/-",
@@ -2036,12 +2090,13 @@ fn with_stones(why: String, stones: &FailedStones) -> String {
 }
 
 /// The round's why once its own plan is taken: the composition's, then the
-/// guns' and the network's, after the seed line, with last round's stones
+/// guns', the network's and the pledge's, after the seed line, with last round's stones
 /// said when they were not all known.
 fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
     let why = [
         crate::guns::guns_why(&round.guns),
         crate::network::network_why(&round.network),
+        crate::surety::surety_why(&round.surety),
     ]
     .into_iter()
     .flatten()
@@ -2057,8 +2112,8 @@ fn submit(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> bool {
 
 /// The steps the round's cards may have written, each with its card's name
 /// and why ([`crate::draft::Written`]): the composition's, named by the claim
-/// each came from, then the guns' and the network's when the round took
-/// them. A repair may take a goal back out, and the network writes the core's
+/// each came from, then the guns', the network's and the pledge's when the
+/// round took them. A repair may take a goal back out, and the network writes the core's
 /// visit, the partner's or both, so a step listed here is a part only where
 /// the final text holds it ([`crate::draft::drafted`]).
 ///
@@ -2119,6 +2174,16 @@ fn written(
                 line: line.clone(),
             });
         }
+    }
+    if let (Some(card), Some(line)) = (
+        &cards.underwrite_card,
+        crate::surety::surety_why(&round.surety),
+    ) {
+        out.push(Written {
+            label: String::from(crate::surety::UNDERWRITE_CORE),
+            card: card.clone(),
+            line,
+        });
     }
     Ok(out)
 }

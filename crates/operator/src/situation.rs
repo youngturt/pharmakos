@@ -426,6 +426,14 @@ impl Situation {
             .map(|(_, hold)| *hold)
     }
 
+    /// Whether the view tells the seat's own beacon `id` as a guarantor: its
+    /// record holds an underwrite (M4, surety).
+    pub(crate) fn underwritten(&self, id: &str) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.underwritten.iter().any(|held| held == id))
+    }
+
     /// The seat's own Sentry a complete view shows standing or going up,
     /// with its facing; the least by position when it shows two. A raised
     /// Sentry stands as a structure from the moment its target is paid for,
@@ -746,6 +754,9 @@ struct Seen {
     gun_areas: Vec<GunArea>,
     /// Each own beacon's holdfast, by its `b_NN`.
     holds: Vec<(String, Hold)>,
+    /// Each own beacon whose record holds an underwrite: a guarantor (M4,
+    /// surety; the view's `underwritten`).
+    underwritten: Vec<String>,
 }
 
 /// A gun with no arc of the seat's own that a complete view shows, finished
@@ -813,6 +824,11 @@ pub(crate) enum Hold {
     Commissioned,
     /// The pressed record holds the vouch and no commission.
     Vouched,
+    /// A ward (M4, surety; `holdfast.md`, section 7): Vouched in force
+    /// through the guarantors the view names, with no hand vouch on its
+    /// record, so a commission or an underwrite there needs a vouch by hand
+    /// first, and a vouch may be pressed.
+    Ward,
     /// The Ledger has entered it and no hand has vouched it yet: a vouch
     /// may be pressed.
     Entered,
@@ -860,6 +876,34 @@ fn hold_of(entity: &Json) -> Result<Hold, Refused> {
         }
         None => in_force,
     };
+    // A ward is told its guarantors, and only a ward is: Vouched in force,
+    // the record no higher, so no `pressed` (`ViewEntity.guarantors`).
+    let warded = match entity.get("guarantors") {
+        None => false,
+        Some(Json::Array(guarantors))
+            if guarantors
+                .iter()
+                .all(|guarantor| matches!(guarantor, Json::String(_))) =>
+        {
+            !guarantors.is_empty()
+        }
+        Some(_) => {
+            return Err(malformed(
+                "get_view",
+                "a beacon of the seat's whose guarantors are not a list",
+            ));
+        }
+    };
+    if warded {
+        return if in_force == 1 && record == 1 {
+            Ok(Hold::Ward)
+        } else {
+            Err(malformed(
+                "get_view",
+                "a beacon of the seat's told guarantors whose grade is not a ward's",
+            ))
+        };
+    }
     match record {
         2 => return Ok(Hold::Commissioned),
         1 => return Ok(Hold::Vouched),
@@ -899,6 +943,19 @@ const fn quarter_of_heading(heading: i64) -> Option<u32> {
     }
 }
 
+/// Whether a beacon is told as a guarantor (M4, surety): absent or `false`
+/// is not one, and any value but a boolean is refused, never read as none.
+fn underwritten_of(entity: &Json) -> Result<bool, Refused> {
+    match entity.get("underwritten") {
+        None | Some(Json::Bool(false)) => Ok(false),
+        Some(Json::Bool(true)) => Ok(true),
+        Some(_) => Err(malformed(
+            "get_view",
+            "a beacon whose `underwritten` is not true or false",
+        )),
+    }
+}
+
 /// Read the view to its complete page, taking the entities of every page on
 /// the way: a list past one page is paged (S3's `outcap`). Its chunks are
 /// not decoded: the ground is the gateway's.
@@ -916,6 +973,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         own_structures: Vec::new(),
         gun_areas: Vec::new(),
         holds: Vec::new(),
+        underwritten: Vec::new(),
     };
     let mut cursor = String::new();
     for _ in 0..PAGES_MAX {
@@ -951,6 +1009,9 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
                 }
                 if kind.as_deref() == Some("BEACON") {
                     let id = text_of(entity, "id").map_err(misread)?.to_owned();
+                    if underwritten_of(entity)? {
+                        seen.underwritten.push(id.clone());
+                    }
                     seen.holds.push((id, hold_of(entity)?));
                     // A core's gun is told on its beacon: the one beacon the
                     // view tells a reach on (decisions-log item 307).
@@ -1222,6 +1283,68 @@ fn read_templates(wire: &mut Wire<'_, '_>) -> Result<Vec<String>, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A guarantor is told by a boolean** (M4's `sur3`): absent or `false`
+    /// is none, `true` is one, and any other value is refused, never read as
+    /// none.
+    #[test]
+    fn underwritten_is_true_false_or_refused() {
+        let read = |fields: &str| {
+            underwritten_of(
+                &pharmakos_proto::json::read(&format!(r#"{{"id":"b_01"{fields}}}"#))
+                    .expect("an entity"),
+            )
+        };
+        assert_eq!(read(""), Ok(false));
+        assert_eq!(read(r#","underwritten":false"#), Ok(false));
+        assert_eq!(read(r#","underwritten":true"#), Ok(true));
+        for refused in [
+            r#","underwritten":"yes""#,
+            r#","underwritten":1"#,
+            r#","underwritten":null"#,
+        ] {
+            assert!(
+                matches!(read(refused), Err(ref error) if error.code == "MALFORMED"),
+                "{refused}: {:?}",
+                read(refused)
+            );
+        }
+    }
+
+    /// **A ward is read as one** (M4's `sur3`): a Stake told guarantors is
+    /// Vouched in force through them with no hand vouch on its record; a
+    /// guarantor list beside any other grade, or one that is not a list, is
+    /// no answer the gateway gives, and is refused rather than guessed.
+    #[test]
+    fn a_ward_is_read_by_its_guarantors() {
+        let hold = |fields: &str| {
+            hold_of(
+                &pharmakos_proto::json::read(&format!(r#"{{"id":"b_01",{fields}}}"#))
+                    .expect("an entity"),
+            )
+        };
+        assert_eq!(
+            hold(r#""grade":"vouched","guarantors":["b_00"]"#),
+            Ok(Hold::Ward)
+        );
+        assert_eq!(
+            hold(r#""grade":"vouched","guarantors":[]"#),
+            Ok(Hold::Vouched)
+        );
+        for refused in [
+            r#""grade":"commissioned","guarantors":["b_00"]"#,
+            r#""grade":"unkeyed","pressed":"vouched","guarantors":["b_00"]"#,
+            r#""grade":"unkeyed","entered":true,"guarantors":["b_00"]"#,
+            r#""grade":"vouched","guarantors":"b_00""#,
+            r#""grade":"vouched","guarantors":[7]"#,
+        ] {
+            assert!(
+                matches!(hold(refused), Err(ref error) if error.code == "MALFORMED"),
+                "{refused}: {:?}",
+                hold(refused)
+            );
+        }
+    }
 
     /// **A Stake's record is read up to Commissioned** (S4's slice 3): the
     /// record is the `pressed` grade where the view sends one, the grade in

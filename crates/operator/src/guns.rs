@@ -333,8 +333,9 @@ pub(crate) fn guns(
     }
     let (grade, vouch) = match situation.core_hold().ok_or(GunsRound::NotWanted)? {
         Hold::Commissioned => (Grade::Commissioned, false),
-        Hold::Vouched => (Grade::Vouched, false),
-        Hold::Entered if vouches => (Grade::Vouched, true),
+        // A ward's Vouched rests on its guarantors (as the Sentry's).
+        Hold::Entered | Hold::Ward if vouches => (Grade::Vouched, true),
+        Hold::Vouched | Hold::Ward => (Grade::Vouched, false),
         Hold::Entered | Hold::NotEntered => (Grade::Unkeyed, false),
     };
     // The rote each listed kind runs at the grade, its basic one included:

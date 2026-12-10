@@ -108,6 +108,20 @@ fn always() -> Option<pharmakos_proto::gp::v1::SituationReading> {
     })
 }
 
+/// An `underwrite` card (M4's `sur3`) at `site`.
+fn underwrite_card(site: Option<steward_play::Site>) -> StewardCard {
+    play_card(steward_play::Play::Underwrite(steward_play::Underwrite {
+        site,
+    }))
+}
+
+/// The core as a play's site.
+fn core_site() -> steward_play::Site {
+    steward_play::Site {
+        kind: steward_play::site::Kind::Core.into(),
+    }
+}
+
 fn play_card(play: steward_play::Play) -> StewardCard {
     StewardCard {
         label: String::new(),
@@ -327,6 +341,38 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
                 }
             },
             DoctrineError::RaidTarget(at(3, Some(1))),
+        ),
+        (
+            "a second underwrite",
+            |d| {
+                d.cards.extend([
+                    underwrite_card(Some(core_site())),
+                    underwrite_card(Some(core_site())),
+                ]);
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "an underwrite in a pool",
+            |d| {
+                pool(card(d, 2))
+                    .cards
+                    .push(underwrite_card(Some(core_site())));
+            },
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
+            "an underwrite with no site",
+            |d| d.cards.push(underwrite_card(None)),
+            DoctrineError::Site(at(9, None)),
+        ),
+        (
+            "an underwrite at no site",
+            |d| {
+                d.cards
+                    .push(underwrite_card(Some(steward_play::Site { kind: 0 })));
+            },
+            DoctrineError::Site(at(9, None)),
         ),
         (
             "a Sentry with no site",
@@ -777,6 +823,10 @@ fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
                     target: rng.number(),
                 }),
                 steward_play::Play::SurveyPost(steward_play::SurveyPost {}),
+                steward_play::Play::Underwrite(steward_play::Underwrite {
+                    site: Some(steward_play::Site { kind: rng.number() }),
+                }),
+                steward_play::Play::Underwrite(steward_play::Underwrite { site: None }),
             ];
             let play = plays[rng.below(plays.len())].clone();
             let place = rng.below(cards + 1);

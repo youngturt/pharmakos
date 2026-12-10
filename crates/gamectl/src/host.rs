@@ -998,6 +998,7 @@ mod tests {
             kin_unread: None,
             rote_missing: None,
             network: pharmakos_operator::NetworkRound::NotWanted,
+            surety: pharmakos_operator::SuretyRound::NotWanted,
             guns: pharmakos_operator::GunsRound::NotWanted,
             unarmed: Vec::new(),
         }

@@ -488,9 +488,11 @@ fn kin_rows(
     notes: &mut KinNotes<'_>,
 ) -> Option<KinRows> {
     let (kin, grade) = match situation.core_hold()? {
-        Hold::Vouched => (Kin::Install, Grade::Vouched),
+        // A ward's Vouched rests on its guarantors, and the network and the
+        // pledge need a hand's: a doctrine that vouches does so at a ward too.
+        Hold::Entered | Hold::Ward if vouches => (Kin::VouchAndInstall, Grade::Vouched),
+        Hold::Vouched | Hold::Ward => (Kin::Install, Grade::Vouched),
         Hold::Commissioned => (Kin::Install, Grade::Commissioned),
-        Hold::Entered if vouches => (Kin::VouchAndInstall, Grade::Vouched),
         Hold::Entered | Hold::NotEntered => (Kin::Install, Grade::Unkeyed),
     };
     let rote = pharmakos_proto::doctrine::rote_at(rotes, grade)
