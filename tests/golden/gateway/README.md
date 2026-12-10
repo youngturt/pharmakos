@@ -649,7 +649,9 @@ here because no seat of this match plays a chosen doctrine. M3's `gun1` (decisio
 299 and 301) made it version 10, moving the stamp's `format_version` and nothing else: its new
 shapes are in the last Push's gun fire, and round 1's files hold no recap. M4's `draft0`
 (decisions-log item 312) made it version 11, moving the stamp's `format_version` and nothing
-else: `doctrines` may now hold the human seat's, and this match names none.
+else: `doctrines` may now hold the human seat's, and this match names none. M4's `sur4r`
+(decisions-log item 321) made it version 12, moving the stamp's `format_version` and nothing
+else: the new member is the recap's list of dropped wards, and round 1's files hold no recap.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

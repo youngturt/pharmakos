@@ -72,13 +72,24 @@
 //!   and each once, a card a rote can hold
 //!   ([`pharmakos_sim::rote::MAX_ROTE_CARDS`]), a row that counts something,
 //!   and no more openings in all than the segment's lines;
+//! * the blasts that hit a seat's own (format version 10; older saves hold
+//!   none, read as `None`) are a row a seat and an armament this build
+//!   names, ascending and each once, with at least one hit a shell and no
+//!   more shells in all than the segment's lines;
+//! * the dropped wards (format version 12; older saves hold none, read as
+//!   `None`) are rows of a seat, a time within the segment, a ward that is not
+//!   its own guarantor, and whether the guarantor fell, in the record's order
+//!   (time, seat, guarantor, ward), each ward once a tick, and no more rows
+//!   than the segment's lines;
 //! * the feed's anchor is the tick its Push began, which the world fixes:
 //!   its round's whole length before the world's tick (`check_anchor`);
 //! * a count of dropped events is any `u64`: the live gateway counts a
 //!   segment's drops in a `u64` with a checked add, so every value the codec
 //!   reads is one it could have held, and none is refused past it.
 
-use super::{BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, Surface};
+use super::{
+    BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, Surface, WardDrop,
+};
 use crate::error::Error;
 use crate::feed::{Event, Kind, Witnesses};
 use crate::fog::Audience;
@@ -649,10 +660,53 @@ fn check_facts(
     if let Some(rows) = &facts.sentry_fire {
         check_sentry_fire(rows, world_seats, most, ticks)?;
     }
-    match &facts.blast_own {
-        Some(rows) => check_blast_own(rows, world_seats, most, ticks),
+    if let Some(rows) = &facts.blast_own {
+        check_blast_own(rows, world_seats, most, ticks)?;
+    }
+    match &facts.ward_drops {
+        Some(rows) => check_ward_drops(rows, world_seats, most, ticks),
         None => Ok(()),
     }
+}
+
+/// The wards that lost their cover in the recap's record (M4's surety; the
+/// module doc's bounds): each a seat of this match, in the record's order
+/// ([`WardDrop::order`]: by time, seat, guarantor and ward), within the
+/// segment's ticks, a ward that is not its own guarantor, a ward told once a
+/// tick, and no more of them than the segment has lines.
+fn check_ward_drops(
+    rows: &[WardDrop],
+    world_seats: &[SeatId],
+    most: u64,
+    ticks: u32,
+) -> Result<(), Error> {
+    let timed = rows
+        .windows(2)
+        .all(|pair| matches!(pair, [a, b] if a.order() < b.order()));
+    let mut told = std::collections::BTreeSet::new();
+    let once = rows
+        .iter()
+        .all(|row| told.insert((row.after, row.seat.raw(), row.ward)));
+    let shaped = rows.iter().all(|row| {
+        world_seats.contains(&row.seat) && row.after <= ticks && row.ward != row.guarantor
+    });
+    if !timed || !once || !shaped {
+        return Err(damaged(
+            "its recap's dropped wards are not a ward of a seat of this match each, told in order \
+             within the segment, once a tick, never its own guarantor",
+        ));
+    }
+    let count = u64::try_from(rows.len())
+        .map_err(|_| Error::internal("more dropped wards than a count holds"))?;
+    if count > most {
+        return Err(damaged(said!(
+            "its recap holds {} dropped wards, past the {} a segment of {} ticks can report",
+            count,
+            most,
+            ticks
+        )));
+    }
+    Ok(())
 }
 
 /// The own blasts in the recap's record (M3; the module doc's bounds): the
@@ -1043,7 +1097,37 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
             nullable(facts.blast_own.as_deref(), render_blast_own),
         ));
     }
+    push_ward_drops(&mut members, facts, format_version);
     object(members)
+}
+
+/// Format version 12's member (M4's surety), as version 10's in
+/// [`render_facts`]: the list, or `null` for a record that holds none, and
+/// under an older stamp no member for a record that holds none.
+fn push_ward_drops(members: &mut Vec<(&str, Json)>, facts: &RecapFacts, format_version: u32) {
+    if lists_ward_drops(format_version) || facts.ward_drops.is_some() {
+        members.push((
+            "ward_drops",
+            nullable(facts.ward_drops.as_deref(), render_ward_drops),
+        ));
+    }
+}
+
+/// The record's dropped wards (format version 12), a row a ward.
+fn render_ward_drops(rows: &[WardDrop]) -> Json {
+    Json::Array(
+        rows.iter()
+            .map(|drop| {
+                object(vec![
+                    ("seat", seat_json(drop.seat)),
+                    ("after", unsigned(drop.after)),
+                    ("ward", unsigned(drop.ward)),
+                    ("guarantor", unsigned(drop.guarantor)),
+                    ("fell", Json::Bool(drop.fell)),
+                ])
+            })
+            .collect(),
+    )
 }
 
 /// The record's own blasts (format version 10), a row a seat and armament.
@@ -1108,6 +1192,12 @@ const fn names_machines(format_version: u32) -> bool {
     format_version > crate::save::GUN_FIRE_ABSENT
 }
 
+/// Whether a record of `format_version` lists the wards that lost their
+/// cover: from version 12 (M4's surety).
+const fn lists_ward_drops(format_version: u32) -> bool {
+    format_version > crate::save::WARD_DROPS_ABSENT
+}
+
 /// The Sentry's machine id, which every row an older version wrote names.
 const SENTRY: u8 =
     pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Sentry).id();
@@ -1170,6 +1260,9 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     }
     if names_machines(format_version) {
         keys.push("blast_own");
+    }
+    if lists_ward_drops(format_version) {
+        keys.push("ward_drops");
     }
     only_keys(value, &keys)?;
     let seated = |key: &str| -> Result<Vec<&Json>, Error> {
@@ -1243,6 +1336,7 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         ));
     }
     let (sentry_fire, blast_own) = parse_gun_fire(value, format_version)?;
+    let ward_drops = parse_ward_drops_member(value, format_version)?;
     Ok(RecapFacts {
         round: u32_of(member(value, "round")?, "round")?,
         ticks: u32_of(member(value, "ticks")?, "ticks")?,
@@ -1254,7 +1348,43 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         tallies,
         sentry_fire,
         blast_own,
+        ward_drops,
     })
+}
+
+/// The record's dropped wards (from format version 12), `None` where the
+/// version kept none or the record holds `null`.
+fn parse_ward_drops_member(
+    value: &Json,
+    format_version: u32,
+) -> Result<Option<Vec<WardDrop>>, Error> {
+    if lists_ward_drops(format_version) && !matches!(member(value, "ward_drops")?, Json::Null) {
+        Ok(Some(parse_ward_drops(array_at(value, "ward_drops")?)?))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Read the record's dropped wards, each row's shape, as the failures are
+/// read: the save's own size cap bounds the list, and its bounds are
+/// [`check_ward_drops`]'s, against the segment's lines.
+fn parse_ward_drops(listed: &[Json]) -> Result<Vec<WardDrop>, Error> {
+    let mut rows = Vec::with_capacity(listed.len());
+    for row in listed {
+        only_keys(row, &["seat", "after", "ward", "guarantor", "fell"])?;
+        let fell = match member(row, "fell")? {
+            Json::Bool(fell) => *fell,
+            _ => return Err(damaged("its recap's `fell` is not true or false")),
+        };
+        rows.push(WardDrop {
+            seat: seat_of(member(row, "seat")?)?,
+            after: u32_of(member(row, "after")?, "after")?,
+            ward: u32_of(member(row, "ward")?, "ward")?,
+            guarantor: u32_of(member(row, "guarantor")?, "guarantor")?,
+            fell,
+        });
+    }
+    Ok(rows)
 }
 
 /// A record's two counts of gun fire, as [`parse_gun_fire`] reads them.
@@ -1746,8 +1876,96 @@ mod tests {
             tallies: Vec::new(),
             sentry_fire: Some(rows.clone()),
             blast_own: None,
+            ward_drops: None,
         };
         (rows, facts)
+    }
+
+    /// M4's surety: under format version 12 the record's dropped wards go
+    /// through the codec as they are, in the text this test pins; a
+    /// version-11 record holds none (the list absent), and neither version
+    /// reads the other's shape; a list out of order, past the segment, a ward
+    /// its own guarantor or of a seat not in the match is refused.
+    #[test]
+    fn the_dropped_wards_are_kept_from_version_12() {
+        use super::{WardDrop, check_ward_drops, parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        let drop = |seat: u8, after: u32, ward: u32, guarantor: u32, fell: bool| WardDrop {
+            seat: SeatId::new(seat),
+            after,
+            ward,
+            guarantor,
+            fell,
+        };
+        let (_, sentries) = facts_with_sentry_fire();
+        let rows = vec![
+            drop(0, 40, 3, 1, true),
+            drop(0, 40, 4, 1, true),
+            drop(1, 90, 2, 0, false),
+        ];
+        let facts = super::RecapFacts {
+            ward_drops: Some(rows.clone()),
+            ..sentries.clone()
+        };
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::WARD_DROPS_ABSENT;
+        let rendered = render_facts(&facts, now);
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        let compact = |value: &Json| {
+            pharmakos_proto::json::write(value)
+                .split_whitespace()
+                .collect::<String>()
+        };
+        let listed = match rendered.get("ward_drops") {
+            Some(Json::Array(listed)) => listed.iter().map(compact).collect::<Vec<String>>(),
+            other => panic!("ward_drops is a list: {other:?}"),
+        };
+        assert_eq!(
+            listed.first().map(String::as_str),
+            Some(r#"{"seat":0,"after":40,"ward":3,"guarantor":1,"fell":true}"#)
+        );
+        // Version 11's shape: no member, read back with the list absent.
+        let eleventh = render_facts(&sentries, before);
+        assert!(eleventh.get("ward_drops").is_none());
+        assert_eq!(
+            parse_facts(&eleventh, before).expect("version 11 reads"),
+            sentries
+        );
+        for (text, version, why) in [
+            (&eleventh, now, "version 12 requires the member"),
+            (&rendered, before, "version 11 never wrote it"),
+        ] {
+            assert_eq!(
+                parse_facts(text, version).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+        let seats = [SeatId::new(0), SeatId::new(1)];
+        check_ward_drops(&rows, &seats, 10, 200).expect("three drops in order");
+        for (bad, why) in [
+            (
+                vec![drop(0, 90, 3, 1, true), drop(0, 40, 4, 1, true)],
+                "out of time order",
+            ),
+            (
+                vec![drop(0, 40, 4, 1, true), drop(0, 40, 3, 1, true)],
+                "a tick's wards out of order",
+            ),
+            (
+                vec![drop(0, 40, 3, 1, true), drop(0, 40, 3, 1, true)],
+                "a ward twice in a tick",
+            ),
+            (vec![drop(0, 201, 3, 1, true)], "past the segment"),
+            (vec![drop(0, 40, 1, 1, true)], "its own guarantor"),
+            (vec![drop(5, 40, 3, 1, true)], "a seat not in the match"),
+        ] {
+            assert!(check_ward_drops(&bad, &seats, 10, 200).is_err(), "{why}");
+        }
+        assert!(
+            check_ward_drops(&rows, &seats, 2, 200).is_err(),
+            "more drops than the segment's lines"
+        );
     }
 
     /// M3: under format version 10 each row names its machine, and the

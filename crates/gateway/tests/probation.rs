@@ -1020,11 +1020,11 @@ fn without_gun_names(text: &str) -> String {
         && let Some((_, Json::Object(facts))) = recap.iter_mut().find(|(key, _)| key == "facts")
     {
         let had = facts.len();
-        facts.retain(|(key, _)| key != "blast_own");
+        facts.retain(|(key, _)| key != "blast_own" && key != "ward_drops");
         assert_eq!(
-            facts.len().saturating_add(1),
+            facts.len().saturating_add(2),
             had,
-            "the record's own blasts were there to leave out"
+            "the record's own blasts and dropped wards were there to leave out"
         );
         if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
         {

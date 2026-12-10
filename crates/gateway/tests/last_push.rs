@@ -541,12 +541,37 @@ fn a_damaged_last_push_is_refused_and_only_as_an_argument() {
         .expect("the last Push")
         .render();
     let mut resumed = resume(MATCH_ID, &saved, None);
-    let count = nodes(&whole);
+    // The same member with two dropped wards in its record (M4's `sur4r`),
+    // so the damage reaches the rows' reader as well as the empty list's.
+    let mut seeded = whole.clone();
+    let drop = |ward: i128| {
+        Json::Object(vec![
+            (String::from("seat"), number(0)),
+            (String::from("after"), number(1)),
+            (String::from("ward"), number(ward)),
+            (String::from("guarantor"), number(0)),
+            (String::from("fell"), Json::Bool(true)),
+        ])
+    };
+    *at_path(&mut seeded, &["recap", "facts", "ward_drops"]) = Json::Array(vec![drop(1), drop(2)]);
+    LastPush::parse(&seeded)
+        .and_then(|last| resume(MATCH_ID, &saved, None).restore_last_push(Boundary::Lull, &last))
+        .expect("the seeded member is one this build writes");
+    for whole in [whole, seeded] {
+        damage_each(&mut resumed, &whole);
+    }
+}
+
+/// [`a_damaged_last_push_is_refused_and_only_as_an_argument`]'s loop over one
+/// member: every damage is refused as an argument and leaves the feed as it
+/// was, or is a member this build would write.
+fn damage_each(resumed: &mut Surface, whole: &Json) {
+    let count = nodes(whole);
     let (mut refused, mut taken) = (0_u32, 0_u32);
     for case in 0..DAMAGE_CASES {
         let mut rng = Rng::new(case);
         let mut at = rng.below(count);
-        let damaged = damage(&whole, &mut at, &mut rng);
+        let damaged = damage(whole, &mut at, &mut rng);
         // Damage the JSON reader itself refuses (a leading zero) never reaches
         // this decoder: `Save::parse` refuses the file as not JSON first.
         let Ok(read) = json::read(&json::write(&damaged)) else {

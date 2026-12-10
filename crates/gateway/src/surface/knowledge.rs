@@ -59,7 +59,7 @@ use pharmakos_proto::said;
 
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::json::Json;
-use pharmakos_sim::math::quantity::Money;
+use pharmakos_sim::math::quantity::{Money, Ms};
 use pharmakos_sim::runner::MatchEndReason;
 use pharmakos_sim::tables::SeatId;
 
@@ -277,7 +277,7 @@ impl Surface {
     ///   and card. The seat's own Sentries only, like every line here. A
     ///   record resumed from a save of format version 4 holds no count, and
     ///   the prose says that in place of the lines
-    ///   ([`strings::RECAP_SENTRY_FIRE_UNCOUNTED`]).
+    ///   ([`strings::recap_unkept`]).
     /// * **The tally** (S2's plan, E15): the seat's own kills, shared kills,
     ///   losses and enemy value destroyed for the match so far, as the sim's
     ///   hashed per-seat counters stood when the segment ended
@@ -383,7 +383,14 @@ impl Surface {
                 ));
             }
             failure_lines(facts, seat, &mut prose)?;
-            sentry_lines(facts, seat, &mut prose);
+            let mut unkept = Vec::new();
+            ward_lines(facts, seat, &mut prose, &mut unkept);
+            sentry_lines(facts, seat, &mut prose, &mut unkept);
+            blast_lines(facts, seat, &mut prose, &mut unkept);
+            if let Some(sentence) = strings::recap_unkept(&unkept) {
+                prose.push(' ');
+                prose.push_str(&sentence);
+            }
             if let Some(all) = seat_tallies(host, facts)? {
                 entries.push((String::from("seat_tallies"), all));
             }
@@ -2428,12 +2435,17 @@ const RECAP_LINES_OF_A_KIND: usize = 32;
 /// What the calling seat's own Sentries fired on in the segment, for
 /// [`Surface::get_recap`]: one sentence a Sentry and card, in the record's
 /// order, pushed onto `prose`; or, for a record that holds no count (one read
-/// from a save of format version 4), the sentence that says so. At most
-/// [`RECAP_LINES_OF_A_KIND`] sentences, and then how many more there are.
-fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
+/// from a save of format version 4), [`strings::Unkept::SentryFire`] pushed
+/// onto `unkept`. At most [`RECAP_LINES_OF_A_KIND`] sentences, and then how
+/// many more there are.
+fn sentry_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
     let Some(rows) = &facts.sentry_fire else {
-        prose.push(' ');
-        prose.push_str(strings::RECAP_SENTRY_FIRE_UNCOUNTED);
+        unkept.push(strings::Unkept::SentryFire);
         return;
     };
     let mut own = rows.iter().filter(|fire| fire.seat == seat);
@@ -2455,19 +2467,72 @@ fn sentry_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
             more,
         ));
     }
-    blast_lines(facts, seat, prose);
+}
+
+/// The calling seat's wards that lost their cover in the segment (M4's
+/// surety; decisions-log item 321), for [`Surface::get_recap`]: one sentence
+/// for each run of its rows that one guarantor dropped at one moment, in the
+/// record's order, at most [`RECAP_LINES_OF_A_KIND`] and a sentence for the
+/// rest; or, for a record that holds no list (one read from a save of format
+/// version 11 or earlier), [`strings::Unkept::WardDrops`] pushed onto
+/// `unkept`.
+fn ward_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
+    let Some(rows) = &facts.ward_drops else {
+        unkept.push(strings::Unkept::WardDrops);
+        return;
+    };
+    let mut moments: Vec<(&crate::surface::WardDrop, Vec<String>)> = Vec::new();
+    for row in rows.iter().filter(|row| row.seat == seat) {
+        let ward = pharmakos_sim::tables::own_beacon_name(row.ward);
+        match moments.last_mut() {
+            Some((first, wards))
+                if (first.after, first.guarantor, first.fell)
+                    == (row.after, row.guarantor, row.fell) =>
+            {
+                wards.push(ward);
+            }
+            _ => moments.push((row, vec![ward])),
+        }
+    }
+    let total = moments.len();
+    for (first, wards) in moments.iter().take(RECAP_LINES_OF_A_KIND) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_ward_drop(
+            &pharmakos_sim::tables::own_beacon_name(first.guarantor),
+            first.fell,
+            Ms::from_ticks(first.after),
+            wards,
+        ));
+    }
+    if let Some(more) = NonZeroUsize::new(total.saturating_sub(RECAP_LINES_OF_A_KIND)) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_ward_drops_unlisted(
+            RECAP_LINES_OF_A_KIND,
+            more,
+        ));
+    }
 }
 
 /// What the calling seat's own shells' blasts hit of its own in the segment
 /// (M3; decisions-log item 301 (4)), for [`Surface::get_recap`]: one
 /// sentence an armament, in the record's order; or, for a record that holds
-/// no count (one read from a save of format version 9 or earlier), the
-/// sentence that says so. A seat has at most one row an armament, so the
-/// lines are bounded by the armaments this build names.
-fn blast_lines(facts: &RecapFacts, seat: SeatId, prose: &mut String) {
+/// no count (one read from a save of format version 9 or earlier),
+/// [`strings::Unkept::BlastOwn`] pushed onto `unkept`. A seat has at most one
+/// row an armament, so the lines are bounded by the armaments this build
+/// names.
+fn blast_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
     let Some(rows) = &facts.blast_own else {
-        prose.push(' ');
-        prose.push_str(strings::RECAP_BLAST_OWN_UNCOUNTED);
+        unkept.push(strings::Unkept::BlastOwn);
         return;
     };
     for blast in rows.iter().filter(|blast| blast.seat == seat) {
@@ -4032,11 +4097,12 @@ mod tests {
             tallies: Vec::new(),
             sentry_fire: Some(Vec::new()),
             blast_own,
+            ward_drops: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
-            let mut prose = String::new();
-            super::blast_lines(facts, SeatId::new(seat), &mut prose);
-            prose
+            let (mut prose, mut unkept) = (String::new(), Vec::new());
+            super::blast_lines(facts, SeatId::new(seat), &mut prose, &mut unkept);
+            (prose, unkept)
         };
         let counted = facts(Some(vec![crate::surface::BlastOwn {
             seat: SeatId::new(1),
@@ -4046,13 +4112,90 @@ mod tests {
         }]));
         assert_eq!(
             lines(&counted, 1),
-            " Your Mortar shells hit your own assets three times, in two blasts."
+            (
+                String::from(" Your Mortar shells hit your own assets three times, in two blasts."),
+                Vec::new()
+            )
         );
-        assert_eq!(lines(&counted, 0), "", "seat 1's blasts are not seat 0's");
+        assert_eq!(
+            lines(&counted, 0),
+            (String::new(), Vec::new()),
+            "seat 1's blasts are not seat 0's"
+        );
         assert_eq!(
             lines(&facts(None), 0),
-            format!(" {}", crate::strings::RECAP_BLAST_OWN_UNCOUNTED)
+            (String::new(), vec![crate::strings::Unkept::BlastOwn])
         );
+    }
+
+    /// The recap's ward lines (M4's surety; decisions-log item 321): the
+    /// calling seat's dropped wards, one sentence for each guarantor at each
+    /// moment, in the record's order; nothing of another seat's; past
+    /// [`super::RECAP_LINES_OF_A_KIND`] moments, a sentence for the rest; and
+    /// the one sentence that says so for a record that kept none.
+    #[test]
+    fn the_recap_names_each_fallen_guarantor_and_the_wards_it_dropped() {
+        use crate::surface::WardDrop;
+        use pharmakos_sim::tables::SeatId;
+        let drop = |seat: u8, after: u32, ward: u32, guarantor: u32, fell: bool| WardDrop {
+            seat: SeatId::new(seat),
+            after,
+            ward,
+            guarantor,
+            fell,
+        };
+        let facts = |ward_drops| super::RecapFacts {
+            round: 1,
+            ticks: 6_000,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
+            ward_drops,
+        };
+        let lines = |facts: &super::RecapFacts, seat: u8| {
+            let (mut prose, mut unkept) = (String::new(), Vec::new());
+            super::ward_lines(facts, SeatId::new(seat), &mut prose, &mut unkept);
+            assert!(
+                unkept.is_empty() == facts.ward_drops.is_some(),
+                "the list is unkept exactly when the record holds none"
+            );
+            prose
+        };
+        // 4:12 is 5 040 ticks at 20 a second.
+        let at = |ms: i32| {
+            ms.checked_div(pharmakos_sim::math::quantity::MS_PER_TICK)
+                .and_then(|ticks| u32::try_from(ticks).ok())
+                .expect("a whole number of ticks")
+        };
+        let told = facts(Some(vec![
+            drop(0, at(252_000), 3, 1, true),
+            drop(1, at(252_000), 2, 1, true),
+            drop(0, at(252_000), 4, 1, true),
+            drop(0, at(300_000), 6, 0, false),
+        ]));
+        assert_eq!(
+            lines(&told, 0),
+            " Guarantor b_01 fell at 4:12: b_03 and b_04 dropped to Unkeyed. At 5:00 guarantor \
+             b_00's holding stopped covering b_06: it dropped to Unkeyed."
+        );
+        assert_eq!(
+            lines(&told, 1),
+            " Guarantor b_01 fell at 4:12: b_02 dropped to Unkeyed.",
+            "seat 1's own, and none of seat 0's"
+        );
+        assert_eq!(lines(&told, 2), "");
+        let many: Vec<WardDrop> = (0..=super::RECAP_LINES_OF_A_KIND)
+            .map(|moment| drop(0, u32::try_from(moment).expect("a moment"), 5, 1, true))
+            .collect();
+        assert!(lines(&facts(Some(many)), 0).ends_with(
+            " Those are the first 32 of your wards' lines; 1 more are not listed here."
+        ));
+        assert_eq!(lines(&facts(None), 0), String::new());
     }
     use core::num::NonZeroU32;
     use pharmakos_sim::audit::final_audit;
@@ -4163,6 +4306,7 @@ mod tests {
             tallies: Vec::new(),
             sentry_fire: Some(Vec::new()),
             blast_own: Some(Vec::new()),
+            ward_drops: Some(Vec::new()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![

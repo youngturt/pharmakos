@@ -1034,7 +1034,8 @@ fn save_golden(file: &str, text: &str) {
 /// `snapshot_version` (16 to 17), the `snapshot` itself (no
 /// respawn columns), and every playbook text, `plan_fingerprint` and
 /// `report_hash`, because the committed playbooks lost their `on_death`
-/// block.
+/// block. Later format versions moved the stamp's `format_version` alone, as
+/// `tests/golden/gateway/README.md` records, M4's `sur4r` (12) the last.
 #[test]
 fn a_save_is_written_byte_for_byte_and_a_committed_save_resumes() {
     const MATCH_ID: &str = "m-fpstream2-save";
@@ -1409,11 +1410,11 @@ fn without_gun_names(text: &str) -> String {
         && let Some((_, Json::Object(facts))) = recap.iter_mut().find(|(key, _)| key == "facts")
     {
         let had = facts.len();
-        facts.retain(|(key, _)| key != "blast_own");
+        facts.retain(|(key, _)| key != "blast_own" && key != "ward_drops");
         assert_eq!(
-            facts.len().saturating_add(1),
+            facts.len().saturating_add(2),
             had,
-            "the record's own blasts were there to leave out"
+            "the record's own blasts and dropped wards were there to leave out"
         );
         if let Some((_, Json::Array(rows))) = facts.iter_mut().find(|(key, _)| key == "sentry_fire")
         {
@@ -1607,9 +1608,10 @@ fn a_version_4_save_still_resumes_and_its_recap_says_the_count_was_not_kept() {
         told,
         format!(
             "{live} This match was resumed from a save an earlier build wrote, which kept no \
-             count of Sentry fire for this round."
+             record of the wards that lost their cover, no count of Sentry fire and no count of \
+             the blasts that hit your own for this round."
         ),
-        "the live recap, and the sentence for the count that was not kept"
+        "the live recap, and the one sentence for the records that were not kept"
     );
 
     let again = Save {
