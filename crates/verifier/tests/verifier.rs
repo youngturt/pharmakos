@@ -497,6 +497,9 @@ const CABLE_CASES: &[&str] = &[
     "w0506_a_vouch_at_a_selector",
     "e0521_a_commission_at_an_entered_stake_with_no_vouch",
     "i0008_a_mortar_that_spares_its_own",
+    "e0523_an_underwrite_with_no_vouch",
+    "w0507_an_underwrite_before_its_vouch",
+    "w0509_a_rote_resting_on_a_planned_underwrite",
 ];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
@@ -583,6 +586,30 @@ fn net_snapshot() -> Vec<u8> {
     .unwrap_or_else(|error| panic!("encoding the network snapshot: {error}"))
 }
 
+/// [`cable_scope`] with surety (M4's `sur2`) as the sim works it out:
+/// `b_02`, vouched by hand, underwritten, so every entered Stake of the seat
+/// with no hand vouch inside its base holding is its ward: `b_01` (22 voxels
+/// off), `b_03` (10) and `b_04` (14), each entered. `b_05` (40) is outside
+/// it.
+fn surety_scope() -> Scope {
+    let ward = StakeHoldfast {
+        entered: true,
+        warded: true,
+        ..StakeHoldfast::default()
+    };
+    let mut scope = cable_scope();
+    for stake in ["b_01", "b_03", "b_04"] {
+        scope = scope
+            .with_holdfast(stake, ward)
+            .and_then(|scope| scope.with_guarantors(stake, vec!["b_02".to_owned()]))
+            .unwrap_or_else(|error| panic!("the surety fixture builds: {error:?}"));
+    }
+    scope
+}
+
+/// The cases checked against [`surety_scope`].
+const SURETY_CASES: &[&str] = &["w0508_a_rote_at_a_ward_with_one_guarantor"];
+
 /// The cases checked against [`net_scope`] and [`net_snapshot`].
 const NET_CASES: &[&str] = &[
     "a_cable_whole_in_the_snapshot_written_again",
@@ -598,6 +625,8 @@ fn scope_for(case: &str) -> Scope {
         map_scope()
     } else if NET_CASES.contains(&case) {
         net_scope()
+    } else if SURETY_CASES.contains(&case) {
+        surety_scope()
     } else if CABLE_CASES.contains(&case) {
         cable_scope()
     } else if SIGHT_CASES.contains(&case) {
@@ -3443,6 +3472,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0521", Carries::Engine),
     // A machine that runs a rote, so a name the catalogue resolves.
     ("E0522", Carries::Engine),
+    ("E0523", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",
@@ -3454,6 +3484,9 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0504", Carries::Engine),
     ("W0505", Carries::Engine),
     ("W0506", Carries::Engine),
+    ("W0507", Carries::Engine),
+    ("W0508", Carries::Engine),
+    ("W0509", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),

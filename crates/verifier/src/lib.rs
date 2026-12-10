@@ -481,8 +481,13 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// `0.1.0-s4.11` reads a Stake that is a ward as Vouched in force and prices
 /// the underwrite press (M4's `sur0`; decisions-log item 314 (6)): a card
 /// `0.1.0-s4.10` warned would be skipped at a ward now runs. Its reports are
-/// not comparable with `0.1.0-s4.10`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.11";
+/// not comparable with `0.1.0-s4.10`'s. `0.1.0-s4.12` is surety's Ledger
+/// (M4's `sur2`; decisions-log item 317): an underwrite with no hand vouch
+/// before it is refused or warned as a commission is, a rote's cards at a
+/// ward are no longer warned skipped, and the warnings `W0508` and `W0509`
+/// name the one guarantor a ward's Vouched rests on. Its reports are not
+/// comparable with `0.1.0-s4.11`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.12";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

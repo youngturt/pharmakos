@@ -183,3 +183,43 @@ fn a_no_fog_spectator_is_told_surety_and_a_fogged_spectator_and_admin_are_not() 
         }
     }
 }
+
+/// The Ledger is told a ward's guarantors by the sim (M4's `sur2`;
+/// decisions-log item 317): a rote installed at the ward in a hosted match
+/// raises `W0508` naming its one guarantor, and no `W0504`, so the scope the
+/// gateway builds from a world the sim made passes the scope's own check.
+#[test]
+fn the_ledger_names_a_wards_one_guarantor_in_a_hosted_match() {
+    let mut surface = with_a_ward();
+    let token = seat_token(&mut surface, 0);
+    let text = concat!(
+        r#"{"schema_version":{"major":1},"meta":{"title":"case","author_kind":"HUMAN"},"#,
+        r#""kind":"PLAYBOOK","declarative":{"route":[{"label":"v","interface":{"#,
+        r#""beacon":{"beacon_id":"b_01"},"rows":[{"install_rote":{"rote":{"id":"sentry.kin","#,
+        r#""machine":"sentry","cards":[{"when":{"unanswered_in_arc":{}},"act":{"fire":{}}},"#,
+        r#"{"when":{"answered":{}},"act":{"hold_fire":{}}}]}}}]}}]},"#,
+        r#""fallback":{"hold":{"at":{"beacon_anchor":{"safest":{}}}}}}"#
+    );
+    let params = format!(r#"{{"playbook_jsonc":{}}}"#, support::quote(text));
+    let answer = support::call(&mut surface, &token, "verify_plan", &params);
+    let checked = support::result(&answer, "verify_plan");
+    let diagnostics = checked
+        .get("report")
+        .map(|report| array_of(report, "diagnostics"))
+        .expect("a report");
+    let codes: Vec<String> = diagnostics
+        .iter()
+        .map(|diagnostic| text_of(diagnostic, "code"))
+        .collect();
+    assert!(!codes.contains(&"W0504".to_owned()), "{codes:?}");
+    let warned: Vec<String> = diagnostics
+        .iter()
+        .filter(|diagnostic| text_of(diagnostic, "code") == "W0508")
+        .map(|diagnostic| text_of(diagnostic, "message"))
+        .collect();
+    assert_eq!(warned.len(), 1, "{codes:?}");
+    assert!(
+        warned[0].contains("rest on one guarantor, `b_00`"),
+        "{warned:?}"
+    );
+}

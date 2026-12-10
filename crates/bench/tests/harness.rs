@@ -18,9 +18,9 @@
 //!
 //! | Restated in the bench | From | Held by |
 //! |---|---|---|
-//! | `quick::fixture_scope`, `map_scope`, `short_scope`, `sight_scope`, `cable_scope`, `net_scope` | `crates/verifier/tests/verifier.rs`'s namesakes | `every_case_under_the_bench_fixture_is_its_committed_report` |
+//! | `quick::fixture_scope`, `map_scope`, `short_scope`, `sight_scope`, `cable_scope`, `net_scope`, `surety_scope` | `crates/verifier/tests/verifier.rs`'s namesakes | `every_case_under_the_bench_fixture_is_its_committed_report` |
 //! | `quick::fixture_snapshot`, `segment_snapshot`, `net_snapshot` | the same file's namesakes | the same test |
-//! | `quick::MAP_CASES`, `SHORT_CASES`, `SEGMENT_CASES`, `SIGHT_CASES`, `CABLE_CASES`, `NET_CASES` | the same file's namesakes | the same test |
+//! | `quick::MAP_CASES`, `SHORT_CASES`, `SEGMENT_CASES`, `SIGHT_CASES`, `CABLE_CASES`, `NET_CASES`, `SURETY_CASES` | the same file's namesakes | the same test |
 //! | `quick::Fixture` (its scope and snapshot fields, `committed`, `scope_for`, `snapshot_for`, `report`) | the same file's case-to-fixture routing | the same test |
 //! | `decision::hosted_budget_playbook` | `crates/verifier/tests/cases/budget_128.json` with its anchors named by role | `a_short_hosted_match_seals_every_seat_at_the_budget_and_pairs_its_decision_ticks`, and the unit test `the_hosted_playbook_is_the_budget_case_named_by_role` |
 //! | `g3::sight`'s `seen_by` (the sensor walk under `RadiusOnly`) | `crates/sim/src/world/combat.rs`'s private `World::seen_by` | none can reach a private item; the probe names it in its notice as a restatement, and `g3r` reviews it against the sim at the certifying run |

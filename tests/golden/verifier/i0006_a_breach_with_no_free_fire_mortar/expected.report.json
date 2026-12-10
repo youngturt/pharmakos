@@ -24,10 +24,10 @@
       "beginner": "Mortars help a raid through a wall only when their beacon is set to FREE_FIRE. Otherwise the raiders' demolition charge does the work by itself."
     }
   ],
-  "report_hash": "VJyuHF7DrZA=",
+  "report_hash": "2y5X5epz1qs=",
   "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "ZlRbLBlLjBM=",
-  "verifier_version": "0.1.0-s4.11",
+  "verifier_version": "0.1.0-s4.12",
   "size_units": 1,
   "size_budget": 128
 }
