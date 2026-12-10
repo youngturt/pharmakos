@@ -24,10 +24,10 @@
       "beginner": "This Attack beacon's raiders wait until your side has recently seen an enemy commander, then hunt the nearest one. Scouts help them find one sooner."
     }
   ],
-  "report_hash": "DsOtysBBSsE=",
+  "report_hash": "whD5HSs3R3M=",
   "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "abl0WcqBk6M=",
-  "verifier_version": "0.1.0-s4.11",
+  "verifier_version": "0.1.0-s4.12",
   "size_units": 1,
   "size_budget": 128
 }

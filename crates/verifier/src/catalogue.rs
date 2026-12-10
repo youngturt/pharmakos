@@ -1029,6 +1029,14 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M4's `sur2`: an underwrite at a Stake where no hand vouch can come
+    // first, which the sim fails `not_vouched_by_hand`.
+    Entry {
+        code: "E0523",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until
@@ -1080,6 +1088,29 @@ pub const CATALOGUE: &[Entry] = &[
     // S4's slice 3: a commission whose hand vouch may not come first.
     Entry {
         code: "W0506",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M4's `sur2`: an underwrite whose hand vouch may not come first.
+    Entry {
+        code: "W0507",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M4's `sur2`: a rote's cards at a ward whose Vouched rests on one
+    // guarantor.
+    Entry {
+        code: "W0508",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M4's `sur2`: a rote's cards whose Vouched rests on one underwrite this
+    // playbook presses.
+    Entry {
+        code: "W0509",
         family: Family::SettingsAndRecycle,
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),

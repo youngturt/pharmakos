@@ -695,6 +695,14 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    its arc; a gun with no arc sees all round it, so its cards read its reach.",
     },
     Text {
+        code: "E0523",
+        message: "`{id}` holds no hand vouch, and {why}, so an underwrite there fails; a Stake \
+                  pledges surety only once the commander has vouched for it by hand.",
+        beginner: "Your commander has to vouch for a Stake by hand before underwriting it, and \
+                   can vouch only for a Stake the Ledger has entered, at the end of a round. Add \
+                   the vouch before the underwrite, or underwrite it in a later round.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -743,6 +751,35 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   fails.",
         beginner: "Put the vouch before the commission, in the same visit, so it is sure to \
                    come first.",
+    },
+    Text {
+        code: "W0507",
+        message: "`{id}` may hold no hand vouch when this row runs: the vouch this playbook \
+                  presses there may come after it or not at all, and an underwrite there then \
+                  fails.",
+        beginner: "Put the vouch before the underwrite, in the same visit, so it is sure to \
+                   come first.",
+    },
+    Text {
+        code: "W0508",
+        message: "`{id}` holds no hand vouch, so this rote's cards from card {first} on that \
+                  need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: \
+                  if {lost} falls, {machines} there skip them from the next tick and read on down \
+                  the list.",
+        beginner: "This Stake is Vouched only because one guarantor's surety covers it. Vouch \
+                   for it by hand, or underwrite a second Stake whose holding covers it, so one \
+                   loss does not drop its challenge cards.",
+    },
+    Text {
+        code: "W0509",
+        message: "`{id}` holds no hand vouch, so this rote's cards from card {first} on that \
+                  need it Vouched ({count} in all) rest on the underwrite this playbook presses \
+                  at `{guarantor}`: `{id}` is a ward only from the tick's end after that pledge, \
+                  and only while `{guarantor}` stands; until then, and if it falls, {machines} \
+                  there skip them and read on down the list.",
+        beginner: "Surety covers this Stake once its guarantor's underwrite has been pressed. \
+                   Vouch for it by hand if its cards must work from the start, whatever happens \
+                   to the guarantor.",
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
@@ -1647,6 +1684,27 @@ pub fn fill<V: AsRef<str>>(template: &str, args: &[(&str, V)]) -> String {
     out.push_str(rest);
     out
 }
+
+// --- The words of the holdfast codes' arguments ----------------------------
+
+/// `E0521`'s and `E0523`'s `why`, where the Ledger has entered the Stake
+/// and no row of the playbook vouches there.
+pub const NO_VOUCH_ROW: &str = "no row of this playbook vouches for it";
+
+/// `E0521`'s and `E0523`'s `why`, where the Ledger has not entered the
+/// Stake, so no vouch can hold there this round.
+pub const NO_VOUCH_CAN_HOLD: &str =
+    "no vouch can hold there this round, since the Ledger has not entered it";
+
+/// `W0508`'s `spire`, where the ward stands in its guarantor's holding only
+/// by the ground the guarantor's Resonance Spire grows (M4's `sur2`).
+pub const WARD_BY_SPIRE: &str = ", and on the Resonance Spire that grows its holding to reach it";
+
+/// `W0508`'s `lost` with no Spire named: the guarantor.
+pub const WARD_LOST_IT: &str = "it";
+
+/// `W0508`'s `lost` with its Spire named: the guarantor or the Spire.
+pub const WARD_LOST_EITHER: &str = "either";
 
 #[cfg(test)]
 mod tests {

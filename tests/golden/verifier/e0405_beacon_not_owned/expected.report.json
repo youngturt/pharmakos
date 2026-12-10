@@ -23,10 +23,10 @@
       "beginner": "A commander interfaces with your own beacons."
     }
   ],
-  "report_hash": "3+W31Em8D30=",
+  "report_hash": "X0nALm/uMPA=",
   "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "ni52baauOTw=",
-  "verifier_version": "0.1.0-s4.11",
+  "verifier_version": "0.1.0-s4.12",
   "size_units": 2,
   "size_budget": 128
 }
