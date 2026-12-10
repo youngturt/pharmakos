@@ -231,6 +231,10 @@ const ITEM_VOUCH := 35
 ## the Stake, a branch on what was sent; each one row is the bridge's.
 const ITEM_COMMISSION := 36
 const ITEM_STRIKE := 37
+## Visit & change's underwrite (M4's surety): offered where the record or the text holds a hand
+## vouch and the view tells no pledge there yet, a branch on what was sent; its one row is the
+## bridge's.
+const ITEM_UNDERWRITE := 38
 const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"], ITEM_LIST_ROTE: ["install_rote", "rotes", "menu_install_rote"]}
 ## A locked entry's sentence colour. PLACEHOLDER: the entry list's look — OWNER, at S6.
 const LOCKED_COLOUR := Color(0.65, 0.65, 0.65)
@@ -386,6 +390,11 @@ var _visit_entered := false
 ## view sent one, its grade in force otherwise. Commission is offered on a record that holds a
 ## vouch and no commission, Strike on one that holds a commission.
 var _visit_record := ""
+## Whether the view told the Stake's pip at all (M4's surety): it is told only while no hand has
+## vouched the Stake, so a Vouched grade beside it is a ward's, no hand's.
+var _visit_told_entered := false
+## Whether the view told the Stake as a guarantor (M4's surety): no second Underwrite is offered.
+var _visit_underwritten := false
 var _visit_submenus: Array[PopupMenu] = []
 ## The entry list (S3's `fixp`, P6b finding 5): the vocabulary's mandates or blueprints, as the
 ## Visit & change row that opened it lists them, for the beacon the menu was open for.
@@ -962,6 +971,10 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	_menu.add_separator()
 	_visit_beacon = id
 	_visit_entered = beacon.get("entered", false) == true
+	# The pip is told only while no hand has vouched the Stake (`ViewEntity.entered`), so a
+	# grade of Vouched beside it, a ward's, is no hand vouch on the record.
+	_visit_told_entered = beacon.has("entered")
+	_visit_underwritten = beacon.get("underwritten", false) == true
 	_visit_record = String(beacon.get("pressed", beacon.get("grade", "")))
 	_visit_drawn = ""
 	_fill_visit_menu(bridge.editor_state())
@@ -985,6 +998,11 @@ static func beacon_heading(beacon: Dictionary) -> String:
 		said = Strings.text("beacon_holdfast_pressed", {"said": said, "pressed": Strings.text("holdfast_grade_" + String(beacon["pressed"]))})
 	if beacon.has("entered"):
 		said = Strings.text("beacon_holdfast_entered" if beacon["entered"] == true else "beacon_holdfast_not_entered", {"said": said})
+	# A surety as sent (M4): a guarantor's words, or a ward's with its guarantors' names joined.
+	if beacon.get("underwritten", false) == true:
+		said = Strings.text("beacon_holdfast_guarantor", {"said": said})
+	elif beacon.has("guarantors"):
+		said = Strings.text("beacon_holdfast_ward", {"said": said, "guarantors": ", ".join(PackedStringArray(beacon["guarantors"]))})
 	return said
 
 
@@ -1048,6 +1066,9 @@ func _on_menu(id: int) -> void:
 		return
 	if id == ITEM_STRIKE:
 		bridge.editor_visit_row(_visit_beacon, "strike", 0)
+		return
+	if id == ITEM_UNDERWRITE:
+		bridge.editor_visit_row(_visit_beacon, "underwrite", 0)
 		return
 	var target := _menu_target.duplicate()
 	if _selector != "":
@@ -1677,10 +1698,15 @@ func _fill_visit_menu(state: Dictionary) -> void:
 	var planned_commission := (state.get("planned_commissions", []) as Array).has(_visit_beacon)
 	var planned_strike := (state.get("planned_strikes", []) as Array).has(_visit_beacon)
 	var on_roll := _visit_record == "commissioned"
-	var vouched := _visit_record == "vouched" or on_roll or planned_vouch
+	var vouched := (_visit_record == "vouched" and not _visit_told_entered) or on_roll or planned_vouch
 	var commission := vouched and (not on_roll or planned_strike) and not planned_commission
 	var strike := (on_roll or planned_commission) and not planned_strike
-	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
+	# Underwrite where the record or the text holds a hand vouch, unless the view says the Stake
+	# is a guarantor already or the text underwrites it already (M4's surety). The Ledger rules
+	# the pledge (`E0523`, `W0507`).
+	var planned_underwrite := (state.get("planned_underwrites", []) as Array).has(_visit_beacon)
+	var underwrite := vouched and not _visit_underwritten and not planned_underwrite
+	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, underwrite, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1728,6 +1754,8 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		_visit_menu.add_item(Strings.text("menu_commission"), ITEM_COMMISSION)
 	if strike:
 		_visit_menu.add_item(Strings.text("menu_strike"), ITEM_STRIKE)
+	if underwrite:
+		_visit_menu.add_item(Strings.text("menu_underwrite"), ITEM_UNDERWRITE)
 
 
 ## The id of a list submenu's clear item; its entry lines take the ids after it.

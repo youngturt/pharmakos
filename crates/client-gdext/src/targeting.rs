@@ -715,6 +715,8 @@ pub enum PressKind {
     Commission,
     /// `STRIKE`, 3: struck from the roll by hand.
     Strike,
+    /// `UNDERWRITE`, 4: a pledge by hand that makes the Stake a guarantor (M4's surety).
+    Underwrite,
 }
 
 impl PressKind {
@@ -725,6 +727,7 @@ impl PressKind {
             Self::Vouch => "VOUCH",
             Self::Commission => "COMMISSION",
             Self::Strike => "STRIKE",
+            Self::Underwrite => "UNDERWRITE",
         }
     }
 
@@ -734,6 +737,7 @@ impl PressKind {
             Self::Vouch => "1",
             Self::Commission => "2",
             Self::Strike => "3",
+            Self::Underwrite => "4",
         }
     }
 }
@@ -889,7 +893,9 @@ mod tests {
             {"interface":{"beacon":{"beacon_id":"b_02"},"rows":[{"press":{"kind":2}}]}},
             {"interface":{"beacon":{"beacon_id":"b_03"},"rows":[{"press":{"kind":"STRIKE"}}]}},
             {"interface":{"beacon":{"beacon_id":"b_04"},"rows":[{"press":{"kind":3}}]}},
-            {"interface":{"beacon":{"beacon_id":"b_05"},"rows":[{"press":{"kind":"COMMISSION"}}]}}]}"#;
+            {"interface":{"beacon":{"beacon_id":"b_05"},"rows":[{"press":{"kind":"COMMISSION"}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_06"},"rows":[{"press":{"kind":"UNDERWRITE"}}]}},
+            {"interface":{"beacon":{"beacon_id":"b_07"},"rows":[{"press":{"kind":4}}]}}]}"#;
         assert_eq!(planned_presses(pressed, PressKind::Vouch), ["b_01"]);
         assert_eq!(
             planned_presses(pressed, PressKind::Commission),
@@ -898,6 +904,10 @@ mod tests {
         assert_eq!(
             planned_presses(pressed, PressKind::Strike),
             ["b_03", "b_04"]
+        );
+        assert_eq!(
+            planned_presses(pressed, PressKind::Underwrite),
+            ["b_06", "b_07"]
         );
     }
 
