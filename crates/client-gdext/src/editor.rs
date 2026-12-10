@@ -10122,6 +10122,233 @@ mod tests {
         assert_eq!(editor.status().key, "lost_rotes_read");
     }
 
+    /// An editor whose Lull has opened and whose reads are answered, the seat's own Steward
+    /// among them (M4's `stew1`).
+    fn with_steward() -> Editor {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        drain(&mut editor, r#"{"drafts":[]}"#);
+        assert!(
+            matches!(editor.own_steward(), OwnSteward::Read(_)),
+            "{:?}",
+            editor.own_steward()
+        );
+        editor
+    }
+
+    /// The Steward on screen.
+    fn steward_on_screen(editor: &Editor) -> StewardList {
+        match editor.own_steward() {
+            OwnSteward::Read(list) => list.clone(),
+            other => panic!("no Steward on screen: {other:?}"),
+        }
+    }
+
+    /// A `patch_doctrine` answer: the fixture's Steward, its fingerprint `fingerprint`, and
+    /// the patch that undoes the edit.
+    fn doctrine_patched(fingerprint: &str, inverse: &str) -> Json {
+        let steward = include_str!("../../../godot/fixtures/own_steward.json")
+            .trim_end()
+            .replace("0123456789abcdef", fingerprint);
+        let inner = steward
+            .strip_prefix('{')
+            .and_then(|rest| rest.strip_suffix('}'))
+            .expect("an object");
+        read(&format!(
+            r#"{{{inner},"inverse_json_patch":{}}}"#,
+            json::write(&Json::String(inverse.to_owned()))
+        ))
+    }
+
+    /// **The Steward's chips and cards** (M4's `stew1`, decisions-log item 318 (1) to (3)): a
+    /// chip's value is one patch at its pointer with the op it names, made against the
+    /// fingerprint drawn; a card's move is one `move` onto the neighbour sent; each answer
+    /// redraws the Steward and keeps the patch that undoes it, which Undo sends back unchanged.
+    #[test]
+    fn a_stewards_chip_and_card_are_one_patch_each_and_undo_sends_the_gateways_inverse() {
+        let mut editor = with_steward();
+        let list = steward_on_screen(&editor);
+        let rendering = editor.steward_rendering();
+        let kind = list
+            .chips
+            .iter()
+            .position(|chip| chip.pointer == "/cards/0/choose/kind")
+            .expect("the chooser");
+        assert_eq!(
+            editor.steward_choose(kind, rendering, "/cards/0/choose/kind", 0),
+            Err(RuleEditRefusal::Unchanged)
+        );
+        assert_eq!(
+            editor.steward_choose(kind, rendering.wrapping_add(1), "/cards/0/choose/kind", 1),
+            Err(RuleEditRefusal::Changed)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(
+            editor.steward_choose(kind, rendering, "/cards/0/choose/kind", 1),
+            Ok(())
+        );
+        assert_eq!(
+            editor.steward_card(1, rendering, "/cards/1", CardEdit::Later),
+            Err(RuleEditRefusal::Busy),
+            "one edit of the Steward at a time"
+        );
+        let call = editor.next_call(false).expect("the patch");
+        assert_eq!(call.method, "patch_doctrine");
+        let sent = json::write(&call.params);
+        assert!(
+            sent.contains(r#""fingerprint": "0123456789abcdef""#),
+            "{sent}"
+        );
+        assert!(sent.contains("replace"), "{sent}");
+        assert!(sent.contains("RICHEST"), "{sent}");
+        editor
+            .answered(Ok(&doctrine_patched(
+                "1111111111111111",
+                "[{\"op\":\"replace\"}]",
+            )))
+            .expect("reads");
+        assert_eq!(editor.status().key, "doctrine_patched");
+        assert!(editor.doctrine_undoable());
+        assert_ne!(editor.steward_rendering(), rendering, "redrawn");
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(1, rendering, "/cards/1", CardEdit::Later),
+            Err(RuleEditRefusal::AtTheEnd)
+        );
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/1", CardEdit::Later),
+            Err(RuleEditRefusal::CardChanged)
+        );
+        assert_eq!(
+            editor.steward_card(1, rendering, "/cards/1", CardEdit::Earlier),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the move");
+        let sent = json::write(&call.params);
+        assert!(sent.contains("move"), "{sent}");
+        assert!(
+            sent.contains(r#""fingerprint": "1111111111111111""#),
+            "{sent}"
+        );
+        editor
+            .answered(Ok(&doctrine_patched(
+                "2222222222222222",
+                "[{\"op\":\"move\"}]",
+            )))
+            .expect("reads");
+
+        // Undo sends the latest inverse, against the fingerprint it is valid against.
+        assert_eq!(editor.doctrine_undo(), Ok(()));
+        let call = editor.next_call(false).expect("the undo");
+        assert_eq!(call.method, "patch_doctrine");
+        let sent = json::write(&call.params);
+        assert!(
+            sent.contains(r#""fingerprint": "2222222222222222""#),
+            "{sent}"
+        );
+        assert!(sent.contains(r#"\"op\":\"move\""#), "{sent}");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert_eq!(editor.status().key, "doctrine_undone");
+        assert_eq!(editor.doctrine_undo(), Ok(()));
+        let call = editor.next_call(false).expect("the second undo");
+        assert!(json::write(&call.params).contains(r#"\"op\":\"replace\""#));
+        editor
+            .answered(Ok(&doctrine_patched("0123456789abcdef", "[]")))
+            .expect("reads");
+        assert!(!editor.doctrine_undoable());
+        assert_eq!(editor.doctrine_undo(), Err(RuleEditRefusal::NothingToUndo));
+        assert_eq!(editor.status().key, "rule_refused_nothing_to_undo");
+    }
+
+    /// **A patch made against another doctrine** (decisions-log item 318 (2) and (6)): the
+    /// gateway's refusal changes nothing, clears the Undo history and reads the Steward again;
+    /// a patch whose answer is lost is sent again whole, and a save whose answer is lost is
+    /// never sent again.
+    #[test]
+    fn a_stale_patch_reads_the_steward_again_and_a_lost_save_is_never_resent() {
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the copy");
+        let first = json::write(&call.params);
+        editor.dropped();
+        let again = editor.next_call(false).expect("the copy, again");
+        assert_eq!(again.method, "patch_doctrine");
+        assert_eq!(json::write(&again.params), first, "sent again whole");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert!(editor.doctrine_undoable());
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Remove),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        let _ = editor.answered(Err((STALE_DOCTRINE_CODE, "the doctrine changed")));
+        assert_eq!(editor.status().key, "doctrine_moved");
+        assert!(
+            !editor.doctrine_undoable(),
+            "the history named another doctrine"
+        );
+        assert_eq!(
+            editor.refusals(),
+            0,
+            "the gateway's answer, not a refused call"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "get_steward");
+        editor
+            .answered(Ok(&read(include_str!(
+                "../../../godot/fixtures/own_steward.json"
+            ))))
+            .expect("reads");
+
+        assert_eq!(editor.save_doctrine("my.watch", "My watch"), Ok(()));
+        assert_eq!(editor.status().key, "saving_doctrine");
+        let call = editor.next_call(false).expect("the save");
+        assert_eq!(call.method, "save_doctrine");
+        let sent = json::write(&call.params);
+        assert!(sent.contains(r#""doctrine_id": "my.watch""#), "{sent}");
+        assert!(sent.contains(r#""title": "My watch""#), "{sent}");
+        editor.dropped();
+        assert_eq!(editor.status().key, "doctrine_maybe_saved");
+        assert_eq!(method_of(editor.next_call(false)), "get_vocabulary");
+        editor
+            .answered(Ok(&read(r#"{"families":[]}"#)))
+            .expect("reads");
+        assert_eq!(editor.status().key, "lost_doctrines_read");
+        assert!(
+            editor.next_call(false).is_none(),
+            "the save is never sent again"
+        );
+    }
+
+    /// **The Steward takes no edit unread or behind a shut door** (decisions-log item 318 (1)).
+    #[test]
+    fn an_unread_steward_takes_no_edit() {
+        let mut editor = loaded(EXPAND_EAST);
+        assert_eq!(
+            editor.steward_card(0, 0, "/cards/0", CardEdit::Copy),
+            Err(editor.steward_blocked().expect("blocked"))
+        );
+        assert!(editor.save_doctrine("a", "b").is_err());
+        while let Some(call) = editor.next_call(false) {
+            assert!(
+                !matches!(call.method, "patch_doctrine" | "save_doctrine"),
+                "{}",
+                call.method
+            );
+            let _ = editor.answered(Ok(&quick_report("", true)));
+        }
+    }
+
     #[test]
     fn a_missed_round_does_not_reopen_an_older_playbook_as_last_rounds() {
         let mut editor = loaded(EXPAND_EAST);

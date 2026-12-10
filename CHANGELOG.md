@@ -47,7 +47,11 @@ section collects what lands, and the next tag's own pull request renames it to t
   card, switch it off, or change what a lone card chooses. A change the doctrine's check refuses
   changes nothing, and each change comes with its undo. Your Steward advises by the doctrine as
   you left it from the next Lull, and the save keeps your edit. `save_doctrine` saves it to your
-  own library under a new name. The rule list does not show it yet.
+  own library under a new name.
+- The editor's panel draws your own Steward under its draft, in the rule list's chips: one row
+  a card, its switch and its chooser to click, and Up, Down, Copy and Remove under each card.
+  Each click is one change, checked by the gateway, with Undo Steward change to take it back
+  and Save your Steward to your library to keep it under a name and title of your own.
 - A doctrine's card can be switched off (`"off": true`). It keeps its place and its words, and
   never plays.
 - The vocabulary lists the doctrines you saved, after the shipped ones, to your own seat alone.
