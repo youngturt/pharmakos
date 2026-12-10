@@ -109,7 +109,23 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `HeldTarget.cable_to`, and the bridge's `editor_visit_row` `commission` and `strike` rows;
    and `editor.gd`'s `ITEM_COMMISSION` and `ITEM_STRIKE`, offered by the grades the view sent
    (`_visit_record`), with whether the press or the cable may be made the verifier's; and the
-   check `client_check.gd`'s `_check_the_roll_and_the_network`; and, from the watch pass's
+   check `client_check.gd`'s `_check_the_roll_and_the_network`; and, from M4's `sur4` (decisions-log
+   item 320), a surety drawn and its pledge composed, each drawing what the gateway sent or
+   composing one row from a click: `view.rs`'s `Holdfast.underwritten`, `Entity.guarantors` and
+   `surety_fits`, carried as sent, with their refusals (a surety on anything but a beacon,
+   `underwritten` false, a guarantor told entered or told guarantors, a ward not Vouched through its
+   guarantors alone, naming itself or naming one twice); the bridge's `underwritten` and
+   `guarantors` keys; `vista.gd`'s `SURETY_COLOUR` and `SURETY_LINE_COLOUR`, which name no rule, the
+   guarantor's lit badge and the ward's hollow one in `_holdfast`, and `_draw_links`' dashed line
+   from each guarantor the view names to its ward, drawn only between two beacon markers it lists;
+   `editor.gd`'s `beacon_heading` words for a guarantor and a ward (the guarantors' names joined as
+   sent) and `ITEM_UNDERWRITE`, offered where the view's grades and pip say the record holds a hand
+   vouch, or the text vouches there, and the view tells no pledge and the text holds none
+   (`_visit_told_entered`, `_visit_underwritten`; the same reading now keeps Commission off a ward,
+   whose Vouched is no hand's), with `targeting.rs`'s `PressKind::Underwrite`,
+   `Editor::planned_underwrites`, `editor_view.rs`'s `planned_underwrites` key and the bridge's
+   `editor_visit_row` `underwrite` row, whether the pledge may be made being the verifier's; and the
+   check `client_check.gd`'s `_check_a_surety`; and, from the watch pass's
    `director` (decisions-log item 281), the director camera, which reads only what the gateway
    sent this seat and decides nothing about the game: `director.rs` in full (`Director`,
    `DirectorError`, `Rules` and `RULES`, `Sight`, `Shot`, `Director::home`; its sights are the

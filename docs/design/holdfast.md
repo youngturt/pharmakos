@@ -235,6 +235,11 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
   cover an entered Stake of the seat's in its holding that no hand has vouched, no guarantor
   covers and the round's network does not vouch for. Easy's own doctrine plays no such card;
   `first.watch` and the ladder take it up in `ladder2`.
+- **The client** (`sur4`, decisions-log item 320). The map draws a guarantor's badge lit and a
+  ward's hollow beside the grade's mark, and a dashed line from each guarantor to its ward, all
+  as the view sends them; the map's menu names a ward's guarantors, offers Underwrite where the
+  record holds a hand vouch and no pledge is told or written, and no longer offers Commission
+  on a ward, which has no hand vouch.
 - **The price on radio.** Point 57's price as put, that "that Stake and the ones it covers can
   then never join the radio network", stands for radio until the radio batch says otherwise (the
   main session's reading; section 20).

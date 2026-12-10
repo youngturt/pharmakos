@@ -1951,8 +1951,8 @@ impl PharmakosBridge {
     /// click anchors the vocabulary's blueprint `which`), `remove_target` (the detail's target
     /// `which`), `queue` (queue the vocabulary's blueprint `which`), `clear_list` (empty the
     /// detail's list `which`, S3's `edlists`) or `install_rote` (install the vocabulary's rote
-    /// `which`, decisions-log item 255); and with no entry, `vouch`, `commission` and `strike`
-    /// (a press by hand, S4's slices 2 and 3).
+    /// `which`, decisions-log item 255); and with no entry, `vouch`, `commission`, `strike` and
+    /// `underwrite` (a press by hand, S4's slices 2 and 3 and M4's surety).
     #[func]
     fn editor_visit_row(&mut self, beacon: GString, row: GString, which: i64) -> bool {
         let Some(rig) = self.rig.as_mut() else {
@@ -1976,6 +1976,9 @@ impl PharmakosBridge {
                     .is_ok(),
                 (Ok(_), "strike") => editor
                     .press(&beacon, crate::targeting::PressKind::Strike)
+                    .is_ok(),
+                (Ok(_), "underwrite") => editor
+                    .press(&beacon, crate::targeting::PressKind::Underwrite)
                     .is_ok(),
                 (Ok(_), _) => refused(editor, RuleEditRefusal::NotThisEditor),
             }
@@ -2961,6 +2964,18 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
         if let Some(entered) = holdfast.entered {
             dictionary.set(&"entered".to_variant(), &entered.to_variant());
         }
+        // A guarantor and a ward as sent (M4's surety): `underwritten` only on a guarantor,
+        // `guarantors` only on a ward, so an absent key is "draw no badge and no line".
+        if holdfast.underwritten {
+            dictionary.set(&"underwritten".to_variant(), &true.to_variant());
+        }
+    }
+    if !entity.guarantors.is_empty() {
+        let mut guarantors = VarArray::new();
+        for guarantor in &entity.guarantors {
+            guarantors.push(&guarantor.to_variant());
+        }
+        dictionary.set(&"guarantors".to_variant(), &guarantors.to_variant());
     }
     // A cable's line as sent (S4's slice 3): its two Stakes' ids, whether it is whole, and its
     // first gap where it is not, so `vista.gd` draws a line between two beacons it lists.

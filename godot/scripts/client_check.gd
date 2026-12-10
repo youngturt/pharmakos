@@ -1176,6 +1176,7 @@ func _check_the_rig_backed_panel(stage: SubViewport, editor: CanvasLayer, failur
 	await _check_a_stakes_holdfast(editor, bridge, failures)
 	_check_a_guns_danger_area(editor, failures)
 	await _check_the_roll_and_the_network(editor, bridge, failures)
+	await _check_a_surety(editor, bridge, failures)
 	_check_a_cable_is_a_ribbon_over_the_ground(editor.vista, failures)
 	await _check_the_ready_line_through_the_rig(bridge, failures)
 	await _check_load_through_its_button(stage, editor, bridge, failures)
@@ -1939,6 +1940,107 @@ func _check_the_roll_and_the_network(editor: CanvasLayer, bridge: Node, failures
 	vista._draw_links()
 
 
+## A surety as drawn and written (M4's `sur4`): a guarantor's badge lit and a ward's hollow,
+## each drawn from what the view sent, a dashed line from each guarantor the view names to its
+## ward and none to a guarantor not drawn, and the heading's words for both; Underwrite offered
+## on a Stake whose record holds a hand vouch and the view tells no pledge, never on a ward (its
+## Vouched is no hand's, so Commission is not offered there either, while Vouch is) nor on a
+## guarantor; its click sends one visit whose one row is the press; and once the text
+## underwrites the Stake, no second Underwrite is offered there.
+func _check_a_surety(editor: CanvasLayer, bridge: Node, failures: Array[String]) -> void:
+	var vista: Node3D = editor.vista
+	var beacon := func(id: String, x: int, extra: Dictionary) -> Dictionary:
+		var entity := {"id": id, "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(x, 40, 30), "title": "Beacon"}
+		entity.merge(extra)
+		return entity
+	var plain: Dictionary = beacon.call("b_00", 40, {"grade": "vouched"})
+	var ward: Dictionary = beacon.call("b_02", 50, {"grade": "vouched", "entered": true, "guarantors": ["b_03"]})
+	var guarantor: Dictionary = beacon.call("b_03", 60, {"grade": "vouched", "underwritten": true})
+	vista.take_view({"entities": [plain, ward, guarantor]})
+	vista.settle_markers()
+	for drawn in [["b_00", ["Grade"]], ["b_02", ["Grade", "Pip", "Ward"]], ["b_03", ["Grade", "Guarantor"]]]:
+		var marks: Node = vista.marker_node(String(drawn[0])).get_node_or_null("Holdfast")
+		var names: Array = []
+		if marks != null:
+			for child in marks.get_children():
+				names.append(String(child.name))
+		if names != drawn[1]:
+			failures.append("the surety: %s draws %s, not %s" % [drawn[0], names, drawn[1]])
+	vista._draw_links()
+	var line: int = vista.link_points
+	var lost: Dictionary = ward.duplicate()
+	lost["guarantors"] = ["b_09"]
+	vista.take_view({"entities": [plain, lost, guarantor]})
+	vista.settle_markers()
+	vista._draw_links()
+	if line < 2 or vista.link_points != 0:
+		failures.append("the surety: the line holds %d points to a guarantor drawn and %d to one not drawn" % [line, vista.link_points])
+	var heading := EditorPanel.beacon_heading(ward)
+	var said := Strings.text("beacon_holdfast_ward", {"said": Strings.text("beacon_holdfast_entered", {"said": Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_02"}), "grade": Strings.text("holdfast_grade_vouched")})}), "guarantors": "b_03"})
+	if heading != said:
+		failures.append("the surety: the ward is headed `%s`, not `%s`" % [heading, said])
+	var pledger := EditorPanel.beacon_heading(guarantor)
+	var pledged_said := Strings.text("beacon_holdfast_guarantor", {"said": Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_03"}), "grade": Strings.text("holdfast_grade_vouched")})})
+	if pledger != pledged_said:
+		failures.append("the surety: the guarantor is headed `%s`, not `%s`" % [pledger, pledged_said])
+	vista.take_view({"entities": [plain, ward, guarantor]})
+	vista.settle_markers()
+	var listed := {}
+	for one in vista.beacons():
+		listed[String(one["id"])] = one
+	if listed["b_03"].get("underwritten", false) != true or JSON.stringify(listed["b_02"].get("guarantors", [])) != JSON.stringify(["b_03"]):
+		failures.append("the surety: the beacons listed carry %s" % [listed])
+		vista.take_view({"entities": []})
+		return
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return state.get("rules_editable", false))
+	# On the ward: Vouch, and neither Commission nor Underwrite; on the plain Stake, Underwrite.
+	for row in [["b_02", true, false, false], ["b_00", false, true, true]]:
+		var id := String(row[0])
+		editor._on_beacon_clicked(listed[id], false, Vector2(10, 10))
+		if not await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == id):
+			failures.append("the surety: %s's detail never came" % id)
+			editor.close_menu()
+			vista.take_view({"entities": []})
+			return
+		editor._visit_drawn = ""
+		editor._fill_visit_menu(bridge.editor_state())
+		var offered := [EditorPanel.ITEM_VOUCH, EditorPanel.ITEM_COMMISSION, EditorPanel.ITEM_UNDERWRITE].map(func(item: int) -> bool: return editor._visit_menu.get_item_index(item) >= 0)
+		if offered != [row[1], row[2], row[3]]:
+			failures.append("the surety: on %s Vouch, Commission and Underwrite are offered %s" % [id, offered])
+	_patches.clear()
+	editor._on_menu(EditorPanel.ITEM_UNDERWRITE)
+	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))
+	var sent: Variant = JSON.parse_string(_patches[0]) if not _patches.is_empty() else null
+	var press: Variant = null
+	if sent is Array and sent.size() == 1:
+		var value: Dictionary = sent[0].get("value", {})
+		var rows: Array = value.get("interface", {}).get("rows", [])
+		if JSON.stringify(value.get("interface", {}).get("beacon", {})) == JSON.stringify({"beacon_id": "b_00"}):
+			press = rows[0] if rows.size() == 1 else null
+	if not (press is Dictionary and JSON.stringify(press) == JSON.stringify({"press": {"kind": "UNDERWRITE"}})):
+		failures.append("the surety: Underwrite sent %s, not one visit to b_00 whose one row is the press" % [_patches])
+	# Once the text underwrites b_00, no second Underwrite is offered there; nor on a Stake the
+	# view tells as a guarantor. This rig's gateway answers a patch with the text unpatched, so
+	# the text is loaded here.
+	bridge.editor_load(UNDERWRITTEN_TEXT.to_utf8_buffer())
+	if not await _rig_until(bridge, func(state: Dictionary) -> bool: return (state.get("planned_underwrites", []) as Array).has("b_00") and not state.get("busy", true)):
+		failures.append("the surety: the text's underwrite at b_00 was never read back")
+	var pledged: Dictionary = listed["b_00"].duplicate()
+	pledged["underwritten"] = true
+	for told in [listed["b_00"], pledged]:
+		editor._on_beacon_clicked(told, false, Vector2(10, 10))
+		await _rig_until(bridge, func(state: Dictionary) -> bool: return String(state.get("beacon_detail", {}).get("id", "")) == "b_00" and not state.get("busy", true))
+		editor._visit_drawn = ""
+		editor._fill_visit_menu(bridge.editor_state())
+		if editor._visit_menu.get_item_index(EditorPanel.ITEM_UNDERWRITE) >= 0:
+			failures.append("the surety: Underwrite is offered again on b_00 told %s" % [told])
+		bridge.editor_load(RIG_TEXT.to_utf8_buffer())
+		await _rig_until(bridge, func(state: Dictionary) -> bool: return not state.get("busy", true))
+	editor.close_menu()
+	vista.take_view({"entities": []})
+	vista._draw_links()
+
+
 ## A beacon's lists (S3's `edlists`), through the rig: the core's empty protected areas draw the
 ## gateway's word for an empty list and offer no clear; `b_02`'s two areas draw each line as sent
 ## and the clear in the gateway's words, and the clear's click sends one visit whose row writes the
@@ -2083,8 +2185,11 @@ var _held: Array = []
 ## What the stand-in's `verify_plan` reports: diagnostics as JSON text, and whether it qualifies.
 var _diagnostics := ""
 ## Every `patch_plan` the stand-in answered, its `json_patch` as sent.
-## A text whose one step vouches at b_00, as the gateway would answer the Vouch click's patch.
+## A text whose one step underwrites at b_00, as the gateway would answer the Underwrite click's
+## patch.
+const UNDERWRITTEN_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"UNDERWRITE\"}}]}}]}}\n"
 const COMMISSIONED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"COMMISSION\"}}]}}]}}\n"
+## A text whose one step vouches at b_00, as the gateway would answer the Vouch click's patch.
 const VOUCHED_TEXT := "{\"declarative\": {\"route\": [{\"interface\": {\"beacon\": {\"beacon_id\": \"b_00\"}, \"rows\": [{\"press\": {\"kind\": \"VOUCH\"}}]}}]}}\n"
 var _patches: Array[String] = []
 ## Whether the stand-in accepted a submission: its `get_status` then says this seat is sealed.

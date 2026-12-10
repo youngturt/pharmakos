@@ -73,6 +73,7 @@ fn recap_then_burst(continue_after: usize, latency: usize, seat_first: bool) -> 
         holdfast: None,
         cable: None,
         marked_by: Vec::new(),
+        guarantors: Vec::new(),
         fired: false,
     }]);
 
