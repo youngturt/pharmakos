@@ -2614,6 +2614,7 @@ func _build_panel() -> void:
 	column.add_child(doctrine_buttons)
 	_doctrine_undo_button = _button(doctrine_buttons, "doctrine_undo", func() -> void: bridge.editor_doctrine_undo())
 	_doctrine_save_button = _button(doctrine_buttons, "doctrine_save", _on_save_doctrine)
+	_doctrine_save_button.tooltip_text = Strings.text("doctrine_save_hint")
 
 	# Below the checks and the route, so the rows and their Fix buttons keep their place at
 	# the panel's top (F1's first-click check clicks them unscrolled).

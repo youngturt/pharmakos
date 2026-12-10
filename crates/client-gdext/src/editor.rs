@@ -6866,8 +6866,10 @@ impl Editor {
     }
 
     /// A Steward read with no gateway behind it, put on screen as an answer's is: what the
-    /// bridge's hostless reader draws for the client check.
+    /// bridge's hostless reader draws for the client check. With no gateway there is no Lull
+    /// to edit it in, so the door is shut and no control takes a click.
     pub(crate) fn show_steward(&mut self, list: StewardList) {
+        self.door = Door::Ended;
         self.take_steward(list);
     }
 
@@ -10423,6 +10425,16 @@ mod tests {
             editor.next_call(false).is_none(),
             "the save is never sent again"
         );
+    }
+
+    /// **A Steward drawn with no gateway behind it takes no click** (the client check's
+    /// hostless reader, `Bridge::editor_own_steward_of_response`).
+    #[test]
+    fn a_steward_shown_with_no_gateway_takes_no_edit() {
+        let mut editor = Editor::default();
+        editor.show_steward(steward::steward_list_of(&own_steward()).expect("a Steward"));
+        assert_eq!(editor.steward_blocked(), Some(RuleEditRefusal::Shut));
+        assert!(!editor.steward_editable());
     }
 
     /// **A resent patch refused as stale may have landed** (the review of M4's `stew1`): the
