@@ -5772,7 +5772,7 @@ impl Editor {
     }
 
     /// `get_draft`'s answer, asked in `round`: last round's orders on screen, as the Lull opens
-    /// (last round's text and its Undo go) or `by_hand` (Undo gives the text before it back).
+    /// or `by_hand`, either way one Undo step that gives the text before it back.
     fn settle_get_draft(
         &mut self,
         round: u32,
@@ -5833,21 +5833,21 @@ impl Editor {
 
     /// A text opened by hand in place of the text on screen (a Redraft, last round's orders):
     /// Undo gives the text before it back with its file, as after a template's playbook, and
-    /// an open wizard's pages go, since another text is on screen.
-    /// Asked before the round's own text was decided, it opens as the round's text would:
-    /// last round's sealed text is not this round's to undo, the player's own is.
+    /// an open wizard's pages go, since another text is on screen. Asked before the round's
+    /// own text was decided, it opens as the round's opening ([`Editor::open_for_round`]),
+    /// one Undo step back like any other.
     fn open_by_hand(&mut self, text: String) {
-        if self.opened_round != self.round {
+        if self.opened_round == self.round {
+            self.undo.push(Undo::Restore {
+                text: self.text.clone(),
+                file: self.file.take(),
+            });
+            self.drop_settled_ghost();
+            self.accept_text(text);
+        } else {
             self.open_for_round(Some(text));
-            return;
         }
-        self.undo.push(Undo::Restore {
-            text: self.text.clone(),
-            file: self.file.take(),
-        });
-        self.drop_settled_ghost();
         self.wizard_close();
-        self.accept_text(text);
     }
 
     /// Undo of the wizard's playbook: the text before it, as it was (`None`: no text), and
@@ -9031,19 +9031,60 @@ mod tests {
                 "{opens:?}: with its file"
             );
         }
-        // An older seal opened again and not sealed this round is the player's too: the
-        // gateway carries nothing after a round it filed, so nothing would bring it back.
-        let mut editor = sealed(EXPAND_EAST);
-        editor.lull_opened(3);
-        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
-        assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
-        assert_eq!(editor.undo_depth(), 1, "round 1's seal is not round 2's");
-        // An edit after the seal is the player's too.
-        let mut editor = sealed(EXPAND_EAST);
-        editor.sealed = Some("{}".to_owned());
+        // Whether the text on screen was sealed, sealed and then edited, or never sealed
+        // makes no difference: the round's opening keeps it one Undo step back all the same.
+        for seal in [Some(EXPAND_EAST), Some("{}"), None] {
+            let mut editor = loaded(EXPAND_EAST);
+            editor.sealed = seal.map(str::to_owned);
+            editor.lull_opened(3);
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes(), "{seal:?}");
+            assert_eq!(editor.undo_depth(), 1, "{seal:?}");
+            assert!(editor.undo());
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes(), "{seal:?}: back");
+        }
+    }
+
+    /// **A list of drafts asked in an earlier round settles nothing**: its answer does not
+    /// decide this round's text, which waits on this round's own list.
+    #[test]
+    fn a_list_of_drafts_from_an_earlier_round_settles_nothing() {
+        let mut editor = loaded(EXPAND_EAST);
         editor.lull_opened(2);
-        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
-        assert_eq!(editor.undo_depth(), 1);
+        let mut asked = false;
+        for _ in 0..32 {
+            let Some(call) = editor.next_call(false) else {
+                break;
+            };
+            match call.method {
+                "get_steward_draft" => {
+                    let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
+                }
+                "list_drafts" => {
+                    asked = true;
+                    break;
+                }
+                _ => {
+                    let _ = editor.answered(Ok(&quick_report("", true)));
+                }
+            }
+        }
+        assert!(asked, "round 2's list is in flight");
+        editor.lull_opened(3);
+        editor
+            .answered(Ok(&read(CARRIED_IN_ROUND_2)))
+            .expect("round 2's list reads");
+        assert_ne!(
+            editor.drafts_read_round,
+            Some(3),
+            "round 2's list is not round 3's"
+        );
+        assert_ne!(editor.opened_round, 3, "round 3's text still waits");
+        let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Err(("NOT_FOUND", "none")));
+        assert_eq!(editor.drafts_read_round, Some(3));
+        assert_eq!(editor.opened_round, 3, "round 3's own list decides it");
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
     }
 
     /// **A round with nothing to open is decided all the same**: the draft not read and nothing
@@ -9104,6 +9145,7 @@ mod tests {
             editor.redraft();
             let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
             assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+            // The proof is `opened_round` above; the depth only shows the edit is kept.
             assert_eq!(editor.undo_depth(), 2, "the edit and the Redraft");
         }
     }

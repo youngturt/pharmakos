@@ -34,9 +34,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   Steward drafted nothing, the section says why and the round opens on last round's orders, as
   before. Redraft opens this Lull's draft again and Last round's orders opens your sealed
   orders, each in place of the text on screen, which Undo brings back. Opening a round is one
-  step of Undo, so whatever was on screen before, sealed or not, comes back with Undo. The lobby's switch, "Open each round on
-  my Steward's draft", is on by default; turned off, each round opens blank, with the draft
-  and last round's orders each one click away.
+  step of Undo, so whatever was on screen before, sealed or not, comes back with Undo. The
+  lobby's switch, "Open each round on my Steward's draft", is on by default; turned off,
+  each round opens blank, with the draft and last round's orders each one click away.
 - The config line may name a doctrine for your own seat as well as for the built-in seats
   (`0:bastion`): your Steward then advises you by it, so each suggestion names the card of that
   doctrine it came from, while the safe playbook stays Easy's own. `match.json` and the save
