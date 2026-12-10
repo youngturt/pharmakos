@@ -528,43 +528,37 @@ pub const CABLE_CASES: &[&str] = &[
     "w0506_a_vouch_at_a_selector",
     "e0521_a_commission_at_an_entered_stake_with_no_vouch",
     "i0008_a_mortar_that_spares_its_own",
+    "e0523_an_underwrite_with_no_vouch",
+    "w0507_an_underwrite_before_its_vouch",
+    "w0509_a_rote_resting_on_a_planned_underwrite",
 ];
 
 /// [`cable_scope`] with surety (M4's `sur2`), as
-/// `crates/verifier/tests/verifier.rs` writes it in `surety_scope`: `b_03`
-/// entered and `b_04` entered and a ward whose one guarantor is `b_02`.
+/// `crates/verifier/tests/verifier.rs` writes it in `surety_scope`: `b_02`
+/// underwritten, and `b_01`, `b_03` and `b_04`, each entered, its wards.
 ///
 /// # Errors
 ///
 /// As [`cable_scope`].
 pub fn surety_scope() -> Result<Scope, Error> {
-    let entered = StakeHoldfast {
+    let ward = StakeHoldfast {
         entered: true,
+        warded: true,
         ..StakeHoldfast::default()
     };
-    cable_scope()?
-        .with_holdfast("b_03", entered)
-        .and_then(|scope| {
-            scope.with_holdfast(
-                "b_04",
-                StakeHoldfast {
-                    warded: true,
-                    ..entered
-                },
-            )
-        })
-        .and_then(|scope| scope.with_guarantors("b_04", vec!["b_02".to_owned()]))
-        .map_err(|error| Error::Drift(format!("the surety fixture's holdfast: {error}")))
+    let mut scope = cable_scope()?;
+    for stake in ["b_01", "b_03", "b_04"] {
+        scope = scope
+            .with_holdfast(stake, ward)
+            .and_then(|scope| scope.with_guarantors(stake, vec!["b_02".to_owned()]))
+            .map_err(|error| Error::Drift(format!("the surety fixture's holdfast: {error}")))?;
+    }
+    Ok(scope)
 }
 
 /// The cases checked against [`surety_scope`], as
 /// `crates/verifier/tests/verifier.rs` lists them in `SURETY_CASES`.
-pub const SURETY_CASES: &[&str] = &[
-    "e0523_an_underwrite_with_no_vouch",
-    "w0507_an_underwrite_before_its_vouch",
-    "w0508_a_rote_at_a_ward_with_one_guarantor",
-    "w0509_a_rote_resting_on_a_planned_underwrite",
-];
+pub const SURETY_CASES: &[&str] = &["w0508_a_rote_at_a_ward_with_one_guarantor"];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
 /// and joined on the roll, and the seat's cables as [`net_snapshot`] holds

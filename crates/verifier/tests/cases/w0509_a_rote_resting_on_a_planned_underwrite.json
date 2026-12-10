@@ -28,7 +28,7 @@
         "label": "s2",
         "interface": {
           "beacon": {
-            "beacon_id": "b_03"
+            "beacon_id": "b_01"
           },
           "rows": [
             {

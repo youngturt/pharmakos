@@ -192,6 +192,12 @@ impl Semantics<'_> {
     /// the Push until the Stake is Vouched. The Fix adds a vouch before the
     /// row, where the Ledger has entered the Stake; where it has not, no vouch
     /// can come in this Push, and the warning stands alone.
+    ///
+    /// A ward (M4's `sur2`) has Vouched in force with no hand vouch, so it
+    /// raises no `W0504`: where its Vouched rests on one guarantor, `W0508`
+    /// says so ([`Semantics::rests_on_guarantors`]). A Stake one underwrite of
+    /// the playbook would make a ward raises `W0509` in `W0504`'s place
+    /// ([`Semantics::rests_on_a_planned_underwrite`]).
     fn rote_above_its_grade(
         &mut self,
         id: &str,
@@ -233,6 +239,7 @@ impl Semantics<'_> {
             machines: strings::gun_crew(gun),
             first,
             count: above.len(),
+            row_at: row_at.clone(),
         };
         if facts.warded {
             self.rests_on_guarantors(&skipped);
@@ -307,11 +314,8 @@ impl Semantics<'_> {
         };
         let (code, why) = match (vouchable, written) {
             (true, true) => (warned, ""),
-            (true, false) => (refused, "no row of this playbook vouches for it"),
-            (false, _) => (
-                refused,
-                "no vouch can hold there this round, since the Ledger has not entered it",
-            ),
+            (true, false) => (refused, strings::NO_VOUCH_ROW),
+            (false, _) => (refused, strings::NO_VOUCH_CAN_HOLD),
         };
         let row_at = pointer::at(rows_base, index);
         let mut diag = Diag::new(code, pointer::child(&row_at, "press"))
@@ -390,16 +394,25 @@ impl Semantics<'_> {
         let [guarantor] = self.scope.guarantors_of(skipped.id) else {
             return;
         };
-        let spire = if self.held_only_by_a_spire(guarantor, skipped.id) {
-            ", and on the Resonance Spire that grows its holding to reach it"
+        // A second guarantor this playbook pledges covers it too.
+        if self
+            .planned_guarantors(skipped.id)
+            .iter()
+            .any(|planned| planned.as_str() != guarantor.as_str())
+        {
+            return;
+        }
+        let (spire, lost) = if self.held_only_by_a_spire(guarantor, skipped.id) {
+            (strings::WARD_BY_SPIRE, strings::WARD_LOST_EITHER)
         } else {
-            ""
+            ("", strings::WARD_LOST_IT)
         };
         self.out.emit(
             Diag::new("W0508", skipped.install_at.clone())
                 .arg_text("id", skipped.id)
                 .arg_text("guarantor", guarantor)
                 .arg_word("spire", spire)
+                .arg_word("lost", lost)
                 .arg_word("machines", skipped.machines)
                 .arg("first", skipped.first)
                 .arg("count", skipped.count)
@@ -424,30 +437,47 @@ impl Semantics<'_> {
         if !(facts.entered || self.scope.enters_at_once()) {
             return false;
         }
-        let planned: Vec<&String> = self
-            .underwrites
-            .iter()
-            .filter(|guarantor| {
-                guarantor.as_str() != skipped.id
-                    && (self.scope.holdfast(guarantor).vouched
-                        || self.vouches.contains(guarantor.as_str())
-                        || self.vouch_unnamed)
-                    && self.holds(guarantor, skipped.id, Reach::AsTheViewHolds)
-            })
-            .collect();
+        let planned = self.planned_guarantors(skipped.id);
         let [guarantor] = planned.as_slice() else {
             return false;
         };
-        self.out.emit(
-            Diag::new("W0509", skipped.install_at.clone())
-                .arg_text("id", skipped.id)
-                .arg_text("guarantor", guarantor.as_str())
-                .arg_word("machines", skipped.machines)
-                .arg("first", skipped.first)
-                .arg("count", skipped.count)
-                .related(skipped.beacon_at.clone()),
-        );
+        // The same Fix `W0504` carries: a vouch before the row makes the
+        // cards the Stake's own, whatever becomes of the guarantor.
+        let diag = Diag::new("W0509", skipped.install_at.clone())
+            .arg_text("id", skipped.id)
+            .arg_text("guarantor", guarantor.as_str())
+            .arg_word("machines", skipped.machines)
+            .arg("first", skipped.first)
+            .arg("count", skipped.count)
+            .related(skipped.beacon_at.clone())
+            .fix(
+                "Vouch for the Stake first, in this visit",
+                patch_add(&skipped.row_at, &vouch_row()),
+                Applicability::MaybeIncorrect,
+            );
+        self.out.emit(diag);
         true
+    }
+
+    /// The Stakes an underwrite of this playbook, named by its handle, would
+    /// make guarantors of `id`: each one the press can work at (its record
+    /// holds a hand vouch, or a row of the playbook vouches it where the
+    /// Ledger has entered it, so a gone beacon's name, which holds no facts,
+    /// is never one) whose holding takes `id`'s place by the view's places
+    /// and radii. An underwrite at a selector names no guarantor and is not
+    /// read.
+    fn planned_guarantors(&self, id: &str) -> Vec<&String> {
+        self.underwrites
+            .iter()
+            .filter(|guarantor| {
+                let facts = self.scope.holdfast(guarantor);
+                guarantor.as_str() != id
+                    && (facts.vouched
+                        || (facts.entered
+                            && (self.vouches.contains(guarantor.as_str()) || self.vouch_unnamed)))
+                    && self.holds(guarantor, id, Reach::AsTheViewHolds)
+            })
+            .collect()
     }
 
     /// Whether `holder`'s holding takes `stake`'s place, both of the seat's
@@ -605,6 +635,8 @@ struct Skipped<'a> {
     first: u32,
     /// How many there are.
     count: usize,
+    /// The install row's own pointer, where a Fix's vouch goes before it.
+    row_at: String,
 }
 
 /// The press row a Fix adds: a vouch.

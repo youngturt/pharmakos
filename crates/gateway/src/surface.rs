@@ -3846,6 +3846,9 @@ impl Surface {
         }
         push_enemy_beacons(&sighted, &mut scope)?;
         push_own_licence_facts(world, seat, &mut scope)?;
+        // M4's `sur2`: each ward's guarantors, after its holdfast facts, so
+        // the scope's check reads the two together.
+        push_own_guarantors(world, &own_stake_names(world, seat)?, &mut scope)?;
 
         for read in crate::targeting::feature_reads(world, Some(seat)) {
             scope.push_feature(pharmakos_verifier::KnownFeature {
@@ -3893,9 +3896,8 @@ impl Surface {
             .ok_or_else(|| Error::not_found(said!("this match has no seat {}", seat.raw())))?;
         let mut scope = VerifierScope::new(seat, self.seat_economy(seat)?);
         push_own_beacons(world, seat, row, &mut scope)?;
-        let names = own_stake_names(world, seat)?;
-        push_own_cables(world, seat, &names, &mut scope).map_err(|error| scope_refused(&error))?;
-        push_own_guarantors(world, &names, &mut scope)?;
+        push_own_cables(world, seat, &own_stake_names(world, seat)?, &mut scope)
+            .map_err(|error| scope_refused(&error))?;
         Ok(scope)
     }
 

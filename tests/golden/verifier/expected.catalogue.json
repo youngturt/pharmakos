@@ -908,7 +908,7 @@
     "family": "settings and recycle",
     "severity": "WARNING",
     "emitter": "semantics",
-    "message": "`{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: if `{guarantor}` falls, {machines} there skip them from the next tick and read on down the list.",
+    "message": "`{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: if {lost} falls, {machines} there skip them from the next tick and read on down the list.",
     "beginner": "This Stake is Vouched only because one guarantor's surety covers it. Vouch for it by hand, or underwrite a second Stake whose holding covers it, so one loss does not drop its challenge cards."
   },
   {

@@ -764,8 +764,8 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         code: "W0508",
         message: "`{id}` holds no hand vouch, so this rote's cards from card {first} on that \
                   need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: \
-                  if `{guarantor}` falls, {machines} there skip them from the next tick and read \
-                  on down the list.",
+                  if {lost} falls, {machines} there skip them from the next tick and read on down \
+                  the list.",
         beginner: "This Stake is Vouched only because one guarantor's surety covers it. Vouch \
                    for it by hand, or underwrite a second Stake whose holding covers it, so one \
                    loss does not drop its challenge cards.",
@@ -1684,6 +1684,27 @@ pub fn fill<V: AsRef<str>>(template: &str, args: &[(&str, V)]) -> String {
     out.push_str(rest);
     out
 }
+
+// --- The words of the holdfast codes' arguments ----------------------------
+
+/// `E0521`'s and `E0523`'s `why`, where the Ledger has entered the Stake
+/// and no row of the playbook vouches there.
+pub const NO_VOUCH_ROW: &str = "no row of this playbook vouches for it";
+
+/// `E0521`'s and `E0523`'s `why`, where the Ledger has not entered the
+/// Stake, so no vouch can hold there this round.
+pub const NO_VOUCH_CAN_HOLD: &str =
+    "no vouch can hold there this round, since the Ledger has not entered it";
+
+/// `W0508`'s `spire`, where the ward stands in its guarantor's holding only
+/// by the ground the guarantor's Resonance Spire grows (M4's `sur2`).
+pub const WARD_BY_SPIRE: &str = ", and on the Resonance Spire that grows its holding to reach it";
+
+/// `W0508`'s `lost` with no Spire named: the guarantor.
+pub const WARD_LOST_IT: &str = "it";
+
+/// `W0508`'s `lost` with its Spire named: the guarantor or the Spire.
+pub const WARD_LOST_EITHER: &str = "either";
 
 #[cfg(test)]
 mod tests {

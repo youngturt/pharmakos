@@ -497,6 +497,9 @@ const CABLE_CASES: &[&str] = &[
     "w0506_a_vouch_at_a_selector",
     "e0521_a_commission_at_an_entered_stake_with_no_vouch",
     "i0008_a_mortar_that_spares_its_own",
+    "e0523_an_underwrite_with_no_vouch",
+    "w0507_an_underwrite_before_its_vouch",
+    "w0509_a_rote_resting_on_a_planned_underwrite",
 ];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
@@ -583,36 +586,29 @@ fn net_snapshot() -> Vec<u8> {
     .unwrap_or_else(|error| panic!("encoding the network snapshot: {error}"))
 }
 
-/// [`cable_scope`] with surety (M4's `sur2`): `b_01` entered, `b_02` vouched
-/// by hand, `b_03` entered and `b_04` entered and a ward whose one guarantor
-/// is `b_02`, inside whose base holding `b_03` and `b_04` stand.
+/// [`cable_scope`] with surety (M4's `sur2`) as the sim works it out:
+/// `b_02`, vouched by hand, underwritten, so every entered Stake of the seat
+/// with no hand vouch inside its base holding is its ward: `b_01` (22 voxels
+/// off), `b_03` (10) and `b_04` (14), each entered. `b_05` (40) is outside
+/// it.
 fn surety_scope() -> Scope {
-    let entered = StakeHoldfast {
+    let ward = StakeHoldfast {
         entered: true,
+        warded: true,
         ..StakeHoldfast::default()
     };
-    cable_scope()
-        .with_holdfast("b_03", entered)
-        .and_then(|scope| {
-            scope.with_holdfast(
-                "b_04",
-                StakeHoldfast {
-                    warded: true,
-                    ..entered
-                },
-            )
-        })
-        .and_then(|scope| scope.with_guarantors("b_04", vec!["b_02".to_owned()]))
-        .unwrap_or_else(|error| panic!("the surety fixture builds: {error:?}"))
+    let mut scope = cable_scope();
+    for stake in ["b_01", "b_03", "b_04"] {
+        scope = scope
+            .with_holdfast(stake, ward)
+            .and_then(|scope| scope.with_guarantors(stake, vec!["b_02".to_owned()]))
+            .unwrap_or_else(|error| panic!("the surety fixture builds: {error:?}"));
+    }
+    scope
 }
 
 /// The cases checked against [`surety_scope`].
-const SURETY_CASES: &[&str] = &[
-    "e0523_an_underwrite_with_no_vouch",
-    "w0507_an_underwrite_before_its_vouch",
-    "w0508_a_rote_at_a_ward_with_one_guarantor",
-    "w0509_a_rote_resting_on_a_planned_underwrite",
-];
+const SURETY_CASES: &[&str] = &["w0508_a_rote_at_a_ward_with_one_guarantor"];
 
 /// The cases checked against [`net_scope`] and [`net_snapshot`].
 const NET_CASES: &[&str] = &[
