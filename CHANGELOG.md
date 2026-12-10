@@ -79,6 +79,11 @@ section collects what lands, and the next tag's own pull request renames it to t
   stands in its holding only by the ground the Spire grows (`W0508`). Cards at a Stake one
   underwrite in the same playbook will make a ward are warned as resting on that pledge
   (`W0509`). Reports are now `0.1.0-s4.12`, under the hash domain `gp.api.v1/report/8`.
+- A doctrine may underwrite: a new play, `underwrite` at the core, which a Steward writes once
+  the core's record holds a hand vouch and the pledge would cover an entered Stake in its
+  holding, one press after the network's steps. Easy's own doctrine does not play it yet. The
+  operator now reads a ward as one, so a network that takes a ward for its partner vouches for
+  it by hand before the commission.
 
 ## 0.4.0-m3
 
