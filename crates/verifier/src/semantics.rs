@@ -165,6 +165,7 @@ pub(crate) fn run(
         sites: Vec::new(),
         route_vouches: Vec::new(),
         visit_vouched: std::collections::BTreeSet::new(),
+        route_underwrites: Vec::new(),
     };
     walk::walk(playbook, &mut visitor);
 
@@ -388,17 +389,20 @@ impl Semantics<'_> {
     /// guarantors ([`Scope::guarantors_of`]); under two or more it falls only
     /// when the last is gone, so the Ledger warns of one alone. The warning
     /// names the guarantor's Resonance Spire when the ward stands in its
-    /// holding only by the ground the Spire grows. No Fix: a vouch by hand
-    /// or a second guarantor is the player's choice of walk.
+    /// holding only by the ground the Spire grows. A second guarantor this
+    /// playbook pledges silences it only where the pledge is sure to have
+    /// run before the row: an earlier route step with nothing stepping over
+    /// it on the way ([`Semantics::pledged_first`]), at a Stake
+    /// [`Semantics::planned_guarantors`] counts. No Fix: a vouch by hand or a
+    /// second guarantor is the player's choice of walk.
     fn rests_on_guarantors(&mut self, skipped: &Skipped<'_>) {
         let [guarantor] = self.scope.guarantors_of(skipped.id) else {
             return;
         };
-        // A second guarantor this playbook pledges covers it too.
         if self
             .planned_guarantors(skipped.id)
             .iter()
-            .any(|planned| planned.as_str() != guarantor.as_str())
+            .any(|planned| planned.as_str() != guarantor.as_str() && self.pledged_first(planned))
         {
             return;
         }
@@ -423,9 +427,9 @@ impl Semantics<'_> {
     /// `W0509` (M4's `sur2`; `holdfast.md`, section 7): a rote's cards that
     /// need Vouched at a Stake no hand vouch is sure to reach first, which
     /// one underwrite this playbook presses makes a ward. The Stake may be a
-    /// ward (the Ledger has entered it, or the match enters at once), the
-    /// guarantor holds a hand vouch or a row of this playbook vouches it, and
-    /// the Stake stands inside its holding by the view's places and radii,
+    /// ward (the Ledger has entered it, or the match enters at once), and
+    /// one Stake [`Semantics::planned_guarantors`] counts covers it.
+    /// [`Semantics::planned_guarantors`] reads the view's places and radii,
     /// the test `E0403` reads. A ward is worked out at a tick's end, so the
     /// cards are skipped until the tick after the pledge, and again if the
     /// guarantor falls. The warning stands in `W0504`'s place, and only where
@@ -471,13 +475,32 @@ impl Semantics<'_> {
             .iter()
             .filter(|guarantor| {
                 let facts = self.scope.holdfast(guarantor);
+                let known = self.scope.beacon(guarantor).is_some();
                 guarantor.as_str() != id
+                    && known
                     && (facts.vouched
-                        || (facts.entered
+                        || ((facts.entered || self.scope.enters_at_once())
                             && (self.vouches.contains(guarantor.as_str()) || self.vouch_unnamed)))
                     && self.holds(guarantor, id, Reach::AsTheViewHolds)
             })
             .collect()
+    }
+
+    /// Whether an underwrite at `id` is sure to have run before the row
+    /// being walked: a press row of an earlier route step with no `skip_if`
+    /// whose `on_fail` ends the route, with nothing stepping over it on the
+    /// way (`Flow::bypassed`), as [`Semantics::vouched_first`] reads a vouch.
+    /// A ward is worked out at the end of the tick its pledge commits in, so
+    /// a pledge in the visit being walked is not yet one.
+    fn pledged_first(&self, id: &str) -> bool {
+        self.step.is_some_and(|here| {
+            here.list == List::Route
+                && self.route_underwrites.iter().any(|(stake, step)| {
+                    stake == id
+                        && *step < here.index
+                        && !self.flow.bypassed(List::Route, *step, here.index)
+                })
+        })
     }
 
     /// Whether `holder`'s holding takes `stake`'s place, both of the seat's
@@ -911,6 +934,9 @@ struct Semantics<'a> {
     /// `W0504`: rows commit in order and a failed row fails the step, so an
     /// install row after one runs only once the vouch has.
     visit_vouched: std::collections::BTreeSet<String>,
+    /// Each underwrite of the route sure to have committed once its step is
+    /// passed, for `W0508`, as [`Semantics::route_vouches`] holds vouches.
+    route_underwrites: Vec<(String, usize)>,
 }
 
 impl Visit for Semantics<'_> {
@@ -1021,6 +1047,13 @@ impl Visit for Semantics<'_> {
                     if is_press(*press, PressKind::Underwrite) =>
                 {
                     self.needs_a_hand_vouch(id, &rows_base, index, at, HandPress::Underwrite);
+                    if let Some(here) = self.step
+                        && here.list == List::Route
+                        && !here.guarded
+                        && here.aborts
+                    {
+                        self.route_underwrites.push((id.clone(), here.index));
+                    }
                 }
                 Some(interface_row::Row::Press(press)) if is_press(*press, PressKind::Vouch) => {
                     // Entered, so the vouch holds once the row commits.

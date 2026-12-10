@@ -896,9 +896,12 @@ fn a_wards_cards_rest_on_its_guarantors_and_one_alone_is_named() {
         ),
         "{said}"
     );
+    // `b_03` underwritten as well: `b_01`, 20 voxels from it, is its ward.
     let two = surety_scope()
         .with_holdfast("b_02", ward())
         .and_then(|scope| scope.with_guarantors("b_02", vec!["b_03".to_owned(), "b_00".to_owned()]))
+        .and_then(|scope| scope.with_holdfast("b_01", ward()))
+        .and_then(|scope| scope.with_guarantors("b_01", vec!["b_03".to_owned()]))
         .expect("own");
     let report = check(&at_ward, &two, &empty_snapshot(), Depth::Quick);
     assert!(
@@ -923,10 +926,14 @@ fn a_wards_cards_rest_on_its_guarantors_and_one_alone_is_named() {
 fn a_ward_held_only_by_a_spire_is_warned_with_the_spire_named() {
     let at_ward = playbook(&visit("v", "b_01", KIN));
     let grown = core::num::NonZeroU32::new(45).expect("a radius");
+    // `b_00` underwritten with its holding grown to 45 voxels: `b_01` (40
+    // off) and `b_02` (15 off) are both its wards.
     let spire_held = surety_scope()
         .with_sphere_radius("b_00", grown)
         .and_then(|scope| scope.with_holdfast("b_01", ward()))
         .and_then(|scope| scope.with_guarantors("b_01", vec!["b_00".to_owned()]))
+        .and_then(|scope| scope.with_holdfast("b_02", ward()))
+        .and_then(|scope| scope.with_guarantors("b_02", vec!["b_00".to_owned()]))
         .expect("own");
     let report = check(&at_ward, &spire_held, &empty_snapshot(), Depth::Quick);
     assert!(
@@ -939,12 +946,7 @@ fn a_ward_held_only_by_a_spire_is_warned_with_the_spire_named() {
     );
     // Inside the base holding, the Spire is not named.
     let at_near = playbook(&visit("v", "b_02", KIN));
-    let base_held = surety_scope()
-        .with_sphere_radius("b_00", grown)
-        .and_then(|scope| scope.with_holdfast("b_02", ward()))
-        .and_then(|scope| scope.with_guarantors("b_02", vec!["b_00".to_owned()]))
-        .expect("own");
-    let report = check(&at_near, &base_held, &empty_snapshot(), Depth::Quick);
+    let report = check(&at_near, &spire_held, &empty_snapshot(), Depth::Quick);
     assert!(
         !message(&report, "W0508").contains("Resonance Spire"),
         "{:?}",
@@ -1100,12 +1102,13 @@ fn an_underwrite_at_a_ward_is_refused_and_warm_start_offers_the_vouch() {
             None
         )]
     );
-    let warm = check(
-        &unentered,
-        &scope().with_enters_at_once(true),
-        &empty_snapshot(),
-        Depth::Quick,
-    );
+    // Warm start, as the gateway tells it: every Stake entered.
+    let warm_scope = scope()
+        .with_enters_at_once(true)
+        .with_holdfast("b_00", entered())
+        .and_then(|scope| scope.with_holdfast("b_01", entered()))
+        .expect("own");
+    let warm = check(&unentered, &warm_scope, &empty_snapshot(), Depth::Quick);
     let refused = found(&warm, "E0523");
     assert_eq!(refused.len(), 1, "{:?}", warm.diagnostics);
     assert!(
@@ -1148,16 +1151,35 @@ fn a_planned_guarantor_needs_a_vouch_that_can_hold_and_w0509_offers_the_vouch() 
         "{warned:?}"
     );
     assert!(found(&report, "W0504").is_empty());
-    // Not entered: its vouch cannot hold, so it is no guarantor.
-    let unentered_core = surety_scope()
-        .with_holdfast("b_00", StakeHoldfast::default())
+    // Not entered (`b_03`, after `b_02` in entry order): its vouch cannot
+    // hold, so it is no guarantor.
+    let unentered_three = surety_scope()
+        .with_holdfast("b_03", StakeHoldfast::default())
         .expect("own");
+    let vouch_and_pledge_three = playbook(&format!(
+        "{},{}",
+        visit("u", "b_03", &format!("{VOUCH},{UNDERWRITE}")),
+        visit("v", "b_02", KIN)
+    ));
     let report = check(
-        &vouch_and_pledge,
-        &unentered_core,
+        &vouch_and_pledge_three,
+        &unentered_three,
         &empty_snapshot(),
         Depth::Quick,
     );
+    assert!(
+        found(&report, "W0509").is_empty(),
+        "{:?}",
+        report.diagnostics
+    );
+    assert_eq!(found(&report, "W0504").len(), 1);
+    // A gone beacon's name holds no place, so it is no guarantor.
+    let gone = playbook(&format!(
+        "{},{}",
+        visit("u", "b_09", &format!("{VOUCH},{UNDERWRITE}")),
+        visit("v", "b_02", KIN)
+    ));
+    let report = check(&gone, &entered_core, &empty_snapshot(), Depth::Quick);
     assert!(
         found(&report, "W0509").is_empty(),
         "{:?}",
@@ -1185,28 +1207,41 @@ fn a_planned_guarantor_needs_a_vouch_that_can_hold_and_w0509_offers_the_vouch() 
 }
 
 /// A ward with one guarantor today whose playbook pledges a second that
-/// covers it rests on neither alone, so `W0508` says nothing.
+/// covers it, sure to run before the row (an earlier route step whose
+/// failure ends the route), rests on neither alone, so `W0508` says nothing;
+/// a pledge that may not have run first leaves it.
 #[test]
 fn a_second_guarantor_pledged_in_the_playbook_silences_w0508() {
     let one = surety_scope()
         .with_holdfast("b_02", ward())
         .and_then(|scope| scope.with_guarantors("b_02", vec!["b_00".to_owned()]))
         .expect("own");
-    let second = playbook(&format!(
-        "{},{}",
-        visit("u", "b_03", UNDERWRITE),
-        visit("v", "b_02", KIN)
-    ));
+    let sure = format!(
+        r#"{{"label":"u","on_fail":{{"action":"ABORT_ROUTE"}},"interface":{{"beacon":{{"beacon_id":"b_03"}},"rows":[{UNDERWRITE}]}}}}"#
+    );
+    let second = playbook(&format!("{sure},{}", visit("v", "b_02", KIN)));
     let report = check(&second, &one, &empty_snapshot(), Depth::Quick);
     assert!(
         found(&report, "W0508").is_empty() && found(&report, "W0504").is_empty(),
         "{:?}",
         report.diagnostics
     );
+    // Under the default `on_fail`, SKIP, the pledge may not have run.
+    let maybe = playbook(&format!(
+        "{},{}",
+        visit("u", "b_03", UNDERWRITE),
+        visit("v", "b_02", KIN)
+    ));
+    let report = check(&maybe, &one, &empty_snapshot(), Depth::Quick);
+    assert_eq!(found(&report, "W0508").len(), 1, "{:?}", report.diagnostics);
+    // After the row: not yet a guarantor when the row runs.
+    let after = playbook(&format!("{},{sure}", visit("v", "b_02", KIN)));
+    let report = check(&after, &one, &empty_snapshot(), Depth::Quick);
+    assert_eq!(found(&report, "W0508").len(), 1, "{:?}", report.diagnostics);
     // A pledge again at the guarantor it has is no second one.
     let again = playbook(&format!(
         "{},{}",
-        visit("u", "b_00", UNDERWRITE),
+        sure.replace("b_03", "b_00"),
         visit("v", "b_02", KIN)
     ));
     let report = check(&again, &one, &empty_snapshot(), Depth::Quick);
