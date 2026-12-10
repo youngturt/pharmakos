@@ -22,7 +22,7 @@ use pharmakos_gateway::doctrine::SeatDoctrine;
 use pharmakos_gateway::fog::FogPolicy;
 use pharmakos_gateway::host::{Host, safe_playbook};
 use pharmakos_gateway::probation::Preset;
-use pharmakos_gateway::rpc::Request;
+use pharmakos_gateway::rpc::{self, Request};
 use pharmakos_gateway::serve::{Advisor, BuiltInSeat, InProcessSeats, Operators};
 use pharmakos_gateway::surface::Surface;
 use pharmakos_gateway::token::Subject;
@@ -722,4 +722,58 @@ fn the_stewards_methods_are_closed_in_a_push() {
         "nothing changed"
     );
     assert!(!folder.join("doctrines").exists(), "nothing was written");
+}
+
+/// **The client's fixture is the gateway's answer** (M4's `stew1`, decisions-log item 318):
+/// `get_steward`'s answer for a seat advised by First Watch, with a lone card that chooses and a
+/// card switched off, rendered as the wire sends it, is
+/// the golden `tests/golden/gateway/get_steward/`, and `godot/fixtures/own_steward.json`, which
+/// the client's tests and its check draw, is a byte-for-byte copy of it
+/// (`crates/client-gdext/tests/godot_project.rs` holds the two identical).
+#[test]
+fn the_stewards_answer_is_the_clients_fixture() {
+    let mut surface = stewarded(None);
+    // A lone card with a chooser, and a card switched off, so the client draws each kind of
+    // chip the gateway sends.
+    patched(
+        &mut surface,
+        0,
+        r#"[{"op":"add","path":"/cards/-","value":{"label":"seams","when":{"always":{}},"play":{"cover_seam":{"choose":{"kind":"NEAREST"}}}}}]"#,
+    );
+    patched(
+        &mut surface,
+        0,
+        r#"[{"op":"add","path":"/cards/3/off","value":true}]"#,
+    );
+    let response = get(&mut surface, 0);
+    let rendered = rpc::render(&response);
+    assert!(!rendered.contains('\r') && rendered.ends_with('\n'));
+    let case = "get_steward";
+    let file = "response.json";
+    let fresh = support::target_dir()
+        .join("golden")
+        .join("gateway")
+        .join(case);
+    std::fs::create_dir_all(&fresh).expect("the fresh output's folder");
+    std::fs::write(fresh.join(format!("actual.{file}")), &rendered).expect("the fresh output");
+    let committed = support::workspace_root()
+        .join("tests")
+        .join("golden")
+        .join("gateway")
+        .join(case)
+        .join(format!("expected.{file}"));
+    let Ok(expected) = std::fs::read_to_string(&committed) else {
+        panic!(
+            "no committed golden at {}. Run `cargo xtask golden --bless` once the fresh output \
+             is right.",
+            committed.display()
+        );
+    };
+    assert_eq!(
+        expected,
+        rendered,
+        "the golden at {} moved; the client's fixture godot/fixtures/own_steward.json is a \
+         byte-for-byte copy of it, so the pull request that moves it copies it there too",
+        committed.display()
+    );
 }

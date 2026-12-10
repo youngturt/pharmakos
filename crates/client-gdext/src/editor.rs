@@ -79,6 +79,7 @@ use crate::enums;
 use crate::error::BridgeError;
 use crate::rig::proto3_text;
 use crate::rule_list::{self, ChipEditor, NameKind, RuleList};
+use crate::steward::{self, StewardList};
 use crate::steward_draft::{self, RoundOpens, StewardDraft};
 use crate::targeting::{self, Chip, Feature, FeatureKind};
 use crate::variant::proto3_integer;
@@ -783,7 +784,7 @@ pub struct DraftRow {
 
 /// What a write whose answer was lost reads back, each said as `status_lost_<what>_read` once
 /// read ([`Editor::lost_resolved`]).
-pub const LOST_WRITES: [&str; 4] = ["notes", "drafts", "rotes", "submit"];
+pub const LOST_WRITES: [&str; 6] = ["notes", "drafts", "rotes", "submit", "steward", "doctrines"];
 
 /// Why the rule list took no edit: each said on the status line by its own words
 /// (`rule_refused_<name>` in `godot/scripts/strings.gd`), never a silent `false`.
@@ -871,6 +872,13 @@ pub enum RuleEditRefusal {
     /// The list a Save to library names is not a rote's cards: no `/cards` ends it
     /// (decisions-log item 263).
     NotARote,
+    /// The seat's own Steward has not been read this match, or its read was refused (M4's
+    /// `stew1`): no card of it is on screen to edit.
+    StewardUnread,
+    /// No change to the Steward is on hand to undo.
+    NothingToUndo,
+    /// The Steward is being read: its cards are drawn again when the read lands (M4's `stew1`).
+    StewardReading,
 }
 
 impl RuleEditRefusal {
@@ -914,6 +922,9 @@ impl RuleEditRefusal {
             Self::AtTheEnd => "at_the_end",
             Self::CardChanged => "card_changed",
             Self::NotARote => "not_a_rote",
+            Self::StewardUnread => "steward_unread",
+            Self::NothingToUndo => "nothing_to_undo",
+            Self::StewardReading => "steward_reading",
         }
     }
 
@@ -1244,6 +1255,17 @@ enum Job {
     },
     /// `get_map_summary`: the features the vent click picks from, read every Lull.
     MapSummary,
+    /// `get_steward`: the seat's own Steward, read every Lull and again after a patch the
+    /// gateway refused as made against another doctrine (M4's `stew1`).
+    OwnSteward,
+    /// `patch_doctrine`: one JSON Patch to the Steward ([`DoctrinePatch`]).
+    PatchDoctrine(DoctrinePatch),
+    /// `save_doctrine`: a copy of the Steward to the player's own library as `id`, titled
+    /// `title`.
+    SaveDoctrine {
+        id: String,
+        title: String,
+    },
     /// The `allow_dormant_beacons` checkbox: `on`, the verifier's own patch from E0601;
     /// off, the removal of the option the text sets.
     SetOption {
@@ -1574,6 +1596,17 @@ enum Sent {
         round: u32,
         by_hand: bool,
     },
+    /// `get_steward`, asked in `round` ([`Job::OwnSteward`]).
+    OwnSteward {
+        round: u32,
+    },
+    /// `patch_doctrine` ([`Job::PatchDoctrine`]), kept whole for a connection that drops
+    /// before the answer: sent again, the fingerprint makes it land once.
+    PatchDoctrine(DoctrinePatch),
+    /// `save_doctrine`, saving the Steward as `id`.
+    SaveDoctrine {
+        id: String,
+    },
     /// `resolve_refs` for the text at `revision`: the chips.
     Resolve {
         revision: u64,
@@ -1686,6 +1719,20 @@ pub struct Editor {
     steward: StewardDraft,
     /// How each round's Lull opens the editor: the lobby's switch.
     round_opens: RoundOpens,
+    /// The seat's own Steward, as `get_steward` or the last `patch_doctrine` answered (M4's
+    /// `stew1`).
+    own_steward: OwnSteward,
+    /// The rendering id of the Steward on screen, bumped on every answer taken, as
+    /// [`Editor::rules_rendering`] is the rule list's.
+    steward_rendering: u64,
+    /// The patches that undo the Steward's edits, the latest last, each with the fingerprint it
+    /// is valid against, as `patch_doctrine` handed them back.
+    doctrine_undo: Vec<DoctrineUndo>,
+    /// The Steward's Undo entries let go for room since the editor began.
+    doctrine_forgot_for_room: u64,
+    /// The last refusal of an edit or a save of the Steward, said under it: the string table's
+    /// key and its detail.
+    doctrine_refusal: Option<(String, String)>,
     beacon_prose: String,
     status: Status,
     refusals: u32,
@@ -2990,7 +3037,7 @@ impl Editor {
     /// as every other is. A shut door is said as the door's own line.
     pub fn refuse_rule_edit(&mut self, refusal: RuleEditRefusal) -> RuleEditRefusal {
         if refusal == RuleEditRefusal::Shut {
-            let key = format!("closed_{}", self.door.name());
+            let key = format!("closed_{}", self.door().name());
             self.say(&key, "");
         } else {
             let key = format!("rule_refused_{}", refusal.name());
@@ -3777,6 +3824,8 @@ impl Editor {
             self.beacon_failed = None;
             // The Steward drafts afresh each Lull: last Lull's draft is last round's.
             self.steward = StewardDraft::Unread;
+            // A refusal of an edit of the Steward was last round's.
+            self.doctrine_refusal = None;
         }
         // The Steward's draft first, before the round's text is decided, and again in the same
         // Lull only when it was not read (a door shut on the read).
@@ -3809,6 +3858,12 @@ impl Editor {
         self.queue.push_back(Job::Drafts);
         // The features the vent click picks from: their coverage moves every round.
         self.queue.push_back(Job::MapSummary);
+        // The seat's own Steward every Lull, after the reads the round opens on (M4's `stew1`), so a resumed match draws the
+        // doctrine the gateway holds; the one on screen stays drawn until the answer replaces it.
+        if !matches!(self.in_flight, Some(Sent::OwnSteward { round }) if round == self.round) {
+            self.queue.retain(|job| !matches!(job, Job::OwnSteward));
+            self.queue.push_back(Job::OwnSteward);
+        }
         if new_round && self.text.is_some() {
             self.owed.quick = true;
             self.owed.estimate = true;
@@ -4199,15 +4254,6 @@ impl Editor {
             Sent::Submit { .. } => self.queue.push_front(Job::Submit),
             Sent::Briefing => self.queue.push_front(Job::Briefing),
             Sent::Drafts { .. } | Sent::SaveDraft => self.queue.push_front(Job::Drafts),
-            // Never sent again: the rote may be saved. The vocabulary says whether it is, and
-            // the status line says so until it has.
-            Sent::SaveRote { name } => {
-                self.say("rote_maybe_saved", &name);
-                self.lost_pending = Some("rotes");
-                if !self.queue.contains(&Job::Vocabulary) {
-                    self.queue.push_front(Job::Vocabulary);
-                }
-            }
             Sent::Preview { at, .. } => {
                 if self.ghost.as_ref().is_some_and(|ghost| ghost.at == at) {
                     self.queue.push_front(Job::Preview { at });
@@ -4241,6 +4287,10 @@ impl Editor {
                     self.queue.push_front(Job::StewardDraft { by_hand });
                 }
             }
+            sent @ (Sent::SaveRote { .. }
+            | Sent::OwnSteward { .. }
+            | Sent::PatchDoctrine(_)
+            | Sent::SaveDoctrine { .. }) => self.library_dropped(sent),
             Sent::Resolve { .. } => self.resolve_owed = true,
             Sent::MapSummary => self.queue.push_front(Job::MapSummary),
             Sent::Vocabulary { round } => {
@@ -4250,7 +4300,7 @@ impl Editor {
             }
         }
         if self.door != Door::Open && self.shut() {
-            let key = format!("closed_{}", self.door.name());
+            let key = format!("closed_{}", self.door().name());
             self.say(&key, "");
         }
         self.touch();
@@ -4475,6 +4525,7 @@ impl Editor {
                     | Job::MapSummary
                     | Job::Vocabulary
                     | Job::StewardDraft { by_hand: false }
+                    | Job::OwnSteward
             )
         });
         let waiting_ghost = self
@@ -4770,6 +4821,9 @@ impl Editor {
                     object(Vec::new()),
                 ))
             }
+            Job::OwnSteward => Some(self.own_steward_call()),
+            Job::PatchDoctrine(patch) => Some(self.patch_doctrine_call(patch)),
+            Job::SaveDoctrine { id, title } => Some(self.save_doctrine_call(id, title)),
             Job::Visit { beacon, row, field } => {
                 let playbook = self.text.clone()?;
                 let revision = self.revision;
@@ -5186,15 +5240,10 @@ impl Editor {
                 self.queue.push_back(Job::Drafts);
                 self.say("draft_saved", "");
             }
-            Sent::SaveRote { .. } => {
-                let response: SaveRoteResponse =
-                    json::decode_json(&body(result, "gp.api.v1.SaveRoteResponse"))?;
-                // The vocabulary again, so "Install a rote" lists it.
-                if !self.queue.contains(&Job::Vocabulary) {
-                    self.queue.push_back(Job::Vocabulary);
-                }
-                self.say("rote_saved", &response.rote_id);
-            }
+            sent @ (Sent::SaveRote { .. }
+            | Sent::OwnSteward { .. }
+            | Sent::PatchDoctrine(_)
+            | Sent::SaveDoctrine { .. }) => self.settle_library(&sent, result)?,
             sent @ (Sent::Render { .. }
             | Sent::Beacon { .. }
             | Sent::Vocabulary { .. }
@@ -5309,6 +5358,8 @@ impl Editor {
                     }
                     // A lost `save_rote` is read back here: the rote is listed or it is not.
                     self.lost_resolved("rotes");
+                    // And a lost `save_doctrine`: the player's doctrines are listed beside it.
+                    self.lost_resolved("doctrines");
                 }
                 Err(error) => {
                     if round == self.round {
@@ -5983,6 +6034,36 @@ impl Editor {
     }
 
     fn refused(&mut self, sent: &Sent, code: &str, message: &str) -> Settled {
+        // A patch made against a doctrine the gateway no longer holds (sent twice, or after a
+        // change this client did not see): nothing changed, the undo history names patches of
+        // another doctrine, and the Steward is read again.
+        // A patch sent again after a lost answer that is refused so may be the first send's
+        // own effect: it is said as possibly made, never as not applied.
+        if let (Sent::PatchDoctrine(patch), STALE_DOCTRINE_CODE) = (sent, code) {
+            self.doctrine_undo.clear();
+            self.doctrine_refusal = None;
+            if !self.queue.contains(&Job::OwnSteward) {
+                self.queue.push_front(Job::OwnSteward);
+            }
+            if patch.resent {
+                self.say("doctrine_maybe_patched", "");
+            } else {
+                self.say("doctrine_moved", message);
+            }
+            return Settled::Answered;
+        }
+        // A seat no Steward advises by a doctrine of its own has none to read: the read's
+        // answer, said where the Steward is drawn, and never a refused call.
+        if let (Sent::OwnSteward { round }, NO_STEWARD_CODE) = (sent, code) {
+            if *round == self.round {
+                self.own_steward = OwnSteward::None(message.to_owned());
+                self.doctrine_undo.clear();
+                self.doctrine_refusal = None;
+                self.steward_rendering = self.steward_rendering.wrapping_add(1);
+                self.touch();
+            }
+            return Settled::Answered;
+        }
         if let (Sent::Estimate { revision }, ESTIMATE_FOUND_NOTHING) = (sent, code) {
             if *revision == self.revision {
                 self.route = Route {
@@ -6067,6 +6148,8 @@ impl Editor {
             Sent::SaveDraft => (Job::Drafts, "drafts"),
             Sent::SaveRote { .. } => (Job::Vocabulary, "rotes"),
             Sent::Submit { .. } => (Job::Briefing, "submit"),
+            Sent::PatchDoctrine(_) => (Job::OwnSteward, "steward"),
+            Sent::SaveDoctrine { .. } => (Job::Vocabulary, "doctrines"),
             _ => (Job::Briefing, "notes"),
         };
         self.lost_pending = Some(what);
@@ -6120,6 +6203,23 @@ impl Editor {
         match sent {
             Sent::Vocabulary { round } if *round == self.round => {
                 self.vocabulary_failed = Some(failed());
+            }
+            // A Steward already drawn stays drawn; the refusal is the status line's.
+            Sent::OwnSteward { round }
+                if *round == self.round && !matches!(self.own_steward, OwnSteward::Read(_)) =>
+            {
+                self.own_steward = OwnSteward::Failed(failed());
+            }
+            // Kept under the Steward only when the call surely changed nothing: the gateway
+            // refused it, or it was never sent. A call whose answer was lost may have been
+            // taken, which the lost write's line says (`write_lost`).
+            Sent::PatchDoctrine(_) | Sent::SaveDoctrine { .. }
+                if matches!(
+                    refuser,
+                    Refuser::Gateway | Refuser::TooLarge | Refuser::SendFailed
+                ) =>
+            {
+                self.doctrine_refusal = Some((field_key.to_owned(), detail.to_owned()));
             }
             Sent::Beacon { .. } => {
                 self.beacon = None;
@@ -6303,7 +6403,12 @@ pub struct UnfinishedCalls {
 const fn writes(sent: &Sent) -> bool {
     matches!(
         sent,
-        Sent::Submit { .. } | Sent::Notes { .. } | Sent::SaveDraft | Sent::SaveRote { .. }
+        Sent::Submit { .. }
+            | Sent::Notes { .. }
+            | Sent::SaveDraft
+            | Sent::SaveRote { .. }
+            | Sent::PatchDoctrine(_)
+            | Sent::SaveDoctrine { .. }
     )
 }
 
@@ -6325,6 +6430,492 @@ pub const CLOSED_ON_KEY: &str = "status_call_closed_on";
 /// The string table's key for a call this client did not send because the gateway could not
 /// read one that large, drawn on its rule and in a value field's popup.
 pub const TOO_LARGE_KEY: &str = "status_call_too_large";
+
+/// The gateway's code for a patch made against a doctrine it no longer holds
+/// (`PatchDoctrineRequest.fingerprint`): the Steward is read again.
+pub const STALE_DOCTRINE_CODE: &str = "STALE_SNAPSHOT";
+
+/// The gateway's code for a seat no Steward advises by a doctrine of its own: `get_steward`'s
+/// answer, never a refused call.
+pub const NO_STEWARD_CODE: &str = "NOT_FOUND";
+
+/// What the editor knows of the seat's own Steward (M4's `stew1`).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum OwnSteward {
+    /// Not read yet this match.
+    #[default]
+    Unread,
+    /// As the gateway last answered it.
+    Read(StewardList),
+    /// No Steward advises this seat by a doctrine of its own: the gateway's words.
+    None(String),
+    /// The read was refused, or its answer could not be read, before any was taken.
+    Failed(ReadFailed),
+}
+
+/// One JSON Patch to the Steward, as queued and as sent: kept whole for a connection that
+/// drops before the answer.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrinePatch {
+    /// The patch, composed from the gateway's pointers or handed back by it.
+    pub patch: String,
+    /// The doctrine's fingerprint the patch was made against.
+    pub fingerprint: String,
+    /// A patch an earlier answer handed back to undo an edit.
+    pub undo: bool,
+    /// Sent again after its answer was lost, so it may have landed the first time.
+    pub resent: bool,
+}
+
+/// A patch that undoes one edit of the Steward, and the fingerprint it is valid against.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DoctrineUndo {
+    /// The patch, as `patch_doctrine` handed it back.
+    pub patch: String,
+    /// The doctrine's fingerprint after the edit it undoes.
+    pub fingerprint: String,
+}
+
+impl Editor {
+    /// The seat's own Steward, as last read (M4's `stew1`).
+    #[must_use]
+    pub const fn own_steward(&self) -> &OwnSteward {
+        &self.own_steward
+    }
+
+    /// The rendering id of the Steward on screen: what a control drawn from it names back, so
+    /// an edit never lands on a card of another rendering.
+    #[must_use]
+    pub const fn steward_rendering(&self) -> u64 {
+        self.steward_rendering
+    }
+
+    /// The last refusal of an edit or a save of the Steward: its key and detail.
+    #[must_use]
+    pub fn doctrine_refusal(&self) -> Option<&(String, String)> {
+        self.doctrine_refusal.as_ref()
+    }
+
+    /// Whether an edit of the Steward is on hand to undo.
+    #[must_use]
+    pub fn doctrine_undoable(&self) -> bool {
+        !self.doctrine_undo.is_empty()
+    }
+
+    /// Why the Steward takes no edit now: the door is shut or Ready pressed, it has not been
+    /// read, an edit of it is queued or on its way, or a read of it is. `None` when it takes
+    /// one.
+    #[must_use]
+    pub fn steward_blocked(&self) -> Option<RuleEditRefusal> {
+        let editing = self
+            .queue
+            .iter()
+            .any(|job| matches!(job, Job::PatchDoctrine(_)))
+            || matches!(self.in_flight, Some(Sent::PatchDoctrine(_)));
+        let reading = self.queue.contains(&Job::OwnSteward)
+            || matches!(self.in_flight, Some(Sent::OwnSteward { .. }));
+        // `door()`, so a pressed Ready shuts the Steward to new asks as the sent Ready does.
+        if self.door() != Door::Open {
+            Some(RuleEditRefusal::Shut)
+        } else if !matches!(self.own_steward, OwnSteward::Read(_)) {
+            Some(RuleEditRefusal::StewardUnread)
+        } else if editing {
+            Some(RuleEditRefusal::Busy)
+        } else if reading {
+            Some(RuleEditRefusal::StewardReading)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the Steward's controls take a click now ([`Editor::steward_blocked`]).
+    #[must_use]
+    pub fn steward_editable(&self) -> bool {
+        self.steward_blocked().is_none()
+    }
+
+    /// Chip `chip` of the Steward's rendering `rendering` (its pointer `pointer`, as drawn)
+    /// took its `which`th value as sent: a card switched off or on, or its chooser picked. One
+    /// JSON Patch, the op the chip names, at the chip's pointer.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line, asking nothing: the Steward takes no
+    /// edit now or was redrawn since, no such chip or value, a value it holds already, a value
+    /// text that is not JSON, or a chip naming no op.
+    pub fn steward_choose(
+        &mut self,
+        chip: usize,
+        rendering: u64,
+        pointer: &str,
+        which: usize,
+    ) -> Result<(), RuleEditRefusal> {
+        let outcome = self.steward_choice_patch(chip, rendering, pointer, which);
+        self.ask_doctrine_patch(outcome)
+    }
+
+    fn steward_choice_patch(
+        &self,
+        chip: usize,
+        rendering: u64,
+        pointer: &str,
+        which: usize,
+    ) -> Result<(String, String), RuleEditRefusal> {
+        let list = self.steward_drawn(rendering)?;
+        let found = list.chips.get(chip).ok_or(RuleEditRefusal::NoSuchChip)?;
+        if found.pointer != pointer {
+            return Err(RuleEditRefusal::Changed);
+        }
+        let ChipEditor::Choice { values, .. } = &found.editor else {
+            return Err(RuleEditRefusal::NotThisEditor);
+        };
+        let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if *text == found.value_json {
+            return Err(RuleEditRefusal::Unchanged);
+        }
+        // The gateway's own value text, which its contract says is JSON.
+        let value = json::read(text).map_err(|_| RuleEditRefusal::NotJson)?;
+        let patch = rule_list::chip_patch(found.op, &found.pointer, value)
+            .ok_or(RuleEditRefusal::NoPickOp)?;
+        Ok((patch, list.fingerprint.clone()))
+    }
+
+    /// A click on card `card` of the Steward's rendering `rendering` (its pointer `pointer`,
+    /// as drawn): `edit`, one JSON Patch composed from the gateway's pointers, as a rote
+    /// card's is ([`Editor::edit_card`]).
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the Steward takes no edit now or was
+    /// redrawn since, there is no such card, or a move past the end its card stands at.
+    pub fn steward_card(
+        &mut self,
+        card: usize,
+        rendering: u64,
+        pointer: &str,
+        edit: CardEdit,
+    ) -> Result<(), RuleEditRefusal> {
+        let outcome = self.steward_card_patch(card, rendering, pointer, edit);
+        self.ask_doctrine_patch(outcome)
+    }
+
+    fn steward_card_patch(
+        &self,
+        card: usize,
+        rendering: u64,
+        pointer: &str,
+        edit: CardEdit,
+    ) -> Result<(String, String), RuleEditRefusal> {
+        let list = self.steward_drawn(rendering)?;
+        let member = &list
+            .cards
+            .get(card)
+            .ok_or(RuleEditRefusal::NoSuchCard)?
+            .member;
+        if member.pointer != pointer {
+            return Err(RuleEditRefusal::CardChanged);
+        }
+        let neighbour = |sent: &str| {
+            if sent.is_empty() {
+                Err(RuleEditRefusal::AtTheEnd)
+            } else {
+                Ok(sent.to_owned())
+            }
+        };
+        let patch = match edit {
+            CardEdit::Earlier => {
+                rule_list::move_patch(&member.pointer, &neighbour(&member.before)?)
+            }
+            CardEdit::Later => rule_list::move_patch(&member.pointer, &neighbour(&member.after)?),
+            CardEdit::Copy => rule_list::copy_patch(&member.pointer, &member.list),
+            CardEdit::Remove => rule_list::remove_patch(&member.pointer),
+        };
+        Ok((patch, list.fingerprint.clone()))
+    }
+
+    /// Undo the latest edit of the Steward: the patch `patch_doctrine` handed back for it,
+    /// sent unchanged with the fingerprint it is valid against.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the Steward takes no edit now, or no
+    /// edit of it is on hand to undo.
+    pub fn doctrine_undo(&mut self) -> Result<(), RuleEditRefusal> {
+        let outcome = match self.steward_blocked() {
+            Some(blocked) => Err(blocked),
+            None => self
+                .doctrine_undo
+                .last()
+                .map(|undo| (undo.patch.clone(), undo.fingerprint.clone()))
+                .ok_or(RuleEditRefusal::NothingToUndo),
+        };
+        match outcome {
+            Ok((patch, fingerprint)) => {
+                self.doctrine_refusal = None;
+                self.queue.push_back(Job::PatchDoctrine(DoctrinePatch {
+                    patch,
+                    fingerprint,
+                    undo: true,
+                    resent: false,
+                }));
+                self.say("doctrine_undoing", "");
+                Ok(())
+            }
+            Err(refusal) => Err(self.refuse_rule_edit(refusal)),
+        }
+    }
+
+    /// Save the Steward as the gateway holds it to the player's own library as `id`, titled
+    /// `title`, both as typed (`save_doctrine`): whether each is one, and whether the library
+    /// takes it, are the gateway's.
+    ///
+    /// # Errors
+    ///
+    /// A [`RuleEditRefusal`], said on the status line: the door is shut or the Steward has not
+    /// been read.
+    pub fn save_doctrine(&mut self, id: &str, title: &str) -> Result<(), RuleEditRefusal> {
+        let blocked = match self.steward_blocked() {
+            Some(RuleEditRefusal::Busy) | None => None,
+            Some(other) => Some(other),
+        };
+        if let Some(refusal) = blocked {
+            return Err(self.refuse_rule_edit(refusal));
+        }
+        self.doctrine_refusal = None;
+        self.queue.push_back(Job::SaveDoctrine {
+            id: id.to_owned(),
+            title: title.to_owned(),
+        });
+        self.say("saving_doctrine", id);
+        Ok(())
+    }
+
+    /// The Steward on screen, when it is the rendering `rendering` and takes an edit now.
+    fn steward_drawn(&self, rendering: u64) -> Result<&StewardList, RuleEditRefusal> {
+        if let Some(blocked) = self.steward_blocked() {
+            return Err(blocked);
+        }
+        if rendering != self.steward_rendering {
+            return Err(RuleEditRefusal::Changed);
+        }
+        match &self.own_steward {
+            OwnSteward::Read(list) => Ok(list),
+            OwnSteward::Unread | OwnSteward::None(_) | OwnSteward::Failed(_) => {
+                Err(RuleEditRefusal::StewardUnread)
+            }
+        }
+    }
+
+    /// Queue a composed patch of the Steward, or say why none goes out.
+    fn ask_doctrine_patch(
+        &mut self,
+        outcome: Result<(String, String), RuleEditRefusal>,
+    ) -> Result<(), RuleEditRefusal> {
+        match outcome {
+            Ok((patch, fingerprint)) => {
+                self.doctrine_refusal = None;
+                self.queue.push_back(Job::PatchDoctrine(DoctrinePatch {
+                    patch,
+                    fingerprint,
+                    undo: false,
+                    resent: false,
+                }));
+                self.say("doctrine_patching", "");
+                Ok(())
+            }
+            Err(refusal) => Err(self.refuse_rule_edit(refusal)),
+        }
+    }
+
+    /// A call of the player's library or Steward the connection dropped before its answer: the
+    /// Steward's read and a patch of it are asked again (the patch's fingerprint makes it land
+    /// once); a save, a rote's or a doctrine's, is never sent again.
+    fn library_dropped(&mut self, sent: Sent) {
+        match sent {
+            // Never sent again: the rote may be saved. The vocabulary says whether it is, and
+            // the status line says so until it has.
+            Sent::SaveRote { name } => {
+                self.say("rote_maybe_saved", &name);
+                self.lost_pending = Some("rotes");
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_front(Job::Vocabulary);
+                }
+            }
+            Sent::OwnSteward { round } => {
+                if round == self.round {
+                    self.queue.push_front(Job::OwnSteward);
+                }
+            }
+            // Sent again: a patch that landed is refused as made against another doctrine, and
+            // the Steward is read again (`refused`), so it never lands twice. Behind a shut
+            // door it is not sent again, and the line says it may have landed.
+            Sent::PatchDoctrine(patch) => {
+                if self.door() == Door::Open {
+                    self.queue.push_front(Job::PatchDoctrine(DoctrinePatch {
+                        resent: true,
+                        ..patch
+                    }));
+                } else {
+                    // Nothing reads the Steward again until the next Lull, whose read says
+                    // what it holds (`lost_steward_read`).
+                    self.say("doctrine_maybe_patched_shut", "");
+                    self.lost_writes = self.lost_writes.saturating_add(1);
+                    self.lost_pending = Some("steward");
+                }
+            }
+            // Never sent again: the doctrine may be saved. The vocabulary lists the player's
+            // doctrines, and the status line says so until it has been read.
+            Sent::SaveDoctrine { id } => {
+                self.say("doctrine_maybe_saved", &id);
+                self.lost_pending = Some("doctrines");
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_front(Job::Vocabulary);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `get_steward`, asked in this round.
+    fn own_steward_call(&mut self) -> Call {
+        let round = self.round;
+        self.send(
+            Sent::OwnSteward { round },
+            "get_steward",
+            object(Vec::new()),
+        )
+    }
+
+    /// `patch_doctrine`: one JSON Patch against the fingerprint it was made against.
+    fn patch_doctrine_call(&mut self, patch: DoctrinePatch) -> Call {
+        let params = object(vec![
+            ("json_patch", Json::String(patch.patch.clone())),
+            ("fingerprint", Json::String(patch.fingerprint.clone())),
+        ]);
+        self.send(Sent::PatchDoctrine(patch), "patch_doctrine", params)
+    }
+
+    /// `save_doctrine`: the Steward to the player's library as `id`, titled `title`.
+    fn save_doctrine_call(&mut self, id: String, title: String) -> Call {
+        let params = object(vec![
+            ("doctrine_id", Json::String(id.clone())),
+            ("title", Json::String(title)),
+        ]);
+        self.send(Sent::SaveDoctrine { id }, "save_doctrine", params)
+    }
+
+    /// The answer of a call of the player's library or Steward.
+    fn settle_library(&mut self, sent: &Sent, result: &Json) -> Result<(), BridgeError> {
+        match sent {
+            Sent::SaveRote { .. } => {
+                let response: SaveRoteResponse =
+                    json::decode_json(&body(result, "gp.api.v1.SaveRoteResponse"))?;
+                // The vocabulary again, so "Install a rote" lists it.
+                if !self.queue.contains(&Job::Vocabulary) {
+                    self.queue.push_back(Job::Vocabulary);
+                }
+                self.say("rote_saved", &response.rote_id);
+            }
+            Sent::OwnSteward { round } => match steward::steward_list_of(result) {
+                Ok(list) => {
+                    self.take_read_steward(list);
+                    // A lost `patch_doctrine` is read back here: the Steward as the gateway
+                    // holds it.
+                    self.lost_resolved("steward");
+                }
+                Err(error) => {
+                    if *round == self.round && !matches!(self.own_steward, OwnSteward::Read(_)) {
+                        self.own_steward =
+                            OwnSteward::Failed(ReadFailed::Unreadable(error.to_string()));
+                    }
+                    return Err(error);
+                }
+            },
+            Sent::PatchDoctrine(patch) => {
+                let undo = patch.undo;
+                let (list, inverse) = steward::patched_of(result)?;
+                if undo {
+                    self.doctrine_undo.pop();
+                } else {
+                    self.doctrine_undo.push(DoctrineUndo {
+                        patch: inverse,
+                        fingerprint: list.fingerprint.clone(),
+                    });
+                    self.bound_doctrine_undo();
+                }
+                let doctrine = list.title.clone();
+                self.take_steward(list);
+                self.doctrine_refusal = None;
+                self.say(
+                    if undo {
+                        "doctrine_undone"
+                    } else {
+                        "doctrine_patched"
+                    },
+                    &doctrine,
+                );
+            }
+            Sent::SaveDoctrine { .. } => {
+                let id = steward::saved_of(result)?;
+                self.doctrine_refusal = None;
+                self.say("doctrine_saved", &id);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// A Steward read with no gateway behind it, put on screen as an answer's is: what the
+    /// bridge's hostless reader draws for the client check. With no gateway there is no Lull
+    /// to edit it in, so the door is shut and no control takes a click.
+    pub(crate) fn show_steward(&mut self, list: StewardList) {
+        self.door = Door::Ended;
+        self.take_steward(list);
+    }
+
+    /// The Steward's Undo history within [`UNDO_ROOM_BYTES`], as the rule list's is: its
+    /// oldest entries go first, each counted ([`Editor::doctrine_undo_forgotten`]), and the
+    /// newest stays however large, so the edit just made can always be undone.
+    fn bound_doctrine_undo(&mut self) {
+        let held = |undo: &DoctrineUndo| undo.patch.len().saturating_add(undo.fingerprint.len());
+        let mut total = self
+            .doctrine_undo
+            .iter()
+            .fold(0_usize, |sum, undo| sum.saturating_add(held(undo)));
+        while total > UNDO_ROOM_BYTES && self.doctrine_undo.len() > 1 {
+            let gone = self.doctrine_undo.remove(0);
+            total = total.saturating_sub(held(&gone));
+            self.doctrine_forgot_for_room = self.doctrine_forgot_for_room.saturating_add(1);
+        }
+    }
+
+    /// The Steward's Undo entries let go for room since the editor began.
+    #[must_use]
+    pub const fn doctrine_undo_forgotten(&self) -> u64 {
+        self.doctrine_forgot_for_room
+    }
+
+    /// A read's Steward (`get_steward`), put on screen: an Undo history made against another
+    /// doctrine is dropped, and so is a refusal the read has answered.
+    fn take_read_steward(&mut self, list: StewardList) {
+        if self
+            .doctrine_undo
+            .last()
+            .is_some_and(|undo| undo.fingerprint != list.fingerprint)
+        {
+            self.doctrine_undo.clear();
+        }
+        self.doctrine_refusal = None;
+        self.take_steward(list);
+    }
+
+    /// An answer's Steward, put on screen as a new rendering.
+    fn take_steward(&mut self, list: StewardList) {
+        self.own_steward = OwnSteward::Read(list);
+        self.steward_rendering = self.steward_rendering.wrapping_add(1);
+        self.touch();
+    }
+}
 
 /// The job a call was sent for, when an answer to it may be a value field's to say.
 fn sent_job(sent: &Sent) -> Option<&Job> {
@@ -6831,6 +7422,17 @@ mod tests {
     use super::*;
 
     const EXPAND_EAST: &str = include_str!("../../../examples/playbooks/expand_east.jsonc");
+
+    /// The fingerprint of the Steward in the gateway's golden `get_steward` answer.
+    const FIXTURE_FINGERPRINT: &str = "039c2e80e3e05fc0";
+
+    /// The seat's own Steward as `get_steward` answers it: the gateway's golden's `result`.
+    fn own_steward() -> Json {
+        read(include_str!("../../../godot/fixtures/own_steward.json"))
+            .get("result")
+            .cloned()
+            .expect("a result")
+    }
 
     fn read(text: &str) -> Json {
         json::read(text).expect("json")
@@ -7376,6 +7978,12 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 return;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -7523,6 +8131,12 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -7635,6 +8249,12 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 return;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -7862,7 +8482,10 @@ mod tests {
             | RuleEditRefusal::NoSuchCard
             | RuleEditRefusal::AtTheEnd
             | RuleEditRefusal::CardChanged
-            | RuleEditRefusal::NotARote => refusal,
+            | RuleEditRefusal::NotARote
+            | RuleEditRefusal::StewardUnread
+            | RuleEditRefusal::NothingToUndo
+            | RuleEditRefusal::StewardReading => refusal,
         };
         for refusal in [
             RuleEditRefusal::Shut,
@@ -7901,6 +8524,9 @@ mod tests {
             RuleEditRefusal::AtTheEnd,
             RuleEditRefusal::CardChanged,
             RuleEditRefusal::NotARote,
+            RuleEditRefusal::StewardUnread,
+            RuleEditRefusal::NothingToUndo,
+            RuleEditRefusal::StewardReading,
         ] {
             let key = format!("\"status_rule_refused_{}\":", listed(refusal).name());
             assert!(STRINGS.contains(&key), "strings.gd has no {key}");
@@ -8241,6 +8867,12 @@ mod tests {
                 assert!(editor.answered(Ok(&bad)).is_err(), "the client refuses it");
                 continue;
             }
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -8518,6 +9150,12 @@ mod tests {
                 break;
             };
             asked.push(call.method);
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -8777,6 +9415,12 @@ mod tests {
                 return asked;
             };
             asked.push(call.method);
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 let _ = editor.answered(steward);
                 continue;
@@ -9058,6 +9702,9 @@ mod tests {
                 break;
             };
             match call.method {
+                "get_steward" => {
+                    let _ = editor.answered(Ok(&own_steward()));
+                }
                 "get_steward_draft" => {
                     let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
                 }
@@ -9122,6 +9769,9 @@ mod tests {
                     break;
                 };
                 match call.method {
+                    "get_steward" => {
+                        let _ = editor.answered(Ok(&own_steward()));
+                    }
                     "get_steward_draft" => {
                         let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
                     }
@@ -9304,6 +9954,12 @@ mod tests {
                 break;
             };
             methods.push(call.method);
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -9554,6 +10210,397 @@ mod tests {
         assert_eq!(editor.status().key, "lost_rotes_read");
     }
 
+    /// An editor whose Lull has opened and whose reads are answered, the seat's own Steward
+    /// among them (M4's `stew1`).
+    fn with_steward() -> Editor {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        drain(&mut editor, r#"{"drafts":[]}"#);
+        assert!(
+            matches!(editor.own_steward(), OwnSteward::Read(_)),
+            "{:?}",
+            editor.own_steward()
+        );
+        editor
+    }
+
+    /// The Steward on screen.
+    fn steward_on_screen(editor: &Editor) -> StewardList {
+        match editor.own_steward() {
+            OwnSteward::Read(list) => list.clone(),
+            other => panic!("no Steward on screen: {other:?}"),
+        }
+    }
+
+    /// A `patch_doctrine` answer: the fixture's Steward, its fingerprint `fingerprint`, and
+    /// the patch that undoes the edit.
+    fn doctrine_patched(fingerprint: &str, inverse: &str) -> Json {
+        let mut answer = own_steward();
+        if let Json::Object(entries) = &mut answer {
+            for (name, value) in entries.iter_mut() {
+                if let (&mut Json::Object(ref mut steward), "steward") =
+                    (&mut *value, name.as_str())
+                {
+                    for (field, held) in steward.iter_mut() {
+                        if field == "fingerprint" {
+                            *held = Json::String(fingerprint.to_owned());
+                        }
+                    }
+                }
+            }
+            entries.push((
+                "inverse_json_patch".to_owned(),
+                Json::String(inverse.to_owned()),
+            ));
+        }
+        answer
+    }
+
+    /// **The Steward's chips and cards** (M4's `stew1`, decisions-log item 318 (1) to (3)): a
+    /// chip's value is one patch at its pointer with the op it names, made against the
+    /// fingerprint drawn; a card's move is one `move` onto the neighbour sent; each answer
+    /// redraws the Steward and keeps the patch that undoes it, which Undo sends back unchanged.
+    #[test]
+    fn a_stewards_chip_and_card_are_one_patch_each_and_undo_sends_the_gateways_inverse() {
+        let mut editor = with_steward();
+        let list = steward_on_screen(&editor);
+        let rendering = editor.steward_rendering();
+        let kind = list
+            .chips
+            .iter()
+            .position(|chip| chip.pointer == "/cards/4/play/cover_seam/choose/kind")
+            .expect("the chooser");
+        assert_eq!(
+            editor.steward_choose(kind, rendering, "/cards/4/play/cover_seam/choose/kind", 0),
+            Err(RuleEditRefusal::Unchanged)
+        );
+        assert_eq!(
+            editor.steward_choose(
+                kind,
+                rendering.wrapping_add(1),
+                "/cards/4/play/cover_seam/choose/kind",
+                1
+            ),
+            Err(RuleEditRefusal::Changed)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(
+            editor.steward_choose(kind, rendering, "/cards/4/play/cover_seam/choose/kind", 1),
+            Ok(())
+        );
+        assert_eq!(
+            editor.steward_card(10, rendering, "/cards/4", CardEdit::Earlier),
+            Err(RuleEditRefusal::Busy),
+            "one edit of the Steward at a time"
+        );
+        let call = editor.next_call(false).expect("the patch");
+        assert_eq!(call.method, "patch_doctrine");
+        let sent = json::write(&call.params);
+        assert!(
+            sent.contains(r#""fingerprint": "039c2e80e3e05fc0""#),
+            "{sent}"
+        );
+        assert!(sent.contains("replace"), "{sent}");
+        assert!(sent.contains("RICHEST"), "{sent}");
+        editor
+            .answered(Ok(&doctrine_patched(
+                "1111111111111111",
+                "[{\"op\":\"replace\"}]",
+            )))
+            .expect("reads");
+        assert_eq!(editor.status().key, "doctrine_patched");
+        assert!(editor.doctrine_undoable());
+        assert_ne!(editor.steward_rendering(), rendering, "redrawn");
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(10, rendering, "/cards/4", CardEdit::Later),
+            Err(RuleEditRefusal::AtTheEnd)
+        );
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/4", CardEdit::Later),
+            Err(RuleEditRefusal::CardChanged)
+        );
+        assert_eq!(
+            editor.steward_card(10, rendering, "/cards/4", CardEdit::Earlier),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the move");
+        let sent = json::write(&call.params);
+        assert!(sent.contains("move"), "{sent}");
+        assert!(
+            sent.contains(r#""fingerprint": "1111111111111111""#),
+            "{sent}"
+        );
+        editor
+            .answered(Ok(&doctrine_patched(
+                "2222222222222222",
+                "[{\"op\":\"move\"}]",
+            )))
+            .expect("reads");
+
+        // Undo sends the latest inverse, against the fingerprint it is valid against.
+        assert_eq!(editor.doctrine_undo(), Ok(()));
+        let call = editor.next_call(false).expect("the undo");
+        assert_eq!(call.method, "patch_doctrine");
+        let sent = json::write(&call.params);
+        assert!(
+            sent.contains(r#""fingerprint": "2222222222222222""#),
+            "{sent}"
+        );
+        assert!(sent.contains(r#"\"op\":\"move\""#), "{sent}");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert_eq!(editor.status().key, "doctrine_undone");
+        assert_eq!(editor.doctrine_undo(), Ok(()));
+        let call = editor.next_call(false).expect("the second undo");
+        assert!(json::write(&call.params).contains(r#"\"op\":\"replace\""#));
+        editor
+            .answered(Ok(&doctrine_patched(FIXTURE_FINGERPRINT, "[]")))
+            .expect("reads");
+        assert!(!editor.doctrine_undoable());
+        assert_eq!(editor.doctrine_undo(), Err(RuleEditRefusal::NothingToUndo));
+        assert_eq!(editor.status().key, "rule_refused_nothing_to_undo");
+    }
+
+    /// **A patch made against another doctrine** (decisions-log item 318 (2) and (6)): the
+    /// gateway's refusal changes nothing, clears the Undo history and reads the Steward again;
+    /// a patch whose answer is lost is sent again whole, and a save whose answer is lost is
+    /// never sent again.
+    #[test]
+    fn a_stale_patch_reads_the_steward_again_and_a_lost_save_is_never_resent() {
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        let call = editor.next_call(false).expect("the copy");
+        let first = json::write(&call.params);
+        editor.dropped();
+        let again = editor.next_call(false).expect("the copy, again");
+        assert_eq!(again.method, "patch_doctrine");
+        assert_eq!(json::write(&again.params), first, "sent again whole");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert!(editor.doctrine_undoable());
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Remove),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        let _ = editor.answered(Err((STALE_DOCTRINE_CODE, "the doctrine changed")));
+        assert_eq!(editor.status().key, "doctrine_moved");
+        assert!(
+            !editor.doctrine_undoable(),
+            "the history named another doctrine"
+        );
+        assert_eq!(
+            editor.refusals(),
+            0,
+            "the gateway's answer, not a refused call"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "get_steward");
+        editor.answered(Ok(&own_steward())).expect("reads");
+
+        assert_eq!(editor.save_doctrine("my.watch", "My watch"), Ok(()));
+        assert_eq!(editor.status().key, "saving_doctrine");
+        let call = editor.next_call(false).expect("the save");
+        assert_eq!(call.method, "save_doctrine");
+        let sent = json::write(&call.params);
+        assert!(sent.contains(r#""doctrine_id": "my.watch""#), "{sent}");
+        assert!(sent.contains(r#""title": "My watch""#), "{sent}");
+        editor.dropped();
+        assert_eq!(editor.status().key, "doctrine_maybe_saved");
+        assert_eq!(method_of(editor.next_call(false)), "get_vocabulary");
+        editor
+            .answered(Ok(&read(r#"{"families":[]}"#)))
+            .expect("reads");
+        assert_eq!(editor.status().key, "lost_doctrines_read");
+        assert!(
+            editor.next_call(false).is_none(),
+            "the save is never sent again"
+        );
+    }
+
+    /// **A Steward drawn with no gateway behind it takes no click** (the client check's
+    /// hostless reader, `Bridge::editor_own_steward_of_response`).
+    #[test]
+    fn a_steward_shown_with_no_gateway_takes_no_edit() {
+        let mut editor = Editor::default();
+        editor.show_steward(steward::steward_list_of(&own_steward()).expect("a Steward"));
+        assert_eq!(editor.steward_blocked(), Some(RuleEditRefusal::Shut));
+        assert!(!editor.steward_editable());
+    }
+
+    /// **A resent patch refused as stale may have landed** (the review of M4's `stew1`): the
+    /// line says so rather than "not applied", the Steward is read again, and a read showing
+    /// another doctrine drops the Undo history made against the one before.
+    #[test]
+    fn a_resent_patch_refused_as_stale_is_said_as_possibly_made() {
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        editor
+            .answered(Ok(&doctrine_patched("1111111111111111", "[]")))
+            .expect("reads");
+        assert!(editor.doctrine_undoable());
+
+        let rendering = editor.steward_rendering();
+        assert_eq!(
+            editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+            Ok(())
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        editor.dropped();
+        assert_eq!(
+            editor.steward_blocked(),
+            Some(RuleEditRefusal::Busy),
+            "the patch is queued again"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+        let _ = editor.answered(Err((STALE_DOCTRINE_CODE, "the doctrine changed")));
+        assert_eq!(editor.status().key, "doctrine_maybe_patched");
+        assert_eq!(editor.refusals(), 0);
+        assert_eq!(
+            editor.steward_blocked(),
+            Some(RuleEditRefusal::StewardReading),
+            "the read is queued"
+        );
+        assert_eq!(method_of(editor.next_call(false)), "get_steward");
+        editor.answered(Ok(&own_steward())).expect("reads");
+        assert!(!editor.doctrine_undoable(), "made against another doctrine");
+        assert_eq!(editor.steward_blocked(), None);
+    }
+
+    /// **A read after a lost patch keeps the Undo history only for the doctrine it was made
+    /// against** (the delta review of M4's `stew1`): a patch whose answer is lost is read back,
+    /// and a read showing another doctrine drops the history, one showing the same keeps it.
+    #[test]
+    fn a_read_after_a_lost_patch_keeps_undo_only_for_the_same_doctrine() {
+        for (landed, kept) in [("1111111111111111", false), (FIXTURE_FINGERPRINT, true)] {
+            let mut editor = with_steward();
+            let rendering = editor.steward_rendering();
+            assert_eq!(
+                editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+                Ok(())
+            );
+            assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+            editor
+                .answered(Ok(&doctrine_patched(landed, "[]")))
+                .expect("reads");
+            let rendering = editor.steward_rendering();
+            assert_eq!(
+                editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+                Ok(())
+            );
+            assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+            let _ = editor.unfinished(Cause::ClosedOn, "the link closed");
+            assert_eq!(editor.status().key, "call_maybe_taken");
+            assert_eq!(
+                editor.steward_blocked(),
+                Some(RuleEditRefusal::StewardReading)
+            );
+            assert_eq!(method_of(editor.next_call(false)), "get_steward");
+            editor.answered(Ok(&own_steward())).expect("reads");
+            assert_eq!(editor.doctrine_undoable(), kept, "landed as {landed}");
+            assert_eq!(editor.status().key, "lost_steward_read");
+        }
+    }
+
+    /// **The Steward's Undo history is bounded as the rule list's** (the delta review of M4's
+    /// `stew1`): past [`UNDO_ROOM_BYTES`] the oldest entries go, each counted, and the newest
+    /// stays however large.
+    #[test]
+    fn the_stewards_undo_history_keeps_its_room_and_its_newest_entry() {
+        let mut editor = with_steward();
+        let quarter = UNDO_ROOM_BYTES.checked_div(4).expect("a room");
+        for _ in 0..6 {
+            editor.doctrine_undo.push(DoctrineUndo {
+                patch: "x".repeat(quarter),
+                fingerprint: FIXTURE_FINGERPRINT.to_owned(),
+            });
+            editor.bound_doctrine_undo();
+        }
+        assert_eq!(editor.doctrine_undo.len(), 3);
+        assert_eq!(editor.doctrine_undo_forgotten(), 3);
+        editor.doctrine_undo.push(DoctrineUndo {
+            patch: "x".repeat(UNDO_ROOM_BYTES.saturating_add(1)),
+            fingerprint: FIXTURE_FINGERPRINT.to_owned(),
+        });
+        editor.bound_doctrine_undo();
+        assert_eq!(editor.doctrine_undo.len(), 1, "the newest stays");
+        assert_eq!(editor.doctrine_undo_forgotten(), 6);
+        assert!(editor.doctrine_undoable());
+    }
+
+    /// **A seat with no Steward of its own** (the review of M4's `stew1`): the gateway's
+    /// `NOT_FOUND` is the read's answer, drawn in its words, never a refused call.
+    #[test]
+    fn a_seat_with_no_steward_of_its_own_is_told_and_not_refused() {
+        let mut editor = loaded(EXPAND_EAST);
+        editor.lull_opened(1);
+        for _ in 0..32 {
+            let Some(call) = editor.next_call(false) else {
+                break;
+            };
+            if call.method == "get_steward" {
+                let _ = editor.answered(Err((NO_STEWARD_CODE, "no Steward advises this seat")));
+                continue;
+            }
+            if call.method == "get_steward_draft" {
+                let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
+                continue;
+            }
+            let answer = match call.method {
+                "list_drafts" => read(r#"{"drafts":[]}"#),
+                "get_briefing" => read(r#"{"notes":""}"#),
+                "list_templates" => read(r#"{"templates":[]}"#),
+                "get_vocabulary" => read(r#"{"families":[]}"#),
+                "get_map_summary" => read(r#"{"features":[]}"#),
+                _ => quick_report("", true),
+            };
+            let _ = editor.answered(Ok(&answer));
+        }
+        assert_eq!(
+            editor.own_steward(),
+            &OwnSteward::None("no Steward advises this seat".to_owned())
+        );
+        assert_eq!(editor.refusals(), 0);
+        assert_ne!(editor.status().key, "gateway_refused");
+        assert_eq!(
+            editor.steward_blocked(),
+            Some(RuleEditRefusal::StewardUnread)
+        );
+    }
+
+    /// **The Steward takes no edit unread or behind a shut door** (decisions-log item 318 (1)).
+    #[test]
+    fn an_unread_steward_takes_no_edit() {
+        let mut editor = loaded(EXPAND_EAST);
+        assert_eq!(
+            editor.steward_card(0, 0, "/cards/0", CardEdit::Copy),
+            Err(editor.steward_blocked().expect("blocked"))
+        );
+        assert!(editor.save_doctrine("a", "b").is_err());
+        while let Some(call) = editor.next_call(false) {
+            assert!(
+                !matches!(call.method, "patch_doctrine" | "save_doctrine"),
+                "{}",
+                call.method
+            );
+            let _ = editor.answered(Ok(&quick_report("", true)));
+        }
+    }
+
     #[test]
     fn a_missed_round_does_not_reopen_an_older_playbook_as_last_rounds() {
         let mut editor = loaded(EXPAND_EAST);
@@ -9608,6 +10655,12 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -9875,6 +10928,12 @@ mod tests {
             if call.method == "list_templates" {
                 return;
             }
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -9937,6 +10996,12 @@ mod tests {
                 let Some(call) = editor.next_call(false) else {
                     return asked;
                 };
+                if call.method == "get_steward" {
+                    editor
+                        .answered(Ok(&own_steward()))
+                        .expect("the Steward's read");
+                    continue;
+                }
                 if call.method == "get_steward_draft" {
                     // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                     editor
@@ -10094,6 +11159,12 @@ mod tests {
     /// Answers every call the editor owes, so a test can go on with an idle editor.
     fn drain_checks(editor: &mut Editor) {
         while let Some(call) = editor.next_call(false) {
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -10554,6 +11625,12 @@ mod tests {
                 vocabulary(editor);
                 continue;
             }
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor
@@ -10763,6 +11840,12 @@ mod tests {
             let Some(call) = editor.next_call(false) else {
                 break;
             };
+            if call.method == "get_steward" {
+                editor
+                    .answered(Ok(&own_steward()))
+                    .expect("the Steward's read");
+                continue;
+            }
             if call.method == "get_steward_draft" {
                 // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
                 editor

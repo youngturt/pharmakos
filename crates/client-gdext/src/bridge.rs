@@ -2130,6 +2130,114 @@ impl PharmakosBridge {
         )
     }
 
+    /// A `get_steward` answer's text read with no gateway behind it, as the panel's
+    /// `own_steward` key draws it (M4's `stew1`): what the client check draws from a fixture.
+    /// A refused or unreadable answer is `{state: failed, failed: unreadable, detail}`. No
+    /// door is open behind it, so its controls take no click.
+    #[func]
+    fn editor_own_steward_of_response(&mut self, text: GString) -> VarDictionary {
+        let mut editor = crate::editor::Editor::default();
+        match crate::steward::steward_list_of_text(&text.to_string()) {
+            Ok(list) => {
+                editor.show_steward(list);
+                crate::editor_view::own_steward_dictionary(&editor)
+            }
+            Err(error) => {
+                let mut out = crate::editor_view::own_steward_dictionary(&editor);
+                out.set(&"state".to_variant(), &"failed".to_variant());
+                out.set(&"failed".to_variant(), &"unreadable".to_variant());
+                out.set(&"detail".to_variant(), &error.to_string().to_variant());
+                out
+            }
+        }
+    }
+
+    /// Chip `chip` of the Steward's rendering `rendering` (drawn with `pointer`) took its
+    /// `which`th value as sent: one `patch_doctrine` (M4's `stew1`). `false` when nothing was
+    /// asked: the refusal is on the status line.
+    #[func]
+    fn editor_steward_choose(
+        &mut self,
+        chip: i64,
+        rendering: i64,
+        pointer: GString,
+        which: i64,
+    ) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let pointer = pointer.to_string();
+        self.panics.guard_or("editor_steward_choose", false, || {
+            let editor = rig.editor_mut();
+            match (
+                usize::try_from(chip),
+                u64::try_from(rendering),
+                usize::try_from(which),
+            ) {
+                (Ok(chip), Ok(rendering), Ok(which)) => editor
+                    .steward_choose(chip, rendering, &pointer, which)
+                    .is_ok(),
+                (Err(_), _, _) => refused(editor, RuleEditRefusal::NoSuchChip),
+                (_, Err(_), _) => refused(editor, RuleEditRefusal::RenderingOutOfRange),
+                (_, _, Err(_)) => refused(editor, RuleEditRefusal::NoSuchValue),
+            }
+        })
+    }
+
+    /// A control of card `card` of the Steward's rendering `rendering` (drawn with `pointer`):
+    /// `edit` (`earlier`, `later`, `copy` or `remove`), one `patch_doctrine`.
+    #[func]
+    fn editor_steward_card(
+        &mut self,
+        card: i64,
+        pointer: GString,
+        rendering: i64,
+        edit: GString,
+    ) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let (pointer, edit) = (pointer.to_string(), edit.to_string());
+        self.panics.guard_or("editor_steward_card", false, || {
+            let editor = rig.editor_mut();
+            match (
+                usize::try_from(card),
+                u64::try_from(rendering),
+                CardEdit::named(&edit),
+            ) {
+                (Ok(card), Ok(rendering), Some(edit)) => {
+                    editor.steward_card(card, rendering, &pointer, edit).is_ok()
+                }
+                (Err(_), _, _) => refused(editor, RuleEditRefusal::NoSuchCard),
+                (_, Err(_), _) => refused(editor, RuleEditRefusal::RenderingOutOfRange),
+                (_, _, None) => refused(editor, RuleEditRefusal::NotThisEditor),
+            }
+        })
+    }
+
+    /// Undo the latest edit of the Steward.
+    #[func]
+    fn editor_doctrine_undo(&mut self) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        self.panics.guard_or("editor_doctrine_undo", false, || {
+            rig.editor_mut().doctrine_undo().is_ok()
+        })
+    }
+
+    /// Save the Steward to the player's own library as `id`, titled `title`, both as typed.
+    #[func]
+    fn editor_save_doctrine(&mut self, id: GString, title: GString) -> bool {
+        let Some(rig) = self.rig.as_mut() else {
+            return false;
+        };
+        let (id, title) = (id.to_string(), title.to_string());
+        self.panics.guard_or("editor_save_doctrine", false, || {
+            rig.editor_mut().save_doctrine(&id, &title).is_ok()
+        })
+    }
+
     /// Keep the playbook on screen as this seat's editor draft.
     #[func]
     fn editor_save_draft(&mut self, label: GString) -> bool {

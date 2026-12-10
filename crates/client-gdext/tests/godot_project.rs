@@ -3316,6 +3316,9 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
             "list_templates_guided.json",
             "list_templates_guided/expected.response.json",
         ),
+        // M4's `stew1`: the Steward the rule list draws, written by the gateway's own test
+        // (`crates/gateway/tests/steward.rs`).
+        ("own_steward.json", "get_steward/expected.response.json"),
     ] {
         let ours = fs::read(godot_dir().join("fixtures").join(copy)).expect("the copy");
         let theirs = fs::read(

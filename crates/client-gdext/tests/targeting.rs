@@ -104,6 +104,22 @@ fn undrafted(frame: &Outgoing) -> String {
     )
 }
 
+/// The seat's own Steward as `get_steward` answers it (M4's `stew1`).
+const OWN_STEWARD: &str = include_str!("../../../godot/fixtures/own_steward.json");
+
+/// The golden's `result` with no `_status` footer, as [`plain`] takes a result.
+fn own_steward_result() -> String {
+    let mut result = json::read(OWN_STEWARD)
+        .expect("the golden")
+        .get("result")
+        .cloned()
+        .expect("a result");
+    if let Json::Object(entries) = &mut result {
+        entries.retain(|(name, _)| name != "_status");
+    }
+    json::write(&result).trim_end().to_owned()
+}
+
 /// An answer to `frame` with `result` and a footer in `phase` of round 1.
 fn plain(frame: &Outgoing, result: &str, phase: &str) -> String {
     let id = json::read(&frame.text)
@@ -205,6 +221,7 @@ fn answer_until(rig: &mut Rig, method: &str, case: &str, phase: &str) {
                     "list_templates" => plain(&frame, r#"{"templates":[]}"#, phase),
                     "get_map_summary" => plain(&frame, r#"{"features":[]}"#, phase),
                     "get_steward_draft" => undrafted(&frame),
+                    "get_steward" => plain(&frame, &own_steward_result(), phase),
                     _ => plain(&frame, "{}", phase),
                 }
             };
@@ -269,6 +286,7 @@ fn the_briefing_golden_is_read_every_lull() {
             "list_templates" => json::read(r#"{"templates":[]}"#).expect("json"),
             "get_map_summary" => result_of("map_summary"),
             "get_vocabulary" => json::read(r#"{"families":[]}"#).expect("json"),
+            "get_steward" => json::read(&own_steward_result()).expect("json"),
             other => panic!("not this test's call: {other}"),
         };
         editor.answered(Ok(&answer)).expect("the golden decodes");

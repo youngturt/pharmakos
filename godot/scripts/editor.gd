@@ -310,6 +310,20 @@ var _this_round_box: VBoxContainer
 var _steward: Label
 var _redraft_button: Button
 var _last_round_button: Button
+## The seat's own Steward (M4's `stew1`): its words, its cards as the rule list draws them, Undo
+## and Save to your library.
+var _own_steward: Label
+var _own_steward_box: VBoxContainer
+var _doctrine_undo_button: Button
+var _doctrine_save_button: Button
+var _doctrine_popup: PopupPanel
+var _doctrine_name: LineEdit
+var _doctrine_title: LineEdit
+## The Steward's chips as last drawn, which a chip click opens the choice menu on.
+var _steward_chips: Array = []
+var _steward_rendering := -1
+## Why the Steward takes no edit, by name ("" when it takes one), as the bridge sent it.
+var _steward_blocked := ""
 var _chips: Label
 var _dormant: CheckBox
 ## Why the box's last click was refused, beside it (S3's `fixp`, P6b finding 9).
@@ -1102,6 +1116,7 @@ func _draw_state(state: Dictionary) -> void:
 	_steward.accessibility_name = _steward.text
 	_redraft_button.disabled = not open
 	_last_round_button.disabled = not open or not steward.get("last_round_listed", false)
+	_draw_own_steward(state.get("own_steward", {}))
 	_draw_chips(state.get("chips", []), state.get("chips_current", false), state.get("has_text", false), unchecked_text(state, "chips"))
 	_draw_attack(state.get("attack_targets", []))
 	_draw_build(state.get("build_targets", []), state.get("planned_turns", []))
@@ -2021,6 +2036,9 @@ func _draw_number_field(field: Dictionary) -> void:
 
 
 func _on_choice(which: int) -> void:
+	if _choice_chip.get("steward", false):
+		bridge.editor_steward_choose(int(_choice_chip.get("index", -1)), int(_choice_chip.get("revision", -1)), String(_choice_chip.get("pointer", "")), which)
+		return
 	bridge.editor_choose(int(_choice_chip.get("index", -1)), int(_choice_chip.get("revision", -1)), String(_choice_chip.get("pointer", "")), which)
 
 
@@ -2087,6 +2105,109 @@ func _draw_notes(state: Dictionary) -> void:
 	var stored := int(state.get("notes_saved", -1))
 	if stored >= 0:
 		_notes_status.text = Strings.text("status_notes_saved", {"detail": stored})
+
+
+## The seat's own Steward (M4's `stew1`), as the bridge's `own_steward`: its words, its cards
+## drawn by `RuleList.fill_steward`, and Undo and Save, each taking a click only while the bridge
+## says the Steward takes an edit. Nothing here reads a card: the words and the chips are sent.
+func _draw_own_steward(steward: Dictionary) -> void:
+	_own_steward.text = own_steward_text(steward)
+	_own_steward.accessibility_name = _own_steward.text
+	var editable: bool = steward.get("editable", false)
+	var rendered := int(steward.get("rendering", -1))
+	if rendered != _steward_rendering and _choice_chip.get("steward", false):
+		_choice_menu.hide()
+	_steward_rendering = rendered
+	_steward_chips = steward.get("chips", [])
+	_steward_blocked = String(steward.get("blocked", ""))
+	RuleList.fill_steward(_own_steward_box, steward, Callable(self, "_on_steward_chip"), Callable(self, "_on_steward_card"))
+	_doctrine_undo_button.disabled = not editable or not steward.get("undoable", false)
+	_doctrine_save_button.disabled = String(steward.get("state", "")) != "read" or String(steward.get("blocked", "")) == "shut"
+
+
+## The Steward's words, by the state the bridge sent.
+static func own_steward_text(steward: Dictionary) -> String:
+	var state := String(steward.get("state", ""))
+	match state:
+		"unread":
+			return Strings.text("own_steward_unread")
+		"none":
+			return Strings.text("own_steward_none", {"detail": steward.get("said", "")})
+		"read":
+			return Strings.text("own_steward_read", {"title": steward.get("title", ""), "doctrine": steward.get("doctrine_id", "")})
+		"failed":
+			return Strings.text("own_steward_" + String(steward.get("failed", "")), {"detail": steward.get("detail", "")})
+	return Strings.text("own_steward_not_drawn", {"detail": state})
+
+
+## A click on one of the Steward's chips: the choice menu on its values, by the gateway's titles.
+func _on_steward_chip(index: int) -> void:
+	# No menu opens while the Steward takes no edit: the bridge's reason is said instead.
+	if _steward_blocked != "":
+		_say_local("status_rule_refused_" + _steward_blocked, {})
+		return
+	if index < 0 or index >= _steward_chips.size():
+		_say_local("status_rule_refused_no_such_chip", {})
+		return
+	var chip: Dictionary = _steward_chips[index]
+	_choice_chip = {"index": index, "revision": _steward_rendering, "pointer": String(chip.get("pointer", "")), "steward": true}
+	_choice_menu.clear()
+	var values: PackedStringArray = chip.get("values", PackedStringArray())
+	var titles: PackedStringArray = chip.get("titles", PackedStringArray())
+	for which in values.size():
+		_choice_menu.add_radio_check_item(titles[which], which)
+		_choice_menu.set_item_checked(which, values[which] == String(chip.get("value_json", "")))
+	_choice_menu.position = Vector2i(get_viewport().get_mouse_position())
+	_choice_menu.popup()
+
+
+## A card's control: the bridge composes the patch from the gateway's pointers.
+func _on_steward_card(card: int, pointer: String, rendering: int, edit: String) -> void:
+	bridge.editor_steward_card(card, pointer, rendering, edit)
+
+
+## Save your Steward to your library: a name and a title asked here; whether each is one, and
+## whether the library takes the doctrine, are the gateway's.
+func _on_save_doctrine() -> void:
+	if _doctrine_popup == null:
+		_doctrine_popup = PopupPanel.new()
+		opaque(_doctrine_popup)
+		var box := VBoxContainer.new()
+		var heading := Label.new()
+		heading.text = Strings.text("doctrine_save_heading")
+		box.add_child(heading)
+		var name_label := Label.new()
+		name_label.text = Strings.text("doctrine_save_name")
+		box.add_child(name_label)
+		_doctrine_name = LineEdit.new()
+		_doctrine_name.custom_minimum_size = Vector2(240, 0)
+		_doctrine_name.accessibility_name = name_label.text
+		box.add_child(_doctrine_name)
+		var title_label := Label.new()
+		title_label.text = Strings.text("doctrine_save_title")
+		box.add_child(title_label)
+		_doctrine_title = LineEdit.new()
+		_doctrine_title.custom_minimum_size = Vector2(240, 0)
+		_doctrine_title.accessibility_name = title_label.text
+		_doctrine_title.text_submitted.connect(func(_typed: String) -> void: _send_doctrine_name())
+		box.add_child(_doctrine_title)
+		var save := Button.new()
+		save.text = Strings.text("doctrine_save_button")
+		save.pressed.connect(_send_doctrine_name)
+		box.add_child(save)
+		_doctrine_popup.add_child(box)
+		add_child(_doctrine_popup)
+	_doctrine_name.text = ""
+	_doctrine_title.text = ""
+	_doctrine_popup.position = Vector2i(get_viewport().get_mouse_position())
+	_doctrine_popup.popup()
+	_doctrine_name.grab_focus()
+
+
+## The name and title typed, sent as typed.
+func _send_doctrine_name() -> void:
+	_doctrine_popup.hide()
+	bridge.editor_save_doctrine(_doctrine_name.text, _doctrine_title.text)
 
 
 ## The seat's own Steward's draft this Lull (M4's `draft2`), as the bridge's `steward_draft`
@@ -2483,6 +2604,17 @@ func _build_panel() -> void:
 	_redraft_button.tooltip_text = Strings.text("redraft_hint")
 	_last_round_button = _button(steward_buttons, "last_round", func() -> void: bridge.editor_open_last_round())
 	_last_round_button.tooltip_text = Strings.text("last_round_hint")
+
+	# The seat's own Steward (M4's `stew1`), under its draft: the cards the draft came from.
+	_heading(column, "own_steward_heading")
+	_own_steward = _label(column)
+	_own_steward_box = VBoxContainer.new()
+	column.add_child(_own_steward_box)
+	var doctrine_buttons := HBoxContainer.new()
+	column.add_child(doctrine_buttons)
+	_doctrine_undo_button = _button(doctrine_buttons, "doctrine_undo", func() -> void: bridge.editor_doctrine_undo())
+	_doctrine_save_button = _button(doctrine_buttons, "doctrine_save", _on_save_doctrine)
+	_doctrine_save_button.tooltip_text = Strings.text("doctrine_save_hint")
 
 	# Below the checks and the route, so the rows and their Fix buttons keep their place at
 	# the panel's top (F1's first-click check clicks them unscrolled).

@@ -488,7 +488,7 @@ pub fn rule_list_of_text(text: &str) -> Result<RuleList, BridgeError> {
 }
 
 /// One chip as the rule list holds it: its text cut from its line at the span sent.
-fn rule_chip(chip: &Chip, lines: &[String]) -> Result<RuleChip, BridgeError> {
+pub(crate) fn rule_chip(chip: &Chip, lines: &[String]) -> Result<RuleChip, BridgeError> {
     let line = index(chip.line, "a chip's line")?;
     let (start, end) = (
         index(chip.start, "a chip's start")?,
@@ -636,7 +636,7 @@ pub(crate) fn op_of(pick_op: i32) -> SlotOp {
 }
 
 /// A wire index as a `usize`.
-fn index(value: u32, what: &str) -> Result<usize, BridgeError> {
+pub(crate) fn index(value: u32, what: &str) -> Result<usize, BridgeError> {
     usize::try_from(value).map_err(|_| BridgeError::Rpc(format!("{what} is {value}")))
 }
 
@@ -648,7 +648,7 @@ fn span(line: &str, start: usize, end: usize) -> Option<String> {
 }
 
 /// Every line cut at the chips on it, in the order they stand.
-fn cut(lines: &[String], chips: &[RuleChip]) -> Result<Vec<Vec<Segment>>, BridgeError> {
+pub(crate) fn cut(lines: &[String], chips: &[RuleChip]) -> Result<Vec<Vec<Segment>>, BridgeError> {
     lines
         .iter()
         .enumerate()

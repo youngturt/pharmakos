@@ -186,6 +186,9 @@ impl Gateway {
         if method == "get_steward_draft" {
             return undrafted(&id);
         }
+        if method == "get_steward" {
+            return own_steward(&id);
+        }
         let result = match method.as_str() {
             name if FIXQ_METHODS.contains(&name) => fixq_answer(name, &params),
             "report_host_clock" => self.report_host_clock(&params),
@@ -413,6 +416,23 @@ fn patched(params: &Json) -> String {
         ),
     ]))
 }
+
+/// The gateway's golden `get_steward` answer, under the call's `id` (M4's `stew1`).
+fn own_steward(id: &str) -> String {
+    let mut answer = json::read(OWN_STEWARD).expect("the golden");
+    if let Json::Object(entries) = &mut answer {
+        for (name, value) in entries.iter_mut() {
+            if name == "id" {
+                *value = Json::Number(id.to_owned());
+            }
+        }
+    }
+    json::write(&answer)
+}
+
+/// The seat's own Steward as `get_steward` answers it (M4's `stew1`): the fixture the client
+/// check draws.
+const OWN_STEWARD: &str = include_str!("../../../../godot/fixtures/own_steward.json");
 
 /// The gateway's answer to `get_steward_draft` when the seat's Steward drafted nothing (M4's
 /// `draft2`): its own `NOT_FOUND` refusal.
