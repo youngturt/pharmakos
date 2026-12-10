@@ -186,6 +186,12 @@ impl Gateway {
         if method == "get_steward_draft" {
             return undrafted(&id);
         }
+        if method == "get_steward" {
+            return format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"result":{}}}"#,
+                OWN_STEWARD.trim_end()
+            );
+        }
         let result = match method.as_str() {
             name if FIXQ_METHODS.contains(&name) => fixq_answer(name, &params),
             "report_host_clock" => self.report_host_clock(&params),
@@ -413,6 +419,10 @@ fn patched(params: &Json) -> String {
         ),
     ]))
 }
+
+/// The seat's own Steward as `get_steward` answers it (M4's `stew1`): the fixture the client
+/// check draws.
+const OWN_STEWARD: &str = include_str!("../../../../godot/fixtures/own_steward.json");
 
 /// The gateway's answer to `get_steward_draft` when the seat's Steward drafted nothing (M4's
 /// `draft2`): its own `NOT_FOUND` refusal.

@@ -16,12 +16,13 @@ use pharmakos_proto::gp::api::v1::VerifyReport;
 use pharmakos_proto::json;
 
 use crate::editor::{
-    Check, Editor, FieldAsk, ReadFailed, Route, Row, RuleEditRefusal, Selector, SizeMeter, Target,
-    Unchecked, UndoForgot, rows_of,
+    Check, Editor, FieldAsk, OwnSteward, ReadFailed, Route, Row, RuleEditRefusal, Selector,
+    SizeMeter, Target, Unchecked, UndoForgot, rows_of,
 };
 use crate::error::BridgeError;
 use crate::rig::{Meter, Recap};
 use crate::rule_list::{ChipEditor, NameKind, RuleChip, RuleList};
+use crate::steward::StewardList;
 use crate::steward_draft::{RoundOpens, StewardDraft};
 use crate::targeting::{
     AttackAim, AttackMark, BuildAnchor, BuildMark, Chip, ChipFeature, FeatureKind, FeatureName,
@@ -329,6 +330,7 @@ fn put_rule_list(state: &mut VarDictionary, editor: &Editor) {
         rule_list_dictionary(editor.rule_list()).to_variant(),
     );
     put("rules_editable", editor.rules_editable().to_variant());
+    put("own_steward", own_steward_dictionary(editor).to_variant());
     // Why the list takes no edit, by its reason's name ("" when it takes one), and the
     // rendering an editor opened now names back (-1 before one).
     // The rendering id is converted as a typed refusal, never saturated: an id GDScript's
@@ -779,6 +781,101 @@ pub(crate) fn steward_draft_dictionary(
     };
     failed_into(&mut out, failed);
     out
+}
+
+/// The seat's own Steward as the rule list draws it (M4's `stew1`): `state` (`unread`, `read`
+/// or `failed`, with `failed` and `detail` as [`failed_into`] writes them), `rendering` (the id
+/// a control names back), `editable` and `blocked` (the refusal's name, `""` when it takes an
+/// edit), `undoable`, `refusal` (`{key, detail}`, empty when none), and for a Steward read
+/// `doctrine_id`, `title`, `lines` (each `{segments}`, its runs `{text, chip}`), `chips`
+/// ([`rule_chip_dictionary`]) and `cards`, each `{pointer, place, line, off, off_chip, chips,
+/// title, has_before, has_after}`, every one as sent.
+pub(crate) fn own_steward_dictionary(editor: &Editor) -> VarDictionary {
+    let mut out = VarDictionary::new();
+    let (state, failed) = match editor.own_steward() {
+        OwnSteward::Unread => ("unread", None),
+        OwnSteward::Read(_) => ("read", None),
+        OwnSteward::Failed(failed) => ("failed", Some(failed)),
+    };
+    out.set(&"state".to_variant(), &state.to_variant());
+    failed_into(&mut out, failed);
+    // As the rule list's: an id GDScript's `int` cannot hold blocks the Steward, a typed
+    // refusal, never saturated, so no control names it back.
+    let (rendering, blocked) = match i64::try_from(editor.steward_rendering()) {
+        Ok(rendering) => (rendering, editor.steward_blocked()),
+        Err(_) => (-1, Some(RuleEditRefusal::RenderingOutOfRange)),
+    };
+    out.set(&"rendering".to_variant(), &rendering.to_variant());
+    out.set(&"editable".to_variant(), &blocked.is_none().to_variant());
+    // `""` is the bridge's word for "takes an edit", as `rules_blocked`'s is.
+    let blocked = match blocked {
+        Some(refusal) => refusal.name(),
+        None => "",
+    };
+    out.set(&"blocked".to_variant(), &blocked.to_variant());
+    out.set(
+        &"undoable".to_variant(),
+        &editor.doctrine_undoable().to_variant(),
+    );
+    let mut refusal = VarDictionary::new();
+    if let Some((key, detail)) = editor.doctrine_refusal() {
+        refusal.set(&"key".to_variant(), &key.to_variant());
+        refusal.set(&"detail".to_variant(), &detail.to_variant());
+    }
+    out.set(&"refusal".to_variant(), &refusal.to_variant());
+    if let OwnSteward::Read(list) = editor.own_steward() {
+        steward_list_into(&mut out, list);
+    }
+    out
+}
+
+fn steward_list_into(out: &mut VarDictionary, list: &StewardList) {
+    out.set(&"doctrine_id".to_variant(), &list.doctrine_id.to_variant());
+    out.set(&"title".to_variant(), &list.title.to_variant());
+    let mut lines = VarArray::new();
+    for segments in &list.segments {
+        let mut runs = VarArray::new();
+        for segment in segments {
+            let mut run = VarDictionary::new();
+            run.set(&"text".to_variant(), &segment.text.to_variant());
+            run.set(&"chip".to_variant(), &index_or_none(segment.chip));
+            runs.push(&run.to_variant());
+        }
+        let mut line = VarDictionary::new();
+        line.set(&"segments".to_variant(), &runs.to_variant());
+        lines.push(&line.to_variant());
+    }
+    out.set(&"lines".to_variant(), &lines.to_variant());
+    let mut chips = VarArray::new();
+    for chip in &list.chips {
+        chips.push(&rule_chip_dictionary(chip).to_variant());
+    }
+    out.set(&"chips".to_variant(), &chips.to_variant());
+    let mut cards = VarArray::new();
+    for card in &list.cards {
+        let mut one = VarDictionary::new();
+        one.set(&"pointer".to_variant(), &card.pointer.to_variant());
+        one.set(&"place".to_variant(), &card.place.to_variant());
+        one.set(&"line".to_variant(), &int_variant(card.line));
+        one.set(&"off".to_variant(), &card.off.to_variant());
+        one.set(&"off_chip".to_variant(), &int_variant(card.off_chip));
+        let mut own = VarArray::new();
+        for chip in &card.chips {
+            own.push(&int_variant(*chip));
+        }
+        one.set(&"chips".to_variant(), &own.to_variant());
+        one.set(&"title".to_variant(), &card.member.title.to_variant());
+        one.set(
+            &"has_before".to_variant(),
+            &(!card.member.before.is_empty()).to_variant(),
+        );
+        one.set(
+            &"has_after".to_variant(),
+            &(!card.member.after.is_empty()).to_variant(),
+        );
+        cards.push(&one.to_variant());
+    }
+    out.set(&"cards".to_variant(), &cards.to_variant());
 }
 
 /// Why a read did not come, under `failed` (`refused` or `unreadable`, `""` when it came or is

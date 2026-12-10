@@ -344,6 +344,7 @@ func _check_the_view(failures: Array[String]) -> void:
 	await _check_the_lobby_after_a_failure(failures)
 	await _check_the_opponents(failures)
 	await _check_the_stewards_draft(failures)
+	_check_the_stewards_rule_list(failures)
 	await _check_the_remembered_line(failures)
 	_check_the_logs(failures)
 	await _check_the_playtest_lobby(failures)
@@ -3364,6 +3365,60 @@ func _check_the_stewards_draft(failures: Array[String]) -> void:
 			failures.append("the lobby's switch, on again, did not reach the bridge")
 	lobby.queue_free()
 	await get_tree().process_frame
+
+
+## **The Steward's rule list** (M4's `stew1`): a `get_steward` answer (the fixture
+## `own_steward.json`, which the crate's tests read too) through the bridge's own decode, drawn by `RuleList.fill_steward` as the panel draws it: one row per card with its
+## switch and its chooser as chips, four controls under each, a move past either end disabled, the
+## words as sent, and no control taking a click with no door open behind it.
+func _check_the_stewards_rule_list(failures: Array[String]) -> void:
+	var bridge := get_node("Bridge")
+	var answer := FileAccess.get_file_as_string("res://fixtures/own_steward.json")
+	var steward: Dictionary = bridge.editor_own_steward_of_response(answer)
+	if String(steward.get("state", "")) != "read" or (steward.get("cards", []) as Array).size() != 2 or (steward.get("chips", []) as Array).size() != 3:
+		failures.append("the Steward was read as %s" % [steward])
+		return
+	var words := EditorPanel.own_steward_text(steward)
+	if words != Strings.text("own_steward_read", {"title": "First watch", "doctrine": "first.watch"}):
+		failures.append("the Steward was said as `%s`" % words)
+	if steward.get("editable", true):
+		failures.append("a Steward with no door open behind it takes a click")
+	var box := VBoxContainer.new()
+	add_child(box)
+	var clicks: Array = []
+	var drew := RuleList.fill_steward(box, steward, func(chip: int) -> void: clicks.append(chip), func(_card: int, _pointer: String, _rendering: int, _edit: String) -> void: clicks.append("card"))
+	if not drew or RuleList.fill_steward(box, steward, func(_chip: int) -> void: pass, func(_a: int, _b: String, _c: int, _d: String) -> void: pass):
+		failures.append("the Steward's list was not drawn once and only once")
+	var rows: Array = []
+	var controls: Array = []
+	for child in box.get_children():
+		if child.has_meta("steward_card"):
+			rows.append(child)
+		elif child.has_meta("steward_controls"):
+			controls.append(child)
+	if rows.size() != 2 or controls.size() != 2:
+		failures.append("the Steward's list drew %d rows and %d control rows, not 2 and 2" % [rows.size(), controls.size()])
+	else:
+		var first_text := (rows[0] as RichTextLabel).get_parsed_text()
+		if first_text != "1. Raid the nearest seam.":
+			failures.append("the Steward's first card reads `%s`" % first_text)
+		for row_controls in controls:
+			for button in (row_controls as HBoxContainer).get_children():
+				if not (button as Button).disabled:
+					failures.append("the Steward's control `%s` takes a click with no door open" % (button as Button).text)
+		var named: PackedStringArray = []
+		for button in (controls[0] as HBoxContainer).get_children():
+			named.append(String((button as Button).get_meta("card_edit")))
+		if named != PackedStringArray(["earlier", "later", "copy", "remove"]):
+			failures.append("the Steward's card controls are %s" % [named])
+	box.queue_free()
+	var unread: Dictionary = bridge.editor_own_steward_of_response(JSON.stringify({"result": {"steward": {"doctrine_id": "d", "cards": []}}}))
+	if String(unread.get("state", "")) != "failed" or String(unread.get("failed", "")) != "unreadable":
+		failures.append("a Steward with no fingerprint was drawn: %s" % [unread])
+	elif not EditorPanel.own_steward_text(unread).begins_with(Strings.text("own_steward_unreadable", {"detail": ""})):
+		failures.append("an unreadable Steward was said as `%s`" % EditorPanel.own_steward_text(unread))
+	if EditorPanel.own_steward_text({"state": "unread"}) != Strings.text("own_steward_unread"):
+		failures.append("a Steward not read yet was not said so")
 
 
 ## **The lobby's opponents** (S4's `seat1b`): `gamectl doctrines`' listing through the bridge's

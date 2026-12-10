@@ -225,4 +225,24 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `editor_steward_draft_of_response`, and the switch it keeps across matches; `editor.gd`'s
    `steward_text` and its section with Redraft and Last round's orders, and `lobby.gd`'s switch,
    a choice handed to the bridge as made; and the check `client_check.gd`'s
-   `_check_the_stewards_draft`, which doctrine drafts and what it writes being the host's.
+   `_check_the_stewards_draft`, which doctrine drafts and what it writes being the host's; and,
+   from M4's `stew1` (decisions-log item 318), the seat's own Steward in the rule list, each piece
+   drawing what the gateway sent or composing one JSON Patch from a click: `steward.rs` in full
+   (`StewardList`, `StewardCard`, `steward_list_of`, `patched_of`, `saved_of` and
+   `steward_list_of_text`, which cut the doctrine's prose where the gateway says, as
+   `rule_list_of` does, and refuse an answer of a shape it does not send: no fingerprint, a card on
+   a line past the prose, a member that is not its card's, a card with no switch, a chip that is
+   not a choice); `editor.rs`'s `OwnSteward`, `DoctrineUndo`, `STALE_DOCTRINE_CODE`,
+   `Job::OwnSteward` (read every Lull, after the reads the round opens on), `Job::PatchDoctrine`
+   and `Job::SaveDoctrine`, `steward_choose` and `steward_card` (one `replace`, `add`, `move`,
+   `copy` or `remove` at the pointers sent, made against the fingerprint sent), `doctrine_undo`
+   (the inverse patch the gateway handed back, sent unchanged), `save_doctrine` (a name and a
+   title sent as typed), `steward_blocked` and the reading again after a patch refused as made
+   against another doctrine, with `library_dropped` and `settle_library`; `editor_view.rs`'s
+   `own_steward` key (`own_steward_dictionary`); the bridge's `editor_steward_choose`,
+   `editor_steward_card`, `editor_doctrine_undo`, `editor_save_doctrine` and
+   `editor_own_steward_of_response`; `rule_list.gd`'s `fill_steward`; `editor.gd`'s
+   `_draw_own_steward`, `own_steward_text`, `_on_steward_chip`, `_on_steward_card`,
+   `_on_save_doctrine` and `_send_doctrine_name`; the fixture `godot/fixtures/own_steward.json`;
+   and the check `client_check.gd`'s `_check_the_stewards_rule_list`, whether a doctrine may be
+   left as edited, and under what name it may be saved, being the gateway's.

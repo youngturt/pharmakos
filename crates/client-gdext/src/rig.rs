@@ -4648,7 +4648,16 @@ mod tests {
             for _ in 0..4 {
                 let mut drafts = false;
                 for frame in self.poll(now) {
-                    if method_of(&frame) == "get_steward_draft" {
+                    if method_of(&frame) == "get_steward" {
+                        drafts = true;
+                        let answer = format!(
+                            r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#,
+                            id_of(&frame),
+                            include_str!("../../../godot/fixtures/own_steward.json")
+                        );
+                        self.receive(frame.link, &answer)
+                            .expect("the Steward's read");
+                    } else if method_of(&frame) == "get_steward_draft" {
                         drafts = true;
                         self.receive(
                             frame.link,
