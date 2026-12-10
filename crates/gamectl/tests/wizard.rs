@@ -647,7 +647,7 @@ fn the_human_seats_chosen_doctrine_names_the_card_behind_each_suggestion() {
     );
     assert_eq!(
         cards(&mut chosen),
-        ["5.1, \"guard the core\"", "5.5, \"cover vents\""],
+        ["6.1, \"guard the core\"", "6.5, \"cover vents\""],
         "the chosen doctrine's cards"
     );
     assert_eq!(

@@ -328,11 +328,11 @@ mod tests {
         let chooser = list
             .cards
             .iter()
-            .find(|card| card.pointer == "/cards/4")
+            .find(|card| card.pointer == "/cards/6")
             .and_then(|card| card.chips.first())
             .and_then(|chip| list.chips.get(*chip))
             .expect("the lone card's chooser");
-        assert_eq!(chooser.pointer, "/cards/4/play/cover_seam/choose/kind");
+        assert_eq!(chooser.pointer, "/cards/6/play/cover_seam/choose/kind");
         assert_eq!(chooser.op, SlotOp::Replace);
     }
 
@@ -355,11 +355,11 @@ mod tests {
                 }
             }),
             ("a chooser that is not a choice", |answer| {
-                let chooser = item(member(card(answer, 10), "chips"), 0);
+                let chooser = item(member(card(answer, 12), "chips"), 0);
                 *member(chooser, "shape") = json::read(r#"{"integer":{}}"#).expect("JSON");
             }),
             ("a chooser that names no op", |answer| {
-                let chooser = item(member(card(answer, 10), "chips"), 0);
+                let chooser = item(member(card(answer, 12), "chips"), 0);
                 *member(chooser, "pick_op") = Json::String("unspecified".to_owned());
             }),
             ("a line with no card", |answer| {

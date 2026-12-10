@@ -33,6 +33,7 @@
       ]
     }}},
     {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
     {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
       "site": {"kind": "CORE"},
       "guns": [

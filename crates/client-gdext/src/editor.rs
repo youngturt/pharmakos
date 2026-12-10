@@ -7436,7 +7436,7 @@ mod tests {
     const EXPAND_EAST: &str = include_str!("../../../examples/playbooks/expand_east.jsonc");
 
     /// The fingerprint of the Steward in the gateway's golden `get_steward` answer.
-    const FIXTURE_FINGERPRINT: &str = "039c2e80e3e05fc0";
+    const FIXTURE_FINGERPRINT: &str = "0fec3741aef8a66f";
 
     /// The seat's own Steward as `get_steward` answers it: the gateway's golden's `result`.
     fn own_steward() -> Json {
@@ -10282,28 +10282,28 @@ mod tests {
         let kind = list
             .chips
             .iter()
-            .position(|chip| chip.pointer == "/cards/4/play/cover_seam/choose/kind")
+            .position(|chip| chip.pointer == "/cards/6/play/cover_seam/choose/kind")
             .expect("the chooser");
         assert_eq!(
-            editor.steward_choose(kind, rendering, "/cards/4/play/cover_seam/choose/kind", 0),
+            editor.steward_choose(kind, rendering, "/cards/6/play/cover_seam/choose/kind", 0),
             Err(RuleEditRefusal::Unchanged)
         );
         assert_eq!(
             editor.steward_choose(
                 kind,
                 rendering.wrapping_add(1),
-                "/cards/4/play/cover_seam/choose/kind",
+                "/cards/6/play/cover_seam/choose/kind",
                 1
             ),
             Err(RuleEditRefusal::Changed)
         );
         assert!(editor.next_call(false).is_none(), "nothing asked");
         assert_eq!(
-            editor.steward_choose(kind, rendering, "/cards/4/play/cover_seam/choose/kind", 1),
+            editor.steward_choose(kind, rendering, "/cards/6/play/cover_seam/choose/kind", 1),
             Ok(())
         );
         assert_eq!(
-            editor.steward_card(10, rendering, "/cards/4", CardEdit::Earlier),
+            editor.steward_card(12, rendering, "/cards/6", CardEdit::Earlier),
             Err(RuleEditRefusal::Busy),
             "one edit of the Steward at a time"
         );
@@ -10311,7 +10311,7 @@ mod tests {
         assert_eq!(call.method, "patch_doctrine");
         let sent = json::write(&call.params);
         assert!(
-            sent.contains(r#""fingerprint": "039c2e80e3e05fc0""#),
+            sent.contains(r#""fingerprint": "0fec3741aef8a66f""#),
             "{sent}"
         );
         assert!(sent.contains("replace"), "{sent}");
@@ -10328,15 +10328,15 @@ mod tests {
 
         let rendering = editor.steward_rendering();
         assert_eq!(
-            editor.steward_card(10, rendering, "/cards/4", CardEdit::Later),
+            editor.steward_card(12, rendering, "/cards/6", CardEdit::Later),
             Err(RuleEditRefusal::AtTheEnd)
         );
         assert_eq!(
-            editor.steward_card(0, rendering, "/cards/4", CardEdit::Later),
+            editor.steward_card(0, rendering, "/cards/6", CardEdit::Later),
             Err(RuleEditRefusal::CardChanged)
         );
         assert_eq!(
-            editor.steward_card(10, rendering, "/cards/4", CardEdit::Earlier),
+            editor.steward_card(12, rendering, "/cards/6", CardEdit::Earlier),
             Ok(())
         );
         let call = editor.next_call(false).expect("the move");

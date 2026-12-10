@@ -12,10 +12,12 @@
 // post is weighed. Card 3 queues the Resonance Spire once the licence is held.
 // Card 4 is the pool of what it builds with what is left: the seams and vents
 // it does not cover, the vents it can tap, and a stepping stone, ranked by
-// worth over time.
+// worth over time. Card 5 arms the guns at the core on their basic rotes
+// alone: the core's gun stays stood down, and any autocannon or mortar the
+// core raises fires on whatever moves near it, as its Sentry does.
 //
-// It raids nobody, never vouches and lays no network. Its Sentry lists no
-// kin-mark rote, so it never learns which units are its own: the basic rote
+// It raids nobody, never vouches and lays no network. Its guns list no
+// kin-mark rote, so it never learns which units are its own: each basic rote
 // fires on whatever moves in its arc. Its weakness, said in its note, is that
 // fire where its own units walk into the arc; the mind faces the Sentry away
 // from the ways its own units walk, which keeps them out of the arc as long
@@ -24,7 +26,7 @@
   "schema_version": {"major": 1},
   "id": "bastion",
   "title": "Bastion",
-  "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.",
+  "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry and guns never take the kin-mark rote, so they fire on anything that moves in reach, its own units included, wherever its facing does not keep them out.",
   "cards": [
     {"label": "the Sentry first", "when": {"always": {}}, "play": {"raise_sentry": {
       "site": {"kind": "CORE"},
@@ -42,6 +44,14 @@
         {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
         {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
       ]
-    }}
+    }},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [{"grade": "UNKEYED", "rote": "core.basic"}]},
+        {"machine": "autocannon", "rotes": [{"grade": "UNKEYED", "rote": "autocannon.basic"}]},
+        {"machine": "mortar", "rotes": [{"grade": "UNKEYED", "rote": "mortar.basic"}]}
+      ]
+    }}}
   ]
 }

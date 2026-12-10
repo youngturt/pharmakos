@@ -18,11 +18,14 @@
 // stone toward what it cannot reach yet. Card 3 raises a Sentry beside the
 // core, facing away from where its own units walk, on the basic rote, and on
 // the kin-mark rote once the core is vouched. Card 4 vouches for the core by
-// hand once the Ledger has entered it. Card 5 puts the core and a Stake beside
-// it on the roll and joins them by buried cable. Card 6 arms the guns at the
-// core: the core's gun, which starts stood down, on the kin-mark rote once
-// the core is vouched, and any autocannon or mortar the core raises on its
-// basic rote, then on the kin-mark rote once vouched.
+// hand once the Ledger has entered it. Card 5 underwrites the core once its
+// hand vouch holds and the pledge would cover an entered Stake in its
+// holding, so that Stake has Vouched in force while the core stands. Card 6
+// puts the core and a Stake beside it on the roll and joins them by buried
+// cable. Card 7 arms the guns at the core: the core's gun, which starts
+// stood down, on the kin-mark rote once the core is vouched, and any
+// autocannon or mortar the core raises on its basic rote, then on the
+// kin-mark rote once vouched.
 //
 // How many places Easy weighs and how much of the segment its route fills are
 // the mind's, not the doctrine's: the same cards played by a harder mind look
@@ -34,7 +37,7 @@
   "schema_version": {"major": 1},
   "id": "easy",
   "title": "Easy",
-  "note": "Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.",
+  "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it.",
   "cards": [
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
@@ -57,6 +60,7 @@
       ]
     }}},
     {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
     {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
     {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
       "site": {"kind": "CORE"},

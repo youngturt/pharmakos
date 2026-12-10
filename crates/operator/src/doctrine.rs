@@ -74,11 +74,13 @@ impl Steward {
     /// Spire; one pool of the guard post, the Survey post, the raid, the
     /// seams, the vents, the taps and the stepping stone, by worth over time;
     /// the Sentry at the core on `sentry.basic`, and on `sentry.kin` once it
-    /// is vouched; the core's vouch; the network; and the guns at the core,
-    /// each kind on its basic rote and on its kin-mark rote once the core is
+    /// is vouched; the core's vouch; the core's pledge (M4's `ladder2`;
+    /// decisions-log item 322); the network; and the guns at the core, each
+    /// kind on its basic rote and on its kin-mark rote once the core is
     /// vouched (M3's `gun3`; decisions-log item 306). Played by Easy's mind,
     /// it was Easy as it was built before doctrines (S4's plan, section 8.4:
-    /// no chain moved), and the guns' card is the first it gained since.
+    /// no chain moved); the guns' card is the first it gained since, and the
+    /// pledge the second.
     #[must_use]
     pub fn easy() -> Steward {
         let card = |card: usize, label: &str, play: Play| Card {
@@ -100,8 +102,8 @@ impl Steward {
             id: String::from("easy"),
             title: String::from("Easy"),
             note: String::from(
-                "Builds, guards and raids by what is worth the time; raises a Sentry and \
-                 vouches for its core.",
+                "Builds, guards and raids by what is worth the time; raises a Sentry, \
+                 vouches for its core and pledges it for the Stakes around it.",
             ),
             cards: vec![
                 Entry::Play(card(1, "the Spire", Play::Spire)),
@@ -132,9 +134,10 @@ impl Steward {
                     ]),
                 )),
                 Entry::Play(card(4, "trust the core", Play::Vouch)),
-                Entry::Play(card(5, "the network", Play::Network)),
+                Entry::Play(card(5, "pledge the core", Play::Underwrite)),
+                Entry::Play(card(6, "the network", Play::Network)),
                 Entry::Play(card(
-                    6,
+                    7,
                     "arm the guns",
                     Play::Guns(
                         [Gun::Core, Gun::Autocannon, Gun::Mortar]

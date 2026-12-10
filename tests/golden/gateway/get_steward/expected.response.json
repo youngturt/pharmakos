@@ -3,7 +3,7 @@
   "id": 1,
   "result": {
     "steward": {
-      "doctrine_jsonc": "{\n  \"schema_version\": {\n    \"major\": 1\n  },\n  \"id\": \"first.watch\",\n  \"title\": \"First Watch\",\n  \"note\": \"Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.\",\n  \"cards\": [\n    {\n      \"label\": \"the Spire\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"raise_spire\": {}\n      }\n    },\n    {\n      \"label\": \"what is worth the time\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"pool\": {\n        \"order\": \"BEST_WORTH_FOR_TIME\",\n        \"cards\": [\n          {\n            \"label\": \"guard the core\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"guard_core\": {}\n            }\n          },\n          {\n            \"label\": \"look again\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"survey_post\": {}\n            }\n          },\n          {\n            \"label\": \"cover seams\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"cover_seam\": {}\n            }\n          },\n          {\n            \"label\": \"cover vents\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"cover_vent\": {}\n            }\n          },\n          {\n            \"label\": \"tap vents\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"tap_vent\": {}\n            }\n          },\n          {\n            \"label\": \"step out\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"stepping_stone\": {}\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"label\": \"a home Sentry\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"raise_sentry\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          },\n          \"rotes\": [\n            {\n              \"grade\": \"UNKEYED\",\n              \"rote\": \"sentry.basic\"\n            },\n            {\n              \"grade\": \"VOUCHED\",\n              \"rote\": \"sentry.kin\"\n            }\n          ]\n        }\n      }\n    },\n    {\n      \"label\": \"trust the core\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"vouch\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          }\n        }\n      }\n    ,\"off\":true}\n  ,{\"label\":\"seams\",\"when\":{\"always\":{}},\"play\":{\"cover_seam\":{\"choose\":{\"kind\":\"NEAREST\"}}}}]\n}\n",
+      "doctrine_jsonc": "{\n  \"schema_version\": {\n    \"major\": 1\n  },\n  \"id\": \"first.watch\",\n  \"title\": \"First Watch\",\n  \"note\": \"Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.\",\n  \"cards\": [\n    {\n      \"label\": \"the Spire\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"raise_spire\": {}\n      }\n    },\n    {\n      \"label\": \"what is worth the time\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"pool\": {\n        \"order\": \"BEST_WORTH_FOR_TIME\",\n        \"cards\": [\n          {\n            \"label\": \"guard the core\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"guard_core\": {}\n            }\n          },\n          {\n            \"label\": \"look again\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"survey_post\": {}\n            }\n          },\n          {\n            \"label\": \"cover seams\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"cover_seam\": {}\n            }\n          },\n          {\n            \"label\": \"cover vents\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"cover_vent\": {}\n            }\n          },\n          {\n            \"label\": \"tap vents\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"tap_vent\": {}\n            }\n          },\n          {\n            \"label\": \"step out\",\n            \"when\": {\n              \"always\": {}\n            },\n            \"play\": {\n              \"stepping_stone\": {}\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"label\": \"a home Sentry\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"raise_sentry\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          },\n          \"rotes\": [\n            {\n              \"grade\": \"UNKEYED\",\n              \"rote\": \"sentry.basic\"\n            },\n            {\n              \"grade\": \"VOUCHED\",\n              \"rote\": \"sentry.kin\"\n            }\n          ]\n        }\n      }\n    },\n    {\n      \"label\": \"trust the core\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"vouch\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          }\n        }\n      }\n    ,\"off\":true},\n    {\n      \"label\": \"pledge the core\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"underwrite\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          }\n        }\n      }\n    },\n    {\n      \"label\": \"arm the guns\",\n      \"when\": {\n        \"always\": {}\n      },\n      \"play\": {\n        \"arm_guns\": {\n          \"site\": {\n            \"kind\": \"CORE\"\n          },\n          \"guns\": [\n            {\n              \"machine\": \"core\",\n              \"rotes\": [\n                {\n                  \"grade\": \"UNKEYED\",\n                  \"rote\": \"core.basic\"\n                },\n                {\n                  \"grade\": \"VOUCHED\",\n                  \"rote\": \"core.kin\"\n                }\n              ]\n            },\n            {\n              \"machine\": \"autocannon\",\n              \"rotes\": [\n                {\n                  \"grade\": \"UNKEYED\",\n                  \"rote\": \"autocannon.basic\"\n                },\n                {\n                  \"grade\": \"VOUCHED\",\n                  \"rote\": \"autocannon.kin\"\n                }\n              ]\n            },\n            {\n              \"machine\": \"mortar\",\n              \"rotes\": [\n                {\n                  \"grade\": \"UNKEYED\",\n                  \"rote\": \"mortar.basic\"\n                },\n                {\n                  \"grade\": \"VOUCHED\",\n                  \"rote\": \"mortar.kin\"\n                }\n              ]\n            }\n          ]\n        }\n      }\n    }\n  ,{\"label\":\"seams\",\"when\":{\"always\":{}},\"play\":{\"cover_seam\":{\"choose\":{\"kind\":\"NEAREST\"}}}}]\n}\n",
       "doctrine_id": "first.watch",
       "title": "First Watch",
       "prose": [
@@ -17,7 +17,9 @@
         "2.6, \"step out\": place a stepping stone toward ground further out.",
         "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
         "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there. Switched off.",
-        "5, \"seams\": place a Mine beacon on a seam no beacon of yours covers, the nearest."
+        "5, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+        "6, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.",
+        "7, \"seams\": place a Mine beacon on a seam no beacon of yours covers, the nearest."
       ],
       "cards": [
         {
@@ -410,13 +412,89 @@
             "line": 10,
             "place": 5,
             "before": "/cards/3",
-            "after": "",
+            "after": "/cards/5",
             "title": "card 5 of your Steward"
           },
           "off": false,
           "off_chip": {
             "pointer": "/cards/4/off",
             "line": 10,
+            "start": 0,
+            "end": 20,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/5",
+          "place": "6",
+          "line": 11,
+          "member": {
+            "pointer": "/cards/5",
+            "list": "/cards",
+            "line": 11,
+            "place": 6,
+            "before": "/cards/4",
+            "after": "/cards/6",
+            "title": "card 6 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/5/off",
+            "line": 11,
+            "start": 0,
+            "end": 17,
+            "shape": {
+              "choice": {
+                "values": [
+                  "false",
+                  "true"
+                ],
+                "titles": [
+                  "plays",
+                  "switched off"
+                ]
+              }
+            },
+            "value_json": "false",
+            "value_text": "",
+            "outside": false,
+            "pick_op": "add"
+          },
+          "chips": []
+        },
+        {
+          "pointer": "/cards/6",
+          "place": "7",
+          "line": 12,
+          "member": {
+            "pointer": "/cards/6",
+            "list": "/cards",
+            "line": 12,
+            "place": 7,
+            "before": "/cards/5",
+            "after": "",
+            "title": "card 7 of your Steward"
+          },
+          "off": false,
+          "off_chip": {
+            "pointer": "/cards/6/off",
+            "line": 12,
             "start": 0,
             "end": 10,
             "shape": {
@@ -438,8 +516,8 @@
           },
           "chips": [
             {
-              "pointer": "/cards/4/play/cover_seam/choose/kind",
-              "line": 10,
+              "pointer": "/cards/6/play/cover_seam/choose/kind",
+              "line": 12,
               "start": 69,
               "end": 80,
               "shape": {
@@ -464,7 +542,7 @@
           ]
         }
       ],
-      "fingerprint": "039c2e80e3e05fc0"
+      "fingerprint": "0fec3741aef8a66f"
     },
     "_status": {
       "phase": "lull",

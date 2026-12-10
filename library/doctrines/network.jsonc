@@ -7,10 +7,14 @@
 // Card 1 raises a Sentry beside the core on the basic rote, on the kin-mark
 // rote once the core is vouched, and on the marking rote once it is on the
 // roll. Card 2 vouches for the core by hand, at the Sentry's visit. Card 3
-// puts the core and the Stake nearest it on the roll and joins them by buried
-// cable; as every network is, its steps are written at the end of the round's
-// route, after what the round funds, so they never displace a goal. Card 4
-// queues the Resonance Spire once the licence is held. Card 5 is Easy's pool.
+// underwrites the core once that vouch holds, for the entered Stakes in its
+// holding. Card 4 puts the core and the Stake nearest it on the roll and
+// joins them by buried cable; as every network is, its steps are written at
+// the end of the round's route, after what the round funds, so they never
+// displace a goal. Card 5 queues the Resonance Spire once the licence is
+// held. Card 6 is Easy's pool. Card 7 arms the guns at the core as Easy
+// does: the core's gun on the kin-mark rote once the core is vouched, and any
+// autocannon or mortar on its basic rote, then the kin-mark rote.
 //
 // Its weakness, said in its note: the marking rote shares what its Sentry sees
 // only with other Sentries on the same network, and its one Sentry stands at
@@ -30,6 +34,7 @@
       ]
     }}},
     {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
     {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
@@ -43,6 +48,23 @@
         {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
         {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
       ]
-    }}
+    }},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.kin"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.kin"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.kin"}
+        ]}
+      ]
+    }}}
   ]
 }
