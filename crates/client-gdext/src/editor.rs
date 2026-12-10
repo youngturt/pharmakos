@@ -1542,7 +1542,10 @@ enum Sent {
         revision: u64,
     },
     Briefing,
-    Drafts,
+    /// `list_drafts`, asked in `round`.
+    Drafts {
+        round: u32,
+    },
     Notes {
         notes: String,
     },
@@ -4195,7 +4198,7 @@ impl Editor {
             Sent::Full { .. } => self.owed.edited = true,
             Sent::Submit { .. } => self.queue.push_front(Job::Submit),
             Sent::Briefing => self.queue.push_front(Job::Briefing),
-            Sent::Drafts | Sent::SaveDraft => self.queue.push_front(Job::Drafts),
+            Sent::Drafts { .. } | Sent::SaveDraft => self.queue.push_front(Job::Drafts),
             // Never sent again: the rote may be saved. The vocabulary says whether it is, and
             // the status line says so until it has.
             Sent::SaveRote { name } => {
@@ -4625,7 +4628,10 @@ impl Editor {
                 )
             }
             Job::Briefing => self.send(Sent::Briefing, "get_briefing", object(Vec::new())),
-            Job::Drafts => self.send(Sent::Drafts, "list_drafts", object(Vec::new())),
+            Job::Drafts => {
+                let round = self.round;
+                self.send(Sent::Drafts { round }, "list_drafts", object(Vec::new()))
+            }
             Job::Notes { notes } => {
                 let params = object(vec![("notes", Json::String(notes.clone()))]);
                 self.send(Sent::Notes { notes }, "save_notes", params)
@@ -5161,10 +5167,19 @@ impl Editor {
                 self.notes_saved = Some(response.characters);
                 self.say("notes_saved", &response.characters.to_string());
             }
-            Sent::Drafts => {
-                let response: ListDraftsResponse =
-                    json::decode_json(&body(result, "gp.api.v1.ListDraftsResponse"))?;
-                self.settle_drafts(response);
+            Sent::Drafts { round } => {
+                let decoded: Result<ListDraftsResponse, _> =
+                    json::decode_json(&body(result, "gp.api.v1.ListDraftsResponse"));
+                match decoded {
+                    Ok(response) => self.settle_drafts(round, response),
+                    // A list this client cannot read settles the round's wait on it as a
+                    // refused one does: no orders are known to be carried in. Its reason is
+                    // the error returned, said as any unreadable answer is.
+                    Err(error) => {
+                        self.drafts_settled(round);
+                        return Err(error.into());
+                    }
+                }
                 self.lost_resolved("drafts");
             }
             Sent::SaveDraft => {
@@ -5527,7 +5542,16 @@ impl Editor {
         Ok(())
     }
 
-    fn settle_drafts(&mut self, response: ListDraftsResponse) {
+    /// The list of drafts asked in `round` settled, read or not: the round's text waits on it
+    /// no longer when it is this round's ([`Editor::carry_forward`]).
+    fn drafts_settled(&mut self, round: u32) {
+        if round == self.round {
+            self.drafts_read_round = Some(round);
+            self.open_round_text();
+        }
+    }
+
+    fn settle_drafts(&mut self, round: u32, response: ListDraftsResponse) {
         self.drafts = response
             .drafts
             .into_iter()
@@ -5538,8 +5562,7 @@ impl Editor {
             })
             .collect();
         self.known.drafts = true;
-        self.drafts_read_round = Some(self.round);
-        self.open_round_text();
+        self.drafts_settled(round);
     }
 
     fn settle_submit(
@@ -5581,10 +5604,7 @@ impl Editor {
     /// replaced a moment later. Whatever it opens, the player's own text on screen is kept for
     /// Undo ([`Editor::open_for_round`]).
     fn open_round_text(&mut self) {
-        if self.opened_round == self.round
-            || !self.steward.settled()
-            || self.drafts_read_round != Some(self.round)
-        {
+        if self.opened_round == self.round || !self.steward.settled() {
             return;
         }
         match (&self.round_opens, &self.steward) {
@@ -5606,22 +5626,17 @@ impl Editor {
     }
 
     /// The round's text opened as the Lull opens (`None`: no text), with no file of the
-    /// player's. The text it replaces goes with its Undo when it is what this client sealed and
-    /// the gateway's list of drafts says it carried into this round as last round's orders; any other
-    /// text, the player's own (a round whose safe playbook the gateway filed, an edit after the
-    /// seal, an older seal opened again, a file opened before the Lull), is kept as one Undo, so
-    /// opening a round never loses the player's work.
+    /// player's. Opening a round is an edit like any other: the text it opens over, when there
+    /// is one, goes onto the Undo history as one step, and the history before it stays, so no
+    /// text that was on screen is ever lost to a round's opening (last round's sealed orders,
+    /// the player's own unsealed text after a round the gateway filed, an older seal opened
+    /// again, a file opened before the Lull), whether or not the gateway carried it forward.
     fn open_for_round(&mut self, text: Option<String>) {
         self.opened_round = self.round;
-        // Last round's seal comes back as last round's orders, which the gateway's list of
-        // drafts says it carried into this round. Any other text is the player's own.
-        let carried = self.text == self.sealed && self.last_round_listed();
-        let own = self.text.is_some() && !carried;
         if text.is_none() && self.text.is_none() {
             return;
         }
-        self.undo.clear();
-        if own {
+        if self.text.is_some() {
             self.undo.push(Undo::Restore {
                 text: self.text.clone(),
                 file: self.file.take(),
@@ -5662,7 +5677,9 @@ impl Editor {
     /// present is a preference the spec does not state; a click that opens any listed draft
     /// is a small draft browser ahead of S6's.
     fn carry_forward(&mut self) {
-        if self.opened_round == self.round {
+        // Whether orders were carried in is the list's to say: the round waits on it, read or
+        // not, and its settling asks again ([`Editor::drafts_settled`]).
+        if self.opened_round == self.round || self.drafts_read_round != Some(self.round) {
             return;
         }
         if !self.last_round_listed() {
@@ -6113,10 +6130,7 @@ impl Editor {
                 self.templates_failed = Some(failed());
             }
             // The round's text waits on the list no longer: no orders are known to be carried.
-            Sent::Drafts => {
-                self.drafts_read_round = Some(self.round);
-                self.open_round_text();
-            }
+            Sent::Drafts { round } => self.drafts_settled(*round),
             // A refused Redraft leaves the draft already read on the panel; the status line
             // says the refusal.
             Sent::StewardDraft {
@@ -8815,8 +8829,8 @@ mod tests {
         assert!(editor.rows_current(), "checked against the new snapshot");
         assert_eq!(
             editor.undo_depth(),
-            0,
-            "last round's text is not this round's to undo"
+            1,
+            "the round's opening is one edit, back to the text before it"
         );
         let StewardDraft::Drafted(drafted) = editor.steward_draft() else {
             panic!("{:?}", editor.steward_draft());
@@ -8943,8 +8957,8 @@ mod tests {
         assert_eq!(editor.status().key, "opened_blank");
         assert_eq!(
             editor.undo_depth(),
-            0,
-            "last round's sealed text is not this round's to undo"
+            1,
+            "the round's opening is one edit, back to the text before it"
         );
         assert!(matches!(editor.steward_draft(), StewardDraft::Drafted(_)));
         assert!(editor.last_round_listed());
@@ -8961,7 +8975,11 @@ mod tests {
         assert!(editor.undo());
         let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
         assert!(!editor.has_text(), "Undo gives the blank back");
-        assert_eq!(editor.undo_depth(), 0, "nothing older to undo");
+        assert_eq!(
+            editor.undo_depth(),
+            1,
+            "the round's opening is still there to undo"
+        );
 
         editor.redraft();
         let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
@@ -9050,8 +9068,48 @@ mod tests {
         assert_eq!(editor.undo_depth(), 4, "the three edits and the Redraft");
     }
 
+    /// **A list of drafts that does not come does not hold the round back**: refused or
+    /// unreadable, the round is decided with no orders known to be carried in, the text on
+    /// screen stays, and a later Redraft is an edit on top of the history.
+    #[test]
+    fn a_list_of_drafts_that_does_not_come_settles_the_round() {
+        for unreadable in [false, true] {
+            let mut editor = loaded(EXPAND_EAST);
+            editor.lull_opened(2);
+            for _ in 0..32 {
+                let Some(call) = editor.next_call(false) else {
+                    break;
+                };
+                match call.method {
+                    "get_steward_draft" => {
+                        let _ = editor.answered(Err(("NOT_FOUND", "drafted nothing")));
+                    }
+                    "list_drafts" if unreadable => {
+                        assert!(
+                            editor.answered(Ok(&read(r#"{"drafts":5}"#))).is_err(),
+                            "an unreadable list is said"
+                        );
+                    }
+                    "list_drafts" => {
+                        let _ = editor.answered(Err(("RATE_LIMITED", "slow down")));
+                    }
+                    _ => {
+                        let _ = editor.answered(Ok(&quick_report("", true)));
+                    }
+                }
+            }
+            assert_eq!(editor.opened_round, 2, "unreadable {unreadable}: decided");
+            assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
+            editor.undo.push(Undo::Patch("[]".to_owned()));
+            editor.redraft();
+            let _ = drain_steward(&mut editor, r#"{"drafts":[]}"#, Ok(&steward_answer()));
+            assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
+            assert_eq!(editor.undo_depth(), 2, "the edit and the Redraft");
+        }
+    }
+
     /// **Redraft asked before the round's text is decided** opens as the round's text would:
-    /// last round's sealed text goes with no Undo back to it.
+    /// one edit, which Undo takes back to the text before it.
     #[test]
     fn a_redraft_before_the_round_opens_opens_it_as_the_round() {
         let mut editor = sealed(EXPAND_EAST);
@@ -9059,11 +9117,10 @@ mod tests {
         editor.redraft();
         let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
         assert_eq!(editor.bytes(), STEWARD_TEXT.as_bytes());
-        assert_eq!(
-            editor.undo_depth(),
-            0,
-            "last round's text is not this round's to undo"
-        );
+        assert_eq!(editor.undo_depth(), 1, "one edit");
+        assert!(editor.undo());
+        let _ = drain_steward(&mut editor, CARRIED_IN_ROUND_2, Ok(&steward_answer()));
+        assert_eq!(editor.bytes(), EXPAND_EAST.as_bytes());
     }
 
     /// **A Redraft that does not come leaves the draft already read on the panel**: refused or

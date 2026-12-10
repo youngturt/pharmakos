@@ -33,9 +33,8 @@ section collects what lands, and the next tag's own pull request renames it to t
   panel's new section, Your Steward's draft, gives each part's card and line. When your
   Steward drafted nothing, the section says why and the round opens on last round's orders, as
   before. Redraft opens this Lull's draft again and Last round's orders opens your sealed
-  orders, each in place of the text on screen, which Undo brings back. Text of your own that
-  was never sealed, such as in a round whose safe playbook the gateway filed for you, is not
-  lost when a round opens over it: Undo brings it back. The lobby's switch, "Open each round on
+  orders, each in place of the text on screen, which Undo brings back. Opening a round is one
+  step of Undo, so whatever was on screen before, sealed or not, comes back with Undo. The lobby's switch, "Open each round on
   my Steward's draft", is on by default; turned off, each round opens blank, with the draft
   and last round's orders each one click away.
 - The config line may name a doctrine for your own seat as well as for the built-in seats
