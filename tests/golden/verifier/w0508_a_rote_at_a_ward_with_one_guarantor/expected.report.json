@@ -1,0 +1,37 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0508",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/install_rote",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "`b_04` holds no hand vouch, so this rote's cards from card 1 on that need it Vouched (2 in all) rest on one guarantor, `b_02`: if `b_02` falls, the Sentries there skip them from the next tick and read on down the list.",
+      "beginner": "This Stake is Vouched only because one guarantor's surety covers it. Vouch for it by hand, or underwrite a second Stake whose holding covers it, so one loss does not drop its challenge cards."
+    }
+  ],
+  "report_hash": "VMA1LWbmt3g=",
+  "rules_hash": "dBiCXXWEGhY=",
+  "plan_fingerprint": "UN4nEmBxvQE=",
+  "verifier_version": "0.1.0-s4.12",
+  "size_units": 3,
+  "size_budget": 128
+}
+

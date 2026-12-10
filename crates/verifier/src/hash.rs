@@ -89,8 +89,10 @@ use crate::scope::Scope;
 /// item 268): the view gained each own Stake's place on the roll and the
 /// seat's own cables, which `E0520` reads. `/7` from M4's `sur0`
 /// (decisions-log item 314 (6)): each own Stake's holdfast gained whether it
-/// is a ward, which the grade in force reads.
-pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/7";
+/// is a ward, which the grade in force reads. `/8` from M4's `sur2`
+/// (decisions-log item 317): the view gained each ward's guarantors, which
+/// the Ledger's surety warnings name.
+pub const REPORT_HASH_DOMAIN: &[u8] = b"gp.api.v1/report/8";
 
 /// The domain separator of the one report that is about no playbook bytes:
 /// `E0029`'s, for a player's text past

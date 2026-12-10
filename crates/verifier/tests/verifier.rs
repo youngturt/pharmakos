@@ -583,6 +583,37 @@ fn net_snapshot() -> Vec<u8> {
     .unwrap_or_else(|error| panic!("encoding the network snapshot: {error}"))
 }
 
+/// [`cable_scope`] with surety (M4's `sur2`): `b_01` entered, `b_02` vouched
+/// by hand, `b_03` entered and `b_04` entered and a ward whose one guarantor
+/// is `b_02`, inside whose base holding `b_03` and `b_04` stand.
+fn surety_scope() -> Scope {
+    let entered = StakeHoldfast {
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    cable_scope()
+        .with_holdfast("b_03", entered)
+        .and_then(|scope| {
+            scope.with_holdfast(
+                "b_04",
+                StakeHoldfast {
+                    warded: true,
+                    ..entered
+                },
+            )
+        })
+        .and_then(|scope| scope.with_guarantors("b_04", vec!["b_02".to_owned()]))
+        .unwrap_or_else(|error| panic!("the surety fixture builds: {error:?}"))
+}
+
+/// The cases checked against [`surety_scope`].
+const SURETY_CASES: &[&str] = &[
+    "e0523_an_underwrite_with_no_vouch",
+    "w0507_an_underwrite_before_its_vouch",
+    "w0508_a_rote_at_a_ward_with_one_guarantor",
+    "w0509_a_rote_resting_on_a_planned_underwrite",
+];
+
 /// The cases checked against [`net_scope`] and [`net_snapshot`].
 const NET_CASES: &[&str] = &[
     "a_cable_whole_in_the_snapshot_written_again",
@@ -598,6 +629,8 @@ fn scope_for(case: &str) -> Scope {
         map_scope()
     } else if NET_CASES.contains(&case) {
         net_scope()
+    } else if SURETY_CASES.contains(&case) {
+        surety_scope()
     } else if CABLE_CASES.contains(&case) {
         cable_scope()
     } else if SIGHT_CASES.contains(&case) {
@@ -3443,6 +3476,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0521", Carries::Engine),
     // A machine that runs a rote, so a name the catalogue resolves.
     ("E0522", Carries::Engine),
+    ("E0523", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",
@@ -3454,6 +3488,9 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0504", Carries::Engine),
     ("W0505", Carries::Engine),
     ("W0506", Carries::Engine),
+    ("W0507", Carries::Engine),
+    ("W0508", Carries::Engine),
+    ("W0509", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),

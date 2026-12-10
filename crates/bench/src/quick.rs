@@ -530,6 +530,42 @@ pub const CABLE_CASES: &[&str] = &[
     "i0008_a_mortar_that_spares_its_own",
 ];
 
+/// [`cable_scope`] with surety (M4's `sur2`), as
+/// `crates/verifier/tests/verifier.rs` writes it in `surety_scope`: `b_03`
+/// entered and `b_04` entered and a ward whose one guarantor is `b_02`.
+///
+/// # Errors
+///
+/// As [`cable_scope`].
+pub fn surety_scope() -> Result<Scope, Error> {
+    let entered = StakeHoldfast {
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    cable_scope()?
+        .with_holdfast("b_03", entered)
+        .and_then(|scope| {
+            scope.with_holdfast(
+                "b_04",
+                StakeHoldfast {
+                    warded: true,
+                    ..entered
+                },
+            )
+        })
+        .and_then(|scope| scope.with_guarantors("b_04", vec!["b_02".to_owned()]))
+        .map_err(|error| Error::Drift(format!("the surety fixture's holdfast: {error}")))
+}
+
+/// The cases checked against [`surety_scope`], as
+/// `crates/verifier/tests/verifier.rs` lists them in `SURETY_CASES`.
+pub const SURETY_CASES: &[&str] = &[
+    "e0523_an_underwrite_with_no_vouch",
+    "w0507_an_underwrite_before_its_vouch",
+    "w0508_a_rote_at_a_ward_with_one_guarantor",
+    "w0509_a_rote_resting_on_a_planned_underwrite",
+];
+
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
 /// and joined on the roll, and the seat's cables as [`net_snapshot`] holds
 /// them, as `crates/verifier/tests/verifier.rs` writes it in `net_scope`.
@@ -668,6 +704,7 @@ pub struct Fixture {
     sight_scope: Scope,
     cable_scope: Scope,
     net_scope: Scope,
+    surety_scope: Scope,
     snapshot: Vec<u8>,
     segment_snapshot: Vec<u8>,
     net_snapshot: Vec<u8>,
@@ -677,12 +714,12 @@ pub struct Fixture {
 impl Fixture {
     /// The committed rules table, [`fixture_scope`], [`map_scope`],
     /// [`short_scope`], [`sight_scope`], [`cable_scope`], [`net_scope`],
-    /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
+    /// [`surety_scope`], [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
     /// [`stake_snapshot`].
     ///
     /// # Errors
     ///
-    /// As [`committed_rules`], [`cable_scope`], [`net_scope`],
+    /// As [`committed_rules`], [`cable_scope`], [`net_scope`], [`surety_scope`],
     /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
     /// [`stake_snapshot`].
     pub fn committed(root: &Path) -> Result<Fixture, Error> {
@@ -694,6 +731,7 @@ impl Fixture {
             sight_scope: sight_scope(),
             cable_scope: cable_scope()?,
             net_scope: net_scope()?,
+            surety_scope: surety_scope()?,
             snapshot: fixture_snapshot()?,
             segment_snapshot: segment_snapshot()?,
             net_snapshot: net_snapshot()?,
@@ -703,7 +741,8 @@ impl Fixture {
 
     /// The view a case is checked against: [`map_scope`] for the cases
     /// [`MAP_CASES`] names, [`net_scope`] for [`NET_CASES`], [`sight_scope`]
-    /// for [`SIGHT_CASES`], [`cable_scope`] for [`CABLE_CASES`],
+    /// for [`SIGHT_CASES`], [`surety_scope`] for [`SURETY_CASES`],
+    /// [`cable_scope`] for [`CABLE_CASES`],
     /// [`short_scope`] for [`SHORT_CASES`], [`fixture_scope`] for every other.
     #[must_use]
     pub fn scope_for(&self, case: &Case) -> &Scope {
@@ -713,6 +752,8 @@ impl Fixture {
             &self.net_scope
         } else if SIGHT_CASES.contains(&case.name.as_str()) {
             &self.sight_scope
+        } else if SURETY_CASES.contains(&case.name.as_str()) {
+            &self.surety_scope
         } else if CABLE_CASES.contains(&case.name.as_str()) {
             &self.cable_scope
         } else if SHORT_CASES.contains(&case.name.as_str()) {

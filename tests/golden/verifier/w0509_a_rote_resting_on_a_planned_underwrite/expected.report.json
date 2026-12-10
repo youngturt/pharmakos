@@ -1,0 +1,58 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0509",
+      "severity": "WARNING",
+      "path": "/declarative/route/1/interface/rows/0/install_rote",
+      "related_paths": [
+        "/declarative/route/1/interface/beacon/beacon_id"
+      ],
+      "message": "`b_03` holds no hand vouch, so this rote's cards from card 1 on that need it Vouched (2 in all) rest on the underwrite this playbook presses at `b_02`: `b_03` is a ward only from the tick's end after that pledge, and only while `b_02` stands; until then, and if it falls, the Sentries there skip them and read on down the list.",
+      "beginner": "Surety covers this Stake once its guarantor's underwrite has been pressed. Vouch for it by hand if its cards must work from the start, whatever happens to the guarantor."
+    },
+    {
+      "code": "I0001",
+      "severity": "INFO",
+      "path": "/declarative/route",
+      "message": "the route is at least 1000 ms of walking, between the places it names.",
+      "beginner": "The least time the walking can take; going round anything in the way takes longer."
+    }
+  ],
+  "report_hash": "+kIgxRcOA2M=",
+  "rules_hash": "dBiCXXWEGhY=",
+  "plan_fingerprint": "eASlFu2Bi7I=",
+  "verifier_version": "0.1.0-s4.12",
+  "size_units": 5,
+  "size_budget": 128
+}
+

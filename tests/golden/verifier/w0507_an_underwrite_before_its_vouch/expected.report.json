@@ -1,0 +1,58 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "W0507",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/press",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "`b_01` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and an underwrite there then fails.",
+      "beginner": "Put the vouch before the underwrite, in the same visit, so it is sure to come first.",
+      "suggestions": [
+        {
+          "title": "Vouch for the Stake first, in this visit",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0\",\"value\":{\"press\":{\"kind\":\"VOUCH\"}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    }
+  ],
+  "report_hash": "DLGynEPNRxQ=",
+  "rules_hash": "dBiCXXWEGhY=",
+  "plan_fingerprint": "1kNU99G20Us=",
+  "verifier_version": "0.1.0-s4.12",
+  "size_units": 4,
+  "size_budget": 128
+}
+

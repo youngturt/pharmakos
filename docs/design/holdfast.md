@@ -221,6 +221,15 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
   its last cover (`ward_dropped`); the view tells the seat its guarantors and each ward's
   guarantors by name. An enemy is told only the grade in force (section 13). The recap's line
   that names a fallen guarantor and its dropped wards is the client's lane, `sur4`.
+- **The Ledger** (`sur2`, decisions-log item 317). An underwrite needs a hand vouch first, as a
+  commission does: refused (`E0523`) or warned (`W0507`) by the commission's rule. A ward has
+  Vouched in force, so its rote's cards are not warned skipped; where one guarantor alone
+  covers it, the warning names that guarantor, and its Resonance Spire where the ward stands in
+  the holding only by the ground the Spire grows (`W0508`). A Stake one underwrite of the same
+  playbook will make a ward is warned as resting on that pledge, which covers it from the
+  tick's end after it (`W0509`). The view tells the Ledger each ward's guarantors, the sim's own
+  list; a planned pledge's holding is read from the view's places and radii, as a site's sphere
+  is.
 - **The price on radio.** Point 57's price as put, that "that Stake and the ones it covers can
   then never join the radio network", stands for radio until the radio batch says otherwise (the
   main session's reading; section 20).

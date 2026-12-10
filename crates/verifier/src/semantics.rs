@@ -142,6 +142,7 @@ pub(crate) fn run(
         found: Vec::new(),
         vouches: std::collections::BTreeSet::new(),
         vouch_unnamed: false,
+        underwrites: std::collections::BTreeSet::new(),
         cable_holders: BTreeMap::new(),
         queues_spire: false,
     };
@@ -156,6 +157,7 @@ pub(crate) fn run(
         recycles: recycles.found,
         vouches: recycles.vouches,
         vouch_unnamed: recycles.vouch_unnamed,
+        underwrites: recycles.underwrites,
         cable_holders: recycles.cable_holders,
         queues_spire: recycles.queues_spire,
         cables_told: std::collections::BTreeSet::new(),
@@ -224,6 +226,21 @@ impl Semantics<'_> {
             return;
         };
         let row_at = pointer::at(rows_base, index);
+        let skipped = Skipped {
+            id,
+            install_at: pointer::child(&row_at, "install_rote"),
+            beacon_at: pointer::child(&pointer::child(at, "beacon"), "beacon_id"),
+            machines: strings::gun_crew(gun),
+            first,
+            count: above.len(),
+        };
+        if facts.warded {
+            self.rests_on_guarantors(&skipped);
+            return;
+        }
+        if self.rests_on_a_planned_underwrite(&skipped) {
+            return;
+        }
         let mut diag = Diag::new("W0504", pointer::child(&row_at, "install_rote"))
             .arg_text("id", id)
             .arg_word("machines", strings::gun_crew(gun))
@@ -260,7 +277,10 @@ impl Semantics<'_> {
 
     /// `E0521` and `W0506` (S4's slice 3; `holdfast.md`, section 13): a
     /// commission at a Stake where no hand vouch can come first fails in the
-    /// Push (`not_vouched_by_hand`), since inherited trust never admits.
+    /// Push (`not_vouched_by_hand`), since inherited trust never admits; and
+    /// `E0523` and `W0507` (M4's `sur2`; section 7) the same of an
+    /// underwrite, since a ward, which holds no hand vouch, is never
+    /// underwritten.
     /// Refused when the record holds no vouch and either no vouch can hold
     /// there this round (the Ledger has not entered the Stake) or no row of
     /// this playbook vouches there; warned ("may") when a vouch row is
@@ -268,17 +288,28 @@ impl Semantics<'_> {
     /// rule's response, or later), or one stands at a beacon the file does
     /// not name (a selector), which may be this Stake. Either carries a Fix
     /// that vouches first, in this visit, where a vouch can hold.
-    fn commission(&mut self, id: &str, rows_base: &str, index: usize, at: &str) {
+    fn needs_a_hand_vouch(
+        &mut self,
+        id: &str,
+        rows_base: &str,
+        index: usize,
+        at: &str,
+        kind: HandPress,
+    ) {
         if self.vouched_first(id) {
             return;
         }
         let vouchable = self.scope.holdfast(id).entered || self.scope.enters_at_once();
         let written = self.vouches.contains(id) || self.vouch_unnamed;
+        let (refused, warned) = match kind {
+            HandPress::Commission => ("E0521", "W0506"),
+            HandPress::Underwrite => ("E0523", "W0507"),
+        };
         let (code, why) = match (vouchable, written) {
-            (true, true) => ("W0506", ""),
-            (true, false) => ("E0521", "no row of this playbook vouches for it"),
+            (true, true) => (warned, ""),
+            (true, false) => (refused, "no row of this playbook vouches for it"),
             (false, _) => (
-                "E0521",
+                refused,
                 "no vouch can hold there this round, since the Ledger has not entered it",
             ),
         };
@@ -286,7 +317,7 @@ impl Semantics<'_> {
         let mut diag = Diag::new(code, pointer::child(&row_at, "press"))
             .arg_text("id", id)
             .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
-        if code == "E0521" {
+        if code == refused {
             diag = diag.arg_word("why", why);
         }
         if vouchable {
@@ -344,6 +375,107 @@ impl Semantics<'_> {
                 .arg("count", above.len())
                 .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id")),
         );
+    }
+
+    /// `W0508` (M4's `sur2`; `holdfast.md`, section 7): a rote's cards that
+    /// need Vouched at a ward, whose Vouched rests on one guarantor. They run
+    /// while it stands; if it falls, its wards drop to Unkeyed on the next
+    /// tick and the guns there skip them. The view names the ward's
+    /// guarantors ([`Scope::guarantors_of`]); under two or more it falls only
+    /// when the last is gone, so the Ledger warns of one alone. The warning
+    /// names the guarantor's Resonance Spire when the ward stands in its
+    /// holding only by the ground the Spire grows. No Fix: a vouch by hand
+    /// or a second guarantor is the player's choice of walk.
+    fn rests_on_guarantors(&mut self, skipped: &Skipped<'_>) {
+        let [guarantor] = self.scope.guarantors_of(skipped.id) else {
+            return;
+        };
+        let spire = if self.held_only_by_a_spire(guarantor, skipped.id) {
+            ", and on the Resonance Spire that grows its holding to reach it"
+        } else {
+            ""
+        };
+        self.out.emit(
+            Diag::new("W0508", skipped.install_at.clone())
+                .arg_text("id", skipped.id)
+                .arg_text("guarantor", guarantor)
+                .arg_word("spire", spire)
+                .arg_word("machines", skipped.machines)
+                .arg("first", skipped.first)
+                .arg("count", skipped.count)
+                .related(skipped.beacon_at.clone()),
+        );
+    }
+
+    /// `W0509` (M4's `sur2`; `holdfast.md`, section 7): a rote's cards that
+    /// need Vouched at a Stake no hand vouch is sure to reach first, which
+    /// one underwrite this playbook presses makes a ward. The Stake may be a
+    /// ward (the Ledger has entered it, or the match enters at once), the
+    /// guarantor holds a hand vouch or a row of this playbook vouches it, and
+    /// the Stake stands inside its holding by the view's places and radii,
+    /// the test `E0403` reads. A ward is worked out at a tick's end, so the
+    /// cards are skipped until the tick after the pledge, and again if the
+    /// guarantor falls. The warning stands in `W0504`'s place, and only where
+    /// the pledge is one: under two, `W0504` still says the cards may be
+    /// skipped when the row runs. Whether a row runs is the Push's, so the
+    /// Ledger says "may".
+    fn rests_on_a_planned_underwrite(&mut self, skipped: &Skipped<'_>) -> bool {
+        let facts = self.scope.holdfast(skipped.id);
+        if !(facts.entered || self.scope.enters_at_once()) {
+            return false;
+        }
+        let planned: Vec<&String> = self
+            .underwrites
+            .iter()
+            .filter(|guarantor| {
+                guarantor.as_str() != skipped.id
+                    && (self.scope.holdfast(guarantor).vouched
+                        || self.vouches.contains(guarantor.as_str())
+                        || self.vouch_unnamed)
+                    && self.holds(guarantor, skipped.id, Reach::AsTheViewHolds)
+            })
+            .collect();
+        let [guarantor] = planned.as_slice() else {
+            return false;
+        };
+        self.out.emit(
+            Diag::new("W0509", skipped.install_at.clone())
+                .arg_text("id", skipped.id)
+                .arg_text("guarantor", guarantor.as_str())
+                .arg_word("machines", skipped.machines)
+                .arg("first", skipped.first)
+                .arg("count", skipped.count)
+                .related(skipped.beacon_at.clone()),
+        );
+        true
+    }
+
+    /// Whether `holder`'s holding takes `stake`'s place, both of the seat's
+    /// own beacons in the view: the squared distance between them within the
+    /// holder's radius squared, at the radius the view holds for it or at the
+    /// rules table's base.
+    fn holds(&self, holder: &str, stake: &str, reach: Reach) -> bool {
+        let (Some(holder), Some(stake)) = (self.scope.beacon(holder), self.scope.beacon(stake))
+        else {
+            return false;
+        };
+        if holder.side != Ownership::Own || stake.side != Ownership::Own {
+            return false;
+        }
+        let radius = match reach {
+            Reach::AsTheViewHolds => self.radius_of(Some(holder)),
+            Reach::Base => self.radius_of(None),
+        };
+        squared_distance(&holder.at, &stake.at) <= squared(radius)
+    }
+
+    /// Whether `ward` stands in `guarantor`'s holding only by the ground a
+    /// Resonance Spire grows it by: inside the radius the view holds, and
+    /// outside the base.
+    fn held_only_by_a_spire(&self, guarantor: &str, ward: &str) -> bool {
+        self.scope.sphere_radius(guarantor).is_some()
+            && self.holds(guarantor, ward, Reach::AsTheViewHolds)
+            && !self.holds(guarantor, ward, Reach::Base)
     }
 
     /// `I0005` (S2's plan, decision 12): a move paced `AVOID_KNOWN_THREATS`
@@ -427,6 +559,15 @@ mod wire_card {
 enum PressKind {
     Vouch,
     Commission,
+    Underwrite,
+}
+
+/// The presses that need a hand vouch at their Stake, each with its own
+/// refusal and warning ([`Semantics::needs_a_hand_vouch`]).
+#[derive(Clone, Copy)]
+enum HandPress {
+    Commission,
+    Underwrite,
 }
 
 /// Whether `press` is a row of `kind`.
@@ -434,8 +575,36 @@ fn is_press(press: pharmakos_proto::gp::v1::PressRow, kind: PressKind) -> bool {
     let wanted = match kind {
         PressKind::Vouch => pharmakos_proto::gp::v1::press_row::Kind::Vouch,
         PressKind::Commission => pharmakos_proto::gp::v1::press_row::Kind::Commission,
+        PressKind::Underwrite => pharmakos_proto::gp::v1::press_row::Kind::Underwrite,
     };
     press.kind == i32::from(wanted)
+}
+
+/// Which radius [`Semantics::holds`] reads.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// The one the view holds for the beacon, grown by a Spire, or the base.
+    AsTheViewHolds,
+    /// The rules table's base.
+    Base,
+}
+
+/// A rote's cards that need Vouched at a Stake with no hand vouch sure to
+/// come first, for the warnings that say what they rest on (`W0504`,
+/// `W0508`, `W0509`).
+struct Skipped<'a> {
+    /// The Stake.
+    id: &'a str,
+    /// The install row.
+    install_at: String,
+    /// The visit's beacon.
+    beacon_at: String,
+    /// The guns at the Stake that run the rote, in the string table's words.
+    machines: &'static str,
+    /// The first such card's place, from 1.
+    first: u32,
+    /// How many there are.
+    count: usize,
 }
 
 /// The press row a Fix adds: a vouch.
@@ -492,6 +661,9 @@ struct Recycles<'a> {
     /// Whether a vouch row stands in a visit whose beacon the file does not
     /// name (a selector), which may vouch for any Stake.
     vouch_unnamed: bool,
+    /// Every Stake an underwrite row of the playbook names by its handle, in
+    /// any list, for `W0509` (M4's `sur2`).
+    underwrites: std::collections::BTreeSet<String>,
     /// The holding of each Build target the playbook writes for a cable, by
     /// the cable's two ends' handles in ascending order, for `E0520`;
     /// `None` for one whose holder the view does not place.
@@ -548,6 +720,13 @@ impl Visit for Recycles<'_> {
                         }
                         None => self.vouch_unnamed = true,
                     }
+                }
+                // An underwrite at a selector names no guarantor the Ledger
+                // can place, so `W0509` reads only the named ones.
+                (Some(interface_row::Row::Press(press)), Some(id), _)
+                    if is_press(*press, PressKind::Underwrite) =>
+                {
+                    self.underwrites.insert(id.clone());
                 }
                 _ => {}
             }
@@ -676,6 +855,9 @@ struct Semantics<'a> {
     /// Whether a vouch row stands at a beacon the file does not name
     /// ([`Recycles::vouch_unnamed`]).
     vouch_unnamed: bool,
+    /// Every Stake an underwrite row of the playbook names, from the
+    /// pre-walk.
+    underwrites: std::collections::BTreeSet<String>,
     /// The holdings of the playbook's cable targets, from the pre-walk.
     cable_holders: BTreeMap<[String; 2], Vec<Option<Holding>>>,
     /// Whether the playbook queues a Resonance Spire, from the pre-walk.
@@ -801,7 +983,12 @@ impl Visit for Semantics<'_> {
                 Some(interface_row::Row::Press(press))
                     if is_press(*press, PressKind::Commission) =>
                 {
-                    self.commission(id, &rows_base, index, at);
+                    self.needs_a_hand_vouch(id, &rows_base, index, at, HandPress::Commission);
+                }
+                Some(interface_row::Row::Press(press))
+                    if is_press(*press, PressKind::Underwrite) =>
+                {
+                    self.needs_a_hand_vouch(id, &rows_base, index, at, HandPress::Underwrite);
                 }
                 Some(interface_row::Row::Press(press)) if is_press(*press, PressKind::Vouch) => {
                     // Entered, so the vouch holds once the row commits.

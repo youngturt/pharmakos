@@ -302,6 +302,14 @@ pub enum ScopeError {
     },
     /// A cable whose two ends are one Stake, which the sim never names.
     CableToItself(String),
+    /// A Stake named as its own guarantor, which the sim never names: a
+    /// guarantor covers the Stakes in its holding other than itself (M4's
+    /// `sur2`; `holdfast.md`, section 7).
+    GuarantorOfItself(String),
+    /// A Stake whose facts say it is a ward with no guarantor named for it,
+    /// or one with guarantors whose facts say it is no ward: the sim works
+    /// both out from one pass, so they never disagree.
+    WardDisagrees(String),
     /// A sphere radius at or below the rules table's base radius: only a
     /// Spire grows a sphere, and the base is said by setting nothing.
     RadiusNotGrown {
@@ -346,6 +354,15 @@ impl core::fmt::Display for ScopeError {
             ScopeError::CableToItself(id) => write!(
                 formatter,
                 "a cable from `{id}` to itself, which the sim never names"
+            ),
+            ScopeError::GuarantorOfItself(id) => write!(
+                formatter,
+                "`{id}` named as its own guarantor, which the sim never names"
+            ),
+            ScopeError::WardDisagrees(id) => write!(
+                formatter,
+                "`{id}`'s facts and its guarantors disagree on whether it is a ward, which the \
+                 sim works out once for both"
             ),
             ScopeError::RadiusNotGrown {
                 beacon,
@@ -443,6 +460,9 @@ pub struct Scope {
     holdfast: Vec<(String, StakeHoldfast)>,
     enters_at_once: bool,
     cables: Vec<KnownCable>,
+    /// Each ward's guarantors at the frozen tick, by the ward's id, each list
+    /// ascending (M4's `sur2`; [`Scope::set_guarantors`]).
+    guarantors: Vec<(String, Vec<String>)>,
 }
 
 /// One of the seat's own cables as the frozen world names it (S4's slice 3):
@@ -487,6 +507,7 @@ impl Scope {
             holdfast: Vec::new(),
             enters_at_once: false,
             cables: Vec::new(),
+            guarantors: Vec::new(),
         }
     }
 
@@ -967,6 +988,83 @@ impl Scope {
         self.cables.iter().find(|known| known.joins(one, other))
     }
 
+    /// Record the guarantors whose holdings cover `ward` at the frozen tick
+    /// (M4's `sur2`; `holdfast.md`, section 7): the sim's own list
+    /// (`World::guarantors_of`), so the Ledger names a ward's guarantor
+    /// without reading the ground. Kept ascending with no repeat; an empty
+    /// list removes the ward's entry, as a Stake with no guarantor is said
+    /// by setting nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownBeacon`] or [`ScopeError::NotOwnBeacon`] for a
+    /// ward or a guarantor that is not one of the seat's own beacons in the
+    /// view, and [`ScopeError::GuarantorOfItself`] for a ward named among its
+    /// own guarantors.
+    pub fn set_guarantors(
+        &mut self,
+        ward: &str,
+        mut guarantors: Vec<String>,
+    ) -> Result<(), ScopeError> {
+        self.own(ward)?;
+        for guarantor in &guarantors {
+            if guarantor == ward {
+                return Err(ScopeError::GuarantorOfItself(ward.to_owned()));
+            }
+            self.own(guarantor)?;
+        }
+        guarantors.sort_unstable();
+        guarantors.dedup();
+        // item 62: the key is the ward's id, unique in the list.
+        let at = self
+            .guarantors
+            .binary_search_by(|(held, _)| held.as_str().cmp(ward));
+        match (at, guarantors.is_empty()) {
+            (Ok(index), true) => {
+                self.guarantors.remove(index);
+            }
+            (Ok(index), false) => {
+                if let Some((_, slot)) = self.guarantors.get_mut(index) {
+                    *slot = guarantors;
+                }
+            }
+            (Err(_), true) => {}
+            (Err(index), false) => self.guarantors.insert(index, (ward.to_owned(), guarantors)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_guarantors`].
+    pub fn with_guarantors(
+        mut self,
+        ward: &str,
+        guarantors: Vec<String>,
+    ) -> Result<Scope, ScopeError> {
+        self.set_guarantors(ward, guarantors)?;
+        Ok(self)
+    }
+
+    /// The guarantors whose holdings cover `ward` at the frozen tick,
+    /// ascending: empty for a Stake that is no ward.
+    #[must_use]
+    pub fn guarantors_of(&self, ward: &str) -> &[String] {
+        // A Stake that is no ward has no entry ([`Scope::set_guarantors`]),
+        // so the empty list is exact, as for [`Scope::holdfast`].
+        let found = self
+            .guarantors
+            .binary_search_by(|(held, _)| held.as_str().cmp(ward))
+            .ok()
+            .and_then(|index| self.guarantors.get(index));
+        match found {
+            Some((_, list)) => list,
+            None => &[],
+        }
+    }
+
     /// Whether the view's per-beacon facts still hold against the rules
     /// table's base radius: every radius is above `base_radius_voxels`, and
     /// every radius and Spire is about a beacon the view still holds as the
@@ -977,7 +1075,8 @@ impl Scope {
     ///
     /// The first fact that does not hold, in the encoding's order:
     /// [`ScopeError::UnknownBeacon`], [`ScopeError::NotOwnBeacon`] or
-    /// [`ScopeError::RadiusNotGrown`]. A cable whose two ends are one Stake
+    /// [`ScopeError::RadiusNotGrown`], or [`ScopeError::WardDisagrees`] for
+    /// a ward and its guarantors that disagree. A cable whose two ends are one Stake
     /// ([`ScopeError::CableToItself`]) is refused by [`Scope::set_cable`],
     /// the only way one enters.
     pub fn check(&self, base_radius_voxels: i32) -> Result<(), ScopeError> {
@@ -1002,6 +1101,20 @@ impl Scope {
             self.own(&cable.to)?;
             for stake in &cable.laid_by {
                 self.own(stake)?;
+            }
+        }
+        for (ward, guarantors) in &self.guarantors {
+            self.own(ward)?;
+            for guarantor in guarantors {
+                self.own(guarantor)?;
+            }
+            if !self.holdfast(ward).warded {
+                return Err(ScopeError::WardDisagrees(ward.clone()));
+            }
+        }
+        for (beacon_id, facts) in &self.holdfast {
+            if facts.warded && self.guarantors_of(beacon_id).is_empty() {
+                return Err(ScopeError::WardDisagrees(beacon_id.clone()));
             }
         }
         Ok(())
@@ -1116,6 +1229,13 @@ impl Scope {
         for beacon_id in &self.spires {
             encode_str(enc, "a Spire's beacon id", beacon_id)?;
         }
+        self.encode_holdfast(enc)
+    }
+
+    /// The holdfast part of [`Scope::encode`] (S4's slices 2 and 3, M4's
+    /// `sur0` and `sur2`): each own Stake's facts, whether the match enters
+    /// a Stake at once, the seat's own cables and each ward's guarantors.
+    fn encode_holdfast(&self, enc: &mut Enc) -> Result<(), HashError> {
         // S4's slice 2: each own Stake's holdfast, and whether the match
         // enters a Stake at once.
         enc.len(length("the view's holdfast", self.holdfast.len())?);
@@ -1144,6 +1264,15 @@ impl Scope {
             enc.len(length("a cable's laying Stakes", cable.laid_by.len())?);
             for stake in &cable.laid_by {
                 encode_str(enc, "a cable's laying Stake", stake)?;
+            }
+        }
+        // M4's `sur2`: each ward's guarantors, which the Ledger names.
+        enc.len(length("the view's wards", self.guarantors.len())?);
+        for (ward, guarantors) in &self.guarantors {
+            encode_str(enc, "a ward's id", ward)?;
+            enc.len(length("a ward's guarantors", guarantors.len())?);
+            for guarantor in guarantors {
+                encode_str(enc, "a ward's guarantor", guarantor)?;
             }
         }
         Ok(())

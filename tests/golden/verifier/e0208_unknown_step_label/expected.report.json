@@ -37,10 +37,10 @@
       "beginner": "There is no step by that name on the route."
     }
   ],
-  "report_hash": "7/InGFSRvFk=",
+  "report_hash": "j1qJeNC/OQQ=",
   "rules_hash": "dBiCXXWEGhY=",
   "plan_fingerprint": "ZfoYV4aA0eA=",
-  "verifier_version": "0.1.0-s4.11",
+  "verifier_version": "0.1.0-s4.12",
   "size_units": 3,
   "size_budget": 128
 }

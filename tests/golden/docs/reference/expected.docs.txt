@@ -1137,7 +1137,7 @@ gp.v1.StewardPool.Order
 
 ## Diagnostics
 
-144 codes. A code is language-neutral, append-only and never
+148 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1562,6 +1562,10 @@ E0522  ERROR  settings and recycle  raised at: structure
   a rote for `{id}` reads `{reading}`, which the machine's sensor does not read: a Sentry senses its arc, and a gun with no arc its whole reach.
   A Sentry's sensor sees only the quarter in front of it, so its cards read its arc; a gun with no arc sees all round it, so its cards read its reach.
 
+E0523  ERROR  settings and recycle  raised at: semantics
+  `{id}` holds no hand vouch, and {why}, so an underwrite there fails; a Stake pledges surety only once the commander has vouched for it by hand.
+  Your commander has to vouch for a Stake by hand before underwriting it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the underwrite, or underwrite it in a later round.
+
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.
   "Safest" digs the nearest seam that no enemy weapon your side sees can reach.
@@ -1585,6 +1589,18 @@ W0505  WARNING  settings and recycle  raised at: semantics
 W0506  WARNING  settings and recycle  raised at: semantics
   `{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and a commission there then fails.
   Put the vouch before the commission, in the same visit, so it is sure to come first.
+
+W0507  WARNING  settings and recycle  raised at: semantics
+  `{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and an underwrite there then fails.
+  Put the vouch before the underwrite, in the same visit, so it is sure to come first.
+
+W0508  WARNING  settings and recycle  raised at: semantics
+  `{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on one guarantor, `{guarantor}`{spire}: if `{guarantor}` falls, {machines} there skip them from the next tick and read on down the list.
+  This Stake is Vouched only because one guarantor's surety covers it. Vouch for it by hand, or underwrite a second Stake whose holding covers it, so one loss does not drop its challenge cards.
+
+W0509  WARNING  settings and recycle  raised at: semantics
+  `{id}` holds no hand vouch, so this rote's cards from card {first} on that need it Vouched ({count} in all) rest on the underwrite this playbook presses at `{guarantor}`: `{id}` is a ward only from the tick's end after that pledge, and only while `{guarantor}` stands; until then, and if it falls, {machines} there skip them and read on down the list.
+  Surety covers this Stake once its guarantor's underwrite has been pressed. Vouch for it by hand if its cards must work from the start, whatever happens to the guarantor.
 
 E0601  ERROR  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; set `allow_dormant_beacons` to accept the shortfall instead.

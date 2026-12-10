@@ -60,6 +60,14 @@ section collects what lands, and the next tag's own pull request renames it to t
   underwritten. The feed tells the seat when a pledge is pressed, when a Stake becomes a ward
   and when it loses its cover; the view tells it which of its Stakes are guarantors and each
   ward's guarantors. Rules revision 15 adds `interface_times.press_underwrite_ms`.
+- The Ledger checks surety. An underwrite at a Stake with no hand vouch before it is refused
+  (`E0523`), or warned where the vouch is written but may come after it (`W0507`), as a
+  commission is, each with a Fix that vouches first where a vouch can hold. A rote's cards at a
+  ward are no longer warned as skipped, since Vouched is in force there; where the ward's
+  Vouched rests on one guarantor, the warning names it, and its Resonance Spire where the ward
+  stands in its holding only by the ground the Spire grows (`W0508`). Cards at a Stake one
+  underwrite in the same playbook will make a ward are warned as resting on that pledge
+  (`W0509`). Reports are now `0.1.0-s4.12`, under the hash domain `gp.api.v1/report/8`.
 
 ## 0.4.0-m3
 

@@ -3893,8 +3893,9 @@ impl Surface {
             .ok_or_else(|| Error::not_found(said!("this match has no seat {}", seat.raw())))?;
         let mut scope = VerifierScope::new(seat, self.seat_economy(seat)?);
         push_own_beacons(world, seat, row, &mut scope)?;
-        push_own_cables(world, seat, &own_stake_names(world, seat)?, &mut scope)
-            .map_err(|error| scope_refused(&error))?;
+        let names = own_stake_names(world, seat)?;
+        push_own_cables(world, seat, &names, &mut scope).map_err(|error| scope_refused(&error))?;
+        push_own_guarantors(world, &names, &mut scope)?;
         Ok(scope)
     }
 
@@ -4902,6 +4903,41 @@ fn push_own_cables(
             whole: cable.reported_whole,
             laid_by,
         })?;
+    }
+    Ok(())
+}
+
+/// The verifier scope's guarantors (M4's `sur2`; decisions-log item 317):
+/// each of the seat's living Stakes that is a ward at the frozen tick, with
+/// the guarantors whose holdings cover it, the sim's own list
+/// ([`pharmakos_sim::world::World::guarantors_of`]), by the seat's own names
+/// (`names`, [`own_stake_names`]).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a guarantor that is not one of the
+/// seat's living Stakes, which the sim never names, and as
+/// [`pharmakos_verifier::Scope::set_guarantors`] for a ward the scope was
+/// not told of.
+fn push_own_guarantors(
+    world: &pharmakos_sim::world::World,
+    names: &std::collections::BTreeMap<pharmakos_sim::tables::BeaconId, String>,
+    scope: &mut VerifierScope,
+) -> Result<(), Error> {
+    for (beacon, ward) in names {
+        let mut guarantors = Vec::new();
+        for guarantor in world.guarantors_of(*beacon) {
+            let name = names.get(&guarantor).ok_or_else(|| {
+                Error::internal(said!(
+                    "the sim names a guarantor of {} that is no living Stake of its seat",
+                    pharmakos_proto::json::grammar::quoted(ward)
+                ))
+            })?;
+            guarantors.push(name.clone());
+        }
+        scope
+            .set_guarantors(ward, guarantors)
+            .map_err(|error| scope_refused(&error))?;
     }
     Ok(())
 }
