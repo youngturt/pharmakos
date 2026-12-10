@@ -65,7 +65,13 @@ fn with_a_ward() -> Surface {
         .place_beacon_directly(SeatId::new(0), spot, MandateKind::Build, PRIORITY_NORMAL)
         .expect("room for a beacon");
     assert!(world.press_directly(core, Press::Underwrite));
-    let bytes = Snapshot::capture(&world)
+    hosting(&world, ward)
+}
+
+/// A casual match resumed from `world`, in which `ward` is a ward, at its
+/// first Lull.
+fn hosting(world: &World, ward: BeaconId) -> Surface {
+    let bytes = Snapshot::capture(world)
         .expect("a world between ticks")
         .to_bytes()
         .expect("it encodes");
@@ -221,5 +227,163 @@ fn the_ledger_names_a_wards_one_guarantor_in_a_hosted_match() {
     assert!(
         warned[0].contains("rest on one guarantor, `b_00`"),
         "{warned:?}"
+    );
+}
+
+/// A seat's own guarantor at `dx` voxels west of its core and a ward 6
+/// further, placed in `world`: the guarantor vouched by hand and
+/// underwritten. Returns (guarantor, ward).
+fn guarantor_and_ward(world: &mut World, seat: u8, dx: i32) -> (BeaconId, BeaconId) {
+    let core = world
+        .beacons()
+        .row_of_ordinal(SeatId::new(seat), 0)
+        .expect("the seat's core");
+    let at = world.beacons().positions()[core];
+    let x = at[0].floor_voxels();
+    let y = at[1].floor_voxels();
+    let mut stake = |dx: i32| {
+        let spot = world.standing_point([x + dx, y, 0]);
+        world
+            .place_beacon_directly(SeatId::new(seat), spot, MandateKind::Build, PRIORITY_NORMAL)
+            .expect("room for a beacon")
+    };
+    let guarantor = stake(dx);
+    let ward = stake(dx - 6);
+    assert!(world.press_directly(guarantor, Press::Vouch));
+    assert!(world.press_directly(guarantor, Press::Underwrite));
+    (guarantor, ward)
+}
+
+/// Knock `beacon` down: damage past any beacon's hit points, filed for the
+/// next tick.
+fn knock_down(surface: &mut Surface, beacon: BeaconId) {
+    let host = surface.host_mut().expect("a hosted match");
+    assert!(
+        host.file_damage(pharmakos_sim::world::DamageOrder {
+            target: pharmakos_sim::world::DamageTarget::Beacon(beacon),
+            amount: pharmakos_sim::math::quantity::Damage::new(i64::from(i32::MAX))
+                .expect("a positive amount"),
+            by: SeatId::NEUTRAL,
+            source: None,
+        })
+        .is_ok(),
+        "the damage queue took the order"
+    );
+}
+
+/// Step the Push to its segment's end, filing `knock` before the tick whose
+/// count of ticks stepped reaches `at`.
+fn run_knocking(surface: &mut Surface, at: u32, knock: &[BeaconId]) {
+    assert!(surface.begin_push().expect("the Push begins"));
+    let mut stepped = 0_u32;
+    loop {
+        if stepped == at {
+            for beacon in knock {
+                knock_down(surface, *beacon);
+            }
+        }
+        let report = surface.step().expect("a tick").expect("a Push tick");
+        stepped = stepped.saturating_add(1);
+        if report.segment_ended {
+            break;
+        }
+    }
+}
+
+/// `seat`'s recap prose.
+fn recap(surface: &mut Surface, seat: u8) -> String {
+    let token = seat_token(surface, seat);
+    let answer = support::call(surface, &token, "get_recap", "{}");
+    text_of(&support::result(&answer, "get_recap"), "prose")
+}
+
+/// The recap names a fallen guarantor and the wards it dropped (M4's surety;
+/// decisions-log item 321). Seat 1's Stakes are placed before seat 0's, so
+/// the sim, which tells a tick's drops by beacon row, tells seat 1's first;
+/// both guarantors fall in the Push's first tick, to damage no seat is
+/// credited with, so their rows are freed before that tick's surety pass
+/// tells the wards dropped, and each seat's recap still names its own and
+/// none of the other's. The record keeps its order
+/// through a save: the Lull's save resumes, and its recap says the same.
+#[test]
+fn the_recap_names_a_fallen_guarantor_and_its_dropped_ward() {
+    let mut world = World::new(&config()).expect("a world");
+    let (theirs, their_ward) = guarantor_and_ward(&mut world, 1, 20);
+    let (ours, our_ward) = guarantor_and_ward(&mut world, 0, -20);
+    let rows: Vec<usize> = [theirs, their_ward, ours, our_ward]
+        .iter()
+        .map(|beacon| world.beacons().row_of(*beacon).expect("a row").index())
+        .collect();
+    assert!(
+        rows.windows(2).all(|pair| pair[0] < pair[1]),
+        "seat 1's Stakes take the lower rows: {rows:?}"
+    );
+    let mut surface = hosting(&world, our_ward);
+    assert!(
+        surface
+            .host()
+            .expect("hosted")
+            .world()
+            .is_warded(their_ward)
+    );
+    run_knocking(&mut surface, 0, &[theirs, ours]);
+    let own = recap(&mut surface, 0);
+    assert!(
+        own.contains(" Guarantor b_01 fell at 0 s: b_02 dropped to Unkeyed."),
+        "{own}"
+    );
+    assert_eq!(own.matches("Guarantor").count(), 1, "{own}");
+    let other = recap(&mut surface, 1);
+    assert!(
+        other.contains(" Guarantor b_01 fell at 0 s: b_02 dropped to Unkeyed."),
+        "{other}"
+    );
+    assert_eq!(other.matches("Guarantor").count(), 1, "{other}");
+
+    assert!(surface.end_recap().expect("the recap ends"));
+    surface.open_lull().expect("the next Lull");
+    let saved = surface.lull_save().expect("a Lull saves");
+    let host = Host::open(&config(), None).expect("a match");
+    let mut resumed = Surface::new(
+        MATCH,
+        SEED,
+        rules(),
+        FogPolicy::casual(),
+        &[SeatId::new(0), SeatId::new(1)],
+    )
+    .expect("a match id")
+    .resume(
+        host,
+        &saved,
+        pharmakos_gateway::save::Continuation {
+            generation: 1,
+            last_tick: 0,
+        },
+    )
+    .expect("the Lull's save resumes");
+    assert_eq!(recap(&mut resumed, 0), own);
+    assert_eq!(recap(&mut resumed, 1), other);
+}
+
+/// A guarantor that falls in the segment's closing tick is the closed
+/// segment's: the sim closes the segment before that tick's surety pass
+/// tells the ward dropped, and the recap still names it, at the segment's
+/// end.
+#[test]
+fn a_guarantor_that_falls_in_the_closing_tick_is_told() {
+    let mut world = World::new(&config()).expect("a world");
+    let (ours, our_ward) = guarantor_and_ward(&mut world, 0, -20);
+    let mut surface = hosting(&world, our_ward);
+    let closing = u32::try_from(SEGMENT_MS)
+        .expect("a positive length")
+        .checked_div(50)
+        .expect("ticks of 50 ms")
+        .checked_sub(1)
+        .expect("a segment of ticks");
+    run_knocking(&mut surface, closing, &[ours]);
+    let own = recap(&mut surface, 0);
+    assert!(
+        own.contains(" Guarantor b_01 fell at 1 s: b_02 dropped to Unkeyed."),
+        "{own}"
     );
 }

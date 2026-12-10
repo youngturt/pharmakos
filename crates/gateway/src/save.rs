@@ -209,11 +209,23 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// as every such match was, and one of those versions that records a
 /// doctrine for the human seat is refused, as it always was.
 ///
+/// **12 is M4's `sur4r`** (decisions-log item 321): the last Push's record
+/// lists each ward that lost its cover (`ward_drops`, a row a seat, when,
+/// the ward, its guarantor and whether the guarantor fell, or `null` for a
+/// record that holds none), required in a version-12 save. It is
+/// **additive**: a version-11 or older save still loads
+/// ([`WARD_DROPS_ABSENT`]) with the list absent, `None`, which the recap
+/// says was not kept.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 11;
+pub const SAVE_FORMAT_VERSION: u32 = 12;
+
+/// The last format version written before the last Push's record listed
+/// the wards that lost their cover: still read, with the list absent.
+pub const WARD_DROPS_ABSENT: u32 = 11;
 
 /// The last format version written before `doctrines` could record the
 /// human seat's: still read, the human seat advised by Easy's own.
@@ -1488,10 +1500,12 @@ impl Save {
             512,
         )?;
         // The feed's lines, and in the record beside it as many failed steps
-        // (64 bytes each) and as many rows of Sentry fire (each row counts an
+        // (64 bytes each), as many rows of Sentry fire (each row counts an
         // opening, which was a line; 512 bytes each, its five numbers at
-        // their widest with the text's indentation).
-        let feed = mul(lines, add(line, 64 + 512)?)?;
+        // their widest with the text's indentation) and as many dropped
+        // wards (each was a `ward_dropped` line; 256 bytes each, its four
+        // numbers and a word at their widest, indented).
+        let feed = mul(lines, add(line, 64 + 512 + 256)?)?;
 
         let [x, y, z] = rules.map_size_voxels();
         let mut voxels: u64 = 1;
@@ -1649,8 +1663,8 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 11);
-        for other in [2_u32, 12] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 12);
+        for other in [2_u32, 13] {
             let text = save().render().replace(
                 &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),
@@ -2190,7 +2204,11 @@ mod tests {
         let text = written.render();
         assert_eq!(Save::parse(&text).expect("its own file"), written);
 
-        let older = text.replacen("\"format_version\": 11", "\"format_version\": 10", 1);
+        let older = text.replacen(
+            &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
+            "\"format_version\": 10",
+            1,
+        );
         assert_ne!(older, text);
         let error = Save::parse(&older).expect_err("version 10 never recorded the person's");
         assert_eq!(error.code(), Code::InvalidArgument);
@@ -2246,7 +2264,11 @@ mod tests {
                 "a text that is another doctrine",
             ),
             (
-                text.replacen("\"format_version\": 11", "\"format_version\": 8", 1),
+                text.replacen(
+                    &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
+                    "\"format_version\": 8",
+                    1,
+                ),
                 "a version-8 save that records doctrines",
             ),
             (

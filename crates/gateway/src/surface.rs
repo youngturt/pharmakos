@@ -540,6 +540,24 @@ pub struct Surface {
     /// many of its assets they held. Moved into the recap's record as
     /// [`Surface::segment_sentry_fire`] is.
     segment_blast_own: std::collections::BTreeMap<(u8, u8), (u32, u32)>,
+    /// The `ward_dropped` events of the segment now being played (M4's
+    /// surety; decisions-log item 321), in the order the sim emitted them,
+    /// each named as it arrived. Moved into the recap's record as
+    /// [`Surface::segment_sentry_fire`] is.
+    segment_ward_drops: Vec<WardDrop>,
+    /// Each guarantor's own name, its ordinal, by its raw asset id: a
+    /// guarantor's row is freed once its death settles, before the tick's
+    /// surety pass tells its wards dropped ([`pharmakos_sim::world`]'s
+    /// `free_settled_rows`), so its name is read while it stands: every
+    /// guarantor standing as a segment begins ([`Surface::begin_segment`]),
+    /// and each one the segment adds, as its `stake_underwritten` or a ward's
+    /// `ward_covered` names it. Derived from the world and its events, so
+    /// never saved: a resume begins a segment, which reads it again.
+    guarantor_names: std::collections::BTreeMap<u32, u32>,
+    /// The sim tick whose `segment_ended` made [`Surface::recap`]: the
+    /// tick's surety pass runs after the segment closes, so a ward that tick
+    /// drops is the closed segment's and joins its record.
+    recap_tick: Option<pharmakos_sim::math::quantity::Tick>,
     /// Every event the sim's bus reported since the host last took them,
     /// whole, when the host asked for them to be kept
     /// ([`Surface::keep_events`]); `None`, and nothing kept, otherwise.
@@ -639,6 +657,55 @@ pub(crate) struct RecapFacts {
     /// record was read from a save of format version 9 or earlier, which
     /// kept no count ([`crate::save::GUN_FIRE_ABSENT`]).
     pub(crate) blast_own: Option<Vec<BlastOwn>>,
+    /// Each ward of a seat that lost its cover during the segment, in the
+    /// order the sim told it (M4's surety; decisions-log item 321): the
+    /// segment's `ward_dropped` events, so when `dropped` is not 0 one may be
+    /// missing. `None` when the record was read from a save of format version
+    /// 11 or earlier, which kept none ([`crate::save::WARD_DROPS_ABSENT`]).
+    pub(crate) ward_drops: Option<Vec<WardDrop>>,
+}
+
+/// `rows` in the record's order ([`WardDrop::order`]): the sim tells a
+/// tick's drops by beacon row, which is neither by seat nor by name.
+fn in_record_order(mut rows: Vec<WardDrop>) -> Vec<WardDrop> {
+    rows.sort_unstable_by_key(WardDrop::order);
+    rows
+}
+
+/// How the sim told the gateway of a guarantor ([`Surface::name_guarantor`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pledge {
+    /// Its `stake_underwritten`: the press, made in a tick in whose fighting
+    /// it may yet fall.
+    Pressed,
+    /// A ward's `ward_covered`: it covered a ward at a tick's end, standing.
+    Covering,
+}
+
+/// One ward that lost its cover during a segment ([`RecapFacts::ward_drops`]):
+/// the sim's `ward_dropped`, named as the gateway read it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct WardDrop {
+    /// The seat whose ward it was.
+    pub(crate) seat: SeatId,
+    /// When, in ticks since the segment began.
+    pub(crate) after: u32,
+    /// The ward's own name, its ordinal.
+    pub(crate) ward: u32,
+    /// The guarantor that covered it at the tick before, by its ordinal: the
+    /// lowest-id one, where there were several.
+    pub(crate) guarantor: u32,
+    /// Whether that guarantor had fallen by then: `false` when it stood and
+    /// its holding no longer reached the ward.
+    pub(crate) fell: bool,
+}
+
+impl WardDrop {
+    /// The record's order: by time, then seat, then guarantor, then ward, so
+    /// one guarantor's wards of one moment stand together, each once.
+    pub(crate) const fn order(&self) -> (u32, u8, u32, u32) {
+        (self.after, self.seat.raw(), self.guarantor, self.ward)
+    }
 }
 
 /// How often one seat's shells of one armament hit its own during a segment
@@ -891,6 +958,9 @@ impl Surface {
             segment_failures: Vec::new(),
             segment_sentry_fire: std::collections::BTreeMap::new(),
             segment_blast_own: std::collections::BTreeMap::new(),
+            segment_ward_drops: Vec::new(),
+            guarantor_names: std::collections::BTreeMap::new(),
+            recap_tick: None,
             kept_events: None,
             bus_dropped: 0,
             segment_dropped: 0,
@@ -1476,6 +1546,11 @@ impl Surface {
         self.segment_failures.clear();
         self.segment_sentry_fire.clear();
         self.segment_blast_own.clear();
+        self.segment_ward_drops.clear();
+        self.guarantor_names.clear();
+        if let Some(host) = self.host.as_ref() {
+            name_guarantors(host.world(), &mut self.guarantor_names);
+        }
         // The anchor is the SIM's tick, never [`MatchTime::tick`]: an event's
         // `at_ms` is game milliseconds since the segment began, and the sim
         // stamps its events with sim ticks. `MatchTime::tick` also counts the
@@ -2842,8 +2917,12 @@ impl Surface {
                             })
                             .collect(),
                     ),
+                    ward_drops: Some(in_record_order(std::mem::take(
+                        &mut self.segment_ward_drops,
+                    ))),
                 };
                 self.recap = Some(facts);
+                self.recap_tick = Some(event.tick);
                 self.recap_lost = None;
             }
             EventKind::StepFailed => {
@@ -2854,6 +2933,19 @@ impl Surface {
             }
             EventKind::FiredOnCard => self.count_sentry_fire(event)?,
             EventKind::BlastHitOwn => self.count_blast_own(event)?,
+            EventKind::StakeUnderwritten => {
+                let guarantor = event.subject.ok_or_else(|| {
+                    Error::internal("a Stake was underwritten and the sim named no Stake")
+                })?;
+                self.name_guarantor(guarantor.raw(), Pledge::Pressed)?;
+            }
+            EventKind::WardCovered => {
+                let guarantor = u32::try_from(event.value).map_err(|_| {
+                    Error::internal("a ward was covered by a guarantor no asset id names")
+                })?;
+                self.name_guarantor(guarantor, Pledge::Covering)?;
+            }
+            EventKind::WardDropped => self.note_ward_drop(event)?,
             EventKind::Settled => {
                 let seat = event.seat.ok_or_else(|| {
                     Error::internal("the Ledger settled a credit and named no seat for it")
@@ -2936,6 +3028,89 @@ impl Surface {
         Ok(())
     }
 
+    /// Learn the name of the guarantor whose raw asset id is `raw`
+    /// ([`Surface::guarantor_names`]), as `told` tells it.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a covering guarantor that does
+    /// not stand, which the sim never tells: it covers a ward only at a
+    /// tick's end at which it stands, after that tick's rows are freed.
+    fn name_guarantor(&mut self, raw: u32, told: Pledge) -> Result<(), Error> {
+        // A beacon's name never changes while it stands.
+        if self.guarantor_names.contains_key(&raw) {
+            return Ok(());
+        }
+        let host = self.host()?;
+        match (standing_ordinal(host.world(), raw), told) {
+            (Some(ordinal), _) => {
+                self.guarantor_names.insert(raw, ordinal);
+                Ok(())
+            }
+            // Pledged and fallen in one tick: it never stood at a tick's end
+            // as a guarantor, so it covered no ward and no drop names it.
+            (None, Pledge::Pressed) => Ok(()),
+            (None, Pledge::Covering) => Err(Error::internal(said!(
+                "the sim told guarantor {} covering a ward, and it is no standing beacon",
+                raw
+            ))),
+        }
+    }
+
+    /// Note one `ward_dropped` for the recap's record (M4's surety;
+    /// decisions-log item 321): the seat, when, the ward's name, the name of
+    /// the guarantor that covered it, and whether that guarantor had fallen.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for an event the sim never writes: no
+    /// seat or ward, a ward that does not stand, or a guarantor this gateway
+    /// never saw stand.
+    fn note_ward_drop(&mut self, event: &pharmakos_sim::events::Event) -> Result<(), Error> {
+        let seat = event
+            .seat
+            .ok_or_else(|| Error::internal("a ward lost its cover and the sim named no seat"))?;
+        let ward = event
+            .subject
+            .ok_or_else(|| Error::internal("a ward lost its cover and the sim named no ward"))?;
+        let guarantor = u32::try_from(event.value).map_err(|_| {
+            Error::internal("a ward lost the cover of a guarantor no asset id names")
+        })?;
+        let host = self.host()?;
+        let world = host.world();
+        let ward = standing_ordinal(world, ward.raw()).ok_or_else(|| {
+            Error::internal(said!(
+                "the sim told ward {} dropped, and it is no standing beacon",
+                ward.raw()
+            ))
+        })?;
+        let named = *self.guarantor_names.get(&guarantor).ok_or_else(|| {
+            Error::internal(said!(
+                "a ward lost the cover of guarantor {}, which this gateway never saw stand",
+                guarantor
+            ))
+        })?;
+        let fell = standing_ordinal(world, guarantor).is_none();
+        let drop = WardDrop {
+            seat,
+            after: event.tick.since(self.feed_anchor),
+            ward,
+            guarantor: named,
+            fell,
+        };
+        // The closing tick's surety pass runs after its `segment_ended`, so
+        // its drops are the closed segment's, told in its record.
+        match self.recap.as_mut() {
+            Some(facts) if self.recap_tick == Some(event.tick) => {
+                let rows = facts.ward_drops.get_or_insert_with(Vec::new);
+                rows.push(drop);
+                rows.sort_unstable_by_key(WardDrop::order);
+            }
+            _ => self.segment_ward_drops.push(drop),
+        }
+        Ok(())
+    }
+
     /// Count one `blast_hit_own` for the recap's record (M3; decisions-log
     /// item 301 (4)): the seat, the armament, one more shell, and the own
     /// assets its blast held.
@@ -2992,7 +3167,19 @@ impl Surface {
         let now = host.world().event_bus().dropped();
         let phase = host.runner().phase();
         let round = host.runner().round();
-        self.take_drops(now, phase, round, ended)
+        let before = self.bus_dropped;
+        self.take_drops(now, phase, round, ended)?;
+        // A lost `stake_underwritten` would leave a guarantor unnamed (M4's
+        // surety; decisions-log item 321): after a drop the names are read
+        // again from the world, where every guarantor standing at this
+        // tick's end is pressed, so a later drop of its wards still names
+        // it. One pledged and fallen in the lost tick covered no ward.
+        if self.bus_dropped != before
+            && let Some(host) = self.host.as_ref()
+        {
+            name_guarantors(host.world(), &mut self.guarantor_names);
+        }
+        Ok(())
     }
 
     /// [`Surface::count_drops`] with the bus's count `now` read: the drops
@@ -4584,6 +4771,47 @@ impl Surface {
     }
 }
 
+/// The ordinal of the beacon whose raw asset id is `raw`, where that beacon
+/// stands: `None` for an id that names no beacon, or one whose row is freed,
+/// taken again or holds no living beacon.
+fn standing_ordinal(world: &pharmakos_sim::world::World, raw: u32) -> Option<u32> {
+    let beacons = world.beacons();
+    for (row, (id, ordinal)) in beacons.ids().iter().zip(beacons.ordinals()).enumerate() {
+        if let Ok(asset) =
+            pharmakos_sim::knowledge::AssetId::of_beacon(pharmakos_sim::tables::BeaconId::new(*id))
+            && asset.raw() == raw
+            && beacons.stands(row)
+        {
+            return Some(*ordinal);
+        }
+    }
+    None
+}
+
+/// Every standing guarantor's name, its ordinal, by its raw asset id, into
+/// `names` ([`Surface::guarantor_names`]).
+fn name_guarantors(
+    world: &pharmakos_sim::world::World,
+    names: &mut std::collections::BTreeMap<u32, u32>,
+) {
+    let beacons = world.beacons();
+    let rows = beacons
+        .ids()
+        .iter()
+        .zip(beacons.ordinals())
+        .zip(beacons.pressed());
+    for (row, ((id, ordinal), record)) in rows.enumerate() {
+        if pharmakos_sim::holdfast::is_guarantor(*record)
+            && beacons.stands(row)
+            && let Ok(asset) = pharmakos_sim::knowledge::AssetId::of_beacon(
+                pharmakos_sim::tables::BeaconId::new(*id),
+            )
+        {
+            names.insert(asset.raw(), *ordinal);
+        }
+    }
+}
+
 /// Every seat's own living beacons that are dark as the world stands, by
 /// per-seat ordinal, with the kW their going dark shed: the seats in
 /// ascending id and each seat's ordinals ascending, which is
@@ -5426,6 +5654,7 @@ mod tests {
             tallies: Vec::new(),
             sentry_fire: Some(Vec::new()),
             blast_own: Some(Vec::new()),
+            ward_drops: Some(Vec::new()),
         }
     }
 

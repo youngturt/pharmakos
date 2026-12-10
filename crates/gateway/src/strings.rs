@@ -1509,11 +1509,80 @@ pub fn recap_blast_own(armament: u8, shells: u32, hits: u32) -> String {
     format!("Your {what} shells hit your own assets {times}, in {blasts}.")
 }
 
-/// The recap's sentence in place of its own-blast lines when the round's
-/// record holds no count of them: it was resumed from a save of format
-/// version 9 or earlier, which kept none (`crate::save::GUN_FIRE_ABSENT`).
-pub const RECAP_BLAST_OWN_UNCOUNTED: &str = "This match was resumed from a save an earlier \
-     build wrote, which kept no count of the blasts that hit your own for this round.";
+/// The recap's line for the wards that lost their cover at one moment under
+/// one guarantor (M4's surety; `holdfast.md`, sections 7 and 13; decisions-log
+/// item 321): `guarantor` and `wards` by the seat's own names, `at` game time
+/// since the Push began, and whether the guarantor had fallen or stood with
+/// its holding no longer reaching them (`Guarantor b_01 fell at 4:12: b_03
+/// and b_04 dropped to Unkeyed.`).
+#[must_use]
+pub fn recap_ward_drop(guarantor: &str, fell: bool, at: Ms, wards: &[String]) -> String {
+    let (names, pronoun) = match wards.split_last() {
+        None => (String::from("no ward"), "it"),
+        Some((last, [])) => (last.clone(), "it"),
+        Some((last, rest)) => (format!("{} and {last}", rest.join(", ")), "they"),
+    };
+    let at = clock(at);
+    if fell {
+        format!("Guarantor {guarantor} fell at {at}: {names} dropped to Unkeyed.")
+    } else {
+        format!(
+            "At {at} guarantor {guarantor}'s holding stopped covering {names}: {pronoun} dropped \
+             to Unkeyed."
+        )
+    }
+}
+
+/// The recap's sentence after its ward lines when more moments dropped wards
+/// than the recap lists, as [`recap_sentry_fire_unlisted`] is for the guns.
+#[must_use]
+pub fn recap_ward_drops_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} of your wards' lines; {more} more are not listed here.")
+}
+
+/// A part of the round's record that a save an earlier build wrote did not
+/// keep, said by [`recap_unkept`] in place of that part's lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unkept {
+    /// The wards that lost their cover: a save of format version 11 or
+    /// earlier (`crate::save::WARD_DROPS_ABSENT`).
+    WardDrops,
+    /// What the seat's Sentries fired on: a save of format version 4
+    /// (`crate::save::SENTRY_FIRE_ABSENT`).
+    SentryFire,
+    /// The blasts that hit the seat's own: a save of format version 9 or
+    /// earlier (`crate::save::GUN_FIRE_ABSENT`).
+    BlastOwn,
+}
+
+impl Unkept {
+    /// The words for what was not kept.
+    const fn words(self) -> &'static str {
+        match self {
+            Self::WardDrops => "no record of the wards that lost their cover",
+            Self::SentryFire => "no count of Sentry fire",
+            Self::BlastOwn => "no count of the blasts that hit your own",
+        }
+    }
+}
+
+/// The recap's one sentence for every part of the round's record that the
+/// save it was resumed from did not keep, in the order the recap tells
+/// those parts; `None` when the record holds them all.
+#[must_use]
+pub fn recap_unkept(unkept: &[Unkept]) -> Option<String> {
+    let (last, rest) = unkept.split_last()?;
+    let what = if rest.is_empty() {
+        String::from(last.words())
+    } else {
+        let listed: Vec<&str> = rest.iter().map(|part| part.words()).collect();
+        format!("{} and {}", listed.join(", "), last.words())
+    };
+    Some(format!(
+        "This match was resumed from a save an earlier build wrote, which kept {what} for this \
+         round."
+    ))
+}
 
 /// The recap's sentence after its failed-step lines when the seat's playbook
 /// met more distinct failures than the recap lists, as
@@ -1522,12 +1591,6 @@ pub const RECAP_BLAST_OWN_UNCOUNTED: &str = "This match was resumed from a save 
 pub fn recap_step_failures_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
     format!("Those are the first {listed} kinds of failed step; {more} more are not listed here.")
 }
-
-/// The recap's sentence in place of its Sentry lines when the round's
-/// record holds no count of them: it was resumed from a save of format
-/// version 4, which kept none (`crate::save::SENTRY_FIRE_ABSENT`).
-pub const RECAP_SENTRY_FIRE_UNCOUNTED: &str = "This match was resumed from a save an earlier \
-     build wrote, which kept no count of Sentry fire for this round.";
 
 /// A count as the Ledger's prose writes it: in words to ten, in figures past.
 fn number_word(many: u32) -> String {
@@ -2056,7 +2119,7 @@ mod tests {
     /// hits and blasts in one voice; and a record that kept no count says so.
     #[test]
     fn a_blast_that_hits_its_own_is_said_in_the_feed_and_the_recap() {
-        use super::{RECAP_BLAST_OWN_UNCOUNTED, recap_blast_own};
+        use super::recap_blast_own;
         use pharmakos_sim::tables::{Armament, StructureKind};
         let mortar = Armament::Structure(StructureKind::Mortar).id();
         let blast = |own: i64| {
@@ -2090,8 +2153,80 @@ mod tests {
             recap_blast_own(mortar, 12, 40),
             "Your Mortar shells hit your own assets 40 times, in 12 blasts."
         );
-        assert!(RECAP_BLAST_OWN_UNCOUNTED.ends_with('.'));
-        assert!(RECAP_BLAST_OWN_UNCOUNTED.contains("earlier build"));
+    }
+
+    /// The recap's one sentence for every part of a round's record that an
+    /// earlier build's save did not keep, in the recap's order.
+    #[test]
+    fn what_an_earlier_save_did_not_keep_is_said_once() {
+        use super::{Unkept, recap_unkept};
+        let opening = "This match was resumed from a save an earlier build wrote, which kept";
+        assert_eq!(recap_unkept(&[]), None);
+        assert_eq!(
+            recap_unkept(&[Unkept::BlastOwn]).as_deref(),
+            Some(
+                format!("{opening} no count of the blasts that hit your own for this round.")
+                    .as_str()
+            )
+        );
+        assert_eq!(
+            recap_unkept(&[Unkept::WardDrops, Unkept::BlastOwn]).as_deref(),
+            Some(
+                format!(
+                    "{opening} no record of the wards that lost their cover and no count of the \
+                     blasts that hit your own for this round."
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            recap_unkept(&[Unkept::WardDrops, Unkept::SentryFire, Unkept::BlastOwn]).as_deref(),
+            Some(
+                format!(
+                    "{opening} no record of the wards that lost their cover, no count of Sentry \
+                     fire and no count of the blasts that hit your own for this round."
+                )
+                .as_str()
+            )
+        );
+    }
+
+    /// M4's surety in the recap (decisions-log item 321): a fallen
+    /// guarantor's wards in one line, a guarantor whose holding no longer
+    /// reached its ward in another, and the time on the Push's clock.
+    #[test]
+    fn a_dropped_ward_is_said_by_its_guarantor_and_its_time() {
+        use super::{recap_ward_drop, recap_ward_drops_unlisted};
+        let names = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert_eq!(
+            recap_ward_drop("b_01", true, Ms::new(252_000), &names(&["b_03", "b_04"])),
+            "Guarantor b_01 fell at 4:12: b_03 and b_04 dropped to Unkeyed."
+        );
+        assert_eq!(
+            recap_ward_drop(
+                "b_01",
+                true,
+                Ms::new(9_500),
+                &names(&["b_02", "b_03", "b_05"])
+            ),
+            "Guarantor b_01 fell at 9 s: b_02, b_03 and b_05 dropped to Unkeyed."
+        );
+        assert_eq!(
+            recap_ward_drop("b_00", false, Ms::new(61_000), &names(&["b_06"])),
+            "At 1:01 guarantor b_00's holding stopped covering b_06: it dropped to Unkeyed."
+        );
+        assert_eq!(
+            recap_ward_drop("b_00", false, Ms::new(61_000), &names(&["b_06", "b_07"])),
+            "At 1:01 guarantor b_00's holding stopped covering b_06 and b_07: they dropped to \
+             Unkeyed."
+        );
+        let more = core::num::NonZeroUsize::new(3).expect("three");
+        assert_eq!(
+            recap_ward_drops_unlisted(32, more),
+            "Those are the first 32 of your wards' lines; 3 more are not listed here."
+        );
     }
 
     #[test]

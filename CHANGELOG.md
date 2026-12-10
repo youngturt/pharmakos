@@ -59,8 +59,10 @@ section collects what lands, and the next tag's own pull request renames it to t
 
 ### Saves and replays
 
-- The save is format version 11: `doctrines` may hold the human seat's. A version-10 or older
-  save still loads, its human seat advised by Easy's own.
+- The save is format version 12: the last Push's record lists each ward that lost its cover.
+  A version-11 save still loads without that list, and a version-10 or older save still loads,
+  its human seat advised by Easy's own. A recap resumed from an older save says in one sentence
+  every record that save did not keep.
 
 ### Surety (M4)
 
@@ -88,6 +90,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   grade, with a dashed line from each guarantor to its ward. A Stake's menu names a ward's
   guarantors and offers Underwrite where your hand has vouched the Stake and no pledge is there
   yet; Commission is no longer offered on a ward, which has no hand vouch.
+- The recap names each of your guarantors that fell and the wards it dropped to Unkeyed, at the
+  time on the Push's clock, and says where a guarantor still stands but its holding stopped
+  covering a ward.
 
 ## 0.4.0-m3
 
