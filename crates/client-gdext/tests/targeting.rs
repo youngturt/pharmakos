@@ -91,6 +91,19 @@ fn method_of(frame: &Outgoing) -> String {
     }
 }
 
+/// The gateway's answer to `get_steward_draft` when the seat's Steward drafted nothing
+/// (M4's `draft2`).
+fn undrafted(frame: &Outgoing) -> String {
+    let id = json::read(&frame.text)
+        .expect("a request")
+        .get("id")
+        .map(json::write)
+        .expect("an id");
+    format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32004,"message":"drafted nothing","data":{{"code":"NOT_FOUND"}}}}}}"#
+    )
+}
+
 /// An answer to `frame` with `result` and a footer in `phase` of round 1.
 fn plain(frame: &Outgoing, result: &str, phase: &str) -> String {
     let id = json::read(&frame.text)
@@ -191,6 +204,7 @@ fn answer_until(rig: &mut Rig, method: &str, case: &str, phase: &str) {
                     "list_drafts" => plain(&frame, r#"{"drafts":[]}"#, phase),
                     "list_templates" => plain(&frame, r#"{"templates":[]}"#, phase),
                     "get_map_summary" => plain(&frame, r#"{"features":[]}"#, phase),
+                    "get_steward_draft" => undrafted(&frame),
                     _ => plain(&frame, "{}", phase),
                 }
             };
@@ -239,6 +253,13 @@ fn the_briefing_golden_is_read_every_lull() {
         let Some(call) = editor.next_call(false) else {
             break;
         };
+        if call.method == "get_steward_draft" {
+            // The gateway's answer when the seat's Steward drafted nothing (M4's `draft2`).
+            editor
+                .answered(Err(("NOT_FOUND", "drafted nothing")))
+                .expect("the draft's read");
+            continue;
+        }
         let answer = match call.method {
             "get_briefing" => {
                 read = true;

@@ -159,6 +159,9 @@ var _first_round: OptionButton = null
 ## The chooser's opponent (S4's `seat1b`), read by `opponent_chosen`; its rows' doctrine ids are
 ## `_opponent_ids`, "" for Easy's own.
 var _opponent: OptionButton = null
+## The lobby's switch (M4's `draft2`): whether each round's Lull opens the editor on the seat's
+## own Steward's draft, handed to the bridge as it is toggled, which keeps it across matches.
+var _opens_on_draft: CheckButton = null
 var _opponent_ids: Array[String] = [""]
 ## The shipped doctrines as the bridge read them from `gamectl doctrines`, each `id`, `title`,
 ## `note` and `cards`.
@@ -821,6 +824,14 @@ func _build_ui() -> void:
 	_opponent.item_selected.connect(func(_index: int) -> void: _opponent_words.visible = false)
 	_chooser.add_child(_opponent)
 	_button(_chooser, Strings.text("lobby_opponent_open"), _toggle_opponent_words)
+	_opens_on_draft = CheckButton.new()
+	_opens_on_draft.text = Strings.text("lobby_opens_on_draft")
+	_opens_on_draft.accessibility_name = _opens_on_draft.text
+	_opens_on_draft.tooltip_text = Strings.text("lobby_opens_on_draft_hint")
+	_opens_on_draft.focus_mode = Control.FOCUS_NONE
+	_opens_on_draft.button_pressed = true
+	_opens_on_draft.toggled.connect(func(on: bool) -> void: vista.bridge.editor_set_opens_on_draft(on))
+	_chooser.add_child(_opens_on_draft)
 	_resume_button = _button(_chooser, Strings.text("lobby_resume"), resume_match)
 	_resume_button.visible = remembered_line() != ""
 	_button(_chooser, Strings.text("lobby_about"), _show_about)

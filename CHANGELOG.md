@@ -28,8 +28,15 @@ section collects what lands, and the next tag's own pull request renames it to t
   doctrine, checked at full depth and never sealed, each part it wrote named by its card with
   its reason, also written as a comment above it in the playbook. The lobby gives your seat
   `first.watch` unless you name another. A round that drafts nothing of its own, such as one
-  that could only fall back to the safe playbook, files no draft. The editor does not open on
-  the draft yet.
+  that could only fall back to the safe playbook, files no draft.
+- The editor opens each Lull on your Steward's draft, checked against the new map, and the
+  panel's new section, Your Steward's draft, gives each part's card and line. When your
+  Steward drafted nothing, the section says why and the round opens on last round's orders, as
+  before. Redraft opens this Lull's draft again and Last round's orders opens your sealed
+  orders, each in place of the text on screen, which Undo brings back. Opening a round is one
+  step of Undo, so whatever was on screen before, sealed or not, comes back with Undo. The
+  lobby's switch, "Open each round on my Steward's draft", is on by default; turned off,
+  each round opens blank, with the draft and last round's orders each one click away.
 - The config line may name a doctrine for your own seat as well as for the built-in seats
   (`0:bastion`): your Steward then advises you by it, so each suggestion names the card of that
   doctrine it came from, while the safe playbook stays Easy's own. `match.json` and the save

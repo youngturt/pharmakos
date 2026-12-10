@@ -235,9 +235,12 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    draws as the gateway sent it, what it composes from a click is one JSON Patch or one row, and
    its refusals of an answer or of the command line are of their shape, never of a value: a
    value's refusal is the gateway's; the lobby's opponents, with the check `client_check.gd`'s
-   `_check_the_opponents`, which doctrine plays and what it does being the host's; and, last,
-   every gun's danger area and what each rote spares (M3's `gun4`, decisions-log item 307), with
-   the check `client_check.gd`'s `_check_a_guns_danger_area`. The client may compose a JSON Patch from a click; a verdict, a
+   `_check_the_opponents`, which doctrine plays and what it does being the host's; every gun's
+   danger area and what each rote spares (M3's `gun4`, decisions-log item 307), with the check
+   `client_check.gd`'s `_check_a_guns_danger_area`; and, last, the Steward's draft drawn as sent
+   and opened each Lull, Redraft, Last round's orders and the lobby's switch (M4's `draft2`,
+   decisions-log item 316), with the check `client_check.gd`'s `_check_the_stewards_draft`. The
+   client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry
    a `_status` footer and lower-case enum values (decisions-log item 80) — so every client of them,
