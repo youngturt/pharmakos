@@ -183,10 +183,26 @@ mod tests {
         )
     }
 
+    std::thread_local! {
+        /// The draft's right answers this thread sent, drafted and drafted nothing: what
+        /// [`every_invariant_holds_under_mixed_faults`] reads to show both went through.
+        static DRAFT_ANSWERS: std::cell::Cell<[u32; 2]> = const { std::cell::Cell::new([0, 0]) };
+    }
+
     /// The right answer to `method`. The Steward's draft (M4's `draft2`) is drafted for an even
     /// id and drafted nothing (the gateway's `NOT_FOUND`, an answer and not a refusal) for an
     /// odd one, so both of the read's right answers go through every invariant.
     fn right(id: i64, method: &str, footer: Footer) -> String {
+        if method == "get_steward_draft" {
+            DRAFT_ANSWERS.with(|answers| {
+                let [drafted, undrafted] = answers.get();
+                answers.set(if id.rem_euclid(2) == 1 {
+                    [drafted, undrafted.saturating_add(1)]
+                } else {
+                    [drafted.saturating_add(1), undrafted]
+                });
+            });
+        }
         if method == "get_steward_draft" && id.rem_euclid(2) == 1 {
             return format!(
                 r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32004,"message":"this seat's Steward drafted nothing this Lull","data":{{"code":"NOT_FOUND"}}}}}}"#
@@ -698,9 +714,15 @@ mod tests {
     /// a host that faults about one call in four is not given up for good while it keeps answering.
     #[test]
     fn every_invariant_holds_under_mixed_faults() {
+        DRAFT_ANSWERS.with(|answers| answers.set([0, 0]));
         for seed in 0..120_u64 {
             let _ = run(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), Temper::Mixed);
         }
+        let [drafted, undrafted] = DRAFT_ANSWERS.with(std::cell::Cell::get);
+        assert!(
+            drafted > 0 && undrafted > 0,
+            "both of the draft's right answers went through the invariants: {drafted} drafted, {undrafted} drafted nothing"
+        );
     }
 
     /// **Gives up (invariant 3):** against a host that never lets a link stay up, whatever mix of

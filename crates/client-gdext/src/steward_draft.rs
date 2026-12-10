@@ -356,8 +356,9 @@ mod tests {
     }
 
     /// The decoder of an answer from outside the client, under damage: only the typed error
-    /// escapes, never a panic, and a damaged answer is never read as a different draft (the
-    /// global verification rule for a decoder of outside input).
+    /// escapes, never a panic, and what it does read keeps the shape the gateway files: a
+    /// playbook, a doctrine and parts each with a card and a line (the global verification
+    /// rule for a decoder of outside input).
     #[test]
     fn only_the_typed_error_escapes_the_drafts_decoder() {
         let whole = json::read(&answer(

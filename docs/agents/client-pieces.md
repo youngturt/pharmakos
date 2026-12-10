@@ -214,7 +214,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `Job::StewardDraft`, read first as each Lull opens, `open_round_text`, which opens the round on
    the draft, on last round's orders as `carry_forward` did when no draft was read, or blank with
    the switch off, deciding no rule, `open_for_round`, which keeps the player's own unsealed text
-   for Undo (a comparison of texts with the one this client sealed, reading no value), the Undo
+   for Undo (a comparison of texts with the one this client sealed, and the gateway's list of drafts saying it was carried in, reading no value), the Undo
    history's room (`UNDO_ROOM_BYTES`, `UndoHistory`, `Undo::held_bytes` and `UndoForgot`, a
    count of the bytes the editor's own copies hold, deciding no rule, with `undo_forgotten` and
    `editor_view.rs`'s `undo_forgotten_room` key),
