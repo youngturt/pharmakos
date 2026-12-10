@@ -233,7 +233,7 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `rule_list_of` does, and refuse an answer of a shape it does not send: no fingerprint, a card
    count other than the prose's lines, a card off its own line, a member that is not its card's, a
    card with no switch, a chip that is not a choice or names no op); `editor.rs`'s `OwnSteward`
-   (with `None`, the gateway's `NO_STEWARD_CODE` drawn as the read's answer), `DoctrineUndo`
+   (with `None`, the gateway's `NO_STEWARD_CODE` drawn as the read's answer), `DoctrinePatch`, `DoctrineUndo`
    (held within `UNDO_ROOM_BYTES` by `bound_doctrine_undo`, and dropped by `take_read_steward`
    when a read shows another doctrine), `STALE_DOCTRINE_CODE`,
    `Job::OwnSteward` (read every Lull, after the reads the round opens on), `Job::PatchDoctrine`

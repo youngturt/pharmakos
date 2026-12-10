@@ -3391,6 +3391,8 @@ func _check_the_stewards_rule_list(failures: Array[String]) -> void:
 	var drawn := _draw_steward(steward)
 	var rows: Array = drawn[0]
 	var controls: Array = drawn[1]
+	if not drawn[2]:
+		failures.append("the Steward's list was not drawn once and only once")
 	if rows.size() != prose.size() or controls.size() != prose.size():
 		failures.append("the Steward's list drew %d rows and %d control rows for %d cards" % [rows.size(), controls.size(), prose.size()])
 	else:
@@ -3434,11 +3436,13 @@ func _check_the_stewards_rule_list(failures: Array[String]) -> void:
 		failures.append("a seat with no Steward of its own was not said in the gateway's words")
 
 
-## The Steward drawn into a fresh box, as its rows and its rows of controls.
+## The Steward drawn into a fresh box, as its rows, its rows of controls, and whether it was
+## drawn the first time and skipped the second (the same rendering is never drawn twice).
 func _draw_steward(steward: Dictionary) -> Array:
 	var box := VBoxContainer.new()
 	add_child(box)
-	RuleList.fill_steward(box, steward, func(_chip: int) -> void: pass, func(_a: int, _b: String, _c: int, _d: String) -> void: pass)
+	var drew := RuleList.fill_steward(box, steward, func(_chip: int) -> void: pass, func(_a: int, _b: String, _c: int, _d: String) -> void: pass)
+	var again := RuleList.fill_steward(box, steward, func(_chip: int) -> void: pass, func(_a: int, _b: String, _c: int, _d: String) -> void: pass)
 	var rows: Array = []
 	var controls: Array = []
 	for child in box.get_children():
@@ -3447,7 +3451,7 @@ func _draw_steward(steward: Dictionary) -> Array:
 		elif child.has_meta("steward_controls"):
 			controls.append(child)
 	box.queue_free()
-	return [rows, controls]
+	return [rows, controls, drew and not again]
 
 
 ## **The lobby's opponents** (S4's `seat1b`): `gamectl doctrines`' listing through the bridge's

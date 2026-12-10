@@ -877,6 +877,8 @@ pub enum RuleEditRefusal {
     StewardUnread,
     /// No change to the Steward is on hand to undo.
     NothingToUndo,
+    /// The Steward is being read: its cards are drawn again when the read lands (M4's `stew1`).
+    StewardReading,
 }
 
 impl RuleEditRefusal {
@@ -922,6 +924,7 @@ impl RuleEditRefusal {
             Self::NotARote => "not_a_rote",
             Self::StewardUnread => "steward_unread",
             Self::NothingToUndo => "nothing_to_undo",
+            Self::StewardReading => "steward_reading",
         }
     }
 
@@ -1725,6 +1728,8 @@ pub struct Editor {
     /// The patches that undo the Steward's edits, the latest last, each with the fingerprint it
     /// is valid against, as `patch_doctrine` handed them back.
     doctrine_undo: Vec<DoctrineUndo>,
+    /// The Steward's Undo entries let go for room since the editor began.
+    doctrine_forgot_for_room: u64,
     /// The last refusal of an edit or a save of the Steward, said under it: the string table's
     /// key and its detail.
     doctrine_refusal: Option<(String, String)>,
@@ -6498,17 +6503,17 @@ impl Editor {
     }
 
     /// Why the Steward takes no edit now: the door is shut or Ready pressed, it has not been
-    /// read, or an edit of it or a read of it is queued or on its way. `None` when it takes one.
+    /// read, an edit of it is queued or on its way, or a read of it is. `None` when it takes
+    /// one.
     #[must_use]
     pub fn steward_blocked(&self) -> Option<RuleEditRefusal> {
         let editing = self
             .queue
             .iter()
-            .any(|job| matches!(job, Job::PatchDoctrine(_) | Job::OwnSteward))
-            || matches!(
-                self.in_flight,
-                Some(Sent::PatchDoctrine(_) | Sent::OwnSteward { .. })
-            );
+            .any(|job| matches!(job, Job::PatchDoctrine(_)))
+            || matches!(self.in_flight, Some(Sent::PatchDoctrine(_)));
+        let reading = self.queue.contains(&Job::OwnSteward)
+            || matches!(self.in_flight, Some(Sent::OwnSteward { .. }));
         // `door()`, so a pressed Ready shuts the Steward to new asks as the sent Ready does.
         if self.door() != Door::Open {
             Some(RuleEditRefusal::Shut)
@@ -6516,6 +6521,8 @@ impl Editor {
             Some(RuleEditRefusal::StewardUnread)
         } else if editing {
             Some(RuleEditRefusal::Busy)
+        } else if reading {
+            Some(RuleEditRefusal::StewardReading)
         } else {
             None
         }
@@ -6749,7 +6756,11 @@ impl Editor {
                         ..patch
                     }));
                 } else {
-                    self.say("doctrine_maybe_patched", "");
+                    // Nothing reads the Steward again until the next Lull, whose read says
+                    // what it holds (`lost_steward_read`).
+                    self.say("doctrine_maybe_patched_shut", "");
+                    self.lost_writes = self.lost_writes.saturating_add(1);
+                    self.lost_pending = Some("steward");
                 }
             }
             // Never sent again: the doctrine may be saved. The vocabulary lists the player's
@@ -6861,17 +6872,25 @@ impl Editor {
     }
 
     /// The Steward's Undo history within [`UNDO_ROOM_BYTES`], as the rule list's is: its
-    /// oldest entries go first.
+    /// oldest entries go first, each counted ([`Editor::doctrine_undo_forgotten`]), and the
+    /// newest stays however large, so the edit just made can always be undone.
     fn bound_doctrine_undo(&mut self) {
         let held = |undo: &DoctrineUndo| undo.patch.len().saturating_add(undo.fingerprint.len());
         let mut total = self
             .doctrine_undo
             .iter()
             .fold(0_usize, |sum, undo| sum.saturating_add(held(undo)));
-        while total > UNDO_ROOM_BYTES && !self.doctrine_undo.is_empty() {
+        while total > UNDO_ROOM_BYTES && self.doctrine_undo.len() > 1 {
             let gone = self.doctrine_undo.remove(0);
             total = total.saturating_sub(held(&gone));
+            self.doctrine_forgot_for_room = self.doctrine_forgot_for_room.saturating_add(1);
         }
+    }
+
+    /// The Steward's Undo entries let go for room since the editor began.
+    #[must_use]
+    pub const fn doctrine_undo_forgotten(&self) -> u64 {
+        self.doctrine_forgot_for_room
     }
 
     /// A read's Steward (`get_steward`), put on screen: an Undo history made against another
@@ -7401,6 +7420,9 @@ mod tests {
     use super::*;
 
     const EXPAND_EAST: &str = include_str!("../../../examples/playbooks/expand_east.jsonc");
+
+    /// The fingerprint of the Steward in the gateway's golden `get_steward` answer.
+    const FIXTURE_FINGERPRINT: &str = "039c2e80e3e05fc0";
 
     /// The seat's own Steward as `get_steward` answers it: the gateway's golden's `result`.
     fn own_steward() -> Json {
@@ -8460,7 +8482,8 @@ mod tests {
             | RuleEditRefusal::CardChanged
             | RuleEditRefusal::NotARote
             | RuleEditRefusal::StewardUnread
-            | RuleEditRefusal::NothingToUndo => refusal,
+            | RuleEditRefusal::NothingToUndo
+            | RuleEditRefusal::StewardReading => refusal,
         };
         for refusal in [
             RuleEditRefusal::Shut,
@@ -8501,6 +8524,7 @@ mod tests {
             RuleEditRefusal::NotARote,
             RuleEditRefusal::StewardUnread,
             RuleEditRefusal::NothingToUndo,
+            RuleEditRefusal::StewardReading,
         ] {
             let key = format!("\"status_rule_refused_{}\":", listed(refusal).name());
             assert!(STRINGS.contains(&key), "strings.gd has no {key}");
@@ -10331,7 +10355,7 @@ mod tests {
         let call = editor.next_call(false).expect("the second undo");
         assert!(json::write(&call.params).contains(r#"\"op\":\"replace\""#));
         editor
-            .answered(Ok(&doctrine_patched("039c2e80e3e05fc0", "[]")))
+            .answered(Ok(&doctrine_patched(FIXTURE_FINGERPRINT, "[]")))
             .expect("reads");
         assert!(!editor.doctrine_undoable());
         assert_eq!(editor.doctrine_undo(), Err(RuleEditRefusal::NothingToUndo));
@@ -10436,13 +10460,74 @@ mod tests {
         assert_eq!(editor.refusals(), 0);
         assert_eq!(
             editor.steward_blocked(),
-            Some(RuleEditRefusal::Busy),
+            Some(RuleEditRefusal::StewardReading),
             "the read is queued"
         );
         assert_eq!(method_of(editor.next_call(false)), "get_steward");
         editor.answered(Ok(&own_steward())).expect("reads");
         assert!(!editor.doctrine_undoable(), "made against another doctrine");
         assert_eq!(editor.steward_blocked(), None);
+    }
+
+    /// **A read after a lost patch keeps the Undo history only for the doctrine it was made
+    /// against** (the delta review of M4's `stew1`): a patch whose answer is lost is read back,
+    /// and a read showing another doctrine drops the history, one showing the same keeps it.
+    #[test]
+    fn a_read_after_a_lost_patch_keeps_undo_only_for_the_same_doctrine() {
+        for (landed, kept) in [("1111111111111111", false), (FIXTURE_FINGERPRINT, true)] {
+            let mut editor = with_steward();
+            let rendering = editor.steward_rendering();
+            assert_eq!(
+                editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+                Ok(())
+            );
+            assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+            editor
+                .answered(Ok(&doctrine_patched(landed, "[]")))
+                .expect("reads");
+            let rendering = editor.steward_rendering();
+            assert_eq!(
+                editor.steward_card(0, rendering, "/cards/0", CardEdit::Copy),
+                Ok(())
+            );
+            assert_eq!(method_of(editor.next_call(false)), "patch_doctrine");
+            let _ = editor.unfinished(Cause::ClosedOn, "the link closed");
+            assert_eq!(editor.status().key, "call_maybe_taken");
+            assert_eq!(
+                editor.steward_blocked(),
+                Some(RuleEditRefusal::StewardReading)
+            );
+            assert_eq!(method_of(editor.next_call(false)), "get_steward");
+            editor.answered(Ok(&own_steward())).expect("reads");
+            assert_eq!(editor.doctrine_undoable(), kept, "landed as {landed}");
+            assert_eq!(editor.status().key, "lost_steward_read");
+        }
+    }
+
+    /// **The Steward's Undo history is bounded as the rule list's** (the delta review of M4's
+    /// `stew1`): past [`UNDO_ROOM_BYTES`] the oldest entries go, each counted, and the newest
+    /// stays however large.
+    #[test]
+    fn the_stewards_undo_history_keeps_its_room_and_its_newest_entry() {
+        let mut editor = with_steward();
+        let quarter = UNDO_ROOM_BYTES.checked_div(4).expect("a room");
+        for _ in 0..6 {
+            editor.doctrine_undo.push(DoctrineUndo {
+                patch: "x".repeat(quarter),
+                fingerprint: FIXTURE_FINGERPRINT.to_owned(),
+            });
+            editor.bound_doctrine_undo();
+        }
+        assert_eq!(editor.doctrine_undo.len(), 3);
+        assert_eq!(editor.doctrine_undo_forgotten(), 3);
+        editor.doctrine_undo.push(DoctrineUndo {
+            patch: "x".repeat(UNDO_ROOM_BYTES.saturating_add(1)),
+            fingerprint: FIXTURE_FINGERPRINT.to_owned(),
+        });
+        editor.bound_doctrine_undo();
+        assert_eq!(editor.doctrine_undo.len(), 1, "the newest stays");
+        assert_eq!(editor.doctrine_undo_forgotten(), 6);
+        assert!(editor.doctrine_undoable());
     }
 
     /// **A seat with no Steward of its own** (the review of M4's `stew1`): the gateway's

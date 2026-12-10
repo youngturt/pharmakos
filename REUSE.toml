@@ -96,7 +96,10 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 #   * list_templates_guided.json copies tests/golden/gateway/list_templates_guided/
 #     expected.response.json (the template-list scene, S3's `prob`), whose summaries quote
 #     library/, so it carries both licences, as its golden does, by the block below that
-#     lists the goldens quoting library/; godot_project.rs keeps the two identical.
+#     lists the goldens quoting library/; godot_project.rs keeps the two identical;
+#   * own_steward.json copies tests/golden/gateway/get_steward/expected.response.json (the
+#     Steward in the rule list, M4's `stew1`), which quotes library/doctrines/, so it carries
+#     both licences by the same block; godot_project.rs keeps the two identical.
 [[annotations]]
 path = ["godot/fixtures/**"]
 precedence = "aggregate"
