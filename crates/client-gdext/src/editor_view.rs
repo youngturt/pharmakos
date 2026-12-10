@@ -286,10 +286,12 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         vouches.push(&beacon.to_variant());
     }
     state.set(&"planned_vouches".to_variant(), &vouches.to_variant());
-    // The beacons the text puts on the roll, and strikes from it, by hand (S4's slice 3).
+    // The beacons the text puts on the roll, strikes from it, and underwrites, by hand (S4's
+    // slice 3; M4's surety).
     for (key, beacons) in [
         ("planned_commissions", editor.planned_commissions()),
         ("planned_strikes", editor.planned_strikes()),
+        ("planned_underwrites", editor.planned_underwrites()),
     ] {
         let mut list = VarArray::new();
         for beacon in beacons {

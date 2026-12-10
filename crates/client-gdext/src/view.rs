@@ -264,6 +264,10 @@ pub struct Entity {
     /// On a unit, the Stakes whose marks name it, by this viewer's names, as sent (S4's slice
     /// 3; `ViewEntity.marked_by`). Empty on a unit no mark names, and on everything else.
     pub marked_by: Vec<String>,
+    /// On a ward, its guarantors, by this viewer's names, as sent (M4's surety;
+    /// `ViewEntity.guarantors`), so a badge and a line to each are drawn and never worked out.
+    /// Empty on every other entity.
+    pub guarantors: Vec<String>,
     /// On an armed unit, structure or beacon in a Push, whether its weapon fired since this
     /// viewer's last listing, in which it was listed too, as sent (`ViewEntity.fired`; the watch
     /// pass's W3b): the gateway's word, never worked out here.
@@ -407,6 +411,9 @@ pub struct Holdfast {
     /// Whether the Ledger has entered the beacon, so a vouch may be pressed there: told only
     /// while no hand has vouched it, and only to its own seat.
     pub entered: Option<bool>,
+    /// Whether the beacon is a guarantor (M4's surety; `ViewEntity.underwritten`): told only
+    /// to its own seat, and only true.
+    pub underwritten: bool,
 }
 
 /// A look as the view sent it: its primitive and its size, whole voxels in the SIM's axes
@@ -639,6 +646,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         holdfast,
         cable,
         marked_by: entity.marked_by.clone(),
+        guarantors: entity.guarantors.clone(),
         fired: entity.fired == Some(true),
     })
 }
@@ -743,10 +751,15 @@ fn cable_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<CableLine>, 
 /// Why the entity's holdfast is drawn nowhere the gateway said: a grade, a pressed grade or a
 /// pip on anything but a beacon; a beacon with no grade, or one this build cannot name; a
 /// pressed grade no higher than the grade in force; a pip beside a pressed grade of Vouched or
-/// higher.
+/// higher; a surety the view never sends ([`surety_fits`]).
 fn holdfast_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<Holdfast>, &'static str> {
     if kind != EntityKind::Beacon {
-        return if entity.grade == 0 && entity.pressed == 0 && entity.entered.is_none() {
+        return if entity.grade == 0
+            && entity.pressed == 0
+            && entity.entered.is_none()
+            && entity.underwritten.is_none()
+            && entity.guarantors.is_empty()
+        {
             Ok(None)
         } else {
             Err("carries a holdfast and is no beacon")
@@ -765,11 +778,57 @@ fn holdfast_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<Holdfast>
     if entity.entered.is_some() && pressed.is_some_and(|pressed| pressed >= Grade::Vouched) {
         return Err("is said to be entered and its pressed record holds a vouch");
     }
+    let underwritten = surety_fits(entity, grade, pressed)?;
     Ok(Some(Holdfast {
         grade,
         pressed,
         entered: entity.entered,
+        underwritten,
     }))
+}
+
+/// Whether a beacon is told as a guarantor, once its surety is checked for the shape the view
+/// sends (M4's surety; `holdfast.md`, section 7): `underwritten` only ever true, and never on a
+/// Stake told entered (a guarantor's record holds a hand vouch, and the pip is told only while
+/// none does) nor on a ward; a ward's guarantors only beside a grade in force of Vouched and no
+/// pressed grade (Vouched rests on them, and its record holds no vouch), each named once, and
+/// never the ward itself.
+///
+/// # Errors
+///
+/// The refusal's words, for a surety drawn nowhere the gateway said.
+fn surety_fits(
+    entity: &ViewEntity,
+    grade: Grade,
+    pressed: Option<Grade>,
+) -> Result<bool, &'static str> {
+    let underwritten = match entity.underwritten {
+        None => false,
+        Some(false) => return Err("is told underwritten false, which the view never sends"),
+        Some(true) => true,
+    };
+    if underwritten && entity.entered.is_some() {
+        return Err("is said to be a guarantor and entered with no hand vouch");
+    }
+    if entity.guarantors.is_empty() {
+        return Ok(underwritten);
+    }
+    if underwritten {
+        return Err("is said to be a guarantor and a ward");
+    }
+    if grade != Grade::Vouched || pressed.is_some() {
+        return Err("is said to be a ward and is not Vouched through its guarantors alone");
+    }
+    if entity.guarantors.contains(&entity.id) {
+        return Err("is said to be its own guarantor");
+    }
+    let mut named: Vec<&String> = entity.guarantors.iter().collect();
+    named.sort_unstable();
+    named.dedup();
+    if named.len() != entity.guarantors.len() {
+        return Err("names a guarantor twice");
+    }
+    Ok(false)
 }
 
 /// Decodes one `get_view` result from its text.
@@ -2037,6 +2096,7 @@ mod tests {
                 grade,
                 pressed,
                 entered,
+                underwritten: false,
             })
         };
         assert_eq!(
@@ -2076,6 +2136,250 @@ mod tests {
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
             assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
         }
+    }
+
+    /// A guarantor and a ward are carried as sent (M4's surety): the guarantor told
+    /// `underwritten`, the ward its guarantors by name. A surety on anything but a beacon,
+    /// `underwritten` false, a guarantor told entered or told guarantors, and a ward that is not
+    /// Vouched through its guarantors alone, names itself or names one twice refuse the page.
+    #[test]
+    fn a_surety_is_carried_as_sent_and_one_the_view_never_sends_is_refused() {
+        let mut guarantor = entity("b_01", view_entity::Kind::Beacon, "seat.0");
+        guarantor.grade = view_entity::Grade::Vouched.into();
+        guarantor.underwritten = Some(true);
+        let mut ward = entity("b_02", view_entity::Kind::Beacon, "seat.0");
+        ward.grade = view_entity::Grade::Vouched.into();
+        ward.entered = Some(true);
+        ward.guarantors = vec!["b_01".to_owned(), "b_05".to_owned()];
+        let page = decode_page(&with_entities(vec![guarantor, ward])).expect("decodes");
+        let told: Vec<(bool, Vec<String>)> = page
+            .entities
+            .iter()
+            .map(|one| {
+                (
+                    one.holdfast.is_some_and(|holdfast| holdfast.underwritten),
+                    one.guarantors.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (true, Vec::new()),
+                (false, vec!["b_01".to_owned(), "b_05".to_owned()])
+            ]
+        );
+
+        let beacon = |id: &str| {
+            let mut one = entity(id, view_entity::Kind::Beacon, "seat.0");
+            one.grade = view_entity::Grade::Vouched.into();
+            one
+        };
+        let mut on_a_unit = entity("u_1", view_entity::Kind::Unit, "seat.0");
+        on_a_unit.guarantors = vec!["b_01".to_owned()];
+        let mut told_false = beacon("b_03");
+        told_false.underwritten = Some(false);
+        let mut entered_guarantor = beacon("b_04");
+        entered_guarantor.underwritten = Some(true);
+        entered_guarantor.entered = Some(true);
+        let mut guarantor_ward = beacon("b_05");
+        guarantor_ward.underwritten = Some(true);
+        guarantor_ward.guarantors = vec!["b_01".to_owned()];
+        let mut unkeyed_ward = beacon("b_06");
+        unkeyed_ward.grade = view_entity::Grade::Unkeyed.into();
+        unkeyed_ward.guarantors = vec!["b_01".to_owned()];
+        let mut pressed_ward = beacon("b_07");
+        pressed_ward.grade = view_entity::Grade::Vouched.into();
+        pressed_ward.pressed = view_entity::Grade::Commissioned.into();
+        pressed_ward.guarantors = vec!["b_01".to_owned()];
+        let mut own_guarantor = beacon("b_08");
+        own_guarantor.guarantors = vec!["b_08".to_owned()];
+        let mut twice = beacon("b_09");
+        twice.guarantors = vec!["b_01".to_owned(), "b_01".to_owned()];
+        for (refused, why) in [
+            (on_a_unit, "carries a holdfast and is no beacon"),
+            (told_false, "underwritten false"),
+            (entered_guarantor, "a guarantor and entered"),
+            (guarantor_ward, "a guarantor and a ward"),
+            (unkeyed_ward, "not Vouched through its guarantors alone"),
+            (pressed_ward, "not Vouched through its guarantors alone"),
+            (own_guarantor, "its own guarantor"),
+            (twice, "names a guarantor twice"),
+        ] {
+            let id = refused.id.clone();
+            let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
+            assert!(
+                matches!(&error, BridgeError::View(said) if said.contains(why)),
+                "{id}: {error}"
+            );
+        }
+    }
+
+    /// Cases the view's damage property plays.
+    const DAMAGE_CASES: u64 = 3_000;
+
+    /// xorshift64*, std-only and seeded per case (`steward_draft.rs`'s).
+    struct Rng(u64);
+
+    impl Rng {
+        const fn new(case: u64) -> Self {
+            Self(case.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+        }
+
+        const fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, bound: usize) -> usize {
+            let bound = u64::try_from(bound.max(1)).expect("a small bound");
+            usize::try_from(self.next() % bound).expect("below a usize bound")
+        }
+    }
+
+    fn pick<'a>(items: &[&'a str], rng: &mut Rng) -> &'a str {
+        items
+            .get(rng.below(items.len()))
+            .copied()
+            .expect("a pick from a list that is not empty")
+    }
+
+    fn nodes(value: &Json) -> usize {
+        1 + match value {
+            Json::Array(items) => items.iter().map(nodes).sum(),
+            Json::Object(entries) => entries.iter().map(|(_, entry)| nodes(entry)).sum(),
+            _ => 0,
+        }
+    }
+
+    /// `value` with its `at`th node (pre-order) damaged one way `rng` picks.
+    fn damage(value: &Json, at: &mut usize, rng: &mut Rng) -> Json {
+        if *at == 0 {
+            *at = usize::MAX;
+            return damaged_node(value, rng);
+        }
+        *at = at.saturating_sub(1);
+        match value {
+            Json::Array(items) => {
+                Json::Array(items.iter().map(|item| damage(item, at, rng)).collect())
+            }
+            Json::Object(entries) => Json::Object(
+                entries
+                    .iter()
+                    .map(|(key, entry)| (key.clone(), damage(entry, at, rng)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+
+    /// One node, damaged: replaced by a value of another type, emptied, cut or grown, a member
+    /// dropped, renamed or added, a string made long, odd or another beacon's name.
+    fn damaged_node(value: &Json, rng: &mut Rng) -> Json {
+        const STRINGS: [&str; 7] = ["", "\u{0}", "\u{202e}x", "\"", "b_01", "b_02", "VOUCHED"];
+        const NUMBERS: [&str; 5] = ["0", "-1", "4", "1e400", "18446744073709551616"];
+        match (value, rng.below(7)) {
+            (_, 0) => Json::Null,
+            (_, 1) => Json::Number(pick(&NUMBERS, rng).to_owned()),
+            (_, 2) => Json::String(pick(&STRINGS, rng).to_owned()),
+            (_, 3) => Json::Bool(rng.below(2) == 0),
+            (Json::Array(items), 4) => {
+                let mut items = items.clone();
+                if items.is_empty() || rng.below(2) == 0 {
+                    items.extend(items.clone());
+                    items.push(Json::String("b_01".to_owned()));
+                } else {
+                    items.truncate(rng.below(items.len()));
+                }
+                Json::Array(items)
+            }
+            (Json::Object(entries), 5) => {
+                let mut entries = entries.clone();
+                match rng.below(4) {
+                    0 if !entries.is_empty() => {
+                        let at = rng.below(entries.len());
+                        entries.remove(at);
+                    }
+                    1 if !entries.is_empty() => {
+                        let at = rng.below(entries.len());
+                        if let Some(entry) = entries.get_mut(at) {
+                            entry.0.push('_');
+                        }
+                    }
+                    2 => entries.push(("underwritten".to_owned(), Json::Bool(true))),
+                    _ => entries.push((
+                        "guarantors".to_owned(),
+                        Json::Array(vec![Json::String("b_02".to_owned())]),
+                    )),
+                }
+                Json::Object(entries)
+            }
+            (Json::String(_), _) => Json::String("x".repeat(70_000)),
+            (_, _) => Json::Array(vec![value.clone()]),
+        }
+    }
+
+    /// The view's decoder of an answer from outside the client, under damage, over a page that
+    /// holds a guarantor, a ward, a unit and a pressed Stake: only the typed error escapes,
+    /// never a panic, and a page it does read holds no surety the view never sends (the global
+    /// verification rule for a decoder of outside input; `sur4`'s review). Each field is bounded
+    /// by the transport's frame cap, as `marked_by` is, so no count of its own is read.
+    #[test]
+    fn only_the_typed_error_escapes_the_views_decoder() {
+        let mut guarantor = entity("b_01", view_entity::Kind::Beacon, "seat.0");
+        guarantor.grade = view_entity::Grade::Commissioned.into();
+        guarantor.underwritten = Some(true);
+        let mut ward = entity("b_02", view_entity::Kind::Beacon, "seat.0");
+        ward.grade = view_entity::Grade::Vouched.into();
+        ward.entered = Some(true);
+        ward.guarantors = vec!["b_01".to_owned()];
+        let mut pressed = entity("b_03", view_entity::Kind::Beacon, "seat.0");
+        pressed.grade = view_entity::Grade::Unkeyed.into();
+        pressed.pressed = view_entity::Grade::Vouched.into();
+        let mut unit = entity("u_1", view_entity::Kind::Unit, "seat.1");
+        unit.marked_by = vec!["b_01".to_owned()];
+        let whole = with_entities(vec![guarantor, ward, pressed, unit]);
+        if let Err(error) = decode_page(&whole) {
+            panic!("the whole page decodes: {error}");
+        }
+        let mut read = 0_u64;
+        let mut refused = 0_u64;
+        for case in 0..DAMAGE_CASES {
+            let mut rng = Rng::new(case);
+            let mut at = rng.below(nodes(&whole));
+            let damaged = damage(&whole, &mut at, &mut rng);
+            match decode_page(&damaged) {
+                Ok(page) => {
+                    read += 1;
+                    for one in &page.entities {
+                        let pledged = one.holdfast.is_some_and(|holdfast| holdfast.underwritten);
+                        let ward = !one.guarantors.is_empty();
+                        let vouched_alone = one.holdfast.is_some_and(|holdfast| {
+                            holdfast.grade == Grade::Vouched && holdfast.pressed.is_none()
+                        });
+                        assert!(
+                            !(pledged && ward),
+                            "case {case}: a guarantor read as a ward: {one:?}"
+                        );
+                        assert!(
+                            !one.guarantors.contains(&one.id),
+                            "case {case}: its own guarantor read: {one:?}"
+                        );
+                        assert!(
+                            !ward || vouched_alone,
+                            "case {case}: a ward read not Vouched alone: {one:?}"
+                        );
+                    }
+                }
+                Err(BridgeError::View(_) | BridgeError::Schema { .. }) => refused += 1,
+                Err(other) => panic!("case {case}: an error of another kind: {other:?}"),
+            }
+        }
+        assert!(read > 0 && refused > 0, "read {read}, refused {refused}");
     }
 
     /// A shot is carried as sent on a unit, a structure and a beacon (the watch pass's W3b), and

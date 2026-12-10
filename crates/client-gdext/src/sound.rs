@@ -294,6 +294,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }
     }

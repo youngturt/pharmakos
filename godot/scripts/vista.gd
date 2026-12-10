@@ -124,6 +124,12 @@ const PIP_RADIUS := 0.3
 const HOLLOW_ALPHA := 0.3
 const GRADE_COLOURS := {"unkeyed": Color(0.62, 0.64, 0.70), "vouched": Color(1.0, 0.84, 0.30), "commissioned": Color(0.35, 0.80, 1.0)}
 const PIP_COLOUR := Color(0.40, 1.0, 0.55)
+## A surety as the view sends it (M4; holdfast.md, section 13): a guarantor's badge lit and a
+## ward's hollow, west of the grade's mark, and a dashed line from each guarantor to its ward,
+## drawn over the ground as a cable is. The colour names no rule.
+## PLACEHOLDER: the surety's badge and line colour — OWNER, at M4's demo.
+const SURETY_COLOUR := Color(0.95, 0.55, 1.0)
+const SURETY_LINE_COLOUR := Color(0.95, 0.55, 1.0, 0.75)
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -306,8 +312,9 @@ func marker_count() -> int:
 
 ## The beacons drawn: `id` (the `b_NN` id `get_beacon` takes), `owner`, and `position`, the
 ## middle of the marker in the world, for the editor to pick by screen distance; and its
-## holdfast as the view sent it, `grade`, `pressed` and `entered`, each only where sent (S4's
-## slice 2), which is how the editor knows a Stake's words and whether to offer a vouch.
+## holdfast as the view sent it, `grade`, `pressed`, `entered`, `underwritten` and `guarantors`,
+## each only where sent (S4's slice 2; M4's surety), which is how the editor knows a Stake's
+## words and which presses to offer.
 func beacons() -> Array:
 	var out := []
 	for id in _markers:
@@ -423,6 +430,16 @@ func _draw_links() -> void:
 			var centre := _cut_centre(cable["cut_at"], ground, from, to)
 			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, CUT_ARM), centre + Vector3(CUT_ARM, 0.0, CUT_ARM), CUT_COLOUR)
 			_line(points, colours, centre - Vector3(CUT_ARM, 0.0, -CUT_ARM), centre + Vector3(CUT_ARM, 0.0, -CUT_ARM), CUT_COLOUR)
+	# A surety's line, from each guarantor the view names to its ward, both drawn as beacons.
+	for id in _markers:
+		var ward: Dictionary = _markers[id]
+		if ward["kind"] != "beacon":
+			continue
+		for guarantor in (ward["holdfast"] as Dictionary).get("guarantors", []):
+			if not _is_kind(String(guarantor), "beacon"):
+				continue
+			var from: Vector3 = (_markers[String(guarantor)]["node"] as Node3D).position + lift
+			_dashes(points, colours, from, (ward["node"] as Node3D).position + lift, SURETY_LINE_COLOUR)
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
 		if (marker["marked_by"] as Array).is_empty() or marker["kind"] != "unit":
@@ -853,13 +870,14 @@ static func _shell(radius: float, colour: Color, called: String) -> MeshInstance
 	return shell
 
 
-## Draws a beacon's holdfast marks as the view sent them (S4's slice 2): `grade`, `pressed` and
-## `entered`, redrawn when any of them changes and taken away when the view sends none. The
+## Draws a beacon's holdfast marks as the view sent them (S4's slice 2): `grade`, `pressed`,
+## `entered` and the surety's `underwritten` and `guarantors` (M4), redrawn when any of them
+## changes and taken away when the view sends none. The
 ## bridge refuses a grade anywhere but a beacon, a pressed grade no higher than the grade in
 ## force and a pip beside a vouched record, so the marks are always a beacon's.
 func _set_holdfast(marker: Dictionary, entity: Dictionary) -> void:
 	var sent := {}
-	for key in ["grade", "pressed", "entered"]:
+	for key in ["grade", "pressed", "entered", "underwritten", "guarantors"]:
 		if entity.has(key):
 			sent[key] = entity[key]
 	if sent == marker["holdfast"]:
@@ -877,7 +895,8 @@ func _set_holdfast(marker: Dictionary, entity: Dictionary) -> void:
 
 
 ## The marks for one beacon's `sent` holdfast: the grade in force lit, the pressed grade hollow
-## beside it, and the pip under them when `entered` is true. A grade this build has no colour
+## beside it, the pip under them when `entered` is true, and a surety's badge west of the grade:
+## lit on a guarantor (`underwritten`), hollow on a ward (`guarantors` sent). A grade this build has no colour
 ## for draws nothing and says so, as a ghost state with no colour does.
 static func _holdfast(sent: Dictionary) -> Node3D:
 	var grade := String(sent["grade"])
@@ -909,6 +928,10 @@ static func _holdfast(sent: Dictionary) -> Node3D:
 		pip.mesh = ball
 		pip.position = Vector3(0.0, -MARK_EDGE, 0.0)
 		marks.add_child(pip)
+	if sent.get("underwritten", false) == true:
+		marks.add_child(_diamond("Guarantor", SURETY_COLOUR, 1.0, -MARK_SPACING))
+	elif not (sent.get("guarantors", []) as Array).is_empty():
+		marks.add_child(_diamond("Ward", SURETY_COLOUR, HOLLOW_ALPHA, -MARK_SPACING))
 	return marks
 
 
@@ -934,8 +957,8 @@ static func _diamond(name: String, colour: Color, alpha: float, across: float) -
 	return diamond
 
 
-## The holdfast the marker the view calls `id` draws, as sent: `grade`, `pressed` and `entered`
-## where sent; empty for none.
+## The holdfast the marker the view calls `id` draws, as sent: `grade`, `pressed`, `entered`,
+## `underwritten` and `guarantors` where sent; empty for none.
 func holdfast_of(id: String) -> Dictionary:
 	if not _markers.has(id):
 		return {}

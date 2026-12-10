@@ -342,6 +342,7 @@ const TEXT := {
 	"menu_vouch": "Vouch for this Stake by hand",
 	"menu_commission": "Put this Stake on the roll by hand",
 	"menu_strike": "Strike this Stake from the roll by hand",
+	"menu_underwrite": "Underwrite this Stake by hand",
 	# Under a locked entry in the entry list, the gateway's sentence as it came.
 	"menu_entry_locked": "Locked: {locked}",
 	"menu_detail_waiting": "Reading this beacon...",
@@ -643,6 +644,8 @@ const TEXT := {
 	"beacon_holdfast_pressed": "{said} (pressed {pressed})",
 	"beacon_holdfast_entered": "{said}; entered: may be vouched",
 	"beacon_holdfast_not_entered": "{said}; not yet entered",
+	"beacon_holdfast_guarantor": "{said}; a guarantor: its pledge holds the entered Stakes in its holding at Vouched",
+	"beacon_holdfast_ward": "{said}; a ward, vouched through {guarantors}",
 	"holdfast_grade_unkeyed": "Unkeyed",
 	"holdfast_grade_vouched": "Vouched",
 	"holdfast_grade_commissioned": "Commissioned",

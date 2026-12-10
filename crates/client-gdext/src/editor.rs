@@ -1791,6 +1791,9 @@ pub struct Editor {
     /// slice 3), so Visit & change offers no second press of either there.
     commission_marks: Vec<String>,
     strike_marks: Vec<String>,
+    /// The beacons the text on screen underwrites by hand (M4's surety), so Visit & change
+    /// offers no second pledge there.
+    underwrite_marks: Vec<String>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -2417,6 +2420,13 @@ impl Editor {
     #[must_use]
     pub fn planned_strikes(&self) -> &[String] {
         &self.strike_marks
+    }
+
+    /// The beacons the text on screen underwrites by hand, in the file's order
+    /// ([`targeting::planned_presses`]; M4's surety).
+    #[must_use]
+    pub fn planned_underwrites(&self) -> &[String] {
+        &self.underwrite_marks
     }
 
     /// The chips: what each feature reference in the text reads now, in the file's order.
@@ -3717,8 +3727,8 @@ impl Editor {
     }
 
     /// Appends a visit to beacon `beacon` whose one row puts it on the roll by hand
-    /// (`{"press":{"kind":"COMMISSION"}}`) or strikes it from the roll (`STRIKE`), S4's slice 3:
-    /// composed from the click. Whether the press may be made is the Ledger's (`E0521` refuses
+    /// (`{"press":{"kind":"COMMISSION"}}`), strikes it from the roll (`STRIKE`), S4's slice 3,
+    /// or underwrites it (`UNDERWRITE`, M4's surety): composed from the click. Whether the press may be made is the Ledger's (`E0521` refuses
     /// a commission no hand vouch can precede); the menu offers each row only where the view's
     /// grades say the record holds a vouch, or a commission, and decides nothing of its own.
     ///
@@ -5917,6 +5927,7 @@ impl Editor {
         self.vouch_marks.clear();
         self.commission_marks.clear();
         self.strike_marks.clear();
+        self.underwrite_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5959,6 +5970,7 @@ impl Editor {
         self.vouch_marks = targeting::planned_vouches(&text);
         self.commission_marks = targeting::planned_presses(&text, targeting::PressKind::Commission);
         self.strike_marks = targeting::planned_presses(&text, targeting::PressKind::Strike);
+        self.underwrite_marks = targeting::planned_presses(&text, targeting::PressKind::Underwrite);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;
@@ -7629,6 +7641,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }]);
         // The load itself owes a route estimate.
@@ -8097,6 +8110,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -10844,6 +10858,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11143,6 +11158,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11466,6 +11482,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11510,6 +11527,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11544,6 +11562,7 @@ mod tests {
             holdfast: None,
             cable: None,
             marked_by: Vec::new(),
+            guarantors: Vec::new(),
             fired: false,
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
@@ -12441,8 +12460,8 @@ mod tests {
         assert!(!editor.has_pending_jobs(), "a called-off pick asks nothing");
     }
 
-    /// **A Stake's roll rows are one press each** (S4's slice 3, cab4): Commission and Strike
-    /// append a visit whose one row presses that kind.
+    /// **A Stake's roll rows are one press each** (S4's slice 3, cab4): Commission, Strike and
+    /// Underwrite (M4's surety) append a visit whose one row presses that kind.
     #[test]
     fn a_stakes_roll_rows_are_one_press_each() {
         let mut editor = visit_editor();
@@ -12459,6 +12478,15 @@ mod tests {
         assert_eq!(
             visit_patch(&mut editor),
             visit_step_patch(r#"{"press":{"kind":"STRIKE"}}"#)
+        ); // And an underwrite (M4's surety), one press as the others.
+        let mut editor = visit_editor();
+        assert_eq!(
+            editor.press("b_00", targeting::PressKind::Underwrite),
+            Ok(())
+        );
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"UNDERWRITE"}}"#)
         );
     }
 
