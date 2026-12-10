@@ -308,6 +308,8 @@ pub(crate) struct Round {
     pub(crate) vouch: bool,
     /// Whether a true card writes the network.
     pub(crate) network: bool,
+    /// Whether a true card underwrites the core (M4's `sur3`).
+    pub(crate) underwrite: bool,
     /// The guns' rotes by kind and grade, when a true card arms them.
     pub(crate) guns: Option<Vec<Armed>>,
     /// The card each claim comes from, in `claims`' order: what a Steward's
@@ -317,6 +319,8 @@ pub(crate) struct Round {
     pub(crate) guns_card: Option<String>,
     /// The card that writes the network, by its name, when one does.
     pub(crate) network_card: Option<String>,
+    /// The card that underwrites the core, by its name, when one does.
+    pub(crate) underwrite_card: Option<String>,
 }
 
 /// The card a claim on the round's purse comes from, by its name
@@ -376,6 +380,10 @@ impl Round {
             Play::Guns(guns) => {
                 self.guns = Some(guns.clone());
                 self.guns_card = Some(name());
+            }
+            Play::Underwrite => {
+                self.underwrite = true;
+                self.underwrite_card = Some(name());
             }
             Play::Lone(lone) => {
                 let order = match lone {

@@ -985,6 +985,9 @@ pub mod doctrine {
     /// `network`.
     pub const NETWORK: &str =
         "put the core and the Stake nearest it on your roll, joined by buried cable";
+    /// `underwrite` (M4, surety).
+    pub const UNDERWRITE: &str = "underwrite the core once your hand has vouched it, so the \
+        entered Stakes in its holding are vouched with no walk";
     /// `guard_core`.
     pub const GUARD: &str = "place a Defend post beside the core";
     /// `survey_post`.

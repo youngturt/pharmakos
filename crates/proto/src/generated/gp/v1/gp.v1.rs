@@ -3602,7 +3602,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading".into
 /// "A play knows when it has nothing to do").
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StewardPlay {
-    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
+    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13")]
     pub play: ::core::option::Option<steward_play::Play>,
 }
 /// Nested message and enum types in `StewardPlay`.
@@ -3954,6 +3954,23 @@ impl ::prost::Name for Network {
 const NAME: &'static str = "Network";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Network".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Network".into() }}
+    /// The pledge at a site whose record holds a hand vouch, written once it
+    /// would cover a Stake: when some entered Stake of the seat inside the
+    /// site's holding has no hand vouch and no guarantor, other than the Stake
+    /// the round's network vouches for by hand, and the site carries no
+    /// underwrite yet. The vouch it needs is the `vouch` card's, or any
+    /// hand's; until the record holds one, nothing is written (the Ledger's
+    /// `E0523`).
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Underwrite {
+        /// Where. Required.
+        #[prost(message, optional, tag="1")]
+        pub site: ::core::option::Option<Site>,
+    }
+impl ::prost::Name for Underwrite {
+const NAME: &'static str = "Underwrite";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Underwrite".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Underwrite".into() }}
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Play {
         /// Queue the Resonance Spire at the core: only while the seat holds the
@@ -4017,6 +4034,12 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Network".i
         /// plays it from M3's operator lane (S4's plan, section 8.5, `gun3`).
         #[prost(message, tag="12")]
         ArmGuns(ArmGuns),
+        /// Underwrite a Stake the seat's own hand has vouched, so every entered
+        /// Stake of the seat inside its holding with no hand vouch of its own has
+        /// Vouched in force (M4, surety; holdfast.md, section 7). At most one card
+        /// of a doctrine underwrites; see `Underwrite` for when it is written.
+        #[prost(message, tag="13")]
+        Underwrite(Underwrite),
     }
 }
 impl ::prost::Name for StewardPlay {

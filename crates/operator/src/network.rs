@@ -110,6 +110,22 @@ pub(crate) struct Network {
     pub(crate) steps: Vec<Json>,
 }
 
+impl Network {
+    /// Whether the partner's step vouches for it by hand.
+    pub(crate) fn vouches_partner(&self) -> bool {
+        self.steps.iter().any(|step| {
+            step.get("label") == Some(&Json::String(String::from(COMMISSION_STAKE)))
+                && step
+                    .get("interface")
+                    .and_then(|interface| interface.get("rows"))
+                    .is_some_and(|rows| match rows {
+                        Json::Array(rows) => rows.contains(&press("VOUCH")),
+                        _ => false,
+                    })
+        })
+    }
+}
+
 /// The round's network steps, or why there are none.
 pub(crate) fn network(
     wire: &mut Wire<'_, '_>,
@@ -140,7 +156,10 @@ pub(crate) fn network(
         core_rows.push(cable_row(&core.id, &partner.0));
     }
     let mut partner_rows = Vec::new();
-    if partner.1 == Hold::Entered {
+    // A ward has Vouched in force through its guarantor and no hand vouch
+    // on its record, so a commission there needs the vouch first, as an
+    // entered Stake's does (`holdfast.md`, section 7, "The price").
+    if matches!(partner.1, Hold::Entered | Hold::Ward) {
         partner_rows.push(press("VOUCH"));
     }
     if partner.1 != Hold::Commissioned {
@@ -178,7 +197,7 @@ fn partner(
         };
         let may = match hold {
             Hold::Vouched | Hold::Commissioned => true,
-            Hold::Entered => vouches,
+            Hold::Entered | Hold::Ward => vouches,
             Hold::NotEntered => false,
         };
         if !may {
@@ -257,7 +276,7 @@ fn core_list(
 }
 
 /// A press row of `kind`.
-fn press(kind: &str) -> Json {
+pub(crate) fn press(kind: &str) -> Json {
     object(vec![("press", object(vec![("kind", string(kind))]))])
 }
 
@@ -284,7 +303,7 @@ fn cable_row(core: &str, partner: &str) -> Json {
 
 /// A step labelled `label` that visits `beacon` and writes `rows`, skipped
 /// rather than retried if it fails.
-fn visit(label: &str, beacon: &str, rows: Vec<Json>) -> Json {
+pub(crate) fn visit(label: &str, beacon: &str, rows: Vec<Json>) -> Json {
     object(vec![
         ("label", string(label)),
         (

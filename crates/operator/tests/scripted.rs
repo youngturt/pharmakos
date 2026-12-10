@@ -41,8 +41,8 @@ use pharmakos_operator::easy::{
 };
 use pharmakos_operator::{
     Drafting, Easy, FailedStones, GunsRound, LastWord, NetworkRound, OverTraffic, PushUnread,
-    SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown, Submitted, TapsUnread, Unarmed,
-    Undrafted, Warning,
+    SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown, Submitted, SuretyRound,
+    TapsUnread, Unarmed, Undrafted, Warning,
 };
 use pharmakos_proto::doctrine::Gun;
 use pharmakos_proto::json::{Json, read, write};
@@ -331,6 +331,10 @@ struct Script {
     stake_holds: BTreeMap<String, (&'static str, Option<bool>)>,
     /// A `pressed` grade `get_view` tells beside an own beacon's grade, by id.
     pressed: BTreeMap<String, &'static str>,
+    /// The own beacons `get_view` tells as guarantors (M4, surety).
+    underwritten: BTreeSet<String>,
+    /// A ward's guarantors as `get_view` tells them, by the ward's id.
+    guarantors: BTreeMap<String, Vec<String>>,
     /// How each `submit_plan` is answered, in order; the list spent, by
     /// `accept_submit`.
     offers: std::collections::VecDeque<Offer>,
@@ -432,6 +436,8 @@ impl Script {
             core_hold: None,
             stake_holds: BTreeMap::new(),
             pressed: BTreeMap::new(),
+            underwritten: BTreeSet::new(),
+            guarantors: BTreeMap::new(),
             offers: std::collections::VecDeque::new(),
             refuse_beacon: None,
             rotes: None,
@@ -1011,6 +1017,15 @@ impl Script {
                     }
                     if let Some(entered) = entered {
                         row.push(("entered", Json::Bool(entered)));
+                    }
+                    if self.underwritten.contains(&beacon.id) {
+                        row.push(("underwritten", Json::Bool(true)));
+                    }
+                    if let Some(guarantors) = self.guarantors.get(&beacon.id) {
+                        row.push((
+                            "guarantors",
+                            Json::Array(guarantors.iter().cloned().map(Json::String).collect()),
+                        ));
                     }
                     if let Some(reach) = self.reaches.get(&beacon.id) {
                         row.push(("reach_voxels", num(i64::from(*reach))));
@@ -5976,6 +5991,27 @@ fn kin(mut world: Script, hold: (&'static str, Option<bool>)) -> Script {
     world
 }
 
+/// `world` whose core is a ward, Vouched in force through `b_09`, a
+/// vouched Stake of the seat's that is underwritten (M4's `sur3`).
+fn warded_core(mut world: Script) -> Script {
+    world.beacons.push(Beacon {
+        id: String::from("b_09"),
+        at: [44, 32, GROUND],
+        owner: 0,
+        core: false,
+        powered: true,
+        priority: "normal",
+    });
+    world
+        .stake_holds
+        .insert(String::from("b_09"), ("vouched", None));
+    world.underwritten.insert(String::from("b_09"));
+    world
+        .guarantors
+        .insert(String::from("b_00"), vec![String::from("b_09")]);
+    world
+}
+
 /// The steps the composing patch writes under `label`.
 fn steps_labelled(transcript: &[String], label: &str) -> Vec<Json> {
     composing_ops(transcript)
@@ -6026,9 +6062,21 @@ fn the_raise_starts_with_the_kin_mark_rows_the_cores_holdfast_allows() {
             1,
         ),
         (("unkeyed", Some(false)), vec!["add_build_target"], 0),
+        // A ward: Vouched through another Stake's pledge, so the doctrine's
+        // vouch is pressed by hand first (M4's `sur3`).
+        (
+            ("ward", None),
+            vec!["press", "install_rote", "add_build_target"],
+            1,
+        ),
     ] {
         let asked = 1;
-        let (script, played) = play(kin(guarded([-12, 0]), hold));
+        let world = if hold.0 == "ward" {
+            warded_core(kin(guarded([-12, 0]), ("vouched", None)))
+        } else {
+            kin(guarded([-12, 0]), hold)
+        };
+        let (script, played) = play(world);
         assert_eq!(played.sentry, SentryRound::Raised { facing: 2 }, "{hold:?}");
         assert_eq!(played.kin_unread, None);
         let steps = steps_labelled(&script.transcript, "raise_sentry");
@@ -6394,6 +6442,223 @@ fn networked(stakes: &[(&str, [i32; 2], &'static str, Option<bool>)]) -> Script 
             .insert((*id).to_owned(), (*grade, *entered));
     }
     world
+}
+
+// ---------------------------------------------------------------------------
+// The underwrite play (M4's `sur3`; holdfast.md, section 7)
+// ---------------------------------------------------------------------------
+
+/// Easy's doctrine with an `underwrite` card at its end: what `first.watch`
+/// and the ladder take up in `ladder2`.
+fn easy_with_underwrite() -> Steward {
+    let text = include_str!("../../../library/doctrines/easy.jsonc");
+    let json: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let mut doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes");
+    let card: pharmakos_proto::gp::v1::StewardCard = pharmakos_proto::json::decode(
+        r#"{"label": "cover the holding", "when": {"always": {}},
+            "play": {"underwrite": {"site": {"kind": "CORE"}}}}"#,
+    )
+    .expect("an underwrite card");
+    doctrine.cards.push(card);
+    Steward::of(&doctrine).expect("Easy with an underwrite is a doctrine")
+}
+
+/// The steps every patch of the round writes labelled `label`, in order.
+fn appended_steps(transcript: &[String], label: &str) -> Vec<Json> {
+    transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .filter_map(|params| read(params).ok())
+        .filter_map(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+        .flat_map(|patch| match read(&patch).expect("a JSON Patch") {
+            Json::Array(ops) => ops,
+            other => panic!("an array of operations, not {other:?}"),
+        })
+        .filter_map(|op| op.get("value").cloned())
+        .filter(|step| step.get("label").and_then(text) == Some(label))
+        .collect()
+}
+
+/// The core's `b_NN` in a script.
+fn core_id(world: &Script) -> String {
+    world
+        .beacons
+        .iter()
+        .find(|beacon| beacon.core && beacon.owner == world.seat)
+        .map(|beacon| beacon.id.clone())
+        .expect("a core")
+}
+
+/// A vouched core with entered Stakes inside its holding and one outside:
+/// the doctrine's underwrite is one press at the core, appended after the
+/// network's steps, naming the Stakes it covers, sealed on the first offer.
+/// The network's partner, `b_07`, which the round vouches for by hand, is
+/// not counted a ward.
+#[test]
+fn an_underwrite_pledges_at_a_vouched_core_for_the_stakes_in_its_holding() {
+    let mut world = networked(&[
+        ("b_07", [-12, 0], "unkeyed", Some(true)),
+        ("b_10", [0, 20], "unkeyed", Some(true)),
+        ("b_11", [30, 0], "unkeyed", Some(true)),
+        ("b_12", [6, 6], "unkeyed", Some(false)),
+    ]);
+    world.offers.push_back(Offer::Accept);
+    let (script, played) = play_arm(world, easy_with_underwrite());
+    assert_eq!(
+        played.surety,
+        SuretyRound::Written {
+            wards: vec![String::from("b_10")]
+        },
+        "{}",
+        played.why
+    );
+    assert_eq!(played.submitted, Submitted::Own);
+    let steps = appended_steps(&script.transcript, "underwrite_core");
+    assert_eq!(
+        steps.iter().map(step_shape).collect::<Vec<_>>(),
+        vec![(
+            String::from("underwrite_core"),
+            vec![String::from("UNDERWRITE")]
+        )]
+    );
+    // The last steps' patch, in its order: the network's, then the pledge.
+    let order: Vec<String> = script
+        .transcript
+        .iter()
+        .filter_map(|line| line.strip_prefix("patch_plan "))
+        .filter_map(|params| read(params).ok())
+        .filter_map(|params| params.get("json_patch").and_then(text).map(str::to_owned))
+        .filter(|patch| patch.contains("underwrite_core"))
+        .flat_map(|patch| match read(&patch).expect("a JSON Patch") {
+            Json::Array(ops) => ops,
+            other => panic!("an array of operations, not {other:?}"),
+        })
+        .filter_map(|op| {
+            op.get("value")
+                .and_then(|step| step.get("label"))
+                .and_then(text)
+                .map(str::to_owned)
+        })
+        .filter(|label| label.starts_with("commission_") || label == "underwrite_core")
+        .collect();
+    assert_eq!(
+        order,
+        ["commission_core", "commission_stake", "underwrite_core"],
+        "the pledge comes after the network"
+    );
+    assert_eq!(
+        calls_of(&script.transcript, "submit_plan"),
+        1,
+        "sealed at once"
+    );
+    assert!(
+        played
+            .why
+            .contains("It underwrites its core, so b_10 is vouched")
+    );
+    assert!(played.calls <= EASY_CALL_BUDGET);
+}
+
+/// No pledge where it would fail or add nothing: a core no hand has
+/// vouched, a core that is a guarantor already, and a holding with no Stake
+/// left to cover (vouched by hand, a ward already, or not entered); and none
+/// from Easy's own doctrine, which has no `underwrite` card.
+#[test]
+fn an_underwrite_is_written_only_where_it_would_cover_a_stake() {
+    let mut unvouched = networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]);
+    unvouched.core_hold = Some(("unkeyed", Some(true)));
+    let (script, played) = play_arm(unvouched, easy_with_underwrite());
+    assert_eq!(played.surety, SuretyRound::CoreNotVouched);
+    assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
+
+    let mut pledged = networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]);
+    let core = core_id(&pledged);
+    pledged.underwritten.insert(core);
+    let (script, played) = play_arm(pledged, easy_with_underwrite());
+    assert_eq!(played.surety, SuretyRound::Pledged);
+    assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
+
+    let mut covered = networked(&[
+        ("b_07", [-12, 0], "vouched", None),
+        ("b_10", [0, 20], "vouched", None),
+        ("b_11", [30, 0], "unkeyed", Some(true)),
+        ("b_12", [6, 6], "unkeyed", Some(false)),
+    ]);
+    covered.underwritten.insert(String::from("b_07"));
+    covered
+        .guarantors
+        .insert(String::from("b_10"), vec![String::from("b_07")]);
+    let (script, played) = play_arm(covered, easy_with_underwrite());
+    assert_eq!(played.surety, SuretyRound::NoWards);
+    assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
+
+    let (script, played) = play(networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]));
+    assert_eq!(played.surety, SuretyRound::NotWanted);
+    assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
+}
+
+/// A plan with the last steps, the pledge among them, that does not qualify
+/// is sealed without all of them, and the round says which Stakes the pledge
+/// would have covered.
+#[test]
+fn an_underwrite_the_seal_turns_down_falls_with_the_last_steps() {
+    let mut world = networked(&[
+        ("b_07", [-12, 0], "unkeyed", Some(true)),
+        ("b_10", [0, 20], "unkeyed", Some(true)),
+    ]);
+    world.offers.push_back(Offer::NotQualify);
+    let (script, played) = play_arm(world, easy_with_underwrite());
+    assert_eq!(
+        played.surety,
+        SuretyRound::Withdrawn {
+            wards: vec![String::from("b_10")]
+        }
+    );
+    assert_eq!(played.submitted, Submitted::Own);
+    assert_eq!(
+        calls_of(&script.transcript, "submit_plan"),
+        2,
+        "the plan with the last steps, then the plan alone"
+    );
+    // The last steps fall together: the network's went with the pledge.
+    assert_eq!(
+        played.network,
+        NetworkRound::Withdrawn {
+            partner: String::from("b_07")
+        }
+    );
+    assert!(!played.why.contains("underwrites"));
+}
+
+/// A ward (Vouched in force through a guarantor, no hand vouch on its
+/// record) is read as one: the network that takes it for a partner vouches
+/// for it by hand before the commission, as an entered Stake's, since surety
+/// never admits a Stake to the roll (`holdfast.md`, section 7).
+#[test]
+fn a_ward_is_vouched_by_hand_before_the_network_commissions_it() {
+    let mut world = networked(&[("b_07", [-12, 0], "vouched", None)]);
+    let core = core_id(&world);
+    world.guarantors.insert(String::from("b_07"), vec![core]);
+    world.offers.push_back(Offer::Accept);
+    let (script, played) = play(world);
+    assert_eq!(
+        played.network,
+        NetworkRound::Written {
+            partner: String::from("b_07")
+        }
+    );
+    let partner = appended_steps(&script.transcript, "commission_stake");
+    assert_eq!(
+        partner.iter().map(step_shape).collect::<Vec<_>>(),
+        vec![(
+            String::from("commission_stake"),
+            vec![String::from("VOUCH"), String::from("COMMISSION")]
+        )]
+    );
 }
 
 /// Easy's doctrine without the card labelled `label`: the play harness's
@@ -7134,6 +7399,19 @@ fn easy_arms_the_cores_gun_with_its_kin_mark_rote_by_the_cores_holdfast() {
         // Sealed on the one offer, the plan with the guns' step.
         assert_eq!(calls_of(&script.transcript, "submit_plan"), 1);
     }
+
+    // A core that is a ward, Vouched through another Stake's pledge, is
+    // vouched by hand first, so the network and a pledge may follow.
+    let (script, played) = play(warded_core(armed_world(
+        guarded([-12, 0]),
+        ("vouched", None),
+    )));
+    assert_eq!(played.guns, written(&["core.kin"], true), "{}", played.why);
+    let steps = appended(&script.transcript, "arm_guns");
+    assert_eq!(
+        steps.iter().map(row_kinds).collect::<Vec<_>>(),
+        [vec!["press", "install_rote"]]
+    );
 
     let (script, played) = play(armed_world(guarded([-12, 0]), ("unkeyed", Some(false))));
     assert_eq!(played.guns, GunsRound::Basic);

@@ -95,6 +95,7 @@ mod safe;
 mod sentry;
 mod site;
 mod situation;
+mod surety;
 mod tuning;
 
 pub use compose::START_HERE_WHY;
@@ -156,6 +157,7 @@ pub use sentry::{
     SEAM_DISC_COLUMNS, SENTRY_OFFSET_COLUMNS, SENTRY_SIDE_MARGIN_COLUMNS, SentryFault, SentryRound,
 };
 pub use situation::PushUnread;
+pub use surety::SuretyRound;
 pub use tuning::RulesError;
 pub use wire::{Call, Refused};
 

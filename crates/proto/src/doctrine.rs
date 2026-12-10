@@ -24,11 +24,12 @@
 //! # The rules beyond the fields' own
 //!
 //! - **One of each engine play at the core**: at most one card of each of
-//!   `raise_spire`, `raise_sentry`, `vouch`, `network` and `arm_guns`, since
-//!   the engine raises one Spire and one Sentry at the core, writes one
-//!   network and arms the guns there once. A second would be a card that
+//!   `raise_spire`, `raise_sentry`, `vouch`, `network`, `arm_guns` and
+//!   `underwrite`, since the engine raises one Spire and one Sentry at the
+//!   core, writes one network, arms the guns there once and pledges there
+//!   once. A second would be a card that
 //!   never acts ([`DoctrineError::Twice`]).
-//! - **Only plays that offer candidates stand in a pool**: those five offer
+//! - **Only plays that offer candidates stand in a pool**: those six offer
 //!   none to rank ([`DoctrineError::NotInAPool`]).
 //! - **A vouch is written in the Sentry's visit** to the core, beside the
 //!   rote installed there, so a doctrine that vouches raises a Sentry
@@ -318,6 +319,8 @@ pub enum Play {
     /// grade, lowest first (decisions-log item 299): one entry a kind, in
     /// the doctrine's order.
     Guns(Vec<(Gun, Vec<(Grade, String)>)>),
+    /// Underwrite the core once a hand has vouched it (M4, surety).
+    Underwrite,
 }
 
 /// A kind of gun with no arc that a doctrine arms (`gp.v1.StewardPlay.GunRotes`).
@@ -887,6 +890,7 @@ struct Seen {
     vouch: Option<(Place, Reading)>,
     network: Option<Place>,
     guns: Option<Place>,
+    underwrite: Option<Place>,
 }
 
 impl Seen {
@@ -905,6 +909,7 @@ impl Seen {
             Play::Vouch => self.vouch.replace((place, when)).is_some(),
             Play::Network => self.network.replace(place).is_some(),
             Play::Guns(_) => self.guns.replace(place).is_some(),
+            Play::Underwrite => self.underwrite.replace(place).is_some(),
             Play::Lone(_) => false,
         };
         if taken {
@@ -1079,5 +1084,9 @@ fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineErro
             Wired::Engine(Play::Vouch)
         }
         Some(Wire::Network(_)) => Wired::Engine(Play::Network),
+        Some(Wire::Underwrite(underwrite)) => {
+            core(underwrite.site.as_ref())?;
+            Wired::Engine(Play::Underwrite)
+        }
     })
 }

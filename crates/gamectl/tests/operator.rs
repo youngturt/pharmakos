@@ -1270,7 +1270,8 @@ fn easy_fits_the_in_process_limits() {
         // seat's round over the advice's reads, 99 calls (the 127 less the 16
         // fixed reads, the 4 of the feed, the last seal's 1, the safe
         // playbook's 6 and `set_ready`'s 1), 169 in all, within the 256 a
-        // tick.
+        // tick. M4's `sur3`'s pledge rides the last steps' patch and seal,
+        // none more (decisions-log item 319).
         assert!(EASY_CALL_BUDGET == 127);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
         assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET == 169);
@@ -3355,6 +3356,204 @@ fn every_undrafted_sentence_is_told_whole() {
                 .chars()
                 .any(|c| c.is_control() || pharmakos_proto::json::grammar::hidden(c)),
             "{undrafted:?}: {sentence}"
+        );
+    }
+}
+
+/// Easy's doctrine with an `underwrite` card at its end (M4's `sur3`): what
+/// `first.watch` and the ladder take up in `ladder2`. The library's file is
+/// read with its whole-line comments left out.
+fn easy_with_underwrite() -> pharmakos_operator::doctrine::Steward {
+    let text = std::fs::read_to_string(root().join("library/doctrines/easy.jsonc"))
+        .expect("Easy's doctrine");
+    let json: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let mut doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes");
+    doctrine.cards.push(
+        pharmakos_proto::json::decode(
+            r#"{"label": "cover the holding", "when": {"always": {}},
+                "play": {"underwrite": {"site": {"kind": "CORE"}}}}"#,
+        )
+        .expect("an underwrite card"),
+    );
+    pharmakos_operator::doctrine::Steward::of(&doctrine).expect("a doctrine")
+}
+
+/// The seat's own Stakes `get_view` tells as wards, every page read.
+fn wards_told(surface: &mut Surface, token: &Token) -> std::collections::BTreeSet<String> {
+    let mut wards = std::collections::BTreeSet::new();
+    let mut cursor = String::new();
+    loop {
+        let page = result(
+            &call(
+                surface,
+                token,
+                "get_view",
+                Json::Object(vec![(String::from("cursor"), Json::String(cursor.clone()))]),
+            ),
+            "get_view",
+        );
+        let Some(Json::Array(entities)) = page.get("entities") else {
+            panic!("a page of entities: {page:?}");
+        };
+        for entity in entities {
+            if let (Some(Json::String(id)), Some(Json::Array(guarantors))) =
+                (entity.get("id"), entity.get("guarantors"))
+                && !guarantors.is_empty()
+            {
+                wards.insert(id.clone());
+            }
+        }
+        // The view's last page says it is complete; a cursor past it
+        // reads the first page again.
+        if page.get("complete") == Some(&Json::Bool(true)) {
+            break;
+        }
+        cursor = match page.get("next_cursor") {
+            Some(Json::String(next)) if !next.is_empty() => next.clone(),
+            _ => panic!("an incomplete view with no page after it: {page:?}"),
+        };
+    }
+    wards
+}
+
+/// What a surety match answers: each round's underwrite as Easy's round said
+/// it, the kinds of seat 0's own feed's events per Push, and the wards the
+/// view tells as each Lull after a Push opens.
+type SuretyPlayed = (
+    Vec<pharmakos_operator::SuretyRound>,
+    Vec<Vec<String>>,
+    Vec<std::collections::BTreeSet<String>>,
+);
+
+/// A match in which seat 0 plays `steward` on its own token, against a second
+/// seat played by the host's own Easy, through the real gateway, verifier and
+/// sim ([`SuretyPlayed`]).
+fn surety_match(
+    seed: u64,
+    rounds: u32,
+    steward: pharmakos_operator::doctrine::Steward,
+) -> SuretyPlayed {
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        seed,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: rounds,
+            first_round: None,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let table = RulesTable::from_canonical_json(&rules).expect("a rules table");
+    let mut surface = Surface::new(
+        &match_id("hosted-surety"),
+        seed,
+        table,
+        FogPolicy::fogged(),
+        &seat_ids(2),
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open(&mut surface, &seat_ids(2), Some(0), &mut factory)
+        .expect("in-process seats");
+    let token = in_process_token(&mut surface, 0);
+    // The test's own reads of the view, on a token of their own, so they
+    // never spend the round's calls (`IN_PROCESS_LIMITS`).
+    let looking = in_process_token(&mut surface, 0);
+    let mut easy = Easy::new(&rules).expect("the rules text").playing(steward);
+    let mut sureties = Vec::new();
+    let mut kinds = Vec::new();
+    let mut wards = Vec::new();
+    for round in 1..=rounds {
+        seats.plan(&mut surface);
+        let this = {
+            let mut bridged =
+                |method: &str, params: Json| call(&mut surface, &token, method, params);
+            easy.play(0, &mut bridged)
+        };
+        assert_eq!(
+            this.submitted,
+            pharmakos_operator::Submitted::Own,
+            "seed {seed:#x} round {round}: {}",
+            this.why
+        );
+        eprintln!(
+            "seed {seed:#x} round {round}: surety {:?}, network {:?}",
+            this.surety, this.network
+        );
+        sureties.push(this.surety.clone());
+        assert!(surface.begin_push().expect("the Push opens"));
+        while let Some(report) = surface.step().expect("a tick") {
+            if report.segment_ended {
+                break;
+            }
+        }
+        let (_, pushed) = own_feed(&mut surface, &token);
+        kinds.push(pushed);
+        surface.end_recap().expect("the recap closes");
+        if round < rounds {
+            surface.open_lull().expect("the next Lull");
+            wards.push(wards_told(&mut surface, &looking));
+        }
+    }
+    (sureties, kinds, wards)
+}
+
+/// **The underwrite play through the real gateway, Ledger and sim** (M4's
+/// `sur3`; `holdfast.md`, section 7): on Probation's seed, Easy with an
+/// `underwrite` card pledges at its core in the first round whose view shows
+/// the core vouched by hand and an entered Stake in its holding; the seal
+/// takes it, and that Push the sim tells the seat its core was underwritten
+/// and a Stake became a ward. Every round after says the core is pledged
+/// already, and none writes a second pledge.
+#[test]
+fn an_underwrite_card_pledges_once_and_the_sim_makes_wards() {
+    let (sureties, kinds, wards) = surety_match(PROBATION_SEED, 6, easy_with_underwrite());
+    let written: Vec<usize> = sureties
+        .iter()
+        .enumerate()
+        .filter(|(_, round)| matches!(round, pharmakos_operator::SuretyRound::Written { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    let [pledged_in] = written.as_slice() else {
+        panic!("one round pledges: {sureties:?}");
+    };
+    // Each Stake the round named is a ward as the next Lull opens: the
+    // operator's holding is the sim's.
+    let pharmakos_operator::SuretyRound::Written { wards: named } =
+        sureties.get(*pledged_in).expect("its round")
+    else {
+        unreachable!("filtered above");
+    };
+    let told = wards.get(*pledged_in).expect("a Lull after the pledge");
+    for ward in named {
+        assert!(
+            told.contains(ward),
+            "{ward} named, the view's wards {told:?}"
+        );
+    }
+    let pushed = kinds.get(*pledged_in).expect("its Push");
+    assert!(
+        pushed.iter().any(|kind| kind == "stake_underwritten")
+            && pushed.iter().any(|kind| kind == "ward_covered"),
+        "the pledge's Push: {pushed:?}"
+    );
+    for round in sureties.iter().skip(pledged_in + 1) {
+        assert_eq!(*round, pharmakos_operator::SuretyRound::Pledged);
+    }
+    for (index, pushed) in kinds.iter().enumerate().take(*pledged_in) {
+        assert!(
+            !pushed.iter().any(|kind| kind == "stake_underwritten"),
+            "round {} pledged nothing",
+            index + 1
         );
     }
 }
