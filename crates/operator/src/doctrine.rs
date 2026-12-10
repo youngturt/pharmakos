@@ -74,11 +74,13 @@ impl Steward {
     /// Spire; one pool of the guard post, the Survey post, the raid, the
     /// seams, the vents, the taps and the stepping stone, by worth over time;
     /// the Sentry at the core on `sentry.basic`, and on `sentry.kin` once it
-    /// is vouched; the core's vouch; the network; and the guns at the core,
-    /// each kind on its basic rote and on its kin-mark rote once the core is
+    /// is vouched; the core's vouch; the core's pledge (M4's `ladder2`;
+    /// decisions-log item 322); the network; and the guns at the core, each
+    /// kind on its basic rote and on its kin-mark rote once the core is
     /// vouched (M3's `gun3`; decisions-log item 306). Played by Easy's mind,
     /// it was Easy as it was built before doctrines (S4's plan, section 8.4:
-    /// no chain moved), and the guns' card is the first it gained since.
+    /// no chain moved); the guns' card is the first it gained since, and the
+    /// pledge the second.
     #[must_use]
     pub fn easy() -> Steward {
         let card = |card: usize, label: &str, play: Play| Card {
@@ -100,8 +102,8 @@ impl Steward {
             id: String::from("easy"),
             title: String::from("Easy"),
             note: String::from(
-                "Builds, guards and raids by what is worth the time; raises a Sentry and \
-                 vouches for its core.",
+                "Builds, guards and raids by what is worth the time; raises a Sentry, \
+                 vouches for its core and pledges it for the Stakes around it.",
             ),
             cards: vec![
                 Entry::Play(card(1, "the Spire", Play::Spire)),
@@ -132,9 +134,10 @@ impl Steward {
                     ]),
                 )),
                 Entry::Play(card(4, "trust the core", Play::Vouch)),
-                Entry::Play(card(5, "the network", Play::Network)),
+                Entry::Play(card(5, "pledge the core", Play::Underwrite)),
+                Entry::Play(card(6, "the network", Play::Network)),
                 Entry::Play(card(
-                    6,
+                    7,
                     "arm the guns",
                     Play::Guns(
                         [Gun::Core, Gun::Autocannon, Gun::Mortar]
@@ -598,7 +601,7 @@ mod tests {
 
     /// Easy's round is the fixed order Easy played before doctrines: the
     /// Spire, one walk over every kind by worth over time, the Sentry; with
-    /// the vouch and the network.
+    /// the vouch, the pledge and the network.
     #[test]
     fn easys_round_is_easy_as_built() {
         let round = Steward::easy().round(|_| true);
@@ -616,6 +619,7 @@ mod tests {
         );
         assert_eq!(round.kinds, Kinds::all());
         assert!(round.vouch && round.network);
+        assert!(round.underwrite, "Easy pledges its core (item 322)");
         assert_eq!(round.sentry.map(|rotes| rotes.len()), Some(2));
         assert_eq!(
             round

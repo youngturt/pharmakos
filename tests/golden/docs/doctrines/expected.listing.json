@@ -18,7 +18,7 @@
     {
       "id": "easy",
       "title": "Easy",
-      "note": "Builds, guards and raids by what is worth the time; raises a Sentry and vouches for its core.",
+      "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it.",
       "cards": [
         "1, \"the Spire\": queue the Resonance Spire at the core.",
         "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
@@ -31,14 +31,15 @@
         "2.7, \"step out\": place a stepping stone toward ground further out.",
         "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
         "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
-        "5, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
-        "6, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
+        "5, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+        "6, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
+        "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
       ]
     },
     {
       "id": "first.watch",
       "title": "First Watch",
-      "note": "Builds, guards its core and vouches for it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
+      "note": "Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.",
       "cards": [
         "1, \"the Spire\": queue the Resonance Spire at the core.",
         "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
@@ -49,26 +50,30 @@
         "2.5, \"tap vents\": tap a vent a beacon of yours covers.",
         "2.6, \"step out\": place a stepping stone toward ground further out.",
         "3, \"a home Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
-        "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there."
+        "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+        "5, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+        "6, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
       ]
     },
     {
       "id": "network",
       "title": "Network",
-      "note": "Vouches for its core and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
+      "note": "Vouches for its core, pledges it for the Stakes around it, and puts it on the roll beside the nearest Stake, joined by buried cable; its Sentry runs the marking rote once on the roll. Weakness: its marks reach only other Sentries on its network, and it raises one, so they reach nobody; and a cut sets its Stake apart.",
       "cards": [
         "1, \"a marking Sentry\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched, then sentry.mark once commissioned.",
         "2, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
-        "3, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
-        "4, \"the Spire\": queue the Resonance Spire at the core.",
-        "5, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
-        "5.1, \"guard the core\": place a Defend post beside the core.",
-        "5.2, \"look again\": place a Survey post beside the core.",
-        "5.3, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
-        "5.4, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-        "5.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-        "5.6, \"tap vents\": tap a vent a beacon of yours covers.",
-        "5.7, \"step out\": place a stepping stone toward ground further out."
+        "3, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
+        "4, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
+        "5, \"the Spire\": queue the Resonance Spire at the core.",
+        "6, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
+        "6.1, \"guard the core\": place a Defend post beside the core.",
+        "6.2, \"look again\": place a Survey post beside the core.",
+        "6.3, \"raid\": place an Attack post beside the core to raid an enemy beacon you know of, or an enemy commander you see.",
+        "6.4, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "6.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "6.6, \"tap vents\": tap a vent a beacon of yours covers.",
+        "6.7, \"step out\": place a stepping stone toward ground further out.",
+        "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
       ]
     },
     {

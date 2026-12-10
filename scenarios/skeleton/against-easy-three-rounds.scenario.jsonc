@@ -92,6 +92,10 @@
       "note": "Round 2: seat 0's carried deploy names vent_324_16, which its round-1 beacon covers and its Generator stands on, and the step fails as it starts, at tick 3601 -- seat 0's first failure of the match. Before S1 it stacked a second beacon on the same column (the demo's F4). The failure's reason is not pinned by the chain, which hashes no event (events are derived output: crates/sim/tests/runner.rs's `the_event_bus_is_not_in_the_state_encoding`); the chain pins the world the refusal leaves, with no second beacon on that column." },
     { "assert": "event_fired", "event": "settled", "by_tick": 3600,
       "note": "Round 1's recap settles on the tick its Push ends, the first settlement of the match." },
+    { "assert": "event_fired", "event": "stake_underwritten", "seat": 1, "by_tick": 6000,
+      "note": "M4's `ladder2` (decisions-log item 322): Easy at seat 1 underwrites its core once its hand vouch holds and the pledge would cover an entered Stake in its holding, first at tick 5901, when the press ends; the walk toward it moved the chain from tick 5606. The deadline is that tick and a fifth, capped at the match's last tick." },
+    { "assert": "event_fired", "event": "ward_covered", "seat": 1, "by_tick": 6000,
+      "note": "The pledge covers a Stake of seat 1's: it becomes a ward, Vouched in force with no walk of its own, first at tick 5901, the pledge's own tick's end." },
     { "assert": "hash_chain_equals",
       "golden": "tests/golden/scenarios/against-easy-three-rounds/expected.hashes.txt",
       "note": "All 6 000 ticks of the three rounds, byte-identical on Windows, Linux and macOS and compared across them by the cross-OS guard. This chain moves with the operator and the template library as well as with the seed, the playbooks and the rules; re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }

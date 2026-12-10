@@ -3360,28 +3360,6 @@ fn every_undrafted_sentence_is_told_whole() {
     }
 }
 
-/// Easy's doctrine with an `underwrite` card at its end (M4's `sur3`): what
-/// `first.watch` and the ladder take up in `ladder2`. The library's file is
-/// read with its whole-line comments left out.
-fn easy_with_underwrite() -> pharmakos_operator::doctrine::Steward {
-    let text = std::fs::read_to_string(root().join("library/doctrines/easy.jsonc"))
-        .expect("Easy's doctrine");
-    let json: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect();
-    let mut doctrine: pharmakos_proto::gp::v1::Doctrine =
-        pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes");
-    doctrine.cards.push(
-        pharmakos_proto::json::decode(
-            r#"{"label": "cover the holding", "when": {"always": {}},
-                "play": {"underwrite": {"site": {"kind": "CORE"}}}}"#,
-        )
-        .expect("an underwrite card"),
-    );
-    pharmakos_operator::doctrine::Steward::of(&doctrine).expect("a doctrine")
-}
-
 /// The seat's own Stakes `get_view` tells as wards, every page read.
 fn wards_told(surface: &mut Surface, token: &Token) -> std::collections::BTreeSet<String> {
     let mut wards = std::collections::BTreeSet::new();
@@ -3516,7 +3494,11 @@ fn surety_match(
 /// already, and none writes a second pledge.
 #[test]
 fn an_underwrite_card_pledges_once_and_the_sim_makes_wards() {
-    let (sureties, kinds, wards) = surety_match(PROBATION_SEED, 6, easy_with_underwrite());
+    let (sureties, kinds, wards) = surety_match(
+        PROBATION_SEED,
+        6,
+        pharmakos_operator::doctrine::Steward::easy(),
+    );
     let written: Vec<usize> = sureties
         .iter()
         .enumerate()

@@ -6448,9 +6448,9 @@ fn networked(stakes: &[(&str, [i32; 2], &'static str, Option<bool>)]) -> Script 
 // The underwrite play (M4's `sur3`; holdfast.md, section 7)
 // ---------------------------------------------------------------------------
 
-/// Easy's doctrine with an `underwrite` card at its end: what `first.watch`
-/// and the ladder take up in `ladder2`.
-fn easy_with_underwrite() -> Steward {
+/// Easy's doctrine with its pledge card taken out: a doctrine that plays no
+/// underwrite.
+fn easy_without_the_pledge() -> Steward {
     let text = include_str!("../../../library/doctrines/easy.jsonc");
     let json: Vec<&str> = text
         .lines()
@@ -6458,13 +6458,16 @@ fn easy_with_underwrite() -> Steward {
         .collect();
     let mut doctrine: pharmakos_proto::gp::v1::Doctrine =
         pharmakos_proto::json::decode(&json.join("\n")).expect("Easy's doctrine decodes");
-    let card: pharmakos_proto::gp::v1::StewardCard = pharmakos_proto::json::decode(
-        r#"{"label": "cover the holding", "when": {"always": {}},
-            "play": {"underwrite": {"site": {"kind": "CORE"}}}}"#,
-    )
-    .expect("an underwrite card");
-    doctrine.cards.push(card);
-    Steward::of(&doctrine).expect("Easy with an underwrite is a doctrine")
+    let before = doctrine.cards.len();
+    doctrine
+        .cards
+        .retain(|card| card.label != "pledge the core");
+    assert_eq!(
+        doctrine.cards.len() + 1,
+        before,
+        "Easy pledges its core once"
+    );
+    Steward::of(&doctrine).expect("Easy less its pledge is a doctrine")
 }
 
 /// The steps every patch of the round writes labelled `label`, in order.
@@ -6507,7 +6510,7 @@ fn an_underwrite_pledges_at_a_vouched_core_for_the_stakes_in_its_holding() {
         ("b_12", [6, 6], "unkeyed", Some(false)),
     ]);
     world.offers.push_back(Offer::Accept);
-    let (script, played) = play_arm(world, easy_with_underwrite());
+    let (script, played) = play_arm(world, Steward::easy());
     assert_eq!(
         played.surety,
         SuretyRound::Written {
@@ -6566,19 +6569,19 @@ fn an_underwrite_pledges_at_a_vouched_core_for_the_stakes_in_its_holding() {
 /// No pledge where it would fail or add nothing: a core no hand has
 /// vouched, a core that is a guarantor already, and a holding with no Stake
 /// left to cover (vouched by hand, a ward already, or not entered); and none
-/// from Easy's own doctrine, which has no `underwrite` card.
+/// from a doctrine with no `underwrite` card, Easy less its pledge.
 #[test]
 fn an_underwrite_is_written_only_where_it_would_cover_a_stake() {
     let mut unvouched = networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]);
     unvouched.core_hold = Some(("unkeyed", Some(true)));
-    let (script, played) = play_arm(unvouched, easy_with_underwrite());
+    let (script, played) = play_arm(unvouched, Steward::easy());
     assert_eq!(played.surety, SuretyRound::CoreNotVouched);
     assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
 
     let mut pledged = networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]);
     let core = core_id(&pledged);
     pledged.underwritten.insert(core);
-    let (script, played) = play_arm(pledged, easy_with_underwrite());
+    let (script, played) = play_arm(pledged, Steward::easy());
     assert_eq!(played.surety, SuretyRound::Pledged);
     assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
 
@@ -6592,11 +6595,14 @@ fn an_underwrite_is_written_only_where_it_would_cover_a_stake() {
     covered
         .guarantors
         .insert(String::from("b_10"), vec![String::from("b_07")]);
-    let (script, played) = play_arm(covered, easy_with_underwrite());
+    let (script, played) = play_arm(covered, Steward::easy());
     assert_eq!(played.surety, SuretyRound::NoWards);
     assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
 
-    let (script, played) = play(networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]));
+    let (script, played) = play_arm(
+        networked(&[("b_07", [-12, 0], "unkeyed", Some(true))]),
+        easy_without_the_pledge(),
+    );
     assert_eq!(played.surety, SuretyRound::NotWanted);
     assert!(appended_steps(&script.transcript, "underwrite_core").is_empty());
 }
@@ -6611,7 +6617,7 @@ fn an_underwrite_the_seal_turns_down_falls_with_the_last_steps() {
         ("b_10", [0, 20], "unkeyed", Some(true)),
     ]);
     world.offers.push_back(Offer::NotQualify);
-    let (script, played) = play_arm(world, easy_with_underwrite());
+    let (script, played) = play_arm(world, Steward::easy());
     assert_eq!(
         played.surety,
         SuretyRound::Withdrawn {

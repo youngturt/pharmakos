@@ -236,8 +236,8 @@ pressed a pledge at the guarantor that covers its holding, and the Ledger accept
 - **The play** (`sur3`, decisions-log item 319). A doctrine's `underwrite` card pledges at the
   core once its record holds a hand vouch, it carries no underwrite yet, and the pledge would
   cover an entered Stake of the seat's in its holding that no hand has vouched, no guarantor
-  covers and the round's network does not vouch for. Easy's own doctrine plays no such card;
-  `first.watch` and the ladder take it up in `ladder2`.
+  covers and the round's network does not vouch for. Easy, First Watch and Network play it
+  from `ladder2` (decisions-log item 322).
 - **The client** (`sur4`, decisions-log item 320). The map draws a guarantor's badge lit and a
   ward's hollow beside the grade's mark, and a dashed line from each guarantor to its ward, all
   as the view sends them; the map's menu names a ward's guarantors, offers Underwrite where the

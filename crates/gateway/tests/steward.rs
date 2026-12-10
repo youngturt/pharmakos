@@ -193,7 +193,9 @@ fn a_steward_is_read_by_its_own_seat_alone() {
     let places: Vec<String> = cards.iter().map(|card| text_of(card, "place")).collect();
     assert_eq!(
         places,
-        ["1", "2", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "3", "4"],
+        [
+            "1", "2", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "3", "4", "5", "6"
+        ],
         "every card in list order, a pool's members under it"
     );
     assert_eq!(
@@ -267,7 +269,9 @@ fn a_patch_the_check_refuses_changes_nothing() {
         {"op":"add","path":"/cards/0/off","value":true},
         {"op":"add","path":"/cards/1/off","value":true},
         {"op":"add","path":"/cards/2/off","value":true},
-        {"op":"add","path":"/cards/3/off","value":true}
+        {"op":"add","path":"/cards/3/off","value":true},
+        {"op":"add","path":"/cards/4/off","value":true},
+        {"op":"add","path":"/cards/5/off","value":true}
     ]"#;
     for (why, refused) in [
         ("not a patch", "not a patch"),
@@ -310,20 +314,20 @@ fn a_chooser_chip_changes_what_a_lone_card_chooses() {
         ),
         "patch_doctrine",
     );
-    let fifth = array_of(&added, "cards")
+    let seventh = array_of(&added, "cards")
         .into_iter()
-        .find(|card| text_of(card, "place") == "5")
-        .expect("card 5");
-    let chips = array_of(&fifth, "chips");
+        .find(|card| text_of(card, "place") == "7")
+        .expect("card 7");
+    let chips = array_of(&seventh, "chips");
     let [chip] = chips.as_slice() else {
         panic!("one chooser chip, and there are {chips:?}");
     };
     assert_eq!(
         text_of(chip, "pointer"),
-        "/cards/4/play/cover_seam/choose/kind"
+        "/cards/6/play/cover_seam/choose/kind"
     );
     assert_eq!(text_of(chip, "value_json"), "\"NEAREST\"");
-    let line = usize::try_from(number(&fifth, "line")).expect("a line");
+    let line = usize::try_from(number(&seventh, "line")).expect("a line");
     let sentence = match array_of(&added, "prose").get(line) {
         Some(Json::String(text)) => text.clone(),
         other => panic!("a sentence, and it is {other:?}"),
@@ -339,17 +343,17 @@ fn a_chooser_chip_changes_what_a_lone_card_chooses() {
         &patch(
             &mut surface,
             0,
-            r#"[{"op":"replace","path":"/cards/4/play/cover_seam/choose/kind","value":"RICHEST"}]"#,
+            r#"[{"op":"replace","path":"/cards/6/play/cover_seam/choose/kind","value":"RICHEST"}]"#,
         ),
         "patch_doctrine",
     );
-    let fifth = array_of(&rechosen, "cards")
+    let seventh = array_of(&rechosen, "cards")
         .into_iter()
-        .find(|card| text_of(card, "place") == "5")
-        .expect("card 5");
+        .find(|card| text_of(card, "place") == "7")
+        .expect("card 7");
     assert_eq!(
         text_of(
-            array_of(&fifth, "chips").first().expect("a chip"),
+            array_of(&seventh, "chips").first().expect("a chip"),
             "value_json"
         ),
         "\"RICHEST\""
