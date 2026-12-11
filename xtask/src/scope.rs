@@ -646,6 +646,10 @@ mod tests {
                     // No hook of the machine's, global or otherwise, runs here.
                     "-c",
                     "core.hooksPath=.git/no-hooks",
+                    // No file-system monitor of the machine's holds the
+                    // folder open after the test, so its removal succeeds.
+                    "-c",
+                    "core.fsmonitor=false",
                 ])
                 .args(args)
                 .current_dir(&self.dir)

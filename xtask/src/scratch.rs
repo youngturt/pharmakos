@@ -5,21 +5,52 @@
 //!
 //! A test that writes files writes them under
 //! `<temp>/pharmakos-xtask-tests/<process id>-<area>-<name>`: the process id
-//! is the run's, so two runs at once (two worktrees, or the pre-push hook's
-//! run beside the full check) never clear or read each other's folders, and
-//! the area and the name are the test's, so two tests of one run never share
-//! one. A fixed folder was shared by every run, and one run's clearing could
-//! empty it under another's test.
+//! is the run's, so two runs at once (two worktrees' checks, or a
+//! `ci --quick` beside a full `ci`) never clear or read each other's
+//! folders, and the area and the name are the test's. A fixed folder was
+//! shared by every run, and one run's clearing could empty it under
+//! another's test.
+//!
+//! Two tests of one run never hold one folder at once: a folder name in use
+//! is refused, so a test that reuses another's name fails at once, naming it,
+//! rather than now and then when the two happen to overlap. That also refuses
+//! two pairs that spell one name (`ci` and `scope-output`, `ci-scope` and
+//! `output`).
 //!
 //! A folder is cleared when it is made, since a run of the same process id
 //! may have left one behind, and removed when its [`Scratch`] drops. A failed
 //! removal is a failure of the test, never passed over; a test that is
 //! already failing keeps its folder and names it, so it can be looked at.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+/// The folders this run's guards hold now.
+static IN_USE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Takes `path` for one guard, or names the clash. A poisoned lock is a
+/// test that panicked while it held it, and the set it left is still whole,
+/// so it is read on.
+fn take(path: &Path) {
+    let mut in_use = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+    assert!(
+        in_use.insert(path.to_path_buf()),
+        "{} is already a scratch folder of this run: give this test a name of its own",
+        path.display()
+    );
+}
+
+/// Gives `path` back.
+fn give_back(path: &Path) {
+    IN_USE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(path);
+}
 
 /// The parent every run's folders sit in.
 const ROOT: &str = "pharmakos-xtask-tests";
@@ -41,15 +72,18 @@ impl Scratch {
     /// This run's folder for `area` and `name`, cleared and made empty.
     pub(crate) fn new(area: &str, name: &str) -> Scratch {
         let path = path(area, name);
-        match fs::remove_dir_all(&path) {
+        take(&path);
+        // The guard first, so a failure below gives the name back.
+        let guard = Scratch { path };
+        match fs::remove_dir_all(&guard.path) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => panic!("clearing {}: {error}", path.display()),
+            Err(error) => panic!("clearing {}: {error}", guard.path.display()),
         }
-        if let Err(error) = fs::create_dir_all(&path) {
-            panic!("making {}: {error}", path.display());
+        if let Err(error) = fs::create_dir_all(&guard.path) {
+            panic!("making {}: {error}", guard.path.display());
         }
-        Scratch { path }
+        guard
     }
 }
 
@@ -69,6 +103,7 @@ impl AsRef<Path> for Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        give_back(&self.path);
         if std::thread::panicking() {
             eprintln!("kept for a look: {}", self.path.display());
             return;
@@ -111,5 +146,40 @@ mod tests {
         let gone = folder.to_path_buf();
         drop(folder);
         assert!(!gone.exists());
+        // Given back, the name can be taken again.
+        drop(Scratch::new("scratch", "left-behind"));
+    }
+
+    /// A name in use is refused, and so is another pair that spells it.
+    #[test]
+    fn a_name_in_use_is_refused() {
+        let held = Scratch::new("scratch", "held-twice");
+        let again = std::panic::catch_unwind(|| Scratch::new("scratch", "held-twice"));
+        assert!(again.is_err(), "a second guard on one folder is refused");
+        let other = std::panic::catch_unwind(|| Scratch::new("scratch-held", "twice"));
+        assert!(
+            other.is_err(),
+            "another pair spelling the same name is refused"
+        );
+        assert!(
+            held.is_dir(),
+            "the refusal leaves the holder's folder alone"
+        );
+    }
+
+    /// A test that is failing keeps its folder, for a look.
+    #[test]
+    fn a_failing_test_keeps_its_folder() {
+        let kept = path("scratch", "failing");
+        let failed = std::thread::spawn(|| {
+            let _folder = Scratch::new("scratch", "failing");
+            panic!("the test fails");
+        })
+        .join();
+        assert!(failed.is_err());
+        assert!(kept.is_dir(), "the folder is kept");
+        fs::remove_dir_all(&kept).expect("the kept folder is removed");
+        // The failing guard gave its name back.
+        drop(Scratch::new("scratch", "failing"));
     }
 }

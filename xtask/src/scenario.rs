@@ -1434,7 +1434,7 @@ mod tests {
     /// 264); another seat may not, and an arm nobody built is refused.
     #[test]
     fn only_a_builtin_seat_names_a_doctrine_and_only_a_file_that_is_there() {
-        let dir = scratch("arm");
+        let dir = scratch("doctrine");
         let seat = "{ \"seat\": 1, \"kind\": \"safe\" }";
         std::fs::write(dir.join("arm.jsonc"), "{}").expect("a doctrine file");
         let path = write(
