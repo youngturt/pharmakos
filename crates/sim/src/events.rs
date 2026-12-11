@@ -599,6 +599,73 @@ pub enum EventKind {
     /// `book_clean`'s; `value` the line's id in bits 0-7 and the loose proof
     /// lost in bits 8-62. Private to the seat.
     BenchLost,
+    /// A machine homed to a Stake with a finished Proving House hit one of
+    /// its seat's own (M5; `study.md` sections 3.4 and 4): own fire, which
+    /// is no mark against the Stake and changes nothing of its proof, its run
+    /// or its clean book, logged by the House and told in the recap. Told
+    /// when a card opens fire on a unit of the machine's own seat (beside its
+    /// `fired_on_card`), and when a shell of the machine's lands with the
+    /// seat's own in its blast (beside its `blast_hit_own`). `seat` is the
+    /// machine's seat, `subject` the Stake's beacon, `at` the target's or the
+    /// blast's place, and `value` an [`OwnFire`]: the card's place from 1 in
+    /// bits 0-7 and its reading ([`crate::rote::Reading::id`]) in bits 8-15,
+    /// both 0 for a blast, whose shell does not carry its card; the unit kind
+    /// fired on in bits 16-23, 0 for a blast; how many of the seat's own the
+    /// hit held in bits 24-39, 1 for a shot; and the machine
+    /// ([`machine_bits`]) at bit 40 ([`OWN_FIRE_MACHINE_SHIFT`]). Private to
+    /// the seat.
+    OwnFire,
+}
+
+/// Where an `own_fire` value writes its machine ([`machine_bits`]).
+pub const OWN_FIRE_MACHINE_SHIFT: u32 = 40;
+
+/// What an `own_fire` value holds ([`EventKind::OwnFire`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OwnFire {
+    /// The card's place from 1, or 0 for a blast.
+    pub card: u8,
+    /// The card's reading, or `None` for a blast.
+    pub reading: Option<crate::rote::Reading>,
+    /// The unit kind fired on, or 0 for a blast.
+    pub target_kind: u8,
+    /// How many of the seat's own the hit held: 1 for a shot.
+    pub own: u16,
+    /// The machine that fired.
+    pub machine: crate::rote::Machine,
+}
+
+impl OwnFire {
+    /// The event's value.
+    #[must_use]
+    pub fn value(self) -> i64 {
+        let reading = match self.reading {
+            Some(reading) => reading.id(),
+            None => 0,
+        };
+        i64::from(self.card)
+            | (i64::from(reading) << 8)
+            | (i64::from(self.target_kind) << 16)
+            | (i64::from(self.own) << 24)
+            | machine_bits(self.machine, OWN_FIRE_MACHINE_SHIFT)
+    }
+
+    /// The fields of `value`, or `None` for a value no `own_fire` writes.
+    #[must_use]
+    pub fn of(value: i64) -> Option<OwnFire> {
+        let byte = |shift: u32| u8::try_from((value >> shift) & 0xFF).ok();
+        let reading = match byte(8)? {
+            0 => None,
+            id => Some(crate::rote::Reading::from_id(id)?),
+        };
+        Some(OwnFire {
+            card: byte(0)?,
+            reading,
+            target_kind: byte(16)?,
+            own: u16::try_from((value >> 24) & 0xFFFF).ok()?,
+            machine: machine_at(value, OWN_FIRE_MACHINE_SHIFT)?,
+        })
+    }
 }
 
 /// Where a `fired_on_card` value writes its machine ([`machine_bits`]).
@@ -633,7 +700,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 85] = [
+    pub const ALL: [EventKind; 86] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -719,6 +786,7 @@ impl EventKind {
         EventKind::StakeCountersigned,
         EventKind::ProofEntered,
         EventKind::BenchLost,
+        EventKind::OwnFire,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -812,6 +880,7 @@ impl EventKind {
             EventKind::StakeCountersigned => 84,
             EventKind::ProofEntered => 85,
             EventKind::BenchLost => 86,
+            EventKind::OwnFire => 87,
         }
     }
 
@@ -904,6 +973,7 @@ impl EventKind {
             84 => Some(EventKind::StakeCountersigned),
             85 => Some(EventKind::ProofEntered),
             86 => Some(EventKind::BenchLost),
+            87 => Some(EventKind::OwnFire),
             _ => None,
         }
     }
@@ -999,6 +1069,7 @@ impl EventKind {
             EventKind::StakeCountersigned => "stake_countersigned",
             EventKind::ProofEntered => "proof_entered",
             EventKind::BenchLost => "bench_lost",
+            EventKind::OwnFire => "own_fire",
         }
     }
 

@@ -408,7 +408,7 @@ const KIN_CARDS: [Card; 2] = [
     },
     Card {
         when: Reading::UnansweredInArc,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     },
 ];
 
@@ -443,7 +443,7 @@ fn a_sentry_whose_stake_spares_its_own_units_raises_no_arc_warning() {
     );
     let raw_answered = [Card {
         when: Reading::Answered,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     }];
     let (fires_on_friends, core) = a_core_with_a_sentry(Some(&raw_answered), true);
     assert_eq!(
@@ -478,7 +478,7 @@ fn an_installed_rote_and_a_vouch_are_read_with_the_rote_the_stake_runs() {
     let idle = r#"{"label":"wait","hold":{"ms":1000}}"#;
     let raw_answered = [Card {
         when: Reading::Answered,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     }];
 
     let (basic, core) = a_core_with_a_sentry(None, false);

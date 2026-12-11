@@ -144,6 +144,7 @@ pub struct StudyRows {
     clean_book_proof: u64,
     judgement: [u64; 4],
     kin: [u64; 1],
+    clear_line_voxels: i16,
     scan_ticks: NonZeroU32,
     scan_ms: i32,
 }
@@ -165,6 +166,20 @@ fn whole_ticks(field: &str, ms: u32) -> Result<u64, RulesError> {
         .ok_or_else(|| RulesError::OutOfRange {
             field: field.to_owned(),
             value: format!("{ms}; no tick length divides it"),
+        })
+}
+
+/// `study.clear_line_voxels` as the voxels the sim reads, or the refusal: at
+/// least 1, and no wider than an `i16` of voxels, as every map extent is.
+fn clear_line_of(voxels: u32) -> Result<i16, RulesError> {
+    i16::try_from(voxels)
+        .ok()
+        .filter(|voxels| *voxels >= 1)
+        .ok_or_else(|| RulesError::OutOfRange {
+            field: "study.clear_line_voxels".to_owned(),
+            value: format!(
+                "{voxels}; the clear line is at least a voxel wide, and no wider than a map"
+            ),
         })
 }
 
@@ -272,6 +287,7 @@ impl StudyRows {
                 Ok(u64::from(value))
             }
         };
+        let clear_line_voxels = clear_line_of(study.clear_line_voxels)?;
         let scan_ticks = whole_ticks("scan.base_ms", scan.base_ms)?;
         let scan_ticks = u32::try_from(scan_ticks)
             .ok()
@@ -299,6 +315,7 @@ impl StudyRows {
             clean_book_proof: positive("study.clean_book_proof", study.clean_book_proof)?,
             judgement: thresholds("study.judgement_thresholds", &study.judgement_thresholds)?,
             kin: thresholds("study.kin_thresholds", &study.kin_thresholds)?,
+            clear_line_voxels,
             scan_ticks,
             scan_ms,
         })
@@ -315,6 +332,12 @@ impl StudyRows {
             .take(self.later_steps)
             .take_while(|step| step.after_ticks <= run)
             .fold(first.pace, |_, step| step.pace)
+    }
+
+    /// `study.clear_line_voxels`: the clear-line alg's width, at least 1.
+    #[must_use]
+    pub const fn clear_line_voxels(&self) -> i16 {
+        self.clear_line_voxels
     }
 
     /// `study.witness_pace`.

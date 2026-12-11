@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-164 messages. A field's name is the one the canonical form writes, which is
+165 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -324,6 +324,8 @@ gp.v1.FeatureRef
   covered                      4   gp.v1.Covered
 
 gp.v1.Fire
+  check                        1   gp.v1.Fire.Check
+  choose                       2   gp.v1.Fire.Chooser
 
 gp.v1.Freshness
   kind                         1   gp.v1.Freshness.Kind
@@ -527,6 +529,7 @@ gp.v1.Reading
   marked_in_range              4   gp.v1.MarkedInRange
   motion_in_reach              5   gp.v1.MotionInReach
   unanswered_in_reach          6   gp.v1.UnansweredInReach
+  stranger_in_holding          7   gp.v1.StrangerInHolding
 
 gp.v1.RecycleRow
 
@@ -757,6 +760,7 @@ gp.v1.RulesTable.Study
   clean_book_proof             7   uint32
   judgement_thresholds         8   repeated uint32
   kin_thresholds               9   repeated uint32
+  clear_line_voxels            10  uint32
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -942,6 +946,8 @@ gp.v1.StewardPool
   order                        1   gp.v1.StewardPool.Order
   cards                        2   repeated gp.v1.StewardCard
 
+gp.v1.StrangerInHolding
+
 gp.v1.SurveySettings
   oneof: _scout_count
   probe_areas                  1   repeated gp.v1.Area
@@ -987,7 +993,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-30 of them. JSON spells an enum by value name.
+32 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -1062,6 +1068,17 @@ gp.v1.FeatureRef.Coverage
 gp.v1.FeatureRef.Rank
   RANK_UNSPECIFIED                 0
   NEAREST                          1
+
+gp.v1.Fire.Check
+  CHECK_UNSPECIFIED                0
+  CLEAR_LINE                       1
+  CLEAR_BLAST                      2
+
+gp.v1.Fire.Chooser
+  CHOOSER_UNSPECIFIED              0
+  FURTHEST_FROM_OWN                1
+  NEAREST_MY_STAKE                 2
+  MARKED_FIRST                     3
 
 gp.v1.Freshness.Kind
   FRESHNESS_UNSPECIFIED            0
@@ -1175,7 +1192,7 @@ gp.v1.StewardPool.Order
 
 ## Diagnostics
 
-149 codes. A code is language-neutral, append-only and never
+151 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1607,6 +1624,14 @@ E0523  ERROR  settings and recycle  raised at: semantics
 E0524  ERROR  settings and recycle  raised at: structure
   {why}.
   A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line.
+
+E0525  ERROR  settings and recycle  raised at: semantics
+  a card of a rote for `{id}` holds its shot to `{check}`, which its gun does not fit: {why}.
+  Clear line keeps a gun that fires straight at its target from firing past a friend; clear blast keeps a gun whose shell bursts from landing it on one. Each gun takes the check that fits how it fires.
+
+E0526  ERROR  settings and recycle  raised at: semantics
+  a card of a rote for `{id}` names {alg}, an alg your seat does not hold yet.
+  A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

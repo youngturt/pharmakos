@@ -22,6 +22,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   or kin line, and the time that Stake spends online, the challenges its guns pass and a scan's
   countersign earn proof; at each settlement the proof is entered and the Ledger grants each
   step it meets.
+- **The algs on cards** (decisions-log item 325): a card may read a stranger in its Stake's
+  holding (arming), hold its shot to a clear line or a clear blast, and choose its target, once
+  the Ledger has granted the seat that alg; a House logs own fire.
 
 ## 0.4.0-m4
 

@@ -3476,6 +3476,10 @@ const CARRIES: &[(&str, Carries)] = &[
     // The reason is the engine's: the blueprint is named only as
     // `proving_house`, never as the player wrote it.
     ("E0524", Carries::Engine),
+    // A machine that runs a rote, and a check's or an alg's name from the
+    // string table.
+    ("E0525", Carries::Engine),
+    ("E0526", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

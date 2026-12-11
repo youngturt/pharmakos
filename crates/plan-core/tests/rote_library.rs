@@ -98,7 +98,7 @@ fn cards(rote: &Json) -> Vec<Card> {
                 other => panic!("a reading this test does not know: {other}"),
             },
             act: match only_key(card.get("act")) {
-                "fire" => Act::Fire,
+                "fire" => Act::Fire(pharmakos_sim::rote::Shot::RAW),
                 "hold_fire" => Act::HoldFire,
                 "mark" => Act::Mark,
                 other => panic!("an act this test does not know: {other}"),

@@ -215,6 +215,11 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   saved in the player's library may name any alg; it seals in a match once that seat holds it.
   The double edge stays (ruled, 3.5): holding an alg is also what lets the seat's commander plant
   a sleeper in an enemy machine that runs it.
+- **On the wire** (decisions-log item 325; the main session's design, the owner can veto): arming
+  is the reading `stranger_in_holding` (a challenged contact, unanswered, inside the Stake's
+  holding, moving or not); clear line and clear blast are a fire card's `check`; target choice is
+  its `choose`. A check its gun does not fit is `E0525`, and a word naming an alg the seat does
+  not hold is `E0526`. Clear line's width is `study.clear_line_voxels`.
 - A card also needs the grade in force where it runs (holdfast's lock): an Unkeyed Stake runs raw
   words only, whatever algs the seat holds. Two keys, never mixed: holdfast says where, algs say
   what.

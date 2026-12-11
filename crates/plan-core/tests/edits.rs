@@ -139,6 +139,10 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
                     r#"{"marked_in_range":{}}"#,
                     "a contact the network marked is within its reach, in any direction"
                 ),
+                Choice::new(
+                    r#"{"stranger_in_holding":{}}"#,
+                    "a contact that has not answered its challenge stands in its Stake's holding"
+                ),
             ]
         }
     );

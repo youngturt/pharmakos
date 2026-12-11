@@ -1046,6 +1046,25 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
+    // M5's `study1`: a fire card's check its gun does not fit, clear line on
+    // a gun whose shell bursts or clear blast on one whose shot does not
+    // (`PlanError::CheckOffTheGun`). A question about the file and the rules
+    // table's weapon rows.
+    Entry {
+        code: "E0525",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M5's `study1`: a card naming an alg its seat does not hold (`study.md`
+    // section 3.1, ruled: refused at the seal). A question about the seat's
+    // licences in the frozen view.
+    Entry {
+        code: "E0526",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until

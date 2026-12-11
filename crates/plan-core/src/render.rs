@@ -1571,6 +1571,64 @@ fn line_chip(line: i32, pointer: String) -> Text {
     enum_chip(words, line, pointer, "gp.v1.BuildTarget.Line")
 }
 
+/// A fire card's shot (M5, the judgement line's algs): its check and its
+/// chooser, each a chip, shown where the file sets one; a raw shot, which
+/// sets neither, adds nothing, so a card written before M5 reads as it did.
+fn shot_words(fire: pharmakos_proto::gp::v1::Fire, fire_at: &str) -> Text {
+    use pharmakos_proto::gp::v1::fire::{Check, Chooser};
+    let check = match Check::try_from(fire.check) {
+        Ok(Check::Unspecified) => Text::default(),
+        Ok(Check::ClearLine) => cat!(
+            " ",
+            enum_chip(
+                s::CHECK_CLEAR_LINE,
+                fire.check,
+                at(fire_at, "check"),
+                "gp.v1.Fire.Check"
+            )
+        ),
+        Ok(Check::ClearBlast) => cat!(
+            " ",
+            enum_chip(
+                s::CHECK_CLEAR_BLAST,
+                fire.check,
+                at(fire_at, "check"),
+                "gp.v1.Fire.Check"
+            )
+        ),
+        // A number the schema does not name: the verifier refuses it.
+        Err(_) => cat!(
+            " ",
+            enum_chip(
+                s::CHECK_NONE,
+                fire.check,
+                at(fire_at, "check"),
+                "gp.v1.Fire.Check"
+            )
+        ),
+    };
+    let words = match Chooser::try_from(fire.choose) {
+        Ok(Chooser::Unspecified) => None,
+        Ok(Chooser::FurthestFromOwn) => Some(s::CHOOSE_FURTHEST_FROM_OWN),
+        Ok(Chooser::NearestMyStake) => Some(s::CHOOSE_NEAREST_MY_STAKE),
+        Ok(Chooser::MarkedFirst) => Some(s::CHOOSE_MARKED_FIRST),
+        Err(_) => Some(s::CHOOSE_NEAREST),
+    };
+    let choose = match words {
+        Some(words) => cat!(
+            " ",
+            enum_chip(
+                words,
+                fire.choose,
+                at(fire_at, "choose"),
+                "gp.v1.Fire.Chooser"
+            )
+        ),
+        None => Text::default(),
+    };
+    cat!(check, choose)
+}
+
 /// What a rote does at each grade of holdfast, when that differs (S4's slice
 /// 2; `docs/design/holdfast.md`, section 13: "At Vouched: cards 1, 2, 3. At
 /// Unkeyed: card 3 only."): the cards that may act at Vouched, then at
@@ -1668,6 +1726,7 @@ fn card_words(
                     reading::Reading::MarkedInRange(_) => s::READING_MARKED_IN_RANGE,
                     reading::Reading::MotionInReach(_) => s::READING_MOTION_IN_REACH,
                     reading::Reading::UnansweredInReach(_) => s::READING_UNANSWERED_IN_REACH,
+                    reading::Reading::StrangerInHolding(_) => s::READING_STRANGER_IN_HOLDING,
                 },
                 when_at,
                 // The readings its machine's sensor reads (decisions-log
@@ -1690,12 +1749,18 @@ fn card_words(
     let act_at = at(card_at, "act");
     text.push(
         match card.act.as_ref().map(|act| (act, act.action.as_ref())) {
-            Some((act, Some(card_action::Action::Fire(_)))) => chip(
-                s::ACT_FIRE,
-                act_at,
-                Spec::Arms("gp.v1.CardAction", "action"),
-                Value::Act(*act),
-            ),
+            Some((act, Some(card_action::Action::Fire(fire)))) => {
+                let fire_at = at(&act_at, "fire");
+                cat!(
+                    chip(
+                        s::ACT_FIRE,
+                        act_at,
+                        Spec::Arms("gp.v1.CardAction", "action"),
+                        Value::Act(*act),
+                    ),
+                    shot_words(*fire, &fire_at)
+                )
+            }
             Some((act, Some(card_action::Action::HoldFire(_)))) => chip(
                 s::ACT_HOLD_FIRE,
                 act_at,

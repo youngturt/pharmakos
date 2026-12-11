@@ -310,7 +310,7 @@ impl Gun {
 
     /// Whether the gun's shell bursts round where it lands, so that a rote
     /// that never aims at the seat's own may still hit them (`I0008`).
-    const fn splashes(self, limits: &Limits) -> bool {
+    pub(crate) const fn splashes(self, limits: &Limits) -> bool {
         self.blast(limits).is_some()
     }
 }
@@ -1268,45 +1268,57 @@ pub fn rote_spares(rote: &pharmakos_proto::gp::v1::Rote) -> Vec<pharmakos_sim::h
 /// readings that can name the seat's own units. Whether the machine may act
 /// on a card is the sim's one lock ([`pharmakos_sim::rote::lock`]: the
 /// level, the grade and the alg), which the sim, this pass and the
-/// vocabulary all read.
+/// vocabulary all read. Its alg arm is read as held: a card naming an alg
+/// its seat does not hold is refused at the seal on its own (`E0526`), and
+/// a rote in the library may name any alg (`study.md` section 3.1).
 fn spares(
     machine: Machine,
     cards: &[pharmakos_sim::rote::Card],
     grade: pharmakos_sim::holdfast::Grade,
 ) -> bool {
     !cards.iter().any(|&card| {
-        pharmakos_sim::rote::lock(machine, card, grade).is_ok() && may_fire_on_its_own(card)
+        pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL).is_ok()
+            && may_fire_on_its_own(card)
     })
 }
 
 /// Whether `cards`, at `grade`, hold a card the machine may act on that
-/// fires, on anything: a gun whose rote holds none lands no shell.
+/// fires, on anything: a gun whose rote holds none lands no shell. The alg
+/// arm is read as held, as [`spares`] reads it.
 fn fires(
     machine: Machine,
     cards: &[pharmakos_sim::rote::Card],
     grade: pharmakos_sim::holdfast::Grade,
 ) -> bool {
     cards.iter().any(|&card| {
-        pharmakos_sim::rote::lock(machine, card, grade).is_ok()
-            && card.act == pharmakos_sim::rote::Act::Fire
+        pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL).is_ok()
+            && card.act.fires()
     })
 }
 
 /// Whether a card, acted on, may fire on one of the seat's own units: a
-/// card that fires, on a reading that can find one (the sim's
-/// `nearest_mover` and `nearest_challenged`; a contact moving unanswered is
-/// never the seat's own, and a seat marks none of its own). Written out
-/// whole, so a reading or an act the sim adds is decided here before it
-/// builds.
+/// card that fires with no check, on a reading that can find one (the sim's
+/// `nearest_mover` and `nearest_challenged`; a contact moving unanswered, or
+/// a stranger in the holding, is never the seat's own, and a seat marks none
+/// of its own). A checked shot never takes one of the seat's own: clear line
+/// refuses a contact of its own seat, and clear blast one inside its own
+/// blast (M5). Written out whole, so a reading or an act the sim adds is
+/// decided here before it builds.
 fn may_fire_on_its_own(card: pharmakos_sim::rote::Card) -> bool {
-    use pharmakos_sim::rote::{Act, Reading};
+    use pharmakos_sim::rote::{Act, Check, Reading};
     let fires = match card.act {
-        Act::Fire => true,
+        Act::Fire(shot) => match shot.check {
+            Check::None => true,
+            Check::ClearLine | Check::ClearBlast => false,
+        },
         Act::HoldFire | Act::Mark => false,
     };
     let finds_its_own = match card.when {
         Reading::MotionInArc | Reading::MotionInReach | Reading::Answered => true,
-        Reading::UnansweredInArc | Reading::UnansweredInReach | Reading::MarkedInRange => false,
+        Reading::UnansweredInArc
+        | Reading::UnansweredInReach
+        | Reading::MarkedInRange
+        | Reading::StrangerInHolding => false,
     };
     fires && finds_its_own
 }
@@ -2223,13 +2235,22 @@ mod tests {
     fn the_kin_and_mark_rotes_spare_their_own_at_every_grade_and_the_basic_at_none() {
         let card = |when, act| Card { when, act };
         let kin = [
-            card(Reading::UnansweredInArc, Act::Fire),
+            card(
+                Reading::UnansweredInArc,
+                Act::Fire(pharmakos_sim::rote::Shot::RAW),
+            ),
             card(Reading::Answered, Act::HoldFire),
         ];
         let mark = [
             card(Reading::UnansweredInArc, Act::Mark),
-            card(Reading::UnansweredInArc, Act::Fire),
-            card(Reading::MarkedInRange, Act::Fire),
+            card(
+                Reading::UnansweredInArc,
+                Act::Fire(pharmakos_sim::rote::Shot::RAW),
+            ),
+            card(
+                Reading::MarkedInRange,
+                Act::Fire(pharmakos_sim::rote::Shot::RAW),
+            ),
             card(Reading::Answered, Act::HoldFire),
         ];
         for grade in [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned] {

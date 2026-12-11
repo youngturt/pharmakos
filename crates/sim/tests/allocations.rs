@@ -1972,7 +1972,7 @@ mod tick {
         let kin = [
             Card {
                 when: Reading::UnansweredInArc,
-                act: Act::Fire,
+                act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
             },
             Card {
                 when: Reading::Answered,

@@ -1,0 +1,524 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The judgement line's algs as card words (M5's `study1`;
+//! `docs/design/study.md`, sections 3.1 and 3.4; decisions-log item 325): a
+//! card naming an alg its seat does not hold is skipped and counted, arming
+//! reads a stranger in the holding whether it moves or not, clear line and
+//! clear blast pass over a contact a shot would take one of the seat's own
+//! with, the choosers pick among contacts, and own fire is told at a Stake
+//! with a bench.
+
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules, not an integration test's helpers. A panic is this file's failure report, an out-of-bounds index in an assertion among them: these are panic lints, not determinism lints (AGENTS.md section 5)."
+)]
+
+use pharmakos_proto::gp::v1::Licence;
+use pharmakos_sim::events::{Event, EventKind, OwnFire};
+use pharmakos_sim::holdfast::{FirstRound, Press};
+use pharmakos_sim::math::fixed::Fx;
+use pharmakos_sim::math::quantity::Hp;
+use pharmakos_sim::rote::{Act, Card, Check, Chooser, Machine, Reading, Shot};
+use pharmakos_sim::runner::{MatchSettings, Runner};
+use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::study::Line;
+use pharmakos_sim::tables::{
+    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+};
+use pharmakos_sim::world::CombatDrop;
+use pharmakos_sim::{RulesTable, World, WorldConfig};
+use std::path::PathBuf;
+
+const SEED: u64 = 0x00F1_2E00_C0DE_0005;
+const SEAT: SeatId = SeatId::new(0);
+const ENEMY: SeatId = SeatId::new(1);
+/// A beacon's rule of engagement that never fires, not even back.
+const HOLD_FIRE: u8 = 1;
+
+fn rules() -> RulesTable {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    RulesTable::load(&root.join("rules").join("rules.v1.json"))
+        .expect("the committed rules table loads")
+}
+
+fn world() -> World {
+    World::new(&WorldConfig {
+        match_seed: SEED,
+        seats: 2,
+        rules: rules(),
+        match_settings: MatchSettings {
+            segment_lengths_ms: vec![60_000],
+            round_limit: 3,
+            first_round: Some(FirstRound::WarmStart),
+        },
+    })
+    .unwrap_or_else(|error| panic!("generating the world: {error}"))
+}
+
+fn core(world: &World, of: SeatId) -> BeaconId {
+    let row = world
+        .beacons()
+        .row_of_ordinal(of, 0)
+        .unwrap_or_else(|| panic!("seat {} has a core", of.raw()));
+    BeaconId::new(u32::try_from(row).expect("a beacon row"))
+}
+
+fn ground(world: &World, from: [Fx; 3], dx: i32, dy: i32) -> [Fx; 3] {
+    world.standing_point([from[0].floor_voxels() + dx, from[1].floor_voxels() + dy, 0])
+}
+
+fn beacon_at(world: &World, beacon: BeaconId) -> [Fx; 3] {
+    let row = world.beacons().row_of(beacon).expect("a beacon");
+    world.beacons().positions()[row.index()]
+}
+
+fn held_beacon(world: &mut World, of: SeatId, at: [Fx; 3]) -> BeaconId {
+    let id = world
+        .place_beacon_directly(of, at, MandateKind::Build, PRIORITY_NORMAL)
+        .unwrap_or_else(|| panic!("a beacon for seat {}", of.raw()));
+    hold(world, id);
+    id
+}
+
+fn hold(world: &mut World, beacon: BeaconId) {
+    world.set_common(
+        beacon,
+        Common {
+            roe: HOLD_FIRE,
+            retreat_hp_pct: 0,
+        },
+    );
+}
+
+fn fire(when: Reading, check: Check, choose: Chooser) -> Card {
+    Card {
+        when,
+        act: Act::Fire(Shot { check, choose }),
+    }
+}
+
+fn of_kind(events: &[Event], kind: EventKind) -> Vec<Event> {
+    events
+        .iter()
+        .filter(|event| event.kind == kind)
+        .copied()
+        .collect()
+}
+
+fn hp(world: &World, unit: UnitId) -> Option<Hp> {
+    let row = world.units().row_of(unit).ok()?;
+    world.units().hit_points().get(row.index()).copied()
+}
+
+/// A Sentry of seat 0's six voxels east of its core (vouched by hand under
+/// Warm start, the core's own gun held), running `cards`, with `algs` awarded
+/// and a judgement House at the core; seat 1's beacon far off. The world,
+/// the core and the Sentry's place.
+fn sentry(cards: &[Card], algs: &[Licence]) -> (World, BeaconId, [Fx; 3]) {
+    let mut world = world();
+    let home = core(&world, SEAT);
+    hold(&mut world, home);
+    let centre = beacon_at(&world, home);
+    let house = ground(&world, centre, -5, 0);
+    world
+        .raise_house(SEAT, home, house, Line::Judgement)
+        .expect("a House");
+    let here = ground(&world, centre, 6, 0);
+    world
+        .raise_structure(SEAT, home, StructureKind::Sentry, here)
+        .expect("a Sentry");
+    world
+        .install_rote(home, Machine::Structure(StructureKind::Sentry), cards)
+        .expect("the rote installs");
+    for licence in algs {
+        assert!(world.award_licence_directly(SEAT, *licence, 0));
+    }
+    (world, home, here)
+}
+
+fn enemy_beacon(world: &mut World, here: [Fx; 3]) -> BeaconId {
+    let far = ground(world, here, 0, 40);
+    held_beacon(world, ENEMY, far)
+}
+
+/// Play `ticks`, calling `each_tick` before each one; the Push's lines.
+fn push(
+    world: World,
+    ticks: u64,
+    each_tick: &mut dyn FnMut(&mut World, u64),
+) -> (Vec<Event>, World) {
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true), "the Push begins");
+    let mut feed = Vec::new();
+    for tick in 0..ticks {
+        each_tick(runner.world_mut(), tick);
+        let report = runner
+            .step()
+            .unwrap_or_else(|error| panic!("the tick runs: {error}"));
+        assert!(report.is_some(), "still in the Push");
+        feed.extend_from_slice(runner.events());
+        runner.clear_events();
+    }
+    (feed, runner.world().clone())
+}
+
+/// A raider of seat 1's that walks from `from` to `to` (each relative to the
+/// Sentry) across the Sentry's arc and stops there.
+fn walker(world: &mut World, here: [Fx; 3], from: (i32, i32), to: (i32, i32)) -> UnitId {
+    let theirs = enemy_beacon(world, here);
+    let start = ground(world, here, from.0, from.1);
+    let raider = world
+        .field_unit(ENEMY, theirs, UnitKind::Raider, start)
+        .expect("a raider");
+    let end = ground(world, here, to.0, to.1);
+    world.send_unit_directly(raider.raw(), end);
+    raider
+}
+
+// --- The alg lock, at run time. -------------------------------------------
+
+#[test]
+fn a_card_naming_an_alg_its_seat_does_not_hold_is_skipped_and_counted() {
+    let card = fire(Reading::UnansweredInArc, Check::ClearLine, Chooser::Nearest);
+    let (mut world, _, here) = sentry(&[card], &[]);
+    walker(&mut world, here, (-4, 9), (4, 12));
+    let (feed, world) = push(world, 120, &mut |_, _| {});
+    assert!(of_kind(&feed, EventKind::FiredOnCard).is_empty());
+    assert!(world.combat_counts().dropped(CombatDrop::CardLocked) > 0);
+
+    let (mut world, _, here) = sentry(&[card], &[Licence::ClearLine]);
+    walker(&mut world, here, (-4, 9), (4, 12));
+    let (feed, world) = push(world, 120, &mut |_, _| {});
+    assert!(!of_kind(&feed, EventKind::FiredOnCard).is_empty());
+    assert_eq!(world.combat_counts().dropped(CombatDrop::CardLocked), 0);
+}
+
+// --- Arming. ----------------------------------------------------------------
+
+/// Fire events after the world's tick `after`, by the tick each line carries.
+fn fired_after(feed: &[Event], after: u32) -> usize {
+    of_kind(feed, EventKind::FiredOnCard)
+        .iter()
+        .filter(|event| event.tick.raw() > after)
+        .count()
+}
+
+#[test]
+fn arming_reads_a_stranger_in_the_holding_once_it_stands_still() {
+    // The Sentry holds fire while the raider paces inside the core's holding,
+    // then the raider stands still and the card under test is installed.
+    // Only arming reads a contact that no longer moves.
+    let run = |card: Card, algs: &[Licence]| {
+        let quiet = [Card {
+            when: Reading::Answered,
+            act: Act::HoldFire,
+        }];
+        let (mut world, home, here) = sentry(&quiet, algs);
+        let theirs = enemy_beacon(&mut world, here);
+        let spots = [ground(&world, here, -1, 9), ground(&world, here, 1, 9)];
+        let raider = world
+            .field_unit(ENEMY, theirs, UnitKind::Raider, spots[0])
+            .expect("a raider");
+        let mut stood: Option<(u32, [Fx; 3])> = None;
+        let (feed, end) = push(world, 300, &mut |world, tick| {
+            let Ok(row) = world.units().row_of(raider) else {
+                return;
+            };
+            let at = world.units().positions()[row.index()];
+            match stood {
+                // Held where it stopped: placed on its own column, which is
+                // no motion.
+                Some((_, there)) => {
+                    let _ = world.place_unit_directly(raider, there);
+                }
+                // Four seconds of pacing to and fro, so the Sentry challenges
+                // it and the challenge runs out unanswered.
+                None if tick < 80 => {
+                    if tick % 20 == 0 {
+                        let side = usize::from(tick % 40 < 20);
+                        world.send_unit_directly(raider.raw(), spots[side]);
+                    }
+                }
+                None => {
+                    stood = Some((world.tick().raw(), at));
+                    let _ = world.place_unit_directly(raider, at);
+                    world
+                        .install_rote(home, Machine::Structure(StructureKind::Sentry), &[card])
+                        .expect("the card under test installs");
+                }
+            }
+        });
+        let (stood, _) = stood.expect("the raider stands");
+        assert!(
+            !end.holdfast().challenges().is_empty(),
+            "the Sentry still holds its challenge of the raider"
+        );
+        assert_eq!(end.combat_counts().dropped(CombatDrop::CardLocked), 0);
+        (feed, stood)
+    };
+    let raw = Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire(Shot::RAW),
+    };
+    let (feed, stood) = run(raw, &[]);
+    assert_eq!(
+        fired_after(&feed, stood),
+        0,
+        "unanswered motion is read only while it moves"
+    );
+    let arming = fire(Reading::StrangerInHolding, Check::None, Chooser::Nearest);
+    let (feed, stood) = run(arming, &[Licence::Arming]);
+    assert!(
+        fired_after(&feed, stood) > 0,
+        "a stranger in the holding is read standing still"
+    );
+}
+
+// --- Clear blast and own fire. ---------------------------------------------
+
+/// Seat 0's mortar running `cards` at a vouched field Stake with a
+/// judgement House, and seat 1's raider walking through its reach; with
+/// `escort`, a scout of seat 0's put at the raider's side each tick.
+fn mortar(cards: &[Card], algs: &[Licence], escort: bool) -> (Vec<Event>, World) {
+    let mut world = world();
+    let core = core(&world, SEAT);
+    let here = ground(&world, beacon_at(&world, core), 12, 0);
+    let spot = ground(&world, here, -6, -6);
+    let home = held_beacon(&mut world, SEAT, spot);
+    world
+        .raise_structure(SEAT, home, StructureKind::Mortar, here)
+        .expect("a mortar");
+    world
+        .install_rote(home, Machine::Structure(StructureKind::Mortar), cards)
+        .expect("the rote installs");
+    assert!(world.press_directly(home, Press::Vouch));
+    let at = ground(&world, spot, 0, -4);
+    world
+        .raise_house(SEAT, home, at, Line::Judgement)
+        .expect("a House");
+    for licence in algs {
+        assert!(world.award_licence_directly(SEAT, *licence, 0));
+    }
+    let theirs = enemy_beacon(&mut world, here);
+    let start = ground(&world, here, -4, 12);
+    let raider = world
+        .field_unit(ENEMY, theirs, UnitKind::Raider, start)
+        .expect("a raider");
+    let to = ground(&world, here, 4, 16);
+    world.send_unit_directly(raider.raw(), to);
+    let scout = escort.then(|| {
+        world
+            .field_unit(SEAT, home, UnitKind::Scout, start)
+            .expect("a scout")
+    });
+    push(world, 200, &mut |world, _| {
+        if let Some(scout) = scout
+            && let Ok(row) = world.units().row_of(raider)
+        {
+            let at = world.units().positions()[row.index()];
+            let _ = world.place_unit_directly(scout, at);
+        }
+    })
+}
+
+#[test]
+fn a_raw_shell_on_its_own_is_logged_as_own_fire_at_a_stake_with_a_bench() {
+    let raw = Card {
+        when: Reading::UnansweredInReach,
+        act: Act::Fire(Shot::RAW),
+    };
+    let (feed, _) = mortar(&[raw], &[], true);
+    let hit = of_kind(&feed, EventKind::BlastHitOwn);
+    assert!(!hit.is_empty(), "the escort is caught in the blast");
+    let logged = of_kind(&feed, EventKind::OwnFire);
+    assert_eq!(logged.len(), hit.len(), "each blast on its own is logged");
+    for event in &logged {
+        assert_eq!(event.seat, Some(SEAT));
+        let own = OwnFire::of(event.value).expect("a value the build reads");
+        assert_eq!(own.reading, None, "a blast does not carry its card");
+        assert!(own.own >= 1);
+        assert_eq!(own.machine, Machine::Structure(StructureKind::Mortar));
+    }
+}
+
+#[test]
+fn clear_blast_holds_a_shell_its_own_would_stand_in() {
+    let card = fire(
+        Reading::UnansweredInReach,
+        Check::ClearBlast,
+        Chooser::Nearest,
+    );
+    let (feed, _) = mortar(&[card], &[Licence::ClearBlast], true);
+    assert!(of_kind(&feed, EventKind::FiredOnCard).is_empty());
+    assert!(of_kind(&feed, EventKind::BlastHitOwn).is_empty());
+    assert!(of_kind(&feed, EventKind::OwnFire).is_empty());
+
+    let (feed, _) = mortar(&[card], &[Licence::ClearBlast], false);
+    assert!(
+        !of_kind(&feed, EventKind::FiredOnCard).is_empty(),
+        "with none of its own near, the shell flies"
+    );
+}
+
+// --- Clear line. --------------------------------------------------------------
+
+#[test]
+fn clear_line_holds_a_shot_with_its_own_on_the_line() {
+    let run = |card: Card, algs: &[Licence]| {
+        let (mut world, home, here) = sentry(&[card], algs);
+        let raider = walker(&mut world, here, (-4, 12), (4, 12));
+        let scout = world
+            .field_unit(SEAT, home, UnitKind::Scout, here)
+            .expect("a scout");
+        push(world, 160, &mut |world, _| {
+            // Halfway along the line from the Sentry to the raider.
+            if let Ok(row) = world.units().row_of(raider) {
+                let at = world.units().positions()[row.index()];
+                let mid = [0, 1]
+                    .map(|axis| i32::midpoint(here[axis].floor_voxels(), at[axis].floor_voxels()));
+                let point = world.standing_point([mid[0], mid[1], 0]);
+                let _ = world.place_unit_directly(scout, point);
+            }
+        })
+        .0
+    };
+    let raw = Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire(Shot::RAW),
+    };
+    assert!(!of_kind(&run(raw, &[]), EventKind::FiredOnCard).is_empty());
+    let clear = fire(Reading::UnansweredInArc, Check::ClearLine, Chooser::Nearest);
+    assert!(
+        of_kind(&run(clear, &[Licence::ClearLine]), EventKind::FiredOnCard).is_empty(),
+        "a friend on the line holds the shot"
+    );
+}
+
+// --- The choosers. ---------------------------------------------------------
+
+/// Two raiders of seat 1's pacing a voxel to and fro at `a` and `b` (relative
+/// to the Sentry), so the Sentry's challenge of each stays unanswered motion,
+/// with a
+/// scout of seat 0's beside `scout_by` when given; which raider the Sentry
+/// hits first.
+fn first_hit(choose: Chooser, a: (i32, i32), b: (i32, i32), scout_by: Option<(i32, i32)>) -> char {
+    first_hit_marked(choose, a, b, scout_by, None)
+}
+
+/// [`first_hit`], with a second Sentry of seat 0's at `marker` (relative to
+/// the first), at a joined Stake of its own, that marks what moves in its
+/// arc.
+fn first_hit_marked(
+    choose: Chooser,
+    a: (i32, i32),
+    b: (i32, i32),
+    scout_by: Option<(i32, i32)>,
+    marker: Option<(i32, i32)>,
+) -> char {
+    let card = fire(Reading::UnansweredInArc, Check::None, choose);
+    let (mut world, home, here) = sentry(&[card], &[Licence::TargetChoice]);
+    if let Some((dx, dy)) = marker {
+        let at = ground(&world, here, dx, dy);
+        // A mark card needs a joined Stake: the marker's, cabled to a
+        // second one, each vouched and commissioned.
+        let spot = ground(&world, at, 0, -3);
+        let stake = held_beacon(&mut world, SEAT, spot);
+        let other = ground(&world, at, -6, -3);
+        let joined = held_beacon(&mut world, SEAT, other);
+        for beacon in [stake, joined] {
+            assert!(world.press_directly(beacon, Press::Vouch));
+            assert!(world.press_directly(beacon, Press::Commission));
+        }
+        assert!(world.lay_cable_directly(SEAT, stake, joined));
+        world
+            .raise_structure(SEAT, stake, StructureKind::Sentry, at)
+            .expect("the marking Sentry");
+        let mark = Card {
+            when: Reading::MotionInArc,
+            act: Act::Mark,
+        };
+        world
+            .install_rote(stake, Machine::Structure(StructureKind::Sentry), &[mark])
+            .expect("the marking rote installs");
+    }
+    let theirs = enemy_beacon(&mut world, here);
+    let spots = [a, b].map(|(dx, dy)| {
+        [
+            ground(&world, here, dx, dy),
+            ground(&world, here, dx, dy + 1),
+        ]
+    });
+    let raiders = spots.map(|spot| {
+        world
+            .field_unit(ENEMY, theirs, UnitKind::Raider, spot[0])
+            .expect("a raider")
+    });
+    let scout = scout_by.map(|(dx, dy)| {
+        let at = ground(&world, here, dx, dy);
+        let scout = world
+            .field_unit(SEAT, home, UnitKind::Scout, at)
+            .expect("a scout");
+        (scout, at)
+    });
+    let full = [hp(&world, raiders[0]), hp(&world, raiders[1])];
+    let mut first = None;
+    push(world, 200, &mut |world, tick| {
+        if first.is_none() {
+            for (which, raider) in raiders.iter().enumerate() {
+                if hp(world, *raider) != full[which] {
+                    first = Some(if which == 0 { 'a' } else { 'b' });
+                }
+            }
+        }
+        let side = usize::from(tick % 60 < 30);
+        if tick % 30 == 0 {
+            for (raider, spot) in raiders.iter().zip(&spots) {
+                world.send_unit_directly(raider.raw(), spot[side]);
+            }
+        }
+        if let Some((scout, at)) = scout {
+            let _ = world.place_unit_directly(scout, at);
+        }
+    });
+    first.expect("the Sentry hits a raider")
+}
+
+#[test]
+fn nearest_my_stake_takes_the_contact_nearest_the_home_beacon() {
+    // `a` is further from the gun and nearer the core, west of the Sentry.
+    let a = (-4, 11);
+    let b = (3, 10);
+    assert_eq!(first_hit(Chooser::Nearest, a, b, None), 'b');
+    assert_eq!(first_hit(Chooser::NearestMyStake, a, b, None), 'a');
+}
+
+#[test]
+fn furthest_from_own_takes_the_contact_its_own_stand_furthest_from() {
+    let a = (-3, 10);
+    let b = (3, 10);
+    assert_eq!(
+        first_hit(Chooser::FurthestFromOwn, a, b, Some((-3, 8))),
+        'b'
+    );
+    assert_eq!(first_hit(Chooser::FurthestFromOwn, a, b, Some((3, 8))), 'a');
+}
+
+#[test]
+fn marked_first_takes_the_contact_its_seat_has_marked() {
+    // `b` is the nearer; only `a` is in the marking Sentry's arc and reach.
+    let a = (-5, 12);
+    let b = (3, 10);
+    assert_eq!(
+        first_hit_marked(Chooser::Nearest, a, b, None, Some((-14, 0))),
+        'b'
+    );
+    assert_eq!(
+        first_hit_marked(Chooser::MarkedFirst, a, b, None, Some((-14, 0))),
+        'a'
+    );
+}

@@ -391,6 +391,61 @@ impl Mount {
     }
 }
 
+/// A fire card's shot as the fire pass reads it: the shot, and the seat's own
+/// units its judgement or its chooser reads ([`World::own_units_near`]).
+#[derive(Clone, Copy, Debug)]
+struct Aim<'a> {
+    shot: crate::rote::Shot,
+    own: &'a [Row],
+}
+
+/// Which of a machine's challenges a card reads ([`World::nearest_challenged`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Challenged {
+    /// One that answered: `answered`.
+    Answered,
+    /// One that moved on this beat and did not answer: `unanswered_in_*`.
+    Unanswered,
+    /// One that did not answer, inside the holding of the machine's Stake,
+    /// moving or not: `stranger_in_holding` (M5, the arming alg).
+    Stranger,
+}
+
+/// Whether `point` lies within `width` of the segment from `from` to `to`,
+/// all in Q16.16 voxels (the clear line's test; M5, `study.md` section 3.1).
+/// No square root and no division: the squared distance to the segment is
+/// compared through its products. Each delta is first cut to Q8.8, so no
+/// product of two squared lengths can leave an `i128` whatever the
+/// coordinates (a delta of `2^32` raw is `2^24`, a squared length below
+/// `2^50`, a product below `2^101`); the 1/256 voxel it costs is far below
+/// any width the rules table can state.
+fn near_segment(from: [Fx; 3], to: [Fx; 3], point: [Fx; 3], width: Fx) -> bool {
+    let delta = |a: [Fx; 3], b: [Fx; 3]| -> [i128; 3] {
+        let mut out = [0_i128; 3];
+        for ((slot, a), b) in out.iter_mut().zip(a).zip(b) {
+            *slot = (i128::from(b.raw()) - i128::from(a.raw())) >> 8;
+        }
+        out
+    };
+    let dot = |a: [i128; 3], b: [i128; 3]| -> i128 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
+    let line = delta(from, to);
+    let offset = delta(from, point);
+    let width = i128::from(width.raw()) >> 8;
+    let width2 = width * width;
+    let along = dot(offset, line);
+    let length2 = dot(line, line);
+    if along <= 0 || length2 == 0 {
+        return dot(offset, offset) <= width2;
+    }
+    if along >= length2 {
+        let beyond = delta(to, point);
+        return dot(beyond, beyond) <= width2;
+    }
+    // Squared distance to the line is |offset|² - along²/|line|²; times
+    // |line|², which is positive here.
+    dot(offset, offset) * length2 - along * along <= width2 * length2
+}
+
 /// Which targets a unit's rule reaches.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Rule {
@@ -802,6 +857,31 @@ impl World {
             self.disengage(firer);
             return;
         };
+        let held = self.algs_of(gun.seat);
+        // The seat's own units a shot's judgement reads, gathered once a beat
+        // and only when a card that may act holds a shot that reads them.
+        let mut own = core::mem::take(&mut self.own_rows);
+        own.clear();
+        if self.rote_reads_own(machine, in_force, held) {
+            self.own_units_near(gun, &mut own);
+        }
+        self.run_cards(firer, gun, machine, rows, (in_force, held), &own);
+        own.clear();
+        self.own_rows = own;
+    }
+
+    /// [`World::run_rote`]'s read down the list, for a seat holding `held`
+    /// at a Stake whose grade in force is `in_force`, with the seat's own
+    /// units near the gun in `own` (empty unless a shot reads them).
+    fn run_cards(
+        &mut self,
+        firer: Firer,
+        gun: &Gun,
+        machine: Mount,
+        rows: &mut Vec<Row>,
+        (in_force, held): (crate::holdfast::Grade, crate::rote::Algs),
+        own: &[Row],
+    ) {
         let mut skipped: Option<(u8, crate::holdfast::Grade, u8, u8)> = None;
         let mut any_skipped = false;
         // Each card with its place in the list, from 1, as the recap says it.
@@ -809,10 +889,10 @@ impl World {
             let Some(card) = self.rotes.card(machine.home, machine.machine, index) else {
                 break;
             };
-            let locked = crate::rote::lock(machine.machine, card, in_force);
+            let locked = crate::rote::lock(machine.machine, card, in_force, held);
             if matches!(
                 locked,
-                Err(crate::rote::Locked::Level(_) | crate::rote::Locked::Alg)
+                Err(crate::rote::Locked::Level(_) | crate::rote::Locked::Alg(_))
             ) {
                 self.combat.drop(CombatDrop::CardLocked);
                 continue;
@@ -824,13 +904,17 @@ impl World {
             if grade_locked && card.act.signals() {
                 continue;
             }
-            // Only a card that fires is held to the blast rules: a hold reads
-            // what is there, and a mark is no shot.
-            let shoots = matches!(card.act, crate::rote::Act::Fire);
+            // Only a card that fires is held to the blast rules and its
+            // shot's judgement: a hold reads what is there, and a mark is no
+            // shot.
+            let aim = match card.act {
+                crate::rote::Act::Fire(shot) => Some(Aim { shot, own }),
+                crate::rote::Act::HoldFire | crate::rote::Act::Mark => None,
+            };
             if grade_locked {
                 any_skipped = true;
                 if skipped.is_none()
-                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows, shoots)
+                    && let Some((_, kind, seat)) = self.nearest_mover(gun, machine, rows, aim)
                 {
                     skipped = Some((place, card.needs(), kind, seat));
                 }
@@ -843,20 +927,21 @@ impl World {
                 continue;
             }
             let Some((mark, kind, seat)) =
-                self.read_card(gun, machine, card.when, rows, in_force, shoots)
+                self.read_card(gun, machine, card.when, rows, in_force, aim)
             else {
                 continue;
             };
             self.tell_skip(gun, (skipped, any_skipped), in_force);
             match card.act {
-                crate::rote::Act::Fire => {
+                crate::rote::Act::Fire(_) => {
                     let reading = card.when;
-                    let card = (i64::from(place), reading, machine.machine);
+                    let card = (place, reading, machine.machine);
                     if self.fire_on_card(firer, gun, mark, card, (kind, seat))
                         && matches!(
                             reading,
                             crate::rote::Reading::UnansweredInArc
                                 | crate::rote::Reading::UnansweredInReach
+                                | crate::rote::Reading::StrangerInHolding
                         )
                     {
                         self.note_challenge(gun, machine.home, mark.asset);
@@ -872,11 +957,13 @@ impl World {
         self.disengage(firer);
     }
 
-    /// What a card's reading finds for the machine on this beat: the nearest
-    /// contact it reads, with its kind and seat, or `None` when the reading
-    /// is false. `fires`, for a card whose action is to fire: a contact the
-    /// blast rules pass over ([`World::blast_allowed`]) is no contact, and
-    /// the next nearest is read. Any other card reads what is there.
+    /// What a card's reading finds for the machine on this beat: the contact
+    /// it reads that the card takes, with its kind and seat, or `None` when
+    /// the reading is false. `aim`, for a card whose action is to fire: a
+    /// contact the blast rules or the shot's check pass over
+    /// ([`World::shot_allowed`]) is no contact, and the contact taken is the
+    /// one the shot's chooser ranks first ([`World::rank`]); any other card
+    /// reads the nearest of what is there.
     fn read_card(
         &self,
         gun: &Gun,
@@ -884,15 +971,20 @@ impl World {
         when: crate::rote::Reading,
         rows: &mut Vec<Row>,
         in_force: crate::holdfast::Grade,
-        fires: bool,
+        aim: Option<Aim<'_>>,
     ) -> Option<(Mark, u8, u8)> {
         match when {
             crate::rote::Reading::MotionInArc | crate::rote::Reading::MotionInReach => {
-                self.nearest_mover(gun, machine, rows, fires)
+                self.nearest_mover(gun, machine, rows, aim)
             }
-            crate::rote::Reading::Answered => self.nearest_challenged(gun, machine, true, fires),
+            crate::rote::Reading::Answered => {
+                self.nearest_challenged(gun, machine, Challenged::Answered, aim)
+            }
             crate::rote::Reading::UnansweredInArc | crate::rote::Reading::UnansweredInReach => {
-                self.nearest_challenged(gun, machine, false, fires)
+                self.nearest_challenged(gun, machine, Challenged::Unanswered, aim)
+            }
+            crate::rote::Reading::StrangerInHolding => {
+                self.nearest_challenged(gun, machine, Challenged::Stranger, aim)
             }
             crate::rote::Reading::MarkedInRange => {
                 // Commissioned is in force only at a joined Stake: the card
@@ -900,7 +992,7 @@ impl World {
                 if in_force < crate::holdfast::Grade::Commissioned {
                     return None;
                 }
-                self.nearest_marked(gun, machine, fires)
+                self.nearest_marked(gun, machine, aim)
             }
         }
     }
@@ -914,13 +1006,18 @@ impl World {
     /// seat's Keybearer is never one while the rules spare it, nor, for a
     /// card that fires a gun whose shell has a blast (`fires`), one the blast
     /// rules pass over ([`World::blast_allowed`]).
-    fn nearest_marked(&self, gun: &Gun, machine: Mount, fires: bool) -> Option<(Mark, u8, u8)> {
+    fn nearest_marked(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        aim: Option<Aim<'_>>,
+    ) -> Option<(Mark, u8, u8)> {
         let tick = self.tick.raw();
         let home = self.beacons.row_of(machine.home).ok()?.index();
         let network = self.network.component(home)?;
         let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
         let reach = Sq::of_radius(gun.weapon.range());
-        let mut best: Option<(Mark, u8, u8)> = None;
+        let mut best: Option<(Mark, i64, u8, u8)> = None;
         for posted in self.marks.rows() {
             if posted.seat != gun.seat || posted.posted >= tick {
                 continue;
@@ -951,7 +1048,7 @@ impl World {
                 || (spares_keybearer && seat == gun.seat && kind == UnitKind::Commander.id())
                 || Sq::between(gun.at, at) > reach
                 || !self.seen_by(gun.seat, at)
-                || (fires && !self.blast_allowed(gun, at))
+                || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
             }
@@ -964,14 +1061,17 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
+            let rank = self.rank(gun, machine, aim, at, id.raw());
             best = Some(match best {
-                Some((held, held_kind, held_seat)) if held.key() <= mark.key() => {
-                    (held, held_kind, held_seat)
+                Some((held, held_rank, held_kind, held_seat))
+                    if (held_rank, held.key()) <= (rank, mark.key()) =>
+                {
+                    (held, held_rank, held_kind, held_seat)
                 }
-                _ => (mark, kind, seat),
+                _ => (mark, rank, kind, seat),
             });
         }
-        best
+        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
     }
 
     /// The mark pass (S4's slice 3; [`crate::marks`]): first every mark that
@@ -1024,17 +1124,20 @@ impl World {
         let Some(in_force) = self.grade_in_force(machine.home) else {
             return;
         };
+        let held = self.algs_of(gun.seat);
         for index in 0..crate::rote::MAX_ROTE_CARDS {
             let Some(card) = self.rotes.card(machine.home, machine.machine, index) else {
                 break;
             };
-            if !card.act.signals() || crate::rote::lock(machine.machine, card, in_force).is_err() {
+            if !card.act.signals()
+                || crate::rote::lock(machine.machine, card, in_force, held).is_err()
+            {
                 continue;
             }
             // A mark is no shot: the blast rules, which govern where a shell
             // lands, pass no contact over for it.
             let Some((found, kind, seat)) =
-                self.read_card(&gun, machine, card.when, rows, in_force, false)
+                self.read_card(&gun, machine, card.when, rows, in_force, None)
             else {
                 continue;
             };
@@ -1139,15 +1242,21 @@ impl World {
         &self,
         gun: &Gun,
         machine: Mount,
-        answered: bool,
-        fires: bool,
+        read: Challenged,
+        aim: Option<Aim<'_>>,
     ) -> Option<(Mark, u8, u8)> {
         let machine_id = gun.asset;
         let tick = self.tick.raw();
         let wait = self.rules.sentry_challenge_ticks().get();
         let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
         let reach = Sq::of_radius(gun.weapon.range());
-        let mut best: Option<(Mark, u8, u8)> = None;
+        let answered = read == Challenged::Answered;
+        // A stranger is read inside the holding of the machine's Stake only.
+        let holding = match read {
+            Challenged::Stranger => Some(self.holding_of(machine.home)?),
+            Challenged::Answered | Challenged::Unanswered => None,
+        };
+        let mut best: Option<(Mark, i64, u8, u8)> = None;
         for challenge in self.holdfast.challenges_of(machine_id) {
             if challenge.since.saturating_add(wait) > tick {
                 continue;
@@ -1175,8 +1284,9 @@ impl World {
             if !machine.covers(gun.at, at)
                 || Sq::between(gun.at, at) > reach
                 || !self.seen_by(gun.seat, at)
-                || (!answered && !self.moved_this_beat(row))
-                || (fires && !self.blast_allowed(gun, at))
+                || (read == Challenged::Unanswered && !self.moved_this_beat(row))
+                || holding.is_some_and(|(centre, radius)| Sq::between(centre, at) > radius)
+                || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
             }
@@ -1189,12 +1299,15 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
+            let rank = self.rank(gun, machine, aim, at, id.raw());
             best = match best {
-                Some((held, ..)) if held.key() <= mark.key() => best,
-                _ => Some((mark, kind, seat)),
+                Some((held, held_rank, ..)) if (held_rank, held.key()) <= (rank, mark.key()) => {
+                    best
+                }
+                _ => Some((mark, rank, kind, seat)),
             };
         }
-        best
+        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
     }
 
     /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):
@@ -1213,11 +1326,11 @@ impl World {
         gun: &Gun,
         machine: Mount,
         rows: &mut Vec<Row>,
-        fires: bool,
+        aim: Option<Aim<'_>>,
     ) -> Option<(Mark, u8, u8)> {
         self.units_within(gun.at, gun.weapon.range(), rows);
         let spares_keybearer = !self.rules.sentry_fires_on_own_keybearer();
-        let mut best: Option<(Mark, u8, u8)> = None;
+        let mut best: Option<(Mark, i64, u8, u8)> = None;
         for row in rows.iter() {
             let index = row.index();
             let (Some(seat), Some(hp), Some(kind), Some(at)) = (
@@ -1237,7 +1350,7 @@ impl World {
             if !machine.covers(gun.at, at)
                 || !self.moved_this_beat(*row)
                 || !self.seen_by(gun.seat, at)
-                || (fires && !self.blast_allowed(gun, at))
+                || !self.shot_allowed(gun, aim, at, seat)
             {
                 continue;
             }
@@ -1253,12 +1366,240 @@ impl World {
                 at,
                 d2: Sq::between(gun.at, at),
             };
+            let rank = self.rank(gun, machine, aim, at, id.raw());
             best = match best {
-                Some((held, ..)) if held.key() <= mark.key() => best,
-                _ => Some((mark, kind, seat)),
+                Some((held, held_rank, ..)) if (held_rank, held.key()) <= (rank, mark.key()) => {
+                    best
+                }
+                _ => Some((mark, rank, kind, seat)),
             };
         }
-        best
+        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+    }
+
+    /// Whether the structure in `row`, a gun homed to `home`, holds a
+    /// challenge that has run its time without an answer on a living contact
+    /// inside `home`'s holding: the stranger its arming card reads (M5;
+    /// [`crate::rote::Reading::StrangerInHolding`]), which arms a stood-down
+    /// gun's draw ([`crate::power`]). The challenge stands only while the
+    /// contact stays in the gun's cover and reach, as the reading asks.
+    pub(crate) fn holds_a_stranger(&self, row: usize, home: BeaconId) -> bool {
+        let Some(id) = self.structures.ids().get(row) else {
+            return false;
+        };
+        let Ok(machine) = AssetId::of_structure(StructureId::new(*id)) else {
+            return false;
+        };
+        let Some(seat) = self.structures.seats().get(row).copied() else {
+            return false;
+        };
+        let Some((centre, radius)) = self.holding_of(home) else {
+            return false;
+        };
+        let tick = self.tick.raw();
+        let wait = self.rules.sentry_challenge_ticks().get();
+        self.holdfast.challenges_of(machine).any(|challenge| {
+            challenge.since.saturating_add(wait) <= tick
+                && self
+                    .units
+                    .row_of(UnitId::new(challenge.unit))
+                    .is_ok_and(|unit| {
+                        let index = unit.index();
+                        self.units
+                            .seats()
+                            .get(index)
+                            .is_some_and(|own| *own != seat)
+                            && self
+                                .units
+                                .hit_points()
+                                .get(index)
+                                .is_some_and(|hp| hp.is_alive())
+                            && self
+                                .units
+                                .positions()
+                                .get(index)
+                                .is_some_and(|at| Sq::between(centre, *at) <= radius)
+                    })
+        })
+    }
+
+    /// The algs `seat` holds: the Ledger's grants, read as card words
+    /// ([`crate::rote::Algs::of_licences`]).
+    pub(crate) fn algs_of(&self, seat: u8) -> crate::rote::Algs {
+        crate::rote::Algs::of_licences(self.licences.held_by(SeatId::new(seat)))
+    }
+
+    /// The holding of `home`, its centre and its squared radius: the sphere
+    /// a stranger is read inside ([`crate::rote::Reading::StrangerInHolding`]).
+    /// `None` for a beacon the table no longer holds.
+    fn holding_of(&self, home: BeaconId) -> Option<([Fx; 3], Sq)> {
+        let row = self.beacons.row_of(home).ok()?;
+        let centre = self.beacons.positions().get(row.index()).copied()?;
+        Some((centre, Sq::of_radius(self.sphere_radius_of(home))))
+    }
+
+    /// Whether some card of `machine`'s rote that may act at `in_force` for a
+    /// seat holding `held` fires a shot whose judgement or chooser reads the
+    /// seat's own units ([`World::own_units_near`]).
+    fn rote_reads_own(
+        &self,
+        machine: Mount,
+        in_force: crate::holdfast::Grade,
+        held: crate::rote::Algs,
+    ) -> bool {
+        (0..crate::rote::MAX_ROTE_CARDS)
+            .map_while(|index| self.rotes.card(machine.home, machine.machine, index))
+            .any(|card| match card.act {
+                crate::rote::Act::Fire(shot) => {
+                    crate::rote::lock(machine.machine, card, in_force, held).is_ok()
+                        && (shot.check != crate::rote::Check::None
+                            || shot.choose == crate::rote::Chooser::FurthestFromOwn)
+                }
+                crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+            })
+    }
+
+    /// The living units of `gun`'s own seat within its range, grown by the
+    /// clear line's width and its shell's blast, into `out`: every unit a
+    /// shot's judgement or the furthest-from-own chooser reads.
+    fn own_units_near(&self, gun: &Gun, out: &mut Vec<Row>) {
+        let width = Fx::from_voxels(self.rules.study().clear_line_voxels());
+        let blast = match gun.weapon.projectile {
+            Some(shell) => shell.splash(),
+            None => Fx::from_raw(0),
+        };
+        let radius = Fx::from_raw(
+            gun.weapon
+                .range()
+                .raw()
+                .saturating_add(width.raw())
+                .saturating_add(blast.raw()),
+        );
+        self.units_within(gun.at, radius, out);
+        out.retain(|row| {
+            let index = row.index();
+            self.units.seats().get(index) == Some(&gun.seat)
+                && self
+                    .units
+                    .hit_points()
+                    .get(index)
+                    .is_some_and(|hp| hp.is_alive())
+        });
+    }
+
+    /// Whether a fire card's shot may take the contact at `at` of `seat`:
+    /// every shot keeps the blast rules ([`World::blast_allowed`]), and a
+    /// checked one its check (M5, `study.md` section 3.1): clear line, no
+    /// unit of the seat's own within the rules table's width of the line from
+    /// the gun to the contact, the contact included; clear blast, none of the
+    /// seat's own units, structures or beacons inside the blast where it is
+    /// aimed. A card that does not fire (`None`) takes what is there.
+    fn shot_allowed(&self, gun: &Gun, aim: Option<Aim<'_>>, at: [Fx; 3], seat: u8) -> bool {
+        let Some(aim) = aim else {
+            return true;
+        };
+        if !self.blast_allowed(gun, at) {
+            return false;
+        }
+        match aim.shot.check {
+            crate::rote::Check::None => true,
+            crate::rote::Check::ClearLine => {
+                let width = Fx::from_voxels(self.rules.study().clear_line_voxels());
+                seat != gun.seat
+                    && !aim.own.iter().any(|row| {
+                        self.units
+                            .positions()
+                            .get(row.index())
+                            .is_some_and(|place| near_segment(gun.at, at, *place, width))
+                    })
+            }
+            crate::rote::Check::ClearBlast => {
+                let Some(shell) = gun.weapon.projectile else {
+                    // Clear blast on a gun whose shot does not burst is
+                    // refused at the seal (`E0525`): its blast holds nothing.
+                    return true;
+                };
+                !self.own_in_blast(gun.seat, aim.own, at, shell.splash())
+            }
+        }
+    }
+
+    /// Whether any of `seat`'s own, its units among `own` or its living
+    /// structures and beacons, stands within `splash` of `at`: the clear
+    /// blast's test, as the blast itself counts the seat's own.
+    fn own_in_blast(&self, seat: u8, own: &[Row], at: [Fx; 3], splash: Fx) -> bool {
+        let limit = Sq::of_radius(splash);
+        let near = |place: Option<&[Fx; 3]>| place.is_some_and(|p| Sq::between(*p, at) <= limit);
+        if own
+            .iter()
+            .any(|row| near(self.units.positions().get(row.index())))
+        {
+            return true;
+        }
+        let structures = (0..crate::math::index::row(self.structures.len())).any(|index| {
+            self.structures.seats().get(index) == Some(&seat)
+                && self
+                    .structures
+                    .hit_points()
+                    .get(index)
+                    .is_some_and(|hp| hp.is_alive())
+                && near(self.structures.positions().get(index))
+        });
+        structures
+            || (0..crate::math::index::row(self.beacons.len())).any(|index| {
+                self.beacons.seats().get(index) == Some(&seat)
+                    && self
+                        .beacons
+                        .hit_points()
+                        .get(index)
+                        .is_some_and(|hp| hp.is_alive())
+                    && near(self.beacons.positions().get(index))
+            })
+    }
+
+    /// How a fire card's chooser ranks the contact at `at` (`unit`'s id), the
+    /// lower first, before the nearest to the gun (M5, `study.md` section
+    /// 3.1): the nearest, 0 for every contact; furthest from own, the
+    /// distance to the nearest unit of the seat's own inside the gun's range,
+    /// counted down from the most, or 0 where none stands; nearest my Stake,
+    /// the distance to the machine's beacon; marked first, 0 for a contact the
+    /// seat's network has marked and 1 otherwise. A card that does not fire
+    /// ranks every contact alike.
+    fn rank(&self, gun: &Gun, machine: Mount, aim: Option<Aim<'_>>, at: [Fx; 3], unit: u32) -> i64 {
+        let Some(aim) = aim else {
+            return 0;
+        };
+        match aim.shot.choose {
+            crate::rote::Chooser::Nearest => 0,
+            crate::rote::Chooser::FurthestFromOwn => {
+                let reach = Sq::of_radius(gun.weapon.range());
+                let nearest_own = aim
+                    .own
+                    .iter()
+                    .filter_map(|row| self.units.positions().get(row.index()))
+                    .filter(|place| Sq::between(gun.at, **place) <= reach)
+                    .map(|place| Sq::between(*place, at).raw())
+                    .min();
+                match nearest_own {
+                    Some(d2) => i64::MAX.saturating_sub(d2),
+                    None => 0,
+                }
+            }
+            crate::rote::Chooser::NearestMyStake => match self.holding_of(machine.home) {
+                Some((centre, _)) => Sq::between(centre, at).raw(),
+                // A home the table no longer holds rests its machine before
+                // any card is read ([`World::run_rote`]).
+                None => 0,
+            },
+            crate::rote::Chooser::MarkedFirst => {
+                let marked = self
+                    .marks
+                    .rows()
+                    .iter()
+                    .any(|row| row.seat == gun.seat && row.unit == unit);
+                i64::from(!marked)
+            }
+        }
     }
 
     /// A card's `fire`: one shot at `mark` (a direct shot, or a shell aimed at
@@ -1277,14 +1618,14 @@ impl World {
         firer: Firer,
         gun: &Gun,
         mark: Mark,
-        (place, reading, machine): (i64, crate::rote::Reading, crate::rote::Machine),
+        (place, reading, machine): (u8, crate::rote::Reading, crate::rote::Machine),
         (kind, seat): (u8, u8),
     ) -> bool {
         if !self.fire_at(firer, gun, mark) {
             return false;
         }
         if self.set_engaged(firer, mark.asset) {
-            let value = place
+            let value = i64::from(place)
                 | (i64::from(kind) << 8)
                 | (i64::from(seat) << 16)
                 | (i64::from(reading.id()) << 24)
@@ -1297,8 +1638,71 @@ impl World {
                     .at(Position::from_array(gun.at))
                     .value(value),
             );
+            // A direct shot hits only its target: one of the seat's own is
+            // own fire, which a House at the machine's Stake logs. A shell's
+            // is told where it lands ([`World::land_shells`]).
+            if seat == gun.seat
+                && gun.weapon.projectile.is_none()
+                && let Some(mount) = gun.machine
+            {
+                let own = crate::events::OwnFire {
+                    card: place,
+                    reading: Some(reading),
+                    target_kind: kind,
+                    own: 1,
+                    machine,
+                };
+                self.tell_own_fire(mount.home, gun.seat, mark.at, own);
+            }
         }
         true
+    }
+
+    /// Tell own fire (`own_fire`; M5, `study.md` section 3.4) by a machine
+    /// of `seat` homed to `home`, when a finished House stands at that Stake
+    /// (it has a bench): the House's log line, which changes nothing of the
+    /// Stake's proof, its run or its clean book.
+    fn tell_own_fire(
+        &mut self,
+        home: BeaconId,
+        seat: u8,
+        at: [Fx; 3],
+        own: crate::events::OwnFire,
+    ) {
+        if !self.study.has_bench_at(seat, home.raw()) {
+            return;
+        }
+        let Ok(subject) = AssetId::of_beacon(home) else {
+            return;
+        };
+        self.emit(
+            self.tick,
+            Emission::of(EventKind::OwnFire)
+                .seat(SeatId::new(seat))
+                .subject(subject)
+                .at(Position::from_array(at))
+                .value(own.value()),
+        );
+    }
+
+    /// The Stake a machine is homed to and which machine it is, for the
+    /// asset that fired: a structure gun's home and kind, or a core's own
+    /// beacon. `None` for a unit, or a firer the tables no longer hold.
+    fn mount_of(&self, firer: AssetId) -> Option<(BeaconId, crate::rote::Machine)> {
+        match firer.tag() {
+            AssetId::TAG_STRUCTURE => {
+                let row = self
+                    .structures
+                    .row_of(StructureId::new(firer.index()))
+                    .ok()?;
+                let home = *self.structures.homes().get(row.index())?;
+                let kind = *self.structures.kinds().get(row.index())?;
+                let machine = crate::rote::Machine::of_kind(StructureKind::from_id(kind)?)?;
+                Some((home, machine))
+            }
+            AssetId::TAG_BEACON => Some((BeaconId::new(firer.index()), crate::rote::Machine::Core)),
+            _ => None,
+        }
     }
 
     /// A machine at `home` fired on `stranger`, which had not answered its
@@ -1952,6 +2356,16 @@ impl World {
                         .at(Position::from_array(aim))
                         .value(i64::from(own) | (i64::from(weapon) << 16)),
                 );
+                if let Some((home, machine)) = self.mount_of(AssetId::new(firer)) {
+                    let told = crate::events::OwnFire {
+                        card: 0,
+                        reading: None,
+                        target_kind: 0,
+                        own,
+                        machine,
+                    };
+                    self.tell_own_fire(home, seat, aim, told);
+                }
             }
             let blast = VoxelEdit::Crater {
                 centre: voxel_of(aim),
@@ -3112,9 +3526,69 @@ fn voxel_point(at: [i32; 3]) -> Option<[Fx; 3]> {
 
 #[cfg(test)]
 mod tests {
-    use super::walk_reach;
+    use super::{near_segment, walk_reach};
     use crate::math::fixed::Fx;
     use crate::pathing::StepCosts;
+
+    fn at(x: i16, y: i16) -> [Fx; 3] {
+        [Fx::from_voxels(x), Fx::from_voxels(y), Fx::ZERO]
+    }
+
+    /// The clear line's test against a second derivation, on a grid of
+    /// whole voxels: the distance to the segment's line through the 2D cross
+    /// product (|offset × line|² ≤ w²|line|²) between the ends, and the
+    /// distance to the nearer end past them.
+    #[test]
+    fn near_segment_agrees_with_the_cross_product_on_a_grid() {
+        let ends = [
+            ((0, 0), (8, 3)),
+            ((2, 5), (-6, -1)),
+            ((0, 0), (0, 0)),
+            ((3, -4), (3, 9)),
+        ];
+        for ((fx, fy), (tx, ty)) in ends {
+            for width in 1..=3_i16 {
+                for px in -8..=12_i16 {
+                    for py in -8..=12_i16 {
+                        let (lx, ly) = (i64::from(tx - fx), i64::from(ty - fy));
+                        let (ox, oy) = (i64::from(px - fx), i64::from(py - fy));
+                        let w2 = i64::from(width) * i64::from(width);
+                        let along = ox * lx + oy * ly;
+                        let length2 = lx * lx + ly * ly;
+                        let expected = if along <= 0 || length2 == 0 {
+                            ox * ox + oy * oy <= w2
+                        } else if along >= length2 {
+                            let (bx, by) = (i64::from(px - tx), i64::from(py - ty));
+                            bx * bx + by * by <= w2
+                        } else {
+                            let cross = ox * ly - oy * lx;
+                            cross * cross <= w2 * length2
+                        };
+                        assert_eq!(
+                            near_segment(
+                                at(fx, fy),
+                                at(tx, ty),
+                                at(px, py),
+                                Fx::from_voxels(width)
+                            ),
+                            expected,
+                            "from ({fx}, {fy}) to ({tx}, {ty}), point ({px}, {py}), width {width}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The widest coordinates a place can hold neither overflow nor panic.
+    #[test]
+    fn near_segment_holds_at_the_extremes() {
+        let low = [Fx::from_raw(i32::MIN); 3];
+        let high = [Fx::from_raw(i32::MAX); 3];
+        assert!(near_segment(low, high, low, Fx::from_voxels(1)));
+        assert!(!near_segment(low, low, high, Fx::from_raw(i32::MAX)));
+        assert!(near_segment(high, low, [Fx::ZERO; 3], Fx::from_voxels(1)));
+    }
 
     /// The shipped step costs, 10 square, 14 diagonal and 4 a climb, or a
     /// steeper climb.

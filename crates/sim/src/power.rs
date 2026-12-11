@@ -537,7 +537,10 @@ impl PowerRules {
 /// has a blast, homed to a beacon that holds a standing breach, is working
 /// whatever its rote holds: the breach is the Attack writ's order, which it
 /// fires on before its cards (decisions-log item 302 (3);
-/// [`crate::attack::holds_a_standing_breach`]).
+/// [`crate::attack::holds_a_standing_breach`]). A stood-down gun whose rote
+/// arms it ([`crate::rote::RoteTable::arms`]) draws its whole draw on a tick it
+/// holds a stranger in its Stake's holding (M5, the arming alg;
+/// [`World::holds_a_stranger`]).
 fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: StructureKind) -> i32 {
     let structures = world.structures();
     let shells = world
@@ -550,6 +553,7 @@ fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: Structu
             && structures.homes().get(row).is_some_and(|home| {
                 world.rotes().stands_down(*home, machine)
                     && !(shells && crate::attack::holds_a_standing_breach(world, *home))
+                    && !(world.rotes().arms(*home, machine) && world.holds_a_stranger(row, *home))
             })
     });
     if stood_down {

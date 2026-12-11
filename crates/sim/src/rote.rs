@@ -74,6 +74,11 @@ pub enum Reading {
     /// has run its challenge's time without answering (needs Vouched):
     /// [`Reading::UnansweredInArc`]'s twin.
     UnansweredInReach,
+    /// A contact the machine challenged that has run its challenge's time
+    /// without answering, inside the holding of the machine's Stake and its
+    /// sensor's cover, moving or not (needs Vouched, and the arming alg; M5,
+    /// `study.md` section 3.1). Every sensor reads it: it is its own twin.
+    StrangerInHolding,
 }
 
 impl Reading {
@@ -87,6 +92,7 @@ impl Reading {
             Reading::MarkedInRange => 4,
             Reading::MotionInReach => 5,
             Reading::UnansweredInReach => 6,
+            Reading::StrangerInHolding => 7,
         }
     }
 
@@ -95,9 +101,10 @@ impl Reading {
     pub const fn needs(self) -> crate::holdfast::Grade {
         match self {
             Reading::MotionInArc | Reading::MotionInReach => crate::holdfast::Grade::Unkeyed,
-            Reading::Answered | Reading::UnansweredInArc | Reading::UnansweredInReach => {
-                crate::holdfast::Grade::Vouched
-            }
+            Reading::Answered
+            | Reading::UnansweredInArc
+            | Reading::UnansweredInReach
+            | Reading::StrangerInHolding => crate::holdfast::Grade::Vouched,
             Reading::MarkedInRange => crate::holdfast::Grade::Commissioned,
         }
     }
@@ -108,7 +115,10 @@ impl Reading {
     pub const fn challenges(self) -> bool {
         matches!(
             self,
-            Reading::Answered | Reading::UnansweredInArc | Reading::UnansweredInReach
+            Reading::Answered
+                | Reading::UnansweredInArc
+                | Reading::UnansweredInReach
+                | Reading::StrangerInHolding
         )
     }
 
@@ -130,6 +140,7 @@ impl Reading {
             Reading::MarkedInRange => "marked_in_range",
             Reading::MotionInReach => "motion_in_reach",
             Reading::UnansweredInReach => "unanswered_in_reach",
+            Reading::StrangerInHolding => "stranger_in_holding",
         }
     }
 
@@ -145,6 +156,7 @@ impl Reading {
             Reading::UnansweredInReach => Reading::UnansweredInArc,
             Reading::Answered => Reading::Answered,
             Reading::MarkedInRange => Reading::MarkedInRange,
+            Reading::StrangerInHolding => Reading::StrangerInHolding,
         }
     }
 
@@ -171,16 +183,192 @@ impl Reading {
             4 => Some(Reading::MarkedInRange),
             5 => Some(Reading::MotionInReach),
             6 => Some(Reading::UnansweredInReach),
+            7 => Some(Reading::StrangerInHolding),
             _ => None,
         }
     }
 }
 
+/// The judgement a shot is held to (`gp.v1.Fire.Check`; M5, `study.md`
+/// section 3.1): a contact that fails it is passed over. Additive only.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Check {
+    /// No check: the raw words.
+    None,
+    /// No unit of the seat's own within `study.clear_line_voxels` of the line
+    /// from the gun to the contact, the contact included: a direct-fire gun's
+    /// check (the clear-line alg).
+    ClearLine,
+    /// No unit, structure or beacon of the seat's own inside the blast at the
+    /// aimed point: a splash gun's check (the clear-blast alg).
+    ClearBlast,
+}
+
+impl Check {
+    /// Every check, in id order.
+    pub const ALL: [Check; 3] = [Check::None, Check::ClearLine, Check::ClearBlast];
+
+    /// The id a fire card's act id packs ([`Act::id`]): the wire's number.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Check::None => 0,
+            Check::ClearLine => 1,
+            Check::ClearBlast => 2,
+        }
+    }
+
+    /// The check an id names, or `None`.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<Check> {
+        match id {
+            0 => Some(Check::None),
+            1 => Some(Check::ClearLine),
+            2 => Some(Check::ClearBlast),
+            _ => None,
+        }
+    }
+
+    /// The check's name on the wire (`gp.v1.Fire.Check`), or `None` for the
+    /// raw shot, which writes none.
+    #[must_use]
+    pub const fn wire_name(self) -> Option<&'static str> {
+        match self {
+            Check::None => None,
+            Check::ClearLine => Some("CLEAR_LINE"),
+            Check::ClearBlast => Some("CLEAR_BLAST"),
+        }
+    }
+
+    /// The alg the check needs, or `None` for the raw shot.
+    #[must_use]
+    pub const fn alg(self) -> Option<Alg> {
+        match self {
+            Check::None => None,
+            Check::ClearLine => Some(Alg::ClearLine),
+            Check::ClearBlast => Some(Alg::ClearBlast),
+        }
+    }
+
+    /// Whether a gun fits the check: clear line on a gun whose shot does not
+    /// burst, clear blast on one whose shell does (`E0525`). `bursts` is
+    /// whether the gun's weapon has a shell.
+    #[must_use]
+    pub const fn fits(self, bursts: bool) -> bool {
+        match self {
+            Check::None => true,
+            Check::ClearLine => !bursts,
+            Check::ClearBlast => bursts,
+        }
+    }
+}
+
+/// Which of the contacts a reading found a shot takes (`gp.v1.Fire.Chooser`;
+/// M5, `study.md` section 3.1). Additive only.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Chooser {
+    /// The nearest to the gun: the raw words.
+    Nearest,
+    /// The one whose nearest unit of the seat's own inside the gun's range is
+    /// furthest away; the nearest to the gun on a tie or where none stands.
+    FurthestFromOwn,
+    /// The one nearest the machine's Stake (its beacon).
+    NearestMyStake,
+    /// A contact the seat's network has marked before one it has not.
+    MarkedFirst,
+}
+
+impl Chooser {
+    /// Every chooser, in id order.
+    pub const ALL: [Chooser; 4] = [
+        Chooser::Nearest,
+        Chooser::FurthestFromOwn,
+        Chooser::NearestMyStake,
+        Chooser::MarkedFirst,
+    ];
+
+    /// The id a fire card's act id packs ([`Act::id`]): the wire's number.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Chooser::Nearest => 0,
+            Chooser::FurthestFromOwn => 1,
+            Chooser::NearestMyStake => 2,
+            Chooser::MarkedFirst => 3,
+        }
+    }
+
+    /// The chooser an id names, or `None`.
+    #[must_use]
+    pub const fn from_id(id: u8) -> Option<Chooser> {
+        match id {
+            0 => Some(Chooser::Nearest),
+            1 => Some(Chooser::FurthestFromOwn),
+            2 => Some(Chooser::NearestMyStake),
+            3 => Some(Chooser::MarkedFirst),
+            _ => None,
+        }
+    }
+
+    /// The chooser's name on the wire (`gp.v1.Fire.Chooser`), or `None` for
+    /// the nearest, which writes none.
+    #[must_use]
+    pub const fn wire_name(self) -> Option<&'static str> {
+        match self {
+            Chooser::Nearest => None,
+            Chooser::FurthestFromOwn => Some("FURTHEST_FROM_OWN"),
+            Chooser::NearestMyStake => Some("NEAREST_MY_STAKE"),
+            Chooser::MarkedFirst => Some("MARKED_FIRST"),
+        }
+    }
+
+    /// The alg the chooser needs, or `None` for the nearest.
+    #[must_use]
+    pub const fn alg(self) -> Option<Alg> {
+        match self {
+            Chooser::Nearest => None,
+            Chooser::FurthestFromOwn | Chooser::NearestMyStake | Chooser::MarkedFirst => {
+                Some(Alg::TargetChoice)
+            }
+        }
+    }
+}
+
+/// How a fire card shoots: its check and its chooser (`gp.v1.Fire`; M5).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Shot {
+    /// The judgement the shot is held to.
+    pub check: Check,
+    /// Which contact it takes.
+    pub choose: Chooser,
+}
+
+impl Shot {
+    /// The raw shot: no check, the nearest contact. Every fire card written
+    /// before M5.
+    pub const RAW: Shot = Shot {
+        check: Check::None,
+        choose: Chooser::Nearest,
+    };
+
+    /// Whether the shot is the raw one.
+    #[must_use]
+    pub const fn is_raw(self) -> bool {
+        matches!(self.check, Check::None) && matches!(self.choose, Chooser::Nearest)
+    }
+}
+
+/// The bit a fire card's act id sets when its shot is not the raw one
+/// ([`Act::id`]): the act ids below it are the plain words', so a rote
+/// written before M5 hashes and saves the bytes it did.
+const SHOT_BIT: u8 = 0x10;
+
 /// What a card does. Additive only: an id is never reused or renumbered.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Act {
-    /// Fire the machine's weapon at the nearest contact the reading found.
-    Fire,
+    /// Fire the machine's weapon at the contact the shot's chooser takes of
+    /// those the reading found and its check passes ([`Shot`]).
+    Fire(Shot),
     /// Hold the machine's fire on this beat, reading no card below.
     HoldFire,
     /// Post the contact the reading found as a mark on the seat's network
@@ -191,14 +379,24 @@ pub enum Act {
 }
 
 impl Act {
-    /// The id the state hash and the snapshot write.
+    /// The id the state hash and the snapshot write. A raw shot is 1, as
+    /// every fire card before M5; any other shot is [`SHOT_BIT`] with its
+    /// check's id in bits 2-3 and its chooser's in bits 0-1, so the plain
+    /// words keep their ids and no id is reused.
     #[must_use]
     pub const fn id(self) -> u8 {
         match self {
-            Act::Fire => 1,
+            Act::Fire(shot) if shot.is_raw() => 1,
+            Act::Fire(shot) => SHOT_BIT | (shot.check.id() << 2) | shot.choose.id(),
             Act::HoldFire => 2,
             Act::Mark => 3,
         }
+    }
+
+    /// Whether the action fires the machine's gun.
+    #[must_use]
+    pub const fn fires(self) -> bool {
+        matches!(self, Act::Fire(_))
     }
 
     /// The grade of holdfast the action needs: firing and holding fire are
@@ -206,7 +404,7 @@ impl Act {
     #[must_use]
     pub const fn needs(self) -> crate::holdfast::Grade {
         match self {
-            Act::Fire | Act::HoldFire => crate::holdfast::Grade::Unkeyed,
+            Act::Fire(_) | Act::HoldFire => crate::holdfast::Grade::Unkeyed,
             Act::Mark => crate::holdfast::Grade::Commissioned,
         }
     }
@@ -223,9 +421,19 @@ impl Act {
     #[must_use]
     pub const fn from_id(id: u8) -> Option<Act> {
         match id {
-            1 => Some(Act::Fire),
+            1 => Some(Act::Fire(Shot::RAW)),
             2 => Some(Act::HoldFire),
             3 => Some(Act::Mark),
+            // The raw shot has one id, 1: `SHOT_BIT` alone names none.
+            _ if id & !0x1F == 0 && id & SHOT_BIT != 0 && id != SHOT_BIT => {
+                match (
+                    Check::from_id((id >> 2) & 0b11),
+                    Chooser::from_id(id & 0b11),
+                ) {
+                    (Some(check), Some(choose)) => Some(Act::Fire(Shot { check, choose })),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -255,7 +463,7 @@ impl Card {
 /// plain sight: no hidden default ever hands "fire" back.
 pub const SENTRY_BASIC: [Card; 1] = [Card {
     when: Reading::MotionInArc,
-    act: Act::Fire,
+    act: Act::Fire(Shot::RAW),
 }];
 
 /// The basic rote of a gun with no arc that a Build target raises (the
@@ -265,7 +473,7 @@ pub const SENTRY_BASIC: [Card; 1] = [Card {
 /// its Keybearer, whatever the rote (item 300 (1)).
 pub const REACH_BASIC: [Card; 1] = [Card {
     when: Reading::MotionInReach,
-    act: Act::Fire,
+    act: Act::Fire(Shot::RAW),
 }];
 
 /// The Sentry's stand-down rote, `sentry.stand_down`: one card, "when
@@ -431,6 +639,20 @@ impl Machine {
         }
     }
 
+    /// Whether the machine's gun fires a shell that bursts, by the rules
+    /// table's weapon row: the check a fire card names must fit it
+    /// ([`Check::fits`]). A kind with no weapon row bursts nothing.
+    #[must_use]
+    pub fn bursts(self, rules: &crate::rules::RulesTable) -> bool {
+        match self {
+            Machine::Core => rules.core_weapon().projectile.is_some(),
+            Machine::Structure(kind) => rules
+                .structure(kind)
+                .and_then(|row| row.weapon)
+                .is_some_and(|weapon| weapon.projectile.is_some()),
+        }
+    }
+
     /// Whether the machine's sensor reads `reading`.
     #[must_use]
     pub const fn reads(self, reading: Reading) -> bool {
@@ -471,39 +693,151 @@ pub enum Locked {
         in_force: crate::holdfast::Grade,
     },
     /// The alg: the card names a word its seat does not hold
-    /// ([`words_held`]). Skipped, and the next card read.
-    Alg,
+    /// ([`Card::algs`]), the first such alg in the line's order. The Ledger
+    /// refuses such a card at the seal (`E0526`), and a
+    /// seat never loses an alg in a match, so a sealed rote never holds one;
+    /// a fixture's is skipped and counted.
+    Alg(Alg),
 }
 
-/// Whether the seat holds every word of `card`. The alg lock (`study.md`
-/// section 3.1): a card may name an alg only if its seat holds it, and no
-/// shipped word is an alg until M5's research, so every word answers held.
-/// Each word is matched by name, so a word M5 adds decides its arm here.
-#[must_use]
-pub const fn words_held(card: Card) -> bool {
-    let reading = match card.when {
-        Reading::MotionInArc
-        | Reading::Answered
-        | Reading::UnansweredInArc
-        | Reading::MarkedInRange
-        | Reading::MotionInReach
-        | Reading::UnansweredInReach => true,
-    };
-    let act = match card.act {
-        Act::Fire | Act::HoldFire | Act::Mark => true,
-    };
-    reading && act
+/// An alg: a word of the judgement line a card may name only where its seat
+/// holds it (`study.md` section 3.1; decisions-log item 290 (12)). The
+/// Ledger grants each as a licence ([`Alg::licence`]); the kin tag, the kin
+/// line's step, is a part and no card word.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Alg {
+    /// `stranger_in_holding`: a stood-down gun arms itself.
+    Arming,
+    /// `Fire.check` `CLEAR_LINE`.
+    ClearLine,
+    /// `Fire.check` `CLEAR_BLAST`.
+    ClearBlast,
+    /// `Fire.choose`, any chooser but the nearest.
+    TargetChoice,
+}
+
+impl Alg {
+    /// Every alg, in the judgement line's order.
+    pub const ALL: [Alg; 4] = [
+        Alg::Arming,
+        Alg::ClearLine,
+        Alg::ClearBlast,
+        Alg::TargetChoice,
+    ];
+
+    /// The licence the Ledger grants for the alg.
+    #[must_use]
+    pub const fn licence(self) -> pharmakos_proto::gp::v1::Licence {
+        use pharmakos_proto::gp::v1::Licence;
+        match self {
+            Alg::Arming => Licence::Arming,
+            Alg::ClearLine => Licence::ClearLine,
+            Alg::ClearBlast => Licence::ClearBlast,
+            Alg::TargetChoice => Licence::TargetChoice,
+        }
+    }
+
+    /// The alg's bit in an [`Algs`] set.
+    const fn bit(self) -> u8 {
+        match self {
+            Alg::Arming => 1,
+            Alg::ClearLine => 1 << 1,
+            Alg::ClearBlast => 1 << 2,
+            Alg::TargetChoice => 1 << 3,
+        }
+    }
+}
+
+/// A set of algs: those a seat holds, or those a card names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct Algs(u8);
+
+impl Algs {
+    /// No alg: a seat that has proved nothing, or a card of raw words.
+    pub const NONE: Algs = Algs(0);
+
+    /// Every alg: for a reader with no seat to ask, such as the editor's
+    /// library, which may hold a rote naming any alg (`study.md` section 3.1).
+    pub const ALL: Algs = Algs(0b1111);
+
+    /// The set with `alg` added.
+    #[must_use]
+    pub const fn with(self, alg: Alg) -> Algs {
+        Algs(self.0 | alg.bit())
+    }
+
+    /// Whether the set holds `alg`.
+    #[must_use]
+    pub const fn holds(self, alg: Alg) -> bool {
+        self.0 & alg.bit() != 0
+    }
+
+    /// The algs among `licences`: a seat's held licences, read as algs.
+    #[must_use]
+    pub fn of_licences(
+        licences: impl IntoIterator<Item = pharmakos_proto::gp::v1::Licence>,
+    ) -> Algs {
+        let mut held = Algs::NONE;
+        for licence in licences {
+            for alg in Alg::ALL {
+                if alg.licence() == licence {
+                    held = held.with(alg);
+                }
+            }
+        }
+        held
+    }
+
+    /// The first alg of `needed`, in the line's order, that this set does not
+    /// hold, or `None` when it holds them all.
+    #[must_use]
+    pub fn first_missing(self, needed: Algs) -> Option<Alg> {
+        Alg::ALL
+            .into_iter()
+            .find(|alg| needed.holds(*alg) && !self.holds(*alg))
+    }
+
+    /// The algs of the set, in the line's order.
+    pub fn iter(self) -> impl Iterator<Item = Alg> {
+        Alg::ALL.into_iter().filter(move |alg| self.holds(*alg))
+    }
+}
+
+impl Card {
+    /// The algs the card names: arming for `stranger_in_holding`, and for a
+    /// fire card its check's and its chooser's (`study.md` section 3.1).
+    #[must_use]
+    pub const fn algs(self) -> Algs {
+        let mut needed = Algs::NONE;
+        if matches!(self.when, Reading::StrangerInHolding) {
+            needed = needed.with(Alg::Arming);
+        }
+        if let Act::Fire(shot) = self.act {
+            if let Some(alg) = shot.check.alg() {
+                needed = needed.with(alg);
+            }
+            if let Some(alg) = shot.choose.alg() {
+                needed = needed.with(alg);
+            }
+        }
+        needed
+    }
 }
 
 /// The lock a card reads on `machine` at a Stake whose grade in force is
-/// `in_force`: `Ok` when it may run, else the first lock it fails, the level
-/// before the grade. The alg arm ([`words_held`]) answers held for every
-/// shipped word, so no card fails it yet.
+/// `in_force`, for a seat holding the algs `held`: `Ok` when it may run, else
+/// the first lock it fails, the level before the grade and the grade before
+/// the alg.
 ///
 /// # Errors
 ///
 /// [`Locked`], the lock the card fails.
-pub fn lock(machine: Machine, card: Card, in_force: crate::holdfast::Grade) -> Result<(), Locked> {
+pub fn lock(
+    machine: Machine,
+    card: Card,
+    in_force: crate::holdfast::Grade,
+    held: Algs,
+) -> Result<(), Locked> {
     if !machine.reads(card.when) {
         return Err(Locked::Level(Unread {
             reading: card.when.wire_name(),
@@ -514,8 +848,8 @@ pub fn lock(machine: Machine, card: Card, in_force: crate::holdfast::Grade) -> R
     if needs > in_force {
         return Err(Locked::Grade { needs, in_force });
     }
-    if !words_held(card) {
-        return Err(Locked::Alg);
+    if let Some(alg) = held.first_missing(card.algs()) {
+        return Err(Locked::Alg(alg));
     }
     Ok(())
 }
@@ -543,6 +877,7 @@ pub const fn reading_of(reading: pharmakos_proto::gp::v1::reading::Reading) -> R
         Wire::MarkedInRange(_) => Reading::MarkedInRange,
         Wire::MotionInReach(_) => Reading::MotionInReach,
         Wire::UnansweredInReach(_) => Reading::UnansweredInReach,
+        Wire::StrangerInHolding(_) => Reading::StrangerInHolding,
     }
 }
 
@@ -572,6 +907,11 @@ pub enum CardFault {
     ActMissing,
     /// An `act` block with no action set.
     ActionUnset,
+    /// A `fire` whose `check` is a number the schema does not name: a binary
+    /// decode's, since a JSON load refuses an unknown name.
+    CheckUnknown(i32),
+    /// A `fire` whose `choose` is a number the schema does not name.
+    ChooserUnknown(i32),
 }
 
 /// The sim's card for a playbook's card: the one mapping the compile, the
@@ -601,7 +941,16 @@ pub fn card_of(card: &pharmakos_proto::gp::v1::Card) -> Result<Card, CardFault> 
         .as_ref()
         .ok_or(CardFault::ActionUnset)?
     {
-        WireAct::Fire(_) => Act::Fire,
+        WireAct::Fire(fire) => Act::Fire(Shot {
+            check: u8::try_from(fire.check)
+                .ok()
+                .and_then(Check::from_id)
+                .ok_or(CardFault::CheckUnknown(fire.check))?,
+            choose: u8::try_from(fire.choose)
+                .ok()
+                .and_then(Chooser::from_id)
+                .ok_or(CardFault::ChooserUnknown(fire.choose))?,
+        }),
         WireAct::HoldFire(_) => Act::HoldFire,
         WireAct::Mark(_) => Act::Mark,
     };
@@ -694,15 +1043,26 @@ impl RoteTable {
     }
 
     /// Whether the rote `machine` homed to `beacon` runs holds no card that
-    /// fires: the machine stands down, and an armed structure draws its idle
-    /// draw (`study.md` section 5; decisions-log item 299 (5)). Read whatever
-    /// the grade in force, so a gun whose firing cards are all locked still
-    /// draws its whole draw: it would fire once its Stake rose.
+    /// fires but on a stranger in its holding: the machine stands down, and
+    /// an armed structure draws its idle draw (`study.md` section 5;
+    /// decisions-log item 299 (5)), except on a tick it arms ([`Self::arms`]).
+    /// Read whatever the grade in force, so a gun whose firing cards are all
+    /// locked still draws its whole draw: it would fire once its Stake rose.
     #[must_use]
     pub fn stands_down(&self, beacon: BeaconId, machine: Machine) -> bool {
         (0..MAX_ROTE_CARDS)
             .map_while(|index| self.card(beacon, machine, index))
-            .all(|card| card.act != Act::Fire)
+            .all(|card| !card.act.fires() || card.when == Reading::StrangerInHolding)
+    }
+
+    /// Whether the rote `machine` homed to `beacon` runs holds a card that
+    /// fires on a stranger in its holding: a stood-down gun that arms itself
+    /// (the arming alg; `study.md` section 3.1).
+    #[must_use]
+    pub fn arms(&self, beacon: BeaconId, machine: Machine) -> bool {
+        (0..MAX_ROTE_CARDS)
+            .map_while(|index| self.card(beacon, machine, index))
+            .any(|card| card.act.fires() && card.when == Reading::StrangerInHolding)
     }
 
     /// The most cards the table holds.
@@ -851,7 +1211,7 @@ mod tests {
                     reading: Some(reading),
                 }),
                 act: Some(gp::CardAction {
-                    action: Some(gp::card_action::Action::Fire(gp::Fire {})),
+                    action: Some(gp::card_action::Action::Fire(gp::Fire::default())),
                 }),
                 ..gp::Card::default()
             };
@@ -959,10 +1319,10 @@ mod tests {
             // A gun a Build target raises starts raw; the core's starts
             // stood down (decisions-log item 303).
             let raw = *machine != Machine::Core;
-            assert_eq!(card.act == Act::Fire, raw, "{machine:?}");
+            assert_eq!(card.act.fires(), raw, "{machine:?}");
             assert!(machine.reads(card.when), "{machine:?}");
             assert_eq!(
-                lock(*machine, *card, crate::holdfast::Grade::Unkeyed),
+                lock(*machine, *card, crate::holdfast::Grade::Unkeyed, Algs::NONE),
                 Ok(())
             );
             let [held] = machine.stand_down() else {
@@ -971,7 +1331,7 @@ mod tests {
             assert_eq!(held.act, Act::HoldFire, "{machine:?}");
             assert!(machine.reads(held.when), "{machine:?}");
             assert_eq!(
-                lock(*machine, *held, crate::holdfast::Grade::Unkeyed),
+                lock(*machine, *held, crate::holdfast::Grade::Unkeyed, Algs::NONE),
                 Ok(())
             );
         }
@@ -989,18 +1349,18 @@ mod tests {
         let mortar = Machine::Structure(StructureKind::Mortar);
         let unanswered = Card {
             when: Reading::UnansweredInArc,
-            act: Act::Fire,
+            act: Act::Fire(Shot::RAW),
         };
-        assert_eq!(lock(sentry, unanswered, Grade::Vouched), Ok(()));
+        assert_eq!(lock(sentry, unanswered, Grade::Vouched, Algs::NONE), Ok(()));
         assert_eq!(
-            lock(sentry, unanswered, Grade::Unkeyed),
+            lock(sentry, unanswered, Grade::Unkeyed, Algs::NONE),
             Err(Locked::Grade {
                 needs: Grade::Vouched,
                 in_force: Grade::Unkeyed
             })
         );
         assert_eq!(
-            lock(mortar, unanswered, Grade::Unkeyed),
+            lock(mortar, unanswered, Grade::Unkeyed, Algs::NONE),
             Err(Locked::Level(Unread {
                 reading: "unanswered_in_arc",
                 twin: "unanswered_in_reach"
@@ -1014,10 +1374,108 @@ mod tests {
             Reading::MotionInReach,
             Reading::UnansweredInReach,
         ] {
-            for act in [Act::Fire, Act::HoldFire, Act::Mark] {
-                assert!(words_held(Card { when, act }));
+            for act in [Act::Fire(Shot::RAW), Act::HoldFire, Act::Mark] {
+                assert_eq!(Card { when, act }.algs(), Algs::NONE);
             }
         }
+    }
+
+    /// The alg arm (M5, `study.md` section 3.1): a card naming an alg runs
+    /// only for a seat that holds it, and the lock names the first alg it
+    /// lacks, in the line's order; the grade is read before it.
+    #[test]
+    fn the_alg_lock_reads_the_seats_algs() {
+        use crate::holdfast::Grade;
+        let sentry = Machine::Structure(StructureKind::Sentry);
+        let armed = Card {
+            when: Reading::StrangerInHolding,
+            act: Act::Fire(Shot {
+                check: Check::ClearLine,
+                choose: Chooser::MarkedFirst,
+            }),
+        };
+        let needed = Algs::NONE
+            .with(Alg::Arming)
+            .with(Alg::ClearLine)
+            .with(Alg::TargetChoice);
+        assert_eq!(armed.algs(), needed);
+        assert_eq!(
+            lock(sentry, armed, Grade::Vouched, Algs::NONE),
+            Err(Locked::Alg(Alg::Arming))
+        );
+        let some = Algs::NONE.with(Alg::Arming).with(Alg::TargetChoice);
+        assert_eq!(
+            lock(sentry, armed, Grade::Vouched, some),
+            Err(Locked::Alg(Alg::ClearLine))
+        );
+        assert_eq!(lock(sentry, armed, Grade::Vouched, needed), Ok(()));
+        assert_eq!(lock(sentry, armed, Grade::Vouched, Algs::ALL), Ok(()));
+        assert_eq!(
+            lock(sentry, armed, Grade::Unkeyed, needed),
+            Err(Locked::Grade {
+                needs: Grade::Vouched,
+                in_force: Grade::Unkeyed
+            })
+        );
+        let held = Algs::of_licences([
+            pharmakos_proto::gp::v1::Licence::ResonanceSpire,
+            pharmakos_proto::gp::v1::Licence::ClearBlast,
+            pharmakos_proto::gp::v1::Licence::KinTag,
+        ]);
+        assert_eq!(held, Algs::NONE.with(Alg::ClearBlast));
+        assert_eq!(held.iter().collect::<Vec<_>>(), [Alg::ClearBlast]);
+    }
+
+    /// Every fire card's act id round-trips, the raw shot keeps id 1 as
+    /// every rote before M5 wrote it, and no two shots share an id.
+    #[test]
+    fn every_shot_has_its_own_act_id_and_the_raw_one_keeps_1() {
+        assert_eq!(Act::Fire(Shot::RAW).id(), 1);
+        assert_eq!(Act::from_id(1), Some(Act::Fire(Shot::RAW)));
+        let mut seen = Vec::new();
+        for check in Check::ALL {
+            for choose in Chooser::ALL {
+                let act = Act::Fire(Shot { check, choose });
+                let id = act.id();
+                assert_eq!(Act::from_id(id), Some(act), "{act:?}");
+                assert!(!seen.contains(&id), "{act:?} reuses {id}");
+                assert!(![2, 3].contains(&id), "{act:?} takes a plain word's id");
+                seen.push(id);
+            }
+        }
+        assert_eq!(Act::from_id(SHOT_BIT), None);
+        assert_eq!(Act::from_id(SHOT_BIT | (3 << 2)), None);
+        assert_eq!(Act::from_id(0x30), None);
+        assert_eq!(Act::from_id(0), None);
+    }
+
+    /// A rote whose every firing card fires on a stranger in its holding
+    /// stands down, and arms; one card that fires on anything else does not
+    /// stand down.
+    #[test]
+    fn an_arming_rote_stands_down_and_arms() {
+        let sentry = Machine::Structure(StructureKind::Sentry);
+        let beacon = BeaconId::new(1);
+        let arming = Card {
+            when: Reading::StrangerInHolding,
+            act: Act::Fire(Shot::RAW),
+        };
+        let mut table = RoteTable::with_room(8);
+        table
+            .install(beacon, sentry, &[arming, SENTRY_STAND_DOWN[0]])
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(table.stands_down(beacon, sentry));
+        assert!(table.arms(beacon, sentry));
+        table
+            .install(beacon, sentry, &[arming, SENTRY_BASIC[0]])
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(!table.stands_down(beacon, sentry));
+        assert!(table.arms(beacon, sentry));
+        table
+            .install(beacon, sentry, &SENTRY_STAND_DOWN)
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(table.stands_down(beacon, sentry));
+        assert!(!table.arms(beacon, sentry));
     }
 
     fn at(x: i16, y: i16) -> [Fx; 3] {

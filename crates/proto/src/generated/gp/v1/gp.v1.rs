@@ -910,7 +910,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -957,12 +957,33 @@ pub mod reading {
         /// refused on the Sentry as `motion_in_reach` is. Needs Vouched.
         #[prost(message, tag="6")]
         UnansweredInReach(super::UnansweredInReach),
+        /// A stranger stands inside the machine's Stake's holding: the arming
+        /// alg's reading (M5; docs/design/study.md, section 3.1). Needs Vouched,
+        /// and a card may name it only where its seat holds `ARMING`.
+        #[prost(message, tag="7")]
+        StrangerInHolding(super::StrangerInHolding),
     }
 }
 impl ::prost::Name for Reading {
 const NAME: &'static str = "Reading";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.Reading".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.Reading".into() }}
+/// A contact the machine challenged that has run its challenge's time
+/// without answering, and that stands inside the holding of the machine's
+/// Stake (its sphere), inside the machine's sensor and its weapon's range,
+/// moving or not, while its seat sees it. A challenged stranger that stops
+/// is still read: this is the arming alg, "a stood-down gun arms itself
+/// while a stranger is inside its Stake's holding" (study.md, section 3.1).
+/// A gun whose every card that fires reads this stands down (draws its
+/// `idle_draw_kw`) except on a tick it holds such a stranger. `fire` then
+/// takes the nearest such contact.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StrangerInHolding {
+}
+impl ::prost::Name for StrangerInHolding {
+const NAME: &'static str = "StrangerInHolding";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StrangerInHolding".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StrangerInHolding".into() }}
 /// The Sentry's motion sensor: a quarter-circle in front of it, out to its
 /// weapon's range (the rules table's `structures.sentry`). The arc's reach is
 /// the range: holdfast.md's "motion in the arc, range" is this one word, and
@@ -1093,9 +1114,102 @@ impl ::prost::Name for CardAction {
 const NAME: &'static str = "CardAction";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.CardAction".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.CardAction".into() }}
-/// Fire the machine's own weapon.
+/// Fire the machine's own weapon. Left empty, a card fires at the nearest
+/// contact its reading found, with no check: the raw words. The two fields
+/// are the judgement line's algs (M5; docs/design/study.md, section 3.1),
+/// each named on a card only where its seat holds the alg; left out, each is
+/// its zero value, so a card written before M5 reads as it did.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Fire {
+    /// The judgement the shot is held to: a contact that fails it is passed
+    /// over, and the next one the chooser ranks is read.
+    #[prost(enumeration="fire::Check", tag="1")]
+    pub check: i32,
+    /// Which of the contacts the reading found the shot takes.
+    #[prost(enumeration="fire::Chooser", tag="2")]
+    pub choose: i32,
+}
+/// Nested message and enum types in `Fire`.
+pub mod fire {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Check {
+        /// No check: the raw words.
+        Unspecified = 0,
+        /// Direct fire with no known friend near the line of fire: no unit of
+        /// the seat's own lies within the rules table's
+        /// `study.clear_line_voxels` of the line from the gun to the contact,
+        /// the contact included. Needs `CLEAR_LINE`; refused on a gun whose
+        /// shell bursts (E0525).
+        ClearLine = 1,
+        /// A splash gun's fire with no known friend inside the blast at the
+        /// aimed point: no unit, structure or beacon of the seat's own stands
+        /// inside the shell's blast where it is aimed. Needs `CLEAR_BLAST`;
+        /// refused on a gun whose shot does not burst (E0525).
+        ClearBlast = 2,
+    }
+    impl Check {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "CHECK_UNSPECIFIED",
+                Self::ClearLine => "CLEAR_LINE",
+                Self::ClearBlast => "CLEAR_BLAST",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "CHECK_UNSPECIFIED" => Some(Self::Unspecified),
+                "CLEAR_LINE" => Some(Self::ClearLine),
+                "CLEAR_BLAST" => Some(Self::ClearBlast),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Chooser {
+        /// The nearest to the gun, ties as every gun's: the raw words.
+        Unspecified = 0,
+        /// The one furthest from the seat's own units inside the gun's range:
+        /// the contact whose nearest such unit is furthest away, the nearest to
+        /// the gun on a tie or where none stands. Needs `TARGET_CHOICE`.
+        FurthestFromOwn = 1,
+        /// The one nearest the machine's Stake (its beacon). Needs
+        /// `TARGET_CHOICE`.
+        NearestMyStake = 2,
+        /// A contact the seat's network has marked before one it has not, the
+        /// nearest among each. Needs `TARGET_CHOICE`.
+        MarkedFirst = 3,
+    }
+    impl Chooser {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "CHOOSER_UNSPECIFIED",
+                Self::FurthestFromOwn => "FURTHEST_FROM_OWN",
+                Self::NearestMyStake => "NEAREST_MY_STAKE",
+                Self::MarkedFirst => "MARKED_FIRST",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "CHOOSER_UNSPECIFIED" => Some(Self::Unspecified),
+                "FURTHEST_FROM_OWN" => Some(Self::FurthestFromOwn),
+                "NEAREST_MY_STAKE" => Some(Self::NearestMyStake),
+                "MARKED_FIRST" => Some(Self::MarkedFirst),
+                _ => None,
+            }
+        }
+    }
 }
 impl ::prost::Name for Fire {
 const NAME: &'static str = "Fire";
@@ -5895,6 +6009,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Licences".i
         /// 7200
         #[prost(uint32, repeated, tag="9")]
         pub kin_thresholds: ::prost::alloc::vec::Vec<u32>,
+        /// The clear-line alg's width: a unit of the seat's own within this many
+        /// voxels of the line from a gun to its contact, the contact included,
+        /// fails the check (gp.v1.Fire.Check.CLEAR_LINE). At least 1; refused at
+        /// load otherwise.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 2
+        #[prost(uint32, tag="10")]
+        pub clear_line_voxels: u32,
     }
 impl ::prost::Name for Study {
 const NAME: &'static str = "Study";

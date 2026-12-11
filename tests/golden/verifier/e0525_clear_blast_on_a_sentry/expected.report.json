@@ -1,0 +1,57 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0525",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check",
+      "message": "a card of a rote for `sentry` holds its shot to `CLEAR_BLAST`, which its gun does not fit: its shot does not burst, so its check is clear line.",
+      "beginner": "Clear line keeps a gun that fires straight at its target from firing past a friend; clear blast keeps a gun whose shell bursts from landing it on one. Each gun takes the check that fits how it fires.",
+      "suggestions": [
+        {
+          "title": "Hold the shot to the check its gun fits",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check\",\"value\":\"CLEAR_LINE\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "E0526",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check",
+      "message": "a card of a rote for `sentry` names clear blast, an alg your seat does not hold yet.",
+      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
+    },
+    {
+      "code": "W0504",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/install_rote",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "this rote's cards from card 1 on that need `b_01` to be Vouched (1 in all) are skipped by the Sentries there until it is, and it may not be when this row runs; they read on down the list.",
+      "beginner": "Cards that challenge work only at a Stake your commander has vouched for. Add a vouch to a visit before this one, or put a card that needs no vouch where the gun reads it."
+    }
+  ],
+  "report_hash": "ruvKnS+8rDw=",
+  "rules_hash": "YOGKLUHgjac=",
+  "plan_fingerprint": "sFqrXaosrs0=",
+  "verifier_version": "0.1.0-s4.12",
+  "size_units": 2,
+  "size_budget": 128
+}
+

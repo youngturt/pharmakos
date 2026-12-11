@@ -210,6 +210,13 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             quoted(machine),
             *reading
         ),
+        E::CheckOffTheGun { machine, check } => said!(
+            "a card of a rote for `{}` holds its shot to `{}`, which its gun does not fit: \
+             clear line is for a gun whose shot does not burst, clear blast for one whose \
+             shell does",
+            quoted(machine),
+            *check
+        ),
         E::TooManyCards { found, limit } => {
             said!("a rote holds {} cards; the ceiling is {}", *found, *limit)
         }

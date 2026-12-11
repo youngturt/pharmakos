@@ -1280,6 +1280,14 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     repeated uint32 kin_thresholds = 9;       // 7200
+
+    // The clear-line alg's width: a unit of the seat's own within this many
+    // voxels of the line from a gun to its contact, the contact included,
+    // fails the check (gp.v1.Fire.Check.CLEAR_LINE). At least 1; refused at
+    // load otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 clear_line_voxels = 10;            // 2
   }
 
   // The commander's scan (M5; docs/design/study.md, section 3.8). M5 builds

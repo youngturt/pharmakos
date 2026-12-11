@@ -708,6 +708,21 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line.",
     },
     Text {
+        code: "E0525",
+        message: "a card of a rote for `{id}` holds its shot to `{check}`, which its gun does \
+                  not fit: {why}.",
+        beginner: "Clear line keeps a gun that fires straight at its target from firing past a \
+                   friend; clear blast keeps a gun whose shell bursts from landing it on one. \
+                   Each gun takes the check that fits how it fires.",
+    },
+    Text {
+        code: "E0526",
+        message: "a card of a rote for `{id}` names {alg}, an alg your seat does not hold yet.",
+        beginner: "A card may use an alg only once the Ledger has granted it to your seat, for \
+                   proof a Proving House entered at a settlement. Save the rote for later, or \
+                   use the raw words: it seals once your seat holds the alg.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1522,6 +1537,27 @@ pub const FIX_DROP_WALL_BOX: &str = "Leave the box out";
 
 /// `E0522`'s fix: the same reading on the machine's own sensor.
 pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's sensor";
+
+/// `E0525`'s fix: the check the card's gun fits.
+pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";
+
+/// `E0525`'s reason for a gun whose shell bursts.
+pub const CHECK_FITS_A_SHELL: &str = "its shell bursts, so its check is clear blast";
+
+/// `E0525`'s reason for a gun whose shot does not burst.
+pub const CHECK_FITS_A_SHOT: &str = "its shot does not burst, so its check is clear line";
+
+/// An alg's name, as `E0526` says it (M5, `study.md` section 3.1): the
+/// Ledger's grant, by the words the licence list and the feed use.
+#[must_use]
+pub const fn alg_name(alg: pharmakos_sim::rote::Alg) -> &'static str {
+    match alg {
+        pharmakos_sim::rote::Alg::Arming => "arming",
+        pharmakos_sim::rote::Alg::ClearLine => "clear line",
+        pharmakos_sim::rote::Alg::ClearBlast => "clear blast",
+        pharmakos_sim::rote::Alg::TargetChoice => "target choice",
+    }
+}
 /// E0601's Fix: accept the shortfall, so the beacons past the supply stay
 /// dormant.
 pub const FIX_ALLOW_DORMANT: &str = "Allow dormant beacons";

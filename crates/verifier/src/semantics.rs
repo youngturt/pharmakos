@@ -983,6 +983,7 @@ impl Visit for Semantics<'_> {
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         self.visit_vouched.clear();
         self.licences(at, interface);
+        self.algs(at, interface);
         self.turns(at, interface);
         self.recycles(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
@@ -1770,6 +1771,98 @@ impl Semantics<'_> {
                 .arg_text("id", &queue.blueprint_id)
                 .arg("licence", *name),
             );
+        }
+    }
+
+    /// The judgement line's words on an install row's cards (M5, `study.md`
+    /// section 3.1): `E0525`, a shot held to a check its gun does not fit
+    /// (clear line on a gun whose shell bursts, clear blast on one whose shot
+    /// does not; `PlanError::CheckOffTheGun`), by the rules table's weapon
+    /// rows; and `E0526`, a word naming an alg the seat does not hold, one
+    /// diagnostic per alg at the word that names it. The algs are the seat's
+    /// licences in the frozen view, and a seat never loses one in a match, so
+    /// a rote that passes here stays runnable (decided, `study.md` section
+    /// 3.1). A machine the build does not name, or a card the structure stage
+    /// refuses, is not read here.
+    fn algs(&mut self, at: &str, interface: &InterfaceStep) {
+        use pharmakos_sim::rote::{Act, Alg, Algs, Check};
+        let held = Algs::of_licences(self.scope.licences().iter().copied());
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
+                continue;
+            };
+            let Some(rote) = install.rote.as_ref() else {
+                continue;
+            };
+            let Some(gun) = pharmakos_sim::rote::Machine::from_wire(&rote.machine)
+                .and_then(crate::arc::Gun::of_machine)
+            else {
+                continue;
+            };
+            let bursts = gun.splashes(self.limits);
+            let cards_at = pointer::child(
+                &pointer::child(
+                    &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
+                    "rote",
+                ),
+                "cards",
+            );
+            for (place, card) in rote.cards.iter().enumerate() {
+                let Some(sim) = sim_card(card) else {
+                    continue;
+                };
+                let here = pointer::at(&cards_at, place);
+                let fire_at = pointer::child(&pointer::child(&here, "act"), "fire");
+                if let Act::Fire(shot) = sim.act
+                    && !shot.check.fits(bursts)
+                    && let Some(check) = shot.check.wire_name()
+                {
+                    let fits = if bursts {
+                        Check::ClearBlast
+                    } else {
+                        Check::ClearLine
+                    };
+                    let check_at = pointer::child(&fire_at, "check");
+                    let mut diag = Diag::new("E0525", check_at.clone())
+                        .arg_text("id", &rote.machine)
+                        .arg("check", check)
+                        .arg(
+                            "why",
+                            if bursts {
+                                strings::CHECK_FITS_A_SHELL
+                            } else {
+                                strings::CHECK_FITS_A_SHOT
+                            },
+                        );
+                    if let Some(name) = fits.wire_name() {
+                        diag = diag.fix(
+                            strings::FIX_THE_CHECK_ITS_GUN_FITS,
+                            patch_replace(
+                                &check_at,
+                                &pharmakos_proto::json::Json::String(name.to_owned()),
+                            ),
+                            Applicability::MaybeIncorrect,
+                        );
+                    }
+                    self.out.emit(diag);
+                }
+                for alg in sim.algs().iter() {
+                    if held.holds(alg) {
+                        continue;
+                    }
+                    let word_at = match alg {
+                        Alg::Arming => pointer::child(&here, "when"),
+                        Alg::ClearLine | Alg::ClearBlast => pointer::child(&fire_at, "check"),
+                        Alg::TargetChoice => pointer::child(&fire_at, "choose"),
+                    };
+                    self.out.emit(
+                        Diag::new("E0526", word_at)
+                            .arg_text("id", &rote.machine)
+                            .arg("alg", strings::alg_name(alg)),
+                    );
+                }
+            }
         }
     }
 
