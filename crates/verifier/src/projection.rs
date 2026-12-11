@@ -145,13 +145,14 @@ use crate::scope::{Ownership, Scope};
 /// a match on it and the strings go away.
 ///
 /// PLACEHOLDER: the blueprint catalogue as a typed list rather than strings — owner, S4, with licences.
-const BLUEPRINTS: [(&str, StructureKind); 6] = [
+const BLUEPRINTS: [(&str, StructureKind); 7] = [
     ("generator", StructureKind::Generator),
     ("autocannon", StructureKind::Autocannon),
     ("mortar", StructureKind::Mortar),
     ("survey_post", StructureKind::SurveyPost),
     ("resonance_spire", StructureKind::ResonanceSpire),
     ("sentry", StructureKind::Sentry),
+    ("proving_house", StructureKind::ProvingHouse),
 ];
 
 /// The one blueprint priced per voxel rather than per structure: a `wall`
@@ -431,6 +432,10 @@ impl Prices {
                 // A cable is priced per voxel of its run, as a wall is.
                 StructureKind::Cable => (None, "structures.cable_cost_per_voxel"),
                 StructureKind::Sentry => (structures.sentry.as_ref(), "structures.sentry"),
+                StructureKind::ProvingHouse => (
+                    structures.proving_house.as_ref(),
+                    "structures.proving_house",
+                ),
             };
             let found = found.ok_or(RulesGap::MissingBlock(field))?;
             Ok(Cost {
@@ -1202,6 +1207,7 @@ mod tests {
             order: 0,
             wall_box: None,
             cable_to: None,
+            line: 0,
         }
     }
 

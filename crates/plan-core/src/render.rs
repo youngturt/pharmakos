@@ -1368,6 +1368,7 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Underwrite) => {
                     cat!(s::ROW_PRESS_UNDERWRITE)
                 }
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Scan) => cat!(s::ROW_PRESS_SCAN),
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     cat!(s::ROW_PRESS_NOTHING)
                 }
@@ -1460,6 +1461,18 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
         }
         _ => Text::default(),
     };
+    // A Proving House's line (M5), as a chip, and a line on any other
+    // blueprint, so a line the file writes is never hidden; whether it may
+    // stand there is the verifier's (`E0524`).
+    let line = match target {
+        Some(target) if target.blueprint_id == "proving_house" || target.line != 0 => cat!(
+            ", ",
+            s::TARGET_STUDIES,
+            " ",
+            line_chip(target.line, at(&target_at, "line"))
+        ),
+        _ => Text::default(),
+    };
     cat!(
         s::ROW_ADD_TARGET,
         " ",
@@ -1469,7 +1482,8 @@ fn add_target_words(add: &pharmakos_proto::gp::v1::AddBuildTargetRow, here: &str
         cable_to,
         wall_box,
         stands,
-        facing
+        facing,
+        line
     )
 }
 
@@ -1528,10 +1542,33 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
             at(&at(here, "turn"), "rotation_quarter_turns"),
         ));
     }
-    if install.rote.is_none() && install.turn.is_none() {
+    if let Some(reline) = install.reline.as_ref() {
+        if install.rote.is_some() || install.turn.is_some() {
+            text.push(", and ");
+        }
+        text.push(format!(
+            "{} {} {} ",
+            s::ROW_RELINE,
+            corner(reline.house.as_ref()),
+            s::RELINE_TO_STUDY
+        ));
+        text.push(line_chip(reline.line, at(&at(here, "reline"), "line")));
+    }
+    if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
         text.push(s::ROW_INSTALL_NOTHING);
     }
     text
+}
+
+/// A House's line (M5) as a chip of the lines; an unset line reads as none,
+/// for the verifier to refuse (`E0524`).
+fn line_chip(line: i32, pointer: String) -> Text {
+    let words = match pharmakos_proto::gp::v1::StudyLine::try_from(line) {
+        Ok(pharmakos_proto::gp::v1::StudyLine::Judgement) => s::LINE_JUDGEMENT,
+        Ok(pharmakos_proto::gp::v1::StudyLine::Kin) => s::LINE_KIN,
+        Ok(pharmakos_proto::gp::v1::StudyLine::Unspecified) | Err(_) => s::LINE_NONE,
+    };
+    enum_chip(words, line, pointer, "gp.v1.StudyLine")
 }
 
 /// What a rote does at each grade of holdfast, when that differs (S4's slice
@@ -1691,6 +1728,7 @@ pub fn rote_words(rote: &pharmakos_proto::gp::v1::Rote) -> String {
     let row = pharmakos_proto::gp::v1::InstallRoteRow {
         rote: Some(rote.clone()),
         turn: None,
+        reline: None,
     };
     install_words(&row, "").words
 }

@@ -850,8 +850,17 @@ impl World {
             self.tell_skip(gun, (skipped, any_skipped), in_force);
             match card.act {
                 crate::rote::Act::Fire => {
-                    let card = (i64::from(place), card.when, machine.machine);
-                    self.fire_on_card(firer, gun, mark, card, (kind, seat));
+                    let reading = card.when;
+                    let card = (i64::from(place), reading, machine.machine);
+                    if self.fire_on_card(firer, gun, mark, card, (kind, seat))
+                        && matches!(
+                            reading,
+                            crate::rote::Reading::UnansweredInArc
+                                | crate::rote::Reading::UnansweredInReach
+                        )
+                    {
+                        self.note_challenge(gun, machine.home, mark.asset);
+                    }
                 }
                 crate::rote::Act::HoldFire => self.disengage(firer),
                 // Passed over above.
@@ -1261,6 +1270,8 @@ impl World {
     /// The damage is the machine's seat's, so a hit on its own seat's unit is
     /// credited to nobody, as every own-seat hit is. `card` is the card's
     /// place from 1, its reading and the machine.
+    ///
+    /// Answers whether the shot went.
     fn fire_on_card(
         &mut self,
         firer: Firer,
@@ -1268,9 +1279,9 @@ impl World {
         mark: Mark,
         (place, reading, machine): (i64, crate::rote::Reading, crate::rote::Machine),
         (kind, seat): (u8, u8),
-    ) {
+    ) -> bool {
         if !self.fire_at(firer, gun, mark) {
-            return;
+            return false;
         }
         if self.set_engaged(firer, mark.asset) {
             let value = place
@@ -1286,6 +1297,39 @@ impl World {
                     .at(Position::from_array(gun.at))
                     .value(value),
             );
+        }
+        true
+    }
+
+    /// A machine at `home` fired on `stranger`, which had not answered its
+    /// challenge (M5; `study.md` section 3.3): a challenge passed, if none of
+    /// its shots hit one of its seat's own. A direct shot hits only its
+    /// target, so it is filed for this tick's study pass at once; a shell is
+    /// held until it lands, where its blast is read
+    /// ([`World::land_shells`]). Only a machine whose Stake has a bench is
+    /// noted, so a match with no House writes nothing here.
+    fn note_challenge(&mut self, gun: &Gun, home: BeaconId, stranger: AssetId) {
+        if !self.study.has_bench_at(gun.seat, home.raw()) {
+            return;
+        }
+        match gun.weapon.projectile {
+            None => self.study.file_challenge(
+                home.raw(),
+                crate::study::CreditRow {
+                    machine: gun.asset.raw(),
+                    stranger: stranger.raw(),
+                },
+            ),
+            Some(_) => {
+                if let Some(lands_at) = self.shells.lands_at().last().copied() {
+                    self.study.file_pending(crate::study::PendingRow {
+                        lands_at,
+                        firer: gun.asset.raw(),
+                        stranger: stranger.raw(),
+                        beacon: home.raw(),
+                    });
+                }
+            }
         }
     }
 
@@ -1879,6 +1923,19 @@ impl World {
                 Some(AssetId::new(firer)),
                 &mut rows,
             );
+            // A shell fired on a challenge passes it only if its blast held
+            // none of its seat's own (M5; `study.md` section 3.3).
+            if let Some(pending) = self.study.take_pending(tick, firer)
+                && own == 0
+            {
+                self.study.file_challenge(
+                    pending.beacon,
+                    crate::study::CreditRow {
+                        machine: pending.firer,
+                        stranger: pending.stranger,
+                    },
+                );
+            }
             // A blast that holds its own seat's assets is told, once a shell
             // (decisions-log item 301 (4)): the recap and the friendly-fire
             // memo count it.

@@ -652,12 +652,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.QueueStructureRow".int
 /// `turn`, when present, turns one standing Sentry of the beacon's: turning
 /// is an install, never a rebuild. It rewrites the rotation of the Build
 /// target that raised the Sentry as well, so a Sentry rebuilt after it falls
-/// faces the way it was last turned. A row may carry the rote, the turn or
-/// both; the verifier refuses a row with neither.
+/// faces the way it was last turned. `reline`, when present, sets one
+/// standing Proving House of the beacon's to a line (M5): relining is an
+/// install too, and rewrites the line of the Build target that raised the
+/// House. A row may carry the rote, the turn, the reline or any of them; the
+/// verifier refuses a row with none.
 ///
 /// The row commits whole or not at all, as every row does: when `turn` names
-/// a column where no Sentry of the beacon's stands, nothing is installed
-/// either.
+/// a column where no Sentry of the beacon's stands, or `reline` one where no
+/// Proving House of the beacon's stands, nothing is installed either.
 ///
 /// The row is safe to repeat: a visit interrupted and resumed pays again and
 /// installs the same rote.
@@ -666,15 +669,39 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.QueueStructureRow".int
 /// nothing: a rote is data in this row (AGENTS.md section 2).
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InstallRoteRow {
-    /// The rote to install. Absent on a row that only turns a Sentry.
+    /// The rote to install. Absent on a row that only turns a Sentry or
+    /// relines a House.
     #[prost(message, optional, tag="1")]
     pub rote: ::core::option::Option<Rote>,
     /// Which Sentry to turn, and to where. Absent on a row that only installs.
     #[prost(message, optional, tag="2")]
     pub turn: ::core::option::Option<install_rote_row::Turn>,
+    /// Which Proving House to set to which line (M5; docs/design/study.md,
+    /// section 3.2), changed on site as a Sentry's facing is. Absent on a row
+    /// that does not reline.
+    #[prost(message, optional, tag="3")]
+    pub reline: ::core::option::Option<install_rote_row::Reline>,
 }
 /// Nested message and enum types in `InstallRoteRow`.
 pub mod install_rote_row {
+    /// One standing Proving House and the line it is to study.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Reline {
+        /// The House, named by a voxel of its column: the seat's live House,
+        /// standing or going up, homed to the visited beacon, on this voxel's
+        /// column at any height, as `Turn.tower` names a Sentry. It rewrites the
+        /// line of the Build target that raised it as well, so a House rebuilt
+        /// after it falls studies the line it was last set to.
+        #[prost(message, optional, tag="1")]
+        pub house: ::core::option::Option<super::Voxel>,
+        /// The line it is to study. Required: an unspecified line is refused.
+        #[prost(enumeration="super::StudyLine", tag="2")]
+        pub line: i32,
+    }
+impl ::prost::Name for Reline {
+const NAME: &'static str = "Reline";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow.Reline".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.InstallRoteRow.Reline".into() }}
     /// One standing Sentry and the way it is to face.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Turn {
@@ -714,8 +741,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InstallRoteRow".into()
 /// changes nothing.
 ///
 /// Every kind of press shares this row. Slice 2 builds the vouch; slice 3
-/// the commission and the strike; M4 the underwrite (surety); the oath
-/// arrives with a later stage, a value added at the end of `Kind`.
+/// the commission and the strike; M4 the underwrite (surety); M5 the scan;
+/// the oath arrives with a later stage, a value added at the end of `Kind`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PressRow {
     /// Which press. Required.
@@ -767,6 +794,18 @@ pub mod press_row {
         /// commission still needs a hand vouch. An underwrite holds while the
         /// beacon stands; no press takes it off.
         Underwrite = 4,
+        /// The scan (M5, research; docs/design/study.md, sections 1.6 and 3.8):
+        /// the seat's commander looks into its own Stake's key-core and machines.
+        /// Only the beacon's own seat scans it. It takes the rules table's
+        /// `scan.base_ms`. At a Stake that is online (standing, lit, Vouched or
+        /// better in force) and has not been countersigned this Push, the scan is
+        /// the commander's countersign on the Stake's book: every bench at the
+        /// Stake moves its loose proof to kept and gains `study.countersign_proof`
+        /// kept. Anywhere else, or a second time in one Push, it commits and
+        /// changes nothing. It never changes the grade, and it never restarts the
+        /// run. What a scan finds and mends (a sleeper, a stripped machine, a
+        /// seeded key-core) arrives with tampering, which also gives it its depth.
+        Scan = 5,
     }
     impl Kind {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -780,6 +819,7 @@ pub mod press_row {
                 Self::Commission => "COMMISSION",
                 Self::Strike => "STRIKE",
                 Self::Underwrite => "UNDERWRITE",
+                Self::Scan => "SCAN",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -790,6 +830,7 @@ pub mod press_row {
                 "COMMISSION" => Some(Self::Commission),
                 "STRIKE" => Some(Self::Strike),
                 "UNDERWRITE" => Some(Self::Underwrite),
+                "SCAN" => Some(Self::Scan),
                 _ => None,
             }
         }
@@ -1091,8 +1132,10 @@ pub struct BuildTarget {
     /// (docs/design/holdfast.md, section 12), refused the same way until
     /// slice 1's sim lane gives it an effect. S4's slice 3 adds `cable`, a run
     /// of buried cable between two of the seat's Stakes (holdfast.md, section
-    /// 8), which is not a structure: see `cable_to`. These six are every id a
-    /// Build target names before S4's licensed blueprints.
+    /// 8), which is not a structure: see `cable_to`. M5 adds `proving_house`,
+    /// the Proving House, which studies a line (docs/design/study.md, section
+    /// 3.2): see `line`. These seven are every id a Build target names before
+    /// S4's licensed blueprints.
     #[prost(string, tag="1")]
     pub blueprint_id: ::prost::alloc::string::String,
     /// Where it goes. Must lie inside one of your own spheres: inside the
@@ -1198,6 +1241,15 @@ pub struct BuildTarget {
     /// `rotation_quarter_turns` is 0.
     #[prost(message, optional, tag="6")]
     pub cable_to: ::core::option::Option<BeaconRef>,
+    /// A `proving_house` target's line (M5, research; docs/design/study.md,
+    /// section 3.2): the line the House raised by this target studies. Proof
+    /// is credited per Stake per line, so a second House on one line at one
+    /// Stake adds no proof; it keeps the line's bench standing if the first
+    /// falls. An install row's `reline` changes it on site.
+    ///
+    /// Required on a `proving_house` target and refused on any other.
+    #[prost(enumeration="StudyLine", tag="7")]
+    pub line: i32,
 }
 impl ::prost::Name for BuildTarget {
 const NAME: &'static str = "BuildTarget";
@@ -3353,6 +3405,30 @@ pub enum Licence {
     /// Earned at a settlement (`rules_table.licences.resonance_vents`); lets a seat
     /// queue `resonance_spire` at any of its beacons.
     ResonanceSpire = 1,
+    // The algs of the judgement line and the kin line's part (M5, research;
+    // docs/design/study.md, section 3.1). Each is granted at a settlement, as
+    // the step of its line (`StudyLine`) that the seat's entered proof
+    // reaches (`rules_table.study`), in the line's order: the judgement line
+    // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
+    // is KIN_TAG. The Ledger grants an alg and the seat holds it for the rest
+    // of the match; an eliminated seat's are voided. What each lets a card do
+    // is built with the alg's words (M5's `study1` and `study1k`), and a card
+    // may name an alg only where its seat holds it.
+
+    /// A stood-down gun arms itself while a stranger is inside its Stake's
+    /// holding.
+    Arming = 2,
+    /// Direct fire with no known friend near the line of fire.
+    ClearLine = 3,
+    /// A splash gun's fire with no known friend inside the blast at the aimed
+    /// point.
+    ClearBlast = 4,
+    /// Choosers beyond "nearest": furthest from my own, nearest my Stake,
+    /// marked first.
+    TargetChoice = 5,
+    /// The kin tag, a part: units a beacon makes while its kin-tag setting is
+    /// on carry the seat's kin mark outward.
+    KinTag = 6,
 }
 impl Licence {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3363,6 +3439,11 @@ impl Licence {
         match self {
             Self::Unspecified => "LICENCE_UNSPECIFIED",
             Self::ResonanceSpire => "RESONANCE_SPIRE",
+            Self::Arming => "ARMING",
+            Self::ClearLine => "CLEAR_LINE",
+            Self::ClearBlast => "CLEAR_BLAST",
+            Self::TargetChoice => "TARGET_CHOICE",
+            Self::KinTag => "KIN_TAG",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3370,6 +3451,45 @@ impl Licence {
         match value {
             "LICENCE_UNSPECIFIED" => Some(Self::Unspecified),
             "RESONANCE_SPIRE" => Some(Self::ResonanceSpire),
+            "ARMING" => Some(Self::Arming),
+            "CLEAR_LINE" => Some(Self::ClearLine),
+            "CLEAR_BLAST" => Some(Self::ClearBlast),
+            "TARGET_CHOICE" => Some(Self::TargetChoice),
+            "KIN_TAG" => Some(Self::KinTag),
+            _ => None,
+        }
+    }
+}
+/// A line of research (M5; docs/design/study.md, sections 3.1 and 3.2): the
+/// algs a Proving House studies, each granted in turn as the seat's entered
+/// proof on the line reaches its step's threshold (`rules_table.study`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum StudyLine {
+    Unspecified = 0,
+    /// The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
+    Judgement = 1,
+    /// The kin line: KIN_TAG (kin on the network follows with sensing).
+    Kin = 2,
+}
+impl StudyLine {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "STUDY_LINE_UNSPECIFIED",
+            Self::Judgement => "JUDGEMENT",
+            Self::Kin => "KIN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "STUDY_LINE_UNSPECIFIED" => Some(Self::Unspecified),
+            "JUDGEMENT" => Some(Self::Judgement),
+            "KIN" => Some(Self::Kin),
             _ => None,
         }
     }
@@ -4182,6 +4302,12 @@ pub struct RulesTable {
     pub pathing: ::core::option::Option<rules_table::Pathing>,
     #[prost(message, optional, tag="28")]
     pub licences: ::core::option::Option<rules_table::Licences>,
+    /// M5's blocks (research; docs/design/study.md, sections 3.3, 3.8 and 3.9;
+    /// decisions-log item 324).
+    #[prost(message, optional, tag="29")]
+    pub study: ::core::option::Option<rules_table::Study>,
+    #[prost(message, optional, tag="30")]
+    pub scan: ::core::option::Option<rules_table::Scan>,
 }
 /// Nested message and enum types in `RulesTable`.
 pub mod rules_table {
@@ -5374,6 +5500,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Weapon".int
         /// 5000
         #[prost(uint32, tag="17")]
         pub mark_ms: u32,
+        /// The Proving House (M5; docs/design/study.md, sections 3.2 and 5): a
+        /// bench, recorders and a tag press, studying one line. Paid when queued,
+        /// as every structure is; its heat is its running cost, and a dark
+        /// Stake's House draws nothing and records nothing. Unarmed.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 300 / 400 / 2; sees 8
+        #[prost(message, optional, tag="18")]
+        pub proving_house: ::core::option::Option<StructureKind>,
     }
 impl ::prost::Name for Structures {
 const NAME: &'static str = "Structures";
@@ -5672,6 +5808,110 @@ impl ::prost::Name for Licences {
 const NAME: &'static str = "Licences";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Licences".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Licences".into() }}
+    /// Proof (M5, research; docs/design/study.md, sections 3.3 and 3.9). Proof
+    /// is a count, credited per Stake per line while a finished Proving House
+    /// on the line stands at the Stake, and entered for the seat's line at each
+    /// settlement. Times are game milliseconds, as everywhere in the table; the
+    /// sim reads each at load, refused unless it is a whole number of ticks.
+    /// The values are study.md section 3.9's illustrative rows.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Study {
+        /// The log's pace: proof a Stake's bench gains each tick it is online,
+        /// by how long its run has lasted. Step i's pace, `ramp_pace\[i\]`, holds
+        /// from `ramp_after_ms\[i\]` into the run until the next step's. The two
+        /// lists are as long as each other; the first `ramp_after_ms` is 0 and
+        /// they rise; every pace is at least 1. Refused at load otherwise.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 0, 60000, 180000, 480000
+        #[prost(uint32, repeated, tag="1")]
+        pub ramp_after_ms: ::prost::alloc::vec::Vec<u32>,
+        /// 1, 2, 3, 4
+        #[prost(uint32, repeated, tag="2")]
+        pub ramp_pace: ::prost::alloc::vec::Vec<u32>,
+        /// The network witness's pace: added each online tick while the Stake is
+        /// on the network and another Stake joined to it by whole cable is online
+        /// with a run of at least `witness_after_ms`.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 1
+        #[prost(uint32, tag="3")]
+        pub witness_pace: u32,
+        /// How long a Stake's run must last before it witnesses another.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 30000
+        #[prost(uint32, tag="4")]
+        pub witness_after_ms: u32,
+        /// Proof for a challenge passed: once per machine per stranger per Push.
+        ///
+        /// PLACEHOLDER: tuning, about a minute of base pace — owner, at S4's stage demo.
+        ///
+        /// 1200
+        #[prost(uint32, tag="5")]
+        pub challenge_proof: u32,
+        /// Proof for the commander's countersign: a scan of an online Stake, once
+        /// per Stake per Push.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 600
+        #[prost(uint32, tag="6")]
+        pub countersign_proof: u32,
+        /// Proof for the Ledger's clean book, at a settlement, for a Stake online
+        /// at least one tick of the Push and never in doubt.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 1200
+        #[prost(uint32, tag="7")]
+        pub clean_book_proof: u32,
+        /// The judgement line's thresholds, a step each, in the line's order:
+        /// arming, clear line, clear blast, target choice. Entered proof meets a
+        /// step's threshold and the surplus carries to the next. Exactly four,
+        /// the first at least 1 and each above the one before; refused at load
+        /// otherwise.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 4800, 7200, 14400, 21600
+        #[prost(uint32, repeated, tag="8")]
+        pub judgement_thresholds: ::prost::alloc::vec::Vec<u32>,
+        /// The kin line's thresholds: the kin tag (kin on the network is a step
+        /// added with sensing). Exactly one, at least 1; refused at load
+        /// otherwise.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 7200
+        #[prost(uint32, repeated, tag="9")]
+        pub kin_thresholds: ::prost::alloc::vec::Vec<u32>,
+    }
+impl ::prost::Name for Study {
+const NAME: &'static str = "Study";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Study".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Study".into() }}
+    /// The commander's scan (M5; docs/design/study.md, section 3.8). M5 builds
+    /// the countersign only; what a scan finds, and the time each find adds,
+    /// arrives with tampering.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Scan {
+        /// A scan's time, the commander's stand at the key-core. The sim reads
+        /// it at load, refused unless it is a positive whole number of ticks.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 3000
+        #[prost(uint32, tag="1")]
+        pub base_ms: u32,
+    }
+impl ::prost::Name for Scan {
+const NAME: &'static str = "Scan";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Scan".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Scan".into() }}
 }
 impl ::prost::Name for RulesTable {
 const NAME: &'static str = "RulesTable";

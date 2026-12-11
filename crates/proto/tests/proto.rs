@@ -2496,6 +2496,7 @@ fn a_wall_target_round_trips_with_its_box() {
                 min: Some(Voxel { x: 30, y: 40, z: 5 }),
                 max: Some(Voxel { x: 38, y: 40, z: 7 }),
             }),
+            line: 0,
         },
         concat!(
             r#"{"blueprint_id":"wall","anchor":{"voxel":{"x":30,"y":40,"z":5}},"order":2,"#,

@@ -1971,13 +1971,22 @@ impl Semantics<'_> {
             let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
                 continue;
             };
+            let install_at = pointer::child(&pointer::at(&rows_base, index), "install_rote");
+            // M5: a reline's House is named by a voxel, as a turn's tower.
+            if let Some(house) = install
+                .reline
+                .as_ref()
+                .and_then(|reline| reline.house.as_ref())
+            {
+                self.voxel(
+                    &pointer::child(&pointer::child(&install_at, "reline"), "house"),
+                    house,
+                );
+            }
             let Some(turn) = install.turn.as_ref() else {
                 continue;
             };
-            let turn_at = pointer::child(
-                &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
-                "turn",
-            );
+            let turn_at = pointer::child(&install_at, "turn");
             if turn.rotation_quarter_turns > 3 {
                 let at_field = pointer::child(&turn_at, "rotation_quarter_turns");
                 self.out.emit(

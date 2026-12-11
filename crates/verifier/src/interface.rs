@@ -42,6 +42,7 @@
 //! | Press a commission | `interface_times.press_commission_ms` |
 //! | Press a strike | `interface_times.press_strike_ms` |
 //! | Press an underwrite | `interface_times.press_underwrite_ms` |
+//! | Press a scan (M5) | `scan.base_ms` |
 //! | Switch mandate type | `interface_times.switch_mandate_ms` |
 //! | Recycle beacon | `interface_times.recycle_ms` |
 //! | `place_beacon` deploy | `interface_times.place_beacon_deploy_ms` |
@@ -171,6 +172,7 @@ pub struct Rates {
     press_commission: Ms,
     press_strike: Ms,
     press_underwrite: Ms,
+    press_scan: Ms,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -226,6 +228,9 @@ impl Rates {
                 "interface_times.press_underwrite_ms",
                 times.press_underwrite_ms,
             )?,
+            // The rules door has read `scan.base_ms` already, as positive
+            // whole ticks (`pharmakos_sim::study::StudyRows`).
+            press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
             recycle_structure: rate(
                 "interface_times.recycle_structure_ms",
                 times.recycle_structure_ms,
@@ -353,6 +358,7 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Underwrite) => {
                     WideMs::of(rates.press_underwrite)
                 }
+                Ok(pharmakos_proto::gp::v1::press_row::Kind::Scan) => WideMs::of(rates.press_scan),
                 Ok(
                     pharmakos_proto::gp::v1::press_row::Kind::Vouch
                     | pharmakos_proto::gp::v1::press_row::Kind::Unspecified,
@@ -867,6 +873,7 @@ mod tests {
             rotation_quarter_turns: 0,
             wall_box: None,
             cable_to: None,
+            line: 0,
         };
         let settings = MandateSettings {
             roe: 0,

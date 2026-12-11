@@ -211,7 +211,8 @@ pub const SHAPE_ENUM: &str = "gp.api.v1.ViewEntity.Look.Shape";
 #[must_use]
 pub const fn structure_shape(kind: StructureKind) -> Shape {
     match kind {
-        StructureKind::Generator => Shape::Block,
+        // M5: a House is a building, as a Generator is.
+        StructureKind::Generator | StructureKind::ProvingHouse => Shape::Block,
         StructureKind::Autocannon
         | StructureKind::SurveyPost
         | StructureKind::ResonanceSpire
@@ -283,7 +284,8 @@ pub fn gun_reach(
         | StructureKind::SurveyPost
         | StructureKind::ResonanceSpire
         | StructureKind::Wall
-        | StructureKind::Cable => return Ok(None),
+        | StructureKind::Cable
+        | StructureKind::ProvingHouse => return Ok(None),
     };
     Ok(Some(weapon_reach(weapon)))
 }

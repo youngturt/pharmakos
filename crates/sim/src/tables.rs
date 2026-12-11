@@ -1355,6 +1355,9 @@ pub struct BuildOrder {
     pub order: u32,
     /// `BuildTarget.rotation_quarter_turns`.
     pub rotation: QuarterTurns,
+    /// `BuildTarget.line` (M5): the line a Proving House raised for the
+    /// target studies; `None` on every other blueprint.
+    pub line: Option<crate::study::Line>,
 }
 
 impl BuildOrder {
@@ -1363,6 +1366,7 @@ impl BuildOrder {
     pub const NONE: BuildOrder = BuildOrder {
         order: 0,
         rotation: QuarterTurns::NONE,
+        line: None,
     };
 }
 
@@ -1493,6 +1497,7 @@ pub struct TargetTable {
     desc: Reserved<u8>,
     order: Reserved<u32>,
     rotation: Reserved<u8>,
+    line: Reserved<u8>,
     wall_top: Reserved<i16>,
     wall_done: Reserved<bool>,
     blocked: Reserved<u8>,
@@ -1517,6 +1522,7 @@ impl TargetTable {
         self.desc.reserve_total(n);
         self.order.reserve_total(n);
         self.rotation.reserve_total(n);
+        self.line.reserve_total(n);
         self.wall_top.reserve_total(n);
         self.wall_done.reserve_total(n);
         self.blocked.reserve_total(n);
@@ -1547,6 +1553,7 @@ impl TargetTable {
             desc: Reserved::with_capacity(n),
             order: Reserved::with_capacity(n),
             rotation: Reserved::with_capacity(n),
+            line: Reserved::with_capacity(n),
             wall_top: Reserved::with_capacity(n),
             wall_done: Reserved::with_capacity(n),
             blocked: Reserved::with_capacity(n),
@@ -1676,6 +1683,20 @@ impl TargetTable {
     #[must_use]
     pub fn rotations(&self) -> &[u8] {
         &self.rotation
+    }
+
+    /// Each Proving House target's line ([`crate::study::Line::id`]), zero on
+    /// every other row (M5).
+    #[must_use]
+    pub fn lines(&self) -> &[u8] {
+        &self.line
+    }
+
+    /// The line column, to write into: an install row that relines a House
+    /// rewrites its Build target's line, so a rebuilt House studies the
+    /// line it was last set to.
+    pub fn lines_mut(&mut self) -> &mut [u8] {
+        &mut self.line
     }
 
     /// The rotation column, to write into: an install row that turns a
@@ -1912,6 +1933,8 @@ impl TargetTable {
         self.desc.insert(slot, bound.1);
         self.order.insert(slot, build.order);
         self.rotation.insert(slot, build.rotation.raw());
+        self.line
+            .insert(slot, build.line.map_or(0, crate::study::Line::id));
         self.wall_top.insert(slot, NO_WALL);
         self.wall_done.insert(slot, false);
         self.blocked.insert(slot, 0);
@@ -1935,6 +1958,7 @@ impl TargetTable {
         self.desc.remove(slot);
         self.order.remove(slot);
         self.rotation.remove(slot);
+        self.line.remove(slot);
         self.wall_top.remove(slot);
         self.wall_done.remove(slot);
         self.blocked.remove(slot);
@@ -1975,23 +1999,7 @@ impl TargetTable {
     /// build defines, for the reason the match phase's byte must.
     pub fn restore(&mut self, capacity: u32, columns: TargetColumns) -> bool {
         let n = columns.beacon.len();
-        if columns.kind.len() != n
-            || columns.blueprint.len() != n
-            || columns.at.len() != n
-            || columns.area.len() != n
-            || columns.built.len() != n
-            || columns.feature.len() != n
-            || columns.desc.len() != n
-            || columns.order.len() != n
-            || columns.rotation.len() != n
-            || columns.wall_top.len() != n
-            || columns.wall_done.len() != n
-            || columns.blocked.len() != n
-            || columns.cable.len() != n
-        {
-            return false;
-        }
-        if !cables_agree(&columns) {
+        if !columns.all_of_length(n) || !cables_agree(&columns) {
             return false;
         }
         if !columns
@@ -2006,6 +2014,9 @@ impl TargetTable {
             .iter()
             .all(|id| TargetKind::from_id(*id).is_some())
         {
+            return false;
+        }
+        if !lines_agree(&columns) {
             return false;
         }
         if !columns
@@ -2076,6 +2087,7 @@ impl TargetTable {
         self.desc = columns.desc.into();
         self.order = columns.order.into();
         self.rotation = columns.rotation.into();
+        self.line = columns.line.into();
         self.wall_top = columns.wall_top.into();
         self.wall_done = columns.wall_done.into();
         self.cable = columns.cable.into();
@@ -2088,6 +2100,49 @@ impl TargetTable {
 /// row and on no other, two different beacons each, with no structure built
 /// for it (S4's slice 3): a file pairing them otherwise describes no table
 /// this sim builds.
+/// Whether a line stands on every Proving House's Build row and on no other
+/// row (M5): a file pairing them otherwise describes no table this sim
+/// builds.
+fn lines_agree(columns: &TargetColumns) -> bool {
+    columns
+        .line
+        .iter()
+        .zip(columns.kind.iter().zip(&columns.blueprint))
+        .all(|(line, (kind, blueprint))| {
+            let house =
+                *kind == TargetKind::Build.id() && *blueprint == StructureKind::ProvingHouse.id();
+            if house {
+                crate::study::Line::from_id(*line).is_some()
+            } else {
+                *line == 0
+            }
+        })
+}
+
+impl TargetColumns {
+    /// Whether every column holds `n` rows.
+    fn all_of_length(&self, n: usize) -> bool {
+        [
+            self.kind.len(),
+            self.blueprint.len(),
+            self.at.len(),
+            self.area.len(),
+            self.built.len(),
+            self.feature.len(),
+            self.desc.len(),
+            self.order.len(),
+            self.rotation.len(),
+            self.line.len(),
+            self.wall_top.len(),
+            self.wall_done.len(),
+            self.blocked.len(),
+            self.cable.len(),
+        ]
+        .iter()
+        .all(|len| *len == n)
+    }
+}
+
 fn cables_agree(columns: &TargetColumns) -> bool {
     columns
         .kind
@@ -2131,6 +2186,9 @@ pub struct TargetColumns {
     pub order: Vec<u32>,
     /// Each Build target's rotation, 0 to 3.
     pub rotation: Vec<u8>,
+    /// Each Proving House target's line ([`crate::study::Line::id`]), or
+    /// zero on every other row (M5).
+    pub line: Vec<u8>,
     /// Each wall target's top, or [`NO_WALL`].
     pub wall_top: Vec<i16>,
     /// Whether each wall target's box has been filled whole once.
@@ -3203,11 +3261,15 @@ pub enum StructureKind {
     /// its voxels are [`crate::voxels::Material::cable`], and the run is
     /// [`crate::cable::CableTable`]'s.
     Cable,
+    /// A Proving House (M5; docs/design/study.md, section 3.2): a bench and
+    /// recorders that study one line at its Stake ([`crate::study`]).
+    /// Unarmed, and ordinary: no licence raises it.
+    ProvingHouse,
 }
 
 impl StructureKind {
     /// Every kind, in ascending id order.
-    pub const ALL: [StructureKind; 8] = [
+    pub const ALL: [StructureKind; 9] = [
         StructureKind::Generator,
         StructureKind::Autocannon,
         StructureKind::Mortar,
@@ -3216,6 +3278,7 @@ impl StructureKind {
         StructureKind::Wall,
         StructureKind::Sentry,
         StructureKind::Cable,
+        StructureKind::ProvingHouse,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -3230,6 +3293,7 @@ impl StructureKind {
             StructureKind::Wall => 6,
             StructureKind::Sentry => 7,
             StructureKind::Cable => 8,
+            StructureKind::ProvingHouse => 9,
         }
     }
 
@@ -3260,6 +3324,7 @@ impl StructureKind {
             6 => Some(StructureKind::Wall),
             7 => Some(StructureKind::Sentry),
             8 => Some(StructureKind::Cable),
+            9 => Some(StructureKind::ProvingHouse),
             _ => None,
         }
     }
@@ -3278,12 +3343,14 @@ impl StructureKind {
             StructureKind::Wall => "wall",
             StructureKind::Sentry => "sentry",
             StructureKind::Cable => "cable",
+            StructureKind::ProvingHouse => "proving_house",
         }
     }
 
     /// Whether a structure row of this kind can stand in this build, so a
     /// predicate asking about one can ever be true (S3's `pred`, fix pass 1):
-    /// a Generator, the base kit and the Sentry, which Build targets raise,
+    /// a Generator, the base kit, the Sentry and the Proving House, which
+    /// Build targets raise,
     /// and the Resonance Spire, which a queue raises. A wall and a cable are
     /// voxels and never a structure row, and nothing in this build raises a Survey post, so a
     /// predicate naming either is refused rather than false for ever. The
@@ -3296,7 +3363,8 @@ impl StructureKind {
             | StructureKind::Autocannon
             | StructureKind::Mortar
             | StructureKind::ResonanceSpire
-            | StructureKind::Sentry => true,
+            | StructureKind::Sentry
+            | StructureKind::ProvingHouse => true,
             StructureKind::SurveyPost | StructureKind::Wall | StructureKind::Cable => false,
         }
     }

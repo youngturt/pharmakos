@@ -85,6 +85,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::WallBoxOffAWall { .. } => ("WallBoxOffAWall", Row::Refused(&["E0509"])),
         PlanError::CableToOffACable { .. } => ("CableToOffACable", Row::Refused(&["E0518"])),
         PlanError::CableEnds(_) => ("CableEnds", Row::Refused(&["E0519", "E0101"])),
+        PlanError::HouseLine(_) => ("HouseLine", Row::Refused(&["E0524"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
             ("RepairThresholdOutOfRange", Row::Refused(&["E0501"]))
@@ -301,6 +302,7 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             blueprint: String::new(),
         },
         PlanError::CableEnds(""),
+        PlanError::HouseLine(""),
         PlanError::AreaInsideOut,
         PlanError::RepairThresholdOutOfRange { found: 0 },
         PlanError::WallWithoutBox,
@@ -380,6 +382,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::WallBoxOffAWall { .. }
         | PlanError::CableToOffACable { .. }
         | PlanError::CableEnds(_)
+        | PlanError::HouseLine(_)
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

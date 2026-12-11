@@ -118,6 +118,11 @@ message RulesTable {
   Pathing pathing = 27;
   Licences licences = 28;
 
+  // M5's blocks (research; docs/design/study.md, sections 3.3, 3.8 and 3.9;
+  // decisions-log item 324).
+  Study study = 29;
+  Scan scan = 30;
+
   // Match structure (spec section 3; item 68).
   message Match {
     // The per-round length list, in game milliseconds, in the order the
@@ -1005,6 +1010,14 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 mark_ms = 17;                      // 5000
+
+    // The Proving House (M5; docs/design/study.md, sections 3.2 and 5): a
+    // bench, recorders and a tag press, studying one line. Paid when queued,
+    // as every structure is; its heat is its running cost, and a dark
+    // Stake's House draws nothing and records nothing. Unarmed.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    StructureKind proving_house = 18;         // 300 / 400 / 2; sees 8
   }
 
   // The verifier's and the interpreter's limits (spec sections 10 and 11;
@@ -1204,5 +1217,79 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning, the spec's 2 — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22.
     uint32 resonance_vents = 1;                    // spec section 8: 2
+  }
+
+  // Proof (M5, research; docs/design/study.md, sections 3.3 and 3.9). Proof
+  // is a count, credited per Stake per line while a finished Proving House
+  // on the line stands at the Stake, and entered for the seat's line at each
+  // settlement. Times are game milliseconds, as everywhere in the table; the
+  // sim reads each at load, refused unless it is a whole number of ticks.
+  // The values are study.md section 3.9's illustrative rows.
+  message Study {
+    // The log's pace: proof a Stake's bench gains each tick it is online,
+    // by how long its run has lasted. Step i's pace, `ramp_pace[i]`, holds
+    // from `ramp_after_ms[i]` into the run until the next step's. The two
+    // lists are as long as each other; the first `ramp_after_ms` is 0 and
+    // they rise; every pace is at least 1. Refused at load otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    repeated uint32 ramp_after_ms = 1;        // 0, 60000, 180000, 480000
+    repeated uint32 ramp_pace = 2;            // 1, 2, 3, 4
+
+    // The network witness's pace: added each online tick while the Stake is
+    // on the network and another Stake joined to it by whole cable is online
+    // with a run of at least `witness_after_ms`.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 witness_pace = 3;                  // 1
+
+    // How long a Stake's run must last before it witnesses another.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 witness_after_ms = 4;              // 30000
+
+    // Proof for a challenge passed: once per machine per stranger per Push.
+    //
+    // PLACEHOLDER: tuning, about a minute of base pace — owner, at S4's stage demo.
+    uint32 challenge_proof = 5;               // 1200
+
+    // Proof for the commander's countersign: a scan of an online Stake, once
+    // per Stake per Push.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 countersign_proof = 6;             // 600
+
+    // Proof for the Ledger's clean book, at a settlement, for a Stake online
+    // at least one tick of the Push and never in doubt.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 clean_book_proof = 7;              // 1200
+
+    // The judgement line's thresholds, a step each, in the line's order:
+    // arming, clear line, clear blast, target choice. Entered proof meets a
+    // step's threshold and the surplus carries to the next. Exactly four,
+    // the first at least 1 and each above the one before; refused at load
+    // otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    repeated uint32 judgement_thresholds = 8; // 4800, 7200, 14400, 21600
+
+    // The kin line's thresholds: the kin tag (kin on the network is a step
+    // added with sensing). Exactly one, at least 1; refused at load
+    // otherwise.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    repeated uint32 kin_thresholds = 9;       // 7200
+  }
+
+  // The commander's scan (M5; docs/design/study.md, section 3.8). M5 builds
+  // the countersign only; what a scan finds, and the time each find adds,
+  // arrives with tampering.
+  message Scan {
+    // A scan's time, the commander's stand at the key-core. The sim reads
+    // it at load, refused unless it is a positive whole number of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 base_ms = 1;                       // 3000
   }
 }

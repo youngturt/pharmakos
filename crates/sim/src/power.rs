@@ -152,6 +152,8 @@ pub enum PowerRow {
     MortarIdle,
     /// `structures.sentry.idle_draw_kw` (M3).
     SentryIdle,
+    /// `structures.proving_house` (M5).
+    ProvingHouse,
 }
 
 impl PowerRow {
@@ -177,6 +179,7 @@ impl PowerRow {
             PowerRow::Units => "units",
             PowerRow::MortarIdle => "structures.mortar.idle_draw_kw",
             PowerRow::SentryIdle => "structures.sentry.idle_draw_kw",
+            PowerRow::ProvingHouse => "structures.proving_house.draw_kw",
         }
     }
 }
@@ -332,6 +335,9 @@ pub struct PowerRules {
     /// `structures.sentry.idle_draw_kw`, as the mortar's, at most
     /// `sentry_draw`.
     pub sentry_idle_draw: i32,
+    /// `structures.proving_house.draw_kw` (M5): the recorders and the bench
+    /// run on heat while the House stands.
+    pub house_draw: i32,
 }
 
 impl PowerRules {
@@ -410,6 +416,7 @@ impl PowerRules {
             sentry_draw: draw(structures.sentry.as_ref(), PowerRow::Sentry)?,
             mortar_idle_draw: idle(structures.mortar.as_ref(), PowerRow::MortarIdle)?,
             sentry_idle_draw: idle(structures.sentry.as_ref(), PowerRow::SentryIdle)?,
+            house_draw: draw(structures.proving_house.as_ref(), PowerRow::ProvingHouse)?,
         };
         let units = message
             .units
@@ -498,6 +505,7 @@ impl PowerRules {
             // A Sentry is a machine on a Stake's grid, and is charged: unlike
             // the autocannon, nothing in the spec runs it off the bore.
             StructureKind::Sentry => self.sentry_draw,
+            StructureKind::ProvingHouse => self.house_draw,
         }
     }
 
@@ -517,7 +525,8 @@ impl PowerRules {
             | StructureKind::SurveyPost
             | StructureKind::ResonanceSpire
             | StructureKind::Wall
-            | StructureKind::Cable => self.structure_draw(kind),
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => self.structure_draw(kind),
         }
     }
 }
@@ -1821,7 +1830,8 @@ mod tests {
                 .mortar_draw
                 .max(power.survey_post_draw)
                 .max(power.spire_draw)
-                .max(power.sentry_draw),
+                .max(power.sentry_draw)
+                .max(power.house_draw),
         );
         let fielded = i64::from(crate::world::UNIT_TABLE_ROOM)
             + 1

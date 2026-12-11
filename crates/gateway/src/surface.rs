@@ -3429,6 +3429,12 @@ impl Surface {
             | EventKind::StakeUnderwritten
             | EventKind::WardCovered
             | EventKind::WardDropped
+            // M5: research is its seat's alone, as its licences are.
+            | EventKind::BookClean
+            | EventKind::ChallengePassed
+            | EventKind::StakeCountersigned
+            | EventKind::ProofEntered
+            | EventKind::BenchLost
             // M3: a blast that hit the seat's own is its seat's alone, as its
             // friendly fire is (decisions-log item 301 (4)).
             | EventKind::BlastHitOwn => event.seat.map(Audience::Private).ok_or_else(|| {

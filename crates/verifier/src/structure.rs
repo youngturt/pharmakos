@@ -249,12 +249,27 @@ fn budget(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
 /// for a machine that runs none (`E0516`), a card that reads what its
 /// machine's sensor does not read (`E0522`, by the sim's own
 /// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), and a turn that
-/// names no tower (`E0101`). The turn's rotation and its tower's place on the map are the
-/// semantic stage's (`E0505`, `E0402`).
+/// names no tower (`E0101`), and a reline that names no House (`E0101`) or
+/// no line (`E0524`; M5). The turn's rotation and its tower's place on the
+/// map, and the House's, are the semantic stage's (`E0505`, `E0402`).
 fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out: &mut Builder) {
-    if install.rote.is_none() && install.turn.is_none() {
-        out.emit(Diag::new("E0101", at).arg("what", "`rote` or `turn`"));
+    if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
+        out.emit(Diag::new("E0101", at).arg("what", "`rote`, `turn` or `reline`"));
         return;
+    }
+    if let Some(reline) = install.reline.as_ref() {
+        let reline_at = pointer::child(at, "reline");
+        if reline.house.is_none() {
+            out.emit(
+                Diag::new("E0101", pointer::child(&reline_at, "house")).arg("what", "`house`"),
+            );
+        }
+        if reline.line == 0 {
+            out.emit(
+                Diag::new("E0524", pointer::child(&reline_at, "line"))
+                    .arg("why", "a reline names the line it sets"),
+            );
+        }
     }
     if let Some(rote) = install.rote.as_ref() {
         let rote_at = pointer::child(at, "rote");
@@ -759,6 +774,21 @@ impl Visit for Sites<'_> {
                 .out
                 .emit(Diag::new("E0111", anchor_at).arg("field", "place")),
             Some(_) => {}
+        }
+        // M5: a line is a Proving House target's alone, and every one names
+        // its line (`PlanError::HouseLine`). An unknown line's number is the
+        // enum check's (`E0018`).
+        let house = target.blueprint_id == "proving_house";
+        if house && target.line == 0 {
+            self.out.emit(
+                Diag::new("E0524", pointer::child(at, "line"))
+                    .arg("why", "a `proving_house` target names its `line`"),
+            );
+        } else if !house && target.line != 0 && !target.blueprint_id.is_empty() {
+            self.out.emit(
+                Diag::new("E0524", pointer::child(at, "line"))
+                    .arg("why", "only a `proving_house` target names a `line`"),
+            );
         }
         // The one blueprint laid between two Stakes (S4's slice 3).
         if crate::blueprints::joins_two_stakes(&target.blueprint_id) {

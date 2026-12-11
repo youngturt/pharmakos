@@ -72,7 +72,7 @@ pub struct BlueprintSlots {
 /// Build target that needs no licence. A queue may name the Resonance
 /// Spire, since S3's `lic` gave it an effect; its licence and its one per
 /// beacon are the semantic stage's (`E0507`, `E0513`).
-pub const BLUEPRINT_SLOTS: [BlueprintSlots; 8] = [
+pub const BLUEPRINT_SLOTS: [BlueprintSlots; 9] = [
     BlueprintSlots {
         kind: StructureKind::Generator,
         id: "generator",
@@ -129,6 +129,15 @@ pub const BLUEPRINT_SLOTS: [BlueprintSlots; 8] = [
         queued: false,
         anchor: Anchor::TwoStakes,
     },
+    // M5: the House that studies a line, raised by a Build target that
+    // names it (`BuildTarget.line`).
+    BlueprintSlots {
+        kind: StructureKind::ProvingHouse,
+        id: "proving_house",
+        build_target: true,
+        queued: false,
+        anchor: Anchor::VoxelOrFeature,
+    },
 ];
 
 impl BlueprintSlots {
@@ -157,6 +166,7 @@ pub const fn slots_for(kind: StructureKind) -> &'static BlueprintSlots {
         StructureKind::Wall => &BLUEPRINT_SLOTS[5],
         StructureKind::Sentry => &BLUEPRINT_SLOTS[6],
         StructureKind::Cable => &BLUEPRINT_SLOTS[7],
+        StructureKind::ProvingHouse => &BLUEPRINT_SLOTS[8],
     }
 }
 

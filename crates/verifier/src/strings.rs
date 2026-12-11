@@ -703,6 +703,11 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    the vouch before the underwrite, or underwrite it in a later round.",
     },
     Text {
+        code: "E0524",
+        message: "{why}.",
+        beginner: "A Proving House studies one line, judgement or kin, named by its target's                    `line`; no other building takes a line.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \

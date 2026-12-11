@@ -297,6 +297,40 @@ pub fn event_text(event: &Event) -> String {
         EventKind::WardDropped => format!(
             "A ward of {seat} lost its cover: no guarantor's holding covers it now, so it is Unkeyed and its Challenge cards are skipped."
         ),
+        // M5: research. `value`'s layouts are the sim's
+        // (`pharmakos_sim::events::EventKind`).
+        EventKind::BookClean => format!(
+            "The Ledger found a clean book at a Stake of {seat}: its benches gained {} proof, kept.",
+            event.value
+        ),
+        EventKind::ChallengePassed => {
+            let kept = if (event.value >> 32) & 1 == 1 {
+                "kept"
+            } else {
+                "loose"
+            };
+            format!(
+                "A machine of {seat} passed a challenge on a stranger: its Stake's benches gained proof, {kept}."
+            )
+        }
+        EventKind::StakeCountersigned => format!(
+            "The commander of {seat} countersigned a Stake by a scan: {} proof is kept there now.",
+            event.value
+        ),
+        EventKind::ProofEntered => {
+            let steps = (event.value >> 8) & 0xFF;
+            let noun = if steps == 1 { "step" } else { "steps" };
+            format!(
+                "The Ledger entered {} proof of {seat} on the {} line, granting {steps} {noun}.",
+                event.value >> 16,
+                line_name(event.value & 0xFF)
+            )
+        }
+        EventKind::BenchLost => format!(
+            "A bench of {seat} on the {} line went with its last House: {} loose proof was lost, and its kept proof is banked.",
+            line_name(event.value & 0xFF),
+            event.value >> 8
+        ),
         EventKind::BuildTargetBlocked => {
             let reason = u8::try_from(event.value & 0xFF)
                 .ok()
@@ -628,6 +662,18 @@ fn facing_name(value: i64) -> String {
 /// typed enum: a value it does not name (the unspecified zero, or a licence
 /// of a later build) is said as the code it is, in the words every other
 /// unknown value of the feed takes ("this build does not name (code N)").
+/// A study line's name (M5), by the sim's id.
+fn line_name(id: i64) -> &'static str {
+    match u8::try_from(id)
+        .ok()
+        .and_then(pharmakos_sim::study::Line::from_id)
+    {
+        Some(pharmakos_sim::study::Line::Judgement) => pharmakos_plan_core::strings::LINE_JUDGEMENT,
+        Some(pharmakos_sim::study::Line::Kin) => pharmakos_plan_core::strings::LINE_KIN,
+        None => "unnamed",
+    }
+}
+
 fn licence_name(value: i64) -> String {
     let named = i32::try_from(value)
         .ok()
@@ -641,14 +687,16 @@ fn licence_name(value: i64) -> String {
 /// A licence's name in the player's words: the title of the structure the
 /// licence lets a seat queue, as plan-core's blueprint list spells it (the
 /// vocabulary's and the view's one spelling, so the recap, the feed and the
-/// view cannot name one structure two ways; the review of #212). `None` for
-/// the enum's unspecified zero, and for any licence no blueprint names.
+/// view cannot name one structure two ways; the review of #212), or for a
+/// licence research grants, plan-core's word for it (M5). `None` for the
+/// enum's unspecified zero.
 #[must_use]
 pub fn licence_title(licence: pharmakos_proto::gp::v1::Licence) -> Option<&'static str> {
     pharmakos_plan_core::vocabulary::blueprints_by_slot()
         .into_iter()
         .find(|blueprint| blueprint.licence == Some(licence))
         .map(|blueprint| blueprint.title)
+        .or_else(|| pharmakos_plan_core::vocabulary::studied_licence_title(licence))
 }
 
 // ---------------------------------------------------------------------------

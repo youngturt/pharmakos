@@ -131,6 +131,9 @@ pub const ROW_PRESS_STRIKE: &str = "strike it from the roll by hand";
 /// `press` with `kind: UNDERWRITE` (M4, surety; holdfast.md, section 7).
 pub const ROW_PRESS_UNDERWRITE: &str =
     "underwrite it by hand, so it vouches for every entered Stake of yours in its holding";
+/// `press` with `kind: SCAN` (M5, research; study.md, section 3.3).
+pub const ROW_PRESS_SCAN: &str =
+    "scan it by hand, so its benches keep their loose proof and gain a countersign";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `add_build_target`.
@@ -210,6 +213,19 @@ pub const ACT_HOLD_FIRE: &str = "hold fire";
 pub const ACT_MARK: &str = "mark it for the network";
 /// A card whose action is absent or unset.
 pub const ACT_NOTHING: &str = "do nothing the file names";
+/// An `install_rote` row's reline (M5), before the House's voxel.
+pub const ROW_RELINE: &str = "set the Proving House at";
+/// A reline, before the line the House is to study; and a Proving House
+/// target, before its line.
+pub const RELINE_TO_STUDY: &str = "to study";
+/// A Proving House target's line, before the line (M5).
+pub const TARGET_STUDIES: &str = "studying";
+/// `gp.v1.StudyLine.JUDGEMENT` (M5).
+pub const LINE_JUDGEMENT: &str = "judgement";
+/// `gp.v1.StudyLine.KIN` (M5).
+pub const LINE_KIN: &str = "kin";
+/// A line the file leaves unset, which the verifier refuses (`E0524`).
+pub const LINE_NONE: &str = "no line";
 /// An `install_rote` row's turn, before the tower's voxel.
 pub const ROW_TURN: &str = "turn the Sentry at";
 /// A turn, before the way the Sentry is to face.
@@ -866,6 +882,18 @@ pub const BLUEPRINT_WALL: &str = "Wall";
 pub const BLUEPRINT_SENTRY: &str = "Sentry";
 /// A buried cable (S4's slice 3).
 pub const BLUEPRINT_CABLE: &str = "Cable";
+/// `gp.v1.Licence.ARMING` (M5, the judgement line's first alg).
+pub const LICENCE_ARMING: &str = "Arming";
+/// `gp.v1.Licence.CLEAR_LINE` (M5).
+pub const LICENCE_CLEAR_LINE: &str = "Clear line";
+/// `gp.v1.Licence.CLEAR_BLAST` (M5).
+pub const LICENCE_CLEAR_BLAST: &str = "Clear blast";
+/// `gp.v1.Licence.TARGET_CHOICE` (M5).
+pub const LICENCE_TARGET_CHOICE: &str = "Target choice";
+/// `gp.v1.Licence.KIN_TAG` (M5, the kin line's part).
+pub const LICENCE_KIN_TAG: &str = "Kin tag";
+/// `proving_house` (M5): the House that studies a line.
+pub const BLUEPRINT_PROVING_HOUSE: &str = "Proving House";
 /// Before a cable target's far end: "add a build target: Cable at `b_00`, to
 /// `b_01`".
 pub const CABLE_TO: &str = "to";

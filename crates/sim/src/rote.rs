@@ -333,7 +333,8 @@ impl Machine {
             | StructureKind::SurveyPost
             | StructureKind::ResonanceSpire
             | StructureKind::Wall
-            | StructureKind::Cable => None,
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => None,
         }
     }
 

@@ -294,7 +294,15 @@ use serde::{Deserialize, Serialize};
 /// and `skip_sentry`, each a raw structure id); and a rote's machine
 /// (`rote_kind`) may be the core's gun, 0. A version-22 file is refused
 /// rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 23;
+///
+/// **Version 24 is research** (M5's `study0`; decisions-log item 324). It
+/// adds each Build target's line (`target_line`) and the study table: the
+/// Houses' lines (`study_house`), the Stakes' runs (`study_stake`), the
+/// benches (`study_bench`), the seats' lines (`study_line`) and the
+/// challenges credited this Push (`study_credit`) and the shells fired on a
+/// challenge, in flight (`study_pending`), after `mark_seen`. A
+/// version-23 file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 24;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -777,6 +785,26 @@ pub struct Snapshot {
     pub mark_posted: Vec<u32>,
     /// The beat each mark was last marked on.
     pub mark_seen: Vec<u32>,
+    /// M5, research (version 24): each Build target's line
+    /// ([`crate::study::Line::id`]), zero on every row but a Proving
+    /// House's, in the target table's order.
+    pub target_line: Vec<u8>,
+    /// Each Proving House's structure id, ascending, and its line
+    /// ([`crate::study::StudyTable::houses`]).
+    pub study_house: Vec<(u32, u8)>,
+    /// Each Stake's run: seat, beacon id, ticks online and flags, ascending
+    /// by seat then beacon.
+    pub study_stake: Vec<(u8, u32, u64, u8)>,
+    /// Each bench: seat, beacon id, line, kept and loose, ascending.
+    pub study_bench: Vec<(u8, u32, u8, u64, u64)>,
+    /// Each seat's line: seat, line, step, banked and entered, ascending.
+    pub study_line: Vec<(u8, u8, u8, u64, u64)>,
+    /// Each challenge credited this Push: machine and stranger asset ids,
+    /// ascending.
+    pub study_credit: Vec<(u32, u32)>,
+    /// Each shell fired on a challenge, in flight: landing tick, firer,
+    /// stranger and the machine's Stake, ascending.
+    pub study_pending: Vec<(u32, u32, u32, u32)>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -997,6 +1025,13 @@ impl Default for Snapshot {
             mark_poster: Vec::new(),
             mark_posted: Vec::new(),
             mark_seen: Vec::new(),
+            target_line: Vec::new(),
+            study_house: Vec::new(),
+            study_stake: Vec::new(),
+            study_bench: Vec::new(),
+            study_line: Vec::new(),
+            study_credit: Vec::new(),
+            study_pending: Vec::new(),
         }
     }
 }
@@ -1787,6 +1822,43 @@ impl Snapshot {
                 .collect(),
             mark_posted: world.marks().rows().iter().map(|m| m.posted).collect(),
             mark_seen: world.marks().rows().iter().map(|m| m.seen).collect(),
+            target_line: targets.lines().to_vec(),
+            study_house: world
+                .study()
+                .houses()
+                .iter()
+                .map(|row| (row.structure, row.line))
+                .collect(),
+            study_stake: world
+                .study()
+                .stakes()
+                .iter()
+                .map(|row| (row.seat, row.beacon, row.run, row.flags))
+                .collect(),
+            study_bench: world
+                .study()
+                .benches()
+                .iter()
+                .map(|row| (row.seat, row.beacon, row.line, row.kept, row.loose))
+                .collect(),
+            study_line: world
+                .study()
+                .lines()
+                .iter()
+                .map(|row| (row.seat, row.line, row.step, row.banked, row.entered))
+                .collect(),
+            study_credit: world
+                .study()
+                .credits()
+                .iter()
+                .map(|row| (row.machine, row.stranger))
+                .collect(),
+            study_pending: world
+                .study()
+                .pending()
+                .iter()
+                .map(|row| (row.lands_at, row.firer, row.stranger, row.beacon))
+                .collect(),
         }
     }
 
@@ -2159,6 +2231,7 @@ impl Snapshot {
             holdfast,
             cables,
             marks,
+            study: self.restore_study(seat_count)?,
             voxels,
             chunks,
             features,
@@ -2261,6 +2334,7 @@ impl Snapshot {
                 desc: self.target_desc.clone(),
                 order: self.target_order.clone(),
                 rotation: rotations(&self.target_rotation, "target_rotation")?,
+                line: self.target_line.clone(),
                 wall_top: self.target_wall_top.clone(),
                 wall_done: flags(&self.target_wall_done, "target_wall_done")?,
                 blocked: self.target_blocked.clone(),
@@ -3300,6 +3374,87 @@ impl Snapshot {
     /// match's, a poster that is a live beacon of another seat, a mark last
     /// seen before it was posted or after the file's tick, one Stake marking
     /// one contact twice, or a seat over its room.
+    /// The study table's rows (M5), each seat of the match's.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`] for a Stake, bench or line of a seat
+    /// past the match's; the table's own checks (order, lines, flags, steps
+    /// and rooms) run where the world restores it.
+    fn restore_study(&self, seat_count: u32) -> Result<crate::study::StudyParts, SnapshotError> {
+        let seat_ok = |seat: u8| u32::from(seat) < seat_count;
+        if !self.study_stake.iter().all(|row| seat_ok(row.0))
+            || !self.study_bench.iter().all(|row| seat_ok(row.0))
+            || !self.study_line.iter().all(|row| seat_ok(row.0))
+        {
+            return Err(SnapshotError::OutOfRange("study"));
+        }
+        Ok(crate::study::StudyParts {
+            houses: self
+                .study_house
+                .iter()
+                .map(|(structure, line)| crate::study::HouseRow {
+                    structure: *structure,
+                    line: *line,
+                })
+                .collect(),
+            stakes: self
+                .study_stake
+                .iter()
+                .map(|(seat, beacon, run, flags)| crate::study::StakeRow {
+                    seat: *seat,
+                    beacon: *beacon,
+                    run: *run,
+                    flags: *flags,
+                })
+                .collect(),
+            benches: self
+                .study_bench
+                .iter()
+                .map(|(seat, beacon, line, kept, loose)| crate::study::BenchRow {
+                    seat: *seat,
+                    beacon: *beacon,
+                    line: *line,
+                    kept: *kept,
+                    loose: *loose,
+                })
+                .collect(),
+            lines: self
+                .study_line
+                .iter()
+                .map(
+                    |(seat, line, step, banked, entered)| crate::study::LineRow {
+                        seat: *seat,
+                        line: *line,
+                        step: *step,
+                        banked: *banked,
+                        entered: *entered,
+                    },
+                )
+                .collect(),
+            credits: self
+                .study_credit
+                .iter()
+                .map(|(machine, stranger)| crate::study::CreditRow {
+                    machine: *machine,
+                    stranger: *stranger,
+                })
+                .collect(),
+            pending: self
+                .study_pending
+                .iter()
+                .map(
+                    |(lands_at, firer, stranger, beacon)| crate::study::PendingRow {
+                        lands_at: *lands_at,
+                        firer: *firer,
+                        stranger: *stranger,
+                        beacon: *beacon,
+                    },
+                )
+                .collect(),
+        })
+    }
+
     fn restore_marks(
         &self,
         beacons: &crate::tables::BeaconTable,
