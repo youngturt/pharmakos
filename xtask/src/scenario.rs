@@ -1241,12 +1241,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("pharmakos-xtask-tests")
-            .join("scenario")
-            .join(name);
-        let _ = fs::remove_dir_all(&dir);
+    fn scratch(name: &str) -> crate::scratch::Scratch {
+        let dir = crate::scratch::Scratch::new("scenario", name);
         fs::create_dir_all(dir.join("scenarios")).expect("temp dir");
         fs::create_dir_all(dir.join("examples").join("playbooks")).expect("temp dir");
         fs::write(
@@ -1438,7 +1434,7 @@ mod tests {
     /// 264); another seat may not, and an arm nobody built is refused.
     #[test]
     fn only_a_builtin_seat_names_a_doctrine_and_only_a_file_that_is_there() {
-        let dir = scratch("arm");
+        let dir = scratch("doctrine");
         let seat = "{ \"seat\": 1, \"kind\": \"safe\" }";
         std::fs::write(dir.join("arm.jsonc"), "{}").expect("a doctrine file");
         let path = write(
@@ -1682,7 +1678,7 @@ mod tests {
 
     /// `GOOD` with seat 0 a `sealed` seat over `sealed/seat-0`, in a scratch
     /// tree whose folder holds the rounds listed.
-    fn sealed_case(name: &str, rounds: &[u32]) -> (PathBuf, String) {
+    fn sealed_case(name: &str, rounds: &[u32]) -> (crate::scratch::Scratch, String) {
         let dir = scratch(name);
         let folder = dir.join("sealed").join("seat-0");
         fs::create_dir_all(&folder).expect("sealed folder");

@@ -568,15 +568,14 @@ mod tests {
 
     #[test]
     fn a_tree_is_listed_with_its_directories_in_byte_order() {
-        let root = std::env::temp_dir().join(format!("pharmakos-xtask-zip-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = crate::scratch::Scratch::new("zip", "tree");
         fs::create_dir_all(root.join("rules")).expect("dir");
         fs::create_dir_all(root.join("LICENSES")).expect("dir");
         fs::write(root.join("gamectl"), b"x").expect("write");
         fs::write(root.join("rules").join("rules.v1.json"), b"{}").expect("write");
         fs::write(root.join("LICENSES").join("MIT.txt"), b"m").expect("write");
         let entries = tree(&root, "Pharmakos", &["gamectl"]).expect("tree");
-        let _ = fs::remove_dir_all(&root);
+        drop(root);
         let names: Vec<(&str, Kind)> = entries
             .iter()
             .map(|entry| (entry.name.as_str(), entry.kind))
@@ -619,10 +618,7 @@ mod tests {
             assert!(stays_inside(name), "{name}");
         }
         let bytes = write(&[("../evil".to_owned(), Kind::File, b"x".to_vec())]).expect("writes");
-        let root =
-            std::env::temp_dir().join(format!("pharmakos-xtask-unzip-{}", std::process::id()));
-        fs::create_dir_all(&root).expect("dir");
+        let root = crate::scratch::Scratch::new("zip", "unzip");
         assert!(extract(&bytes, &root).is_err());
-        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1936,11 +1936,7 @@ mod tests {
     /// say which (decisions-log item 242).
     #[test]
     fn the_library_is_copied_with_its_folders() {
-        let base = env::temp_dir().join(format!(
-            "pharmakos-xtask-package-library-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&base);
+        let base = crate::scratch::Scratch::new("package", "library");
         let from = base.join("library");
         let to = base.join("copied");
         let write = |relative: &str| {
@@ -1984,13 +1980,11 @@ mod tests {
         fs::remove_file(from.join("LICENSE")).expect("temp");
         let refused = copy_library(&from, &base.join("no-licence")).expect_err("no LICENSE");
         assert!(refused.contains("holds no LICENSE"), "{refused}");
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn nothing_outside_the_package_folder_is_ever_emptied() {
-        let base = env::temp_dir().join(format!("pharmakos-xtask-package-{}", std::process::id()));
-        fs::create_dir_all(&base).expect("temp");
+        let base = crate::scratch::Scratch::new("package", "reset");
         // Inside: emptied and recreated.
         let inside = base.join("stage");
         fs::create_dir_all(inside.join("old")).expect("temp");
@@ -1998,7 +1992,7 @@ mod tests {
         assert!(inside.is_dir() && !inside.join("old").exists());
         // The base itself, its parent, a sibling and a `..` escape: refused.
         for outside in [
-            base.clone(),
+            base.to_path_buf(),
             base.parent().expect("a parent").to_path_buf(),
             base.with_file_name("elsewhere"),
             base.join("stage").join("..").join(".."),
@@ -2006,7 +2000,6 @@ mod tests {
             let refused = reset_dir(&base, &outside).expect_err("refused");
             assert!(refused.contains("refusing to empty"), "{refused}");
         }
-        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
