@@ -10857,7 +10857,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "7418825d75841a16",
+            "986f8c7cab19643c",
             "the committed table's rules hash is the one every golden names"
         );
     }

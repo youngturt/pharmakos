@@ -421,8 +421,8 @@ M4  draft0 ─► stew0 ─► sur0 (the milestone's three contract pull request
     draft0 ─► draft1 ─► draft2 (the editor opens on the draft)
     stew0 ─► stew1 (the Steward in the rule list, save_doctrine)
     sur0 (with sur1) ─► sur2 ─► sur3 ─► sur4;  ladder2                       ─► tag v0.4.0-m4
-M5  study0 ─► study1 ─┬► study2 (Ledger) ┬► study3 (Easy, library)
-                      └► study4 (client) ┘                                   ─► tag v0.4.0-m5
+M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ┬► study3 (Easy, library)
+                                 └► study4 (client) ┘                        ─► tag v0.4.0-m5
 M6  tamp0 ─► tamp1 ─┬► tamp2 (Ledger) ┬► tamp3 (Easy, sapper)
     [sleepers revisited] └► tamp4 (client) ┘                                 ─► tag v0.4.0-m6
 M7  [sensing batch] ─► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
@@ -446,8 +446,10 @@ shared files are sequenced (named per milestone below).
 merge order (proto and rules first, then the sim, the Ledger, the gateway, the operator and
 library, the client), because every proto change regenerates the one generated tree
 (`crates/proto/src/generated/`). Every wire field a milestone needs is in its contract pull
-request, never in a later lane: `doc2`'s fields are in `doc0` and `study2`'s in `study0`. M4's
-three merge in the order `draft0`, `stew0`, `sur0`.
+request, never in a later lane: `doc2`'s fields are in `doc0`. M4's three merge in the order
+`draft0`, `stew0`, `sur0`. M5 is sliced by item 313 (1)'s rule instead (decisions-log item
+324 (1)): each of its lanes declares on the wire what it builds, so `study0` carries the
+House's wire and `study1k` and `study2` their own.
 
 **Each milestone ends playable and is tagged on the owner's word** (AGENTS.md section 9,
 "Versions and tags"), with a version pull request (two reviews, `xtask/**`) and a `-dev` pull
@@ -615,9 +617,10 @@ countersign, with its base time; its depth arrives with M6.
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `study0` the contract | proto and rules: `study.*`, `structures.proving_house`, `units.kin_tag_cost_dollars`, new `gp.v1.Licence` values at the end, the `scan` press kind (`Press`, `crates/sim/src/holdfast.rs`, additive) and its base time `scan.base_ms`, the install row's `line` field, a beacon's kin-tag setting, the alg readings and choosers, the events `book_clean`, `challenge_passed`, `stake_countersigned`, `proof_entered`, `bench_lost` at the end; `gp.api.v1`'s fields for `study2` (lock reasons that name the lock, the "if online" estimate), so `study2` adds no wire field; `holdfast.md` and the spec (sections 7, 8, 14 and the term table) brought to the words as built | two (proto, rules, the event vocabulary) |
-| `study1` the sim | the House, the four states, the run (kept for every Stake of a seat with a finished House, so the network can witness), the witnesses, challenges with the challenge-credit table, kept and loose per Stake per line, the settlement's entry, the alg lock's real answer, the kin tag column, own fire's line (`crates/sim/src/licence.rs` for the entries) | two (determinism code: state hash, snapshot, the save's format version) |
-| `study2` the Ledger and vocabulary | the refusal of a card naming an alg the seat does not hold; lock reasons that name the lock; the warnings of `study.md` section 4 for this milestone; the "if online" estimate (ramp arithmetic over the snapshot, never a prediction, AGENTS.md section 3 rule 2) | two (report goldens, the planning snapshot widening) |
+| `study0` the House and the record | built (decisions-log item 324): the wire and the sim together. `structures.proving_house`, the `study` and `scan` rules blocks, the new `gp.v1.Licence` values at the end, `gp.v1.StudyLine`, a Build target's `line`, the install row's `reline`, the `scan` press as the countersign with `scan.base_ms`; the House on a line, the run (kept for every Stake of a seat with a finished House, so the network can witness), the witnesses, challenges passed with the challenge-credit table, kept, loose and banked proof per Stake per line, the clean book, the settlement's entry and the Ledger's grants; the events `book_clean`, `challenge_passed`, `stake_countersigned`, `proof_entered`, `bench_lost` at the end; `E0524` | two (proto, rules, determinism code, the event vocabulary) |
+| `study1` the algs | the alg readings and choosers as card words; the alg lock's real answer (`rote::lock` reads the seat's licences); the seal's refusal of a card naming an alg the seat does not hold; own fire's line | two (the sim, report goldens) |
+| `study1k` the kin tag | a beacon's kin-tag setting, `units.kin_tag_cost_dollars`, the tag column and the challenge's answer for a tagged unit | two (proto, rules, determinism code) |
+| `study2` the Ledger and vocabulary | `gp.api.v1`'s fields it needs, declared here: lock reasons that name the lock and the "if online" estimate (ramp arithmetic over the snapshot, never a prediction, AGENTS.md section 3 rule 2); the warnings of `study.md` section 4 for this milestone; `holdfast.md` and the spec (sections 7, 8, 14 and the term table) brought to the words as built | two (proto, report goldens, the planning snapshot widening) |
 | `study3` Easy and the library | Easy's House card and its scans; the ladder's study cards; a starter rote per alg (`sentry.clear`, `sentry.armed`) | two (the nightly and arena results re-blessed with Easy's House card) |
 | `study4` the client | the House panel (each witness its own line), the run clock, the book badge, the lock reasons, recap lines | two (a view-feed decoder) |
 

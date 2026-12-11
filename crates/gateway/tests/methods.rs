@@ -3654,6 +3654,8 @@ fn four_targets(
             let none = pharmakos_sim::tables::BeaconId::NONE.raw();
             snapshot.target_cable_near.push(none);
             snapshot.target_cable_far.push(none);
+            // No House's line (snapshot version 24).
+            snapshot.target_line.push(0);
         };
     let none = pharmakos_sim::targeting::NO_FEATURE;
     let no_wall = pharmakos_sim::tables::NO_WALL;

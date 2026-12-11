@@ -582,6 +582,8 @@ impl World {
         };
         row.entered = entered;
         let mut granted: Vec<pharmakos_proto::gp::v1::Licence> = Vec::new();
+        // A line has at most four steps, so the count fits a `u8`.
+        let mut steps: u8 = 0;
         while let Some(threshold) = thresholds.get(usize::from(row.step)).copied() {
             if row.entered < threshold {
                 break;
@@ -591,12 +593,12 @@ impl World {
             };
             row.entered = row.entered.saturating_sub(threshold);
             row.step = row.step.saturating_add(1);
+            steps = steps.saturating_add(1);
             granted.push(licence);
         }
         if row.is_complete() {
             row.entered = 0;
         }
-        let steps = u8::try_from(granted.len()).unwrap_or(u8::MAX);
         let tick = self.tick;
         for licence in granted {
             if !self.licences_mut().award(SeatId::new(seat), licence, round) {

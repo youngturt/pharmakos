@@ -18,6 +18,11 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m4` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- **Research begins** (decisions-log item 324): raise a Proving House at a Stake on the judgement
+  or kin line, and the time that Stake spends online, the challenges its guns pass and a scan's
+  countersign earn proof; at each settlement the proof is entered and the Ledger grants each
+  step it meets.
+
 ## 0.4.0-m4
 
 S4's fourth milestone build (decisions-log items 312 to 322). **Your own Steward drafts your

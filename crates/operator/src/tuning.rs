@@ -192,6 +192,7 @@ struct Threats {
     survey_post: u64,
     resonance_spire: u64,
     sentry: u64,
+    proving_house: u64,
 }
 
 impl Threats {
@@ -223,6 +224,7 @@ impl Threats {
             survey_post: structure("survey_post", structures.survey_post)?,
             resonance_spire: structure("resonance_spire", structures.resonance_spire)?,
             sentry: structure("sentry", structures.sentry)?,
+            proving_house: structure("proving_house", structures.proving_house)?,
         })
     }
 }
@@ -609,6 +611,7 @@ impl Tuning {
             // moves in its arc, which a threat sum does not model and need
             // not until Easy plans around arcs.
             Asset::Structure(StructureKind::Sentry) => t.sentry,
+            Asset::Structure(StructureKind::ProvingHouse) => t.proving_house,
         }
     }
 

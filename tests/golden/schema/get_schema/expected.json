@@ -562,6 +562,9 @@
         },
         "cable_to": {
           "$ref": "#/$defs/BeaconRef"
+        },
+        "line": {
+          "$ref": "#/$defs/StudyLine"
         }
       }
     },
@@ -2828,6 +2831,22 @@
         },
         "turn": {
           "$ref": "#/$defs/InstallRoteRow.Turn"
+        },
+        "reline": {
+          "$ref": "#/$defs/InstallRoteRow.Reline"
+        }
+      }
+    },
+    "InstallRoteRow.Reline": {
+      "type": "object",
+      "description": "gp.v1.InstallRoteRow.Reline",
+      "additionalProperties": false,
+      "properties": {
+        "house": {
+          "$ref": "#/$defs/Voxel"
+        },
+        "line": {
+          "$ref": "#/$defs/StudyLine"
         }
       }
     },
@@ -3893,7 +3912,8 @@
         "VOUCH",
         "COMMISSION",
         "STRIKE",
-        "UNDERWRITE"
+        "UNDERWRITE",
+        "SCAN"
       ]
     },
     "ProtectedAsset": {
@@ -4357,6 +4377,15 @@
           "type": "string"
         }
       }
+    },
+    "StudyLine": {
+      "type": "string",
+      "description": "`gp.v1.StudyLine`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "STUDY_LINE_UNSPECIFIED",
+        "JUDGEMENT",
+        "KIN"
+      ]
     },
     "SurveySettings": {
       "type": "object",

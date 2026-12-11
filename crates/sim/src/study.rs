@@ -121,6 +121,10 @@ pub struct RampStep {
     pub pace: u64,
 }
 
+/// How many reasons [`StudyDrop`] counts: one counter each.
+const STUDY_DROPS: usize = 13;
+const _: () = assert!(StudyDrop::ALL.len() == STUDY_DROPS);
+
 /// The most steps the log's ramp may have: a table with more is refused at
 /// load. A bound on the rules text, not on play.
 pub const MAX_RAMP_STEPS: usize = 16;
@@ -129,8 +133,10 @@ pub const MAX_RAMP_STEPS: usize = 16;
 /// (`study.md` section 3.9's rules door).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StudyRows {
+    /// The ramp's steps; the first, at 0 ticks, always holds (the load
+    /// refuses a ramp that starts later), and `later_steps` of the rest.
     ramp: [RampStep; MAX_RAMP_STEPS],
-    ramp_len: usize,
+    later_steps: usize,
     witness_pace: u64,
     witness_after_ticks: u64,
     challenge_proof: u64,
@@ -280,7 +286,7 @@ impl StudyRows {
         })?;
         Ok(StudyRows {
             ramp,
-            ramp_len: study.ramp_after_ms.len(),
+            later_steps: study.ramp_after_ms.len().saturating_sub(1),
             witness_pace: positive("study.witness_pace", study.witness_pace)?,
             witness_after_ticks: whole_ticks("study.witness_after_ms", study.witness_after_ms)?,
             challenge_proof: positive("study.challenge_proof", study.challenge_proof)?,
@@ -298,19 +304,12 @@ impl StudyRows {
     /// run has one.
     #[must_use]
     pub fn pace(&self, run: u64) -> u64 {
-        self.ramp
-            .get(..self.ramp_len)
-            .unwrap_or(&[])
+        let [first, later @ ..] = &self.ramp;
+        later
             .iter()
+            .take(self.later_steps)
             .take_while(|step| step.after_ticks <= run)
-            .last()
-            .map_or(0, |step| step.pace)
-    }
-
-    /// The ramp's steps.
-    #[must_use]
-    pub fn ramp(&self) -> &[RampStep] {
-        self.ramp.get(..self.ramp_len).unwrap_or(&[])
+            .fold(first.pace, |_, step| step.pace)
     }
 
     /// `study.witness_pace`.
@@ -523,6 +522,7 @@ impl StudyDrop {
         StudyDrop::GrantRefused,
     ];
 
+    /// Its counter's place, below [`STUDY_DROPS`] for every reason.
     const fn slot(self) -> usize {
         match self {
             StudyDrop::HousesFull => 0,
@@ -662,7 +662,7 @@ pub struct StudyTable {
     countersigns_due: Reserved<u32>,
     rooms: Option<StudyRooms>,
     /// What the table could not write, by reason; never hashed or saved.
-    drops: [u64; StudyDrop::ALL.len()],
+    drops: [u64; STUDY_DROPS],
 }
 
 impl StudyTable {
@@ -782,7 +782,10 @@ impl StudyTable {
     /// How many writes were dropped for `reason`.
     #[must_use]
     pub fn dropped(&self, reason: StudyDrop) -> u64 {
-        self.drops.get(reason.slot()).copied().unwrap_or(0)
+        let Some(count) = self.drops.get(reason.slot()) else {
+            return 0;
+        };
+        *count
     }
 
     /// Count one drop. A `u64` of drops is never reached, so the add

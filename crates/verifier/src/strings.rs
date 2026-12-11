@@ -705,7 +705,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "E0524",
         message: "{why}.",
-        beginner: "A Proving House studies one line, judgement or kin, named by its target's                    `line`; no other building takes a line.",
+        beginner: "A Proving House studies one line, judgement or kin, named by its target's `line`; no other building takes a line.",
     },
     Text {
         code: "W0501",
