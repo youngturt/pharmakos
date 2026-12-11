@@ -1928,6 +1928,14 @@ mod tick {
             reads > 0,
             "the Sentry read challenges inside the counted window"
         );
+        assert!(
+            runner
+                .world()
+                .study()
+                .stake(0, sentry_home.raw())
+                .is_some_and(|stake| stake.run > 0),
+            "the House's Stake ran inside the counted window"
+        );
         let launched = lanes.iter().all(|beacon| {
             runner
                 .world()
@@ -1990,6 +1998,18 @@ mod tick {
             "the Stake is underwritten"
         );
         assert!(world.is_guarantor(home));
+        // M5's research: a Proving House on the judgement line beside it, so
+        // every counted tick runs the study pass (the run, the bench's pace,
+        // the witnesses) and the Sentry's challenges are credited.
+        let house = world.standing_point([mid_x - 8, mid_y - 6, 0]);
+        world
+            .raise_house(
+                SeatId::new(0),
+                home,
+                house,
+                pharmakos_sim::study::Line::Judgement,
+            )
+            .expect("a House");
     }
 
     /// The served walk "nearest" ranks by, and the estimator's clear queries

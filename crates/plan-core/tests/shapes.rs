@@ -603,6 +603,7 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
             ("wall", true, false),
             ("sentry", true, false),
             ("cable", true, false),
+            ("proving_house", true, false),
         ]
     );
     // Each answer is the verifier's: a Build target of each kind its table

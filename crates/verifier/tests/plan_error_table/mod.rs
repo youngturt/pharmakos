@@ -85,6 +85,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::WallBoxOffAWall { .. } => ("WallBoxOffAWall", Row::Refused(&["E0509"])),
         PlanError::CableToOffACable { .. } => ("CableToOffACable", Row::Refused(&["E0518"])),
         PlanError::CableEnds(_) => ("CableEnds", Row::Refused(&["E0519", "E0101"])),
+        PlanError::HouseLine(_) => ("HouseLine", Row::Refused(&["E0524"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
             ("RepairThresholdOutOfRange", Row::Refused(&["E0501"]))
@@ -128,7 +129,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 47;
+pub(crate) const VARIANTS: usize = 48;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -214,6 +215,10 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0522_a_sentry_reading_its_reach",
         "e0518_a_far_end_on_a_target_that_is_not_a_cable",
         "e0519_a_cable_joining_one_stake",
+        "e0524_a_proving_house_with_no_line",
+        "e0524_a_line_on_a_target_that_is_no_house",
+        "e0524_a_reline_with_no_line",
+        "e0018_a_study_line_this_build_does_not_name",
     ]
     .into_iter()
     .map(|name| (name.to_owned(), case(name)))
@@ -301,6 +306,7 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             blueprint: String::new(),
         },
         PlanError::CableEnds(""),
+        PlanError::HouseLine(""),
         PlanError::AreaInsideOut,
         PlanError::RepairThresholdOutOfRange { found: 0 },
         PlanError::WallWithoutBox,
@@ -380,6 +386,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::WallBoxOffAWall { .. }
         | PlanError::CableToOffACable { .. }
         | PlanError::CableEnds(_)
+        | PlanError::HouseLine(_)
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

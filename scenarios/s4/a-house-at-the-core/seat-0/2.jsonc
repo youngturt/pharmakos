@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Round 2 of a-house-at-the-core.scenario.jsonc: the Ledger entered the core
+// at round 1's settlement, so the commander vouches it, which brings the
+// Stake online and starts its run; then, once the run has gathered proof,
+// scans it, the countersign.
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "Vouch and countersign", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "vouch",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"press": {"kind": "VOUCH"}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}},
+      {"label": "let the run gather", "hold": {"ms": 30000}},
+      {"label": "countersign",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"press": {"kind": "SCAN"}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}}
+    ],
+    "handlers": []
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

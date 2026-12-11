@@ -896,9 +896,14 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // and the note. The chains that moved with `gun1` moved for the lane's
     // own reasons (every gun on cards, the core's gun stood down at a
     // match's start, decisions-log item 303), which its pull request lists.
+    // It moved from 7418825d75841a16 with revision 16 (M5's `study0`;
+    // decisions-log item 324): `structures.proving_house`, the `study`
+    // and `scan` blocks, and the note. A chain moves for it only where a
+    // seat raises a House or scans, which this file's golden match does
+    // not.
     assert_eq!(
         hex(rules().rules_hash()),
-        "7418825d75841a16",
+        "986f8c7cab19643c",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }
@@ -1649,7 +1654,7 @@ fn the_wire_ids_of_the_new_enums_are_dense_and_unique() {
         assert_eq!(UnitKind::from_id(kind.id()), Some(kind));
     }
     let structures: Vec<u8> = StructureKind::ALL.iter().map(|k| k.id()).collect();
-    assert_eq!(structures, (1..=8).collect::<Vec<u8>>());
+    assert_eq!(structures, (1..=9).collect::<Vec<u8>>());
     for kind in StructureKind::ALL {
         assert_eq!(StructureKind::from_id(kind.id()), Some(kind));
     }

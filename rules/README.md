@@ -233,6 +233,22 @@ section 7; decisions-log item 314) adds one row and moves no other value:
 priced as the vouch is. The row moves `rules_hash`, and every `report_hash`
 golden and the nightly result's with it.
 
+Revision 16 (M5, research; S4's plan, section 8.7, `study0`;
+`docs/design/study.md`, sections 3.2, 3.3, 3.8, 3.9 and 5; decisions-log item
+324) adds rows and moves no other value: `structures.proving_house` (300 `$`,
+400 HP, 2 kW, sight 8), the House that studies a line; the `study` block,
+`study.md` section 3.9's illustrative rows written in game milliseconds where
+that section counts ticks (the ramp's steps at 0, 60, 180 and 480 seconds of
+the run, paces 1 to 4; `witness_pace` 1 after `witness_after_ms` 30 000;
+`challenge_proof` 1 200, `countersign_proof` 600, `clean_book_proof` 1 200;
+the judgement line's four thresholds 4 800, 7 200, 14 400 and 21 600, and the
+kin line's one, 7 200, its second step arriving with sensing); and
+`scan.base_ms` 3 000. Every time loads only as a whole number of ticks
+(`scan.base_ms` a positive one), the ramp only rising from 0 with a pace of
+at least 1, and each line only with its build's count of rising steps. Each
+is a PLACEHOLDER, the owner's at S4's stage demo. The rows move `rules_hash`;
+no chain moves until a seat raises a House or scans.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over

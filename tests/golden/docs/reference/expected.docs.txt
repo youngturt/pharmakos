@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-161 messages. A field's name is the one the canonical form writes, which is
+164 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -179,6 +179,7 @@ gp.v1.BuildTarget
   order                        4   uint32
   wall_box                     5   gp.v1.Area
   cable_to                     6   gp.v1.BeaconRef
+  line                         7   gp.v1.BuildTarget.Line
 
 gp.v1.BuiltinMandate
   builtin_id                   1   string
@@ -353,6 +354,11 @@ gp.v1.InitialSettings
 gp.v1.InstallRoteRow
   rote                         1   gp.v1.Rote
   turn                         2   gp.v1.InstallRoteRow.Turn
+  reline                       3   gp.v1.InstallRoteRow.Reline
+
+gp.v1.InstallRoteRow.Reline
+  house                        1   gp.v1.Voxel
+  line                         2   gp.v1.BuildTarget.Line
 
 gp.v1.InstallRoteRow.Turn
   tower                        1   gp.v1.Voxel
@@ -561,6 +567,8 @@ gp.v1.RulesTable
   materials                    26  gp.v1.RulesTable.Materials
   pathing                      27  gp.v1.RulesTable.Pathing
   licences                     28  gp.v1.RulesTable.Licences
+  study                        29  gp.v1.RulesTable.Study
+  scan                         30  gp.v1.RulesTable.Scan
 
 gp.v1.RulesTable.Beacon
   sphere_radius_voxels         1   uint32
@@ -707,6 +715,9 @@ gp.v1.RulesTable.Power
   beacon_base_draw_kw          7   uint32
   reserved 8 to 15
 
+gp.v1.RulesTable.Scan
+  base_ms                      1   uint32
+
 gp.v1.RulesTable.StructureKind
   oneof: _idle_draw_kw
   cost_dollars                 1   uint32
@@ -734,6 +745,18 @@ gp.v1.RulesTable.Structures
   cable_cost_per_voxel         15  uint32
   cable_ms_per_voxel           16  uint32
   mark_ms                      17  uint32
+  proving_house                18  gp.v1.RulesTable.StructureKind
+
+gp.v1.RulesTable.Study
+  ramp_after_ms                1   repeated uint32
+  ramp_pace                    2   repeated uint32
+  witness_pace                 3   uint32
+  witness_after_ms             4   uint32
+  challenge_proof              5   uint32
+  countersign_proof            6   uint32
+  clean_book_proof             7   uint32
+  judgement_thresholds         8   repeated uint32
+  kin_thresholds               9   repeated uint32
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -964,7 +987,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-29 of them. JSON spells an enum by value name.
+30 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -1004,6 +1027,11 @@ gp.v1.BuildSettings.Terraform
   FILL                             2
   DIG                              3
   BOTH                             4
+
+gp.v1.BuildTarget.Line
+  LINE_UNSPECIFIED                 0
+  JUDGEMENT                        1
+  KIN                              2
 
 gp.v1.ByRichness.Richness
   RICHNESS_UNSPECIFIED             0
@@ -1065,6 +1093,11 @@ gp.v1.InterfaceRow.QuartermasterPriority
 gp.v1.Licence
   LICENCE_UNSPECIFIED              0
   RESONANCE_SPIRE                  1
+  ARMING                           2
+  CLEAR_LINE                       3
+  CLEAR_BLAST                      4
+  TARGET_CHOICE                    5
+  KIN_TAG                          6
 
 gp.v1.MandateSettings.Roe
   ROE_UNSPECIFIED                  0
@@ -1107,6 +1140,7 @@ gp.v1.PressRow.Kind
   COMMISSION                       2
   STRIKE                           3
   UNDERWRITE                       4
+  SCAN                             5
 
 gp.v1.RulesTable.Match.FirstRound
   FIRST_ROUND_UNSPECIFIED          0
@@ -1141,7 +1175,7 @@ gp.v1.StewardPool.Order
 
 ## Diagnostics
 
-148 codes. A code is language-neutral, append-only and never
+149 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1569,6 +1603,10 @@ E0522  ERROR  settings and recycle  raised at: structure
 E0523  ERROR  settings and recycle  raised at: semantics
   `{id}` holds no hand vouch, and {why}, so an underwrite there fails; a Stake pledges surety only once the commander has vouched for it by hand.
   Your commander has to vouch for a Stake by hand before underwriting it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the underwrite, or underwrite it in a later round.
+
+E0524  ERROR  settings and recycle  raised at: structure
+  {why}.
+  A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

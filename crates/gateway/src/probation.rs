@@ -212,8 +212,9 @@ impl Memo {
     /// brownout order shedding it) is the shortfall; a beacon reaching zero hit
     /// points (`beacon_destroyed`) is the dark Stake, a different event, so the
     /// two never fire on one; the commander's death (`commander_died`) is the
-    /// first death; a licence the Ledger awards (`licence_awarded`) is the
-    /// first licence; and a gun opening fire (`fired_on_card`) on a unit of
+    /// first death; the Resonance Spire's licence (`licence_awarded`, whose
+    /// value names it) is the first licence, since the memo tells how the
+    /// Spire's was earned, and a research licence (M5) sends none; and a gun opening fire (`fired_on_card`) on a unit of
     /// its own seat, which the event's value names
     /// ([`crate::strings::CardFire`]), or a shell's blast holding the seat's
     /// own (`blast_hit_own`, M3; decisions-log item 301 (4)), is the friendly
@@ -227,7 +228,12 @@ impl Memo {
             EventKind::BeaconBrownedOut => Some(Memo::PowerShortfall),
             EventKind::BeaconDestroyed => Some(Memo::DarkStake),
             EventKind::CommanderDied => Some(Memo::FirstDeath),
-            EventKind::LicenceAwarded => Some(Memo::FirstLicence),
+            EventKind::LicenceAwarded
+                if event.value
+                    == i64::from(i32::from(pharmakos_proto::gp::v1::Licence::ResonanceSpire)) =>
+            {
+                Some(Memo::FirstLicence)
+            }
             EventKind::FiredOnCard
                 if crate::strings::CardFire::of(event.value).target_seat
                     == i64::from(seat.raw()) =>
@@ -309,6 +315,42 @@ mod tests {
                 Memo::parse(other).expect_err("not a memo").code(),
                 Code::InvalidArgument,
                 "{other}"
+            );
+        }
+    }
+
+    /// M5: only the Spire's licence sends the first-licence memo, whose words
+    /// are the Spire's; a research licence the Ledger grants sends none.
+    #[test]
+    fn only_the_spires_licence_is_the_first_licence() {
+        use pharmakos_proto::gp::v1::Licence;
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::math::quantity::Tick;
+        use pharmakos_sim::tables::SeatId;
+        let awarded = |licence: Licence| Event {
+            tick: Tick::new(4),
+            seq: 0,
+            kind: EventKind::LicenceAwarded,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: None,
+            value: i64::from(i32::from(licence)),
+        };
+        assert_eq!(
+            Memo::triggered_by(&awarded(Licence::ResonanceSpire), SeatId::new(0)),
+            Some(Memo::FirstLicence)
+        );
+        for licence in [
+            Licence::Arming,
+            Licence::ClearLine,
+            Licence::ClearBlast,
+            Licence::TargetChoice,
+            Licence::KinTag,
+        ] {
+            assert_eq!(
+                Memo::triggered_by(&awarded(licence), SeatId::new(0)),
+                None,
+                "{licence:?}"
             );
         }
     }

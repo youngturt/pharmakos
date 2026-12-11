@@ -3473,6 +3473,9 @@ const CARRIES: &[(&str, Carries)] = &[
     // A machine that runs a rote, so a name the catalogue resolves.
     ("E0522", Carries::Engine),
     ("E0523", Carries::Engine),
+    // The reason is the engine's: the blueprint is named only as
+    // `proving_house`, never as the player wrote it.
+    ("E0524", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

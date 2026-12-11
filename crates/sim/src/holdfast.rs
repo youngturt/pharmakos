@@ -294,15 +294,22 @@ pub enum Press {
     Strike,
     /// The underwrite: a guarantor's pledge (M4, surety).
     Underwrite,
+    /// The scan: the commander looks into its own Stake (M5;
+    /// `docs/design/study.md`, section 3.8). It writes no bit of the
+    /// record: at an online Stake not yet countersigned this Push it is the
+    /// commander's countersign ([`crate::study`]), and anywhere else it
+    /// commits and changes nothing.
+    Scan,
 }
 
 impl Press {
     /// Every kind, in ascending id order.
-    pub const ALL: [Press; 4] = [
+    pub const ALL: [Press; 5] = [
         Press::Vouch,
         Press::Commission,
         Press::Strike,
         Press::Underwrite,
+        Press::Scan,
     ];
 
     /// The `gp.v1.PressRow.Kind` wire value.
@@ -313,6 +320,7 @@ impl Press {
             Press::Commission => 2,
             Press::Strike => 3,
             Press::Underwrite => 4,
+            Press::Scan => 5,
         }
     }
 
@@ -326,13 +334,15 @@ impl Press {
     }
 
     /// The bit of the pressed record the press writes: sets for a vouch, a
-    /// commission and an underwrite, clears for a strike.
+    /// commission and an underwrite, clears for a strike; none for a scan,
+    /// which leaves the record as it is.
     #[must_use]
     pub const fn bit(self) -> u8 {
         match self {
             Press::Vouch => Pressed::VOUCHED,
             Press::Commission | Press::Strike => Pressed::COMMISSIONED,
             Press::Underwrite => Pressed::UNDERWRITTEN,
+            Press::Scan => 0,
         }
     }
 
@@ -342,6 +352,7 @@ impl Press {
         match self {
             Press::Vouch | Press::Commission | Press::Underwrite => record | self.bit(),
             Press::Strike => record & !self.bit(),
+            Press::Scan => record,
         }
     }
 
@@ -940,6 +951,7 @@ mod tests {
                     Press::Commission => "COMMISSION",
                     Press::Strike => "STRIKE",
                     Press::Underwrite => "UNDERWRITE",
+                    Press::Scan => "SCAN",
                 }),
                 "the sim's press and the wire's kind share an id"
             );

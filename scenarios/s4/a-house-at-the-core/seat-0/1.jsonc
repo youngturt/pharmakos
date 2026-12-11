@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Round 1 of a-house-at-the-core.scenario.jsonc: a Build row names a Proving
+// House on the judgement line at the core. The core is not yet entered in the
+// Ledger's books, so no vouch is pressed this round.
+{
+  "schema_version": {"major": 1, "minor": 0},
+  "meta": {"title": "A House at the core", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {"label": "raise",
+        "interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+          {"add_build_target": {"target":
+            {"blueprint_id": "proving_house", "anchor": {"voxel": {"x": 362, "y": 30, "z": 36}},
+             "line": "JUDGEMENT"}}}
+        ]},
+        "timeout_ms": 60000, "on_fail": {"action": "SKIP"}}
+    ],
+    "handlers": []
+  },
+  "fallback": {"hold": {"at": {"safest": {}}}}
+}

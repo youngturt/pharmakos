@@ -1,0 +1,33 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "E0524",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/install_rote/reline/line",
+      "message": "a reline names the line it sets.",
+      "beginner": "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    }
+  ],
+  "report_hash": "b+g7gUTdA3A=",
+  "rules_hash": "mG+MfKsZZDw=",
+  "plan_fingerprint": "4zZdgBz5Cq0=",
+  "verifier_version": "0.1.0-s4.12",
+  "size_units": 2,
+  "size_budget": 128
+}
+

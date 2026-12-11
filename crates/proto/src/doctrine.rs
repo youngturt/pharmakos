@@ -977,7 +977,15 @@ fn reading_of(
         Some(situation_reading::Reading::SightingsStale(_)) => Ok(Reading::SightingsStale),
         Some(situation_reading::Reading::LicenceHeld(held)) => match named(held.licence, place)? {
             gp::Licence::ResonanceSpire => Ok(Reading::SpireLicence),
-            gp::Licence::Unspecified => Err(refused.clone()),
+            // M5's algs and part (decisions-log item 324): no doctrine reads
+            // one until Easy's study cards (`study3`) give the reading a
+            // meaning, so a card naming one is refused, never read as false.
+            gp::Licence::Arming
+            | gp::Licence::ClearLine
+            | gp::Licence::ClearBlast
+            | gp::Licence::TargetChoice
+            | gp::Licence::KinTag
+            | gp::Licence::Unspecified => Err(refused.clone()),
         },
         Some(situation_reading::Reading::Treasury(treasury)) => {
             Ok(Reading::Treasury(compare(treasury.dollars.as_ref())?))

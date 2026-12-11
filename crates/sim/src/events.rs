@@ -558,6 +558,47 @@ pub enum EventKind {
     /// a ward by the `stake_vouched` line, and neither by this one. Private
     /// to the seat.
     WardDropped,
+    /// The Ledger's clean book (M5; `docs/design/study.md`, section 3.3): at
+    /// the settlement, a Stake that was online at least one tick of the Push
+    /// and never in doubt added `study.clean_book_proof` kept proof to each
+    /// of its benches. `seat` the Stake's seat, `subject` the beacon, `at`
+    /// its place, and `value` the proof each bench gained. A Stake with no
+    /// bench is told nothing. Emitted at the settlement, before the seat's
+    /// `proof_entered` lines. Private to the seat.
+    BookClean,
+    /// A challenge passed (M5; `study.md`, section 3.3): a machine homed to
+    /// an online Stake with a bench fired on a contact that had not
+    /// answered its challenge, on a beat when none of its shots hit one of
+    /// its seat's own; once per machine per stranger per Push. `seat` the
+    /// machine's seat, `subject` the machine, `at` the Stake's place, and
+    /// `value` the stranger's raw asset id ([`crate::knowledge::AssetId`]) in
+    /// bits 0-31, and in bit 32 whether the proof was kept (the Stake was
+    /// witnessed) rather than loose. Each of the Stake's benches gained
+    /// `study.challenge_proof`. Private to the seat.
+    ChallengePassed,
+    /// The commander's countersign (M5; `study.md`, sections 3.3 and 3.8):
+    /// a scan of an online Stake not yet countersigned this Push. Each
+    /// bench moved its loose proof to kept and gained
+    /// `study.countersign_proof` kept. `seat`, `subject` and `at` as
+    /// `book_clean`'s, and `value` the proof moved and gained over every
+    /// bench together, in bits 0-62. A Stake with no bench is countersigned
+    /// with a value of 0. Private to the seat.
+    StakeCountersigned,
+    /// The Ledger entered a seat's proof on a line at the settlement (M5;
+    /// `study.md`, section 3.3): its banked proof and every bench's kept and
+    /// loose. `seat` the seat; `value` the line's id
+    /// ([`crate::study::Line::id`]) in bits 0-7, how many steps the Ledger
+    /// granted by it in bits 8-15 (each also told by its own
+    /// `licence_awarded`), and the proof entered in bits 16-62. A line that
+    /// entered nothing is told nothing. Private to the seat.
+    ProofEntered,
+    /// A bench went (M5; `study.md`, section 3.3): the last finished House
+    /// on its line at its Stake fell, was recycled or was set to another
+    /// line. Its kept proof is banked for the seat's line until the
+    /// settlement and its loose proof is lost. `seat`, `subject` and `at` as
+    /// `book_clean`'s; `value` the line's id in bits 0-7 and the loose proof
+    /// lost in bits 8-62. Private to the seat.
+    BenchLost,
 }
 
 /// Where a `fired_on_card` value writes its machine ([`machine_bits`]).
@@ -592,7 +633,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 80] = [
+    pub const ALL: [EventKind; 85] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -673,6 +714,11 @@ impl EventKind {
         EventKind::StakeUnderwritten,
         EventKind::WardCovered,
         EventKind::WardDropped,
+        EventKind::BookClean,
+        EventKind::ChallengePassed,
+        EventKind::StakeCountersigned,
+        EventKind::ProofEntered,
+        EventKind::BenchLost,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -761,6 +807,11 @@ impl EventKind {
             EventKind::StakeUnderwritten => 79,
             EventKind::WardCovered => 80,
             EventKind::WardDropped => 81,
+            EventKind::BookClean => 82,
+            EventKind::ChallengePassed => 83,
+            EventKind::StakeCountersigned => 84,
+            EventKind::ProofEntered => 85,
+            EventKind::BenchLost => 86,
         }
     }
 
@@ -848,6 +899,11 @@ impl EventKind {
             79 => Some(EventKind::StakeUnderwritten),
             80 => Some(EventKind::WardCovered),
             81 => Some(EventKind::WardDropped),
+            82 => Some(EventKind::BookClean),
+            83 => Some(EventKind::ChallengePassed),
+            84 => Some(EventKind::StakeCountersigned),
+            85 => Some(EventKind::ProofEntered),
+            86 => Some(EventKind::BenchLost),
             _ => None,
         }
     }
@@ -938,6 +994,11 @@ impl EventKind {
             EventKind::StakeUnderwritten => "stake_underwritten",
             EventKind::WardCovered => "ward_covered",
             EventKind::WardDropped => "ward_dropped",
+            EventKind::BookClean => "book_clean",
+            EventKind::ChallengePassed => "challenge_passed",
+            EventKind::StakeCountersigned => "stake_countersigned",
+            EventKind::ProofEntered => "proof_entered",
+            EventKind::BenchLost => "bench_lost",
         }
     }
 

@@ -374,6 +374,9 @@ pub struct InterfaceTimes {
     press_commission: i32,
     press_strike: i32,
     press_underwrite: i32,
+    /// A scan's base time, `scan.base_ms` (M5): what a scan that finds
+    /// nothing takes, and all a scan takes until tampering gives it depth.
+    press_scan: i32,
 }
 
 impl InterfaceTimes {
@@ -443,6 +446,7 @@ impl InterfaceTimes {
                 "interface_times.press_underwrite_ms",
                 times.press_underwrite_ms,
             )?,
+            press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
         })
     }
 
@@ -668,6 +672,9 @@ pub enum Row {
         /// 247), and the way it is to face: `None` on a row that only
         /// installs.
         turn: Option<([i16; 3], QuarterTurns)>,
+        /// The Proving House to reline, by a voxel of its column, and the
+        /// line it is to study (M5): `None` on a row that does not reline.
+        reline: Option<([i16; 3], crate::study::Line)>,
     },
     /// Press the commander's key to the beacon's key-core -- the press's own
     /// time, `interface_times.press_vouch_ms` for a vouch (S4's slice 2;
@@ -723,6 +730,7 @@ impl Row {
                 crate::holdfast::Press::Commission => i64::from(times.press_commission),
                 crate::holdfast::Press::Strike => i64::from(times.press_strike),
                 crate::holdfast::Press::Underwrite => i64::from(times.press_underwrite),
+                crate::holdfast::Press::Scan => i64::from(times.press_scan),
             },
             Row::Settings {
                 fields, targets, ..
@@ -1554,6 +1562,7 @@ fn compile_row(
                 Ok(gp::v1::press_row::Kind::Commission) => crate::holdfast::Press::Commission,
                 Ok(gp::v1::press_row::Kind::Strike) => crate::holdfast::Press::Strike,
                 Ok(gp::v1::press_row::Kind::Underwrite) => crate::holdfast::Press::Underwrite,
+                Ok(gp::v1::press_row::Kind::Scan) => crate::holdfast::Press::Scan,
                 Ok(gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     return Err(PlanError::UnsetEnum("press.kind"));
                 }
@@ -1584,7 +1593,7 @@ fn compile_row(
 /// a turn without its tower, with a tower off the map or with a rotation
 /// past three quarter turns.
 fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
-    if install.rote.is_none() && install.turn.is_none() {
+    if install.rote.is_none() && install.turn.is_none() && install.reline.is_none() {
         return Err(PlanError::MissingBlock("install_rote.rote"));
     }
     let mut machine = crate::rote::Machine::Structure(crate::tables::StructureKind::Sentry);
@@ -1637,10 +1646,29 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
         }
         None => None,
     };
+    let reline = match install.reline.as_ref() {
+        Some(reline) => {
+            let house = reline
+                .house
+                .as_ref()
+                .ok_or(PlanError::MissingBlock("reline.house"))?;
+            if gp::v1::build_target::Line::try_from(reline.line).is_err() {
+                return Err(PlanError::UnknownEnum {
+                    field: "reline.line",
+                    value: reline.line,
+                });
+            }
+            let line = crate::study::Line::of_wire(reline.line)
+                .ok_or(PlanError::HouseLine("a reline names the line it sets"))?;
+            Some((names.voxel(house)?, line))
+        }
+        None => None,
+    };
     Ok(Row::InstallRote {
         machine,
         cards,
         turn,
+        reline,
     })
 }
 
@@ -2224,6 +2252,21 @@ fn compile_build_target(
             blueprint: target.blueprint_id.clone(),
         });
     }
+    // A line's number this build does not name is refused as every unknown
+    // enum is (the verifier's E0018), before what the line is asked.
+    if gp::v1::build_target::Line::try_from(target.line).is_err() {
+        return Err(PlanError::UnknownEnum {
+            field: "line",
+            value: target.line,
+        });
+    }
+    // A line is a Proving House target's alone (M5), refused elsewhere as a
+    // far end off a cable is (the verifier's E0524).
+    if target.line != 0 && target.blueprint_id != "proving_house" {
+        return Err(PlanError::HouseLine(
+            "only a `proving_house` target names a `line`",
+        ));
+    }
     if target.blueprint_id == "cable" {
         return compile_cable_target(target);
     }
@@ -2235,9 +2278,20 @@ fn compile_build_target(
         // S4's slice 1: the tower that runs a rote. Its rotation is the way
         // it faces (`BuildTarget.rotation_quarter_turns`).
         "sentry" => crate::tables::StructureKind::Sentry,
+        // M5: the House that studies a line (`BuildTarget.line`).
+        "proving_house" => crate::tables::StructureKind::ProvingHouse,
         _ => {
             return Err(REFUSE_BUILD_BLUEPRINT.error());
         }
+    };
+    let line = if blueprint == crate::tables::StructureKind::ProvingHouse {
+        Some(
+            crate::study::Line::of_wire(target.line).ok_or(PlanError::HouseLine(
+                "a `proving_house` target names its `line`",
+            ))?,
+        )
+    } else {
+        None
     };
     let rotation =
         QuarterTurns::new(target.rotation_quarter_turns).ok_or(PlanError::RotationOutOfRange {
@@ -2255,6 +2309,7 @@ fn compile_build_target(
         build: BuildOrder {
             order: target.order,
             rotation,
+            line,
         },
         wall,
     })
@@ -2288,6 +2343,7 @@ fn compile_cable_target(target: &gp::v1::BuildTarget) -> Result<Target, PlanErro
         build: BuildOrder {
             order: target.order,
             rotation: QuarterTurns::NONE,
+            line: None,
         },
         wall: None,
     })
@@ -3320,6 +3376,11 @@ pub enum PlanError {
     /// different Stakes of the seat's own named by `b_NN`, or a turned cable
     /// (S4's slice 3; the verifier's E0519). Says which.
     CableEnds(&'static str),
+    /// A Build target's `line` or an install row's `reline` that breaks
+    /// M5's rule: a `line` on a target that is not a `proving_house`, a
+    /// `proving_house` target with no line, or a reline that names none
+    /// (the verifier's E0524). Says which.
+    HouseLine(&'static str),
     /// An area whose `min` exceeds its `max` in x or y: a box that holds no
     /// column (the verifier's E0406 at plan time).
     AreaInsideOut,
@@ -3708,7 +3769,9 @@ impl core::fmt::Display for PlanError {
                 f,
                 "`{id}` is not a feature name of the `vent_<x>_<y>` or `seam_<x>_<y>` form"
             ),
-            PlanError::CableEnds(why) | PlanError::MisplacedTarget(why) => write!(f, "{why}"),
+            PlanError::CableEnds(why)
+            | PlanError::MisplacedTarget(why)
+            | PlanError::HouseLine(why) => write!(f, "{why}"),
             PlanError::UnknownBeacon(id) => {
                 write!(
                     f,

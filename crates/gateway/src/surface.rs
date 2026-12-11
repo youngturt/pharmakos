@@ -3429,6 +3429,12 @@ impl Surface {
             | EventKind::StakeUnderwritten
             | EventKind::WardCovered
             | EventKind::WardDropped
+            // M5: research is its seat's alone, as its licences are.
+            | EventKind::BookClean
+            | EventKind::ChallengePassed
+            | EventKind::StakeCountersigned
+            | EventKind::ProofEntered
+            | EventKind::BenchLost
             // M3: a blast that hit the seat's own is its seat's alone, as its
             // friendly fire is (decisions-log item 301 (4)).
             | EventKind::BlastHitOwn => event.seat.map(Audience::Private).ok_or_else(|| {
@@ -6187,9 +6193,13 @@ mod tests {
         //
         // Plus M4's three, `stake_underwritten`, `ward_covered` and
         // `ward_dropped` (decisions-log item 314 (4)): a seat's own surety.
+        //
+        // Plus M5's five, `book_clean`, `challenge_passed`,
+        // `stake_countersigned`, `proof_entered` and `bench_lost`
+        // (decisions-log item 324 (11)): a seat's own research.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),

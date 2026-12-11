@@ -848,6 +848,14 @@
     "beginner": "Your commander has to vouch for a Stake by hand before underwriting it, and can vouch only for a Stake the Ledger has entered, at the end of a round. Add the vouch before the underwrite, or underwrite it in a later round."
   },
   {
+    "code": "E0524",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "{why}.",
+    "beginner": "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",

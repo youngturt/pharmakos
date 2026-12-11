@@ -145,13 +145,14 @@ use crate::scope::{Ownership, Scope};
 /// a match on it and the strings go away.
 ///
 /// PLACEHOLDER: the blueprint catalogue as a typed list rather than strings — owner, S4, with licences.
-const BLUEPRINTS: [(&str, StructureKind); 6] = [
+const BLUEPRINTS: [(&str, StructureKind); 7] = [
     ("generator", StructureKind::Generator),
     ("autocannon", StructureKind::Autocannon),
     ("mortar", StructureKind::Mortar),
     ("survey_post", StructureKind::SurveyPost),
     ("resonance_spire", StructureKind::ResonanceSpire),
     ("sentry", StructureKind::Sentry),
+    ("proving_house", StructureKind::ProvingHouse),
 ];
 
 /// The one blueprint priced per voxel rather than per structure: a `wall`
@@ -366,7 +367,7 @@ impl std::error::Error for ProjectionError {}
 pub struct Prices {
     beacon: Cost,
     scout: Cost,
-    structures: [Cost; 6],
+    structures: [Cost; BLUEPRINTS.len()],
     wall_voxel: Money,
     cable_voxel: Money,
     cable_run_most: i64,
@@ -431,6 +432,10 @@ impl Prices {
                 // A cable is priced per voxel of its run, as a wall is.
                 StructureKind::Cable => (None, "structures.cable_cost_per_voxel"),
                 StructureKind::Sentry => (structures.sentry.as_ref(), "structures.sentry"),
+                StructureKind::ProvingHouse => (
+                    structures.proving_house.as_ref(),
+                    "structures.proving_house",
+                ),
             };
             let found = found.ok_or(RulesGap::MissingBlock(field))?;
             Ok(Cost {
@@ -447,14 +452,18 @@ impl Prices {
                 spend: Money::new(i64::from(scout.cost_dollars)),
                 draw: per_unit,
             },
-            structures: [
-                row(StructureKind::Generator)?,
-                row(StructureKind::Autocannon)?,
-                row(StructureKind::Mortar)?,
-                row(StructureKind::SurveyPost)?,
-                row(StructureKind::ResonanceSpire)?,
-                row(StructureKind::Sentry)?,
-            ],
+            // One price per `BLUEPRINTS` row, in its order, so the two
+            // can never differ in length (a House once went unpriced so).
+            structures: {
+                let mut priced = [Cost {
+                    spend: Money::ZERO,
+                    draw: Kw::ZERO,
+                }; BLUEPRINTS.len()];
+                for (slot, (_, kind)) in priced.iter_mut().zip(BLUEPRINTS.iter()) {
+                    *slot = row(*kind)?;
+                }
+                priced
+            },
             wall_voxel: Money::new(i64::from(structures.wall_cost_per_voxel)),
             cable_voxel: Money::new(i64::from(structures.cable_cost_per_voxel)),
             // A run is laid only in the columns of the laying Stake's holding
@@ -1202,6 +1211,7 @@ mod tests {
             order: 0,
             wall_box: None,
             cable_to: None,
+            line: 0,
         }
     }
 
@@ -1279,6 +1289,21 @@ mod tests {
         let cannon =
             project(&playbook(vec![queue("autocannon")]), &scope(), &prices()).expect("priced");
         assert_eq!(cannon.draw_added, Kw::new(0));
+    }
+
+    /// Every blueprint a playbook names is priced from its own row: the
+    /// House (M5's `study0`) once fell off the end of a shorter price list.
+    #[test]
+    fn every_named_blueprint_is_priced_from_its_row() {
+        let prices = prices();
+        for (id, _) in super::BLUEPRINTS {
+            assert!(prices.blueprint(id).is_ok(), "{id}");
+        }
+        assert_eq!(
+            prices.blueprint("proving_house").map(|cost| cost.spend),
+            Ok(Money::new(300)),
+            "the committed House row"
+        );
     }
 
     #[test]

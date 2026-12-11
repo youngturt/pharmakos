@@ -1233,9 +1233,24 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 15,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, and revision 15 the underwrite's time"
+        table.revision, 16,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, and revision 16 M5's study rows"
     );
+    // Revision 16 (M5's `study0`; decisions-log item 324 (3)): the Proving
+    // House, the study block in milliseconds and the scan's time.
+    let house = table
+        .structures
+        .as_ref()
+        .expect("structures")
+        .proving_house
+        .expect("the Proving House's row");
+    assert_eq!(house.cost_dollars, 300);
+    let study = table.study.as_ref().expect("the study block");
+    assert_eq!(study.ramp_after_ms, [0, 60_000, 180_000, 480_000]);
+    assert_eq!(study.ramp_pace, [1, 2, 3, 4]);
+    assert_eq!(study.judgement_thresholds, [4800, 7200, 14_400, 21_600]);
+    assert_eq!(study.kin_thresholds, [7200]);
+    assert_eq!(table.scan.as_ref().expect("the scan block").base_ms, 3000);
     // Revision 15 (M4's `sur0`; decisions-log item 314 (2)): the underwrite
     // press, priced as the vouch is.
     assert_eq!(
@@ -2496,6 +2511,7 @@ fn a_wall_target_round_trips_with_its_box() {
                 min: Some(Voxel { x: 30, y: 40, z: 5 }),
                 max: Some(Voxel { x: 38, y: 40, z: 7 }),
             }),
+            line: 0,
         },
         concat!(
             r#"{"blueprint_id":"wall","anchor":{"voxel":{"x":30,"y":40,"z":5}},"order":2,"#,

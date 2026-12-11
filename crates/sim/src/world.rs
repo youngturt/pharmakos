@@ -44,6 +44,12 @@
 mod cable;
 mod combat;
 mod holdfast;
+mod study;
+
+/// An install row's turn: a voxel of the Sentry's column and its facing.
+pub(crate) type Turn = ([Fx; 3], QuarterTurns);
+/// An install row's reline: a voxel of the House's column and its line (M5).
+pub(crate) type Reline = ([Fx; 3], crate::study::Line);
 pub mod site;
 // The support rule (S2's plan, `fall`): a child of this module so its `impl
 // World` block reaches the edit and damage queues, kept in its own file.
@@ -749,6 +755,11 @@ pub struct World {
     /// S4's slice 3). Hashed state, as a block after the targets' cable
     /// ends, and carried by the snapshot.
     marks: crate::marks::MarkTable,
+    /// Research's state: the Houses' lines, the Stakes' runs, the benches,
+    /// the seats' lines and the challenges credited this Push
+    /// ([`crate::study::StudyTable`]; M5). Hashed state, as a block after the
+    /// marks, and carried by the snapshot.
+    study: crate::study::StudyTable,
     /// Where each unit row stood when this tick opened, with the unit's id:
     /// what a motion sensor compares a unit's place with
     /// ([`World::moved_this_beat`]). Filled by the Broadphase phase from the
@@ -1461,6 +1472,7 @@ pub(crate) struct RestoredTables {
     pub(crate) holdfast: crate::holdfast::HoldfastTable,
     pub(crate) cables: Vec<crate::cable::Cable>,
     pub(crate) marks: Vec<crate::marks::MarkRow>,
+    pub(crate) study: crate::study::StudyParts,
     pub(crate) voxels: VoxelStore,
     pub(crate) chunks: ChunkDigests,
     /// The map's feature table, regenerated with the pristine map rather than
@@ -1744,6 +1756,7 @@ impl World {
             network: crate::cable::Network::default(),
             wards: crate::holdfast::Wards::default(),
             marks: crate::marks::MarkTable::with_room(config.seats),
+            study: crate::study::StudyTable::default(),
             stood_at: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             fire_order: Reserved::with_capacity(armed_rows),
             attackers: Reserved::with_capacity(armed_rows),
@@ -2043,7 +2056,20 @@ impl World {
         self.network.reserve(self.beacon_limit, cables);
         self.wards.reserve(self.beacon_limit);
         self.marks.reserve_for(self.seats.len());
+        self.study.reserve(self.study_rooms());
         self.reserve_route_zones();
+    }
+
+    /// The study table's rooms, as the world states them
+    /// ([`crate::study::rooms_of`]).
+    fn study_rooms(&self) -> crate::study::StudyRooms {
+        crate::study::rooms_of(
+            self.unit_limit,
+            self.beacon_limit,
+            self.seats.len(),
+            STRUCTURE_ROWS,
+            self.shells.room(),
+        )
     }
 
     /// Reserve the route zones for every avoid area and every threat zone,
@@ -3357,6 +3383,18 @@ impl World {
         if let Some(slot) = self.targets.built_mut().get_mut(row) {
             *slot = id;
         }
+        // A Proving House studies its target's line from the tick it is
+        // bought (M5); the target table holds a line on every House row.
+        if kind == StructureKind::ProvingHouse
+            && let Some(line) = self
+                .targets
+                .lines()
+                .get(row)
+                .copied()
+                .and_then(crate::study::Line::from_id)
+        {
+            self.study.set_house(id.raw(), line);
+        }
         let tick = self.tick;
         self.emit(
             tick,
@@ -3413,7 +3451,8 @@ impl World {
             | StructureKind::SurveyPost
             | StructureKind::Wall
             | StructureKind::Sentry
-            | StructureKind::Cable => return Err(StepFailure::NotLicensed),
+            | StructureKind::Cable
+            | StructureKind::ProvingHouse => return Err(StepFailure::NotLicensed),
         };
         if !self.licences.holds(seat, licence) {
             return Err(StepFailure::NotLicensed);
@@ -4529,6 +4568,7 @@ impl World {
             if built.is_some() {
                 self.set_built_at(row, built);
                 self.face_as_its_target(seat, row, built);
+                self.line_as_its_target(row, built);
             } else if entry.wall.is_none()
                 && let Some(adopted) =
                     self.adopt_paused_metered(beacon, (row, anchor), entry.blueprint, meter)
@@ -4541,6 +4581,7 @@ impl World {
                 for old in self.carry.iter_mut().filter(|old| old.built == adopted) {
                     old.kept = true;
                 }
+                self.line_as_its_target(row, adopted);
             }
         }
         // S2-10 (decision 26): an entry the new list dropped recycles what
@@ -5731,9 +5772,8 @@ impl World {
         &mut self,
         seat: SeatId,
         beacon: BeaconId,
-        machine: crate::rote::Machine,
-        cards: &[crate::rote::Card],
-        turn: Option<([Fx; 3], QuarterTurns)>,
+        (machine, cards): (crate::rote::Machine, &[crate::rote::Card]),
+        (turn, reline): (Option<Turn>, Option<Reline>),
         meter: &dyn crate::seams::Meter,
     ) -> Result<(), StepFailure> {
         let turned = match turn {
@@ -5741,6 +5781,17 @@ impl World {
                 self.machine_at(seat, beacon, StructureKind::Sentry, at, meter)
                     .ok_or(StepFailure::NoSuchMachine)?,
                 facing,
+            )),
+            None => None,
+        };
+        // A reline names a House of the beacon's as a turn names a Sentry,
+        // and the row commits whole or not at all: found before anything is
+        // written (M5).
+        let relined = match reline {
+            Some((at, line)) => Some((
+                self.machine_at(seat, beacon, StructureKind::ProvingHouse, at, meter)
+                    .ok_or(StepFailure::NoSuchMachine)?,
+                line,
             )),
             None => None,
         };
@@ -5760,7 +5811,55 @@ impl World {
         if let Some(((target, structure), facing)) = turned {
             self.turn_machine(seat, target, structure, facing);
         }
+        if let Some(((target, structure), line)) = relined {
+            self.reline_house(target, structure, line);
+        }
         Ok(())
+    }
+
+    /// Set the House in the structure row `structure` to study `line`, and
+    /// the Build target in row `target` that raised it, while one holds it,
+    /// so the House and the order that raises it again never disagree (M5).
+    /// The House's bench on its old line goes at the next study pass if no
+    /// other finished House on that line stands at its Stake.
+    fn reline_house(&mut self, target: Option<usize>, structure: usize, line: crate::study::Line) {
+        if let Some(slot) = target.and_then(|target| self.targets.lines_mut().get_mut(target)) {
+            *slot = line.id();
+        }
+        if let Some(id) = self.structures.ids().get(structure).copied() {
+            self.study.set_house(id, line);
+        }
+    }
+
+    /// After a settings edit kept `built` standing for the Build target just
+    /// written in `row`: when that structure is a Proving House and the new
+    /// list names another line than it studies, it is set to it, as a
+    /// Sentry is turned to its target's facing (M5).
+    fn line_as_its_target(&mut self, target: usize, built: StructureId) {
+        let Some(structure) = self
+            .structures
+            .row_of(built)
+            .ok()
+            .map(crate::ids::Row::index)
+        else {
+            return;
+        };
+        if self.structures.kinds().get(structure).copied() != Some(StructureKind::ProvingHouse.id())
+        {
+            return;
+        }
+        let Some(wanted) = self
+            .targets
+            .lines()
+            .get(target)
+            .copied()
+            .and_then(crate::study::Line::from_id)
+        else {
+            return;
+        };
+        if self.study.house_line(built.raw()) != Some(wanted) {
+            self.reline_house(Some(target), structure, wanted);
+        }
     }
 
     /// Turn the machine in the structure row `structure` to `facing`, and
@@ -6645,6 +6744,9 @@ impl World {
             self.settle_keybearer_deaths();
             self.settle_beacon_deaths();
             self.settle_eliminations();
+            // M5: the study pass, once the tick's deaths have settled and
+            // before the segment may close (`study.md` section 3.9).
+            self.study_pass();
             if !self.check_match_end() {
                 self.close_segment_if_over();
             }
@@ -7150,6 +7252,8 @@ impl World {
                 // Spec section 8: "An eliminated seat's licences are voided", on
                 // the tick it is eliminated (S3's plan, E2).
                 self.void_licences(SeatId::new(raw));
+                // And its research with them (M5).
+                self.void_study(SeatId::new(raw));
             }
             index = index.saturating_add(1);
         }
@@ -7312,6 +7416,11 @@ impl World {
             Emission::of(EventKind::RecapOpened).value(i64::from(round)),
         );
         self.settle_ledger();
+        // M5: research's settlement, after the income and before the
+        // licence check (`study.md` section 3.3), so a step the entered
+        // proof meets is granted in this tick's hash and in the snapshot the
+        // next Lull plans against.
+        self.settle_study();
         // The Ledger's licence check, after the income and in seat order
         // (S3's plan, E2), so an award is in this tick's hash and in the
         // frozen snapshot the next Lull plans against, as the income is.
@@ -7754,6 +7863,7 @@ impl World {
         self.cables.encode(enc);
         self.encode_target_cables(enc);
         self.marks.encode(enc);
+        self.encode_study(enc);
     }
 
     /// Each cable target's ends (S4's slice 3;
@@ -8355,6 +8465,18 @@ impl World {
         ) else {
             return false;
         };
+        // The study table is checked into a table of its own rooms before
+        // anything is written, for the same reason (M5).
+        let mut study = crate::study::StudyTable::with_room(crate::study::rooms_of(
+            self.unit_limit,
+            beacon_limit_of(restored.seats.len()),
+            restored.seats.len(),
+            STRUCTURE_ROWS,
+            self.shells.room(),
+        ));
+        if study.restore(&restored.study).is_err() {
+            return false;
+        }
         // The router is restored before anything is written, for the same
         // reason the grid is built first: a file whose route columns disagree
         // must leave the world exactly as it was.
@@ -8439,6 +8561,7 @@ impl World {
         self.holdfast = restored.holdfast;
         self.cables.restore(&restored.cables);
         self.marks.restore(&restored.marks);
+        self.study = study;
         // Every table's room, from the one statement of it
         // ([`World::reserve_table_rooms`]): a table assigned from the file
         // above holds its rows and no room for more.
@@ -10736,7 +10859,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "7418825d75841a16",
+            "986f8c7cab19643c",
             "the committed table's rules hash is the one every golden names"
         );
     }

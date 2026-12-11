@@ -198,6 +198,8 @@ pub(crate) enum StructureKind {
     /// `cable` (S4's slice 3): never drawn as an entity, since a cable is
     /// buried voxels, but a subtype the view's table names.
     Cable,
+    /// `proving_house` (M5's `study0`).
+    ProvingHouse,
 }
 
 /// What an asset of another seat is, as the view names it.
@@ -252,6 +254,7 @@ impl Asset {
                 "wall" => StructureKind::Wall,
                 "sentry" => StructureKind::Sentry,
                 "cable" => StructureKind::Cable,
+                "proving_house" => StructureKind::ProvingHouse,
                 _ => return Err(unknown()),
             }),
             Some("BEACON") => Asset::Beacon,
@@ -1283,6 +1286,16 @@ fn read_templates(wire: &mut Wire<'_, '_>) -> Result<Vec<String>, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// M5: the view's `proving_house` is a structure the operator reads,
+    /// never an answer it refuses as malformed.
+    #[test]
+    fn a_proving_house_is_a_structure_the_operator_reads() {
+        assert_eq!(
+            Asset::of(Some("STRUCTURE"), "proving_house").map_err(|error| error.code),
+            Ok(Some(Asset::Structure(StructureKind::ProvingHouse)))
+        );
+    }
 
     /// **A guarantor is told by a boolean** (M4's `sur3`): absent or `false`
     /// is none, `true` is one, and any other value is refused, never read as

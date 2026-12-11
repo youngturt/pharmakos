@@ -265,6 +265,8 @@ pub struct RulesTable {
     site: crate::site::SiteRows,
     /// The buried cable's rows (S4's slice 3; [`crate::cable::CableRows`]).
     cable: crate::cable::CableRows,
+    /// Research's rows and the scan's time (M5; [`crate::study::StudyRows`]).
+    study: crate::study::StudyRows,
     /// The Attack mandate's rows, typed at load ([`crate::attack::AttackRows`];
     /// S2's `atk`).
     attack: crate::attack::AttackRows,
@@ -369,6 +371,8 @@ struct KindRows {
     /// `structures.sentry_fires_on_own_keybearer` (decisions-log item 229,
     /// point 70, ruled false by the owner; item 237).
     sentry_fires_on_own_keybearer: bool,
+    /// The Proving House's row, `structures.proving_house` (M5), unarmed.
+    proving_house: StructureRow,
     /// A placed beacon's row, `structures.beacon`.
     beacon: StructureRow,
     /// A seat's core's hit points, `beacon.core_hp`; its price is the placed
@@ -536,6 +540,7 @@ impl KindRows {
             resonance_spire: structure("structures.resonance_spire", structures.resonance_spire)?,
             sentry,
             sentry_fires_on_own_keybearer: structures.sentry_fires_on_own_keybearer,
+            proving_house: structure("structures.proving_house", structures.proving_house)?,
             beacon: structure("structures.beacon", structures.beacon)?,
             core_hp: hit_points("beacon.core_hp", beacon.core_hp)?,
             core_weapon: crate::arms::WeaponRow::read(
@@ -883,6 +888,7 @@ impl RulesTable {
             StructureKind::SurveyPost => Some(self.kinds.survey_post),
             StructureKind::ResonanceSpire => Some(self.kinds.resonance_spire),
             StructureKind::Sentry => Some(self.kinds.sentry),
+            StructureKind::ProvingHouse => Some(self.kinds.proving_house),
             StructureKind::Wall | StructureKind::Cable => None,
         }
     }
@@ -934,6 +940,12 @@ impl RulesTable {
     #[must_use]
     pub const fn cable(&self) -> crate::cable::CableRows {
         self.cable
+    }
+
+    /// Research's rows and the scan's time (M5; `study.*` and `scan.*`).
+    #[must_use]
+    pub const fn study(&self) -> &crate::study::StudyRows {
+        &self.study
     }
 
     /// The Attack mandate's rows: the route surcharge, the charge's cut,
@@ -1128,6 +1140,7 @@ impl RulesTable {
         let combat = crate::arms::CombatRows::read(message)?;
         let site = crate::site::SiteRows::read(message)?;
         let cable = crate::cable::CableRows::read(message)?;
+        let study = crate::study::StudyRows::read(message)?;
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
@@ -1219,6 +1232,7 @@ impl RulesTable {
             combat,
             site,
             cable,
+            study,
             attack,
             picket_radius_voxels,
             resonance_vents,

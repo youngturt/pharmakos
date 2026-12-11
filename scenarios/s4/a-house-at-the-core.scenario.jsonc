@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// M5's `study0` (decisions-log item 324): research through the playbook door,
+// on the golden seed, over rounds of three and two minutes, so the cross-OS guard
+// compares the study table's hash block, the countersign and a settlement's
+// entry on every leg.
+//
+//   seat 0  seals scenarios/s4/a-house-at-the-core/seat-0/<round>.jsonc
+//           through `submit_plan`: in round 1 a visit to its core that writes
+//           a Proving House on the judgement line at (362, 30, 36), which the
+//           core's build drones raise; in round 2, once the Ledger has entered
+//           the core (under Cold start, at round 1's settlement), a vouch
+//           there, which brings the Stake online and starts its run, a wait,
+//           and a scan, the commander's countersign;
+//   seat 1  seals nothing, so it files the safe playbook.
+//
+// Round 2's settlement finds a clean book and enters the proof. What each
+// rule does, case by case, is crates/sim/tests/study.rs', headless.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "a-house-at-the-core",
+  "summary": "Seat 0 raises a Proving House at its core, vouches it and scans it, and the Ledger enters its proof.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+  "round_limit": 2,
+
+  "seats": [
+    { "seat": 0, "kind": "sealed", "sealed": "scenarios/s4/a-house-at-the-core/seat-0" },
+    { "seat": 1, "kind": "safe" }
+  ],
+
+  "segments": [
+    { "index": 0, "length_ms": 180000, "note": "The Build row and the House." },
+    { "index": 1, "length_ms": 120000, "note": "Round 2: the vouch, the run, the scan, the settlement's entry." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 3600,
+      "note": "The House is raised in round 1." },
+    { "assert": "event_fired", "event": "stake_countersigned", "seat": 0, "by_tick": 6000,
+      "note": "The scan countersigns the online Stake." },
+    { "assert": "event_fired", "event": "book_clean", "seat": 0, "by_tick": 6000,
+      "note": "The Ledger finds a clean book at round 2's settlement." },
+    { "assert": "event_fired", "event": "proof_entered", "seat": 0, "by_tick": 6000,
+      "note": "The Ledger enters the seat's proof on the judgement line." },
+    { "assert": "hash_chain_equals",
+      "golden": "tests/golden/scenarios/a-house-at-the-core/expected.hashes.txt",
+      "note": "Byte-identical on Windows, Linux and macOS; the study table is hashed state. Re-blessed with `cargo xtask golden --bless`, and never to turn a red build green." }
+  ]
+}

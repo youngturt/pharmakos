@@ -427,14 +427,16 @@
                       "\"autocannon\"",
                       "\"mortar\"",
                       "\"resonance_spire\"",
-                      "\"sentry\""
+                      "\"sentry\"",
+                      "\"proving_house\""
                     ],
                     "titles": [
                       "Generator",
                       "Autocannon",
                       "Mortar",
                       "Resonance Spire",
-                      "Sentry"
+                      "Sentry",
+                      "Proving House"
                     ]
                   }
                 }
@@ -659,14 +661,16 @@
                       "\"autocannon\"",
                       "\"mortar\"",
                       "\"resonance_spire\"",
-                      "\"sentry\""
+                      "\"sentry\"",
+                      "\"proving_house\""
                     ],
                     "titles": [
                       "Generator",
                       "Autocannon",
                       "Mortar",
                       "Resonance Spire",
-                      "Sentry"
+                      "Sentry",
+                      "Proving House"
                     ]
                   }
                 }
@@ -1433,6 +1437,13 @@
         "parameters": [],
         "skeleton_json": "\"cable\"",
         "anchor_shape": "stakes"
+      },
+      {
+        "name": "proving_house",
+        "title": "Proving House",
+        "parameters": [],
+        "skeleton_json": "\"proving_house\"",
+        "anchor_shape": "point"
       }
     ],
     "queue_blueprints": [
@@ -1488,6 +1499,13 @@
       {
         "name": "cable",
         "title": "Cable",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+      },
+      {
+        "name": "proving_house",
+        "title": "Proving House",
         "parameters": [],
         "skeleton_json": "",
         "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."

@@ -25,11 +25,11 @@
 //! It runs with the decode stage, before any stage reads an enum.
 
 use pharmakos_proto::gp::v1::{
-    BeaconFilter, Condition, FeatureRef, Freshness, IntCompare, InterfaceStep, Location,
-    MandateSettings, Playbook, Step, attack_settings, beacon_filter, beacon_units_by_role,
-    build_settings, cmdr_hp_pct, condition, defend_settings, feature_ref, freshness, handler,
-    int_compare, interface_row, location, mandate_settings, meta, mine_settings, move_step,
-    on_fail, playbook, step,
+    BeaconFilter, BuildTarget, Condition, FeatureRef, Freshness, IntCompare, InterfaceStep,
+    Location, MandateSettings, Playbook, Step, attack_settings, beacon_filter,
+    beacon_units_by_role, build_settings, build_target, cmdr_hp_pct, condition, defend_settings,
+    feature_ref, freshness, handler, int_compare, interface_row, location, mandate_settings, meta,
+    mine_settings, move_step, on_fail, playbook, step,
 };
 
 use crate::pointer;
@@ -157,7 +157,21 @@ impl Visit for Enums<'_> {
                     press.kind,
                 );
             }
+            if let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref()
+                && let Some(reline) = install.reline.as_ref()
+            {
+                self.raw::<build_target::Line>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["install_rote", "reline", "line"],
+                    "line",
+                    reline.line,
+                );
+            }
         }
+    }
+
+    fn build_target(&mut self, at: &str, target: &BuildTarget) {
+        self.raw::<build_target::Line>(at, &["line"], "line", target.line);
     }
 
     fn location(&mut self, at: &str, place: &Location, _slot: Slot<'_>) {

@@ -5,7 +5,7 @@
       "code": "E0101",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote",
-      "message": "`rote` or `turn` is required and is missing.",
+      "message": "`rote`, `turn` or `reline` is required and is missing.",
       "beginner": "A part that every playbook must have is not here."
     },
     {
@@ -23,8 +23,8 @@
       ]
     }
   ],
-  "report_hash": "79uzMBjXihY=",
-  "rules_hash": "dBiCXXWEGhY=",
+  "report_hash": "088U/qvah7A=",
+  "rules_hash": "mG+MfKsZZDw=",
   "plan_fingerprint": "LNdZoLDBpMI=",
   "verifier_version": "0.1.0-s4.12",
   "size_units": 2,

@@ -78,6 +78,7 @@ const SCENARIOS: &[&str] = &[
     BUILD_TARGET_OFF_THE_GROUND,
     RECYCLE_A_STRUCTURE,
     TURN_THE_SENTRY_TO_A_SIGHTING,
+    A_HOUSE_AT_THE_CORE,
 ];
 
 /// Turn a Sentry from a rule's visit (decisions-log item 250): a Sentry a
@@ -104,6 +105,11 @@ const BUILD_TARGET_ON_A_BEACON_COLUMN: &str =
 /// S4's slice 1: a Sentry built, its rote installed and the Sentry turned,
 /// through the playbook (decisions-log item 239).
 const A_SENTRY_AT_THE_CORE: &str = "scenarios/s4/a-sentry-at-the-core.scenario.jsonc";
+
+/// M5's `study0`: a Proving House raised, its Stake vouched and scanned, and
+/// the Ledger's entry of its proof, through `submit_plan` (decisions-log item
+/// 324), so the cross-OS guard compares the study table's hash block.
+const A_HOUSE_AT_THE_CORE: &str = "scenarios/s4/a-house-at-the-core.scenario.jsonc";
 
 /// A match played through the external seat, replayed from both seats' sealed
 /// files to the chain the match itself wrote (decisions-log item 232).
@@ -642,6 +648,7 @@ fn the_committed_list_is_the_whole_set() {
         (
             "s4",
             &[
+                "a-house-at-the-core",
                 "a-sentry-at-the-core",
                 "build-target-off-the-ground",
                 "build-target-on-a-beacon-column",

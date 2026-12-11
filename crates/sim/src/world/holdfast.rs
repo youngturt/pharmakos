@@ -365,6 +365,14 @@ impl World {
         if self.beacons.seats().get(index) != Some(&seat.raw()) {
             return Err(StepFailure::BeaconGone);
         }
+        // A scan writes nothing to the record: it is filed for this tick's
+        // study pass, which countersigns the Stake's book when the Stake is
+        // online and not yet countersigned this Push, and does nothing
+        // otherwise (M5; `study.md` section 3.8).
+        if press == Press::Scan {
+            self.study.file_countersign(beacon.raw());
+            return Ok(());
+        }
         // A press the record already holds commits and changes nothing,
         // entered or not: a founding Stake the match setting vouched may be
         // vouched again before the Ledger has entered it.
@@ -392,7 +400,7 @@ impl World {
                     return Err(StepFailure::NotVouchedByHand);
                 }
             }
-            Press::Strike => {}
+            Press::Strike | Press::Scan => {}
         }
         let at = *self
             .beacons
@@ -410,6 +418,8 @@ impl World {
             Press::Commission => (EventKind::StakeCommissioned, 0),
             Press::Strike => (EventKind::StakeStruck, 0),
             Press::Underwrite => (EventKind::StakeUnderwritten, 0),
+            // Filed above and never written here.
+            Press::Scan => return Ok(()),
         };
         let mut emission = Emission::of(kind)
             .seat(seat)

@@ -1444,9 +1444,11 @@ fn commit_row_resolved(
             machine,
             cards,
             turn,
+            reline,
         } => {
             let turn = turn.map(|(voxel, facing)| (point_of(voxel), facing));
-            world.commit_install(seat, beacon, *machine, cards, turn, units)?;
+            let reline = reline.map(|(voxel, line)| (point_of(voxel), line));
+            world.commit_install(seat, beacon, (*machine, cards), (turn, reline), units)?;
         }
         Row::RecycleStructure { column } => {
             world.recycle_structure_at(seat, beacon, *column, units)?;
