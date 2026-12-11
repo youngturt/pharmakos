@@ -802,8 +802,8 @@ pub struct Snapshot {
     /// Each challenge credited this Push: machine and stranger asset ids,
     /// ascending.
     pub study_credit: Vec<(u32, u32)>,
-    /// Each shell fired on a challenge, in flight: landing tick, firer,
-    /// stranger and the machine's Stake, ascending.
+    /// Each shell fired on a challenge, in flight: landing tick, firer, fire
+    /// tick, stranger and the machine's Stake, ascending.
     pub study_pending: Vec<(u32, u32, u32, u32, u32)>,
 }
 
@@ -3497,11 +3497,39 @@ impl Snapshot {
         {
             return Err(SnapshotError::OutOfRange("study_run"));
         }
-        if self
-            .study_pending
-            .iter()
-            .any(|row| row.0 < self.tick || row.2 > self.tick)
-        {
+        // A finished line has entered everything it will: the Ledger zeroes
+        // its proof as it grants the last step, so a finished line holding
+        // proof is no row a run writes.
+        let finished_holds_proof = self.study_line.iter().any(|row| {
+            crate::study::Line::from_id(row.1)
+                .is_some_and(|line| usize::from(row.2) >= line.steps().len())
+                && (row.3 != 0 || row.4 != 0)
+        });
+        if finished_holds_proof {
+            return Err(SnapshotError::OutOfRange("study_line"));
+        }
+        // A shell fired on a challenge is one the shell table holds in
+        // flight: its gun, fire tick and landing tick name one row, and the
+        // Stake credited is its seat's own. Nothing else files one.
+        let in_flight = |row: &(u32, u32, u32, u32, u32)| {
+            let (lands_at, firer, fired_at, _, beacon) = *row;
+            lands_at >= self.tick
+                && fired_at <= self.tick
+                && fired_at <= lands_at
+                && self
+                    .shell_firer
+                    .iter()
+                    .zip(self.shell_fired_at.iter())
+                    .zip(self.shell_lands_at.iter())
+                    .zip(self.shell_seat.iter())
+                    .any(|(((who, when), lands), seat)| {
+                        *who == firer
+                            && *when == fired_at
+                            && *lands == lands_at
+                            && of_its_seat(*seat, beacon)
+                    })
+        };
+        if !self.study_pending.iter().all(in_flight) {
             return Err(SnapshotError::OutOfRange("study_pending"));
         }
         // A line's step is how many of its licences the Ledger granted, in

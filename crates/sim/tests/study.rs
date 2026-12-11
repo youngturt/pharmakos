@@ -24,7 +24,7 @@ use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::rote::{Act, Card, Reading};
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
-use pharmakos_sim::snapshot::Snapshot;
+use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::study::{Line, StakeRow, StudyDrop};
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
@@ -415,55 +415,48 @@ fn a_save_whose_study_disagrees_with_itself_is_refused() {
     good.restore_into(&mut fresh())
         .expect("the good file restores");
 
+    let refused = |bad: Snapshot| match bad.restore_into(&mut fresh()) {
+        Err(SnapshotError::OutOfRange(field)) => field,
+        other => panic!("refused by its own check: {other:?}"),
+    };
+
     // A line's step below the licences its seat holds.
     let mut bad = good.clone();
     bad.study_line[0].2 = 0;
-    assert!(
-        bad.restore_into(&mut fresh()).is_err(),
-        "a step behind the licences"
-    );
+    assert_eq!(refused(bad), "study_step", "a step behind the licences");
 
     // A licence of the line with no step to show for it.
     let mut bad = good.clone();
     bad.study_line.clear();
-    assert!(
-        bad.restore_into(&mut fresh()).is_err(),
-        "licences with no line"
-    );
+    assert_eq!(refused(bad), "study_step", "licences with no line");
 
     // A finished line that still holds proof.
     let mut bad = good.clone();
     bad.study_line[0].4 = 7;
-    assert!(
-        bad.restore_into(&mut fresh()).is_err(),
-        "proof on a finished line"
-    );
+    assert_eq!(refused(bad), "study_line", "proof on a finished line");
 
     // A run longer than the match.
     let mut bad = good.clone();
     bad.study_stake[0].2 = u64::from(bad.tick) + 1;
-    assert!(
-        bad.restore_into(&mut fresh()).is_err(),
-        "a run past the file's tick"
-    );
+    assert_eq!(refused(bad), "study_run", "a run past the file's tick");
+
+    // A shell in flight that the shell table does not hold.
+    let mut bad = good.clone();
+    bad.study_pending
+        .push((bad.tick + 10, 1, bad.tick, 2, home_id(&good)));
+    assert_eq!(refused(bad), "study_pending", "a shell nobody fired");
 
     // A shell in flight fired after the file's tick.
     let mut bad = good.clone();
     bad.study_pending
         .push((bad.tick + 10, 1, bad.tick + 1, 2, home_id(&good)));
-    assert!(
-        bad.restore_into(&mut fresh()).is_err(),
-        "a shell from the future"
-    );
+    assert_eq!(refused(bad), "study_pending", "a shell from the future");
 
     // A Stake row at a live beacon of another seat.
     let mut bad = good.clone();
     bad.study_stake[0].0 = ENEMY.raw();
     bad.study_stake.sort_unstable_by_key(|row| (row.0, row.1));
-    assert!(
-        bad.restore_into(&mut fresh()).is_err(),
-        "another seat's beacon"
-    );
+    assert_eq!(refused(bad), "study_beacon", "another seat's beacon");
 }
 
 fn home_id(file: &Snapshot) -> u32 {
@@ -869,6 +862,14 @@ const MORTAR_FIRES: [Card; 1] = [Card {
 /// through its reach; with `escort`, a scout of seat 0's is put at the
 /// raider's side each tick, inside any blast on it. The Push's lines.
 fn mortar_on_a_raider(escort: bool) -> (Vec<Event>, World) {
+    mortar_on_a_raider_with(escort, &mut |_| {})
+}
+
+/// [`mortar_on_a_raider`], calling `each_tick` on the runner before each tick.
+fn mortar_on_a_raider_with(
+    escort: bool,
+    each_tick: &mut dyn FnMut(&mut Runner),
+) -> (Vec<Event>, World) {
     let mut world = world_with(rules(), FirstRound::ColdStart);
     let core = core(&world, SEAT);
     let here = beside(&world, core, 12);
@@ -905,6 +906,7 @@ fn mortar_on_a_raider(escort: bool) -> (Vec<Event>, World) {
     let mut runner = pushing(world);
     let mut feed = Vec::new();
     for _ in 0..200 {
+        each_tick(&mut runner);
         if let Some(scout) = scout {
             let world = runner.world_mut();
             if let Ok(row) = world.units().row_of(raider) {
@@ -946,6 +948,43 @@ fn a_shell_passes_its_challenge_only_when_its_blast_spares_its_own() {
         "a blast that holds its own passes nothing"
     );
     assert_no_drops(&world);
+}
+
+/// The review of the fix pass: a save taken while a shell fired on a
+/// challenge is in flight restores its row whole, and the restored match
+/// plays on to the same chain.
+#[test]
+fn a_save_with_a_shell_in_flight_restores_and_plays_on_alike() {
+    let mut checked = false;
+    mortar_on_a_raider_with(false, &mut |runner| {
+        if checked || runner.world().study().pending().is_empty() {
+            return;
+        }
+        checked = true;
+        let file = saved(runner);
+        assert!(!file.study_pending.is_empty(), "the save holds the shell");
+        let mut restored = Runner::new(world_with(rules(), FirstRound::ColdStart))
+            .unwrap_or_else(|error| panic!("{error}"));
+        restored.restore(&file).expect("the save restores");
+        assert_eq!(
+            restored.world().study().pending(),
+            runner.world().study().pending(),
+            "every field of the shell's row"
+        );
+        let mut original =
+            Runner::new(runner.world().clone()).unwrap_or_else(|error| panic!("{error}"));
+        original.restore(&file).expect("the save restores");
+        for _ in 0..80 {
+            original.step().unwrap().expect("the Push runs on");
+            restored.step().unwrap().expect("the Push runs on");
+            assert_eq!(
+                original.world().state_hash(),
+                restored.world().state_hash(),
+                "the restored match plays on alike"
+            );
+        }
+    });
+    assert!(checked, "a shell was in flight on a challenge");
 }
 
 // --- A reline, on site. -----------------------------------------------------

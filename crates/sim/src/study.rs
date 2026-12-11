@@ -1312,8 +1312,10 @@ mod tests {
     /// Pushes of at most `i32::MAX` milliseconds, so a run counted in ticks,
     /// one a tick, stays inside a `u64`; and at the committed rows a Push of
     /// that length at the largest pace, witnessed, adds less than `u64::MAX`.
+    /// Proof gathered past that, over many Pushes or at larger rows, is held
+    /// by the checked sums, which count an overflow and write nothing.
     #[test]
-    fn a_run_and_a_pushs_proof_fit_a_u64_at_the_validated_extremes() {
+    fn a_run_and_a_pushs_proof_at_the_committed_rows_fit_a_u64() {
         let tick_ms = crate::math::quantity::MS_PER_TICK.unsigned_abs();
         let longest = u64::from(
             i32::MAX
