@@ -220,9 +220,9 @@ pub const ROW_RELINE: &str = "set the Proving House at";
 pub const RELINE_TO_STUDY: &str = "to study";
 /// A Proving House target's line, before the line (M5).
 pub const TARGET_STUDIES: &str = "studying";
-/// `gp.v1.StudyLine.JUDGEMENT` (M5).
+/// `gp.v1.BuildTarget.Line.JUDGEMENT` (M5).
 pub const LINE_JUDGEMENT: &str = "judgement";
-/// `gp.v1.StudyLine.KIN` (M5).
+/// `gp.v1.BuildTarget.Line.KIN` (M5).
 pub const LINE_KIN: &str = "kin";
 /// A line the file leaves unset, which the verifier refuses (`E0524`).
 pub const LINE_NONE: &str = "no line";

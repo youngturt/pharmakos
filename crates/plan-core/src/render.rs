@@ -1563,12 +1563,12 @@ fn install_words(install: &pharmakos_proto::gp::v1::InstallRoteRow, here: &str) 
 /// A House's line (M5) as a chip of the lines; an unset line reads as none,
 /// for the verifier to refuse (`E0524`).
 fn line_chip(line: i32, pointer: String) -> Text {
-    let words = match pharmakos_proto::gp::v1::StudyLine::try_from(line) {
-        Ok(pharmakos_proto::gp::v1::StudyLine::Judgement) => s::LINE_JUDGEMENT,
-        Ok(pharmakos_proto::gp::v1::StudyLine::Kin) => s::LINE_KIN,
-        Ok(pharmakos_proto::gp::v1::StudyLine::Unspecified) | Err(_) => s::LINE_NONE,
+    let words = match pharmakos_proto::gp::v1::build_target::Line::try_from(line) {
+        Ok(pharmakos_proto::gp::v1::build_target::Line::Judgement) => s::LINE_JUDGEMENT,
+        Ok(pharmakos_proto::gp::v1::build_target::Line::Kin) => s::LINE_KIN,
+        Ok(pharmakos_proto::gp::v1::build_target::Line::Unspecified) | Err(_) => s::LINE_NONE,
     };
-    enum_chip(words, line, pointer, "gp.v1.StudyLine")
+    enum_chip(words, line, pointer, "gp.v1.BuildTarget.Line")
 }
 
 /// What a rote does at each grade of holdfast, when that differs (S4's slice

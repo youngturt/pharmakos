@@ -44,10 +44,20 @@ use pharmakos_proto::gp::v1::Licence;
 
 use crate::tables::SeatId;
 
-/// Every licence this build can award, in ascending wire value.
-///
-/// S3's one entry (decisions-log item 153 (3)); S4 adds the others at the end.
-pub const AWARDED: [Licence; 1] = [Licence::ResonanceSpire];
+/// Every licence this build can award, in ascending wire value: the Spire's
+/// (S3, decisions-log item 153 (3)), awarded by [`settle`], and every step of
+/// the study lines (M5's `study0`, decisions-log item 324), granted by the
+/// study's pass at the same settlement. The table's room is one row per seat
+/// per entry, so a licence the build can award and this list leaves out would
+/// fill the table past its room and refuse the save that holds it.
+pub const AWARDED: [Licence; 6] = [
+    Licence::ResonanceSpire,
+    Licence::Arming,
+    Licence::ClearLine,
+    Licence::ClearBlast,
+    Licence::TargetChoice,
+    Licence::KinTag,
+];
 
 /// The wire value of `licence` as the table stores it, or `None` for the
 /// unspecified zero and any value past a byte.
@@ -224,8 +234,8 @@ impl LicenceTable {
 }
 
 /// The Ledger's licence check at a settlement (S3's plan, E2): for every seat
-/// still in the match, in seat order, award each licence of [`AWARDED`] whose
-/// trigger holds and which the seat does not yet hold, with one
+/// still in the match, in seat order, award the Resonance Spire's licence if its
+/// trigger holds and the seat does not yet hold it, with one
 /// `licence_awarded` event per award (`seat` the seat, `value` the licence's
 /// wire value).
 ///
@@ -343,10 +353,19 @@ mod tests {
             table.restore(vec![row(0, 1, 0)], 2),
             Err(LicenceRowError::RoundZero)
         );
-        assert_eq!(
-            table.restore(vec![row(0, 1, 1), row(1, 1, 1)], 1),
-            Err(LicenceRowError::Room)
-        );
+        // One seat's room is every licence the Ledger awards; a row past it
+        // (here another seat's, one more than a single seat can hold) is
+        // refused.
+        let over: Vec<LicenceRow> = AWARDED
+            .iter()
+            .map(|licence| {
+                let id = u8::try_from(i32::from(*licence))
+                    .unwrap_or_else(|error| panic!("a licence id: {error}"));
+                row(0, id, 1)
+            })
+            .chain(std::iter::once(row(1, 1, 1)))
+            .collect();
+        assert_eq!(table.restore(over, 1), Err(LicenceRowError::Room));
         assert!(table.is_empty(), "a refused restore writes nothing");
         assert_eq!(table.restore(vec![row(0, 1, 1), row(1, 1, 4)], 2), Ok(()));
         assert_eq!(table.rows().len(), 2);
@@ -472,6 +491,12 @@ mod tests {
         for licence in AWARDED {
             assert_eq!(id_of(licence).and_then(licence_of), Some(licence));
         }
+        assert!(
+            AWARDED
+                .windows(2)
+                .all(|pair| matches!(pair, [a, b] if id_of(*a) < id_of(*b))),
+            "ascending wire value"
+        );
         assert_eq!(id_of(Licence::Unspecified), None);
     }
 }

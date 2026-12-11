@@ -564,9 +564,18 @@
           "$ref": "#/$defs/BeaconRef"
         },
         "line": {
-          "$ref": "#/$defs/StudyLine"
+          "$ref": "#/$defs/BuildTarget.Line"
         }
       }
+    },
+    "BuildTarget.Line": {
+      "type": "string",
+      "description": "`gp.v1.BuildTarget.Line`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "LINE_UNSPECIFIED",
+        "JUDGEMENT",
+        "KIN"
+      ]
     },
     "Card": {
       "type": "object",
@@ -2846,7 +2855,7 @@
           "$ref": "#/$defs/Voxel"
         },
         "line": {
-          "$ref": "#/$defs/StudyLine"
+          "$ref": "#/$defs/BuildTarget.Line"
         }
       }
     },
@@ -4377,15 +4386,6 @@
           "type": "string"
         }
       }
-    },
-    "StudyLine": {
-      "type": "string",
-      "description": "`gp.v1.StudyLine`. A playbook on disk carries the value name verbatim.",
-      "enum": [
-        "STUDY_LINE_UNSPECIFIED",
-        "JUDGEMENT",
-        "KIN"
-      ]
     },
     "SurveySettings": {
       "type": "object",

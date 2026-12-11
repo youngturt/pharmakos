@@ -583,6 +583,35 @@ fn the_good_doctrine_is_taken() {
     assert_eq!(checked.cards().len(), 8);
 }
 
+/// M5's algs and part (decisions-log item 324): no doctrine reads one until
+/// `study3` gives the reading a meaning, so a `licence_held` card naming any
+/// of the five is refused at its card, never read as false.
+#[test]
+fn a_card_reading_a_studied_licence_is_refused_until_study3() {
+    use pharmakos_proto::gp::v1::Licence;
+    for licence in [
+        Licence::Arming,
+        Licence::ClearLine,
+        Licence::ClearBlast,
+        Licence::TargetChoice,
+        Licence::KinTag,
+    ] {
+        let mut doctrine = good();
+        card(&mut doctrine, 0).when = Some(pharmakos_proto::gp::v1::SituationReading {
+            reading: Some(situation_reading::Reading::LicenceHeld(
+                situation_reading::LicenceHeld {
+                    licence: licence.into(),
+                },
+            )),
+        });
+        assert_eq!(
+            check(&doctrine),
+            Err(DoctrineError::Reading(at(1, None))),
+            "{licence:?}"
+        );
+    }
+}
+
 #[test]
 fn every_refusal_is_reached_one_change_away() {
     let mut reached = std::collections::BTreeSet::new();

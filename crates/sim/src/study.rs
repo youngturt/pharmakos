@@ -46,7 +46,7 @@ use core::num::NonZeroU32;
 use pharmakos_proto::gp;
 use pharmakos_proto::gp::v1::Licence;
 
-/// A line of research (`gp.v1.StudyLine`; `study.md` section 3.1).
+/// A line of research (`gp.v1.BuildTarget.Line`; `study.md` section 3.1).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Line {
     /// The judgement line: arming, clear line, clear blast, target choice.
@@ -71,7 +71,7 @@ impl Line {
     pub const ALL: [Line; 2] = [Line::Judgement, Line::Kin];
 
     /// The id the hash, the snapshot and the events write: the line's
-    /// `gp.v1.StudyLine` wire value. Additive only.
+    /// `gp.v1.BuildTarget.Line` wire value. Additive only.
     #[must_use]
     pub const fn id(self) -> u8 {
         match self {
@@ -91,14 +91,14 @@ impl Line {
         }
     }
 
-    /// The line a playbook's `gp.v1.StudyLine` names, or `None` for the
+    /// The line a playbook's `gp.v1.BuildTarget.Line` names, or `None` for the
     /// unspecified zero and a value this build does not define.
     #[must_use]
     pub fn of_wire(value: i32) -> Option<Line> {
-        match gp::v1::StudyLine::try_from(value).ok()? {
-            gp::v1::StudyLine::Judgement => Some(Line::Judgement),
-            gp::v1::StudyLine::Kin => Some(Line::Kin),
-            gp::v1::StudyLine::Unspecified => None,
+        match gp::v1::build_target::Line::try_from(value).ok()? {
+            gp::v1::build_target::Line::Judgement => Some(Line::Judgement),
+            gp::v1::build_target::Line::Kin => Some(Line::Kin),
+            gp::v1::build_target::Line::Unspecified => None,
         }
     }
 
@@ -122,7 +122,7 @@ pub struct RampStep {
 }
 
 /// How many reasons [`StudyDrop`] counts: one counter each.
-const STUDY_DROPS: usize = 13;
+const STUDY_DROPS: usize = 15;
 const _: () = assert!(StudyDrop::ALL.len() == STUDY_DROPS);
 
 /// The most steps the log's ramp may have: a table with more is refused at
@@ -286,7 +286,12 @@ impl StudyRows {
         })?;
         Ok(StudyRows {
             ramp,
-            later_steps: study.ramp_after_ms.len().saturating_sub(1),
+            later_steps: study.ramp_after_ms.len().checked_sub(1).ok_or_else(|| {
+                RulesError::OutOfRange {
+                    field: "study.ramp_after_ms".to_owned(),
+                    value: "[]; the log's pace needs a first step".to_owned(),
+                }
+            })?,
             witness_pace: positive("study.witness_pace", study.witness_pace)?,
             witness_after_ticks: whole_ticks("study.witness_after_ms", study.witness_after_ms)?,
             challenge_proof: positive("study.challenge_proof", study.challenge_proof)?,
@@ -463,6 +468,10 @@ pub struct PendingRow {
     pub lands_at: u32,
     /// The machine's asset id, as the shell table names its firer.
     pub firer: u32,
+    /// The tick it was fired on, as the shell table holds it: a gun fires
+    /// once a tick at most, so with `firer` it names one shell, and two
+    /// shells of one gun that land on one tick are two rows.
+    pub fired_at: u32,
     /// The stranger's asset id.
     pub stranger: u32,
     /// The Stake the machine is homed to, by beacon id.
@@ -500,13 +509,21 @@ pub enum StudyDrop {
     EnteredOverflow,
     /// An event's amount would not fit its value's bits.
     ValueTooLarge,
-    /// The Ledger's licence table had no room for a grant.
-    GrantRefused,
+    /// The Ledger granted a step the seat already held: a line whose step
+    /// disagrees with the seat's licences, which no run writes and the
+    /// restore refuses.
+    AlreadyHeld,
+    /// A shell was filed on a challenge twice: one gun, one fire tick. No
+    /// gun fires twice a tick, so no run writes it; the first is kept.
+    PendingTwice,
+    /// A shell fired on a challenge found the list of shells in flight full,
+    /// whose room is every shell the shell table holds.
+    PendingFull,
 }
 
 impl StudyDrop {
     /// Every reason, in its slot's order.
-    pub const ALL: [StudyDrop; 13] = [
+    pub const ALL: [StudyDrop; 15] = [
         StudyDrop::HousesFull,
         StudyDrop::StakesFull,
         StudyDrop::BenchesFull,
@@ -519,7 +536,9 @@ impl StudyDrop {
         StudyDrop::BankedOverflow,
         StudyDrop::EnteredOverflow,
         StudyDrop::ValueTooLarge,
-        StudyDrop::GrantRefused,
+        StudyDrop::AlreadyHeld,
+        StudyDrop::PendingTwice,
+        StudyDrop::PendingFull,
     ];
 
     /// Its counter's place, below [`STUDY_DROPS`] for every reason.
@@ -537,7 +556,9 @@ impl StudyDrop {
             StudyDrop::BankedOverflow => 9,
             StudyDrop::EnteredOverflow => 10,
             StudyDrop::ValueTooLarge => 11,
-            StudyDrop::GrantRefused => 12,
+            StudyDrop::AlreadyHeld => 12,
+            StudyDrop::PendingTwice => 13,
+            StudyDrop::PendingFull => 14,
         }
     }
 }
@@ -553,6 +574,9 @@ pub enum StudyRowError {
     UnknownFlag,
     /// A seat's line has granted more steps than the line has.
     PastTheLastStep,
+    /// A finished line still holds banked or entered proof, which the
+    /// settlement and a bench's loss never leave there.
+    FinishedLineHoldsProof,
     /// The rows would not fit the room the world reserved for them.
     Room,
 }
@@ -574,6 +598,9 @@ pub struct StudyRooms {
     /// Challenges and countersigns due in one tick: every shot a tick can
     /// file, and every beacon row.
     pub due: usize,
+    /// Shells fired on a challenge, in flight: every shell the shell table
+    /// can hold.
+    pub pending: usize,
 }
 
 /// The challenge-credit table's room: every machine the world's tables can
@@ -612,7 +639,13 @@ pub struct StudyParts {
 
 /// The rooms the world states for its study table, from its limits.
 #[must_use]
-pub fn rooms_of(unit_limit: u32, beacon_limit: u32, seats: u32, structure_rows: u32) -> StudyRooms {
+pub fn rooms_of(
+    unit_limit: u32,
+    beacon_limit: u32,
+    seats: u32,
+    structure_rows: u32,
+    shell_room: u32,
+) -> StudyRooms {
     let lines = Line::ALL.len();
     let beacons = crate::math::index::row(beacon_limit);
     StudyRooms {
@@ -631,6 +664,7 @@ pub fn rooms_of(unit_limit: u32, beacon_limit: u32, seats: u32, structure_rows: 
                 .saturating_add(beacon_limit),
         )
         .max(beacons),
+        pending: crate::math::index::row(shell_room),
     }
 }
 
@@ -650,8 +684,8 @@ pub struct StudyTable {
     benches: Reserved<BenchRow>,
     lines: Reserved<LineRow>,
     credits: Reserved<CreditRow>,
-    /// Shells fired on a challenge, in flight, ascending by landing tick
-    /// then firer.
+    /// Shells fired on a challenge, in flight, ascending by landing tick,
+    /// firer, then fire tick.
     pending: Reserved<PendingRow>,
     /// Challenges passed this tick, waiting for the pass: (Stake, machine,
     /// stranger). Emptied by the pass that reads it, so it is empty between
@@ -685,7 +719,7 @@ impl StudyTable {
         self.benches.reserve_total(rooms.benches);
         self.lines.reserve_total(rooms.lines);
         self.credits.reserve_total(rooms.credits);
-        self.pending.reserve_total(rooms.due);
+        self.pending.reserve_total(rooms.pending);
         self.challenges_due.reserve_total(rooms.due);
         self.countersigns_due.reserve_total(rooms.due);
         self.rooms = Some(rooms);
@@ -703,41 +737,45 @@ impl StudyTable {
     }
 
     /// The shells fired on a challenge, in flight, ascending by landing
-    /// tick then firer.
+    /// tick, firer, then fire tick.
     #[must_use]
     pub fn pending(&self) -> &[PendingRow] {
         &self.pending
     }
 
     /// Hold a shell fired on a challenge until it lands. Refused, and
-    /// counted, past the room.
+    /// counted, past the room, and a second filing of one shell is counted
+    /// and the first kept.
     pub(crate) fn file_pending(&mut self, row: PendingRow) {
-        let at = match self
+        let Err(at) = self
             .pending
-            .binary_search_by_key(&(row.lands_at, row.firer), |held| {
-                (held.lands_at, held.firer)
-            }) {
-            Ok(at) => {
-                if let Some(held) = self.pending.get_mut(at) {
-                    *held = row;
-                }
-                return;
-            }
-            Err(at) => at,
+            .binary_search_by_key(&(row.lands_at, row.firer, row.fired_at), |held| {
+                (held.lands_at, held.firer, held.fired_at)
+            })
+        else {
+            self.drop(StudyDrop::PendingTwice);
+            return;
         };
-        if self.pending.len() >= self.room(|rooms| rooms.due) {
-            self.drop(StudyDrop::DueFull);
+        if self.pending.len() >= self.room(|rooms| rooms.pending) {
+            self.drop(StudyDrop::PendingFull);
             return;
         }
         self.pending.insert(at, row);
     }
 
-    /// Take the shell `firer` fired that lands on `tick`, if it was fired on
-    /// a challenge.
-    pub(crate) fn take_pending(&mut self, tick: u32, firer: u32) -> Option<PendingRow> {
+    /// Take the shell `firer` fired on `fired_at` that lands on `tick`, if
+    /// it was fired on a challenge.
+    pub(crate) fn take_pending(
+        &mut self,
+        tick: u32,
+        firer: u32,
+        fired_at: u32,
+    ) -> Option<PendingRow> {
         let at = self
             .pending
-            .binary_search_by_key(&(tick, firer), |held| (held.lands_at, held.firer))
+            .binary_search_by_key(&(tick, firer, fired_at), |held| {
+                (held.lands_at, held.firer, held.fired_at)
+            })
             .ok()?;
         (at < self.pending.len()).then(|| self.pending.remove(at))
     }
@@ -1085,7 +1123,7 @@ impl StudyTable {
             || !strictly_ascending(benches, |row| (row.seat, row.beacon, row.line))
             || !strictly_ascending(lines, |row| (row.seat, row.line))
             || !strictly_ascending(credits, |row| *row)
-            || !strictly_ascending(pending, |row| (row.lands_at, row.firer))
+            || !strictly_ascending(pending, |row| (row.lands_at, row.firer, row.fired_at))
         {
             return Err(StudyRowError::Order);
         }
@@ -1103,12 +1141,18 @@ impl StudyTable {
         }) {
             return Err(StudyRowError::PastTheLastStep);
         }
+        if lines
+            .iter()
+            .any(|row| row.is_complete() && (row.banked != 0 || row.entered != 0))
+        {
+            return Err(StudyRowError::FinishedLineHoldsProof);
+        }
         if houses.len() > rooms.houses
             || stakes.len() > rooms.stakes
             || benches.len() > rooms.benches
             || lines.len() > rooms.lines
             || credits.len() > rooms.credits
-            || pending.len() > rooms.due
+            || pending.len() > rooms.pending
         {
             return Err(StudyRowError::Room);
         }
@@ -1219,6 +1263,72 @@ mod tests {
         assert_eq!(Line::from_id(0), None);
         assert_eq!(Line::Judgement.steps().len(), 4);
         assert_eq!(Line::Kin.steps(), &[Licence::KinTag]);
+        for line in Line::ALL {
+            for step in line.steps() {
+                assert!(
+                    crate::licence::AWARDED.contains(step),
+                    "the licence table's room counts {step:?}"
+                );
+            }
+        }
+    }
+
+    /// Two shells of one gun that land on one tick are two rows, each taken
+    /// by its own fire tick; the same shell filed twice is counted, and the
+    /// first kept (the review of PR #370).
+    #[test]
+    fn a_shell_in_flight_is_named_by_its_gun_and_fire_tick() {
+        let mut table = StudyTable::with_room(rooms());
+        let shell = |fired_at: u32, stranger: u32| PendingRow {
+            lands_at: 40,
+            firer: 7,
+            fired_at,
+            stranger,
+            beacon: 3,
+        };
+        table.file_pending(shell(10, 100));
+        table.file_pending(shell(12, 200));
+        assert_eq!(table.pending().len(), 2);
+        table.file_pending(shell(10, 300));
+        assert_eq!(table.pending().len(), 2);
+        assert_eq!(table.dropped(StudyDrop::PendingTwice), 1);
+        assert_eq!(
+            table.take_pending(40, 7, 12).map(|row| row.stranger),
+            Some(200)
+        );
+        assert_eq!(
+            table.take_pending(40, 7, 10).map(|row| row.stranger),
+            Some(100)
+        );
+        assert!(table.take_pending(40, 7, 10).is_none());
+        table.file_pending(shell(20, 1));
+        table.file_pending(shell(21, 2));
+        table.file_pending(shell(22, 3));
+        assert_eq!(table.pending().len(), 2, "the room is the shell table's");
+        assert_eq!(table.dropped(StudyDrop::PendingFull), 1);
+    }
+
+    /// `study.md` section 3.9's bound: a match plays at most `u32::MAX`
+    /// Pushes of at most `i32::MAX` milliseconds, so a run counted in ticks,
+    /// one a tick, stays inside a `u64`; and at the committed rows a Push of
+    /// that length at the largest pace, witnessed, adds less than `u64::MAX`.
+    #[test]
+    fn a_run_and_a_pushs_proof_fit_a_u64_at_the_validated_extremes() {
+        let tick_ms = crate::math::quantity::MS_PER_TICK.unsigned_abs();
+        let longest = u64::from(
+            i32::MAX
+                .unsigned_abs()
+                .checked_div(tick_ms)
+                .unwrap_or_else(|| panic!("a tick")),
+        );
+        let run = u64::from(u32::MAX).checked_mul(longest);
+        assert!(run.is_some(), "every run fits");
+        let rows = StudyRows::read(&committed()).unwrap_or_else(|error| panic!("{error:?}"));
+        let per_tick = rows.pace(u64::MAX) + rows.witness_pace();
+        assert!(
+            longest.checked_mul(per_tick).is_some(),
+            "a Push's pace fits"
+        );
     }
 
     #[test]
@@ -1236,6 +1346,7 @@ mod tests {
             lines: 2,
             credits: 2,
             due: 2,
+            pending: 2,
         }
     }
 

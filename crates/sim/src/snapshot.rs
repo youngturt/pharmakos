@@ -804,7 +804,7 @@ pub struct Snapshot {
     pub study_credit: Vec<(u32, u32)>,
     /// Each shell fired on a challenge, in flight: landing tick, firer,
     /// stranger and the machine's Stake, ascending.
-    pub study_pending: Vec<(u32, u32, u32, u32)>,
+    pub study_pending: Vec<(u32, u32, u32, u32, u32)>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1857,7 +1857,15 @@ impl Snapshot {
                 .study()
                 .pending()
                 .iter()
-                .map(|row| (row.lands_at, row.firer, row.stranger, row.beacon))
+                .map(|row| {
+                    (
+                        row.lands_at,
+                        row.firer,
+                        row.fired_at,
+                        row.stranger,
+                        row.beacon,
+                    )
+                })
                 .collect(),
         }
     }
@@ -2206,6 +2214,7 @@ impl Snapshot {
                 limit: world.unit_limit(),
             });
         }
+        let study = self.restore_study(seat_count, &beacons, &licences)?;
         let router = self.restore_router()?;
         let plan = self.restore_plan();
         if !plan.is_consistent(self.seat_id.len()) {
@@ -2231,7 +2240,7 @@ impl Snapshot {
             holdfast,
             cables,
             marks,
-            study: self.restore_study(seat_count)?,
+            study,
             voxels,
             chunks,
             features,
@@ -3365,30 +3374,25 @@ impl Snapshot {
         Ok(rows)
     }
 
-    /// Every mark (S4's slice 3, Mark).
-    ///
-    /// # Errors
-    ///
-    /// [`SnapshotError::Ragged`] for columns of unequal length, and
-    /// [`SnapshotError::OutOfRange`] for what no run writes: a seat past the
-    /// match's, a poster that is a live beacon of another seat, a mark last
-    /// seen before it was posted or after the file's tick, one Stake marking
-    /// one contact twice, or a seat over its room.
     /// The study table's rows (M5), each seat of the match's.
     ///
     /// # Errors
     ///
-    /// [`SnapshotError::OutOfRange`] for a Stake, bench or line of a seat
-    /// past the match's; the table's own checks (order, lines, flags, steps
-    /// and rooms) run where the world restores it.
-    fn restore_study(&self, seat_count: u32) -> Result<crate::study::StudyParts, SnapshotError> {
-        let seat_ok = |seat: u8| u32::from(seat) < seat_count;
-        if !self.study_stake.iter().all(|row| seat_ok(row.0))
-            || !self.study_bench.iter().all(|row| seat_ok(row.0))
-            || !self.study_line.iter().all(|row| seat_ok(row.0))
-        {
-            return Err(SnapshotError::OutOfRange("study"));
-        }
+    /// [`SnapshotError::OutOfRange`] for what no run writes: a Stake, bench
+    /// or line of a seat past the match's (`study`); a Stake or bench at a
+    /// live beacon of another seat (`study_beacon`); a run longer than the
+    /// file's ticks (`study_run`); a line whose steps are not exactly the
+    /// licences its seat holds of it, in order (`study_step`); or a shell in
+    /// flight fired after the file's tick or landed before it
+    /// (`study_pending`). The table's own checks (order, lines, flags, steps,
+    /// a finished line's proof and rooms) run where the world restores it.
+    fn restore_study(
+        &self,
+        seat_count: u32,
+        beacons: &crate::tables::BeaconTable,
+        licences: &crate::licence::LicenceTable,
+    ) -> Result<crate::study::StudyParts, SnapshotError> {
+        self.check_study(seat_count, beacons, licences)?;
         Ok(crate::study::StudyParts {
             houses: self
                 .study_house
@@ -3444,9 +3448,10 @@ impl Snapshot {
                 .study_pending
                 .iter()
                 .map(
-                    |(lands_at, firer, stranger, beacon)| crate::study::PendingRow {
+                    |(lands_at, firer, fired_at, stranger, beacon)| crate::study::PendingRow {
                         lands_at: *lands_at,
                         firer: *firer,
+                        fired_at: *fired_at,
                         stranger: *stranger,
                         beacon: *beacon,
                     },
@@ -3455,6 +3460,92 @@ impl Snapshot {
         })
     }
 
+    /// The study rows' agreement with the rest of the file
+    /// ([`Snapshot::restore_study`]'s errors).
+    fn check_study(
+        &self,
+        seat_count: u32,
+        beacons: &crate::tables::BeaconTable,
+        licences: &crate::licence::LicenceTable,
+    ) -> Result<(), SnapshotError> {
+        let seat_ok = |seat: u8| u32::from(seat) < seat_count;
+        if !self.study_stake.iter().all(|row| seat_ok(row.0))
+            || !self.study_bench.iter().all(|row| seat_ok(row.0))
+            || !self.study_line.iter().all(|row| seat_ok(row.0))
+        {
+            return Err(SnapshotError::OutOfRange("study"));
+        }
+        // A Stake keeps no run, and a bench no proof, for a beacon of another
+        // seat: a live beacon never changes seat. A beacon gone since the
+        // tick's pass is forgotten by the next one.
+        let of_its_seat = |seat: u8, beacon: u32| {
+            beacons
+                .row_of(crate::tables::BeaconId::new(beacon))
+                .ok()
+                .and_then(|row| beacons.seats().get(row.index()).copied())
+                .is_none_or(|owner| owner == seat)
+        };
+        if !self.study_stake.iter().all(|row| of_its_seat(row.0, row.1))
+            || !self.study_bench.iter().all(|row| of_its_seat(row.0, row.1))
+        {
+            return Err(SnapshotError::OutOfRange("study_beacon"));
+        }
+        if self
+            .study_stake
+            .iter()
+            .any(|row| row.2 > u64::from(self.tick))
+        {
+            return Err(SnapshotError::OutOfRange("study_run"));
+        }
+        if self
+            .study_pending
+            .iter()
+            .any(|row| row.0 < self.tick || row.2 > self.tick)
+        {
+            return Err(SnapshotError::OutOfRange("study_pending"));
+        }
+        // A line's step is how many of its licences the Ledger granted, in
+        // order, and the Ledger grants them nowhere else: so each seat holds
+        // exactly the line's first `step` licences, and no later one.
+        let mut seat: u8 = 0;
+        while u32::from(seat) < seat_count {
+            for line in crate::study::Line::ALL {
+                // A seat with no row for the line has granted none of it.
+                let step = match self
+                    .study_line
+                    .iter()
+                    .find(|row| row.0 == seat && row.1 == line.id())
+                {
+                    Some(row) => usize::from(row.2),
+                    None => 0,
+                };
+                let agrees = line.steps().iter().enumerate().all(|(index, licence)| {
+                    licences
+                        .held_by(crate::tables::SeatId::new(seat))
+                        .any(|held| held == *licence)
+                        == (index < step)
+                });
+                if !agrees {
+                    return Err(SnapshotError::OutOfRange("study_step"));
+                }
+            }
+            let Some(next) = seat.checked_add(1) else {
+                break;
+            };
+            seat = next;
+        }
+        Ok(())
+    }
+
+    /// Every mark (S4's slice 3, Mark).
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::Ragged`] for columns of unequal length, and
+    /// [`SnapshotError::OutOfRange`] for what no run writes: a seat past the
+    /// match's, a poster that is a live beacon of another seat, a mark last
+    /// seen before it was posted or after the file's tick, one Stake marking
+    /// one contact twice, or a seat over its room.
     fn restore_marks(
         &self,
         beacons: &crate::tables::BeaconTable,

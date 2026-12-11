@@ -171,12 +171,16 @@ impl World {
         housed
     }
 
-    /// Bank a bench that went and tell it.
+    /// Bank a bench that went, toward its line while the line is open (a
+    /// finished line enters nothing more, so its benches gain nothing), and
+    /// tell it.
     fn bench_lost(&mut self, bench: BenchRow) {
         let Some(line) = Line::from_id(bench.line) else {
             return;
         };
-        if let Some(row) = self.study.line_mut(bench.seat, line) {
+        if self.line_is_open(bench.seat, line)
+            && let Some(row) = self.study.line_mut(bench.seat, line)
+        {
             match row.banked.checked_add(bench.kept) {
                 Some(banked) => row.banked = banked,
                 None => self.study.drop(StudyDrop::BankedOverflow),
@@ -354,10 +358,15 @@ impl World {
             let Some(witnessed) = self.online_stake(bench.beacon, housed) else {
                 continue;
             };
-            let run = self
+            // An online Stake has a run row unless its list was full, which
+            // was counted as `StakesFull` where the run could not be kept.
+            let Some(run) = self
                 .study
                 .stake(bench.seat, bench.beacon)
-                .map_or(0, |stake| stake.run);
+                .map(|stake| stake.run)
+            else {
+                continue;
+            };
             let rows = self.rules.study();
             let pace = if witnessed {
                 rows.pace(run).checked_add(rows.witness_pace())
@@ -443,6 +452,17 @@ impl World {
         else {
             return;
         };
+        // A Stake with no bench on an open line has nothing to sign for, so
+        // the scan leaves it as it was and the countersign stays free for a
+        // House that finishes there later in the Push.
+        let open = self.study.benches().iter().any(|bench| {
+            bench.seat == seat
+                && bench.beacon == beacon
+                && Line::from_id(bench.line).is_some_and(|line| self.line_is_open(seat, line))
+        });
+        if !open {
+            return;
+        }
         let Some(stake) = self.study.stake_mut(seat, beacon) else {
             return;
         };
@@ -494,20 +514,20 @@ impl World {
         }
         self.study.clear_credits();
         let round = self.match_state.round();
-        let seats: Vec<u8> = self.seats.seats().to_vec();
-        for (index, seat) in seats.into_iter().enumerate() {
-            if !self.is_in_match(index) {
-                continue;
+        let mut index: usize = 0;
+        while let Some(seat) = self.seats.seats().get(index).copied() {
+            if self.is_in_match(index) {
+                for line in Line::ALL {
+                    self.enter_line(seat, line, round);
+                }
             }
-            for line in Line::ALL {
-                self.enter_line(seat, line, round);
-            }
+            index = index.saturating_add(1);
         }
     }
 
-    /// The Ledger's clean book: each bench at a Stake online at least one
-    /// tick of the Push and never in doubt gains `study.clean_book_proof`
-    /// kept, told once a Stake.
+    /// The Ledger's clean book: each bench on an open line at a Stake
+    /// online at least one tick of the Push and never in doubt gains
+    /// `study.clean_book_proof` kept, told once a Stake that had one.
     fn clean_books(&mut self) {
         let proof = self.rules.study().clean_book_proof();
         let mut index: usize = 0;
@@ -520,7 +540,11 @@ impl World {
             let mut at: usize = 0;
             while let Some(bench) = self.study.benches().get(at).copied() {
                 at = at.saturating_add(1);
-                if bench.seat != stake.seat || bench.beacon != stake.beacon {
+                if bench.seat != stake.seat
+                    || bench.beacon != stake.beacon
+                    || !Line::from_id(bench.line)
+                        .is_some_and(|line| self.line_is_open(bench.seat, line))
+                {
                     continue;
                 }
                 if let Some(slot) = self.study.benches_mut().get_mut(at.saturating_sub(1)) {
@@ -568,7 +592,7 @@ impl World {
         if amount == 0 {
             return;
         }
-        let thresholds: Vec<u64> = self.rules.study().thresholds(line).to_vec();
+        let thresholds = self.rules.study().thresholds(line);
         let Some(row) = self.study.line_mut(seat, line) else {
             return;
         };
@@ -581,28 +605,38 @@ impl World {
             return;
         };
         row.entered = entered;
-        let mut granted: Vec<pharmakos_proto::gp::v1::Licence> = Vec::new();
-        // A line has at most four steps, so the count fits a `u8`.
-        let mut steps: u8 = 0;
-        while let Some(threshold) = thresholds.get(usize::from(row.step)).copied() {
-            if row.entered < threshold {
-                break;
-            }
-            let Some(licence) = line.steps().get(usize::from(row.step)).copied() else {
+        // Each step whose threshold the entered proof meets is granted in
+        // turn, the threshold paid out of it; the steps run out with the
+        // line, so `step` stays at most the line's length.
+        let first = row.step;
+        while let (Some(threshold), Some(_)) = (
+            thresholds.get(usize::from(row.step)).copied(),
+            line.steps().get(usize::from(row.step)),
+        ) {
+            let (Some(rest), Some(next)) =
+                (row.entered.checked_sub(threshold), row.step.checked_add(1))
+            else {
                 break;
             };
-            row.entered = row.entered.saturating_sub(threshold);
-            row.step = row.step.saturating_add(1);
-            steps = steps.saturating_add(1);
-            granted.push(licence);
+            row.entered = rest;
+            row.step = next;
         }
         if row.is_complete() {
             row.entered = 0;
         }
+        let last = row.step;
+        // The loop above only walks forward through the line's steps, so the
+        // range is inside them and the count fits a `u8`.
+        let (Some(granted), Some(steps)) = (
+            line.steps().get(usize::from(first)..usize::from(last)),
+            last.checked_sub(first),
+        ) else {
+            return;
+        };
         let tick = self.tick;
-        for licence in granted {
-            if !self.licences_mut().award(SeatId::new(seat), licence, round) {
-                self.study.drop(StudyDrop::GrantRefused);
+        for licence in granted.iter().copied() {
+            if !self.licences.award(SeatId::new(seat), licence, round) {
+                self.study.drop(StudyDrop::AlreadyHeld);
                 continue;
             }
             if let Some(id) = crate::licence::id_of(licence) {
@@ -694,6 +728,7 @@ impl World {
         for pending in self.study.pending() {
             enc.u32(pending.lands_at);
             enc.u32(pending.firer);
+            enc.u32(pending.fired_at);
             enc.u32(pending.stranger);
             enc.u32(pending.beacon);
         }

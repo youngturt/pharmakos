@@ -1652,6 +1652,12 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                 .house
                 .as_ref()
                 .ok_or(PlanError::MissingBlock("reline.house"))?;
+            if gp::v1::build_target::Line::try_from(reline.line).is_err() {
+                return Err(PlanError::UnknownEnum {
+                    field: "reline.line",
+                    value: reline.line,
+                });
+            }
             let line = crate::study::Line::of_wire(reline.line)
                 .ok_or(PlanError::HouseLine("a reline names the line it sets"))?;
             Some((names.voxel(house)?, line))
@@ -2244,6 +2250,14 @@ fn compile_build_target(
     if target.cable_to.is_some() && target.blueprint_id != "cable" {
         return Err(PlanError::CableToOffACable {
             blueprint: target.blueprint_id.clone(),
+        });
+    }
+    // A line's number this build does not name is refused as every unknown
+    // enum is (the verifier's E0018), before what the line is asked.
+    if gp::v1::build_target::Line::try_from(target.line).is_err() {
+        return Err(PlanError::UnknownEnum {
+            field: "line",
+            value: target.line,
         });
     }
     // A line is a Proving House target's alone (M5), refused elsewhere as a

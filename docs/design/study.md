@@ -485,15 +485,16 @@ each settlement, after income and before the Ledger's grant check (the code's li
 proof held at Stake S for line L while at least one finished House on L stands there (3.3).
 
 - **Types.** `run`, `length`, `spent`, `kept`, `loose`, `banked` and `entered` are `u64`; every add
-  is `checked_add` (and every subtract `checked_sub`) returning the sim's typed error, named for
-  the counter, and nothing saturates (AGENTS.md sections 4.1 and 12). The bound comes from
+  is `checked_add` (and every subtract `checked_sub`); an add that would overflow writes nothing
+  and is counted under its own reason, and nothing saturates (AGENTS.md sections 4.1 and 12;
+  decisions-log item 324 (9), which built the typed error as a counted reason). The bound comes from
   `MatchSettings::validate` (`crates/sim/src/runner.rs`): a match plays at most `round_limit`
   Pushes (a `u32`, at least one) of at most the longest validated segment length (an `i32` of
   milliseconds, so at most `i32::MAX / 50` ticks), so `run`, `length` and `spent` stay below
   `u32::MAX` times that, which fits a `u64`. Proof per tick is at most the largest ramp pace plus
   `study.witness_pace` plus, per event, `challenge_proof` or `countersign_proof`; at the validated
-  extremes that product could pass `u64::MAX`, and then the add returns the typed error rather than
-  a wrong number. A complete line enters nothing more, so `entered` stops growing at its last
+  extremes that product could pass `u64::MAX`, and then the add writes nothing and is counted
+  rather than storing a wrong number. A complete line enters nothing more, so `entered` stops growing at its last
   step. A test states the bound from the validated settings and the rules table's largest rows.
 - **Rules door.** The ramp must be ascending from zero, thresholds rising, and every `scan.*` and
   `tamper.*` time must load as a positive whole number of ticks, as `structures.mark_ms` is
@@ -502,8 +503,8 @@ proof held at Stake S for line L while at least one finished House on L stands t
   credited, so a challenge passed is credited once per machine per stranger per Push. Its room is
   stated in the source as the most machines times the most units the world's tables can hold alive
   at once, as the sighting table's room is (`sighting_room_of`, AGENTS.md section 4.8), and a pair
-  past the room is refused with the sim's typed error, never dropped. It is emptied at each
-  settlement.
+  past the room credits nothing and is counted under its reason (decisions-log item 324 (6)). It
+  is emptied at each settlement.
 - **Hashed state**, each as a block after its table's rows, so a match with no House and no tamper
   row keeps its chain (AGENTS.md section 4.8; item 136): per Stake of a seat with a finished House,
   `run`, `book_clean`, `online_this_push` and `countersigned`; per Stake, `in_doubt` and `seed`;

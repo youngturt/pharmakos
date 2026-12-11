@@ -664,7 +664,7 @@ pub fn choice_title(full_name: &str, value: &str) -> Option<&'static str> {
             "MINE" => Some(s::MANDATE_MINE),
             _ => None,
         },
-        "gp.v1.StudyLine" => match value {
+        "gp.v1.BuildTarget.Line" => match value {
             "JUDGEMENT" => Some(s::LINE_JUDGEMENT),
             "KIN" => Some(s::LINE_KIN),
             _ => None,

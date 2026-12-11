@@ -672,6 +672,24 @@ mod tests {
         assert!(Tuning::read(&committed()).is_ok());
     }
 
+    /// M5: a Proving House carries no gun in the committed rows, so it adds
+    /// no threat, read from its own row as every structure's is.
+    #[test]
+    fn a_proving_house_is_no_threat() {
+        let tuning = Tuning::read(&committed()).unwrap();
+        assert_eq!(
+            tuning.threat(crate::situation::Asset::Structure(
+                crate::situation::StructureKind::ProvingHouse
+            )),
+            0
+        );
+        assert!(
+            tuning.threat(crate::situation::Asset::Structure(
+                crate::situation::StructureKind::Sentry
+            )) > 0
+        );
+    }
+
     #[test]
     fn a_row_whose_zero_means_nothing_is_refused_at_zero() {
         for (row, from, to) in [

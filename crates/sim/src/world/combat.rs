@@ -1312,24 +1312,27 @@ impl World {
         if !self.study.has_bench_at(gun.seat, home.raw()) {
             return;
         }
-        match gun.weapon.projectile {
-            None => self.study.file_challenge(
+        if gun.weapon.projectile.is_none() {
+            self.study.file_challenge(
                 home.raw(),
                 crate::study::CreditRow {
                     machine: gun.asset.raw(),
                     stranger: stranger.raw(),
                 },
-            ),
-            Some(_) => {
-                if let Some(lands_at) = self.shells.lands_at().last().copied() {
-                    self.study.file_pending(crate::study::PendingRow {
-                        lands_at,
-                        firer: gun.asset.raw(),
-                        stranger: stranger.raw(),
-                        beacon: home.raw(),
-                    });
-                }
-            }
+            );
+            return;
+        }
+        // The shell this gun filed this tick: a gun fires once a tick, so its
+        // firer and fire tick name it.
+        let fired_at = self.tick.raw();
+        if let Some(lands_at) = self.shells.landing_of(gun.asset.raw(), fired_at) {
+            self.study.file_pending(crate::study::PendingRow {
+                lands_at,
+                firer: gun.asset.raw(),
+                fired_at,
+                stranger: stranger.raw(),
+                beacon: home.raw(),
+            });
         }
     }
 
@@ -1894,12 +1897,13 @@ impl World {
         let mut rows = core::mem::take(&mut self.splash_rows);
         let mut at: usize = 0;
         while at < self.shells.len() {
-            let (Some(aim), Some(lands), Some(seat), Some(firer), Some(weapon)) = (
+            let (Some(aim), Some(lands), Some(seat), Some(firer), Some(weapon), Some(fired_at)) = (
                 self.shells.aims().get(at).copied(),
                 self.shells.lands_at().get(at).copied(),
                 self.shells.seats().get(at).copied(),
                 self.shells.firers().get(at).copied(),
                 self.shells.weapons().get(at).copied(),
+                self.shells.fired_at().get(at).copied(),
             ) else {
                 break;
             };
@@ -1925,7 +1929,7 @@ impl World {
             );
             // A shell fired on a challenge passes it only if its blast held
             // none of its seat's own (M5; `study.md` section 3.3).
-            if let Some(pending) = self.study.take_pending(tick, firer)
+            if let Some(pending) = self.study.take_pending(tick, firer, fired_at)
                 && own == 0
             {
                 self.study.file_challenge(

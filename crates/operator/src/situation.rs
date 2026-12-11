@@ -1287,6 +1287,16 @@ fn read_templates(wire: &mut Wire<'_, '_>) -> Result<Vec<String>, Refused> {
 mod tests {
     use super::*;
 
+    /// M5: the view's `proving_house` is a structure the operator reads,
+    /// never an answer it refuses as malformed.
+    #[test]
+    fn a_proving_house_is_a_structure_the_operator_reads() {
+        assert_eq!(
+            Asset::of(Some("STRUCTURE"), "proving_house").map_err(|error| error.code),
+            Ok(Some(Asset::Structure(StructureKind::ProvingHouse)))
+        );
+    }
+
     /// **A guarantor is told by a boolean** (M4's `sur3`): absent or `false`
     /// is none, `true` is one, and any other value is refused, never read as
     /// none.

@@ -586,7 +586,7 @@ enum Licence {
 
   // The algs of the judgement line and the kin line's part (M5, research;
   // docs/design/study.md, section 3.1). Each is granted at a settlement, as
-  // the step of its line (`StudyLine`) that the seat's entered proof
+  // the step of its line (`BuildTarget.Line`) that the seat's entered proof
   // reaches (`rules_table.study`), in the line's order: the judgement line
   // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
   // is KIN_TAG. The Ledger grants an alg and the seat holds it for the rest
@@ -612,19 +612,6 @@ enum Licence {
   // The kin tag, a part: units a beacon makes while its kin-tag setting is
   // on carry the seat's kin mark outward.
   KIN_TAG = 6;
-}
-
-// A line of research (M5; docs/design/study.md, sections 3.1 and 3.2): the
-// algs a Proving House studies, each granted in turn as the seat's entered
-// proof on the line reaches its step's threshold (`rules_table.study`).
-enum StudyLine {
-  STUDY_LINE_UNSPECIFIED = 0;
-
-  // The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
-  JUDGEMENT = 1;
-
-  // The kin line: KIN_TAG (kin on the network follows with sensing).
-  KIN = 2;
 }
 
 // Queues one licensed capability structure on the beacon's fabricator. The
@@ -696,7 +683,7 @@ message InstallRoteRow {
     Voxel house = 1;
 
     // The line it is to study. Required: an unspecified line is refused.
-    StudyLine line = 2;
+    BuildTarget.Line line = 2;
   }
 
   // One standing Sentry and the way it is to face.
@@ -1126,7 +1113,23 @@ message BuildTarget {
   // falls. An install row's `reline` changes it on site.
   //
   // Required on a `proving_house` target and refused on any other.
-  StudyLine line = 7;
+  Line line = 7;
+
+  // A line of research (M5; docs/design/study.md, sections 3.1 and 3.2): the
+  // algs a Proving House studies, each granted in turn as the seat's entered
+  // proof on the line reaches its step's threshold (`rules_table.study`).
+  // Nested here, as every enum but `Licence` is (this file's header), since
+  // the target that raises a House owns its line; an install row's `reline`
+  // names the same enum.
+  enum Line {
+    LINE_UNSPECIFIED = 0;
+
+    // The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
+    JUDGEMENT = 1;
+
+    // The kin line: KIN_TAG (kin on the network follows with sensing).
+    KIN = 2;
+  }
 }
 
 // An axis-aligned box of voxels, inclusive at both ends. Protected areas,

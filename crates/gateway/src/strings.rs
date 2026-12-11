@@ -314,20 +314,20 @@ pub fn event_text(event: &Event) -> String {
             )
         }
         EventKind::StakeCountersigned => format!(
-            "The commander of {seat} countersigned a Stake by a scan: {} proof is kept there now.",
+            "The commander of {seat} countersigned a Stake by a scan: {} proof became kept there.",
             event.value
         ),
         EventKind::ProofEntered => {
             let steps = (event.value >> 8) & 0xFF;
             let noun = if steps == 1 { "step" } else { "steps" };
             format!(
-                "The Ledger entered {} proof of {seat} on the {} line, granting {steps} {noun}.",
+                "The Ledger entered {} proof of {seat} on {}, granting {steps} {noun}.",
                 event.value >> 16,
                 line_name(event.value & 0xFF)
             )
         }
         EventKind::BenchLost => format!(
-            "A bench of {seat} on the {} line went with its last House: {} loose proof was lost, and its kept proof is banked.",
+            "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
             line_name(event.value & 0xFF),
             event.value >> 8
         ),
@@ -658,22 +658,28 @@ fn facing_name(value: i64) -> String {
     }
 }
 
-/// A licence's name, from its `gp.v1.Licence` wire value, read through the
-/// typed enum: a value it does not name (the unspecified zero, or a licence
-/// of a later build) is said as the code it is, in the words every other
-/// unknown value of the feed takes ("this build does not name (code N)").
-/// A study line's name (M5), by the sim's id.
-fn line_name(id: i64) -> &'static str {
+/// A study line's name (M5), by the sim's id: an id it does not name is said
+/// as the code it is, in the words every other unknown value of the feed
+/// takes ("this build does not name (code N)").
+fn line_name(id: i64) -> String {
     match u8::try_from(id)
         .ok()
         .and_then(pharmakos_sim::study::Line::from_id)
     {
-        Some(pharmakos_sim::study::Line::Judgement) => pharmakos_plan_core::strings::LINE_JUDGEMENT,
-        Some(pharmakos_sim::study::Line::Kin) => pharmakos_plan_core::strings::LINE_KIN,
-        None => "unnamed",
+        Some(pharmakos_sim::study::Line::Judgement) => {
+            format!("the {} line", pharmakos_plan_core::strings::LINE_JUDGEMENT)
+        }
+        Some(pharmakos_sim::study::Line::Kin) => {
+            format!("the {} line", pharmakos_plan_core::strings::LINE_KIN)
+        }
+        None => format!("a line this build does not name (code {id})"),
     }
 }
 
+/// A licence's name, from its `gp.v1.Licence` wire value, read through the
+/// typed enum: a value it does not name (the unspecified zero, or a licence
+/// of a later build) is said as the code it is, in the words every other
+/// unknown value of the feed takes ("this build does not name (code N)").
 fn licence_name(value: i64) -> String {
     let named = i32::try_from(value)
         .ok()
@@ -2114,6 +2120,49 @@ mod tests {
             at: None,
             value,
         }
+    }
+
+    /// M5's five research lines and a studied licence, said in the feed's
+    /// words, an unknown line as the code it is.
+    #[test]
+    fn research_is_said_in_the_feed() {
+        let said = |kind, value| event_text(&event(kind, Some(0), value));
+        assert_eq!(
+            said(EventKind::BookClean, 1_200),
+            "The Ledger found a clean book at a Stake of seat 0: its benches gained 1200 proof, kept."
+        );
+        assert!(said(EventKind::ChallengePassed, (1 << 32) | 5).ends_with("gained proof, kept."));
+        assert!(said(EventKind::ChallengePassed, 5).ends_with("gained proof, loose."));
+        assert_eq!(
+            said(EventKind::StakeCountersigned, 700),
+            "The commander of seat 0 countersigned a Stake by a scan: 700 proof became kept there."
+        );
+        assert_eq!(
+            said(EventKind::ProofEntered, (5_000 << 16) | (2 << 8) | 1),
+            "The Ledger entered 5000 proof of seat 0 on the judgement line, granting 2 steps."
+        );
+        assert_eq!(
+            said(EventKind::ProofEntered, (100 << 16) | (1 << 8) | 2),
+            "The Ledger entered 100 proof of seat 0 on the kin line, granting 1 step."
+        );
+        assert_eq!(
+            said(EventKind::BenchLost, (30 << 8) | 2),
+            "A bench of seat 0 on the kin line went with its last House: 30 loose proof was lost, and its kept proof is banked."
+        );
+        assert!(
+            said(EventKind::BenchLost, (30 << 8) | 9)
+                .contains("on a line this build does not name (code 9) went")
+        );
+        assert_eq!(
+            said(
+                EventKind::LicenceAwarded,
+                i64::from(i32::from(pharmakos_proto::gp::v1::Licence::Arming))
+            ),
+            format!(
+                "The Ledger awarded seat 0 a licence: {}.",
+                pharmakos_plan_core::strings::LICENCE_ARMING
+            )
+        );
     }
 
     /// A cut the seat saw says what cut it; one it did not says only that a

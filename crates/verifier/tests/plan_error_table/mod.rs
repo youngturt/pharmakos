@@ -216,6 +216,9 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0518_a_far_end_on_a_target_that_is_not_a_cable",
         "e0519_a_cable_joining_one_stake",
         "e0524_a_proving_house_with_no_line",
+        "e0524_a_line_on_a_target_that_is_no_house",
+        "e0524_a_reline_with_no_line",
+        "e0018_a_study_line_this_build_does_not_name",
     ]
     .into_iter()
     .map(|name| (name.to_owned(), case(name)))

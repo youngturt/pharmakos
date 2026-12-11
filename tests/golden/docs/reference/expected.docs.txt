@@ -179,7 +179,7 @@ gp.v1.BuildTarget
   order                        4   uint32
   wall_box                     5   gp.v1.Area
   cable_to                     6   gp.v1.BeaconRef
-  line                         7   gp.v1.StudyLine
+  line                         7   gp.v1.BuildTarget.Line
 
 gp.v1.BuiltinMandate
   builtin_id                   1   string
@@ -358,7 +358,7 @@ gp.v1.InstallRoteRow
 
 gp.v1.InstallRoteRow.Reline
   house                        1   gp.v1.Voxel
-  line                         2   gp.v1.StudyLine
+  line                         2   gp.v1.BuildTarget.Line
 
 gp.v1.InstallRoteRow.Turn
   tower                        1   gp.v1.Voxel
@@ -1028,6 +1028,11 @@ gp.v1.BuildSettings.Terraform
   DIG                              3
   BOTH                             4
 
+gp.v1.BuildTarget.Line
+  LINE_UNSPECIFIED                 0
+  JUDGEMENT                        1
+  KIN                              2
+
 gp.v1.ByRichness.Richness
   RICHNESS_UNSPECIFIED             0
   LEAN                             1
@@ -1166,11 +1171,6 @@ gp.v1.StewardPlay.Site.Kind
 gp.v1.StewardPool.Order
   ORDER_UNSPECIFIED                0
   BEST_WORTH_FOR_TIME              1
-
-gp.v1.StudyLine
-  STUDY_LINE_UNSPECIFIED           0
-  JUDGEMENT                        1
-  KIN                              2
 
 
 ## Diagnostics
@@ -1606,7 +1606,7 @@ E0523  ERROR  settings and recycle  raised at: semantics
 
 E0524  ERROR  settings and recycle  raised at: structure
   {why}.
-  A Proving House studies one line, judgement or kin, named by its target's `line`; no other building takes a line.
+  A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

@@ -695,7 +695,7 @@ pub mod install_rote_row {
         #[prost(message, optional, tag="1")]
         pub house: ::core::option::Option<super::Voxel>,
         /// The line it is to study. Required: an unspecified line is refused.
-        #[prost(enumeration="super::StudyLine", tag="2")]
+        #[prost(enumeration="super::build_target::Line", tag="2")]
         pub line: i32,
     }
 impl ::prost::Name for Reline {
@@ -1248,8 +1248,48 @@ pub struct BuildTarget {
     /// falls. An install row's `reline` changes it on site.
     ///
     /// Required on a `proving_house` target and refused on any other.
-    #[prost(enumeration="StudyLine", tag="7")]
+    #[prost(enumeration="build_target::Line", tag="7")]
     pub line: i32,
+}
+/// Nested message and enum types in `BuildTarget`.
+pub mod build_target {
+    /// A line of research (M5; docs/design/study.md, sections 3.1 and 3.2): the
+    /// algs a Proving House studies, each granted in turn as the seat's entered
+    /// proof on the line reaches its step's threshold (`rules_table.study`).
+    /// Nested here, as every enum but `Licence` is (this file's header), since
+    /// the target that raises a House owns its line; an install row's `reline`
+    /// names the same enum.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Line {
+        Unspecified = 0,
+        /// The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
+        Judgement = 1,
+        /// The kin line: KIN_TAG (kin on the network follows with sensing).
+        Kin = 2,
+    }
+    impl Line {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "LINE_UNSPECIFIED",
+                Self::Judgement => "JUDGEMENT",
+                Self::Kin => "KIN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "LINE_UNSPECIFIED" => Some(Self::Unspecified),
+                "JUDGEMENT" => Some(Self::Judgement),
+                "KIN" => Some(Self::Kin),
+                _ => None,
+            }
+        }
+    }
 }
 impl ::prost::Name for BuildTarget {
 const NAME: &'static str = "BuildTarget";
@@ -3407,7 +3447,7 @@ pub enum Licence {
     ResonanceSpire = 1,
     // The algs of the judgement line and the kin line's part (M5, research;
     // docs/design/study.md, section 3.1). Each is granted at a settlement, as
-    // the step of its line (`StudyLine`) that the seat's entered proof
+    // the step of its line (`BuildTarget.Line`) that the seat's entered proof
     // reaches (`rules_table.study`), in the line's order: the judgement line
     // is ARMING, CLEAR_LINE, CLEAR_BLAST and TARGET_CHOICE, and the kin line
     // is KIN_TAG. The Ledger grants an alg and the seat holds it for the rest
@@ -3456,40 +3496,6 @@ impl Licence {
             "CLEAR_BLAST" => Some(Self::ClearBlast),
             "TARGET_CHOICE" => Some(Self::TargetChoice),
             "KIN_TAG" => Some(Self::KinTag),
-            _ => None,
-        }
-    }
-}
-/// A line of research (M5; docs/design/study.md, sections 3.1 and 3.2): the
-/// algs a Proving House studies, each granted in turn as the seat's entered
-/// proof on the line reaches its step's threshold (`rules_table.study`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum StudyLine {
-    Unspecified = 0,
-    /// The judgement line: ARMING, CLEAR_LINE, CLEAR_BLAST, TARGET_CHOICE.
-    Judgement = 1,
-    /// The kin line: KIN_TAG (kin on the network follows with sensing).
-    Kin = 2,
-}
-impl StudyLine {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "STUDY_LINE_UNSPECIFIED",
-            Self::Judgement => "JUDGEMENT",
-            Self::Kin => "KIN",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "STUDY_LINE_UNSPECIFIED" => Some(Self::Unspecified),
-            "JUDGEMENT" => Some(Self::Judgement),
-            "KIN" => Some(Self::Kin),
             _ => None,
         }
     }

@@ -55,7 +55,7 @@
       "severity": "ERROR",
       "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/line",
       "message": "a `proving_house` target names its `line`.",
-      "beginner": "A Proving House studies one line, judgement or kin, named by its target's `line`; no other building takes a line."
+      "beginner": "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line."
     },
     {
       "code": "E0422",
@@ -70,6 +70,13 @@
           "z": 60
         }
       ]
+    },
+    {
+      "code": "W0602",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "message": "committed spending of up to $ 360 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook may spend more than the seat has."
     }
   ],
   "report_hash": "HTRg1Znc+b4=",

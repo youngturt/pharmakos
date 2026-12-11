@@ -2068,6 +2068,7 @@ impl World {
             self.beacon_limit,
             self.seats.len(),
             STRUCTURE_ROWS,
+            self.shells.room(),
         )
     }
 
@@ -8471,6 +8472,7 @@ impl World {
             beacon_limit_of(restored.seats.len()),
             restored.seats.len(),
             STRUCTURE_ROWS,
+            self.shells.room(),
         ));
         if study.restore(&restored.study).is_err() {
             return false;

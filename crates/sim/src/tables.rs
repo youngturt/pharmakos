@@ -2096,10 +2096,6 @@ impl TargetTable {
     }
 }
 
-/// Whether a restored target table's cable ends stand on a cable's Build
-/// row and on no other, two different beacons each, with no structure built
-/// for it (S4's slice 3): a file pairing them otherwise describes no table
-/// this sim builds.
 /// Whether a line stands on every Proving House's Build row and on no other
 /// row (M5): a file pairing them otherwise describes no table this sim
 /// builds.
@@ -2143,6 +2139,10 @@ impl TargetColumns {
     }
 }
 
+/// Whether a restored target table's cable ends stand on a cable's Build
+/// row and on no other, two different beacons each, with no structure built
+/// for it (S4's slice 3): a file pairing them otherwise describes no table
+/// this sim builds.
 fn cables_agree(columns: &TargetColumns) -> bool {
     columns
         .kind
@@ -5235,6 +5235,19 @@ impl ShellTable {
     #[must_use]
     pub fn fired_at(&self) -> &[u32] {
         &self.fired_at
+    }
+
+    /// The landing tick of the shell `firer` fired on `fired_at`, or `None`
+    /// when the table holds none: a gun fires once a tick at most, so the
+    /// pair names one shell, wherever the table filed it.
+    #[must_use]
+    pub fn landing_of(&self, firer: u32, fired_at: u32) -> Option<u32> {
+        self.firer
+            .iter()
+            .zip(self.fired_at.iter())
+            .zip(self.lands_at.iter())
+            .find(|((who, when), _)| **who == firer && **when == fired_at)
+            .map(|(_, lands)| *lands)
     }
 
     /// Where the shell in `row` is at `tick`: the straight-line point between
