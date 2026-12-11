@@ -15,89 +15,99 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 
 ## 0.4.0-dev
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m3` tag and S4's next tag. This
+S4, Signals, in progress: builds from `main` between the `v0.4.0-m4` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
-### Your own Steward (M4)
+## 0.4.0-m4
 
-- The gateway has a new planning method, `get_steward_draft`: in a Lull it answers a seat
-  the round its own Steward drafted for it, a whole playbook with, for each part, its JSON
-  Pointer, the doctrine card that wrote it and one sentence of why. Only the seat itself is
-  told it; the advisor files the draft and cannot read it back.
-- Your own Steward drafts your round each Lull: the round a built-in seat would play by your
-  doctrine, checked at full depth and never sealed, each part it wrote named by its card with
-  its reason, also written as a comment above it in the playbook. The lobby gives your seat
-  `first.watch` unless you name another. A round that drafts nothing of its own, such as one
-  that could only fall back to the safe playbook, files no draft.
-- The editor opens each Lull on your Steward's draft, checked against the new map, and the
-  panel's new section, Your Steward's draft, gives each part's card and line. When your
-  Steward drafted nothing, the section says why and the round opens on last round's orders, as
-  before. Redraft opens this Lull's draft again and Last round's orders opens your sealed
-  orders, each in place of the text on screen, which Undo brings back. Opening a round is one
-  step of Undo, so whatever was on screen before, sealed or not, comes back with Undo. The
-  lobby's switch, "Open each round on my Steward's draft", is on by default; turned off,
-  each round opens blank, with the draft and last round's orders each one click away.
-- The config line may name a doctrine for your own seat as well as for the built-in seats
-  (`0:bastion`): your Steward then advises you by it, so each suggestion names the card of that
-  doctrine it came from, while the safe playbook stays Easy's own. `match.json` and the save
-  record it as they record a built-in seat's. The lobby names `first.watch`, and offers no
-  other choice yet.
-- Your own Steward can be read and edited over the gateway. `get_steward` answers its
-  doctrine one sentence a card, and `patch_doctrine` changes it one edit at a time: reorder a
-  card, switch it off, or change what a lone card chooses. A change the doctrine's check refuses
-  changes nothing, and each change comes with its undo. Your Steward advises by the doctrine as
-  you left it from the next Lull, and the save keeps your edit. `save_doctrine` saves it to your
-  own library under a new name.
-- The editor's panel draws your own Steward under its draft, in the rule list's chips: one row
-  a card, its switch and its chooser to click, and Up, Down, Copy and Remove under each card.
-  Each click is one change, checked by the gateway, with Undo Steward change to take it back
-  and Save your Steward to your library to keep it under a name and title of your own.
-- A doctrine's card can be switched off (`"off": true`). It keeps its place and its words, and
-  never plays.
-- The vocabulary lists the doctrines you saved, after the shipped ones, to your own seat alone.
-  The config line may name one for your own seat, never for a built-in seat.
+S4's fourth milestone build (decisions-log items 312 to 322). **Your own Steward drafts your
+round**: each Lull the editor opens on the playbook your Steward wrote for you by its doctrine,
+each part named by the card that wrote it and why, and you can edit that doctrine card by card in
+the editor and save it to your own library. **Surety** lets one walk vouch a cluster: a Keybearer
+underwrites a Stake it has vouched by hand, and the entered Stakes in its holding have Vouched in
+force while it stands. Easy, First Watch and Network now pledge their core this way. Unsigned zips
+for Windows x86_64 and Linux x86_64, published as a prerelease. It holds everything `0.4.0-m3`
+holds; S4 closes at `0.4.0`.
 
 ### Saves and replays
 
-- The save is format version 12: the last Push's record lists each ward that lost its cover.
-  A version-11 save still loads without that list, and a version-10 or older save still loads,
-  its human seat advised by Easy's own. A recap resumed from an older save says in one sentence
-  every record that save did not keep.
+A match saved by `0.4.0-m3` or earlier does not load in this build, and its private replay does
+not play back: the rules table changed (revision 15 adds the underwrite press's time), and the
+save is refused by its stamp. Finish or abandon an older match before upgrading. Within this
+build, saves are at format version 12.
 
-### Surety (M4)
+### Your own Steward
+
+- Your own Steward drafts your round each Lull: the round a built-in seat would play by your
+  doctrine, checked by the Ledger and never sealed, each part it wrote named by its card with its
+  reason, also written as a comment above it in the playbook. The lobby gives your seat First
+  Watch. A round in which your Steward drafts nothing of its own, such as one that could only fall
+  back to the safe playbook, has no draft.
+- The editor opens each Lull on your Steward's draft, checked against the new map, and the
+  panel's new section, Your Steward's draft, gives each part's card and line. When your Steward
+  drafted nothing, the section says why and the round opens on last round's orders, as before.
+  Redraft opens this Lull's draft again and Last round's orders opens your sealed orders, each in
+  place of the text on screen. Opening a round is one step of Undo, so whatever was on screen
+  before, sealed or not, comes back with Undo.
+- The lobby's switch, "Open each round on my Steward's draft", is on by default; turned off, each
+  round opens blank, with the draft and last round's orders each one click away.
+- The editor's panel shows your own Steward under its draft, one row a card: click its switch to
+  turn the card off or on, click its chooser to change what a lone card chooses, and use Up, Down,
+  Copy and Remove under each card. Each click is one change, checked by the gateway, with Undo
+  Steward change to take it back. Your Steward advises by the doctrine as you left it from the
+  next Lull, and the save keeps your edit; a new match starts your Steward again from First Watch.
+  Save Steward keeps it in your library under a name and title of your own.
+- The lobby does not yet let you choose your Steward's doctrine, so a doctrine you save waits in
+  your library for a later build. A match started by hand with `gamectl host` may name one for
+  your own seat (for example `0:bastion`, or one of your saved doctrines), never for a built-in
+  seat. Your Steward then drafts and advises by it, though the safe playbook stays Easy's own.
+  `match.json` and the save record it as they record a built-in seat's.
+- For programs that talk to the gateway: `get_steward_draft` answers a seat, in a Lull, the round
+  its own Steward drafted for it, a whole playbook with, for each part, its JSON Pointer, the card
+  that wrote it and one sentence of why. Only the seat itself is told it; no other seat and no
+  program at the external seat can read it (it answers `NOT_FOUND` there). `get_steward` answers
+  the seat's doctrine one sentence a card; `patch_doctrine` changes it one edit at a time (move,
+  copy or remove a card, switch it off or on, or change what a lone card chooses), refuses a
+  change the doctrine's check refuses, and answers each change with its undo; `save_doctrine`
+  saves it to the player's library under a new name. A doctrine's card can be switched off
+  (`"off": true`): it keeps its place and its words, and never plays. The vocabulary lists the
+  doctrines the player saved, after the shipped ones, to the player's own seat alone.
+
+### Surety
 
 - A Keybearer may now underwrite a Stake it has vouched by hand: a press row of kind
-  `UNDERWRITE`, 3 s on site. The Stake becomes a guarantor, and every entered Stake of the
-  seat inside its holding that no hand has vouched has Vouched in force while any guarantor
-  covering it stands. A ward never joins the cable network and cannot be commissioned or
-  underwritten. The feed tells the seat when a pledge is pressed, when a Stake becomes a ward
-  and when it loses its cover; the view tells it which of its Stakes are guarantors and each
-  ward's guarantors. Rules revision 15 adds `interface_times.press_underwrite_ms`.
+  `UNDERWRITE`, 3 s on site. The Stake becomes a guarantor, and every entered Stake of the seat
+  inside its holding that no hand has vouched has Vouched in force while any guarantor covering
+  it stands. A ward never joins the cable network and cannot be commissioned or underwritten. The
+  feed tells you when a pledge is pressed, when a Stake becomes a ward and when it loses its
+  cover; the view tells you which of your Stakes are guarantors and each ward's guarantors. Rules
+  revision 15 adds `interface_times.press_underwrite_ms`.
 - The Ledger checks surety. An underwrite at a Stake with no hand vouch before it is refused
   (`E0523`), or warned where the vouch is written but may come after it (`W0507`), as a
   commission is, each with a Fix that vouches first where a vouch can hold. A rote's cards at a
-  ward are no longer warned as skipped, since Vouched is in force there; where the ward's
-  Vouched rests on one guarantor, the warning names it, and its Resonance Spire where the ward
-  stands in its holding only by the ground the Spire grows (`W0508`). Cards at a Stake one
-  underwrite in the same playbook will make a ward are warned as resting on that pledge
-  (`W0509`). Reports are now `0.1.0-s4.12`, under the hash domain `gp.api.v1/report/8`.
-- A doctrine may underwrite: a new play, `underwrite` at the core, which a Steward writes once
-  the core's record holds a hand vouch and the pledge would cover an entered Stake in its
-  holding, one press after the network's steps. Easy's own doctrine does not play it yet. The
-  operator now reads a ward as one, so a network that takes a ward for its partner vouches for
-  it by hand before the commission.
-- The map shows surety: a guarantor carries a lit badge and a ward a hollow one beside its
-  grade, with a dashed line from each guarantor to its ward. A Stake's menu names a ward's
-  guarantors and offers Underwrite where your hand has vouched the Stake and no pledge is there
-  yet; Commission is no longer offered on a ward, which has no hand vouch.
+  ward are not warned as skipped, since Vouched is in force there; where the ward's Vouched rests
+  on one guarantor, the warning names it, and its Resonance Spire where the ward stands in its
+  holding only by the ground the Spire grows (`W0508`). Where an underwrite in the same playbook
+  is what will make a Stake a ward, the cards there are warned as resting on that pledge: they are
+  skipped until the tick after it, and again if the guarantor falls (`W0509`). Reports are
+  verifier `0.1.0-s4.12`.
+- A doctrine may underwrite: a new play, `underwrite` at the core, which a Steward writes once the
+  core's record holds a hand vouch and the pledge would cover an entered Stake in its holding.
+  Your Steward and the built-in opponents treat a ward as having no hand vouch, so a Steward
+  vouches for a ward by hand before it commissions it.
+- The map shows surety: a guarantor carries a solid surety badge and a ward an outlined one, on
+  the other side of the grade from the pressed-grade mark, with a dashed line from each guarantor
+  to its ward. A Stake's menu names a ward's guarantors and offers Underwrite where your hand has
+  vouched the Stake, or your orders vouch there, and no pledge is there yet. Commission is not
+  offered on a ward, which has no hand vouch.
 - The recap names each of your guarantors that fell and the wards it dropped to Unkeyed, at the
   time on the Push's clock, and says where a guarantor still stands but its holding stopped
   covering a ward.
-- The shipped doctrines take up the guns and surety. Easy, First Watch and Network vouch for
-  their core and then underwrite it, so the entered Stakes in its holding have Vouched in force
-  with no walk of their own; First Watch and Network arm the guns at the core as Easy does.
-  Bastion and Raider are unchanged. A player's own Steward starts
-  from First Watch, so its draft now pledges the core and arms its guns.
+- The shipped doctrines take up the guns and surety. Easy, First Watch and Network vouch for their
+  core by hand and pledge it the round after, so the entered Stakes in its holding have Vouched in
+  force with no walk of their own; First Watch and Network arm the guns at the core as Easy does.
+  Bastion and Raider are unchanged. Your own Steward starts from First Watch, so its draft now
+  pledges the core and arms its guns.
 
 ## 0.4.0-m3
 
