@@ -643,7 +643,7 @@ fn own_fire_line(event: &Event, seat: &str) -> String {
         format!("{gun} hit {assets} in a shell's blast")
     };
     format!(
-        "The Proving House at a Stake of {seat} logged own fire: {hit}. Own fire is no mark against the Stake."
+        "The Proving House at a Stake of {seat} logged own fire. {hit}. Own fire is no mark against the Stake."
     )
 }
 
@@ -3429,6 +3429,42 @@ mod tests {
             "A step failed with a failure this build does not name (code 10). Its on_fail \
              decided what came next.",
             "the words are the line's before the count"
+        );
+    }
+
+    #[test]
+    fn own_fire_is_said_for_a_shot_and_for_a_blast() {
+        use pharmakos_sim::events::OwnFire;
+        use pharmakos_sim::rote::{Machine, Reading};
+        use pharmakos_sim::tables::{StructureKind, UnitKind};
+        let shot = OwnFire {
+            card: 2,
+            reading: Some(Reading::UnansweredInArc),
+            target_kind: UnitKind::Raider.id(),
+            own: 1,
+            machine: Machine::Structure(StructureKind::Sentry),
+        };
+        assert_eq!(
+            event_text(&event(EventKind::OwnFire, Some(0), shot.value())),
+            "The Proving House at a Stake of seat 0 logged own fire. A Sentry of seat 0 fired on \
+             card 2 (unanswered motion in arc) at its own seat's raider. Own fire is no mark \
+             against the Stake."
+        );
+        let blast = OwnFire {
+            card: 0,
+            reading: None,
+            target_kind: 0,
+            own: 3,
+            machine: Machine::Structure(StructureKind::Mortar),
+        };
+        assert_eq!(
+            event_text(&event(EventKind::OwnFire, Some(0), blast.value())),
+            "The Proving House at a Stake of seat 0 logged own fire. A Mortar of seat 0 hit three \
+             of its own seat's assets in a shell's blast. Own fire is no mark against the Stake."
+        );
+        assert!(
+            event_text(&event(EventKind::OwnFire, Some(0), -1)).contains("(code -1)"),
+            "a value that does not decode is said as its code"
         );
     }
 

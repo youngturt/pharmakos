@@ -897,8 +897,9 @@ message Reading {
 // is still read: this is the arming alg, "a stood-down gun arms itself
 // while a stranger is inside its Stake's holding" (study.md, section 3.1).
 // A gun whose every card that fires reads this stands down (draws its
-// `idle_draw_kw`) except on a tick it holds such a stranger. `fire` then
-// takes the nearest such contact.
+// `idle_draw_kw`) except on a tick it holds such a stranger or is engaged
+// on one it fired on. `fire` then takes such a contact, the nearest unless
+// its chooser picks another.
 message StrangerInHolding {}
 
 // The Sentry's motion sensor: a quarter-circle in front of it, out to its

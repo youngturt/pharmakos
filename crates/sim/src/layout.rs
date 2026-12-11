@@ -144,6 +144,7 @@ pub(crate) fn place(
                 refused(match refusal {
                     crate::rote::RoteRefusal::CardCount => LayoutMachine::CardCount,
                     crate::rote::RoteRefusal::NoRoom => LayoutMachine::RoteRoom,
+                    crate::rote::RoteRefusal::CheckOffTheGun => LayoutMachine::CheckOffTheGun,
                 })
             })?;
     }

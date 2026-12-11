@@ -975,8 +975,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Reading".into() }fn ty
 /// is still read: this is the arming alg, "a stood-down gun arms itself
 /// while a stranger is inside its Stake's holding" (study.md, section 3.1).
 /// A gun whose every card that fires reads this stands down (draws its
-/// `idle_draw_kw`) except on a tick it holds such a stranger. `fire` then
-/// takes the nearest such contact.
+/// `idle_draw_kw`) except on a tick it holds such a stranger or is engaged
+/// on one it fired on. `fire` then takes such a contact, the nearest unless
+/// its chooser picks another.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StrangerInHolding {
 }
@@ -6011,8 +6012,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Licences".i
         pub kin_thresholds: ::prost::alloc::vec::Vec<u32>,
         /// The clear-line alg's width: a unit of the seat's own within this many
         /// voxels of the line from a gun to its contact, the contact included,
-        /// fails the check (gp.v1.Fire.Check.CLEAR_LINE). At least 1; refused at
-        /// load otherwise.
+        /// fails the check (gp.v1.Fire.Check.CLEAR_LINE); one beside or behind
+        /// the gun is off the line. At least 1 and no more than the map's widest
+        /// extent (`map.size_x`, `size_y`, `size_z`); refused at load otherwise.
         ///
         /// PLACEHOLDER: tuning — owner, at S4's stage demo.
         ///

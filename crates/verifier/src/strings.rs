@@ -1541,6 +1541,16 @@ pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's 
 /// `E0525`'s fix: the check the card's gun fits.
 pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";
 
+/// `E0525`'s and `E0526`'s Fix: leave the check out, for the raw shot.
+pub const FIX_DROP_THE_CHECK: &str = "Fire without a check";
+
+/// `E0526`'s Fix for target choice: leave the chooser out, for the nearest.
+pub const FIX_DROP_THE_CHOOSER: &str = "Take the nearest contact";
+
+/// `E0526`'s Fix for arming: the unanswered reading in the arming card's
+/// place.
+pub const FIX_THE_RAW_READING: &str = "Read an unanswered contact instead";
+
 /// `E0525`'s reason for a gun whose shell bursts.
 pub const CHECK_FITS_A_SHELL: &str = "its shell bursts, so its check is clear blast";
 

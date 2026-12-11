@@ -15,38 +15,62 @@
     /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act
     choice {"fire":{}} (fire) | {"hold_fire":{}} (hold fire) | {"mark":{}} (mark it for the network)
     = {"fire":{}}, replace
-  4:222-226 "east"
+  4:173-186 "with no check"
+    /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check
+    choice "CHECK_UNSPECIFIED" (with no check) | "CLEAR_LINE" (only with a clear line) | "CLEAR_BLAST" (only with a clear blast)
+    = "CHECK_UNSPECIFIED", add
+  4:187-201 "at the nearest"
+    /declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/choose
+    choice "CHOOSER_UNSPECIFIED" (at the nearest) | "FURTHEST_FROM_OWN" (at the one furthest from its own) | "NEAREST_MY_STAKE" (at the one nearest its Stake) | "MARKED_FIRST" (at a marked one first)
+    = "CHOOSER_UNSPECIFIED", add
+  4:251-255 "east"
     /declarative/route/0/interface/rows/0/install_rote/turn/rotation_quarter_turns
     choice 0 (north) | 1 (east) | 2 (south) | 3 (west)
     = 1, replace
-  4:272-276 "west"
+  4:301-305 "west"
     /declarative/route/0/interface/rows/1/install_rote/turn/rotation_quarter_turns
     choice 0 (north) | 1 (east) | 2 (south) | 3 (west)
     = 3, replace
-  4:336-344 "no label"
+  4:365-373 "no label"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/label
     text
     = "", add
-  4:351-377 "something moves in its arc"
+  4:380-406 "something moves in its arc"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/when
     choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact the network marked is within its reach, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding)
     = {"motion_in_arc":{}}, replace
-  4:379-383 "fire"
+  4:408-412 "fire"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/act
     choice {"fire":{}} (fire) | {"hold_fire":{}} (hold fire) | {"mark":{}} (mark it for the network)
     = {"fire":{}}, replace
-  4:393-402 "and again"
+  4:413-426 "with no check"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/act/fire/check
+    choice "CHECK_UNSPECIFIED" (with no check) | "CLEAR_LINE" (only with a clear line) | "CLEAR_BLAST" (only with a clear blast)
+    = "CHECK_UNSPECIFIED", add
+  4:427-441 "at the nearest"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/0/act/fire/choose
+    choice "CHOOSER_UNSPECIFIED" (at the nearest) | "FURTHEST_FROM_OWN" (at the one furthest from its own) | "NEAREST_MY_STAKE" (at the one nearest its Stake) | "MARKED_FIRST" (at a marked one first)
+    = "CHOOSER_UNSPECIFIED", add
+  4:451-460 "and again"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/label
     text
     = "and again" (typed and again), replace
-  4:409-435 "something moves in its arc"
+  4:467-493 "something moves in its arc"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/when
     choice {"motion_in_arc":{}} (something moves in its arc) | {"answered":{}} (a contact it challenged has answered) | {"unanswered_in_arc":{}} (something moves in its arc that has not answered its challenge) | {"marked_in_range":{}} (a contact the network marked is within its reach, in any direction) | {"stranger_in_holding":{}} (a contact that has not answered its challenge stands in its Stake's holding)
     = {"motion_in_arc":{}}, replace
-  4:437-441 "fire"
+  4:495-499 "fire"
     /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/act
     choice {"fire":{}} (fire) | {"hold_fire":{}} (hold fire) | {"mark":{}} (mark it for the network)
     = {"fire":{}}, replace
+  4:500-513 "with no check"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/act/fire/check
+    choice "CHECK_UNSPECIFIED" (with no check) | "CLEAR_LINE" (only with a clear line) | "CLEAR_BLAST" (only with a clear blast)
+    = "CHECK_UNSPECIFIED", add
+  4:514-528 "at the nearest"
+    /declarative/route/0/interface/rows/2/install_rote/rote/cards/1/act/fire/choose
+    choice "CHOOSER_UNSPECIFIED" (at the nearest) | "FURTHEST_FROM_OWN" (at the one furthest from its own) | "NEAREST_MY_STAKE" (at the one nearest its Stake) | "MARKED_FIRST" (at a marked one first)
+    = "CHOOSER_UNSPECIFIED", add
   member 1 of /declarative/route/0/interface/rows/0/install_rote/rote/cards on line 4: /declarative/route/0/interface/rows/0/install_rote/rote/cards/0
   member 1 of /declarative/route/0/interface/rows/2/install_rote/rote/cards on line 4: /declarative/route/0/interface/rows/2/install_rote/rote/cards/0
   member 2 of /declarative/route/0/interface/rows/2/install_rote/rote/cards on line 4: /declarative/route/0/interface/rows/2/install_rote/rote/cards/1

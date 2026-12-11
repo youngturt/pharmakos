@@ -18,12 +18,13 @@
 
 use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::events::{Event, EventKind, OwnFire};
-use pharmakos_sim::holdfast::{FirstRound, Press};
+use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Hp;
-use pharmakos_sim::rote::{Act, Card, Check, Chooser, Machine, Reading, Shot};
+use pharmakos_sim::rote::{Act, Card, Check, Chooser, Machine, Reading, RoteRefusal, Shot};
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
+use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::study::Line;
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
@@ -135,6 +136,15 @@ fn sentry(cards: &[Card], algs: &[Licence]) -> (World, BeaconId, [Fx; 3]) {
     world
         .install_rote(home, Machine::Structure(StructureKind::Sentry), cards)
         .expect("the rote installs");
+    // The core is pressed to the grade its cards need: a word held to an
+    // alg needs Vouched, the marked-first chooser Commissioned.
+    let needs = cards.iter().map(|card| card.needs()).max();
+    if needs >= Some(Grade::Vouched) {
+        assert!(world.press_directly(home, Press::Vouch));
+    }
+    if needs >= Some(Grade::Commissioned) {
+        assert!(world.press_directly(home, Press::Commission));
+    }
     for licence in algs {
         assert!(world.award_licence_directly(SEAT, *licence, 0));
     }
@@ -196,6 +206,52 @@ fn a_card_naming_an_alg_its_seat_does_not_hold_is_skipped_and_counted() {
     let (feed, world) = push(world, 120, &mut |_, _| {});
     assert!(!of_kind(&feed, EventKind::FiredOnCard).is_empty());
     assert_eq!(world.combat_counts().dropped(CombatDrop::CardLocked), 0);
+}
+
+/// A check its gun does not fit is refused at the install, as the compile
+/// refuses it (`E0525`): no rote holds one, so a Push never meets one.
+#[test]
+fn an_install_refuses_a_check_its_gun_does_not_fit() {
+    let blast = fire(
+        Reading::UnansweredInArc,
+        Check::ClearBlast,
+        Chooser::Nearest,
+    );
+    let raw = Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire(Shot::RAW),
+    };
+    let (mut world, home, _) = sentry(&[raw], &[]);
+    assert_eq!(
+        world.install_rote(home, Machine::Structure(StructureKind::Sentry), &[blast]),
+        Err(RoteRefusal::CheckOffTheGun)
+    );
+}
+
+/// A save whose rote holds a check its gun does not fit is no file a run
+/// writes, and the restore refuses it.
+#[test]
+fn a_restore_refuses_a_check_its_gun_does_not_fit() {
+    let raw = Card {
+        when: Reading::UnansweredInArc,
+        act: Act::Fire(Shot::RAW),
+    };
+    let (world, _, _) = sentry(&[raw], &[]);
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(runner.begin_push(), Ok(true));
+    let good = Snapshot::capture(runner.world()).expect("between ticks");
+    let restores = |file: &Snapshot| {
+        let mut fresh = Runner::new(self::world()).unwrap_or_else(|error| panic!("{error}"));
+        fresh.restore(file).is_ok()
+    };
+    assert!(restores(&good), "the file as written restores");
+    let mut unfit = good.clone();
+    let blast = Act::Fire(Shot {
+        check: Check::ClearBlast,
+        choose: Chooser::Nearest,
+    });
+    unfit.rote_act[0] = blast.id();
+    assert!(!restores(&unfit), "clear blast on a Sentry");
 }
 
 // --- Arming. ----------------------------------------------------------------
@@ -407,7 +463,7 @@ fn clear_line_holds_a_shot_with_its_own_on_the_line() {
 /// scout of seat 0's beside `scout_by` when given; which raider the Sentry
 /// hits first.
 fn first_hit(choose: Chooser, a: (i32, i32), b: (i32, i32), scout_by: Option<(i32, i32)>) -> char {
-    first_hit_marked(choose, a, b, scout_by, None)
+    first_hit_marked(choose, a, b, scout_by, None, false)
 }
 
 /// [`first_hit`], with a second Sentry of seat 0's at `marker` (relative to
@@ -419,6 +475,7 @@ fn first_hit_marked(
     b: (i32, i32),
     scout_by: Option<(i32, i32)>,
     marker: Option<(i32, i32)>,
+    cabled_to_the_core: bool,
 ) -> char {
     let card = fire(Reading::UnansweredInArc, Check::None, choose);
     let (mut world, home, here) = sentry(&[card], &[Licence::TargetChoice]);
@@ -435,6 +492,17 @@ fn first_hit_marked(
             assert!(world.press_directly(beacon, Press::Commission));
         }
         assert!(world.lay_cable_directly(SEAT, stake, joined));
+        if cabled_to_the_core {
+            assert!(world.lay_cable_directly(SEAT, home, stake));
+        } else {
+            // The gun's Stake commissioned on a network of its own: its
+            // commission is in force, and the marker's network is another.
+            let apart = ground(&world, here, 6, -6);
+            let partner = held_beacon(&mut world, SEAT, apart);
+            assert!(world.press_directly(partner, Press::Vouch));
+            assert!(world.press_directly(partner, Press::Commission));
+            assert!(world.lay_cable_directly(SEAT, home, partner));
+        }
         world
             .raise_structure(SEAT, stake, StructureKind::Sentry, at)
             .expect("the marking Sentry");
@@ -514,11 +582,24 @@ fn marked_first_takes_the_contact_its_seat_has_marked() {
     let a = (-5, 12);
     let b = (3, 10);
     assert_eq!(
-        first_hit_marked(Chooser::Nearest, a, b, None, Some((-14, 0))),
+        first_hit_marked(Chooser::Nearest, a, b, None, Some((-14, 0)), true),
         'b'
     );
     assert_eq!(
-        first_hit_marked(Chooser::MarkedFirst, a, b, None, Some((-14, 0))),
+        first_hit_marked(Chooser::MarkedFirst, a, b, None, Some((-14, 0)), true),
         'a'
+    );
+}
+
+#[test]
+fn marked_first_reads_only_the_marks_that_reach_its_stake() {
+    // The same scene, with the marker's network not cabled to the gun's
+    // Stake: its marks never reach the gun, which takes the nearer contact
+    // (`holdfast.md`, section 8; the review of PR 371).
+    let a = (-5, 12);
+    let b = (3, 10);
+    assert_eq!(
+        first_hit_marked(Chooser::MarkedFirst, a, b, None, Some((-14, 0)), false),
+        'b'
     );
 }

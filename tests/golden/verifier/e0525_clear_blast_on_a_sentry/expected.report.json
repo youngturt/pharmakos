@@ -23,8 +23,8 @@
       "beginner": "Clear line keeps a gun that fires straight at its target from firing past a friend; clear blast keeps a gun whose shell bursts from landing it on one. Each gun takes the check that fits how it fires.",
       "suggestions": [
         {
-          "title": "Hold the shot to the check its gun fits",
-          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check\",\"value\":\"CLEAR_LINE\"}]",
+          "title": "Fire without a check",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check\"}]",
           "applicability": "MAYBE_INCORRECT"
         }
       ]
@@ -34,7 +34,14 @@
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check",
       "message": "a card of a rote for `sentry` names clear blast, an alg your seat does not hold yet.",
-      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
+      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.",
+      "suggestions": [
+        {
+          "title": "Fire without a check",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
     },
     {
       "code": "W0504",

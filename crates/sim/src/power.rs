@@ -540,7 +540,10 @@ impl PowerRules {
 /// [`crate::attack::holds_a_standing_breach`]). A stood-down gun whose rote
 /// arms it ([`crate::rote::RoteTable::arms`]) draws its whole draw on a tick it
 /// holds a stranger in its Stake's holding (M5, the arming alg;
-/// [`World::holds_a_stranger`]).
+/// [`World::holds_a_stranger`]) or is still engaged on a contact it fired on,
+/// so the tick its shot fells the stranger is a tick it draws for. The draw
+/// is settled after the tick's fire, as every draw is, so it follows the
+/// fire by the one tick every draw does.
 fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: StructureKind) -> i32 {
     let structures = world.structures();
     let shells = world
@@ -553,7 +556,8 @@ fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: Structu
             && structures.homes().get(row).is_some_and(|home| {
                 world.rotes().stands_down(*home, machine)
                     && !(shells && crate::attack::holds_a_standing_breach(world, *home))
-                    && !(world.rotes().arms(*home, machine) && world.holds_a_stranger(row, *home))
+                    && !(world.rotes().arms(*home, machine)
+                        && (world.holds_a_stranger(row, *home) || engaged(structures, row)))
             })
     });
     if stood_down {
@@ -561,6 +565,15 @@ fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: Structu
     } else {
         rules.structure_draw(kind)
     }
+}
+
+/// Whether the structure in `row` is engaged on a target its gun fired on
+/// ([`crate::tables::Arms::engaged`]).
+fn engaged(structures: &crate::tables::StructureTable, row: usize) -> bool {
+    structures
+        .arms()
+        .get(row)
+        .is_some_and(|arms| arms.engaged != crate::tables::NO_ATTACKER)
 }
 
 /// A `uint32` row as the sim's signed `kW`, refused when it does not fit.

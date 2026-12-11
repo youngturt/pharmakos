@@ -2181,7 +2181,7 @@ impl Snapshot {
         self.check_charges(world.rules(), beacon_limit)?;
         let attack = self.restore_attack(&beacons)?;
         let licences = self.restore_licences(&seats)?;
-        let rotes = self.restore_rotes(&beacons, beacon_limit)?;
+        let rotes = self.restore_rotes(&beacons, beacon_limit, world.rules())?;
         let holdfast = self.restore_holdfast(crate::math::index::row(seat_count))?;
 
         let targets = self.restore_targets(world)?;
@@ -3213,8 +3213,9 @@ impl Snapshot {
 
     /// The rote table (S4's slice 1, version 18), checked before anything is
     /// written: the columns are one length, every row's beacon has a live
-    /// row, every reading and action is one this build defines, and the rows
-    /// are the ones a writer makes ([`crate::rote::RoteTable::restore`]).
+    /// row, every reading and action is one this build defines, every shot's
+    /// check fits its machine's gun, and the rows are the ones a writer makes
+    /// ([`crate::rote::RoteTable::restore`]).
     ///
     /// # Errors
     ///
@@ -3223,6 +3224,7 @@ impl Snapshot {
         &self,
         beacons: &BeaconTable,
         beacon_limit: u32,
+        rules: &crate::rules::RulesTable,
     ) -> Result<crate::rote::RoteTable, SnapshotError> {
         let n = self.rote_beacon.len();
         if self.rote_kind.len() != n || self.rote_reading.len() != n || self.rote_act.len() != n {
@@ -3252,6 +3254,15 @@ impl Snapshot {
                 .ok_or(SnapshotError::OutOfRange("rote_reading"))?;
             let act =
                 crate::rote::Act::from_id(*act).ok_or(SnapshotError::OutOfRange("rote_act"))?;
+            // M5: a shot held to a check its gun does not fit, which no
+            // install stores (`E0525`).
+            if let crate::rote::Act::Fire(shot) = act {
+                let fits = crate::rote::Machine::from_id(*kind)
+                    .is_some_and(|machine| shot.fits(machine, rules));
+                if !fits {
+                    return Err(SnapshotError::OutOfRange("rote_act"));
+                }
+            }
             rows.push(crate::rote::RoteRow {
                 beacon,
                 kind: *kind,

@@ -221,7 +221,8 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   its `choose`. A check its gun does not fit is `E0525`, and a word naming an alg the seat does
   not hold is `E0526`. Clear line's width is `study.clear_line_voxels`.
 - A card also needs the grade in force where it runs (holdfast's lock): an Unkeyed Stake runs raw
-  words only, whatever algs the seat holds. Two keys, never mixed: holdfast says where, algs say
+  words only, whatever algs the seat holds. A shot held to an alg needs Vouched, and the marked-first
+  chooser Commissioned, where a Stake acts on its network's marks (decisions-log item 325 (7)). Two keys, never mixed: holdfast says where, algs say
   what.
 
 ### 3.2 The Proving House and the four states of a Stake
@@ -307,8 +308,10 @@ Nothing else is a mark against a Stake: shelling, damage, strangers in the holdi
 a planted charge, a cut cable, a dark key-core, a fallen guarantor and enemies nearby are attack or
 outage. **Own fire is not a mark against a Stake** (decided): a machine homed here that hits one of
 its seat's own did what its card told it, which is not the evidence the owner named (item 290 (7)).
-The House's log and the recap name the card that fired (`fired_on_card`, item 240), and the line has
-no effect on proof, the run or the clean book.
+The House's log and the recap name the card that fired (`fired_on_card`, item 240); a shell's blast
+is named by its machine and the count of the seat's own it caught, and a shell whose gun fell before
+it landed is told as the blast alone, since the House logs a machine at its Stake (decisions-log item
+325 (7)). The line has no effect on proof, the run or the clean book.
 
 A seat learns of a mark against its Stake only from its own sensors, its own machines and its own
 House: fog stays exact (decided, item 290 (8)). Own fire's House and recap line arrives with the

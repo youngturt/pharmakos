@@ -20,21 +20,42 @@
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when",
       "message": "a card of a rote for `sentry` names arming, an alg your seat does not hold yet.",
-      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
+      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.",
+      "suggestions": [
+        {
+          "title": "Read an unanswered contact instead",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when\",\"value\":{\"unanswered_in_arc\":{}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
     },
     {
       "code": "E0526",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check",
       "message": "a card of a rote for `sentry` names clear line, an alg your seat does not hold yet.",
-      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
+      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.",
+      "suggestions": [
+        {
+          "title": "Fire without a check",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
     },
     {
       "code": "E0526",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/choose",
       "message": "a card of a rote for `sentry` names target choice, an alg your seat does not hold yet.",
-      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
+      "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.",
+      "suggestions": [
+        {
+          "title": "Take the nearest contact",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/choose\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
     },
     {
       "code": "W0504",

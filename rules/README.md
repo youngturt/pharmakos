@@ -253,8 +253,9 @@ Revision 17 (M5, the algs; S4's plan, section 8.7, `study1`;
 `docs/design/study.md`, section 3.1; decisions-log item 325) adds one row and
 moves no other value: `study.clear_line_voxels` 2, how near the line from a
 gun to its contact a unit of the seat's own may stand before a shot held to
-the clear-line alg passes the contact over. It loads only as a whole number of
-voxels of at least 1. A PLACEHOLDER, the owner's at S4's stage demo. The row
+the clear-line alg passes the contact over (one beside or behind the gun is off
+the line). It loads only as a whole number of voxels of at least 1 and no more
+than the map's widest extent. A PLACEHOLDER, the owner's at S4's stage demo. The row
 moves `rules_hash`; no chain moves until a card names an alg.
 
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,

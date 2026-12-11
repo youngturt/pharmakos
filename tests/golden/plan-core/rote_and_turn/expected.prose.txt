@@ -2,7 +2,7 @@ Rote and turn
 Written by hand.
 
 Route
-  1. set the guns: interface with beacon "b_01" and install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire, and turn the Sentry at voxel 20, 20, 12 to face east, turn the Sentry at voxel 22, 20, 12 to face west and install the rote twice for the machine sentry: card 1, no label: when something moves in its arc, fire; card 2, and again: when something moves in its arc, fire (13.5 s on site).
+  1. set the guns: interface with beacon "b_01" and install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire with no check at the nearest, and turn the Sentry at voxel 20, 20, 12 to face east, turn the Sentry at voxel 22, 20, 12 to face west and install the rote twice for the machine sentry: card 1, no label: when something moves in its arc, fire with no check at the nearest; card 2, and again: when something moves in its arc, fire with no check at the nearest (13.5 s on site).
   2. refused: interface with beacon "b_01" and install the rote with no name for the machine autocannon with no cards, install the rote bare for no machine: card 1, says nothing: when nothing the file names happens, do nothing the file names, and turn the Sentry at nowhere the file names to face a way nothing faces: quarter turns 5 and install nothing, which is not a row the verifier accepts (13.5 s on site).
 
 Fallback

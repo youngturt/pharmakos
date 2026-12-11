@@ -440,7 +440,7 @@ impl Shape {
             options: declared
                 .values
                 .iter()
-                .filter(|value| value.number != 0)
+                .filter(|value| value.number != 0 || zero_is_a_word(full_name))
                 .map(|value| {
                     choice_title(full_name, &value.name)
                         .map(|title| Choice::new(format!("\"{}\"", value.name), title))
@@ -629,6 +629,14 @@ pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
         ("gp.v1.CardAction", "mark") => Some(s::ACT_MARK),
         _ => None,
     }
+}
+
+/// Whether an enumeration's zero is a word a player picks rather than an
+/// unset value the verifier refuses: a fire card's check and chooser (M5),
+/// whose zero is the raw shot ("with no check", "at the nearest"), so a
+/// chip that holds an alg can be taken back to the raw word.
+fn zero_is_a_word(full_name: &str) -> bool {
+    matches!(full_name, "gp.v1.Fire.Check" | "gp.v1.Fire.Chooser")
 }
 
 /// The words for value `value` (its schema name, `"LE"` unquoted) of the

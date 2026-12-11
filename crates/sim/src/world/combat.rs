@@ -411,8 +411,10 @@ enum Challenged {
     Stranger,
 }
 
-/// Whether `point` lies within `width` of the segment from `from` to `to`,
-/// all in Q16.16 voxels (the clear line's test; M5, `study.md` section 3.1).
+/// Whether `point` lies within `width` of the segment from `from` to `to`
+/// and ahead of `from`, all in Q16.16 voxels (the clear line's test; M5,
+/// `study.md` section 3.1): a point behind or level with the gun is off the
+/// line of fire.
 /// No square root and no division: the squared distance to the segment is
 /// compared through its products. Each delta is first cut to Q8.8, so no
 /// product of two squared lengths can leave an `i128` whatever the
@@ -434,8 +436,13 @@ fn near_segment(from: [Fx; 3], to: [Fx; 3], point: [Fx; 3], width: Fx) -> bool {
     let width2 = width * width;
     let along = dot(offset, line);
     let length2 = dot(line, line);
-    if along <= 0 || length2 == 0 {
+    if length2 == 0 {
         return dot(offset, offset) <= width2;
+    }
+    // Behind the muzzle, or level with it, is not on the line of fire: a
+    // friend beside or behind the gun never holds its shot.
+    if along <= 0 {
+        return false;
     }
     if along >= length2 {
         let beyond = delta(to, point);
@@ -997,6 +1004,29 @@ impl World {
         }
     }
 
+    /// Whether the mark `posted` reached a Stake of `seat`'s on the network
+    /// component `network` by `tick`: a mark of that seat, posted on an
+    /// earlier beat (a mark is read only from a later beat than the one it
+    /// was posted on), by a poster on the same component. The one test
+    /// `marked_in_range` and the marked-first chooser both read
+    /// (`holdfast.md`, section 8).
+    fn mark_reached(
+        &self,
+        posted: &crate::marks::MarkRow,
+        seat: u8,
+        network: u32,
+        tick: u32,
+    ) -> bool {
+        posted.seat == seat
+            && posted.posted < tick
+            && self
+                .beacons
+                .row_of(posted.poster)
+                .ok()
+                .and_then(|row| self.network.component(row.index()))
+                == Some(network)
+    }
+
     /// The nearest contact a mark that reached the machine's Stake names,
     /// inside its weapon's range in any direction and seen by its seat, with
     /// its kind and seat (S4's slice 3; `gp.v1.MarkedInRange`). A mark
@@ -1019,16 +1049,7 @@ impl World {
         let reach = Sq::of_radius(gun.weapon.range());
         let mut best: Option<(Mark, i64, u8, u8)> = None;
         for posted in self.marks.rows() {
-            if posted.seat != gun.seat || posted.posted >= tick {
-                continue;
-            }
-            let reached = self
-                .beacons
-                .row_of(posted.poster)
-                .ok()
-                .and_then(|row| self.network.component(row.index()))
-                == Some(network);
-            if !reached {
+            if !self.mark_reached(posted, gun.seat, network, tick) {
                 continue;
             }
             let id = UnitId::new(posted.unit);
@@ -1438,9 +1459,10 @@ impl World {
         Some((centre, Sq::of_radius(self.sphere_radius_of(home))))
     }
 
-    /// Whether some card of `machine`'s rote that may act at `in_force` for a
-    /// seat holding `held` fires a shot whose judgement or chooser reads the
-    /// seat's own units ([`World::own_units_near`]).
+    /// Whether some card of `machine`'s rote that is read at `in_force` for a
+    /// seat holding `held`, acting or told skipped, fires a shot whose
+    /// judgement or chooser reads the seat's own units
+    /// ([`World::own_units_near`]).
     fn rote_reads_own(
         &self,
         machine: Mount,
@@ -1451,9 +1473,14 @@ impl World {
             .map_while(|index| self.rotes.card(machine.home, machine.machine, index))
             .any(|card| match card.act {
                 crate::rote::Act::Fire(shot) => {
-                    crate::rote::lock(machine.machine, card, in_force, held).is_ok()
-                        && (shot.check != crate::rote::Check::None
-                            || shot.choose == crate::rote::Chooser::FurthestFromOwn)
+                    // A grade-locked card is still read, for the skip it
+                    // tells ([`World::tell_skip`]); a level- or alg-locked one
+                    // is not read at all.
+                    !matches!(
+                        crate::rote::lock(machine.machine, card, in_force, held),
+                        Err(crate::rote::Locked::Level(_) | crate::rote::Locked::Alg(_))
+                    ) && (shot.check != crate::rote::Check::None
+                        || shot.choose == crate::rote::Chooser::FurthestFromOwn)
                 }
                 crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
             })
@@ -1580,8 +1607,10 @@ impl World {
                     .filter(|place| Sq::between(gun.at, **place) <= reach)
                     .map(|place| Sq::between(*place, at).raw())
                     .min();
+                // A squared distance is never negative, so this cannot
+                // overflow: the further from its own, the lower the rank.
                 match nearest_own {
-                    Some(d2) => i64::MAX.saturating_sub(d2),
+                    Some(d2) => i64::MAX - d2,
                     None => 0,
                 }
             }
@@ -1592,11 +1621,20 @@ impl World {
                 None => 0,
             },
             crate::rote::Chooser::MarkedFirst => {
-                let marked = self
-                    .marks
-                    .rows()
-                    .iter()
-                    .any(|row| row.seat == gun.seat && row.unit == unit);
+                // Only a mark that reached the machine's Stake over its
+                // network, from an earlier beat, as `marked_in_range` reads
+                // one ([`World::mark_reached`]).
+                let tick = self.tick.raw();
+                let network = self
+                    .beacons
+                    .row_of(machine.home)
+                    .ok()
+                    .and_then(|row| self.network.component(row.index()));
+                let marked = network.is_some_and(|network| {
+                    self.marks.rows().iter().any(|row| {
+                        row.unit == unit && self.mark_reached(row, gun.seat, network, tick)
+                    })
+                });
                 i64::from(!marked)
             }
         }
@@ -3555,8 +3593,10 @@ mod tests {
                         let w2 = i64::from(width) * i64::from(width);
                         let along = ox * lx + oy * ly;
                         let length2 = lx * lx + ly * ly;
-                        let expected = if along <= 0 || length2 == 0 {
+                        let expected = if length2 == 0 {
                             ox * ox + oy * oy <= w2
+                        } else if along <= 0 {
+                            false
                         } else if along >= length2 {
                             let (bx, by) = (i64::from(px - tx), i64::from(py - ty));
                             bx * bx + by * by <= w2
@@ -3585,7 +3625,7 @@ mod tests {
     fn near_segment_holds_at_the_extremes() {
         let low = [Fx::from_raw(i32::MIN); 3];
         let high = [Fx::from_raw(i32::MAX); 3];
-        assert!(near_segment(low, high, low, Fx::from_voxels(1)));
+        assert!(!near_segment(low, high, low, Fx::from_voxels(1)));
         assert!(!near_segment(low, low, high, Fx::from_raw(i32::MAX)));
         assert!(near_segment(high, low, [Fx::ZERO; 3], Fx::from_voxels(1)));
     }

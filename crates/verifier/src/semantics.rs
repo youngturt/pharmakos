@@ -118,7 +118,7 @@ use std::collections::BTreeMap;
 
 use crate::limits::Limits;
 use crate::pointer;
-use crate::report::{Builder, Diag, number, patch_add, patch_replace};
+use crate::report::{Builder, Diag, number, patch_add, patch_remove, patch_replace};
 use crate::resolve::Symbols;
 use crate::scope::{FeatureKind, KnownBeacon, Ownership, Scope, Sighted};
 use crate::strings;
@@ -1144,7 +1144,7 @@ impl Visit for Semantics<'_> {
                     .related(pointer::child(at, "tags"))
                     .fix(
                         "Drop the tag filter",
-                        crate::report::patch_remove(&pointer::child(at, "tags")),
+                        patch_remove(&pointer::child(at, "tags")),
                         Applicability::MaybeIncorrect,
                     ),
             );
@@ -1795,9 +1795,10 @@ impl Semantics<'_> {
             let Some(rote) = install.rote.as_ref() else {
                 continue;
             };
-            let Some(gun) = pharmakos_sim::rote::Machine::from_wire(&rote.machine)
-                .and_then(crate::arc::Gun::of_machine)
-            else {
+            let Some(machine) = pharmakos_sim::rote::Machine::from_wire(&rote.machine) else {
+                continue;
+            };
+            let Some(gun) = crate::arc::Gun::of_machine(machine) else {
                 continue;
             };
             let bursts = gun.splashes(self.limits);
@@ -1835,16 +1836,28 @@ impl Semantics<'_> {
                                 strings::CHECK_FITS_A_SHOT
                             },
                         );
-                    if let Some(name) = fits.wire_name() {
-                        diag = diag.fix(
+                    // The check the gun fits, where the seat holds its alg;
+                    // otherwise the raw shot, which seals wherever the card
+                    // does, so the Fix never trades one refusal for another.
+                    diag = match fits
+                        .alg()
+                        .filter(|alg| held.holds(*alg))
+                        .and(fits.wire_name())
+                    {
+                        Some(name) => diag.fix(
                             strings::FIX_THE_CHECK_ITS_GUN_FITS,
                             patch_replace(
                                 &check_at,
                                 &pharmakos_proto::json::Json::String(name.to_owned()),
                             ),
                             Applicability::MaybeIncorrect,
-                        );
-                    }
+                        ),
+                        None => diag.fix(
+                            strings::FIX_DROP_THE_CHECK,
+                            patch_remove(&check_at),
+                            Applicability::MaybeIncorrect,
+                        ),
+                    };
                     self.out.emit(diag);
                 }
                 for alg in sim.algs().iter() {
@@ -1856,11 +1869,11 @@ impl Semantics<'_> {
                         Alg::ClearLine | Alg::ClearBlast => pointer::child(&fire_at, "check"),
                         Alg::TargetChoice => pointer::child(&fire_at, "choose"),
                     };
-                    self.out.emit(
-                        Diag::new("E0526", word_at)
-                            .arg_text("id", &rote.machine)
-                            .arg("alg", strings::alg_name(alg)),
-                    );
+                    let diag = Diag::new("E0526", word_at.clone())
+                        .arg_text("id", &rote.machine)
+                        .arg("alg", strings::alg_name(alg));
+                    let diag = raw_word_fix(diag, alg, machine, &word_at);
+                    self.out.emit(diag);
                 }
             }
         }
@@ -2253,6 +2266,45 @@ fn squared_distance(a: &Voxel, b: &Voxel) -> i128 {
     axis(a.x, b.x)
         .wrapping_add(axis(a.y, b.y))
         .wrapping_add(axis(a.z, b.z))
+}
+
+/// `E0526`'s Fix: the raw word in the alg's place, a check or a chooser left
+/// out, and arming's reading the unanswered one `machine`'s sensor reads.
+fn raw_word_fix(
+    diag: Diag,
+    alg: pharmakos_sim::rote::Alg,
+    machine: pharmakos_sim::rote::Machine,
+    word_at: &str,
+) -> Diag {
+    use pharmakos_sim::rote::{Alg, Reading};
+    match alg {
+        Alg::Arming => {
+            let raw = if machine.reads(Reading::UnansweredInArc) {
+                Reading::UnansweredInArc
+            } else {
+                Reading::UnansweredInReach
+            };
+            let reading = pharmakos_proto::json::Json::Object(vec![(
+                raw.wire_name().to_owned(),
+                pharmakos_proto::json::Json::Object(Vec::new()),
+            )]);
+            diag.fix(
+                strings::FIX_THE_RAW_READING,
+                patch_replace(word_at, &reading),
+                Applicability::MaybeIncorrect,
+            )
+        }
+        Alg::ClearLine | Alg::ClearBlast => diag.fix(
+            strings::FIX_DROP_THE_CHECK,
+            patch_remove(word_at),
+            Applicability::MaybeIncorrect,
+        ),
+        Alg::TargetChoice => diag.fix(
+            strings::FIX_DROP_THE_CHOOSER,
+            patch_remove(word_at),
+            Applicability::MaybeIncorrect,
+        ),
+    }
 }
 
 #[cfg(test)]

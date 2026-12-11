@@ -1572,60 +1572,44 @@ fn line_chip(line: i32, pointer: String) -> Text {
 }
 
 /// A fire card's shot (M5, the judgement line's algs): its check and its
-/// chooser, each a chip, shown where the file sets one; a raw shot, which
-/// sets neither, adds nothing, so a card written before M5 reads as it did.
+/// chooser, each a chip on every fire card, so the editor can add either to
+/// a raw shot and take either back: an unset one reads as the raw word
+/// ("with no check", "at the nearest") and its chip adds the field.
 fn shot_words(fire: pharmakos_proto::gp::v1::Fire, fire_at: &str) -> Text {
     use pharmakos_proto::gp::v1::fire::{Check, Chooser};
-    let check = match Check::try_from(fire.check) {
-        Ok(Check::Unspecified) => Text::default(),
-        Ok(Check::ClearLine) => cat!(
-            " ",
-            enum_chip(
-                s::CHECK_CLEAR_LINE,
-                fire.check,
-                at(fire_at, "check"),
-                "gp.v1.Fire.Check"
-            )
-        ),
-        Ok(Check::ClearBlast) => cat!(
-            " ",
-            enum_chip(
-                s::CHECK_CLEAR_BLAST,
-                fire.check,
-                at(fire_at, "check"),
-                "gp.v1.Fire.Check"
-            )
-        ),
-        // A number the schema does not name: the verifier refuses it.
-        Err(_) => cat!(
-            " ",
-            enum_chip(
-                s::CHECK_NONE,
-                fire.check,
-                at(fire_at, "check"),
-                "gp.v1.Fire.Check"
-            )
-        ),
+    let check_words = match Check::try_from(fire.check) {
+        Ok(Check::ClearLine) => s::CHECK_CLEAR_LINE,
+        Ok(Check::ClearBlast) => s::CHECK_CLEAR_BLAST,
+        // Unset, or a number the schema does not name (the verifier
+        // refuses that).
+        Ok(Check::Unspecified) | Err(_) => s::CHECK_NONE,
     };
+    let check = cat!(
+        " ",
+        enum_chip(
+            check_words,
+            fire.check,
+            at(fire_at, "check"),
+            "gp.v1.Fire.Check"
+        )
+    );
     let words = match Chooser::try_from(fire.choose) {
-        Ok(Chooser::Unspecified) => None,
-        Ok(Chooser::FurthestFromOwn) => Some(s::CHOOSE_FURTHEST_FROM_OWN),
-        Ok(Chooser::NearestMyStake) => Some(s::CHOOSE_NEAREST_MY_STAKE),
-        Ok(Chooser::MarkedFirst) => Some(s::CHOOSE_MARKED_FIRST),
-        Err(_) => Some(s::CHOOSE_NEAREST),
+        Ok(Chooser::FurthestFromOwn) => s::CHOOSE_FURTHEST_FROM_OWN,
+        Ok(Chooser::NearestMyStake) => s::CHOOSE_NEAREST_MY_STAKE,
+        Ok(Chooser::MarkedFirst) => s::CHOOSE_MARKED_FIRST,
+        // Unset, or a number the schema does not name (the verifier
+        // refuses that).
+        Ok(Chooser::Unspecified) | Err(_) => s::CHOOSE_NEAREST,
     };
-    let choose = match words {
-        Some(words) => cat!(
-            " ",
-            enum_chip(
-                words,
-                fire.choose,
-                at(fire_at, "choose"),
-                "gp.v1.Fire.Chooser"
-            )
-        ),
-        None => Text::default(),
-    };
+    let choose = cat!(
+        " ",
+        enum_chip(
+            words,
+            fire.choose,
+            at(fire_at, "choose"),
+            "gp.v1.Fire.Chooser"
+        )
+    );
     cat!(check, choose)
 }
 

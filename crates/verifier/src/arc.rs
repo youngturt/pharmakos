@@ -354,6 +354,7 @@ pub(crate) fn run(
         recycles: Vec::new(),
         installs: Vec::new(),
         vouches: Vec::new(),
+        commissions: Vec::new(),
     };
     walk::walk(playbook, &mut written);
     let rotes = match snapshot {
@@ -677,6 +678,9 @@ struct Written<'a> {
     /// The column of each Stake a vouch row of this playbook presses at,
     /// `None` for one whose beacon the file does not name.
     vouches: Vec<Option<Column>>,
+    /// The column of each Stake a commission row of this playbook presses
+    /// at, as [`Arc::vouches`] holds a vouch's.
+    commissions: Vec<Option<Column>>,
 }
 
 /// A gun's rote an install row installs.
@@ -818,14 +822,22 @@ impl Written<'_> {
                 |beacon: Option<Column>| beacon.is_none_or(|column| id_of(column) == Some(*id));
             let mut grade =
                 pharmakos_sim::holdfast::grade_in_force(record, facts.joined(), facts.warded);
-            // A vouch is the one row that may raise a Stake to a grade that
-            // wakes a card firing on the seat's own units; Commissioned wakes
-            // only marks (`no_card_that_may_fire_on_its_own_needs_more_than_vouched`).
+            // A vouch, and a commission at a Stake vouched by hand, are the
+            // rows that may raise a Stake to a grade that
+            // wakes a card firing on the seat's own units: Commissioned wakes
+            // a marks card and a shot that takes a marked contact first (M5).
             // A ward at the frozen tick is read through its facts above; an
             // underwrite this playbook plans is read by the Ledger's surety
             // check (`sur2`; `holdfast.md`, section 7).
-            if self.vouches.iter().any(|vouch| here(*vouch)) {
+            let vouching = self.vouches.iter().any(|vouch| here(*vouch));
+            if vouching {
                 grade = grade.max(Grade::Vouched);
+            }
+            let by_hand = vouching || record & pharmakos_sim::holdfast::Pressed::VOUCHED != 0;
+            // Whether the commission will find the Stake joined is the
+            // network's at run time; a warning reads the higher grade.
+            if by_hand && self.commissions.iter().any(|commission| here(*commission)) {
+                grade = grade.max(Grade::Commissioned);
             }
             for gun in GUNS {
                 let machine = gun.machine();
@@ -1148,10 +1160,14 @@ impl Visit for Written<'_> {
             });
         }
         for row in &interface.rows {
-            if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
-                && press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch)
-            {
-                self.vouches.push(beacon);
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref() {
+                if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch) {
+                    self.vouches.push(beacon);
+                } else if press.kind
+                    == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Commission)
+                {
+                    self.commissions.push(beacon);
+                }
             }
         }
         for (index, row) in interface.rows.iter().enumerate() {
@@ -2214,18 +2230,26 @@ mod tests {
             .collect()
     }
 
-    /// A vouch is read as raising a Stake to Vouched and no higher, since
-    /// no grade above it wakes a card that may fire on the seat's own units.
-    /// A card the sim adds that does fails here first.
+    /// The arc pass reads a vouch as raising a Stake to Vouched and a
+    /// commission to Commissioned, and no row raises one higher, so no card
+    /// that may fire on the seat's own units may need a grade above
+    /// Commissioned. A card the sim adds that does fails here first; the one
+    /// that needs Commissioned today is a shot that takes a marked contact
+    /// first (M5).
     #[test]
-    fn no_card_that_may_fire_on_its_own_needs_more_than_vouched() {
+    fn no_card_that_may_fire_on_its_own_needs_a_grade_no_row_reaches() {
         let cards = every_card();
         assert!(cards.len() >= 12, "every reading with every act");
+        let mut commissioned = 0;
         for card in cards {
             if may_fire_on_its_own(card) {
-                assert!(card.needs() <= Grade::Vouched, "{card:?}");
+                assert!(card.needs() <= Grade::Commissioned, "{card:?}");
+                if card.needs() == Grade::Commissioned {
+                    commissioned += 1;
+                }
             }
         }
+        assert!(commissioned > 0, "the marked-first shot is read");
     }
 
     /// The kin-mark and marking rotes, as `library/rotes` writes their

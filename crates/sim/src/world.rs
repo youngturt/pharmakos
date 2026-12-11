@@ -5696,6 +5696,13 @@ impl World {
         machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
     ) -> Result<(), crate::rote::RoteRefusal> {
+        let unfit = cards.iter().any(|card| match card.act {
+            crate::rote::Act::Fire(shot) => !shot.fits(machine, &self.rules),
+            crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+        });
+        if unfit {
+            return Err(crate::rote::RoteRefusal::CheckOffTheGun);
+        }
         self.rotes.install(beacon, machine, cards)
     }
 

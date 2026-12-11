@@ -170,15 +170,20 @@ fn whole_ticks(field: &str, ms: u32) -> Result<u64, RulesError> {
 }
 
 /// `study.clear_line_voxels` as the voxels the sim reads, or the refusal: at
-/// least 1, and no wider than an `i16` of voxels, as every map extent is.
-fn clear_line_of(voxels: u32) -> Result<i16, RulesError> {
+/// least 1, and no wider than the map's widest extent (`map.size_x`,
+/// `size_y`, `size_z`), past which a width says nothing more.
+fn clear_line_of(voxels: u32, map: Option<&gp::v1::rules_table::Map>) -> Result<i16, RulesError> {
+    let widest = map
+        .map(|map| map.size_x.max(map.size_y).max(map.size_z))
+        .ok_or(RulesError::MissingBlock("map"))?;
     i16::try_from(voxels)
         .ok()
-        .filter(|voxels| *voxels >= 1)
+        .filter(|width| *width >= 1 && voxels <= widest)
         .ok_or_else(|| RulesError::OutOfRange {
             field: "study.clear_line_voxels".to_owned(),
             value: format!(
-                "{voxels}; the clear line is at least a voxel wide, and no wider than a map"
+                "{voxels}; the clear line is at least a voxel wide, and no wider than the map's \
+                 widest extent, {widest}"
             ),
         })
 }
@@ -287,7 +292,7 @@ impl StudyRows {
                 Ok(u64::from(value))
             }
         };
-        let clear_line_voxels = clear_line_of(study.clear_line_voxels)?;
+        let clear_line_voxels = clear_line_of(study.clear_line_voxels, message.map.as_ref())?;
         let scan_ticks = whole_ticks("scan.base_ms", scan.base_ms)?;
         let scan_ticks = u32::try_from(scan_ticks)
             .ok()

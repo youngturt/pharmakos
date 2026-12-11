@@ -344,6 +344,28 @@ pub struct Shot {
 }
 
 impl Shot {
+    /// The grade of holdfast the shot needs (`study.md` section 3.1: an
+    /// Unkeyed Stake runs raw words only): the raw shot none, a shot held to
+    /// any alg Vouched, and one that takes a marked contact first
+    /// Commissioned, where a Stake acts on its network's marks
+    /// (`holdfast.md`, section 8).
+    #[must_use]
+    pub const fn needs(self) -> crate::holdfast::Grade {
+        if matches!(self.choose, Chooser::MarkedFirst) {
+            crate::holdfast::Grade::Commissioned
+        } else if self.is_raw() {
+            crate::holdfast::Grade::Unkeyed
+        } else {
+            crate::holdfast::Grade::Vouched
+        }
+    }
+
+    /// Whether `machine`'s gun fits the shot's check ([`Check::fits`]).
+    #[must_use]
+    pub fn fits(self, machine: Machine, rules: &crate::rules::RulesTable) -> bool {
+        self.check.fits(machine.bursts(rules))
+    }
+
     /// The raw shot: no check, the nearest contact. Every fire card written
     /// before M5.
     pub const RAW: Shot = Shot {
@@ -399,12 +421,14 @@ impl Act {
         matches!(self, Act::Fire(_))
     }
 
-    /// The grade of holdfast the action needs: firing and holding fire are
-    /// a raw machine's own; a mark needs Commissioned (S4's slice 3).
+    /// The grade of holdfast the action needs: firing raw and holding fire
+    /// are a raw machine's own; a mark needs Commissioned (S4's slice 3); a
+    /// shot held to an alg needs what [`Shot::needs`] says.
     #[must_use]
     pub const fn needs(self) -> crate::holdfast::Grade {
         match self {
-            Act::Fire(_) | Act::HoldFire => crate::holdfast::Grade::Unkeyed,
+            Act::Fire(shot) => shot.needs(),
+            Act::HoldFire => crate::holdfast::Grade::Unkeyed,
             Act::Mark => crate::holdfast::Grade::Commissioned,
         }
     }
@@ -974,6 +998,9 @@ pub struct RoteRow {
 pub enum RoteRefusal {
     /// The rote has no card, or more than [`MAX_ROTE_CARDS`].
     CardCount,
+    /// A card holds its shot to a check its machine's gun does not fit
+    /// ([`Check::fits`]; `E0525`), which the compile refuses too.
+    CheckOffTheGun,
     /// The table has no room left, which its reservation rules out.
     NoRoom,
 }
@@ -1391,7 +1418,7 @@ mod tests {
             when: Reading::StrangerInHolding,
             act: Act::Fire(Shot {
                 check: Check::ClearLine,
-                choose: Chooser::MarkedFirst,
+                choose: Chooser::NearestMyStake,
             }),
         };
         let needed = Algs::NONE
@@ -1669,5 +1696,42 @@ mod tests {
         let long = vec![row(1, sentry); MAX_ROTE_CARDS + 1];
         assert!(!table.restore(&long));
         assert!(table.is_empty());
+    }
+
+    /// A shot held to an alg needs Vouched, and one that takes a marked
+    /// contact first Commissioned: an Unkeyed Stake runs raw words only
+    /// (`study.md` section 3.1; the review of PR 371).
+    #[test]
+    fn a_shot_held_to_an_alg_needs_a_keyed_stake() {
+        use crate::holdfast::Grade;
+        let sentry = Machine::Structure(StructureKind::Sentry);
+        let all = Algs::NONE
+            .with(Alg::ClearLine)
+            .with(Alg::ClearBlast)
+            .with(Alg::TargetChoice)
+            .with(Alg::Arming);
+        let shot = |check, choose| Card {
+            when: Reading::MotionInArc,
+            act: Act::Fire(Shot { check, choose }),
+        };
+        assert_eq!(shot(Check::None, Chooser::Nearest).needs(), Grade::Unkeyed);
+        for card in [
+            shot(Check::ClearLine, Chooser::Nearest),
+            shot(Check::None, Chooser::FurthestFromOwn),
+            shot(Check::None, Chooser::NearestMyStake),
+        ] {
+            assert_eq!(card.needs(), Grade::Vouched);
+            assert!(matches!(
+                lock(sentry, card, Grade::Unkeyed, all),
+                Err(Locked::Grade { .. })
+            ));
+            assert_eq!(lock(sentry, card, Grade::Vouched, all), Ok(()));
+        }
+        let marked = shot(Check::None, Chooser::MarkedFirst);
+        assert_eq!(marked.needs(), Grade::Commissioned);
+        assert!(matches!(
+            lock(sentry, marked, Grade::Vouched, all),
+            Err(Locked::Grade { .. })
+        ));
     }
 }
