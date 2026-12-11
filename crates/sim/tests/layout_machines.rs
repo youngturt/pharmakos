@@ -101,7 +101,7 @@ fn rote(cards: usize) -> LayoutRote {
         cards: vec![
             Card {
                 when: Reading::MotionInArc,
-                act: Act::Fire,
+                act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
             };
             cards
         ],

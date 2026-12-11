@@ -882,8 +882,25 @@ message Reading {
     // the machine's challenge: `unanswered_in_arc` for a gun with no arc,
     // refused on the Sentry as `motion_in_reach` is. Needs Vouched.
     UnansweredInReach unanswered_in_reach = 6;
+
+    // A stranger stands inside the machine's Stake's holding: the arming
+    // alg's reading (M5; docs/design/study.md, section 3.1). Needs Vouched,
+    // and a card may name it only where its seat holds `ARMING`.
+    StrangerInHolding stranger_in_holding = 7;
   }
 }
+
+// A contact the machine challenged that has run its challenge's time
+// without answering, and that stands inside the holding of the machine's
+// Stake (its sphere), inside the machine's sensor and its weapon's range,
+// moving or not, while its seat sees it. A challenged stranger that stops
+// is still read: this is the arming alg, "a stood-down gun arms itself
+// while a stranger is inside its Stake's holding" (study.md, section 3.1).
+// A gun whose every card that fires reads this stands down (draws its
+// `idle_draw_kw`) except on a tick it holds such a stranger or is engaged
+// on one it fired on. `fire` then takes such a contact, the nearest unless
+// its chooser picks another.
+message StrangerInHolding {}
 
 // The Sentry's motion sensor: a quarter-circle in front of it, out to its
 // weapon's range (the rules table's `structures.sentry`). The arc's reach is
@@ -974,8 +991,50 @@ message CardAction {
   }
 }
 
-// Fire the machine's own weapon.
-message Fire {}
+// Fire the machine's own weapon. Left empty, a card fires at the nearest
+// contact its reading found, with no check: the raw words. The two fields
+// are the judgement line's algs (M5; docs/design/study.md, section 3.1),
+// each named on a card only where its seat holds the alg; left out, each is
+// its zero value, so a card written before M5 reads as it did.
+message Fire {
+  // The judgement the shot is held to: a contact that fails it is passed
+  // over, and the next one the chooser ranks is read.
+  Check check = 1;
+
+  // Which of the contacts the reading found the shot takes.
+  Chooser choose = 2;
+
+  enum Check {
+    // No check: the raw words.
+    CHECK_UNSPECIFIED = 0;
+    // Direct fire with no known friend near the line of fire: no unit of
+    // the seat's own lies within the rules table's
+    // `study.clear_line_voxels` of the line from the gun to the contact,
+    // the contact included. Needs `CLEAR_LINE`; refused on a gun whose
+    // shell bursts (E0525).
+    CLEAR_LINE = 1;
+    // A splash gun's fire with no known friend inside the blast at the
+    // aimed point: no unit, structure or beacon of the seat's own stands
+    // inside the shell's blast where it is aimed. Needs `CLEAR_BLAST`;
+    // refused on a gun whose shot does not burst (E0525).
+    CLEAR_BLAST = 2;
+  }
+
+  enum Chooser {
+    // The nearest to the gun, ties as every gun's: the raw words.
+    CHOOSER_UNSPECIFIED = 0;
+    // The one furthest from the seat's own units inside the gun's range:
+    // the contact whose nearest such unit is furthest away, the nearest to
+    // the gun on a tie or where none stands. Needs `TARGET_CHOICE`.
+    FURTHEST_FROM_OWN = 1;
+    // The one nearest the machine's Stake (its beacon). Needs
+    // `TARGET_CHOICE`.
+    NEAREST_MY_STAKE = 2;
+    // A contact the seat's network has marked before one it has not, the
+    // nearest among each. Needs `TARGET_CHOICE`.
+    MARKED_FIRST = 3;
+  }
+}
 
 // Hold the machine's fire.
 message HoldFire {}

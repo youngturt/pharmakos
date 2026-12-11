@@ -310,7 +310,7 @@ impl Gun {
 
     /// Whether the gun's shell bursts round where it lands, so that a rote
     /// that never aims at the seat's own may still hit them (`I0008`).
-    const fn splashes(self, limits: &Limits) -> bool {
+    pub(crate) const fn splashes(self, limits: &Limits) -> bool {
         self.blast(limits).is_some()
     }
 }
@@ -354,6 +354,7 @@ pub(crate) fn run(
         recycles: Vec::new(),
         installs: Vec::new(),
         vouches: Vec::new(),
+        commissions: Vec::new(),
     };
     walk::walk(playbook, &mut written);
     let rotes = match snapshot {
@@ -677,6 +678,9 @@ struct Written<'a> {
     /// The column of each Stake a vouch row of this playbook presses at,
     /// `None` for one whose beacon the file does not name.
     vouches: Vec<Option<Column>>,
+    /// The column of each Stake a commission row of this playbook presses
+    /// at, as [`Arc::vouches`] holds a vouch's.
+    commissions: Vec<Option<Column>>,
 }
 
 /// A gun's rote an install row installs.
@@ -818,14 +822,22 @@ impl Written<'_> {
                 |beacon: Option<Column>| beacon.is_none_or(|column| id_of(column) == Some(*id));
             let mut grade =
                 pharmakos_sim::holdfast::grade_in_force(record, facts.joined(), facts.warded);
-            // A vouch is the one row that may raise a Stake to a grade that
-            // wakes a card firing on the seat's own units; Commissioned wakes
-            // only marks (`no_card_that_may_fire_on_its_own_needs_more_than_vouched`).
+            // A vouch, and a commission at a Stake vouched by hand, are the
+            // rows that may raise a Stake to a grade that
+            // wakes a card firing on the seat's own units: Commissioned wakes
+            // a marks card and a shot that takes a marked contact first (M5).
             // A ward at the frozen tick is read through its facts above; an
             // underwrite this playbook plans is read by the Ledger's surety
             // check (`sur2`; `holdfast.md`, section 7).
-            if self.vouches.iter().any(|vouch| here(*vouch)) {
+            let vouching = self.vouches.iter().any(|vouch| here(*vouch));
+            if vouching {
                 grade = grade.max(Grade::Vouched);
+            }
+            let by_hand = vouching || record & pharmakos_sim::holdfast::Pressed::VOUCHED != 0;
+            // Whether the commission will find the Stake joined is the
+            // network's at run time; a warning reads the higher grade.
+            if by_hand && self.commissions.iter().any(|commission| here(*commission)) {
+                grade = grade.max(Grade::Commissioned);
             }
             for gun in GUNS {
                 let machine = gun.machine();
@@ -1148,10 +1160,14 @@ impl Visit for Written<'_> {
             });
         }
         for row in &interface.rows {
-            if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
-                && press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch)
-            {
-                self.vouches.push(beacon);
+            if let Some(interface_row::Row::Press(press)) = row.row.as_ref() {
+                if press.kind == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Vouch) {
+                    self.vouches.push(beacon);
+                } else if press.kind
+                    == i32::from(pharmakos_proto::gp::v1::press_row::Kind::Commission)
+                {
+                    self.commissions.push(beacon);
+                }
             }
         }
         for (index, row) in interface.rows.iter().enumerate() {
@@ -1268,45 +1284,57 @@ pub fn rote_spares(rote: &pharmakos_proto::gp::v1::Rote) -> Vec<pharmakos_sim::h
 /// readings that can name the seat's own units. Whether the machine may act
 /// on a card is the sim's one lock ([`pharmakos_sim::rote::lock`]: the
 /// level, the grade and the alg), which the sim, this pass and the
-/// vocabulary all read.
+/// vocabulary all read. Its alg arm is read as held: a card naming an alg
+/// its seat does not hold is refused at the seal on its own (`E0526`), and
+/// a rote in the library may name any alg (`study.md` section 3.1).
 fn spares(
     machine: Machine,
     cards: &[pharmakos_sim::rote::Card],
     grade: pharmakos_sim::holdfast::Grade,
 ) -> bool {
     !cards.iter().any(|&card| {
-        pharmakos_sim::rote::lock(machine, card, grade).is_ok() && may_fire_on_its_own(card)
+        pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL).is_ok()
+            && may_fire_on_its_own(card)
     })
 }
 
 /// Whether `cards`, at `grade`, hold a card the machine may act on that
-/// fires, on anything: a gun whose rote holds none lands no shell.
+/// fires, on anything: a gun whose rote holds none lands no shell. The alg
+/// arm is read as held, as [`spares`] reads it.
 fn fires(
     machine: Machine,
     cards: &[pharmakos_sim::rote::Card],
     grade: pharmakos_sim::holdfast::Grade,
 ) -> bool {
     cards.iter().any(|&card| {
-        pharmakos_sim::rote::lock(machine, card, grade).is_ok()
-            && card.act == pharmakos_sim::rote::Act::Fire
+        pharmakos_sim::rote::lock(machine, card, grade, pharmakos_sim::rote::Algs::ALL).is_ok()
+            && card.act.fires()
     })
 }
 
 /// Whether a card, acted on, may fire on one of the seat's own units: a
-/// card that fires, on a reading that can find one (the sim's
-/// `nearest_mover` and `nearest_challenged`; a contact moving unanswered is
-/// never the seat's own, and a seat marks none of its own). Written out
-/// whole, so a reading or an act the sim adds is decided here before it
-/// builds.
+/// card that fires with no check, on a reading that can find one (the sim's
+/// `nearest_mover` and `nearest_challenged`; a contact moving unanswered, or
+/// a stranger in the holding, is never the seat's own, and a seat marks none
+/// of its own). A checked shot never takes one of the seat's own: clear line
+/// refuses a contact of its own seat, and clear blast one inside its own
+/// blast (M5). Written out whole, so a reading or an act the sim adds is
+/// decided here before it builds.
 fn may_fire_on_its_own(card: pharmakos_sim::rote::Card) -> bool {
-    use pharmakos_sim::rote::{Act, Reading};
+    use pharmakos_sim::rote::{Act, Check, Reading};
     let fires = match card.act {
-        Act::Fire => true,
+        Act::Fire(shot) => match shot.check {
+            Check::None => true,
+            Check::ClearLine | Check::ClearBlast => false,
+        },
         Act::HoldFire | Act::Mark => false,
     };
     let finds_its_own = match card.when {
         Reading::MotionInArc | Reading::MotionInReach | Reading::Answered => true,
-        Reading::UnansweredInArc | Reading::UnansweredInReach | Reading::MarkedInRange => false,
+        Reading::UnansweredInArc
+        | Reading::UnansweredInReach
+        | Reading::MarkedInRange
+        | Reading::StrangerInHolding => false,
     };
     fires && finds_its_own
 }
@@ -2202,18 +2230,26 @@ mod tests {
             .collect()
     }
 
-    /// A vouch is read as raising a Stake to Vouched and no higher, since
-    /// no grade above it wakes a card that may fire on the seat's own units.
-    /// A card the sim adds that does fails here first.
+    /// The arc pass reads a vouch as raising a Stake to Vouched and a
+    /// commission to Commissioned, and no row raises one higher, so no card
+    /// that may fire on the seat's own units may need a grade above
+    /// Commissioned. A card the sim adds that does fails here first; the one
+    /// that needs Commissioned today is a shot that takes a marked contact
+    /// first (M5).
     #[test]
-    fn no_card_that_may_fire_on_its_own_needs_more_than_vouched() {
+    fn no_card_that_may_fire_on_its_own_needs_a_grade_no_row_reaches() {
         let cards = every_card();
         assert!(cards.len() >= 12, "every reading with every act");
+        let mut commissioned = 0;
         for card in cards {
             if may_fire_on_its_own(card) {
-                assert!(card.needs() <= Grade::Vouched, "{card:?}");
+                assert!(card.needs() <= Grade::Commissioned, "{card:?}");
+                if card.needs() == Grade::Commissioned {
+                    commissioned += 1;
+                }
             }
         }
+        assert!(commissioned > 0, "the marked-first shot is read");
     }
 
     /// The kin-mark and marking rotes, as `library/rotes` writes their
@@ -2223,13 +2259,22 @@ mod tests {
     fn the_kin_and_mark_rotes_spare_their_own_at_every_grade_and_the_basic_at_none() {
         let card = |when, act| Card { when, act };
         let kin = [
-            card(Reading::UnansweredInArc, Act::Fire),
+            card(
+                Reading::UnansweredInArc,
+                Act::Fire(pharmakos_sim::rote::Shot::RAW),
+            ),
             card(Reading::Answered, Act::HoldFire),
         ];
         let mark = [
             card(Reading::UnansweredInArc, Act::Mark),
-            card(Reading::UnansweredInArc, Act::Fire),
-            card(Reading::MarkedInRange, Act::Fire),
+            card(
+                Reading::UnansweredInArc,
+                Act::Fire(pharmakos_sim::rote::Shot::RAW),
+            ),
+            card(
+                Reading::MarkedInRange,
+                Act::Fire(pharmakos_sim::rote::Shot::RAW),
+            ),
             card(Reading::Answered, Act::HoldFire),
         ];
         for grade in [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned] {

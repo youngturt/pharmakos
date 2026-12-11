@@ -1341,6 +1341,42 @@ fn a_recycle_reads_the_snapshots_structures() {
     assert!(empty.iter().any(|code| code == "W0503"), "{empty:?}");
 }
 
+/// A shot that takes a marked contact first needs Commissioned (M5): at a
+/// Stake this playbook only vouches the card never acts, so the mortar spares
+/// the seat's own; a commission row there wakes it, and the arc is warned.
+#[test]
+fn a_commission_row_wakes_a_marked_first_shot_and_is_warned() {
+    let (snapshot, scope, core) = a_core_alone();
+    let scope = entered(scope);
+    let rules = rules();
+    let rote = r#"{"install_rote":{"rote":{"id":"mortar.marked","machine":"mortar","cards":[{"label":"marked first","when":{"motion_in_reach":{}},"act":{"fire":{"choose":"MARKED_FIRST"}}}]}}}"#;
+    let gun = target("mortar", core.x.saturating_add(6), core.y, 0);
+    let vouched = check(
+        &playbook(&visit(&format!("{VOUCH},{rote},{gun}"))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    assert!(arcs(&vouched).is_empty(), "{:?}", said(&arcs(&vouched)));
+    let commissioned = check(
+        &playbook(&visit(&format!(
+            r#"{VOUCH},{{"press":{{"kind":"COMMISSION"}}}},{rote},{gun}"#
+        ))),
+        &scope,
+        &snapshot,
+        &rules,
+    );
+    assert!(
+        !arcs(&commissioned).is_empty(),
+        "{:?}",
+        commissioned
+            .diagnostics
+            .iter()
+            .map(|d| (d.code.clone(), d.path.clone()))
+            .collect::<Vec<_>>()
+    );
+}
+
 /// A mortar whose rote holds no card that fires stands down: it spares the
 /// seat's own and fires at nothing, so its shell bursts over nobody and no
 /// note is said, vouched or not.

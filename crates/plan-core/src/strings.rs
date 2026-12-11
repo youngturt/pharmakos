@@ -194,6 +194,9 @@ pub const READING_MOTION_IN_REACH: &str = "something moves within its reach";
 /// `gp.v1.Reading.unanswered_in_reach` (M3; decisions-log item 299).
 pub const READING_UNANSWERED_IN_REACH: &str =
     "something moves within its reach that has not answered its challenge";
+/// `gp.v1.Reading.stranger_in_holding` (M5, the arming alg).
+pub const READING_STRANGER_IN_HOLDING: &str =
+    "a contact that has not answered its challenge stands in its Stake's holding";
 /// A card whose reading is absent or unset.
 pub const READING_NOTHING: &str = "nothing the file names happens";
 /// Before the cards a rote may act on at a Commissioned Stake (S4's slice 3).
@@ -207,6 +210,20 @@ pub const GRADE_AT_UNKEYED: &str = "at an Unkeyed Stake";
 pub const GRADE_NO_CARD: &str = "no card, so it holds its fire";
 /// `gp.v1.CardAction.fire`.
 pub const ACT_FIRE: &str = "fire";
+/// `gp.v1.Fire.Check.CHECK_UNSPECIFIED`: a raw shot (M5).
+pub const CHECK_NONE: &str = "with no check";
+/// `gp.v1.Fire.Check.CLEAR_LINE` (M5, the clear-line alg).
+pub const CHECK_CLEAR_LINE: &str = "only with a clear line";
+/// `gp.v1.Fire.Check.CLEAR_BLAST` (M5, the clear-blast alg).
+pub const CHECK_CLEAR_BLAST: &str = "only with a clear blast";
+/// `gp.v1.Fire.Chooser.CHOOSER_UNSPECIFIED`: the nearest (M5).
+pub const CHOOSE_NEAREST: &str = "at the nearest";
+/// `gp.v1.Fire.Chooser.FURTHEST_FROM_OWN` (M5, the target-choice alg).
+pub const CHOOSE_FURTHEST_FROM_OWN: &str = "at the one furthest from its own";
+/// `gp.v1.Fire.Chooser.NEAREST_MY_STAKE` (M5, the target-choice alg).
+pub const CHOOSE_NEAREST_MY_STAKE: &str = "at the one nearest its Stake";
+/// `gp.v1.Fire.Chooser.MARKED_FIRST` (M5, the target-choice alg).
+pub const CHOOSE_MARKED_FIRST: &str = "at a marked one first";
 /// `gp.v1.CardAction.hold_fire` (S4's slice 2).
 pub const ACT_HOLD_FIRE: &str = "hold fire";
 /// `gp.v1.CardAction.mark` (S4's slice 3).

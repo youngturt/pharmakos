@@ -808,6 +808,9 @@ pub struct World {
     fire_rows: Reserved<Row>,
     /// Scratch for a splash's unit query, sized to the unit ceiling.
     splash_rows: Reserved<Row>,
+    /// Scratch for the seat's own units a shot's judgement reads (M5's algs;
+    /// [`World::run_rote`]), sized to the unit ceiling.
+    own_rows: Reserved<Row>,
     /// Scratch for the damage queue's sorted index, sized to the queue.
     damage_index: Reserved<u32>,
     /// Scratch for one target's dealers, one bucket a seat and nobody's.
@@ -1773,6 +1776,7 @@ impl World {
             zone_base: armed_rows.saturating_mul(seat_rows.max(1)),
             fire_rows: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             splash_rows: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
+            own_rows: Reserved::with_capacity(crate::math::index::row(unit_ceiling)),
             damage_index: Reserved::with_capacity(damage_capacity),
             dealers: Reserved::with_capacity(seat_rows.saturating_add(1)),
             dealt_split: Reserved::with_capacity(seat_rows.saturating_add(1)),
@@ -5692,6 +5696,13 @@ impl World {
         machine: crate::rote::Machine,
         cards: &[crate::rote::Card],
     ) -> Result<(), crate::rote::RoteRefusal> {
+        let unfit = cards.iter().any(|card| match card.act {
+            crate::rote::Act::Fire(shot) => !shot.fits(machine, &self.rules),
+            crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+        });
+        if unfit {
+            return Err(crate::rote::RoteRefusal::CheckOffTheGun);
+        }
         self.rotes.install(beacon, machine, cards)
     }
 
@@ -8602,6 +8613,7 @@ impl World {
         self.deaths = Reserved::with_capacity(armed_rows);
         self.fire_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.splash_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
+        self.own_rows = Reserved::with_capacity(crate::math::index::row(self.unit_limit));
         self.dealers = Reserved::with_capacity(seat_rows.saturating_add(1));
         self.dealt_split = Reserved::with_capacity(seat_rows.saturating_add(1));
         self.topped = Reserved::with_capacity(seat_rows.saturating_add(1));
@@ -10859,7 +10871,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "986f8c7cab19643c",
+            "60e18a2d41e08da7",
             "the committed table's rules hash is the one every golden names"
         );
     }

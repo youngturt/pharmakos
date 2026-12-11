@@ -758,7 +758,7 @@ fn kin_beacon(world: &mut World, of: SeatId, at: [Fx; 3]) -> BeaconId {
 const KIN: [Card; 2] = [
     Card {
         when: Reading::UnansweredInArc,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     },
     Card {
         when: Reading::Answered,
@@ -854,7 +854,7 @@ fn a_challenge_passed_credits_once_a_machine_and_stranger_a_push() {
 
 const MORTAR_FIRES: [Card; 1] = [Card {
     when: Reading::UnansweredInReach,
-    act: Act::Fire,
+    act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
 }];
 
 /// Seat 0's mortar running a card that fires on the unanswered, homed to a

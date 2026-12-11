@@ -1571,6 +1571,48 @@ fn line_chip(line: i32, pointer: String) -> Text {
     enum_chip(words, line, pointer, "gp.v1.BuildTarget.Line")
 }
 
+/// A fire card's shot (M5, the judgement line's algs): its check and its
+/// chooser, each a chip on every fire card, so the editor can add either to
+/// a raw shot and take either back: an unset one reads as the raw word
+/// ("with no check", "at the nearest") and its chip adds the field.
+fn shot_words(fire: pharmakos_proto::gp::v1::Fire, fire_at: &str) -> Text {
+    use pharmakos_proto::gp::v1::fire::{Check, Chooser};
+    let check_words = match Check::try_from(fire.check) {
+        Ok(Check::ClearLine) => s::CHECK_CLEAR_LINE,
+        Ok(Check::ClearBlast) => s::CHECK_CLEAR_BLAST,
+        // Unset, or a number the schema does not name (the verifier
+        // refuses that).
+        Ok(Check::Unspecified) | Err(_) => s::CHECK_NONE,
+    };
+    let check = cat!(
+        " ",
+        enum_chip(
+            check_words,
+            fire.check,
+            at(fire_at, "check"),
+            "gp.v1.Fire.Check"
+        )
+    );
+    let words = match Chooser::try_from(fire.choose) {
+        Ok(Chooser::FurthestFromOwn) => s::CHOOSE_FURTHEST_FROM_OWN,
+        Ok(Chooser::NearestMyStake) => s::CHOOSE_NEAREST_MY_STAKE,
+        Ok(Chooser::MarkedFirst) => s::CHOOSE_MARKED_FIRST,
+        // Unset, or a number the schema does not name (the verifier
+        // refuses that).
+        Ok(Chooser::Unspecified) | Err(_) => s::CHOOSE_NEAREST,
+    };
+    let choose = cat!(
+        " ",
+        enum_chip(
+            words,
+            fire.choose,
+            at(fire_at, "choose"),
+            "gp.v1.Fire.Chooser"
+        )
+    );
+    cat!(check, choose)
+}
+
 /// What a rote does at each grade of holdfast, when that differs (S4's slice
 /// 2; `docs/design/holdfast.md`, section 13: "At Vouched: cards 1, 2, 3. At
 /// Unkeyed: card 3 only."): the cards that may act at Vouched, then at
@@ -1668,6 +1710,7 @@ fn card_words(
                     reading::Reading::MarkedInRange(_) => s::READING_MARKED_IN_RANGE,
                     reading::Reading::MotionInReach(_) => s::READING_MOTION_IN_REACH,
                     reading::Reading::UnansweredInReach(_) => s::READING_UNANSWERED_IN_REACH,
+                    reading::Reading::StrangerInHolding(_) => s::READING_STRANGER_IN_HOLDING,
                 },
                 when_at,
                 // The readings its machine's sensor reads (decisions-log
@@ -1690,12 +1733,18 @@ fn card_words(
     let act_at = at(card_at, "act");
     text.push(
         match card.act.as_ref().map(|act| (act, act.action.as_ref())) {
-            Some((act, Some(card_action::Action::Fire(_)))) => chip(
-                s::ACT_FIRE,
-                act_at,
-                Spec::Arms("gp.v1.CardAction", "action"),
-                Value::Act(*act),
-            ),
+            Some((act, Some(card_action::Action::Fire(fire)))) => {
+                let fire_at = at(&act_at, "fire");
+                cat!(
+                    chip(
+                        s::ACT_FIRE,
+                        act_at,
+                        Spec::Arms("gp.v1.CardAction", "action"),
+                        Value::Act(*act),
+                    ),
+                    shot_words(*fire, &fire_at)
+                )
+            }
             Some((act, Some(card_action::Action::HoldFire(_)))) => chip(
                 s::ACT_HOLD_FIRE,
                 act_at,

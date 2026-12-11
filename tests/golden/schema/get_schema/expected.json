@@ -2722,7 +2722,33 @@
       "type": "object",
       "description": "gp.v1.Fire",
       "additionalProperties": false,
-      "properties": {}
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/Fire.Check"
+        },
+        "choose": {
+          "$ref": "#/$defs/Fire.Chooser"
+        }
+      }
+    },
+    "Fire.Check": {
+      "type": "string",
+      "description": "`gp.v1.Fire.Check`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "CHECK_UNSPECIFIED",
+        "CLEAR_LINE",
+        "CLEAR_BLAST"
+      ]
+    },
+    "Fire.Chooser": {
+      "type": "string",
+      "description": "`gp.v1.Fire.Chooser`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "CHOOSER_UNSPECIFIED",
+        "FURTHEST_FROM_OWN",
+        "NEAREST_MY_STAKE",
+        "MARKED_FIRST"
+      ]
     },
     "Freshness": {
       "type": "object",
@@ -3990,6 +4016,9 @@
         },
         "unanswered_in_reach": {
           "$ref": "#/$defs/UnansweredInReach"
+        },
+        "stranger_in_holding": {
+          "$ref": "#/$defs/StrangerInHolding"
         }
       },
       "allOf": [
@@ -4036,6 +4065,14 @@
         {
           "not": {
             "required": [
+              "motion_in_arc",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "answered",
               "unanswered_in_arc"
             ]
@@ -4068,6 +4105,14 @@
         {
           "not": {
             "required": [
+              "answered",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_arc",
               "marked_in_range"
             ]
@@ -4092,6 +4137,14 @@
         {
           "not": {
             "required": [
+              "unanswered_in_arc",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "marked_in_range",
               "motion_in_reach"
             ]
@@ -4108,8 +4161,32 @@
         {
           "not": {
             "required": [
+              "marked_in_range",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "motion_in_reach",
               "unanswered_in_reach"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "motion_in_reach",
+              "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_reach",
+              "stranger_in_holding"
             ]
           }
         }
@@ -4386,6 +4463,12 @@
           "type": "string"
         }
       }
+    },
+    "StrangerInHolding": {
+      "type": "object",
+      "description": "gp.v1.StrangerInHolding",
+      "additionalProperties": false,
+      "properties": {}
     },
     "SurveySettings": {
       "type": "object",

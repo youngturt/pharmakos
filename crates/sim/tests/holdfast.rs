@@ -285,7 +285,7 @@ fn unit_hp(world: &World, id: UnitId) -> i32 {
 const KIN: [Card; 2] = [
     Card {
         when: Reading::UnansweredInArc,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     },
     Card {
         when: Reading::Answered,
@@ -812,12 +812,12 @@ fn a_rote_reading_its_answered_card_first_stays_quiet_and_kin_now_fires() {
         },
         Card {
             when: Reading::UnansweredInArc,
-            act: Act::Fire,
+            act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
         },
     ];
     let alone = [Card {
         when: Reading::UnansweredInArc,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     }];
     let wait = rules().sentry_challenge_ticks().get();
     for (rote, fires) in [
@@ -885,11 +885,11 @@ const MARK: [Card; 4] = [
     },
     Card {
         when: Reading::UnansweredInArc,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     },
     Card {
         when: Reading::MarkedInRange,
-        act: Act::Fire,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
     },
     Card {
         when: Reading::Answered,

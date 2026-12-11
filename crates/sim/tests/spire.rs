@@ -538,6 +538,9 @@ const GROWN_NEEDLES: &[&str] = &[
 
 /// The readers decision 6 says grow with a Spire, `crate:file::function`.
 const GROWS: &[&str] = &[
+    // M5's arming alg (`study.md` section 3.1): a stranger is read inside
+    // its Stake's holding, the sphere the Stake holds, grown by a Spire.
+    "sim:world/combat.rs::holding_of",
     // The mandates' areas: Attack's weak point in the target's sphere.
     "sim:attack.rs::weak_point",
     // Item 258: a killing shot's victim was attacking the firer's seat when

@@ -1497,6 +1497,9 @@ pub enum LayoutMachine {
     RoteTwice,
     /// The rote table has no room left for it.
     RoteRoom,
+    /// A card of the rote holds its shot to a check its machine's gun does
+    /// not fit (M5; `E0525`).
+    CheckOffTheGun,
 }
 
 impl LayoutMachine {
@@ -1514,6 +1517,9 @@ impl LayoutMachine {
             LayoutMachine::CardCount => "it has no card, or more than a rote holds",
             LayoutMachine::RoteTwice => "another rote names the same beacon and kind",
             LayoutMachine::RoteRoom => "the rote table has no room left for it",
+            LayoutMachine::CheckOffTheGun => {
+                "a card holds its shot to a check its machine's gun does not fit"
+            }
         }
     }
 }

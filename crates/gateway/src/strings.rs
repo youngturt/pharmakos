@@ -326,6 +326,7 @@ pub fn event_text(event: &Event) -> String {
                 line_name(event.value & 0xFF)
             )
         }
+        EventKind::OwnFire => own_fire_line(event, &seat),
         EventKind::BenchLost => format!(
             "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
             line_name(event.value & 0xFF),
@@ -405,6 +406,10 @@ pub const READING_MOTION_IN_REACH: &str = "motion in reach";
 /// The reading `unanswered_in_reach`, in the player's words (M3).
 pub const READING_UNANSWERED_IN_REACH: &str = "unanswered motion in reach";
 
+/// The reading `stranger_in_holding`, in the player's words (M5, the arming
+/// alg).
+pub const READING_STRANGER_IN_HOLDING: &str = "a stranger in the holding";
+
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
 /// line; an id this build does not name, 0 among them, is said as the code
@@ -423,6 +428,7 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::MarkedInRange) => String::from(READING_MARKED_IN_RANGE),
         Some(Reading::MotionInReach) => String::from(READING_MOTION_IN_REACH),
         Some(Reading::UnansweredInReach) => String::from(READING_UNANSWERED_IN_REACH),
+        Some(Reading::StrangerInHolding) => String::from(READING_STRANGER_IN_HOLDING),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }
@@ -605,6 +611,40 @@ fn blast_hit_own_line(event: &Event, seat: &str) -> String {
         "A"
     };
     format!("{article} {what} shell of {seat} hit {assets} in its blast.")
+}
+
+/// An `own_fire` line (M5; `study.md` section 3.4): the House at the
+/// machine's Stake logged a hit on the seat's own, which is no mark against
+/// the Stake. A shot names its card and what it hit; a blast, whose shell
+/// does not carry its card, how many of the seat's own it held.
+fn own_fire_line(event: &Event, seat: &str) -> String {
+    let Some(own) = pharmakos_sim::events::OwnFire::of(event.value) else {
+        return format!(
+            "The Proving House at a Stake of {seat} logged own fire this build cannot read (code {}). Own fire is no mark against the Stake.",
+            event.value
+        );
+    };
+    let gun = gun_of(Some(own.machine), seat);
+    let hit = if let Some(reading) = own.reading {
+        let target = match pharmakos_sim::tables::UnitKind::from_id(own.target_kind) {
+            Some(kind) => unit_noun(kind).to_owned(),
+            None => String::from("a unit this build does not name"),
+        };
+        format!(
+            "{gun} fired on card {} ({}) at its own seat's {target}",
+            own.card,
+            reading_words(i64::from(reading.id()))
+        )
+    } else {
+        let assets = match own.own {
+            1 => String::from("one of its own seat's assets"),
+            many => format!("{} of its own seat's assets", number_word(u32::from(many))),
+        };
+        format!("{gun} hit {assets} in a shell's blast")
+    };
+    format!(
+        "The Proving House at a Stake of {seat} logged own fire. {hit}. Own fire is no mark against the Stake."
+    )
 }
 
 /// What a `fired_on_card` event's value holds, by the sim's layout
@@ -3389,6 +3429,42 @@ mod tests {
             "A step failed with a failure this build does not name (code 10). Its on_fail \
              decided what came next.",
             "the words are the line's before the count"
+        );
+    }
+
+    #[test]
+    fn own_fire_is_said_for_a_shot_and_for_a_blast() {
+        use pharmakos_sim::events::OwnFire;
+        use pharmakos_sim::rote::{Machine, Reading};
+        use pharmakos_sim::tables::{StructureKind, UnitKind};
+        let shot = OwnFire {
+            card: 2,
+            reading: Some(Reading::UnansweredInArc),
+            target_kind: UnitKind::Raider.id(),
+            own: 1,
+            machine: Machine::Structure(StructureKind::Sentry),
+        };
+        assert_eq!(
+            event_text(&event(EventKind::OwnFire, Some(0), shot.value())),
+            "The Proving House at a Stake of seat 0 logged own fire. A Sentry of seat 0 fired on \
+             card 2 (unanswered motion in arc) at its own seat's raider. Own fire is no mark \
+             against the Stake."
+        );
+        let blast = OwnFire {
+            card: 0,
+            reading: None,
+            target_kind: 0,
+            own: 3,
+            machine: Machine::Structure(StructureKind::Mortar),
+        };
+        assert_eq!(
+            event_text(&event(EventKind::OwnFire, Some(0), blast.value())),
+            "The Proving House at a Stake of seat 0 logged own fire. A Mortar of seat 0 hit three \
+             of its own seat's assets in a shell's blast. Own fire is no mark against the Stake."
+        );
+        assert!(
+            event_text(&event(EventKind::OwnFire, Some(0), -1)).contains("(code -1)"),
+            "a value that does not decode is said as its code"
         );
     }
 

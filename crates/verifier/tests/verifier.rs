@@ -2464,6 +2464,78 @@ fn a_spire_is_licensed_by_the_seats_view_and_refused_by_e0507_alone() {
     );
 }
 
+/// An install row for one card on `machine`, firing as `fire` says, on
+/// `when`.
+fn one_card(machine: &str, when: &str, fire: &str) -> String {
+    format!(
+        r#"{{"install_rote":{{"rote":{{"id":"case","machine":"{machine}","cards":[{{"when":{{"{when}":{{}}}},"act":{{"fire":{fire}}}}}]}},"turn":{{"tower":{{"x":20,"y":20,"z":12}},"rotation_quarter_turns":1}}}}}}"#
+    )
+}
+
+/// `E0526` reads the seat's own licences, one alg at a time: a seat that
+/// holds none is told each alg the card names, at the word that names it; a
+/// seat that holds some is told only the rest; a seat that holds them all
+/// seals the card (M5's `study1`; the review of PR 371).
+#[test]
+fn e0526_names_only_the_algs_the_seat_does_not_hold() {
+    let text = one_visit(
+        "b_01",
+        &one_card(
+            "sentry",
+            "stranger_in_holding",
+            r#"{"check":"CLEAR_LINE","choose":"NEAREST_MY_STAKE"}"#,
+        ),
+    );
+    let card = "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0";
+    let none = found_in(&text, &fixture_scope());
+    assert_eq!(
+        with_code(&none, "E0526"),
+        [
+            format!("{card}/when").as_str(),
+            format!("{card}/act/fire/check").as_str(),
+            format!("{card}/act/fire/choose").as_str(),
+        ]
+    );
+    let held = |licences: &[Licence]| {
+        licences
+            .iter()
+            .try_fold(fixture_scope(), |scope, licence| {
+                scope.with_licence(*licence)
+            })
+            .unwrap_or_else(|error| panic!("the licences join the view: {error}"))
+    };
+    let some = found_in(&text, &held(&[Licence::Arming, Licence::ClearLine]));
+    assert_eq!(
+        with_code(&some, "E0526"),
+        [format!("{card}/act/fire/choose").as_str()]
+    );
+    let all = found_in(
+        &text,
+        &held(&[Licence::Arming, Licence::ClearLine, Licence::TargetChoice]),
+    );
+    assert!(with_code(&all, "E0526").is_empty(), "{all:?}");
+    assert!(with_code(&all, "E0525").is_empty(), "{all:?}");
+}
+
+/// `E0525` for each gun: clear line on a gun whose shell bursts is refused
+/// as clear blast on a Sentry is, and each gun's own check is not.
+#[test]
+fn e0525_refuses_the_check_each_gun_does_not_fit() {
+    let check = "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check";
+    let codes = |machine: &str, fire: &str| {
+        let text = one_visit("b_01", &one_card(machine, "unanswered_in_reach", fire));
+        let found = found_in(&text, &fixture_scope());
+        with_code(&found, "E0525")
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes("mortar", r#"{"check":"CLEAR_LINE"}"#), [check]);
+    assert!(codes("mortar", r#"{"check":"CLEAR_BLAST"}"#).is_empty());
+    assert!(codes("autocannon", r#"{"check":"CLEAR_LINE"}"#).is_empty());
+    assert_eq!(codes("autocannon", r#"{"check":"CLEAR_BLAST"}"#), [check]);
+}
+
 /// One Spire per beacon (spec section 8), at plan time: a second queue at one
 /// beacon in one list, and a route's queue where the frozen snapshot holds
 /// one, are E0513. A handler's queue where one stands is not: a handler is
@@ -3476,6 +3548,10 @@ const CARRIES: &[(&str, Carries)] = &[
     // The reason is the engine's: the blueprint is named only as
     // `proving_house`, never as the player wrote it.
     ("E0524", Carries::Engine),
+    // A machine that runs a rote, and a check's or an alg's name from the
+    // string table.
+    ("E0525", Carries::Engine),
+    ("E0526", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

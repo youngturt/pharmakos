@@ -157,6 +157,41 @@ impl Visit for Enums<'_> {
                     press.kind,
                 );
             }
+            // M5's `study1`: a fire card's check and chooser.
+            if let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref()
+                && let Some(rote) = install.rote.as_ref()
+            {
+                let cards_at = pointer::child(
+                    &pointer::child(
+                        &pointer::child(
+                            &pointer::at(&pointer::child(at, "rows"), index),
+                            "install_rote",
+                        ),
+                        "rote",
+                    ),
+                    "cards",
+                );
+                for (place, card) in rote.cards.iter().enumerate() {
+                    let Some(pharmakos_proto::gp::v1::card_action::Action::Fire(fire)) =
+                        card.act.as_ref().and_then(|act| act.action.as_ref())
+                    else {
+                        continue;
+                    };
+                    let here = pointer::at(&cards_at, place);
+                    self.raw::<pharmakos_proto::gp::v1::fire::Check>(
+                        &here,
+                        &["act", "fire", "check"],
+                        "check",
+                        fire.check,
+                    );
+                    self.raw::<pharmakos_proto::gp::v1::fire::Chooser>(
+                        &here,
+                        &["act", "fire", "choose"],
+                        "choose",
+                        fire.choose,
+                    );
+                }
+            }
             if let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref()
                 && let Some(reline) = install.reline.as_ref()
             {

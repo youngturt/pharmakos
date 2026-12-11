@@ -440,7 +440,7 @@ impl Shape {
             options: declared
                 .values
                 .iter()
-                .filter(|value| value.number != 0)
+                .filter(|value| value.number != 0 || zero_is_a_word(full_name))
                 .map(|value| {
                     choice_title(full_name, &value.name)
                         .map(|title| Choice::new(format!("\"{}\"", value.name), title))
@@ -623,11 +623,20 @@ pub fn arm_title(full_name: &str, arm: &str) -> Option<&'static str> {
         ("gp.v1.Reading", "marked_in_range") => Some(s::READING_MARKED_IN_RANGE),
         ("gp.v1.Reading", "motion_in_reach") => Some(s::READING_MOTION_IN_REACH),
         ("gp.v1.Reading", "unanswered_in_reach") => Some(s::READING_UNANSWERED_IN_REACH),
+        ("gp.v1.Reading", "stranger_in_holding") => Some(s::READING_STRANGER_IN_HOLDING),
         ("gp.v1.CardAction", "fire") => Some(s::ACT_FIRE),
         ("gp.v1.CardAction", "hold_fire") => Some(s::ACT_HOLD_FIRE),
         ("gp.v1.CardAction", "mark") => Some(s::ACT_MARK),
         _ => None,
     }
+}
+
+/// Whether an enumeration's zero is a word a player picks rather than an
+/// unset value the verifier refuses: a fire card's check and chooser (M5),
+/// whose zero is the raw shot ("with no check", "at the nearest"), so a
+/// chip that holds an alg can be taken back to the raw word.
+fn zero_is_a_word(full_name: &str) -> bool {
+    matches!(full_name, "gp.v1.Fire.Check" | "gp.v1.Fire.Chooser")
 }
 
 /// The words for value `value` (its schema name, `"LE"` unquoted) of the
@@ -662,6 +671,19 @@ pub fn choice_title(full_name: &str, value: &str) -> Option<&'static str> {
             "ATTACK" => Some(s::MANDATE_ATTACK),
             "SURVEY" => Some(s::MANDATE_SURVEY),
             "MINE" => Some(s::MANDATE_MINE),
+            _ => None,
+        },
+        "gp.v1.Fire.Check" => match value {
+            "CHECK_UNSPECIFIED" => Some(s::CHECK_NONE),
+            "CLEAR_LINE" => Some(s::CHECK_CLEAR_LINE),
+            "CLEAR_BLAST" => Some(s::CHECK_CLEAR_BLAST),
+            _ => None,
+        },
+        "gp.v1.Fire.Chooser" => match value {
+            "CHOOSER_UNSPECIFIED" => Some(s::CHOOSE_NEAREST),
+            "FURTHEST_FROM_OWN" => Some(s::CHOOSE_FURTHEST_FROM_OWN),
+            "NEAREST_MY_STAKE" => Some(s::CHOOSE_NEAREST_MY_STAKE),
+            "MARKED_FIRST" => Some(s::CHOOSE_MARKED_FIRST),
             _ => None,
         },
         "gp.v1.BuildTarget.Line" => match value {
@@ -883,7 +905,8 @@ mod tests {
                 "{\"answered\":{}}",
                 "{\"marked_in_range\":{}}",
                 "{\"motion_in_reach\":{}}",
-                "{\"unanswered_in_reach\":{}}"
+                "{\"unanswered_in_reach\":{}}",
+                "{\"stranger_in_holding\":{}}"
             ]
         );
         assert_eq!(

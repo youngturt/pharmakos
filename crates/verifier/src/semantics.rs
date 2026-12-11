@@ -118,7 +118,7 @@ use std::collections::BTreeMap;
 
 use crate::limits::Limits;
 use crate::pointer;
-use crate::report::{Builder, Diag, number, patch_add, patch_replace};
+use crate::report::{Builder, Diag, number, patch_add, patch_remove, patch_replace};
 use crate::resolve::Symbols;
 use crate::scope::{FeatureKind, KnownBeacon, Ownership, Scope, Sighted};
 use crate::strings;
@@ -983,6 +983,7 @@ impl Visit for Semantics<'_> {
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         self.visit_vouched.clear();
         self.licences(at, interface);
+        self.algs(at, interface);
         self.turns(at, interface);
         self.recycles(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
@@ -1143,7 +1144,7 @@ impl Visit for Semantics<'_> {
                     .related(pointer::child(at, "tags"))
                     .fix(
                         "Drop the tag filter",
-                        crate::report::patch_remove(&pointer::child(at, "tags")),
+                        patch_remove(&pointer::child(at, "tags")),
                         Applicability::MaybeIncorrect,
                     ),
             );
@@ -1773,6 +1774,111 @@ impl Semantics<'_> {
         }
     }
 
+    /// The judgement line's words on an install row's cards (M5, `study.md`
+    /// section 3.1): `E0525`, a shot held to a check its gun does not fit
+    /// (clear line on a gun whose shell bursts, clear blast on one whose shot
+    /// does not; `PlanError::CheckOffTheGun`), by the rules table's weapon
+    /// rows; and `E0526`, a word naming an alg the seat does not hold, one
+    /// diagnostic per alg at the word that names it. The algs are the seat's
+    /// licences in the frozen view, and a seat never loses one in a match, so
+    /// a rote that passes here stays runnable (decided, `study.md` section
+    /// 3.1). A machine the build does not name, or a card the structure stage
+    /// refuses, is not read here.
+    fn algs(&mut self, at: &str, interface: &InterfaceStep) {
+        use pharmakos_sim::rote::{Act, Alg, Algs, Check};
+        let held = Algs::of_licences(self.scope.licences().iter().copied());
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref() else {
+                continue;
+            };
+            let Some(rote) = install.rote.as_ref() else {
+                continue;
+            };
+            let Some(machine) = pharmakos_sim::rote::Machine::from_wire(&rote.machine) else {
+                continue;
+            };
+            let Some(gun) = crate::arc::Gun::of_machine(machine) else {
+                continue;
+            };
+            let bursts = gun.splashes(self.limits);
+            let cards_at = pointer::child(
+                &pointer::child(
+                    &pointer::child(&pointer::at(&rows_base, index), "install_rote"),
+                    "rote",
+                ),
+                "cards",
+            );
+            for (place, card) in rote.cards.iter().enumerate() {
+                let Some(sim) = sim_card(card) else {
+                    continue;
+                };
+                let here = pointer::at(&cards_at, place);
+                let fire_at = pointer::child(&pointer::child(&here, "act"), "fire");
+                if let Act::Fire(shot) = sim.act
+                    && !shot.check.fits(bursts)
+                    && let Some(check) = shot.check.wire_name()
+                {
+                    let fits = if bursts {
+                        Check::ClearBlast
+                    } else {
+                        Check::ClearLine
+                    };
+                    let check_at = pointer::child(&fire_at, "check");
+                    let mut diag = Diag::new("E0525", check_at.clone())
+                        .arg_text("id", &rote.machine)
+                        .arg("check", check)
+                        .arg(
+                            "why",
+                            if bursts {
+                                strings::CHECK_FITS_A_SHELL
+                            } else {
+                                strings::CHECK_FITS_A_SHOT
+                            },
+                        );
+                    // The check the gun fits, where the seat holds its alg;
+                    // otherwise the raw shot, which seals wherever the card
+                    // does, so the Fix never trades one refusal for another.
+                    diag = match fits
+                        .alg()
+                        .filter(|alg| held.holds(*alg))
+                        .and(fits.wire_name())
+                    {
+                        Some(name) => diag.fix(
+                            strings::FIX_THE_CHECK_ITS_GUN_FITS,
+                            patch_replace(
+                                &check_at,
+                                &pharmakos_proto::json::Json::String(name.to_owned()),
+                            ),
+                            Applicability::MaybeIncorrect,
+                        ),
+                        None => diag.fix(
+                            strings::FIX_DROP_THE_CHECK,
+                            patch_remove(&check_at),
+                            Applicability::MaybeIncorrect,
+                        ),
+                    };
+                    self.out.emit(diag);
+                }
+                for alg in sim.algs().iter() {
+                    if held.holds(alg) {
+                        continue;
+                    }
+                    let word_at = match alg {
+                        Alg::Arming => pointer::child(&here, "when"),
+                        Alg::ClearLine | Alg::ClearBlast => pointer::child(&fire_at, "check"),
+                        Alg::TargetChoice => pointer::child(&fire_at, "choose"),
+                    };
+                    let diag = Diag::new("E0526", word_at.clone())
+                        .arg_text("id", &rote.machine)
+                        .arg("alg", strings::alg_name(alg));
+                    let diag = raw_word_fix(diag, alg, machine, &word_at);
+                    self.out.emit(diag);
+                }
+            }
+        }
+    }
+
     /// `E0513`: one Spire per beacon, for a beacon of the seat's own the visit
     /// names by its handle. A second queue there in the same list, and a
     /// route's queue there while the frozen view holds a Spire standing; see
@@ -2160,6 +2266,45 @@ fn squared_distance(a: &Voxel, b: &Voxel) -> i128 {
     axis(a.x, b.x)
         .wrapping_add(axis(a.y, b.y))
         .wrapping_add(axis(a.z, b.z))
+}
+
+/// `E0526`'s Fix: the raw word in the alg's place, a check or a chooser left
+/// out, and arming's reading the unanswered one `machine`'s sensor reads.
+fn raw_word_fix(
+    diag: Diag,
+    alg: pharmakos_sim::rote::Alg,
+    machine: pharmakos_sim::rote::Machine,
+    word_at: &str,
+) -> Diag {
+    use pharmakos_sim::rote::{Alg, Reading};
+    match alg {
+        Alg::Arming => {
+            let raw = if machine.reads(Reading::UnansweredInArc) {
+                Reading::UnansweredInArc
+            } else {
+                Reading::UnansweredInReach
+            };
+            let reading = pharmakos_proto::json::Json::Object(vec![(
+                raw.wire_name().to_owned(),
+                pharmakos_proto::json::Json::Object(Vec::new()),
+            )]);
+            diag.fix(
+                strings::FIX_THE_RAW_READING,
+                patch_replace(word_at, &reading),
+                Applicability::MaybeIncorrect,
+            )
+        }
+        Alg::ClearLine | Alg::ClearBlast => diag.fix(
+            strings::FIX_DROP_THE_CHECK,
+            patch_remove(word_at),
+            Applicability::MaybeIncorrect,
+        ),
+        Alg::TargetChoice => diag.fix(
+            strings::FIX_DROP_THE_CHOOSER,
+            patch_remove(word_at),
+            Applicability::MaybeIncorrect,
+        ),
+    }
 }
 
 #[cfg(test)]

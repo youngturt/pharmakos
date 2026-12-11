@@ -1203,6 +1203,7 @@ impl Plan {
             handlers: &declarative.handlers,
             extent: rules.map_size_voxels(),
             times,
+            rules,
         };
 
         let mut route: Vec<PlanStep> = Vec::with_capacity(declarative.route.len());
@@ -1283,6 +1284,9 @@ struct Names<'a> {
     extent: [i32; 3],
     /// The rate card every row is priced at.
     times: InterfaceTimes,
+    /// The rules table, for what a machine's gun is (whether its shell
+    /// bursts, which a shot's check must fit; M5).
+    rules: &'a RulesTable,
 }
 
 impl Names<'_> {
@@ -1627,7 +1631,26 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                 crate::rote::CardFault::ReadingUnset => PlanError::UnsetEnum("card.when"),
                 crate::rote::CardFault::ActMissing => PlanError::MissingBlock("card.act"),
                 crate::rote::CardFault::ActionUnset => PlanError::UnsetEnum("card.act"),
+                crate::rote::CardFault::CheckUnknown(value) => PlanError::UnknownEnum {
+                    field: "fire.check",
+                    value,
+                },
+                crate::rote::CardFault::ChooserUnknown(value) => PlanError::UnknownEnum {
+                    field: "fire.choose",
+                    value,
+                },
             })?;
+            // A shot's check must fit the gun: clear line on one whose shot
+            // does not burst, clear blast on one whose shell does (M5).
+            if let crate::rote::Act::Fire(shot) = card.act
+                && !shot.check.fits(machine.bursts(names.rules))
+                && let Some(check) = shot.check.wire_name()
+            {
+                return Err(PlanError::CheckOffTheGun {
+                    machine: rote.machine.clone(),
+                    check,
+                });
+            }
             cards.push(card);
         }
     }
@@ -2790,6 +2813,7 @@ pub fn beacon_spec_of(
         handlers: &[],
         extent: rules.map_size_voxels(),
         times: InterfaceTimes::from_rules(rules)?,
+        rules,
     };
     compile_beacon_ref(Some(reference), &names)
 }
@@ -3473,6 +3497,15 @@ pub enum PlanError {
         /// The reading, as the playbook's JSON names it.
         reading: &'static str,
     },
+    /// A fire card's check does not fit its machine's gun: clear line on a
+    /// gun whose shell bursts, or clear blast on one whose shot does not (M5;
+    /// [`crate::rote::Check::fits`]).
+    CheckOffTheGun {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The check, as the playbook's JSON names it.
+        check: &'static str,
+    },
     /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
     TooManyCards {
         /// What the rote holds.
@@ -3803,6 +3836,12 @@ impl core::fmt::Display for PlanError {
                 f,
                 "a card of a rote for `{machine}` reads `{reading}`, which its sensor does not \
                  read: a Sentry reads its arc, and a gun with no arc its whole reach"
+            ),
+            PlanError::CheckOffTheGun { machine, check } => write!(
+                f,
+                "a card of a rote for `{machine}` holds its shot to `{check}`, which its gun \
+                 does not fit: clear line is for a gun whose shot does not burst, clear blast \
+                 for one whose shell does"
             ),
             PlanError::TooManyCards { found, limit } => {
                 write!(f, "a rote holds {found} cards; the ceiling is {limit}")
