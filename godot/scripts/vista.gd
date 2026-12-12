@@ -132,7 +132,7 @@ const SURETY_COLOUR := Color(0.95, 0.55, 1.0)
 const SURETY_LINE_COLOUR := Color(0.95, 0.55, 1.0, 0.75)
 ## The Ledger's book on a Stake whose study the view sent, in a Push (M5's study4; study.md,
 ## section 3.3: its own seat's, or every seat's to a spectator with no fog), a flat slab above the holdfast marks: hollow while no clean book is due, lit while one
-## is due, and in the marked colour once marked (M6's). Each colour names a book the view sends
+## is due, and in the marked colour once there is a mark against it (M6's). Each colour names a book the view sends
 ## by name, and nothing here works one out.
 ## PLACEHOLDER: the book badge's look and colours — OWNER, at M5's demo.
 const BOOK_COLOURS := {"not_yet": Color(0.62, 0.64, 0.70), "due": Color(0.55, 0.95, 0.75), "marked": Color(1.0, 0.30, 0.25)}

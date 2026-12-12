@@ -1735,6 +1735,9 @@ pub struct Editor {
     /// key and its detail.
     doctrine_refusal: Option<(String, String)>,
     beacon_prose: String,
+    /// The beacon clicked last (M5's `study4b`): an answer about any other, still in flight
+    /// when the click came, is dropped, so the panel never says another beacon's sentence.
+    beacon_asked: Option<String>,
     status: Status,
     refusals: u32,
     /// The editor's calls that did not complete for another cause ([`Editor::unfinished`]).
@@ -2179,6 +2182,7 @@ impl Editor {
         self.beacon_prose.clear();
         self.beacon = None;
         self.beacon_failed = None;
+        self.beacon_asked = Some(id.to_owned());
         if self.shut_to_asks() {
             return;
         }
@@ -3843,6 +3847,8 @@ impl Editor {
             self.vocabulary_failed = None;
             self.beacon = None;
             self.beacon_failed = None;
+            // So is the gateway's sentence of it, its hit points among them.
+            self.beacon_prose.clear();
             // The Steward drafts afresh each Lull: last Lull's draft is last round's.
             self.steward = StewardDraft::Unread;
             // A refusal of an edit of the Steward was last round's.
@@ -5351,6 +5357,8 @@ impl Editor {
                 }
             }
             Sent::MapSummary => self.features = targeting::features_of(result)?,
+            // An answer about a beacon clicked before the last click is another beacon's.
+            Sent::Beacon { id } if self.beacon_asked.as_deref() != Some(id.as_str()) => {}
             Sent::Beacon { id } => {
                 // The detail beside the prose: another seat's beacon carries none, and so its
                 // detail lists nothing (decisions-log item 160 (4)).
@@ -6244,7 +6252,7 @@ impl Editor {
             {
                 self.doctrine_refusal = Some((field_key.to_owned(), detail.to_owned()));
             }
-            Sent::Beacon { .. } => {
+            Sent::Beacon { id } if self.beacon_asked.as_deref() == Some(id.as_str()) => {
                 self.beacon = None;
                 self.beacon_failed = Some(failed());
             }
@@ -10338,6 +10346,19 @@ mod tests {
             Err(RuleEditRefusal::Locked)
         );
         assert!(editor.next_call(false).is_none(), "nothing asked");
+        // Value 0 is the one held, so an open value is shown taken by unlocking 1 again.
+        let OwnSteward::Read(list) = &mut editor.own_steward else {
+            panic!("no Steward on screen");
+        };
+        let ChipEditor::Choice { locked, .. } =
+            &mut list.chips.get_mut(kind).expect("the chip").editor
+        else {
+            panic!("a choice");
+        };
+        for slot in locked.iter_mut() {
+            *slot = None;
+        }
+        assert_eq!(editor.steward_choose(kind, rendering, pointer, 1), Ok(()));
     }
 
     /// **A click's heading is the beacon clicked** (M5's `study4b`): what the gateway said of
@@ -10362,6 +10383,30 @@ mod tests {
             editor.next_call(false).is_none(),
             "nothing asked through a shut door"
         );
+    }
+
+    /// **An answer about the beacon clicked before is dropped** (M5's `study4b`): a click on
+    /// `b_01` while `b_00`'s `get_beacon` is in flight, through an open door or a shut one,
+    /// never puts `b_00`'s sentence or detail under `b_01`'s heading.
+    #[test]
+    fn an_answer_about_another_beacon_in_flight_is_dropped() {
+        for shut in [false, true] {
+            let mut editor = loaded(EXPAND_EAST);
+            drain_checks(&mut editor);
+            editor.describe_beacon("b_00");
+            let _ = editor.next_call(false).expect("get_beacon");
+            if shut {
+                editor.door = Door::Push;
+            }
+            editor.describe_beacon("b_01");
+            editor
+                .answered(Ok(&read(
+                    r#"{"prose":"Yours.","mandate":"build","settings":[]}"#,
+                )))
+                .expect("reads");
+            assert_eq!(editor.beacon_prose(), "", "shut: {shut}");
+            assert!(editor.beacon_detail().is_none(), "shut: {shut}");
+        }
     }
 
     /// A `patch_doctrine` answer: the fixture's Steward, its fingerprint `fingerprint`, and

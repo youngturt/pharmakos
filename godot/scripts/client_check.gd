@@ -1686,8 +1686,7 @@ func _check_a_stakes_study(editor: CanvasLayer, failures: Array[String]) -> void
 	# The gateway's own pages (`tests/golden/gateway/view_study/`), through the bridge.
 	# Its chunks are left out, so the opening keyframe's ground goes first, as the ring shot's does.
 	vista.configure()
-	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("
-", false):
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("\n", false):
 		vista.bridge.view_apply(line)
 	var told := []
 	for line in FileAccess.get_file_as_string("res://fixtures/view_study.jsonl").split("\n", false):
@@ -1751,19 +1750,21 @@ func _check_a_stakes_study(editor: CanvasLayer, failures: Array[String]) -> void
 		var panel := EditorPanel.beacon_panel(vista.beacon_of(one[0]), one[1])
 		if panel != "\n".join(PackedStringArray(one[2])):
 			failures.append("the study: %s's panel with `%s` says `%s`" % [one[0], one[1], panel])
-	# The open panel follows the view: a marked book is said at the next frame's drawing, and its
-	# badge redrawn.
+	# The open panel follows the view: a mark against the book is said at the editor's next
+	# frame, and its badge redrawn.
 	editor._heading_id = "b_00"
-	editor._heading_prose = "Yours."
+	# The bridge's own sentence, which the editor's frame reads again from its state.
+	var said_of := String(editor.bridge.editor_state().get("beacon_prose", ""))
+	editor._heading_prose = said_of
 	editor._draw_heading()
 	var marked := in_push.duplicate(true)
 	marked["book"] = "marked"
 	vista.take_view(view.call(marked))
 	vista.settle_markers()
-	editor._draw_heading()
-	var marked_panel := "\n".join(PackedStringArray([headed.call("b_00"), "Yours."] + push_study)).replace(Strings.text("study_book_due"), Strings.text("study_book_marked"))
+	editor._process(0.0)
+	var marked_panel := "\n".join(PackedStringArray(([headed.call("b_00"), said_of] if said_of != "" else [headed.call("b_00")]) + push_study)).replace(Strings.text("study_book_due"), Strings.text("study_book_marked"))
 	if editor._beacon_label.text != marked_panel:
-		failures.append("the study: the open panel says `%s` once the book is marked" % editor._beacon_label.text)
+		failures.append("the study: the open panel says `%s` once there is a mark against the book" % editor._beacon_label.text)
 	editor._heading_id = ""
 	editor._heading_prose = ""
 	var marked_drawn := "%s %s" % [vista.BOOK_COLOURS["marked"], snappedf(vista.HOLDFAST_LIFT + vista.BOOK_LIFT, 0.01)]
