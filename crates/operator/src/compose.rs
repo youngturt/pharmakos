@@ -137,6 +137,10 @@ pub(crate) struct Composed {
     /// the template's own steps are the engine's and the library's, written
     /// by no card, so none of them is here.
     pub(crate) authored: Vec<Authored>,
+    /// Whether the round's House was funded (M5's `study3`): its step is not
+    /// in the patch, since it comes with the round's last steps
+    /// ([`crate::house`]).
+    pub(crate) house: bool,
 }
 
 /// One step a claim on the round's purse wrote ([`Composed::authored`]).
@@ -161,6 +165,7 @@ struct Bys {
     spire: Option<usize>,
     sentry: Option<usize>,
     post: Option<usize>,
+    house: Option<usize>,
 }
 
 /// The Resonance Spire Easy queues at its core (S3's plan, `opr3`; decisions
@@ -192,7 +197,10 @@ pub(crate) struct Spire {
 /// verifier's E0513), and Easy queues one only at its core, so any Spire of
 /// the seat's is the core's.
 pub(crate) fn spire(situation: &Situation, tuning: &Tuning) -> Option<Spire> {
-    if !situation.spire_licensed || !situation.view_complete() || situation.own_spire_seen() {
+    if !situation.holds(pharmakos_proto::doctrine::Licence::ResonanceSpire)
+        || !situation.view_complete()
+        || situation.own_spire_seen()
+    {
         return None;
     }
     let core = situation.core()?;
@@ -393,14 +401,21 @@ pub(crate) fn fundable(
                 declared,
                 std::slice::from_ref(*candidate),
                 &[Claim::Walk(EASY_WALK)],
-                None,
-                None,
+                (None, None, None),
                 fill,
             )
             .is_some_and(|funded| funded.post.is_some() || !funded.goals.is_empty())
         })
         .count()
 }
+
+/// What the round adds beside its walks, each composed before it is funded:
+/// the Spire, the Sentry and the House (M5's `study3`).
+pub(crate) type Additions<'a> = (
+    Option<&'a Spire>,
+    Option<&'a Sentry>,
+    Option<&'a crate::house::House>,
+);
 
 /// Easy's one walk: every kind of goal, worth over time, as many as fit.
 pub(crate) const EASY_WALK: Walk = Walk {
@@ -413,21 +428,18 @@ pub(crate) const EASY_WALK: Walk = Walk {
 /// claim in the doctrine's order ([`crate::doctrine::Round`]): the Spire
 /// where its card stands, each walk's top-k in rank order, its unwalked
 /// places cut again once it funds something, and the Sentry where its card
-/// stands. Easy's doctrine claims the Spire, one walk over every kind and the
-/// Sentry, in that order, which is the order this function funded in before
-/// doctrines. `None` when the headroom does not fit the arithmetic.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the round's inputs, each read once; a struct would only rename them"
-)]
+/// stands, and the round's House where the card on its line stands (M5's
+/// `study3`). Easy's doctrine claims the Spire, one walk over every kind and
+/// the Sentry, in that order, which is the order this function funded in
+/// before doctrines, and its House after them. `None` when the headroom does
+/// not fit the arithmetic.
 fn fund<'a>(
     situation: &Situation,
     tuning: &Tuning,
     declared: &[Declared],
     evaluated: &'a [Candidate],
     claims: &[Claim],
-    spire: Option<&'a Spire>,
-    sentry: Option<&'a Sentry>,
+    (spire, sentry, house): Additions<'a>,
     fill: i64,
 ) -> Option<Funded<'a>> {
     let defend = declared_template(declared, DEFEND_THE_CORE).is_some();
@@ -488,6 +500,16 @@ fn fund<'a>(
                     .filter(|sentry| purse.spend(0, sentry.cost_dollars, sentry.draw_kw));
                 if funded.sentry.is_some() {
                     funded.by.sentry = Some(index);
+                }
+            }
+            // Its time comes out of nothing: its step comes with the round's
+            // last steps, which fall together if the plan stops qualifying.
+            Claim::House(line) => {
+                if funded.by.house.is_none()
+                    && let Some(house) = house.filter(|house| house.line == *line)
+                    && purse.spend(0, house.cost_dollars, house.draw_kw)
+                {
+                    funded.by.house = Some(index);
                 }
             }
         }
@@ -789,8 +811,7 @@ pub(crate) fn compose(
     tuning: &Tuning,
     evaluated: &[Candidate],
     claims: &[Claim],
-    spire: Option<&Spire>,
-    sentry: Option<&Sentry>,
+    additions: Additions<'_>,
     declared: &[Declared],
 ) -> Option<Composed> {
     let fill = fill_ms(situation)?;
@@ -803,7 +824,7 @@ pub(crate) fn compose(
         goal_by,
         by,
     } = fund(
-        situation, tuning, declared, evaluated, claims, spire, sentry, fill,
+        situation, tuning, declared, evaluated, claims, additions, fill,
     )?;
     // The walk to the core: one estimate's first leg, the same for every
     // candidate, the largest taken so no reading of it is under-held.
@@ -901,6 +922,7 @@ pub(crate) fn compose(
         // Sentry's step route 1 ([`front_steps`]).
         sentry_step: sentry.map(|_| String::from("/declarative/route/1")),
         authored,
+        house: by.house.is_some(),
     })
 }
 
@@ -1165,6 +1187,7 @@ fn additions_alone(
         why,
         sentry_step,
         authored,
+        house: by.house.is_some(),
     })
 }
 

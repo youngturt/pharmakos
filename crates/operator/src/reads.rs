@@ -17,6 +17,12 @@
 //! grade twice or the unset grade, or names one this build does not know,
 //! and `spares` on any entry that is not a rote's, make the whole answer
 //! `MALFORMED`, since what the Ledger would read of a rote is then not known.
+//!
+//! A rote that names an alg the seat does not hold yet is listed **locked**
+//! (M5's `study2`), with its reason and no install row: it is read as locked
+//! by its id ([`Reads::locked`]), never as an answer that does not read, and a
+//! play that installs rotes passes it over (M5's `study3`;
+//! [`pharmakos_proto::doctrine::rote_at`]).
 
 use pharmakos_proto::doctrine::Grade;
 use pharmakos_proto::gp::api::v1::VocabularyEntry;
@@ -53,11 +59,22 @@ struct Listed {
     spares: Vec<Grade>,
 }
 
+/// The library's rotes as one `get_vocabulary` lists them: those the seat
+/// may install, and the ids of those listed locked.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Rotes {
+    /// Each rote the seat may install, with its row.
+    listed: Vec<Listed>,
+    /// Each rote listed locked, by its id: one naming an alg the seat does
+    /// not hold yet.
+    locked: Vec<String>,
+}
+
 /// The round's shared reads, each made at most once.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Reads {
     /// The library's rotes, once read.
-    rotes: Option<Result<Vec<Listed>, Refused>>,
+    rotes: Option<Result<Rotes, Refused>>,
     /// A beacon's detail, once read, by its `b_NN`: the core's, the one
     /// beacon a round's steps read.
     beacon: Option<(String, Result<Json, Refused>)>,
@@ -79,10 +96,24 @@ impl Reads {
         machine: &str,
     ) -> Result<Option<Json>, Refused> {
         match self.rotes.get_or_insert_with(|| read_rotes(wire)) {
-            Ok(listed) => Ok(listed
+            Ok(rotes) => Ok(rotes
+                .listed
                 .iter()
                 .find(|rote| rote.id == id && rote.machine == machine)
                 .map(|rote| rote.row.clone())),
+            Err(refused) => Err(refused.clone()),
+        }
+    }
+
+    /// The ids of the rotes the library lists locked to the seat: each names
+    /// an alg it does not hold yet (M5's `study3`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Reads::rote_row`]: the same read.
+    pub(crate) fn locked(&mut self, wire: &mut Wire<'_, '_>) -> Result<Vec<String>, Refused> {
+        match self.rotes.get_or_insert_with(|| read_rotes(wire)) {
+            Ok(rotes) => Ok(rotes.locked.clone()),
             Err(refused) => Err(refused.clone()),
         }
     }
@@ -100,7 +131,8 @@ impl Reads {
         machine: &str,
     ) -> Result<Option<Vec<Grade>>, Refused> {
         match self.rotes.get_or_insert_with(|| read_rotes(wire)) {
-            Ok(listed) => Ok(listed
+            Ok(rotes) => Ok(rotes
+                .listed
                 .iter()
                 .find(|rote| rote.id == id && rote.machine == machine)
                 .map(|rote| rote.spares.clone())),
@@ -128,18 +160,20 @@ impl Reads {
 }
 
 /// Every rote `get_vocabulary` lists, with the machine its row names.
-fn read_rotes(wire: &mut Wire<'_, '_>) -> Result<Vec<Listed>, Refused> {
+fn read_rotes(wire: &mut Wire<'_, '_>) -> Result<Rotes, Refused> {
     rotes_of(&wire.call("get_vocabulary", object(Vec::new()))?)
 }
 
-/// Every rote a `get_vocabulary` answer lists, with the machine its row
-/// names and the grades it spares the seat's own at.
+/// Every rote a `get_vocabulary` answer lists: each the seat may install,
+/// with the machine its row names and the grades it spares the seat's own
+/// at, and the ids of those listed locked.
 ///
 /// # Errors
 ///
 /// `MALFORMED` for an answer whose rotes, a rote's row or its `spares` do not
-/// read, or that says what an entry spares on one that is no rote.
-fn rotes_of(answer: &Json) -> Result<Vec<Listed>, Refused> {
+/// read, that says what an entry spares on one that is no rote, or whose
+/// locked rote carries a row or no reason.
+fn rotes_of(answer: &Json) -> Result<Rotes, Refused> {
     let misread = |misread: crate::wire::Misread| misread.refused("get_vocabulary");
     let mut others = Vec::new();
     for family in array_of(answer, "families").map_err(misread)? {
@@ -156,9 +190,21 @@ fn rotes_of(answer: &Json) -> Result<Vec<Listed>, Refused> {
         ));
     }
     let mut listed = Vec::new();
+    let mut locked = Vec::new();
     for entry in array_of(answer, "rotes").map_err(misread)? {
         let id = text_of(entry, "name").map_err(misread)?;
         let row_text = text_of(entry, "skeleton_json").map_err(misread)?;
+        // A locked rote carries its reason and no row (M5's `study2`).
+        if entry.get("locked").is_some() {
+            if text_of(entry, "locked").map_err(misread)?.is_empty() || !row_text.is_empty() {
+                return Err(malformed(
+                    "get_vocabulary",
+                    &format!("locked rote `{id}` carries a row or no reason"),
+                ));
+            }
+            locked.push(id.to_owned());
+            continue;
+        }
         let row = pharmakos_proto::json::read(row_text)
             .map_err(|_| malformed("get_vocabulary", "a rote's row is not JSON"))?;
         let machine = match row
@@ -179,7 +225,7 @@ fn rotes_of(answer: &Json) -> Result<Vec<Listed>, Refused> {
             spares,
         });
     }
-    Ok(listed)
+    Ok(Rotes { listed, locked })
 }
 
 /// The grades a rote's entry spares the seat's own units at, read through
@@ -254,7 +300,8 @@ mod tests {
     #[test]
     fn a_rotes_spares_read_rising_and_none_is_none() {
         let read = |spares| {
-            rotes_of(&answer(spares, "")).map(|rotes| rotes.first().map(|rote| rote.spares.clone()))
+            rotes_of(&answer(spares, ""))
+                .map(|rotes| rotes.listed.first().map(|rote| rote.spares.clone()))
         };
         assert_eq!(read(None), Ok(Some(Vec::new())));
         assert_eq!(read(Some("[]")), Ok(Some(Vec::new())));
@@ -302,6 +349,26 @@ mod tests {
                 "{}",
                 refused.message
             );
+        }
+    }
+
+    /// M5's `study3`: a rote listed locked, with its reason and no row, is
+    /// read as locked by its id, never as an answer that does not read; one
+    /// locked with a row, or with no reason, is.
+    #[test]
+    fn a_locked_rote_is_read_as_locked() {
+        let answer =
+            read(r#"{"rotes":[{"name":"sentry.armed","title":"t","locked":"needs arming"}]}"#)
+                .expect("JSON");
+        let rotes = rotes_of(&answer).expect("a locked rote reads");
+        assert_eq!(rotes.locked, vec![String::from("sentry.armed")]);
+        assert!(rotes.listed.is_empty());
+        for bad in [
+            r#"{"rotes":[{"name":"sentry.armed","locked":""}]}"#,
+            r#"{"rotes":[{"name":"sentry.armed","locked":"x","skeleton_json":"{}"}]}"#,
+        ] {
+            let refused = rotes_of(&read(bad).expect("JSON")).expect_err(bad);
+            assert_eq!(refused.code, "MALFORMED", "{bad}");
         }
     }
 }

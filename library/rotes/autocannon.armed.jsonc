@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// autocannon.armed.jsonc: the autocannon's armed rote
+// (M5's `study3`; decisions-log item 330; docs/design/study.md,
+// sections 3.1 and 6.4).
+//
+// Card 1 fires on a stranger inside the autocannon's Stake's holding: a contact the
+// autocannon challenged that has not answered, standing anywhere in the holding,
+// moving or not, and in the autocannon's reach. Card 2 holds the fire while one
+// of your own units that has answered its challenge is in its reach. With no
+// stranger in the holding no card fires, so the autocannon holds its fire, and
+// it fires again the moment one comes in. It runs off the core's bore and
+// draws nothing of its own either way.
+//
+// Card 1 names the arming alg: the Ledger refuses this rote at the seal
+// until your seat holds it, and says so. Both cards need Vouched in force at
+// the Stake: have your Keybearer vouch for it by hand first. Below Vouched
+// both are skipped and the autocannon holds its fire, and you are told.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "autocannon.armed",
+  "machine": "autocannon",
+  "cards": [
+    {"label": "a stranger in the holding", "when": {"stranger_in_holding": {}}, "act": {"fire": {}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

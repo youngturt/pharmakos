@@ -836,6 +836,27 @@ message GetBriefingResponse {
   // OWN: no seat reads another seat's proof here. Left out while the seat
   // has never raised a Proving House, entered proof or held a step.
   repeated StudyLine study = 16;
+
+  // What the seat's own fire hit of its own in the last Push (M5's
+  // `study3`; `docs/design/study.md`, section 6.4), from the record the
+  // recap reads: the seat's OWN, as every number here. Left out before the
+  // first Push has ended, where the last Push's record holds no count (a
+  // match resumed from a save of format version 9 or earlier), and where
+  // the sim's event bus dropped events in that Push, since the counts would
+  // then be short.
+  OwnFire own_fire = 17;
+}
+
+// The last Push's own fire (`GetBriefingResponse.own_fire`).
+message OwnFire {
+  // How many times one of the seat's guns opened fire on a unit of its own
+  // seat: the gun turning to a new target, as the recap counts it, never
+  // each shot.
+  uint32 fire_opened = 1;
+
+  // How many of the seat's own units, structures and beacons the blasts of
+  // its shells held, an asset counted once a blast.
+  uint32 blast_hits = 2;
 }
 
 // One line of study, as the Ledger holds it for the calling seat between
@@ -1268,6 +1289,21 @@ message BeaconSummary {
 
   // RESERVED — the rest of the tail, held for a further field.
   reserved 11 to 15;
+
+  // OWN beacons only: the writ it is on (M5's `study3`), so a seat that
+  // lists its beacons knows which of them raise Build targets without
+  // asking each. Unset on a beacon on no writ, and on another seat's
+  // beacon, whose mandate S2's plan's decision 5 never shows. On the
+  // JSON-RPC wire lower case: "build".
+  gp.v1.BeaconFilter.MandateKind mandate = 16;
+
+  // OWN beacons only: each line a Proving House Build target on its Build
+  // list studies, ascending and each once (M5's `study3`), so a seat knows
+  // a House it has written and not yet raised, or one fallen that its
+  // drones will raise again, without asking each beacon for its list. Read
+  // from the list whatever writ the beacon is on. Empty on another seat's
+  // beacon. On the JSON-RPC wire lower case: "judgement", "kin".
+  repeated gp.v1.BuildTarget.Line house_lines = 17;
 }
 
 message GetBeaconRequest {

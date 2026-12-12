@@ -23,12 +23,11 @@ Every rule here carries one of four labels, as in `holdfast.md`:
   answer to a question the owner asked. The owner can veto each one.
 - **Held**: not decided. Section 9 lists every held question.
 
-Research is partly built. M5's `study0`, `study1`, `study1k`, `study2`, `study4a` and `study4b`
-(decisions-log items 324 to 329) built the Proving House and the record, the algs as card words,
-the kin tag, what the Ledger, the editor and the briefing say of them, a Stake's study on the
-view feed and in the recap, and the client's House panel, book badge and lock kinds; where a
-section says "as built", it records how. Not built: Easy's House card and the library's study
-rotes (`study3`), and all of M6: tampering, marks against a Stake, doubt, sleepers and the
+Research is partly built. M5's `study0` to `study4b` (decisions-log items 324 to 330) built the
+Proving House and the record, the algs as card words, the kin tag, what the Ledger, the editor
+and the briefing say of them, a Stake's study on the view feed and in the recap, the client's
+House panel, book badge and lock kinds, and Easy's House card, the ladder's study cards and the
+library's study rotes; where a section says "as built", it records how. Not built: all of M6: tampering, marks against a Stake, doubt, sleepers and the
 scan's depth. Every duration, price and pace is a rules-table row whose value is set by
 the lane that builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
 balance is paused (item 227, point 35); section 3.9 gives illustrative values only. Words follow
@@ -796,6 +795,17 @@ sleeper).
   match and leaves its own home unwatched; `first.watch` has no House card, so the player meets the
   House in their own draft only when they add it. (`bastion` is the rung the proposal called
   `turtle`, renamed because "Turtle" names a nightly challenge scenario: `s4-plan.md` section 8.)
+- **As built** (M5's `study3`, decisions-log item 330): the readings are `licence_held` (any
+  licence the Ledger grants), `house_stands` and `own_fire`, the last read from the briefing's
+  count of the seat's own fire last Push; the plays are `raise_house` (at the core or the quietest
+  vouched Stake, one a round, offered once the round's other last steps have sealed) and `scan`
+  (at the core or every Stake where a bench stands). Easy raises its House on the judgement line
+  after its own fire hits its own at least once (one gun opening on a unit of its own, or one
+  asset of its own in a blast, which is earlier than "costs it units" above), scans every
+  bench it has, and stands its guns down once vouched until it holds Arming, then arms them; it
+  scans no Stake in doubt and never tampers, both waiting on M6. `bastion` vouches for its core
+  and proves the kin line there; `network` proves the judgement line at its core and scans;
+  `raider` and `first.watch` have no House card; `sapper` waits on M6's tamper play.
 
 ### 6.5 Later stages
 

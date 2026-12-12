@@ -21,8 +21,8 @@
 //! nothing.
 
 use pharmakos_proto::doctrine::{
-    Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, Lone, Member, Op, Place, Play,
-    PoolOrder, Reading, card_name,
+    Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, HouseSite, Licence, Line, Lone,
+    Member, Op, Place, Play, PoolOrder, Reading, ScanSite, card_name,
 };
 use pharmakos_proto::json::grammar::{Said, escaped};
 use pharmakos_proto::said;
@@ -162,7 +162,9 @@ fn card_row(card: &Card, off: bool) -> Row {
         | Play::Vouch
         | Play::Network
         | Play::Guns(_)
-        | Play::Underwrite => None,
+        | Play::Underwrite
+        | Play::House { .. }
+        | Play::Scan(_) => None,
     };
     row(
         card.place,
@@ -260,6 +262,19 @@ fn play_words(play: &Play) -> Said {
         Play::Network => Said::from(words::NETWORK),
         Play::Guns(guns) => guns_words(guns),
         Play::Underwrite => Said::from(words::UNDERWRITE),
+        Play::House { site, line } => {
+            let line = match line {
+                Line::Judgement => words::HOUSE_JUDGEMENT,
+                Line::Kin => words::HOUSE_KIN,
+            };
+            let site = match site {
+                HouseSite::Core => words::AT_THE_CORE,
+                HouseSite::QuietestVouched => words::AT_THE_QUIETEST,
+            };
+            said!("{}{}", line, site)
+        }
+        Play::Scan(ScanSite::Core) => Said::from(words::SCAN_CORE),
+        Play::Scan(ScanSite::Benches) => Said::from(words::SCAN_BENCHES),
     }
 }
 
@@ -348,10 +363,21 @@ fn guns_words(guns: &[(Gun, Vec<(Grade, String)>)]) -> Said {
 
 /// `, running` and each rote with its grade, lowest first, or `None` for no
 /// rote. A rote runs from its grade until the next grade listed, so the next
-/// follows it with "then".
+/// follows it with "then"; a grade listed again waits on an alg its rote
+/// names, and takes the place of the one before once the seat holds it
+/// (`pharmakos_proto::doctrine::rote_at`; M5's `study3`).
 fn running(rotes: &[(Grade, String)]) -> Option<Said> {
-    let at = |(grade, rote): &(Grade, String)| said!("{} {}", escaped(rote), grade_words(*grade));
-    let mut listed = rotes.iter().map(at);
+    let mut before: Option<Grade> = None;
+    let mut at = |(grade, rote): &(Grade, String)| {
+        let again = before == Some(*grade);
+        before = Some(*grade);
+        if again {
+            said!("{} {}", escaped(rote), words::ONCE_HELD)
+        } else {
+            said!("{} {}", escaped(rote), grade_words(*grade))
+        }
+    };
+    let mut listed = rotes.iter().map(&mut at);
     let first = listed.next()?;
     let all = listed.fold(first, |head, rote| said!("{}{}{}", head, words::THEN, rote));
     Some(said!("{}{}", words::RUNNING, all))
@@ -372,7 +398,24 @@ fn reading_words(reading: Reading) -> Option<Said> {
         Reading::Always => None,
         Reading::ThreatAtCore => Some(Said::from(words::THREAT_AT_CORE)),
         Reading::SightingsStale => Some(Said::from(words::SIGHTINGS_STALE)),
-        Reading::SpireLicence => Some(Said::from(words::SPIRE_LICENCE)),
+        Reading::Holds(licence) => Some(Said::from(match licence {
+            Licence::ResonanceSpire => words::SPIRE_LICENCE,
+            Licence::Arming => words::HOLDS_ARMING,
+            Licence::ClearLine => words::HOLDS_CLEAR_LINE,
+            Licence::ClearBlast => words::HOLDS_CLEAR_BLAST,
+            Licence::TargetChoice => words::HOLDS_TARGET_CHOICE,
+            Licence::KinTag => words::HOLDS_KIN_TAG,
+        })),
+        Reading::HouseStands(line) => Some(Said::from(match line {
+            Line::Judgement => words::HOUSE_STANDS_JUDGEMENT,
+            Line::Kin => words::HOUSE_STANDS_KIN,
+        })),
+        Reading::OwnFire(compare) => Some(said!(
+            "{}{} {}",
+            words::OWN_FIRE,
+            op_words(compare),
+            compare.value
+        )),
         Reading::Treasury(compare) => Some(said!(
             "{}{} {}{}",
             words::TREASURY,

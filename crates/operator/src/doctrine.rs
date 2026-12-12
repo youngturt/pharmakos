@@ -30,7 +30,8 @@
 //! beside the game's (`docs/LICENSING.md`, "A file that quotes `library/`").
 
 use pharmakos_proto::doctrine::{
-    Card, Checked, Choose, Entry, Goal, Grade, Gun, Lone, Member, Play, PoolOrder, Reading,
+    Card, Checked, Choose, Compare, Entry, Goal, Grade, Gun, HouseSite, Line, Lone, Member, Op,
+    Play, PoolOrder, Reading, ScanSite,
 };
 pub use pharmakos_proto::doctrine::{DoctrineError, Place};
 use pharmakos_proto::gp::v1::Doctrine;
@@ -80,7 +81,12 @@ impl Steward {
     /// vouched (M3's `gun3`; decisions-log item 306). Played by Easy's mind,
     /// it was Easy as it was built before doctrines (S4's plan, section 8.4:
     /// no chain moved); the guns' card is the first it gained since, and the
-    /// pledge the second.
+    /// pledge the second. M5's `study3` gave it the third and fourth: a
+    /// Proving House on the judgement line at its quietest vouched Stake once
+    /// its own fire has hit its own, and the countersign at every bench; and
+    /// its guns stand down once the core is vouched, until the seat holds
+    /// arming, when they take the armed rote (`docs/design/study.md`, section
+    /// 6.4).
     #[must_use]
     pub fn easy() -> Steward {
         let card = |card: usize, label: &str, play: Play| Card {
@@ -103,7 +109,8 @@ impl Steward {
             title: String::from("Easy"),
             note: String::from(
                 "Builds, guards and raids by what is worth the time; raises a Sentry, \
-                 vouches for its core and pledges it for the Stakes around it.",
+                 vouches for its core and pledges it for the Stakes around it; raises a \
+                 Proving House once its own fire hits its own.",
             ),
             cards: vec![
                 Entry::Play(card(1, "the Spire", Play::Spire)),
@@ -143,20 +150,51 @@ impl Steward {
                         [Gun::Core, Gun::Autocannon, Gun::Mortar]
                             .into_iter()
                             .map(|gun| {
-                                let kin = format!("{}.kin", gun.machine());
+                                let stand_down = format!("{}.stand_down", gun.machine());
+                                let armed = format!("{}.armed", gun.machine());
                                 (
                                     gun,
                                     vec![
                                         (Grade::Unkeyed, String::from(gun.basic())),
-                                        (Grade::Vouched, kin),
+                                        (Grade::Vouched, stand_down),
+                                        (Grade::Vouched, armed),
                                     ],
                                 )
                             })
                             .collect(),
                     ),
                 )),
+                Entry::Play(Card {
+                    place: Place {
+                        card: 8,
+                        member: None,
+                    },
+                    label: String::from("prove after own fire"),
+                    when: Reading::OwnFire(Compare {
+                        op: Op::Ge,
+                        value: 1,
+                    }),
+                    play: Play::House {
+                        site: HouseSite::QuietestVouched,
+                        line: Line::Judgement,
+                    },
+                }),
+                Entry::Play(card(9, "countersign", Play::Scan(ScanSite::Benches))),
             ],
         }
+    }
+
+    /// Whether a card of the doctrine reads the last Push's own fire: a round
+    /// whose briefing does not tell it then says so ([`crate::Played`]).
+    #[must_use]
+    pub fn reads_own_fire(&self) -> bool {
+        let own_fire = |reading: &Reading| matches!(reading, Reading::OwnFire(_));
+        self.cards.iter().any(|entry| match entry {
+            Entry::Play(card) => own_fire(&card.when),
+            Entry::Pool { when, cards, .. } => {
+                own_fire(when) || cards.iter().any(|member| own_fire(&member.when))
+            }
+        })
     }
 
     /// The doctrine's id.
@@ -324,6 +362,14 @@ pub(crate) struct Round {
     pub(crate) network_card: Option<String>,
     /// The card that underwrites the core, by its name, when one does.
     pub(crate) underwrite_card: Option<String>,
+    /// Each true `raise_house` card, in list order (M5's `study3`): the
+    /// round composes the first whose House may be written
+    /// ([`crate::house`]).
+    pub(crate) houses: Vec<crate::house::HouseCard>,
+    /// Where the scans go, when a true card scans (M5's `study3`).
+    pub(crate) scan: Option<ScanSite>,
+    /// The card that scans, by its name, when one does.
+    pub(crate) scan_card: Option<String>,
 }
 
 /// The card a claim on the round's purse comes from, by its name
@@ -388,6 +434,19 @@ impl Round {
                 self.underwrite = true;
                 self.underwrite_card = Some(name());
             }
+            Play::House { site, line } => {
+                self.houses.push(crate::house::HouseCard {
+                    site: *site,
+                    line: *line,
+                    card: name(),
+                });
+                self.claims.push(Claim::House(*line));
+                self.by.push(ClaimCard::One(name()));
+            }
+            Play::Scan(site) => {
+                self.scan = Some(*site);
+                self.scan_card = Some(name());
+            }
             Play::Lone(lone) => {
                 let order = match lone {
                     Lone::CoverSeam(choose)
@@ -420,6 +479,9 @@ pub(crate) enum Claim {
     Walk(Walk),
     /// The Sentry at the core.
     Sentry,
+    /// A Proving House on this line (M5's `study3`): funded when the round's
+    /// House is on it ([`crate::house`]).
+    House(Line),
 }
 
 /// A walk ([`crate::compose`]'s "One ranking") over the candidates of
@@ -590,18 +652,22 @@ mod tests {
                 ("sentry", "sentry.basic"),
                 ("sentry", "sentry.kin"),
                 ("core", "core.basic"),
-                ("core", "core.kin"),
+                ("core", "core.stand_down"),
+                ("core", "core.armed"),
                 ("autocannon", "autocannon.basic"),
-                ("autocannon", "autocannon.kin"),
+                ("autocannon", "autocannon.stand_down"),
+                ("autocannon", "autocannon.armed"),
                 ("mortar", "mortar.basic"),
-                ("mortar", "mortar.kin"),
+                ("mortar", "mortar.stand_down"),
+                ("mortar", "mortar.armed"),
             ]
         );
     }
 
     /// Easy's round is the fixed order Easy played before doctrines: the
     /// Spire, one walk over every kind by worth over time, the Sentry; with
-    /// the vouch, the pledge and the network.
+    /// the vouch, the pledge and the network; then, from M5's `study3`, a
+    /// Proving House on the judgement line and the scans.
     #[test]
     fn easys_round_is_easy_as_built() {
         let round = Steward::easy().round(|_| true);
@@ -615,9 +681,14 @@ mod tests {
                     one: false,
                 }),
                 Claim::Sentry,
+                Claim::House(pharmakos_proto::doctrine::Line::Judgement),
             ]
         );
         assert_eq!(round.kinds, Kinds::all());
+        assert_eq!(
+            round.scan,
+            Some(pharmakos_proto::doctrine::ScanSite::Benches)
+        );
         assert!(round.vouch && round.network);
         assert!(round.underwrite, "Easy pledges its core (item 322)");
         assert_eq!(round.sentry.map(|rotes| rotes.len()), Some(2));

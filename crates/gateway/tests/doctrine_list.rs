@@ -129,8 +129,22 @@ fn the_shipped_doctrines_are_listed_in_words_to_every_seat() {
         .collect();
     assert_eq!(
         cards.len(),
-        14,
-        "seven cards and the pool's seven: {cards:#?}"
+        16,
+        "nine cards and the pool's seven: {cards:#?}"
+    );
+    // M5's `study3` (decisions-log item 330): the House after Easy's own
+    // fire hits its own, and the scans, each said in words.
+    assert_eq!(
+        cards.get(14).map(String::as_str),
+        Some(
+            "8, \"prove after own fire\": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1."
+        )
+    );
+    assert_eq!(
+        cards.get(15).map(String::as_str),
+        Some(
+            "9, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
+        )
     );
     assert_eq!(
         cards.first().map(String::as_str),

@@ -22,8 +22,11 @@
 // and the pledge is written only in a round after the vouch is on the core's
 // record.
 //
-// It raids nobody and lays no network. Its weakness, said in its note: an
-// opponent that builds faster is never set back by it.
+// It raids nobody and lays no network, and it has no House card: a player
+// whose own Steward starts from it meets the Proving House in their draft
+// only when they add one (`docs/design/study.md`, section 6.4). Its
+// weakness, said in its note: an opponent that builds faster is never set
+// back by it.
 {
   "schema_version": {"major": 1},
   "id": "first.watch",

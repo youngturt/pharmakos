@@ -1457,7 +1457,8 @@ fn another_seats_beacon_carries_its_owner_and_what_decision_5_shows() {
                         "powered",
                         "hp",
                         "max_hp",
-                        "sphere_radius_voxels"
+                        "sphere_radius_voxels",
+                        "mandate"
                     ],
                     "{policy:?}: an own beacon"
                 );

@@ -1554,6 +1554,19 @@
     ],
     "rotes": [
       {
+        "name": "autocannon.armed",
+        "title": "install the rote autocannon.armed for the machine autocannon: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
         "name": "autocannon.basic",
         "title": "install the rote autocannon.basic for the machine autocannon: card 1, anything that moves: when something moves within its reach, fire with no check at the nearest",
         "parameters": [],
@@ -1587,6 +1600,19 @@
         "title": "install the rote autocannon.stand_down for the machine autocannon: card 1, hold: when something moves within its reach, hold fire",
         "parameters": [],
         "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"autocannon.stand_down\",\"machine\":\"autocannon\",\"cards\":[{\"label\":\"hold\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"hold_fire\":{}}}]}}}",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "core.armed",
+        "title": "install the rote core.armed for the machine core: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
         "spares": [
           "unkeyed",
           "vouched",
@@ -1645,11 +1671,37 @@
         ]
       },
       {
+        "name": "mortar.armed",
+        "title": "install the rote mortar.armed for the machine mortar: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
         "name": "mortar.basic",
         "title": "install the rote mortar.basic for the machine mortar: card 1, anything that moves: when something moves within its reach, fire with no check at the nearest",
         "parameters": [],
         "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"mortar.basic\",\"machine\":\"mortar\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_reach\":{}},\"act\":{\"fire\":{}}}]}}}",
         "spares": []
+      },
+      {
+        "name": "mortar.clear",
+        "title": "install the rote mortar.clear for the machine mortar: card 1, a stranger with a clear blast: when something moves within its reach that has not answered its challenge, fire only with a clear blast at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Clear blast, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       },
       {
         "name": "mortar.kin",
@@ -1685,11 +1737,50 @@
         ]
       },
       {
+        "name": "sentry.armed",
+        "title": "install the rote sentry.armed for the machine sentry: card 1, a stranger in the holding: when a contact that has not answered its challenge stands in its Stake's holding, fire with no check at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Arming, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
         "name": "sentry.basic",
         "title": "install the rote sentry.basic for the machine sentry: card 1, anything that moves: when something moves in its arc, fire with no check at the nearest",
         "parameters": [],
         "skeleton_json": "{\"install_rote\":{\"rote\":{\"id\":\"sentry.basic\",\"machine\":\"sentry\",\"cards\":[{\"label\":\"anything that moves\",\"when\":{\"motion_in_arc\":{}},\"act\":{\"fire\":{}}}]}}}",
         "spares": []
+      },
+      {
+        "name": "sentry.choice",
+        "title": "install the rote sentry.choice for the machine sentry: card 1, the stranger furthest from my own: when something moves in its arc that has not answered its challenge, fire with no check at the one furthest from its own; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Target choice, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
+      },
+      {
+        "name": "sentry.clear",
+        "title": "install the rote sentry.clear for the machine sentry: card 1, a stranger on a clear line: when something moves in its arc that has not answered its challenge, fire only with a clear line at the nearest; card 2, a friend answers: when a contact it challenged has answered, hold fire (at a Vouched Stake: cards 1 and 2; at an Unkeyed Stake: no card, so it holds its fire)",
+        "parameters": [],
+        "skeleton_json": "",
+        "locked": "needs the alg Clear line, which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn",
+        "lock": "alg",
+        "spares": [
+          "unkeyed",
+          "vouched",
+          "commissioned"
+        ]
       },
       {
         "name": "sentry.kin",
@@ -1730,22 +1821,24 @@
       {
         "id": "bastion",
         "title": "Bastion",
-        "note": "Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.",
+        "note": "Raises its Sentry first, vouches for its core and proves the kin line there, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: it vouches for its core alone, so its outposts stay raw: Unkeyed, proving nothing, their machines firing on whatever moves.",
         "cards": [
-          "1, \"the Sentry first\": raise a Sentry at the core, running sentry.basic from the start.",
-          "2, \"guard the core\": place a Defend post beside the core, the one worth most for its time.",
-          "3, \"the Spire\": queue the Resonance Spire at the core.",
-          "4, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
-          "4.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
-          "4.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
-          "4.3, \"tap vents\": tap a vent a beacon of yours covers.",
-          "4.4, \"step out\": place a stepping stone toward ground further out."
+          "1, \"the Sentry first\": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.",
+          "2, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
+          "3, \"prove kin at home\": raise a Proving House on the kin line at the core.",
+          "4, \"guard the core\": place a Defend post beside the core, the one worth most for its time.",
+          "5, \"the Spire\": queue the Resonance Spire at the core.",
+          "6, \"build with the rest\": fund the cards below together, the one worth most for its time first.",
+          "6.1, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+          "6.2, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+          "6.3, \"tap vents\": tap a vent a beacon of yours covers.",
+          "6.4, \"step out\": place a stepping stone toward ground further out."
         ]
       },
       {
         "id": "easy",
         "title": "Easy",
-        "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it.",
+        "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it; raises a Proving House once its own fire hits its own.",
         "cards": [
           "1, \"the Spire\": queue the Resonance Spire at the core.",
           "2, \"what is worth the time\": fund the cards below together, the one worth most for its time first.",
@@ -1760,7 +1853,9 @@
           "4, \"trust the core\": vouch for the core by hand, at the visits that install rotes there.",
           "5, \"pledge the core\": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.",
           "6, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
-          "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
+          "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.stand_down once vouched, then core.armed in its place once you hold the alg it names; its autocannons, running autocannon.basic from the start, then autocannon.stand_down once vouched, then autocannon.armed in its place once you hold the alg it names; its mortars, running mortar.basic from the start, then mortar.stand_down once vouched, then mortar.armed in its place once you hold the alg it names. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.",
+          "8, \"prove after own fire\": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1.",
+          "9, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
         ]
       },
       {
@@ -1800,7 +1895,9 @@
           "6.5, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
           "6.6, \"tap vents\": tap a vent a beacon of yours covers.",
           "6.7, \"step out\": place a stepping stone toward ground further out.",
-          "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them."
+          "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.",
+          "8, \"prove at home\": raise a Proving House on the judgement line at the core.",
+          "9, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
         ]
       },
       {

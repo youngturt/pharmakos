@@ -53,6 +53,16 @@ section collects what lands, and the next tag's own pull request renames it to t
   329).
   Saves are format version 13; a version-12 save still loads, and its recap says there is no
   record of your study for that round.
+- **The built-in seats study** (decisions-log item 330): a doctrine can read whether the seat
+  holds an alg, whether a Proving House of its own stands on a line, and how often its own fire
+  hit its own last Push, and can raise a Proving House or scan its benches. Easy raises a House
+  on the judgement line once its own fire has hit its own, countersigns every bench, and stands
+  its home guns down once vouched until it holds Arming, then arms them; Bastion proves the kin
+  line at its core, and Network proves the judgement line there and scans. The library ships an
+  armed rote for every machine and starters for the other algs (`sentry.clear`, `mortar.clear`,
+  `sentry.choice`). The briefing tells your seat how often its own fire hit its own last Push,
+  and the beacon list each of your beacons' writ and the lines of the Proving Houses on its
+  Build list.
 
 ## 0.4.0-m4
 

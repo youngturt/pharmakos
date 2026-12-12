@@ -12,12 +12,17 @@
 // joins them by buried cable; as every network is, its steps are written at
 // the end of the round's route, after what the round funds, so they never
 // displace a goal. Card 5 queues the Resonance Spire once the licence is
-// held. Card 6 is Easy's pool. Card 7 arms the guns at the core as Easy
-// does: the core's gun on the kin-mark rote once the core is vouched, and any
-// autocannon or mortar on its basic rote, then the kin-mark rote. A card's
-// place orders only what the round funds: the guns', the network's and the
-// pledge's steps always come last, in that order, and the pledge is written
-// only in a round after the vouch is on the core's record.
+// held. Card 6 is Easy's pool. Card 7 arms the guns at the core: the core's
+// gun on the kin-mark rote once the core is vouched, and any autocannon or
+// mortar on its basic rote, then the kin-mark rote. Card 8 raises a Proving
+// House on the judgement line at the core (M5's `study3`), and card 9 scans
+// every Stake where a bench of its stands: while its network is whole, every
+// Stake on it witnesses, so it proves fastest. A card's place orders only
+// what the round funds: the guns', the network's, the pledge's and the
+// scans' steps always come last, in that order, and the House's after them,
+// at a second seal once they have sealed (a House at the core at the route's
+// start, behind the guns' step when that stands first); the pledge is
+// written only in a round after the vouch is on the core's record.
 //
 // Its weakness, said in its note: the marking rote shares what its Sentry sees
 // only with other Sentries on the same network, and its one Sentry stands at
@@ -68,6 +73,11 @@
           {"grade": "VOUCHED", "rote": "mortar.kin"}
         ]}
       ]
-    }}}
+    }}},
+    {"label": "prove at home", "when": {"always": {}}, "play": {"raise_house": {
+      "site": {"kind": "CORE"},
+      "line": "JUDGEMENT"
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
   ]
 }

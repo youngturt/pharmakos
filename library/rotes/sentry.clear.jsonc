@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// sentry.clear.jsonc: the Sentry's clear-line rote
+// (M5's `study3`; decisions-log item 330; docs/design/study.md,
+// sections 3.1 and 6.4).
+//
+// The kin-mark rote with its shot held to a clear line: card 1 fires on
+// what moves in the arc and has not answered, passing over a contact with
+// one of your own units near the line from the Sentry to it (the rules
+// table's `study.clear_line_voxels`), the contact's own place included, and
+// reading the next one the Sentry ranks. Card 2 holds the fire while one of
+// your own units that has answered stands in the arc.
+//
+// Card 1 names the clear-line alg: the Ledger refuses this rote at the seal
+// until your seat holds it, and says so. Both cards need Vouched in force at
+// the Sentry's Stake.
+//
+// A file in this folder is one `gp.v1.Rote`. Its `id` is its file's name
+// without the extension.
+{
+  "id": "sentry.clear",
+  "machine": "sentry",
+  "cards": [
+    {"label": "a stranger on a clear line", "when": {"unanswered_in_arc": {}}, "act": {"fire": {"check": "CLEAR_LINE"}}},
+    {"label": "a friend answers", "when": {"answered": {}}, "act": {"hold_fire": {}}}
+  ]
+}

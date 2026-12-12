@@ -1092,8 +1092,44 @@ pub mod doctrine {
     /// `sightings_stale`.
     pub const SIGHTINGS_STALE: &str =
         "while what you know of your enemies' beacons is stale or missing";
-    /// `licence_held`.
+    /// `licence_held` of the Resonance Spire.
     pub const SPIRE_LICENCE: &str = "while you hold the Resonance Spire's licence";
+    /// `licence_held` of arming (M5's `study3`).
+    pub const HOLDS_ARMING: &str = "while you hold arming";
+    /// `licence_held` of clear line.
+    pub const HOLDS_CLEAR_LINE: &str = "while you hold clear line";
+    /// `licence_held` of clear blast.
+    pub const HOLDS_CLEAR_BLAST: &str = "while you hold clear blast";
+    /// `licence_held` of target choice.
+    pub const HOLDS_TARGET_CHOICE: &str = "while you hold target choice";
+    /// `licence_held` of the kin tag.
+    pub const HOLDS_KIN_TAG: &str = "while you hold the kin tag";
+    /// `house_stands` of the judgement line (M5's `study3`).
+    pub const HOUSE_STANDS_JUDGEMENT: &str =
+        "while a Proving House of yours on the judgement line stands or is going up";
+    /// `house_stands` of the kin line.
+    pub const HOUSE_STANDS_KIN: &str =
+        "while a Proving House of yours on the kin line stands or is going up";
+    /// `own_fire`, before its comparison (M5's `study3`).
+    pub const OWN_FIRE: &str = "while the times your own fire hit your own last Push are ";
+    /// `raise_house` on the judgement line, before its site.
+    pub const HOUSE_JUDGEMENT: &str = "raise a Proving House on the judgement line ";
+    /// `raise_house` on the kin line, before its site.
+    pub const HOUSE_KIN: &str = "raise a Proving House on the kin line ";
+    /// `raise_house` at the core.
+    pub const AT_THE_CORE: &str = "at the core";
+    /// `raise_house` at the quietest vouched Stake.
+    pub const AT_THE_QUIETEST: &str =
+        "at your quietest vouched Stake, the one enemies you see threaten least";
+    /// `scan` at the core.
+    pub const SCAN_CORE: &str =
+        "scan the core while a bench stands there: the commander's countersign";
+    /// `scan` at every bench.
+    pub const SCAN_BENCHES: &str =
+        "scan every Stake of yours where a bench stands: the commander's countersign";
+    /// A machine's rote listed again at the grade before it, which waits on
+    /// an alg (M5's `study3`): after the rote's name.
+    pub const ONCE_HELD: &str = "in its place once you hold the alg it names";
     /// `treasury`, before its comparison.
     pub const TREASURY: &str = "while your treasury is ";
     /// `kw_headroom`, before its comparison.

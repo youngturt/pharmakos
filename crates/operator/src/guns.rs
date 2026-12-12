@@ -205,6 +205,10 @@ pub enum Unarmed {
     /// `get_beacon`, or `MALFORMED` for a list that did not read. The guns
     /// its targets raise were left out; the core's own gun was not.
     ListUnread(Refused),
+    /// Every rote the card lists for the kind at or below the grade in force
+    /// names an alg the seat does not hold yet (M5's `study3`): its guns
+    /// keep the rote they run.
+    Locked(Gun),
 }
 
 /// The step composed for this round, before it is checked.
@@ -338,25 +342,18 @@ pub(crate) fn guns(
         Hold::Vouched | Hold::Ward => (Grade::Vouched, false),
         Hold::Entered | Hold::NotEntered => (Grade::Unkeyed, false),
     };
-    // The rote each listed kind runs at the grade, its basic one included:
-    // a basic rote may fire on the seat's own units, and the traffic rule
+    // Each listed kind with a rote at the grade, its basic one included: a
+    // basic rote may fire on the seat's own units, and the traffic rule
     // reads it (M3's `site`).
-    let wanted: Vec<Kind<'_>> = listed
+    let wanted: Vec<&crate::doctrine::Armed> = listed
         .iter()
-        .filter_map(|(gun, card)| {
-            pharmakos_proto::doctrine::rote_at(card, grade).map(|rote| Kind {
-                gun: *gun,
-                rote,
-                card,
-                grade,
-            })
-        })
+        .filter(|(_, card)| pharmakos_proto::doctrine::rote_at(card, grade, |_| true).is_some())
         .collect();
     // The core's list is asked only when the card would arm a kind besides
     // the core's gun: the guns of those kinds at the core are the ones its
     // targets raise, risen or not. Unread, it leaves out the guns it raises,
     // and the core's own gun is armed still.
-    let raised = if wanted.iter().any(|kind| kind.gun != Gun::Core) {
+    let raised = if wanted.iter().any(|(gun, _)| *gun != Gun::Core) {
         match raised_at(wire, reads, &core.id) {
             Ok(raised) => raised,
             Err(refused) => {
@@ -367,10 +364,36 @@ pub(crate) fn guns(
     } else {
         Vec::new()
     };
-    let armed: Vec<Kind<'_>> = wanted
+    let wanted: Vec<&crate::doctrine::Armed> = wanted
         .into_iter()
-        .filter(|kind| kind.gun == Gun::Core || raised.iter().any(|target| target.gun == kind.gun))
+        .filter(|(gun, _)| *gun == Gun::Core || raised.iter().any(|target| target.gun == *gun))
         .collect();
+    // The rote each kind runs at the grade: a rote that names an alg the
+    // seat does not hold yet is passed over (M5's `study3`), so the
+    // library's locks are read once some kind is to be armed.
+    let locked = if wanted.is_empty() {
+        Vec::new()
+    } else {
+        reads.locked(wire).map_err(GunsRound::Refused)?
+    };
+    let may = |rote: &str| !locked.iter().any(|held| held == rote);
+    let mut armed: Vec<Kind<'_>> = Vec::new();
+    for (gun, card) in wanted {
+        match pharmakos_proto::doctrine::rote_at(card, grade, may) {
+            Some(rote) => armed.push(Kind {
+                gun: *gun,
+                rote,
+                card,
+                grade,
+            }),
+            // A kind the card lists nothing for at the grade stands as it
+            // is; one whose every rote there is locked is said.
+            None if pharmakos_proto::doctrine::rote_at(card, grade, |_| true).is_some() => {
+                unarmed.push(Unarmed::Locked(*gun));
+            }
+            None => {}
+        }
+    }
     let ways =
         crate::sentry::ways(situation, sites).ok_or_else(|| GunsRound::Refused(arithmetic()))?;
     let mut arming = Arming::default();
@@ -540,17 +563,27 @@ fn may_ever_fire(
     card: &[(Grade, String)],
 ) -> Result<bool, GunsRound> {
     for grade in [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned] {
-        let Some(rote) = pharmakos_proto::doctrine::rote_at(card, grade) else {
-            continue;
-        };
-        let spares = reads
-            .spares(wire, rote, gun.machine())
-            .map_err(GunsRound::Refused)?;
-        if spares.is_some_and(|spares| !spares.contains(&grade)) {
-            return Ok(true);
+        for rote in installable_at(card, grade) {
+            let spares = reads
+                .spares(wire, rote, gun.machine())
+                .map_err(GunsRound::Refused)?;
+            if spares.is_some_and(|spares| !spares.contains(&grade)) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
+}
+
+/// Every rote the card may have installed at `grade`, whichever algs the
+/// seat held when it did: every rote listed at or below it, since a rote
+/// listed at a higher grade that waits on an alg passes the grade down to
+/// the one before it (a grade listed again waits on an alg, M5's `study3`).
+fn installable_at(card: &[(Grade, String)], grade: Grade) -> Vec<&str> {
+    card.iter()
+        .filter(|(listed, _)| *listed <= grade)
+        .map(|(_, rote)| rote.as_str())
+        .collect()
 }
 
 /// The id of the rote that stands a kind of gun down (decisions-log items

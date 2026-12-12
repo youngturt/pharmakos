@@ -361,6 +361,16 @@ pub fn operator_gun_stood_down_counted(gun: &str, code: &str) -> String {
     )
 }
 
+/// Every rote a built-in seat's doctrine lists for a kind of gun at its
+/// core's grade names an alg the seat does not hold yet (M5's `study3`).
+#[must_use]
+pub fn operator_gun_locked(gun: &str) -> String {
+    format!(
+        "Every rote the doctrine lists for a {gun} at the core's grade waits on an alg the seat \
+         does not hold yet, so it keeps the rote it runs."
+    )
+}
+
 /// A built-in seat's gun at its core may fire on its own units, and the
 /// library lists no rote that stands its kind down (M3's `site`).
 #[must_use]
@@ -437,6 +447,39 @@ pub fn operator_network_refused(method: &str, code: &str, message: &str) -> Stri
     format!(
         "The gateway refused {method} with {code} ({message}) for the network, so the round \
          went without putting its Stakes on the roll."
+    )
+}
+
+/// A built-in seat's Proving House was not written: the gateway refused a
+/// call composing its target, or answered one malformed (M5's `study3`).
+#[must_use]
+pub fn operator_house_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the Proving House, so the \
+         round went without raising one."
+    )
+}
+
+/// A built-in seat's scans were not written: the gateway refused a call
+/// offering them, or answered one malformed (M5's `study3`).
+#[must_use]
+pub fn operator_scan_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the scans, so the round \
+         went without them."
+    )
+}
+
+/// A card of a built-in seat's doctrine reads the last Push's own fire, and
+/// the briefing did not tell it, the Push's record having dropped lines or
+/// having been read from a save that kept no count of it (format version 9
+/// or earlier) (M5's `study3`): the card read false.
+#[must_use]
+pub fn operator_own_fire_untold() -> String {
+    String::from(
+        "The briefing did not tell the last Push's own fire, its record having dropped lines \
+         or come from an older save that kept no count of it, so the card that reads it read \
+         false.",
     )
 }
 

@@ -2255,8 +2255,19 @@ func _rote_edited(core: String) -> bool:
 	if rotes.is_empty():
 		_failures.append("the planning wire: the vocabulary offers no rote to install")
 		return false
+	# The first rote the seat may install: a rote that names an alg the seat does not hold yet is
+	# sent `locked`, with its reason, and refused (M5's `study3` ships the armed rotes, each
+	# locked behind Arming, ahead of the basic ones in the library's order).
+	var open_rote := -1
+	for index in rotes.size():
+		if String(rotes[index].get("locked", "")) == "":
+			open_rote = index
+			break
+	if open_rote < 0:
+		_failures.append("the planning wire: every rote the vocabulary offers is locked")
+		return false
 	var before := _count(_editor(), "revision")
-	if not vista.bridge.editor_visit_row(core, "install_rote", 0):
+	if not vista.bridge.editor_visit_row(core, "install_rote", open_rote):
 		_failures.append("the planning wire: Install a rote took nothing: %s" % _editor().get("status_key", ""))
 		return false
 	if not await _editor_until(func(s: Dictionary) -> bool: return _count(s, "revision") > before and s.get("rules_editable", false) and not s.get("rule_list", {}).get("members", []).is_empty(), "the planning wire: the installed rote's cards were never drawn"):

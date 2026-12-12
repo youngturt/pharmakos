@@ -586,11 +586,37 @@ pub struct GetBriefingResponse {
     /// has never raised a Proving House, entered proof or held a step.
     #[prost(message, repeated, tag="16")]
     pub study: ::prost::alloc::vec::Vec<StudyLine>,
+    /// What the seat's own fire hit of its own in the last Push (M5's
+    /// `study3`; `docs/design/study.md`, section 6.4), from the record the
+    /// recap reads: the seat's OWN, as every number here. Left out before the
+    /// first Push has ended, where the last Push's record holds no count (a
+    /// match resumed from a save of format version 9 or earlier), and where
+    /// the sim's event bus dropped events in that Push, since the counts would
+    /// then be short.
+    #[prost(message, optional, tag="17")]
+    pub own_fire: ::core::option::Option<OwnFire>,
 }
 impl ::prost::Name for GetBriefingResponse {
 const NAME: &'static str = "GetBriefingResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingResponse".into() }}
+/// The last Push's own fire (`GetBriefingResponse.own_fire`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OwnFire {
+    /// How many times one of the seat's guns opened fire on a unit of its own
+    /// seat: the gun turning to a new target, as the recap counts it, never
+    /// each shot.
+    #[prost(uint32, tag="1")]
+    pub fire_opened: u32,
+    /// How many of the seat's own units, structures and beacons the blasts of
+    /// its shells held, an asset counted once a blast.
+    #[prost(uint32, tag="2")]
+    pub blast_hits: u32,
+}
+impl ::prost::Name for OwnFire {
+const NAME: &'static str = "OwnFire";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.OwnFire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.OwnFire".into() }}
 /// One line of study, as the Ledger holds it for the calling seat between
 /// settlements (M5's `study2`). Proof is in the Ledger's units, which the
 /// line's thresholds are written in. A STRING on the wire, as proto3's JSON
@@ -1156,6 +1182,21 @@ pub struct BeaconSummary {
     /// S3's `gwr`.
     #[prost(uint32, optional, tag="10")]
     pub sphere_radius_voxels: ::core::option::Option<u32>,
+    /// OWN beacons only: the writ it is on (M5's `study3`), so a seat that
+    /// lists its beacons knows which of them raise Build targets without
+    /// asking each. Unset on a beacon on no writ, and on another seat's
+    /// beacon, whose mandate S2's plan's decision 5 never shows. On the
+    /// JSON-RPC wire lower case: "build".
+    #[prost(enumeration="super::super::v1::beacon_filter::MandateKind", tag="16")]
+    pub mandate: i32,
+    /// OWN beacons only: each line a Proving House Build target on its Build
+    /// list studies, ascending and each once (M5's `study3`), so a seat knows
+    /// a House it has written and not yet raised, or one fallen that its
+    /// drones will raise again, without asking each beacon for its list. Read
+    /// from the list whatever writ the beacon is on. Empty on another seat's
+    /// beacon. On the JSON-RPC wire lower case: "judgement", "kin".
+    #[prost(enumeration="super::super::v1::build_target::Line", repeated, tag="17")]
+    pub house_lines: ::prost::alloc::vec::Vec<i32>,
 }
 impl ::prost::Name for BeaconSummary {
 const NAME: &'static str = "BeaconSummary";

@@ -1506,15 +1506,18 @@ fn case_scenario(file: &str) -> String {
 
 /// The rotes Easy's doctrine names in a scratch library, and not
 /// `sentry.mark`, which the `marked` doctrine names.
-const EASYS_ROTES: [&str; 8] = [
+const EASYS_ROTES: [&str; 11] = [
     "sentry.basic",
     "sentry.kin",
     "core.basic",
-    "core.kin",
+    "core.stand_down",
+    "core.armed",
     "autocannon.basic",
-    "autocannon.kin",
+    "autocannon.stand_down",
+    "autocannon.armed",
     "mortar.basic",
-    "mortar.kin",
+    "mortar.stand_down",
+    "mortar.armed",
 ];
 
 /// A doctrine file a `builtin` seat names is read and checked when the
@@ -1565,13 +1568,14 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
         ),
         (
             "twice.jsonc",
+            // Easy's last card, the scans, plays the network again: a
+            // doctrine at its count of cards, so the refusal is the repeat.
             easy.replacen("\"id\": \"easy\"", "\"id\": \"twice\"", 1)
                 .replacen(
-                "{\"label\": \"the network\"",
-                "{\"label\": \"again\", \"when\": {\"always\": {}}, \"play\": {\"network\": {}}}, \
-                 {\"label\": \"the network\"",
-                1,
-            ),
+                    "\"play\": {\"scan\": {\"site\": {\"kind\": \"BENCHES\"}}}",
+                    "\"play\": {\"network\": {}}",
+                    1,
+                ),
         ),
         (
             "marked.jsonc",
@@ -1608,7 +1612,7 @@ fn a_seats_doctrine_is_read_and_checked_when_its_scenario_is() {
         ("stray.jsonc", "is not one doctrine this build reads"),
         (
             "twice.jsonc",
-            "is refused: card 7 plays what an earlier card already plays",
+            "is refused: card 9 plays what an earlier card already plays",
         ),
         (
             "marked.jsonc",

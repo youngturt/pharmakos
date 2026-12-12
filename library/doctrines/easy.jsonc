@@ -22,13 +22,19 @@
 // hand vouch holds and the pledge would cover an entered Stake in its
 // holding, so that Stake has Vouched in force while the core stands. Card 6
 // puts the core and a Stake beside it on the roll and joins them by buried
-// cable. Card 7 arms the guns at the core: the core's gun, which starts
-// stood down, on the kin-mark rote once the core is vouched, and any
-// autocannon or mortar the core raises on its basic rote, then on the
-// kin-mark rote once vouched. A card's place orders only what the round
-// funds: the guns', the network's and the pledge's steps always come last, in
-// that order, and the pledge is written only in a round after the vouch is on
-// the core's record.
+// cable. Card 7 arms the guns at the core: each kind on its basic rote
+// until the core is vouched (the core's gun's holds its fire), then stood
+// down, until the seat holds arming, when each takes its armed rote and
+// fires on a stranger inside the core's holding (M5's `study3`; a grade
+// listed twice takes the last rote the seat may install). Card 8 raises a
+// Proving House on the judgement line at its quietest vouched Stake once its
+// own fire has hit its own in the last Push. Card 9 scans every Stake where
+// a bench of its stands, to countersign the book there. A card's place
+// orders only what the round funds: the guns', the network's, the pledge's
+// and the scans' steps always come last, in that order, and the House's
+// after them, at a second seal once they have sealed (a House at the core
+// at the route's start, behind the guns' step when that stands first); the
+// pledge is written only in a round after the vouch is on the core's record.
 //
 // How many places Easy weighs and how much of the segment its route fills are
 // the mind's, not the doctrine's: the same cards played by a harder mind look
@@ -40,7 +46,7 @@
   "schema_version": {"major": 1},
   "id": "easy",
   "title": "Easy",
-  "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it.",
+  "note": "Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it; raises a Proving House once its own fire hits its own.",
   "cards": [
     {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
     {"label": "what is worth the time", "when": {"always": {}}, "pool": {
@@ -70,17 +76,25 @@
       "guns": [
         {"machine": "core", "rotes": [
           {"grade": "UNKEYED", "rote": "core.basic"},
-          {"grade": "VOUCHED", "rote": "core.kin"}
+          {"grade": "VOUCHED", "rote": "core.stand_down"},
+          {"grade": "VOUCHED", "rote": "core.armed"}
         ]},
         {"machine": "autocannon", "rotes": [
           {"grade": "UNKEYED", "rote": "autocannon.basic"},
-          {"grade": "VOUCHED", "rote": "autocannon.kin"}
+          {"grade": "VOUCHED", "rote": "autocannon.stand_down"},
+          {"grade": "VOUCHED", "rote": "autocannon.armed"}
         ]},
         {"machine": "mortar", "rotes": [
           {"grade": "UNKEYED", "rote": "mortar.basic"},
-          {"grade": "VOUCHED", "rote": "mortar.kin"}
+          {"grade": "VOUCHED", "rote": "mortar.stand_down"},
+          {"grade": "VOUCHED", "rote": "mortar.armed"}
         ]}
       ]
-    }}}
+    }}},
+    {"label": "prove after own fire", "when": {"own_fire": {"count": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
+      "site": {"kind": "QUIETEST_VOUCHED"},
+      "line": "JUDGEMENT"
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
   ]
 }

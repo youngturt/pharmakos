@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-166 messages. A field's name is the one the canonical form writes, which is
+170 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -836,11 +836,19 @@ gp.v1.SituationReading
   treasury                     5   gp.v1.Treasury
   kw_headroom                  6   gp.v1.KwHeadroom
   round                        7   gp.v1.SituationReading.RoundNumber
+  house_stands                 8   gp.v1.SituationReading.HouseStands
+  own_fire                     9   gp.v1.SituationReading.OwnFire
 
 gp.v1.SituationReading.Always
 
+gp.v1.SituationReading.HouseStands
+  line                         1   gp.v1.BuildTarget.Line
+
 gp.v1.SituationReading.LicenceHeld
   licence                      1   gp.v1.Licence
+
+gp.v1.SituationReading.OwnFire
+  count                        1   gp.v1.IntCompare
 
 gp.v1.SituationReading.RoundNumber
   round                        1   gp.v1.IntCompare
@@ -897,6 +905,8 @@ gp.v1.StewardPlay
   network                      11  gp.v1.StewardPlay.Network
   arm_guns                     12  gp.v1.StewardPlay.ArmGuns
   underwrite                   13  gp.v1.StewardPlay.Underwrite
+  raise_house                  14  gp.v1.StewardPlay.RaiseHouse
+  scan                         15  gp.v1.StewardPlay.Scan
 
 gp.v1.StewardPlay.ArmGuns
   site                         1   gp.v1.StewardPlay.Site
@@ -926,11 +936,18 @@ gp.v1.StewardPlay.Network
 gp.v1.StewardPlay.Raid
   target                       1   gp.v1.StewardPlay.Raid.Target
 
+gp.v1.StewardPlay.RaiseHouse
+  site                         1   gp.v1.StewardPlay.Site
+  line                         2   gp.v1.BuildTarget.Line
+
 gp.v1.StewardPlay.RaiseSentry
   site                         1   gp.v1.StewardPlay.Site
   rotes                        2   repeated gp.v1.StewardPlay.GradeRote
 
 gp.v1.StewardPlay.RaiseSpire
+
+gp.v1.StewardPlay.Scan
+  site                         1   gp.v1.StewardPlay.Site
 
 gp.v1.StewardPlay.Site
   kind                         1   gp.v1.StewardPlay.Site.Kind
@@ -1196,6 +1213,8 @@ gp.v1.StewardPlay.Raid.Target
 gp.v1.StewardPlay.Site.Kind
   KIND_UNSPECIFIED                 0
   CORE                             1
+  QUIETEST_VOUCHED                 2
+  BENCHES                          3
 
 gp.v1.StewardPool.Order
   ORDER_UNSPECIFIED                0
@@ -1831,18 +1850,20 @@ The doctrines a built-in seat's Steward may play, each card in the words
 get_vocabulary sends. A file left out is named with its reason.
 
 bastion  Bastion
-  Raises its Sentry first, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: its Sentry never takes the kin-mark rote, so it fires on anything that moves in its arc, its own units included, wherever its facing does not keep them out.
-  1, "the Sentry first": raise a Sentry at the core, running sentry.basic from the start.
-  2, "guard the core": place a Defend post beside the core, the one worth most for its time.
-  3, "the Spire": queue the Resonance Spire at the core.
-  4, "build with the rest": fund the cards below together, the one worth most for its time first.
-  4.1, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
-  4.2, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
-  4.3, "tap vents": tap a vent a beacon of yours covers.
-  4.4, "step out": place a stepping stone toward ground further out.
+  Raises its Sentry first, vouches for its core and proves the kin line there, and a guard post when a threat makes one worth it, then builds; raids nobody. Weakness: it vouches for its core alone, so its outposts stay raw: Unkeyed, proving nothing, their machines firing on whatever moves.
+  1, "the Sentry first": raise a Sentry at the core, running sentry.basic from the start, then sentry.kin once vouched.
+  2, "trust the core": vouch for the core by hand, at the visits that install rotes there.
+  3, "prove kin at home": raise a Proving House on the kin line at the core.
+  4, "guard the core": place a Defend post beside the core, the one worth most for its time.
+  5, "the Spire": queue the Resonance Spire at the core.
+  6, "build with the rest": fund the cards below together, the one worth most for its time first.
+  6.1, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  6.2, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  6.3, "tap vents": tap a vent a beacon of yours covers.
+  6.4, "step out": place a stepping stone toward ground further out.
 
 easy  Easy
-  Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it.
+  Builds, guards and raids by what is worth the time; raises a Sentry, vouches for its core and pledges it for the Stakes around it; raises a Proving House once its own fire hits its own.
   1, "the Spire": queue the Resonance Spire at the core.
   2, "what is worth the time": fund the cards below together, the one worth most for its time first.
   2.1, "guard the core": place a Defend post beside the core.
@@ -1856,7 +1877,9 @@ easy  Easy
   4, "trust the core": vouch for the core by hand, at the visits that install rotes there.
   5, "pledge the core": underwrite the core once your hand has vouched it, so the entered Stakes in its holding are vouched with no walk.
   6, "the network": put the core and the Stake nearest it on your roll, joined by buried cable.
-  7, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
+  7, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.stand_down once vouched, then core.armed in its place once you hold the alg it names; its autocannons, running autocannon.basic from the start, then autocannon.stand_down once vouched, then autocannon.armed in its place once you hold the alg it names; its mortars, running mortar.basic from the start, then mortar.stand_down once vouched, then mortar.armed in its place once you hold the alg it names. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
+  8, "prove after own fire": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1.
+  9, "countersign": scan every Stake of yours where a bench stands: the commander's countersign.
 
 first.watch  First Watch
   Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.
@@ -1889,6 +1912,8 @@ network  Network
   6.6, "tap vents": tap a vent a beacon of yours covers.
   6.7, "step out": place a stepping stone toward ground further out.
   7, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.kin once vouched; its autocannons, running autocannon.basic from the start, then autocannon.kin once vouched; its mortars, running mortar.basic from the start, then mortar.kin once vouched. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
+  8, "prove at home": raise a Proving House on the judgement line at the core.
+  9, "countersign": scan every Stake of yours where a bench stands: the commander's countersign.
 
 raider  Raider
   Weighs a raid before it builds, and funds one when a raid is worth its time; builds with what is left. Weakness: it guards nothing, so its own core stands open to a counter-raid.

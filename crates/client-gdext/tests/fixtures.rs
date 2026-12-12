@@ -86,6 +86,7 @@ fn generate() -> Vec<(&'static str, &'static str, String)> {
         prose: "Round 1. You hold the core and one Generator.".to_owned(),
         licences_held: Vec::new(),
         study: Vec::new(),
+        own_fire: None,
     };
     // `gp.api.v1.BeaconSummary` gains fields in wave 6 (decisions-log item 111), and
     // canonical JSON omits a field at its default, so this fixture's bytes do not move

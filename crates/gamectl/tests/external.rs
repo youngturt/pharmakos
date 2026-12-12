@@ -1314,19 +1314,39 @@ fn the_external_seat_keeps_no_players_library() {
             .collect(),
         other => panic!("`rotes` is {other:?}"),
     };
-    // Every machine's four rotes, and the core's raw rote (decisions-log item
-    // 310), in file-name order.
-    let shipped: Vec<String> = ["autocannon", "core", "mortar", "sentry"]
-        .iter()
-        .flat_map(|machine| {
-            let raw: &[&str] = if *machine == "core" { &["raw"] } else { &[] };
-            ["basic", "kin", "mark"]
-                .iter()
-                .chain(raw)
-                .chain(&["stand_down"])
-                .map(move |rote| format!("{machine}.{rote}"))
-        })
-        .collect();
+    // Every machine's basic, kin-mark (decisions-log item 261), marking
+    // (item 267), stand-down (item 306) and armed (item 330) rotes, the
+    // core's raw rote (item 310) and the judgement line's three starters
+    // (item 330), in the library's order.
+    let shipped: Vec<String> = [
+        "autocannon.armed",
+        "autocannon.basic",
+        "autocannon.kin",
+        "autocannon.mark",
+        "autocannon.stand_down",
+        "core.armed",
+        "core.basic",
+        "core.kin",
+        "core.mark",
+        "core.raw",
+        "core.stand_down",
+        "mortar.armed",
+        "mortar.basic",
+        "mortar.clear",
+        "mortar.kin",
+        "mortar.mark",
+        "mortar.stand_down",
+        "sentry.armed",
+        "sentry.basic",
+        "sentry.choice",
+        "sentry.clear",
+        "sentry.kin",
+        "sentry.mark",
+        "sentry.stand_down",
+    ]
+    .iter()
+    .map(|name| (*name).to_owned())
+    .collect();
     assert_eq!(names, shipped, "the shipped rotes alone");
     assert!(
         !dir.join("library").exists(),

@@ -235,6 +235,11 @@ impl Surface {
         if !study.is_empty() {
             entries.push((String::from("study"), Json::Array(study)));
         }
+        // M5's `study3`: what the seat's own fire hit of its own in the last
+        // Push, left out where the record does not hold it whole.
+        if let Some(own_fire) = own_fire(self.recap_facts(), seat)? {
+            entries.push((String::from("own_fire"), own_fire));
+        }
         Ok(Json::Object(entries))
     }
 
@@ -1784,6 +1789,13 @@ impl Surface {
                     String::from("sphere_radius_voxels"),
                     Json::Number(radius.to_string()),
                 ));
+                let mandate = beacons.mandates().get(row).copied();
+                own_works(
+                    world,
+                    mandate.ok_or_else(|| missing("mandate"))?,
+                    known.id,
+                    &mut entries,
+                )?;
             }
             Seen::Live { row } => {
                 hit_points(&mut entries, self.beacon_hit_points(row, known.id)?);
@@ -2646,6 +2658,53 @@ fn study_recap_lines(
         prose.push(' ');
         prose.push_str(&sentence);
     }
+}
+
+/// `get_briefing`'s `own_fire` (M5's `study3`): what the seat's own fire hit
+/// of its own in the last Push, from the record the recap reads. `fire_opened` is
+/// every time one of its guns opened fire on a unit of its own (its rows of
+/// the record's gun fire, [`crate::surface::SentryFire::own`]), and `blast_hits` every asset
+/// of its own a blast of its shells held ([`crate::surface::BlastOwn::hits`]). `None`, left
+/// out, before the first Push has ended (no record), for a record that holds
+/// no count of either (one read from a save of format version 9 or
+/// earlier), and where the bus dropped events in that Push, since a count
+/// would then be short: never a 0 that was not counted.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a sum past a `uint32`, which no Push
+/// reaches: the counts are of events a bounded bus carried.
+fn own_fire(facts: Option<&RecapFacts>, seat: SeatId) -> Result<Option<Json>, Error> {
+    let Some(facts) = facts else {
+        return Ok(None);
+    };
+    let (Some(fire), Some(blasts)) = (&facts.sentry_fire, &facts.blast_own) else {
+        return Ok(None);
+    };
+    if facts.dropped > 0 {
+        return Ok(None);
+    }
+    let past = || Error::internal("the seat's own fire counts past a uint32");
+    let fire_opened = fire
+        .iter()
+        .filter(|row| row.seat == seat)
+        .try_fold(0_u32, |sum, row| sum.checked_add(row.own))
+        .ok_or_else(past)?;
+    let blast_hits = blasts
+        .iter()
+        .filter(|row| row.seat == seat)
+        .try_fold(0_u32, |sum, row| sum.checked_add(row.hits))
+        .ok_or_else(past)?;
+    Ok(Some(Json::Object(vec![
+        (
+            String::from("fire_opened"),
+            Json::Number(fire_opened.to_string()),
+        ),
+        (
+            String::from("blast_hits"),
+            Json::Number(blast_hits.to_string()),
+        ),
+    ])))
 }
 
 /// What the calling seat's own shells' blasts hit of its own in the segment
@@ -3777,6 +3836,92 @@ pub(crate) const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'stati
     }
 }
 
+/// An own beacon's work (M5's `study3`): the writ it is on, left out when
+/// it is on none as proto3 leaves out a default, and the lines its Build
+/// list raises a Proving House on, left out when there are none.
+fn own_works(
+    world: &pharmakos_sim::world::World,
+    mandate: u8,
+    id: u32,
+    entries: &mut Vec<(String, Json)>,
+) -> Result<(), Error> {
+    let wire = view::mandate_of(view::mandate_from_id(mandate)?);
+    if wire != pharmakos_proto::gp::v1::beacon_filter::MandateKind::Unspecified {
+        entries.push((
+            String::from("mandate"),
+            Json::String(pharmakos_proto::scope::wire_name(
+                "gp.v1.BeaconFilter.MandateKind",
+                wire.as_str_name(),
+            )),
+        ));
+    }
+    let lines = house_lines(world, pharmakos_sim::tables::BeaconId::new(id))?;
+    if !lines.is_empty() {
+        entries.push((String::from("house_lines"), Json::Array(lines)));
+    }
+    Ok(())
+}
+
+/// `BeaconSummary.house_lines` (M5's `study3`): each line a Proving House
+/// Build target on `beacon`'s Build list studies, ascending and each once,
+/// in the wire's lower case.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a target row short of a column, or a
+/// House target whose line the sim does not define.
+fn house_lines(
+    world: &pharmakos_sim::world::World,
+    beacon: pharmakos_sim::tables::BeaconId,
+) -> Result<Vec<Json>, Error> {
+    let table = world.targets();
+    let missing = |name: &str, row: usize| {
+        Error::internal(said!(
+            "the target table has no {} in row {}",
+            pharmakos_proto::json::grammar::quoted(name),
+            row
+        ))
+    };
+    let mut held: Vec<pharmakos_sim::study::Line> = Vec::new();
+    for row in 0..table.row_count() {
+        let column =
+            |values: &[u8], name: &str| values.get(row).copied().ok_or_else(|| missing(name, row));
+        let owner = table
+            .beacons()
+            .get(row)
+            .copied()
+            .ok_or_else(|| missing("beacon", row))?;
+        if owner != beacon
+            || column(table.kinds(), "kind")? != pharmakos_sim::tables::TargetKind::Build.id()
+            || column(table.blueprints(), "blueprint")?
+                != pharmakos_sim::tables::StructureKind::ProvingHouse.id()
+        {
+            continue;
+        }
+        let id = column(table.lines(), "line")?;
+        let line = pharmakos_sim::study::Line::from_id(id).ok_or_else(|| {
+            Error::internal(said!(
+                "a Proving House target in row {} studies line {}, which the sim does not define",
+                row,
+                id
+            ))
+        })?;
+        if !held.contains(&line) {
+            held.push(line);
+        }
+    }
+    held.sort_by_key(|line| line.id());
+    Ok(held
+        .into_iter()
+        .map(|line| {
+            Json::String(pharmakos_proto::scope::wire_name(
+                "gp.v1.BuildTarget.Line",
+                line_proto_name(line),
+            ))
+        })
+        .collect())
+}
+
 /// A live own Stake's `b_NN`, from its ordinal.
 ///
 /// # Errors
@@ -4488,6 +4633,83 @@ fn read_voxel(value: &Json, at: &str) -> Result<Voxel, Error> {
 #[cfg(test)]
 mod tests {
     use super::displayed_place;
+
+    /// `get_briefing`'s `own_fire` (M5's `study3`): the seat's own rows of
+    /// the record summed, its gun fire's `own` and its blasts' `hits`, and
+    /// another seat's left out; nothing told before the first Push has
+    /// ended, for a record that kept no count of either, and for a Push
+    /// whose bus dropped events, since a count would then be short.
+    #[test]
+    fn own_fire_sums_the_seats_own_rows_or_tells_nothing() {
+        use pharmakos_proto::json::Json;
+        use pharmakos_sim::tables::SeatId;
+        let fire = |seat: u8, own: u32| crate::surface::SentryFire {
+            seat: SeatId::new(seat),
+            at: [0, 0, 0],
+            machine: 1,
+            card: 1,
+            reading: 1,
+            own,
+            other: 7,
+        };
+        let blast = |seat: u8, hits: u32| crate::surface::BlastOwn {
+            seat: SeatId::new(seat),
+            armament: 1,
+            shells: 9,
+            hits,
+        };
+        let facts = |sentry_fire, blast_own, dropped| super::RecapFacts {
+            round: 1,
+            ticks: 20,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped,
+            tallies: Vec::new(),
+            sentry_fire,
+            blast_own,
+            ward_drops: Some(Vec::new()),
+            study: Some(Vec::new()),
+        };
+        let counted = facts(
+            Some(vec![fire(0, 2), fire(1, 5), fire(0, 1)]),
+            Some(vec![blast(0, 4), blast(1, 6)]),
+            0,
+        );
+        let told = |fire_opened: u32, blast_hits: u32| {
+            Some(Json::Object(vec![
+                (
+                    String::from("fire_opened"),
+                    Json::Number(fire_opened.to_string()),
+                ),
+                (
+                    String::from("blast_hits"),
+                    Json::Number(blast_hits.to_string()),
+                ),
+            ]))
+        };
+        assert_eq!(
+            super::own_fire(Some(&counted), SeatId::new(0)),
+            Ok(told(3, 4))
+        );
+        assert_eq!(
+            super::own_fire(Some(&counted), SeatId::new(1)),
+            Ok(told(5, 6))
+        );
+        assert_eq!(
+            super::own_fire(Some(&counted), SeatId::new(2)),
+            Ok(told(0, 0))
+        );
+        assert_eq!(super::own_fire(None, SeatId::new(0)), Ok(None));
+        for unkept in [
+            facts(None, Some(Vec::new()), 0),
+            facts(Some(Vec::new()), None, 0),
+            facts(Some(vec![fire(0, 2)]), Some(Vec::new()), 1),
+        ] {
+            assert_eq!(super::own_fire(Some(&unkept), SeatId::new(0)), Ok(None));
+        }
+    }
 
     /// The recap's own-blast lines (M3; decisions-log item 301 (4)): one
     /// sentence an armament of the calling seat's rows, nothing for another

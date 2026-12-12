@@ -1271,10 +1271,14 @@ fn easy_fits_the_in_process_limits() {
         // fixed reads, the 4 of the feed, the last seal's 1, the safe
         // playbook's 6 and `set_ready`'s 1), 169 in all, within the 256 a
         // tick. M4's `sur3`'s pledge rides the last steps' patch and seal,
-        // none more (decisions-log item 319).
-        assert!(EASY_CALL_BUDGET == 127);
+        // none more (decisions-log item 319). M5's `study3` adds the House's
+        // 1, its target's `compose_build_target` (one House a round), to the
+        // built-in seat's round and to the draft; its step and the scans ride
+        // the last steps' patch and seal, and a rote's alg lock is read with
+        // the library's rotes, none more (decisions-log item 330).
+        assert!(EASY_CALL_BUDGET == 128);
         assert!(EASY_ADVISOR_CALL_BUDGET == 70);
-        assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET == 169);
+        assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET == 170);
         assert!(EASY_STEWARD_ADVISOR_CALL_BUDGET <= IN_PROCESS_LIMITS.per_tick);
     }
 }
@@ -3537,5 +3541,167 @@ fn an_underwrite_card_pledges_once_and_the_sim_makes_wards() {
             "round {} pledged nothing",
             index + 1
         );
+    }
+}
+
+/// Easy's doctrine with its House card read always rather than after its own
+/// fire, so the House's play is reached on a seed whatever the guns hit.
+fn easy_raising_a_house_always() -> pharmakos_operator::doctrine::Steward {
+    let text = std::fs::read_to_string(root().join("library/doctrines/easy.jsonc"))
+        .expect("Easy's doctrine reads");
+    let after_own_fire = r#"{"own_fire": {"count": {"op": "GE", "value": 1}}}"#;
+    assert_eq!(text.matches(after_own_fire).count(), 1, "Easy's House card");
+    let text: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let text = text.join("\n").replace(after_own_fire, r#"{"always": {}}"#);
+    let doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&text).expect("a doctrine");
+    pharmakos_operator::doctrine::Steward::of(&doctrine).expect("checked")
+}
+
+/// A match in which seat 0 plays `steward` on its own token, against a second
+/// seat played by the host's own Easy, through the real gateway, verifier and
+/// sim: each round as Easy's round said it.
+fn steward_match(
+    seed: u64,
+    rounds: u32,
+    steward: pharmakos_operator::doctrine::Steward,
+) -> Vec<pharmakos_operator::Played> {
+    let rules = rules_json();
+    let host = Host::open_from(
+        &rules,
+        seed,
+        2,
+        &Settings {
+            segment_lengths_ms: Vec::new(),
+            round_limit: rounds,
+            first_round: None,
+        },
+        Some(root().join(LIBRARY_PATH)),
+    )
+    .expect("a match");
+    let table = RulesTable::from_canonical_json(&rules).expect("a rules table");
+    let mut surface = Surface::new(
+        &match_id("hosted-house"),
+        seed,
+        table,
+        FogPolicy::fogged(),
+        &seat_ids(2),
+    )
+    .expect("a surface");
+    surface.attach(host).expect("attached");
+    surface.open_lull().expect("the opening Lull");
+    let mut factory = EasyOperators::new(&rules).expect("the operator reads the rules text");
+    let mut seats = InProcessSeats::open(&mut surface, &seat_ids(2), Some(0), &mut factory)
+        .expect("in-process seats");
+    let token = in_process_token(&mut surface, 0);
+    let mut easy = Easy::new(&rules).expect("the rules text").playing(steward);
+    let mut played = Vec::new();
+    for round in 1..=rounds {
+        seats.plan(&mut surface);
+        let this = {
+            let mut bridged =
+                |method: &str, params: Json| call(&mut surface, &token, method, params);
+            easy.play(0, &mut bridged)
+        };
+        eprintln!(
+            "seed {seed:#x} round {round}: {:?}, house {:?}, scan {:?}",
+            this.submitted, this.house, this.scan
+        );
+        played.push(this);
+        assert!(surface.begin_push().expect("the Push opens"));
+        while let Some(report) = surface.step().expect("a tick") {
+            if report.segment_ended {
+                break;
+            }
+        }
+        surface.end_recap().expect("the recap closes");
+        if round < rounds {
+            surface.open_lull().expect("the next Lull");
+        }
+    }
+    played
+}
+
+/// **The House play through the real gateway, Ledger and sim** (M5's
+/// `study3`): on Probation's seed, Easy with a House card read always writes
+/// one Proving House on the judgement line, at its vouched core, the
+/// quietest Stake, its target carrying the line; the seal takes it at the
+/// round's second seal; no later round writes a second, each saying the
+/// House stands or waits on a Stake's Build list, and the House is seen
+/// standing before the match ends. Scans are written once a bench stands,
+/// each only at a Stake the round's plan names.
+#[test]
+fn a_house_card_raises_one_house_and_never_a_second() {
+    let rounds = 6;
+    let played = steward_match(PROBATION_SEED, rounds, easy_raising_a_house_always());
+    let written: Vec<usize> = played
+        .iter()
+        .enumerate()
+        .filter(|(_, round)| matches!(round.house, pharmakos_operator::HouseRound::Written { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    let [raised_in] = written.as_slice() else {
+        panic!(
+            "one round raises a House: {:?}",
+            played.iter().map(|round| &round.house).collect::<Vec<_>>()
+        );
+    };
+    let raised = played.get(*raised_in).expect("its round");
+    let pharmakos_operator::HouseRound::Written { stake, line } = &raised.house else {
+        unreachable!("filtered above");
+    };
+    assert_eq!(*line, pharmakos_proto::doctrine::Line::Judgement);
+    assert_eq!(stake, "b_00", "the quietest Stake is the vouched core");
+    // The sealed text with its whitespace taken out, so a step reads the
+    // same however the patch that added it was laid out.
+    let compact = |text: &str| text.split_whitespace().collect::<String>();
+    let sealed = compact(raised.playbook_jsonc.as_deref().expect("a sealed plan"));
+    assert!(
+        sealed.contains(&format!(
+            r#""label":"raise_house","interface":{{"beacon":{{"beacon_id":"{stake}"}}"#
+        )) && sealed.contains(r#""blueprint_id":"proving_house""#)
+            && sealed.contains(r#""line":"JUDGEMENT""#),
+        "{sealed}"
+    );
+    assert!(raised.why.contains("Proving House"), "{}", raised.why);
+    for round in played.iter().skip(raised_in + 1) {
+        assert!(
+            matches!(
+                round.house,
+                pharmakos_operator::HouseRound::Stands { .. }
+                    | pharmakos_operator::HouseRound::Waiting { .. }
+            ),
+            "{:?}",
+            round.house
+        );
+    }
+    assert!(
+        played
+            .iter()
+            .skip(raised_in + 1)
+            .any(|round| matches!(round.house, pharmakos_operator::HouseRound::Stands { .. })),
+        "the House stands before the match ends: {:?}",
+        played.iter().map(|round| &round.house).collect::<Vec<_>>()
+    );
+    assert!(
+        played
+            .iter()
+            .any(|round| matches!(round.scan, pharmakos_operator::ScanRound::Written { .. })),
+        "a round scans once a bench stands: {:?}",
+        played.iter().map(|round| &round.scan).collect::<Vec<_>>()
+    );
+    for round in &played {
+        if let pharmakos_operator::ScanRound::Written { stakes } = &round.scan {
+            let sealed = compact(round.playbook_jsonc.as_deref().expect("a sealed plan"));
+            for stake in stakes {
+                assert!(
+                    sealed.contains(&format!(r#""label":"scan_{stake}""#)),
+                    "{sealed}"
+                );
+            }
+        }
     }
 }
