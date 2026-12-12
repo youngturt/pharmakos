@@ -576,6 +576,111 @@ fn surety_fields(
     Ok(surety)
 }
 
+/// What a Stake's own seat is told of its study (M5's `study4`;
+/// `StakeStudy`): the sim's own read of it ([`World::stake_study`]), the
+/// Push's facts only in a Push (the Ledger clears them at the settlement),
+/// and the proof on each bench in the line's order. `None` for a Stake with
+/// no bench.
+///
+/// # Errors
+///
+/// `INTERNAL` for a run past the wire's `int32` of milliseconds.
+fn study_field(
+    views: &ViewFeed,
+    world: &World,
+    owner: u8,
+    beacon: BeaconId,
+    in_push: bool,
+) -> Result<Option<Json>, Error> {
+    let Some(study) = world.stake_study(beacon) else {
+        return Ok(None);
+    };
+    let wide = |value: u64| Json::String(value.to_string());
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    if let Some(run) = study.run {
+        let run_ms = run
+            .checked_mul(u64::from(
+                pharmakos_sim::math::quantity::MS_PER_TICK.unsigned_abs(),
+            ))
+            .and_then(|ms| i32::try_from(ms).ok())
+            .ok_or_else(|| {
+                Error::internal(said!(
+                    "a Stake's run of {} ticks is past the wire's milliseconds",
+                    run
+                ))
+            })?;
+        fields.push((String::from("run_ms"), Json::Number(run_ms.to_string())));
+    }
+    fields.extend([
+        (String::from("online"), Json::Bool(study.standing.online())),
+        (
+            String::from("witnessed"),
+            Json::Bool(study.standing == pharmakos_sim::study::StakeStanding::Witnessed),
+        ),
+    ]);
+    if in_push {
+        let book = match study.book {
+            pharmakos_sim::study::StakeBook::NotYet => "NOT_YET",
+            pharmakos_sim::study::StakeBook::Due => "DUE",
+            pharmakos_sim::study::StakeBook::Marked => "MARKED",
+        };
+        fields.extend([
+            (
+                String::from("countersigned"),
+                Json::Bool(study.countersigned),
+            ),
+            (
+                String::from("book"),
+                Json::String(pharmakos_proto::scope::wire_name(
+                    "gp.api.v1.StakeStudy.Book",
+                    book,
+                )),
+            ),
+            (
+                String::from("challenges_passed"),
+                Json::Number(views.challenges_passed(beacon.raw()).to_string()),
+            ),
+        ]);
+    }
+    let mut proof = Vec::new();
+    for line in pharmakos_sim::study::Line::ALL {
+        if let Some(bench) = world.study().bench(owner, beacon.raw(), line) {
+            proof.push(Json::Object(vec![
+                (
+                    String::from("line"),
+                    Json::String(pharmakos_proto::scope::wire_name(
+                        "gp.v1.BuildTarget.Line",
+                        crate::surface::knowledge::line_proto_name(line),
+                    )),
+                ),
+                (String::from("kept"), wide(bench.kept)),
+                (String::from("loose"), wide(bench.loose)),
+            ]));
+        }
+    }
+    fields.push((String::from("proof"), Json::Array(proof)));
+    Ok(Some(Json::Object(fields)))
+}
+
+/// A Proving House's line (M5's `study4`), told to its own seat alone, as a
+/// Stake's study is; a ruin is nobody's, and is told none.
+///
+/// # Errors
+///
+/// `INTERNAL` for a House the sim holds no line for.
+fn house_line_field(world: &World, id: u32) -> Result<(String, Json), Error> {
+    let line = world.study().house_line(id).ok_or_else(|| {
+        Error::internal(said!("Proving House {} studies no line the sim names", id))
+    })?;
+    Ok((
+        String::from("line"),
+        Json::String(pharmakos_proto::scope::wire_name(
+            "gp.v1.BuildTarget.Line",
+            crate::surface::knowledge::line_proto_name(line),
+        )),
+    ))
+}
+
 /// The beacons of [`visible_entities`], in table order.
 ///
 /// # Errors
@@ -661,8 +766,12 @@ fn visible_beacons<V: Vision>(
         // mark is.
         if private_to(viewer, Some(owner)) {
             let surety = surety_fields(views, world, viewer, beacon)?;
+            // Study (M5's `study4`): a Stake's run, witnesses and proof are
+            // its own seat's alone, as its surety is.
+            let study = study_field(views, world, owner, beacon, in_push)?;
             if let Json::Object(entries) = &mut listed {
                 entries.extend(surety);
+                entries.extend(study.map(|study| (String::from("study"), study)));
             }
         }
         let asset = if armed {
@@ -1164,6 +1273,13 @@ fn visible_structures<V: Vision>(
             at,
             condition,
         );
+        if kind == StructureKind::ProvingHouse
+            && !ruined
+            && private_to(viewer, owner)
+            && let Json::Object(entries) = &mut listed
+        {
+            entries.push(house_line_field(world, id)?);
+        }
         let asset = structure_asset(world, kind, ruined, id)?;
         let fired = fire_slot(world, asset)?;
         tell_fired(views, filter, viewer, (fired, owner), &mut listed, in_push)?;

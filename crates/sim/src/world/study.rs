@@ -10,7 +10,9 @@ use super::World;
 use crate::events::{Emission, EventKind};
 use crate::holdfast::Grade;
 use crate::knowledge::{AssetId, Position};
-use crate::study::{BenchRow, CreditRow, Line, StakeRow, StudyDrop};
+use crate::study::{
+    BenchRow, CreditRow, Line, StakeBook, StakeRow, StakeStanding, StakeStudy, StudyDrop,
+};
 use crate::tables::{BeaconId, SeatId, StructureId, StructureKind};
 
 /// The seats, by raw id, that hold a finished Proving House: the seats whose
@@ -49,6 +51,66 @@ impl World {
     #[must_use]
     pub const fn study(&self) -> &crate::study::StudyTable {
         &self.study
+    }
+
+    /// What the seat is told of the Stake `beacon`'s study as the world
+    /// stands at the last tick's end (M5's `study4`; `study.md` section
+    /// 3.3), or `None` where the Stake holds no bench and no finished House
+    /// of its seat's is homed there (a House finished since the last study
+    /// pass opens its bench at the next): a Stake that studies nothing is
+    /// told nothing here, though its run may be counted for its network.
+    /// Read through the study pass's own tests
+    /// (`stake_online`, `witnessed`), so the panel and the pass never
+    /// disagree about the world they read; it steps and writes nothing.
+    #[must_use]
+    pub fn stake_study(&self, beacon: BeaconId) -> Option<StakeStudy> {
+        let row = self.beacons.row_of(beacon).ok()?.index();
+        let seat = *self.beacons.seats().get(row)?;
+        let homed_here = || {
+            self.study.houses().iter().any(|house| {
+                self.finished_house(house.structure)
+                    .is_some_and(|(owner, home, _)| owner == seat && home == beacon)
+            })
+        };
+        if !self.study.has_bench_at(seat, beacon.raw()) && !homed_here() {
+            return None;
+        }
+        let housed = self.housed();
+        let online = self.stake_online(row, housed);
+        let stake = self.study.stake(seat, beacon.raw());
+        let flag = |flag: u8| stake.is_some_and(|stake| stake.has(flag));
+        let standing = if !online {
+            StakeStanding::Offline
+        } else if self.witnessed(row, housed) {
+            StakeStanding::Witnessed
+        } else {
+            StakeStanding::Online
+        };
+        let book = if flag(StakeRow::BOOK_MARKED) {
+            StakeBook::Marked
+        } else if flag(StakeRow::ONLINE_THIS_PUSH) {
+            StakeBook::Due
+        } else {
+            StakeBook::NotYet
+        };
+        Some(StakeStudy {
+            run: stake.map(|stake| stake.run),
+            standing,
+            book,
+            countersigned: flag(StakeRow::COUNTERSIGNED),
+        })
+    }
+
+    /// The seats that hold a finished House, as [`World::settle_benches`]
+    /// finds them, without opening or closing a bench.
+    fn housed(&self) -> Housed {
+        let mut housed = Housed::default();
+        for house in self.study.houses() {
+            if let Some((seat, _, _)) = self.finished_house(house.structure) {
+                housed.add(seat);
+            }
+        }
+        housed
     }
 
     /// Put a **finished** Proving House studying `line` in the world

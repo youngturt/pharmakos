@@ -900,6 +900,72 @@ message StudyLine {
   string prose = 14;
 }
 
+// A Stake's study as the view tells it to its own seat (M5's `study4`;
+// `study.md` section 3.3; `ViewEntity.study`): the four witnesses of its time
+// online, each its own fact, the challenges its machines passed, and the proof
+// on each of its benches. Read through the sim's own study pass
+// (`World::stake_study`), never worked out by the gateway.
+message StakeStudy {
+  // The Stake's run, in game milliseconds: its time online, which an outage
+  // pauses and never resets (the log's witness; `study.md` section 3.2).
+  // Left out where the Stake has never been online.
+  optional int32 run_ms = 1;
+
+  // Online now: its seat holds a finished House, it stands, it is lit and
+  // Vouched or better is in force (`study.md` section 3.2).
+  bool online = 2;
+
+  // Witnessed by the network now: online, and another Stake its network
+  // joins to it by whole cable is online with a run of at least
+  // `study.witness_after_ms` (the network's witness). False where it is not
+  // online.
+  bool witnessed = 3;
+
+  // Its commander's countersign this Push (the commander's witness): a scan
+  // that found nothing, once per Stake per Push. Told in a Push only, and
+  // left out in every other phase, since the Ledger clears it at the
+  // settlement.
+  optional bool countersigned = 4;
+
+  // The Ledger's clean book (the Ledger's witness), as it stands this Push.
+  // Told in a Push only; BOOK_UNSPECIFIED in every other phase.
+  Book book = 5;
+
+  // The challenges its machines passed this Push (`study.md` section 3.3):
+  // each machine homed here, each stranger, once a Push, counted as the
+  // sim's `challenge_passed` events arrived. Told in a Push only, and left
+  // out in every other phase.
+  optional uint32 challenges_passed = 6;
+
+  // The proof on each of the Stake's benches, one a line, in the line's
+  // order (judgement, then kin).
+  repeated LineProof proof = 7;
+
+  // The Ledger's clean book for one Push (`study.md` section 3.3).
+  enum Book {
+    BOOK_UNSPECIFIED = 0;
+    // Not online yet this Push: no clean book is due.
+    NOT_YET = 1;
+    // Online this Push and never in doubt: the clean book is due at the
+    // settlement.
+    DUE = 2;
+    // In doubt this Push: no clean book (M6, tampering; never in this
+    // build).
+    MARKED = 3;
+  }
+}
+
+// The proof on one of a Stake's benches (`StakeStudy.proof`).
+message LineProof {
+  gp.v1.BuildTarget.Line line = 1;
+
+  // Kept (witnessed by the network or swept up by a countersign) and loose
+  // (unwitnessed) proof. A settlement enters both; a bench that goes banks
+  // its kept proof and loses its loose.
+  uint64 kept = 2;
+  uint64 loose = 3;
+}
+
 // One Stake's bench on a line (M5's `study2`; `study.md` section 3.3): the
 // proof held there while a finished Proving House on the line stands.
 message StudyBench {
@@ -945,6 +1011,10 @@ message GetRecapResponse {
   // opened fire in the segment, where it stands, the card that fired, the
   // card's reading and how often it opened on the seat's own units and on
   // other seats'. The seat's OWN Sentries, like every line of a seat's recap.
+  // From M5's `study4` it groups the seat's own study of the segment (`study.md`
+  // section 4): the proof the Ledger entered on each line and the steps it
+  // granted, the clean books, the challenges passed and the countersigns at
+  // each Stake, and each bench that went.
   string prose = 1;
 
   // The Ledger's settlement for the calling seat at this recap (spec section
@@ -3514,6 +3584,19 @@ message ViewEntity {
   // seat, and to a spectator with no fog. Empty on a Stake vouched by hand,
   // on one no guarantor covers, and on everything else.
   repeated string guarantors = 31;
+
+  // On a Stake of the viewer's own seat that holds a bench (M5's `study4`;
+  // `study.md` section 3.3): its study as the world stood at the last
+  // tick's end, the facts the House's panel draws, each witness on its own
+  // line, which a client never computes. Told only to the beacon's own seat,
+  // and to a spectator with no fog, as `underwritten` is. Unset on a Stake
+  // with no bench, and on everything else.
+  StakeStudy study = 32;
+
+  // On a Proving House: the line it studies. Told only to the House's own
+  // seat, and to a spectator with no fog, as a Stake's `study` is. Unset on
+  // everything else.
+  gp.v1.BuildTarget.Line line = 33;
 
   // A grade of holdfast (holdfast.md, section 6). Values are added at the
   // end as the ladder is built: Commissioned with S4's slice 3.

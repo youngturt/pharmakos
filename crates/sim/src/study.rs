@@ -545,6 +545,60 @@ impl StakeRow {
     }
 }
 
+/// What a seat is told of one of its Stakes' study as the world stands at
+/// the last tick's end (M5's `study4`; `study.md` section 3.3): the facts the
+/// House's panel draws, read by [`crate::world::World::stake_study`] through
+/// the study pass's own tests, never a second copy of them. Read-only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StakeStudy {
+    /// The Stake's run in ticks: its time online, which an outage pauses
+    /// and never resets. `None` where it has never been online.
+    pub run: Option<u64>,
+    /// Whether it is online now, and witnessed.
+    pub standing: StakeStanding,
+    /// Its book this Push.
+    pub book: StakeBook,
+    /// Countersigned by its seat's commander this Push.
+    pub countersigned: bool,
+}
+
+/// Whether a Stake is studying now ([`StakeStudy::standing`]): a witnessed
+/// Stake is online, so the three are one state, never two flags that could
+/// disagree.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StakeStanding {
+    /// Not online: the study pass's test fails (its seat holds no finished
+    /// House, or it fell, is dark, or is below Vouched in force).
+    Offline,
+    /// Online, its network not witnessing it.
+    Online,
+    /// Online and witnessed by the network: another Stake its network joins
+    /// to it is online with a run of at least `study.witness_after_ticks`.
+    Witnessed,
+}
+
+impl StakeStanding {
+    /// Whether the Stake is online, witnessed or not.
+    #[must_use]
+    pub const fn online(self) -> bool {
+        !matches!(self, Self::Offline)
+    }
+}
+
+/// A Stake's book this Push ([`StakeStudy::book`]), as the settlement reads
+/// it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StakeBook {
+    /// Not online a tick of this Push: no clean book is due.
+    NotYet,
+    /// Online at least one tick of this Push and not marked: the Ledger's
+    /// clean book is due at the settlement.
+    Due,
+    /// Marked this Push (M6 marks a book; never in this build): no clean
+    /// book.
+    Marked,
+}
+
 /// A bench: the proof at one Stake on one line.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct BenchRow {

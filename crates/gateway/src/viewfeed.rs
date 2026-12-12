@@ -406,6 +406,12 @@ pub struct ViewFeed {
     /// allocating, and never full, since a row holds one gun at a time and a
     /// new generation's gun takes its slot.
     shots: Vec<Option<LastShot>>,
+    /// The challenges passed this Push at each Stake (M5's `study4`;
+    /// `StakeStudy.challenges_passed`): a Stake's raw beacon id and its
+    /// count, in the order each was first counted, emptied as each Push
+    /// opens ([`ViewFeed::open_push_challenges`]). A sealed save's Push
+    /// replays from its start, so the count is never saved.
+    challenges: Vec<(u32, u32)>,
 }
 
 /// The standing wall voxels of one world tick of one view.
@@ -446,6 +452,7 @@ impl ViewFeed {
             held: Vec::new(),
             held_serials: Vec::new(),
             shots: Vec::new(),
+            challenges: Vec::new(),
         }
     }
 
@@ -985,6 +992,41 @@ impl ViewFeed {
     pub fn open_push_shots(&mut self, room: usize) {
         self.shots.clear();
         self.shots.resize(room, None);
+    }
+
+    /// Empty the Push's challenge counts, with room for one row a beacon of
+    /// the world's table, so counting a Stake allocates nothing.
+    pub fn open_push_challenges(&mut self, room: usize) {
+        self.challenges.clear();
+        self.challenges.reserve(room);
+    }
+
+    /// One more challenge passed this Push at the Stake whose raw beacon id
+    /// is `beacon` ([`crate::surface::Surface`]'s `note_study`).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] for a count past a `u32`.
+    pub fn note_challenge(&mut self, beacon: u32) -> Result<(), Error> {
+        match self.challenges.iter_mut().find(|(at, _)| *at == beacon) {
+            Some((_, count)) => {
+                *count = count.checked_add(1).ok_or_else(|| {
+                    Error::internal("more challenges passed at a Stake than a count holds")
+                })?;
+            }
+            None => self.challenges.push((beacon, 1)),
+        }
+        Ok(())
+    }
+
+    /// The challenges passed this Push at the Stake whose raw beacon id is
+    /// `beacon`: 0 where none was.
+    #[must_use]
+    pub fn challenges_passed(&self, beacon: u32) -> u32 {
+        match self.challenges.iter().find(|(at, _)| *at == beacon) {
+            Some((_, count)) => *count,
+            None => 0,
+        }
     }
 
     /// The gun `asset`, in its row's `slot`, fired on `tick`, seen by the

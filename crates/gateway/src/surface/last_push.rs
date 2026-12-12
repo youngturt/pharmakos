@@ -88,7 +88,8 @@
 //!   reads is one it could have held, and none is refused past it.
 
 use super::{
-    BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, Surface, WardDrop,
+    BlastOwn, DarkAtEnd, RecapFacts, SAFE_PLAYBOOK_FILED_KIND, SentryFire, StudyNote, Surface,
+    WardDrop,
 };
 use crate::error::Error;
 use crate::feed::{Event, Kind, Witnesses};
@@ -144,8 +145,9 @@ struct SavedFeed {
 enum SavedRecap {
     /// No segment has ended yet.
     None,
-    /// The last segment's end, as the sim reported it.
-    Facts(RecapFacts),
+    /// The last segment's end, as the sim reported it: boxed, as the record
+    /// is far larger than the other two.
+    Facts(Box<RecapFacts>),
     /// The last segment's end was dropped by the bus, with this many events.
     Lost(u64),
 }
@@ -211,7 +213,7 @@ impl LastPush {
                 [(key, Json::Bool(true))] if key == "none" => SavedRecap::None,
                 [(key, dropped)] if key == "lost" => SavedRecap::Lost(u64_of(dropped, "lost")?),
                 [(key, facts)] if key == "facts" => {
-                    SavedRecap::Facts(parse_facts(facts, format_version)?)
+                    SavedRecap::Facts(Box::new(parse_facts(facts, format_version)?))
                 }
                 _ => {
                     return Err(damaged("its recap is neither `none`, `lost` nor `facts`"));
@@ -260,7 +262,7 @@ impl Surface {
         };
         let recap = match (&self.recap, self.recap_lost) {
             (None, None) => SavedRecap::None,
-            (Some(facts), None) => SavedRecap::Facts(facts.clone()),
+            (Some(facts), None) => SavedRecap::Facts(Box::new(facts.clone())),
             (None, Some(dropped)) => SavedRecap::Lost(dropped),
             (Some(_), Some(_)) => {
                 return Err(Error::internal(
@@ -361,7 +363,7 @@ impl Surface {
         }
         let (recap, lost) = match &saved.recap {
             SavedRecap::None => (None, None),
-            SavedRecap::Facts(facts) => (Some(facts.clone()), None),
+            SavedRecap::Facts(facts) => (Some(RecapFacts::clone(facts)), None),
             SavedRecap::Lost(dropped) => (None, Some(*dropped)),
         };
         self.recap = recap;
@@ -663,10 +665,52 @@ fn check_facts(
     if let Some(rows) = &facts.blast_own {
         check_blast_own(rows, world_seats, most, ticks)?;
     }
-    match &facts.ward_drops {
-        Some(rows) => check_ward_drops(rows, world_seats, most, ticks),
+    if let Some(rows) = &facts.ward_drops {
+        check_ward_drops(rows, world_seats, most, ticks)?;
+    }
+    match &facts.study {
+        Some(rows) => check_study(rows, world_seats, most),
         None => Ok(()),
     }
+}
+
+/// The study rows in the recap's record (M5's `study4`; the module doc's
+/// bounds): each a seat of this match, a Stake's challenges on one row of
+/// its seat at least one passed and no more kept than passed, no more steps
+/// granted than the line has, and no more rows than the segment has lines.
+fn check_study(rows: &[StudyNote], world_seats: &[SeatId], most: u64) -> Result<(), Error> {
+    let mut counted = std::collections::BTreeSet::new();
+    let shaped = rows.iter().all(|row| {
+        world_seats.contains(&row.seat())
+            && match *row {
+                StudyNote::Challenges {
+                    seat,
+                    stake,
+                    passed,
+                    kept,
+                } => passed >= 1 && kept <= passed && counted.insert((seat.raw(), stake)),
+                StudyNote::Entered { line, steps, .. } => usize::from(steps) <= line.steps().len(),
+                StudyNote::CleanBook { .. }
+                | StudyNote::Countersigned { .. }
+                | StudyNote::BenchLost { .. } => true,
+            }
+    });
+    if !shaped {
+        return Err(damaged(
+            "its recap's study is not a seat of this match a row, each Stake's challenges on one \
+             row with at least one passed and no more kept, and no more steps than a line has",
+        ));
+    }
+    let count = u64::try_from(rows.len())
+        .map_err(|_| Error::internal("more study rows than a count holds"))?;
+    if count > most {
+        return Err(damaged(said!(
+            "its recap holds {} study rows, past the {} its segment can report",
+            count,
+            most
+        )));
+    }
+    Ok(())
 }
 
 /// The wards that lost their cover in the recap's record (M4's surety; the
@@ -1098,7 +1142,77 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
         ));
     }
     push_ward_drops(&mut members, facts, format_version);
+    push_study(&mut members, facts, format_version);
     object(members)
+}
+
+/// Format version 13's member (M5's `study4`), as version 12's: the rows,
+/// or `null` for a record that holds none, and under an older stamp no
+/// member for a record that holds none.
+fn push_study(members: &mut Vec<(&str, Json)>, facts: &RecapFacts, format_version: u32) {
+    if lists_study(format_version) || facts.study.is_some() {
+        members.push(("study", nullable(facts.study.as_deref(), render_study)));
+    }
+}
+
+/// The record's study rows (format version 13), a row an event or a
+/// Stake's challenges, each with its `kind`.
+fn render_study(rows: &[StudyNote]) -> Json {
+    let stake_json = |stake: Option<u32>| nullable(stake, unsigned);
+    Json::Array(
+        rows.iter()
+            .map(|row| match *row {
+                StudyNote::Entered {
+                    seat,
+                    line,
+                    proof,
+                    steps,
+                } => object(vec![
+                    ("kind", text("entered")),
+                    ("seat", seat_json(seat)),
+                    ("line", unsigned(line.id())),
+                    ("proof", unsigned(proof)),
+                    ("steps", unsigned(steps)),
+                ]),
+                StudyNote::CleanBook { seat, stake, proof } => object(vec![
+                    ("kind", text("clean_book")),
+                    ("seat", seat_json(seat)),
+                    ("stake", stake_json(stake)),
+                    ("proof", unsigned(proof)),
+                ]),
+                StudyNote::Challenges {
+                    seat,
+                    stake,
+                    passed,
+                    kept,
+                } => object(vec![
+                    ("kind", text("challenges")),
+                    ("seat", seat_json(seat)),
+                    ("stake", stake_json(stake)),
+                    ("passed", unsigned(passed)),
+                    ("kept", unsigned(kept)),
+                ]),
+                StudyNote::Countersigned { seat, stake, proof } => object(vec![
+                    ("kind", text("countersigned")),
+                    ("seat", seat_json(seat)),
+                    ("stake", stake_json(stake)),
+                    ("proof", unsigned(proof)),
+                ]),
+                StudyNote::BenchLost {
+                    seat,
+                    stake,
+                    line,
+                    loose,
+                } => object(vec![
+                    ("kind", text("bench_lost")),
+                    ("seat", seat_json(seat)),
+                    ("stake", stake_json(stake)),
+                    ("line", unsigned(line.id())),
+                    ("loose", unsigned(loose)),
+                ]),
+            })
+            .collect(),
+    )
 }
 
 /// Format version 12's member (M4's surety), as version 10's in
@@ -1198,6 +1312,12 @@ const fn lists_ward_drops(format_version: u32) -> bool {
     format_version > crate::save::WARD_DROPS_ABSENT
 }
 
+/// Whether a record of `format_version` lists the seats' study: from
+/// version 13 (M5's `study4`).
+const fn lists_study(format_version: u32) -> bool {
+    format_version > crate::save::STUDY_ABSENT
+}
+
 /// The Sentry's machine id, which every row an older version wrote names.
 const SENTRY: u8 =
     pharmakos_sim::rote::Machine::Structure(pharmakos_sim::tables::StructureKind::Sentry).id();
@@ -1247,7 +1367,8 @@ fn parse_sentry_fire(listed: &[Json], format_version: u32) -> Result<Vec<SentryF
     Ok(rows)
 }
 
-fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
+/// The members a record of `format_version` holds, each version's own.
+fn facts_keys(format_version: u32) -> Vec<&'static str> {
     // Version 4 wrote no count of Sentry fire, so a version-4 record that
     // holds the member is not one that version wrote; from version 5 the
     // member is required (`member` below refuses its absence).
@@ -1264,7 +1385,14 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     if lists_ward_drops(format_version) {
         keys.push("ward_drops");
     }
-    only_keys(value, &keys)?;
+    if lists_study(format_version) {
+        keys.push("study");
+    }
+    keys
+}
+
+fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
+    only_keys(value, &facts_keys(format_version))?;
     let seated = |key: &str| -> Result<Vec<&Json>, Error> {
         let rows = array_at(value, key)?;
         if rows.len() > 8 {
@@ -1337,6 +1465,7 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     }
     let (sentry_fire, blast_own) = parse_gun_fire(value, format_version)?;
     let ward_drops = parse_ward_drops_member(value, format_version)?;
+    let study = parse_study_member(value, format_version)?;
     Ok(RecapFacts {
         round: u32_of(member(value, "round")?, "round")?,
         ticks: u32_of(member(value, "ticks")?, "ticks")?,
@@ -1349,7 +1478,92 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
         sentry_fire,
         blast_own,
         ward_drops,
+        study,
     })
+}
+
+/// The record's study member: format version 13's list, or `None` for a
+/// record that holds none (`null`) or an older one, which wrote none.
+fn parse_study_member(value: &Json, format_version: u32) -> Result<Option<Vec<StudyNote>>, Error> {
+    if lists_study(format_version) && !matches!(member(value, "study")?, Json::Null) {
+        Ok(Some(parse_study(array_at(value, "study")?)?))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Read the record's study rows, each row's shape by its `kind`, as the
+/// failures are read: the save's own size cap bounds the list, and its
+/// bounds are [`check_study`]'s.
+fn parse_study(listed: &[Json]) -> Result<Vec<StudyNote>, Error> {
+    let line_at = |row: &Json| {
+        u8::try_from(u32_of(member(row, "line")?, "line")?)
+            .ok()
+            .and_then(pharmakos_sim::study::Line::from_id)
+            .ok_or_else(|| damaged("its recap's study names a line this build does not"))
+    };
+    let stake_at = |row: &Json| match member(row, "stake")? {
+        Json::Null => Ok(None),
+        stake => u32_of(stake, "stake").map(Some),
+    };
+    let mut rows = Vec::with_capacity(listed.len());
+    for row in listed {
+        let seat = || seat_of(member(row, "seat")?);
+        let note = match string_at(row, "kind")? {
+            "entered" => {
+                only_keys(row, &["kind", "seat", "line", "proof", "steps"])?;
+                StudyNote::Entered {
+                    seat: seat()?,
+                    line: line_at(row)?,
+                    proof: u64_of(member(row, "proof")?, "proof")?,
+                    steps: u8::try_from(u32_of(member(row, "steps")?, "steps")?).map_err(|_| {
+                        damaged("its recap's study grants more steps than a line has")
+                    })?,
+                }
+            }
+            "clean_book" => {
+                only_keys(row, &["kind", "seat", "stake", "proof"])?;
+                StudyNote::CleanBook {
+                    seat: seat()?,
+                    stake: stake_at(row)?,
+                    proof: u64_of(member(row, "proof")?, "proof")?,
+                }
+            }
+            "challenges" => {
+                only_keys(row, &["kind", "seat", "stake", "passed", "kept"])?;
+                StudyNote::Challenges {
+                    seat: seat()?,
+                    stake: stake_at(row)?,
+                    passed: u32_of(member(row, "passed")?, "passed")?,
+                    kept: u32_of(member(row, "kept")?, "kept")?,
+                }
+            }
+            "countersigned" => {
+                only_keys(row, &["kind", "seat", "stake", "proof"])?;
+                StudyNote::Countersigned {
+                    seat: seat()?,
+                    stake: stake_at(row)?,
+                    proof: u64_of(member(row, "proof")?, "proof")?,
+                }
+            }
+            "bench_lost" => {
+                only_keys(row, &["kind", "seat", "stake", "line", "loose"])?;
+                StudyNote::BenchLost {
+                    seat: seat()?,
+                    stake: stake_at(row)?,
+                    line: line_at(row)?,
+                    loose: u64_of(member(row, "loose")?, "loose")?,
+                }
+            }
+            _ => {
+                return Err(damaged(
+                    "its recap's study holds a row of a kind this build does not name",
+                ));
+            }
+        };
+        rows.push(note);
+    }
+    Ok(rows)
 }
 
 /// The record's dropped wards (from format version 12), `None` where the
@@ -1877,6 +2091,7 @@ mod tests {
             sentry_fire: Some(rows.clone()),
             blast_own: None,
             ward_drops: None,
+            study: None,
         };
         (rows, facts)
     }
@@ -1965,6 +2180,181 @@ mod tests {
         assert!(
             check_ward_drops(&rows, &seats, 2, 200).is_err(),
             "more drops than the segment's lines"
+        );
+    }
+
+    /// The study rows the two study tests read: every kind of row, a fallen
+    /// Stake's included, of two seats.
+    fn study_rows() -> Vec<super::StudyNote> {
+        use super::StudyNote;
+        use pharmakos_sim::study::Line;
+        let seat = SeatId::new(0);
+        vec![
+            StudyNote::Entered {
+                seat,
+                line: Line::Judgement,
+                proof: 1_200,
+                steps: 1,
+            },
+            StudyNote::CleanBook {
+                seat,
+                stake: Some(0),
+                proof: 300,
+            },
+            StudyNote::Challenges {
+                seat,
+                stake: Some(2),
+                passed: 3,
+                kept: 2,
+            },
+            StudyNote::Countersigned {
+                seat,
+                stake: Some(0),
+                proof: 120,
+            },
+            StudyNote::BenchLost {
+                seat: SeatId::new(1),
+                stake: None,
+                line: Line::Kin,
+                loose: 45,
+            },
+        ]
+    }
+
+    /// M5's `study4`: under format version 13 the record's study rows go
+    /// through the codec as they are, every kind of row, a fallen Stake's
+    /// included, in the text this test pins; a version-12 record holds none
+    /// (the list absent), and neither version reads the other's shape; a row
+    /// of an unknown kind, or with a stray member, is damaged.
+    #[test]
+    fn the_study_is_kept_from_version_13() {
+        use super::{parse_facts, render_facts};
+        use pharmakos_proto::json::Json;
+        let (_, sentries) = facts_with_sentry_fire();
+        let base = super::RecapFacts {
+            ward_drops: Some(Vec::new()),
+            ..sentries
+        };
+        let rows = study_rows();
+        let facts = super::RecapFacts {
+            study: Some(rows.clone()),
+            ..base.clone()
+        };
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::STUDY_ABSENT;
+        let rendered = render_facts(&facts, now);
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        let compact = |value: &Json| {
+            pharmakos_proto::json::write(value)
+                .split_whitespace()
+                .collect::<String>()
+        };
+        let listed = match rendered.get("study") {
+            Some(Json::Array(listed)) => listed.iter().map(compact).collect::<Vec<String>>(),
+            other => panic!("study is a list: {other:?}"),
+        };
+        assert_eq!(
+            listed,
+            [
+                r#"{"kind":"entered","seat":0,"line":1,"proof":1200,"steps":1}"#,
+                r#"{"kind":"clean_book","seat":0,"stake":0,"proof":300}"#,
+                r#"{"kind":"challenges","seat":0,"stake":2,"passed":3,"kept":2}"#,
+                r#"{"kind":"countersigned","seat":0,"stake":0,"proof":120}"#,
+                r#"{"kind":"bench_lost","seat":1,"stake":null,"line":2,"loose":45}"#,
+            ]
+        );
+        // A record that holds none writes `null` and reads it back so.
+        let none = render_facts(&base, now);
+        assert_eq!(none.get("study"), Some(&Json::Null));
+        assert_eq!(parse_facts(&none, now).expect("null reads"), base);
+        // Version 12's shape: no member, read back with the list absent.
+        let twelfth = render_facts(&base, before);
+        assert!(twelfth.get("study").is_none());
+        assert_eq!(
+            parse_facts(&twelfth, before).expect("version 12 reads"),
+            base
+        );
+        for (text, version, why) in [
+            (&twelfth, now, "version 13 requires the member"),
+            (&rendered, before, "version 12 never wrote it"),
+        ] {
+            assert_eq!(
+                parse_facts(text, version).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+        // An unknown kind of row, or a known kind with a stray member, is
+        // damaged, never skipped.
+        for (from, to, why) in [
+            (
+                "\"kind\": \"clean_book\"",
+                "\"kind\": \"spare\"",
+                "an unknown kind",
+            ),
+            ("\"kept\": 2", "\"kept\": 2, \"spare\": 1", "a stray member"),
+        ] {
+            let text = pharmakos_proto::json::write(&rendered);
+            assert!(text.contains(from), "{why}: the text holds {from}");
+            let damaged =
+                pharmakos_proto::json::read(&text.replacen(from, to, 1)).expect("still JSON");
+            assert_eq!(
+                parse_facts(&damaged, now).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+    }
+
+    /// M5's `study4`: the record's study rows are refused as damaged when a
+    /// row is of a seat not in the match, a Stake's challenges are on two
+    /// rows, more were kept than passed or none passed, a line is granted
+    /// more steps than it has, or there are more rows than the segment can
+    /// report.
+    #[test]
+    fn a_damaged_study_record_is_refused() {
+        use super::{StudyNote, check_study};
+        use pharmakos_sim::study::Line;
+        let seat = SeatId::new(0);
+        let rows = study_rows();
+        let seats = [SeatId::new(0), SeatId::new(1)];
+        check_study(&rows, &seats, 10).expect("five rows of two seats");
+        let challenges = |stake: Option<u32>, passed: u32, kept: u32| StudyNote::Challenges {
+            seat,
+            stake,
+            passed,
+            kept,
+        };
+        for (bad, why) in [
+            (
+                vec![StudyNote::CleanBook {
+                    seat: SeatId::new(5),
+                    stake: Some(0),
+                    proof: 1,
+                }],
+                "a seat not in the match",
+            ),
+            (
+                vec![challenges(Some(2), 1, 0), challenges(Some(2), 1, 1)],
+                "a Stake's challenges on two rows",
+            ),
+            (vec![challenges(None, 2, 3)], "more kept than passed"),
+            (vec![challenges(None, 0, 0)], "none passed"),
+            (
+                vec![StudyNote::Entered {
+                    seat,
+                    line: Line::Judgement,
+                    proof: 1,
+                    steps: u8::MAX,
+                }],
+                "more steps than the line has",
+            ),
+        ] {
+            assert!(check_study(&bad, &seats, 10).is_err(), "{why}");
+        }
+        assert!(
+            check_study(&rows, &seats, 4).is_err(),
+            "more rows than the segment can report"
         );
     }
 

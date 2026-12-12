@@ -25,7 +25,7 @@ use pharmakos_sim::rote::{Act, Card, Reading};
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
-use pharmakos_sim::study::{Line, StakeRow, StudyDrop};
+use pharmakos_sim::study::{Line, StakeBook, StakeRow, StakeStanding, StudyDrop};
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
 };
@@ -572,10 +572,29 @@ fn a_stake_its_network_witnesses_gathers_kept_proof_at_the_witness_pace() {
                 "a witnessed tick is kept at the log's pace and the witness's"
             );
             assert_eq!(after.1, before.1, "nothing of it is loose");
+            assert!(
+                runner
+                    .world()
+                    .stake_study(home)
+                    .is_some_and(|study| study.standing == StakeStanding::Witnessed),
+                "the panel's read and the pass agree: witnessed"
+            );
             witnessed_at = Some(runner.world().tick().raw());
             break;
         }
+        assert!(
+            runner
+                .world()
+                .stake_study(home)
+                .is_some_and(|study| study.standing != StakeStanding::Witnessed),
+            "the panel's read and the pass agree: not yet witnessed"
+        );
     }
+    assert_eq!(
+        runner.world().stake_study(far),
+        None,
+        "a Stake with no bench is told nothing, though its run is kept"
+    );
     let witnessed_at = witnessed_at.unwrap_or_else(|| {
         panic!(
             "the network witnesses the Stake: home {:?}, far {:?}, far run {:?}",
@@ -1043,5 +1062,54 @@ fn a_reline_closes_the_old_lines_bench_and_opens_the_new() {
             .line(SEAT.raw(), Line::Judgement)
             .is_some_and(|line| line.banked == 0),
         "unwitnessed and unsigned, the bench held only loose proof"
+    );
+}
+
+/// The panel's read of a Stake (M5's `study4`, `World::stake_study`):
+/// nothing where there is no bench; the run, online, the Push's flags as the
+/// study pass sets them, and the flags cleared at the settlement; and
+/// nothing of a Stake that is not the seat's or has no bench.
+#[test]
+fn the_panels_read_of_a_stake_follows_the_study_pass() {
+    let world = world_with(rules(), FirstRound::WarmStart);
+    let home = core(&world, SEAT);
+    assert_eq!(world.stake_study(home), None, "no House, no bench");
+    let (world, home, _) = housed(rules());
+    let enemy = core(&world, ENEMY);
+    assert_eq!(
+        world.stake_study(enemy),
+        None,
+        "the enemy's core has no bench"
+    );
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    let first = runner.world().stake_study(home).expect("a bench");
+    assert_eq!(first.run, Some(1));
+    assert_eq!(
+        first.standing,
+        StakeStanding::Online,
+        "alone on its network"
+    );
+    assert_eq!(first.book, StakeBook::Due);
+    assert!(!first.countersigned);
+    play(&mut runner, 9, &mut feed);
+    runner.world_mut().scan_directly(home);
+    play(&mut runner, 1, &mut feed);
+    let signed = runner.world().stake_study(home).expect("a bench");
+    assert_eq!(signed.run, Some(11));
+    assert!(
+        signed.countersigned,
+        "the scan's countersign, as the pass set it"
+    );
+    to_the_recap(&mut runner, &mut feed);
+    let settled = runner.world().stake_study(home).expect("a bench");
+    assert!(
+        settled.book == StakeBook::NotYet && !settled.countersigned,
+        "the settlement clears the Push's flags"
+    );
+    assert!(
+        settled.run > signed.run,
+        "the run is not reset at the settlement"
     );
 }

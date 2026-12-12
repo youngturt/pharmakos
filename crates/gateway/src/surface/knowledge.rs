@@ -398,6 +398,7 @@ impl Surface {
             ward_lines(facts, seat, &mut prose, &mut unkept);
             sentry_lines(facts, seat, &mut prose, &mut unkept);
             blast_lines(facts, seat, &mut prose, &mut unkept);
+            study_recap_lines(facts, seat, &mut prose, &mut unkept);
             if let Some(sentence) = strings::recap_unkept(&unkept) {
                 prose.push(' ');
                 prose.push_str(&sentence);
@@ -2529,6 +2530,106 @@ fn ward_lines(
     }
 }
 
+/// The calling seat's own study in the segment and at its settlement (M5's
+/// `study4`; `study.md` section 4), for [`Surface::get_recap`], grouped as
+/// the recap tells it: what the Ledger entered on each line, then the clean
+/// books, the challenges passed, the countersigns and the benches that
+/// went, each one sentence naming every Stake; or, for a record that holds
+/// no list (one read from a save of format version 12 or earlier),
+/// [`strings::Unkept::Study`] pushed onto `unkept`. The rows are bounded by
+/// the seat's lines and its Stakes' benches, so the sentences are too: at
+/// most one a line, and four more.
+fn study_recap_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
+    use crate::surface::StudyNote;
+    let Some(rows) = &facts.study else {
+        unkept.push(strings::Unkept::Study);
+        return;
+    };
+    let own: Vec<&StudyNote> = rows.iter().filter(|row| row.seat() == seat).collect();
+    let name = |stake: Option<u32>| stake.map(pharmakos_sim::tables::own_beacon_name);
+    let mut said: Vec<String> = Vec::new();
+    for row in &own {
+        if let StudyNote::Entered {
+            line, proof, steps, ..
+        } = **row
+        {
+            said.push(strings::recap_study_entered(line, proof, steps));
+        }
+    }
+    let books: Vec<(Option<String>, u64)> = own
+        .iter()
+        .filter_map(|row| match **row {
+            StudyNote::CleanBook { stake, proof, .. } => Some((name(stake), proof)),
+            _ => None,
+        })
+        .collect();
+    if !books.is_empty() {
+        let books: Vec<(Option<&str>, u64)> = books
+            .iter()
+            .map(|(stake, proof)| (stake.as_deref(), *proof))
+            .collect();
+        said.push(strings::recap_clean_books(&books));
+    }
+    let challenges: Vec<(Option<String>, u32, u32)> = own
+        .iter()
+        .filter_map(|row| match **row {
+            StudyNote::Challenges {
+                stake,
+                passed,
+                kept,
+                ..
+            } => Some((name(stake), passed, kept)),
+            _ => None,
+        })
+        .collect();
+    if !challenges.is_empty() {
+        let challenges: Vec<(Option<&str>, u32, u32)> = challenges
+            .iter()
+            .map(|(stake, passed, kept)| (stake.as_deref(), *passed, *kept))
+            .collect();
+        said.push(strings::recap_challenges(&challenges));
+    }
+    let countersigns: Vec<(Option<String>, u64)> = own
+        .iter()
+        .filter_map(|row| match **row {
+            StudyNote::Countersigned { stake, proof, .. } => Some((name(stake), proof)),
+            _ => None,
+        })
+        .collect();
+    if !countersigns.is_empty() {
+        let countersigns: Vec<(Option<&str>, u64)> = countersigns
+            .iter()
+            .map(|(stake, proof)| (stake.as_deref(), *proof))
+            .collect();
+        said.push(strings::recap_countersigned(&countersigns));
+    }
+    let lost: Vec<(Option<String>, pharmakos_sim::study::Line, u64)> = own
+        .iter()
+        .filter_map(|row| match **row {
+            StudyNote::BenchLost {
+                stake, line, loose, ..
+            } => Some((name(stake), line, loose)),
+            _ => None,
+        })
+        .collect();
+    if !lost.is_empty() {
+        let lost: Vec<(Option<&str>, pharmakos_sim::study::Line, u64)> = lost
+            .iter()
+            .map(|(stake, line, loose)| (stake.as_deref(), *line, *loose))
+            .collect();
+        said.push(strings::recap_benches_lost(&lost));
+    }
+    for sentence in said {
+        prose.push(' ');
+        prose.push_str(&sentence);
+    }
+}
+
 /// What the calling seat's own shells' blasts hit of its own in the segment
 /// (M3; decisions-log item 301 (4)), for [`Surface::get_recap`]: one
 /// sentence an armament, in the record's order; or, for a record that holds
@@ -3651,7 +3752,7 @@ fn study_benches(
 }
 
 /// A line's value name in `gp.v1.BuildTarget.Line`.
-const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'static str {
+pub(crate) const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'static str {
     match line {
         pharmakos_sim::study::Line::Judgement => "JUDGEMENT",
         pharmakos_sim::study::Line::Kin => "KIN",
@@ -4390,6 +4491,7 @@ mod tests {
             sentry_fire: Some(Vec::new()),
             blast_own,
             ward_drops: Some(Vec::new()),
+            study: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -4417,6 +4519,112 @@ mod tests {
         assert_eq!(
             lines(&facts(None), 0),
             (String::new(), vec![crate::strings::Unkept::BlastOwn])
+        );
+    }
+
+    /// The recap's study lines (M5's `study4`; `study.md` section 4): the
+    /// calling seat's own, grouped a sentence a kind, every Stake named and a
+    /// fallen one said so; nothing of another seat's; and the one sentence
+    /// that says so for a record that kept none.
+    #[test]
+    fn the_recap_groups_the_seats_own_study() {
+        use crate::surface::StudyNote;
+        use pharmakos_sim::study::Line;
+        use pharmakos_sim::tables::SeatId;
+        let seat = SeatId::new(0);
+        let facts = |study| super::RecapFacts {
+            round: 1,
+            ticks: 6_000,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
+            ward_drops: Some(Vec::new()),
+            study,
+        };
+        let lines = |facts: &super::RecapFacts, seat: u8| {
+            let (mut prose, mut unkept) = (String::new(), Vec::new());
+            super::study_recap_lines(facts, SeatId::new(seat), &mut prose, &mut unkept);
+            (prose, unkept)
+        };
+        let told = facts(Some(vec![
+            StudyNote::Challenges {
+                seat,
+                stake: Some(2),
+                passed: 3,
+                kept: 3,
+            },
+            StudyNote::BenchLost {
+                seat,
+                stake: None,
+                line: Line::Kin,
+                loose: 45,
+            },
+            StudyNote::Entered {
+                seat,
+                line: Line::Judgement,
+                proof: 1_200,
+                steps: 1,
+            },
+            StudyNote::CleanBook {
+                seat,
+                stake: Some(0),
+                proof: 300,
+            },
+            StudyNote::Challenges {
+                seat,
+                stake: None,
+                passed: 1,
+                kept: 0,
+            },
+            StudyNote::CleanBook {
+                seat,
+                stake: Some(1),
+                proof: 20,
+            },
+            StudyNote::Countersigned {
+                seat,
+                stake: Some(0),
+                proof: 120,
+            },
+            StudyNote::Entered {
+                seat: SeatId::new(1),
+                line: Line::Kin,
+                proof: 9,
+                steps: 0,
+            },
+        ]));
+        let (prose, unkept) = lines(&told, 0);
+        assert!(unkept.is_empty());
+        let judgement = crate::strings::line_name(i64::from(Line::Judgement.id()));
+        let kin = crate::strings::line_name(i64::from(Line::Kin.id()));
+        assert_eq!(
+            prose,
+            format!(
+                " The Ledger entered 1200 proof on {judgement} and granted one step. The Ledger \
+                 found a clean book at b_00 (300 proof, kept) and b_01 (20 proof, kept). \
+                 Challenges passed: 3 at b_02 (all kept) and 1 at a fallen Stake (all loose). \
+                 Your commander countersigned b_00 (120 proof made kept). A bench went with its \
+                 last House at a fallen Stake on {kin}: 45 loose proof was lost, and its kept \
+                 proof is banked."
+            )
+        );
+        assert_eq!(
+            lines(&told, 1).0,
+            format!(" The Ledger entered 9 proof on {kin}, not enough for a step yet."),
+            "seat 1's own, and none of seat 0's"
+        );
+        assert_eq!(
+            lines(&facts(Some(Vec::new())), 0),
+            (String::new(), Vec::new())
+        );
+        assert_eq!(
+            lines(&facts(None), 0),
+            (String::new(), vec![crate::strings::Unkept::Study])
         );
     }
 
@@ -4448,6 +4656,7 @@ mod tests {
             sentry_fire: Some(Vec::new()),
             blast_own: Some(Vec::new()),
             ward_drops,
+            study: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -4599,6 +4808,7 @@ mod tests {
             sentry_fire: Some(Vec::new()),
             blast_own: Some(Vec::new()),
             ward_drops: Some(Vec::new()),
+            study: Some(Vec::new()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![
