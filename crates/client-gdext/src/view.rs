@@ -50,7 +50,8 @@ use pharmakos_mesher::{
     LightParams, MeshBuffers, Mesher, chunk_view, gpu_surface_bytes,
 };
 use pharmakos_proto::chunk_rle;
-use pharmakos_proto::gp::api::v1::{GetViewResponse, Status, ViewEntity, view_entity};
+use pharmakos_proto::gp::api::v1::{GetViewResponse, Status, ViewEntity, stake_study, view_entity};
+use pharmakos_proto::gp::v1::build_target;
 use pharmakos_proto::json::{self, Json};
 
 use crate::chunks;
@@ -268,6 +269,13 @@ pub struct Entity {
     /// `ViewEntity.guarantors`), so a badge and a line to each are drawn and never worked out.
     /// Empty on every other entity.
     pub guarantors: Vec<String>,
+    /// On a Stake of this viewer's own that studies, its study as sent (M5's `study4`;
+    /// `ViewEntity.study`): told only to its own seat and to a spectator with no fog. `None`
+    /// on every other entity.
+    pub study: Option<Study>,
+    /// On a Proving House of this viewer's own, the line it studies, as sent
+    /// (`ViewEntity.line`). `None` on every other entity.
+    pub line: Option<StudyLine>,
     /// On an armed unit, structure or beacon in a Push, whether its weapon fired since this
     /// viewer's last listing, in which it was listed too, as sent (`ViewEntity.fired`; the watch
     /// pass's W3b): the gateway's word, never worked out here.
@@ -414,6 +422,134 @@ pub struct Holdfast {
     /// Whether the beacon is a guarantor (M4's surety; `ViewEntity.underwritten`): told only
     /// to its own seat, and only true.
     pub underwritten: bool,
+}
+
+/// A line of study, as `gp.v1.BuildTarget.Line` names it (M5's research; `study.md`, section
+/// 3.2). Named as sent: the client keeps no table of what a line grants.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum StudyLine {
+    /// `JUDGEMENT`.
+    Judgement,
+    /// `KIN`.
+    Kin,
+}
+
+impl StudyLine {
+    /// The wire's line, or `None` for one this build has no name for, the unset value among
+    /// them.
+    #[must_use]
+    pub fn of_wire(line: i32) -> Option<Self> {
+        match build_target::Line::try_from(line) {
+            Ok(build_target::Line::Judgement) => Some(Self::Judgement),
+            Ok(build_target::Line::Kin) => Some(Self::Kin),
+            Ok(build_target::Line::Unspecified) | Err(_) => None,
+        }
+    }
+
+    /// Its name as the bridge hands it to GDScript, the wire's own lower-case spelling.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Judgement => "judgement",
+            Self::Kin => "kin",
+        }
+    }
+}
+
+/// Where a Stake stands for its study now, as sent (`StakeStudy.online` and `witnessed`): one
+/// state, never two flags that could disagree, since a witnessed Stake is online.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Standing {
+    /// Not online: its log runs no proof.
+    Offline,
+    /// Online, and not witnessed by the network.
+    Online,
+    /// Online and witnessed by the network.
+    Witnessed,
+}
+
+impl Standing {
+    /// Its name as the bridge hands it to GDScript.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Offline => "offline",
+            Self::Online => "online",
+            Self::Witnessed => "witnessed",
+        }
+    }
+}
+
+/// The Ledger's book on a Stake this Push, as sent (`StakeStudy.Book`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Book {
+    /// No clean book is due yet.
+    NotYet,
+    /// A clean book is due at the settlement, if nothing marks it first.
+    Due,
+    /// Marked (M6's).
+    Marked,
+}
+
+impl Book {
+    /// The wire's book, or `None` for one this build has no name for, the unset value among
+    /// them.
+    #[must_use]
+    pub fn of_wire(book: i32) -> Option<Self> {
+        match stake_study::Book::try_from(book) {
+            Ok(stake_study::Book::NotYet) => Some(Self::NotYet),
+            Ok(stake_study::Book::Due) => Some(Self::Due),
+            Ok(stake_study::Book::Marked) => Some(Self::Marked),
+            Ok(stake_study::Book::Unspecified) | Err(_) => None,
+        }
+    }
+
+    /// Its name as the bridge hands it to GDScript, the wire's own lower-case spelling.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::NotYet => "not_yet",
+            Self::Due => "due",
+            Self::Marked => "marked",
+        }
+    }
+}
+
+/// What the view tells of a Stake's study in a Push only, as sent: the gateway sends the three
+/// together, and none of them in any other phase.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PushStudy {
+    /// Whether the commander countersigned it this Push.
+    pub countersigned: bool,
+    /// The Ledger's book as it stands.
+    pub book: Book,
+    /// How many challenges its machines passed this Push, the gateway's count.
+    pub challenges_passed: u32,
+}
+
+/// The proof on one of a Stake's benches, as sent (`LineProof`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BenchProof {
+    /// The bench's line.
+    pub line: StudyLine,
+    /// Kept proof: witnessed, so a mark cannot void it.
+    pub kept: u64,
+    /// Loose proof.
+    pub loose: u64,
+}
+
+/// A Stake's study as the view sent it (`ViewEntity.study`; `study.md`, sections 3.3 and 4):
+/// what the House panel draws, each witness on its own line, and never works out.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Study {
+    /// Its run, game milliseconds, as sent; `None` where the Stake has never been online.
+    pub run_ms: Option<u32>,
+    /// Offline, online, or online and witnessed.
+    pub standing: Standing,
+    /// The Push's facts, in a Push only.
+    pub push: Option<PushStudy>,
+    /// Its benches, as sent, each line once.
+    pub proof: Vec<BenchProof>,
 }
 
 /// A look as the view sent it: its primitive and its size, whole voxels in the SIM's axes
@@ -628,6 +764,8 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
     };
     let holdfast = holdfast_of(entity, kind).map_err(refused)?;
     let cable = cable_of(entity, kind).map_err(refused)?;
+    let study = study_of(entity, kind).map_err(refused)?;
+    let line = line_of(entity, kind).map_err(refused)?;
     marks_and_weapon_fit(entity, kind).map_err(refused)?;
     Ok(Entity {
         id: entity.id.clone(),
@@ -647,8 +785,84 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         cable,
         marked_by: entity.marked_by.clone(),
         guarantors: entity.guarantors.clone(),
+        study,
+        line,
         fired: entity.fired == Some(true),
     })
+}
+
+/// A view entity's study (M5's `study4`): the schema sends one on a Stake only, its run never
+/// negative, witnessed only while online, the Push's three facts together or none, and each
+/// bench's line one this build names, once.
+///
+/// # Errors
+///
+/// Why the study is drawn nowhere the gateway said: a study on anything but a beacon; a run of
+/// negative time; witnessed and not online; some of the Push's facts without the rest, or a book
+/// this build has no name for; a bench on a line this build has no name for, or a line twice.
+fn study_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<Study>, &'static str> {
+    let Some(study) = entity.study.as_ref() else {
+        return Ok(None);
+    };
+    if kind != EntityKind::Beacon {
+        return Err("carries a Stake's study and is no beacon");
+    }
+    let run_ms = study
+        .run_ms
+        .map(|run| u32::try_from(run).map_err(|_| "has a study run of negative time"))
+        .transpose()?;
+    let standing = match (study.online, study.witnessed) {
+        (false, false) => Standing::Offline,
+        (true, false) => Standing::Online,
+        (true, true) => Standing::Witnessed,
+        (false, true) => return Err("is said witnessed by the network and not online"),
+    };
+    let push = match (study.countersigned, study.book, study.challenges_passed) {
+        (None, 0, None) => None,
+        (Some(countersigned), book, Some(challenges_passed)) => Some(PushStudy {
+            countersigned,
+            book: Book::of_wire(book).ok_or("has a Push's study with no book this build names")?,
+            challenges_passed,
+        }),
+        _ => return Err("carries some of a Push's study without the rest"),
+    };
+    let mut proof: Vec<BenchProof> = Vec::with_capacity(study.proof.len());
+    for bench in &study.proof {
+        let line = StudyLine::of_wire(bench.line)
+            .ok_or("has a bench on a line this build has no name for")?;
+        if proof.iter().any(|held| held.line == line) {
+            return Err("has two benches on one line");
+        }
+        proof.push(BenchProof {
+            line,
+            kept: bench.kept,
+            loose: bench.loose,
+        });
+    }
+    Ok(Some(Study {
+        run_ms,
+        standing,
+        push,
+        proof,
+    }))
+}
+
+/// A view entity's line of study: the schema names one on a Proving House only, a structure.
+///
+/// # Errors
+///
+/// Why the line is drawn nowhere the gateway said: a line on anything but a structure, or one
+/// this build has no name for.
+fn line_of(entity: &ViewEntity, kind: EntityKind) -> Result<Option<StudyLine>, &'static str> {
+    if entity.line == 0 {
+        return Ok(None);
+    }
+    if kind != EntityKind::Structure {
+        return Err("names a line of study and is no structure");
+    }
+    StudyLine::of_wire(entity.line)
+        .map(Some)
+        .ok_or("names a line of study this build has no name for")
 }
 
 /// A view entity's two reaches, as sent: a Sentry's arc's beside its facing (decisions-log item
@@ -2131,6 +2345,203 @@ mod tests {
             unnamed,
             level,
             pip_when_vouched,
+        ] {
+            let id = refused.id.clone();
+            let error = decode_page(&with_entities(vec![refused])).expect_err(&id);
+            assert!(matches!(error, BridgeError::View(_)), "{id}: {error}");
+        }
+    }
+
+    /// One bench's proof on the wire (M5's `study4`).
+    fn bench(
+        line: pharmakos_proto::gp::v1::build_target::Line,
+        kept: u64,
+        loose: u64,
+    ) -> pharmakos_proto::gp::api::v1::LineProof {
+        pharmakos_proto::gp::api::v1::LineProof {
+            line: line.into(),
+            kept,
+            loose,
+        }
+    }
+
+    /// A Stake's study as the view sends it in a Push, two benches on it.
+    fn pushed_study() -> pharmakos_proto::gp::api::v1::StakeStudy {
+        use pharmakos_proto::gp::api::v1::{StakeStudy, stake_study};
+        use pharmakos_proto::gp::v1::build_target::Line;
+        StakeStudy {
+            run_ms: Some(192_000),
+            online: true,
+            witnessed: true,
+            countersigned: Some(false),
+            book: stake_study::Book::Due.into(),
+            challenges_passed: Some(2),
+            proof: vec![bench(Line::Judgement, 40, 5), bench(Line::Kin, u64::MAX, 0)],
+        }
+    }
+
+    /// The gateway's own study pages, through their byte copy (M5's `study4b`): the wire's
+    /// lower-case names, the proof as decimal text and `countersigned` spelled out as false all
+    /// decode, a Lull's study carrying no Push facts and no run, and a Push's all three.
+    #[test]
+    fn the_gateway_s_study_pages_decode_as_sent() {
+        let text = include_str!("../../../godot/fixtures/view_study.jsonl");
+        let pages: Vec<Page> = text
+            .lines()
+            .map(|line| decode_page_text(line).expect("a get_view result"))
+            .collect();
+        let of = |page: &Page, id: &str| {
+            page.entities
+                .iter()
+                .find(|one| one.id == id)
+                .cloned()
+                .expect("in the page")
+        };
+        let [lull, push] = pages.as_slice() else {
+            panic!("two pages, not {}", pages.len());
+        };
+        assert_eq!(
+            of(lull, "b_00").study,
+            Some(Study {
+                run_ms: None,
+                standing: Standing::Online,
+                push: None,
+                proof: Vec::new(),
+            })
+        );
+        assert_eq!(
+            of(push, "b_00").study,
+            Some(Study {
+                run_ms: Some(250),
+                standing: Standing::Online,
+                push: Some(PushStudy {
+                    countersigned: false,
+                    book: Book::Due,
+                    challenges_passed: 0,
+                }),
+                proof: vec![BenchProof {
+                    line: StudyLine::Judgement,
+                    kept: 0,
+                    loose: 5,
+                }],
+            })
+        );
+        for page in [lull, push] {
+            assert_eq!(of(page, "s_1").line, Some(StudyLine::Judgement));
+            assert_eq!(of(page, "s_1").study, None);
+        }
+    }
+
+    /// A Stake's study and a Proving House's line are carried as sent (M5's `study4`): the run,
+    /// the standing as one state, the Push's three facts together, and each bench in the order
+    /// sent, a figure past GDScript's integers among them.
+    #[test]
+    fn a_stakes_study_is_carried_as_sent() {
+        use pharmakos_proto::gp::api::v1::StakeStudy;
+        use pharmakos_proto::gp::v1::build_target;
+        let pushed = pushed_study();
+        let mut in_push = entity("b_00", view_entity::Kind::Beacon, "seat.0");
+        in_push.study = Some(pushed.clone());
+        let mut in_lull = entity("b_01", view_entity::Kind::Beacon, "seat.0");
+        in_lull.study = Some(StakeStudy::default());
+        let mut online = entity("b_02", view_entity::Kind::Beacon, "seat.0");
+        online.study = Some(StakeStudy {
+            online: true,
+            ..StakeStudy::default()
+        });
+        let mut house = entity("s_1", view_entity::Kind::Structure, "seat.0");
+        house.line = build_target::Line::Kin.into();
+        let page =
+            decode_page(&with_entities(vec![in_push, in_lull, online, house])).expect("decodes");
+        let studies: Vec<Option<Study>> =
+            page.entities.iter().map(|one| one.study.clone()).collect();
+        assert_eq!(
+            studies,
+            [
+                Some(Study {
+                    run_ms: Some(192_000),
+                    standing: Standing::Witnessed,
+                    push: Some(PushStudy {
+                        countersigned: false,
+                        book: Book::Due,
+                        challenges_passed: 2,
+                    }),
+                    proof: vec![
+                        BenchProof {
+                            line: StudyLine::Judgement,
+                            kept: 40,
+                            loose: 5,
+                        },
+                        BenchProof {
+                            line: StudyLine::Kin,
+                            kept: u64::MAX,
+                            loose: 0,
+                        },
+                    ],
+                }),
+                Some(Study {
+                    run_ms: None,
+                    standing: Standing::Offline,
+                    push: None,
+                    proof: Vec::new(),
+                }),
+                Some(Study {
+                    run_ms: None,
+                    standing: Standing::Online,
+                    push: None,
+                    proof: Vec::new(),
+                }),
+                None,
+            ]
+        );
+        let lines: Vec<Option<StudyLine>> = page.entities.iter().map(|one| one.line).collect();
+        assert_eq!(lines, [None, None, None, Some(StudyLine::Kin)]);
+    }
+
+    /// A study or a line the view never sends refuses the page (M5's `study4`): a study anywhere
+    /// but a beacon, a run of negative time, witnessed and not online, some of the Push's facts
+    /// without the rest, a book or a bench's line this build has no name for, two benches on one
+    /// line, and a line anywhere but a structure or one unnamed.
+    #[test]
+    fn a_study_the_view_never_sends_is_refused() {
+        use pharmakos_proto::gp::api::v1::StakeStudy;
+        use pharmakos_proto::gp::v1::build_target;
+        let pushed = pushed_study();
+        let beacon_with = |id: &str, change: &dyn Fn(&mut StakeStudy)| {
+            let mut study = pushed.clone();
+            change(&mut study);
+            let mut one = entity(id, view_entity::Kind::Beacon, "seat.0");
+            one.study = Some(study);
+            one
+        };
+        let mut on_a_structure = entity("s_2", view_entity::Kind::Structure, "seat.0");
+        on_a_structure.study = Some(StakeStudy::default());
+        let mut line_on_a_beacon = entity("b_09", view_entity::Kind::Beacon, "seat.0");
+        line_on_a_beacon.line = build_target::Line::Judgement.into();
+        let mut unnamed_line = entity("s_3", view_entity::Kind::Structure, "seat.0");
+        unnamed_line.line = 7;
+        for refused in [
+            on_a_structure,
+            beacon_with("b_10", &|study| study.run_ms = Some(-1)),
+            beacon_with("b_11", &|study| study.online = false),
+            beacon_with("b_12", &|study| study.countersigned = None),
+            beacon_with("b_13", &|study| study.challenges_passed = None),
+            beacon_with("b_14", &|study| study.book = 0),
+            beacon_with("b_15", &|study| study.book = 9),
+            beacon_with("b_16", &|study| {
+                study.countersigned = None;
+                study.challenges_passed = None;
+            }),
+            beacon_with("b_17", &|study| {
+                study.proof.push(bench(build_target::Line::Judgement, 1, 1));
+            }),
+            beacon_with("b_18", &|study| {
+                study
+                    .proof
+                    .push(bench(build_target::Line::Unspecified, 1, 1));
+            }),
+            line_on_a_beacon,
+            unnamed_line,
         ] {
             let id = refused.id.clone();
             let error = decode_page(&with_entities(vec![refused])).expect_err(&id);

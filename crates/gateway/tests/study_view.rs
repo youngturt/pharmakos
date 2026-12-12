@@ -218,3 +218,71 @@ fn the_recap_tells_the_seat_what_the_ledger_entered_and_nothing_to_the_other() {
         "the other seat is told nothing"
     );
 }
+
+/// The pages of `viewer`'s keyframe that list entities, as served but with
+/// their chunks left out, one a line: what a client decodes of a study.
+fn served(surface: &mut Surface, viewer: u8) -> String {
+    let token = seat_token(surface, viewer);
+    let mut out = String::new();
+    for page in support::view_pages(surface, &token, "") {
+        if array_of(&page, "entities").is_empty() {
+            continue;
+        }
+        let Json::Object(fields) = page else {
+            panic!("a page is an object");
+        };
+        let kept = Json::Object(
+            fields
+                .into_iter()
+                .filter(|(key, _)| key != "chunks")
+                .collect(),
+        );
+        let line: String = pharmakos_proto::json::write(&kept)
+            .lines()
+            .map(str::trim_start)
+            .collect();
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
+/// M5's `study4b`: seat 0's view of its studying Stake and its House in
+/// the opening Lull and five ticks into the Push, as the gateway serves it
+/// (lower-case enum names, proof as decimal text, `countersigned` spelled
+/// out as false), so the client's decoder is pinned to the wire's own
+/// spelling through the byte copy `godot/fixtures/view_study.jsonl`.
+#[test]
+fn the_view_study_golden() {
+    let mut surface = housed();
+    let mut out = served(&mut surface, 0);
+    assert!(surface.begin_push().expect("the Push begins"));
+    assert_eq!(support::step(&mut surface, 5), 5);
+    out.push_str(&served(&mut surface, 0));
+    assert_eq!(out.lines().count(), 2, "one completing page in each phase");
+    let fresh = support::target_dir()
+        .join("golden")
+        .join("gateway")
+        .join("view_study");
+    std::fs::create_dir_all(&fresh).expect("the fresh output's folder");
+    std::fs::write(fresh.join("actual.keyframe.jsonl"), &out).expect("the fresh output");
+    let committed = support::workspace_root()
+        .join("tests")
+        .join("golden")
+        .join("gateway")
+        .join("view_study")
+        .join("expected.keyframe.jsonl");
+    let Ok(expected) = std::fs::read_to_string(&committed) else {
+        panic!(
+            "no committed golden at {}. A new case is committed by copying the fresh output \
+             beside it, byte for byte, once it is right.",
+            committed.display()
+        );
+    };
+    assert_eq!(
+        expected,
+        out,
+        "the golden at {} moved; the pull request has to say which input moved it",
+        committed.display()
+    );
+}

@@ -130,6 +130,14 @@ const PIP_COLOUR := Color(0.40, 1.0, 0.55)
 ## PLACEHOLDER: the surety's badge and line colour — OWNER, at M4's demo.
 const SURETY_COLOUR := Color(0.95, 0.55, 1.0)
 const SURETY_LINE_COLOUR := Color(0.95, 0.55, 1.0, 0.75)
+## The Ledger's book on a Stake whose study the view sent, in a Push (M5's study4; study.md,
+## section 3.3: its own seat's, or every seat's to a spectator with no fog), a flat slab above the holdfast marks: hollow while no clean book is due, lit while one
+## is due, and in the marked colour once there is a mark against it (M6's). Each colour names a book the view sends
+## by name, and nothing here works one out.
+## PLACEHOLDER: the book badge's look and colours — OWNER, at M5's demo.
+const BOOK_COLOURS := {"not_yet": Color(0.62, 0.64, 0.70), "due": Color(0.55, 0.95, 0.75), "marked": Color(1.0, 0.30, 0.25)}
+const BOOK_LIFT := 1.6
+const BOOK_SIZE := Vector3(1.4, 0.3, 1.0)
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -314,17 +322,29 @@ func marker_count() -> int:
 ## middle of the marker in the world, for the editor to pick by screen distance; and its
 ## holdfast as the view sent it, `grade`, `pressed`, `entered`, `underwritten` and `guarantors`,
 ## each only where sent (S4's slice 2; M4's surety), which is how the editor knows a Stake's
-## words and which presses to offer.
+## words and which presses to offer; and `study`, a Stake's study as sent, where sent (M5's
+## study4b).
 func beacons() -> Array:
 	var out := []
 	for id in _markers:
-		var marker: Dictionary = _markers[id]
-		if marker["kind"] == "beacon":
-			var node: Node3D = marker["node"]
-			var beacon := {"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
-			beacon.merge(marker["holdfast"])
+		var beacon := beacon_of(id)
+		if not beacon.is_empty():
 			out.append(beacon)
 	return out
+
+
+## One beacon as `beacons()` lists it, now; empty when the view draws no beacon by that id. The
+## editor's beacon panel reads it each frame, so what it says follows the view (M5's study4b).
+func beacon_of(id: String) -> Dictionary:
+	if not _markers.has(id) or _markers[id]["kind"] != "beacon":
+		return {}
+	var marker: Dictionary = _markers[id]
+	var node: Node3D = marker["node"]
+	var beacon := {"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
+	beacon.merge(marker["holdfast"])
+	if not (marker["study"] as Dictionary).is_empty():
+		beacon["study"] = (marker["study"] as Dictionary).duplicate(true)
+	return beacon
 
 
 ## The structures drawn, neither a ruin nor a wall among them: a wall is ground, which the
@@ -677,6 +697,8 @@ func _show(entities: Array, snap: bool) -> void:
 				"title": String(entity.get("title", "")),
 				"building": entity.get("building", false),
 				"holdfast": {},
+				"study": {},
+				"line": String(entity.get("line", "")),
 				"marked_by": [],
 			}
 		var marker: Dictionary = _markers[id]
@@ -689,6 +711,7 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_arc(marker, entity)
 		_set_danger(marker, entity)
 		_set_holdfast(marker, entity)
+		_set_study(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -728,6 +751,7 @@ func _same_look(marker: Dictionary, entity: Dictionary) -> bool:
 		and marker["look"] == entity.get("look", {})
 		and marker["title"] == String(entity.get("title", ""))
 		and marker["building"] == entity.get("building", false)
+		and marker["line"] == String(entity.get("line", ""))
 	)
 
 
@@ -955,6 +979,59 @@ static func _diamond(name: String, colour: Color, alpha: float, across: float) -
 	diamond.position = Vector3(across, 0.0, 0.0)
 	diamond.rotation = Vector3(0.0, 0.0, PI / 4.0)
 	return diamond
+
+
+## Draws the Ledger's book on a Stake as the view sent it (M5's study4): kept as `study` for the
+## House panel, which `beacons()` hands the editor, and a badge for `book`, which the view sends
+## in a Push only, redrawn when the study changes and taken away when the view sends none. The
+## bridge refuses a study on anything but a beacon, so the badge is always a Stake's.
+func _set_study(marker: Dictionary, entity: Dictionary) -> void:
+	var sent: Dictionary = entity.get("study", {})
+	if sent == marker["study"]:
+		return
+	var node: Node3D = marker["node"]
+	var drawn := node.get_node_or_null("Book")
+	if drawn != null:
+		node.remove_child(drawn)
+		drawn.queue_free()
+	marker["study"] = sent
+	if sent.has("book"):
+		var badge := book_badge(String(sent["book"]))
+		if badge != null:
+			node.add_child(badge)
+
+
+## The badge for a book named `book`: a slab above the holdfast marks, hollow for `not_yet`,
+## lit for `due` and `marked`. A book this build has no colour for draws nothing and says so, as
+## a grade with no colour does.
+static func book_badge(book: String) -> MeshInstance3D:
+	if not BOOK_COLOURS.has(book):
+		push_warning(Strings.text("book_unnamed", {"book": book}))
+		return null
+	var colour: Color = BOOK_COLOURS[book]
+	var alpha := HOLLOW_ALPHA if book == "not_yet" else 1.0
+	var slab := BoxMesh.new()
+	slab.size = BOOK_SIZE
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(colour.r, colour.g, colour.b, alpha)
+	paint.emission_enabled = true
+	paint.emission = colour
+	paint.emission_energy_multiplier = 2.0 * alpha
+	if alpha < 1.0:
+		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	slab.material = paint
+	var badge := MeshInstance3D.new()
+	badge.name = "Book"
+	badge.mesh = slab
+	badge.position = Vector3(0.0, HOLDFAST_LIFT + BOOK_LIFT, 0.0)
+	return badge
+
+
+## The study the marker the view calls `id` keeps, as sent; empty for none.
+func study_of(id: String) -> Dictionary:
+	if not _markers.has(id):
+		return {}
+	return (_markers[id]["study"] as Dictionary).duplicate(true)
 
 
 ## The holdfast the marker the view calls `id` draws, as sent: `grade`, `pressed`, `entered`,
@@ -1198,6 +1275,10 @@ func _marker_for(entity: Dictionary) -> Node3D:
 	if entity.has("hp"):
 		node.add_child(_bar(size.y + BAR_LIFT))
 	var title := String(entity.get("title", ""))
+	# A Proving House's line as sent (M5's study4), beside its name.
+	if entity.has("line"):
+		var line := "study_line_" + String(entity["line"])
+		title = Strings.text("structure_line", {"title": title, "line": Strings.text(line) if Strings.TEXT.has(line) else String(entity["line"])})
 	if (kind == "structure" or kind == "ruin") and title != "":
 		node.add_child(_name(title, size.y + BAR_LIFT + NAME_LIFT))
 	return node

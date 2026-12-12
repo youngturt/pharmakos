@@ -21,7 +21,7 @@ use crate::editor::{
 };
 use crate::error::BridgeError;
 use crate::rig::{Meter, Recap};
-use crate::rule_list::{ChipEditor, NameKind, RuleChip, RuleList};
+use crate::rule_list::{ChipEditor, Locked, NameKind, RuleChip, RuleList};
 use crate::steward::StewardList;
 use crate::steward_draft::{RoundOpens, StewardDraft};
 use crate::targeting::{
@@ -531,7 +531,8 @@ fn bounds_into(
 /// and `value_title`, what the field is typed in, pre-fills with and says beside it, and
 /// `zero_title`, what a 0 does there, all as sent),
 /// `text` (with `value_text`, what the field pre-fills with; a card's label, decisions-log item
-/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent), `pick` (with
+/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent, and
+/// `locked` and `locks`, each value's lock reason and kind, `""` for open), `pick` (with
 /// `kind` and `arms`), `name` (with `kind`) or `read_only` (with `why`).
 fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
     let named = match editor {
@@ -564,9 +565,14 @@ fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
             out.set(&"value_text".to_variant(), &value_text.to_variant());
             "text"
         }
-        ChipEditor::Choice { values, titles } => {
+        ChipEditor::Choice {
+            values,
+            titles,
+            locked,
+        } => {
             out.set(&"values".to_variant(), &packed(values).to_variant());
             out.set(&"titles".to_variant(), &packed(titles).to_variant());
+            choice_locks_into(out, locked);
             "choice"
         }
         ChipEditor::Pick { kind, arms } => {
@@ -619,10 +625,7 @@ pub(crate) fn vocabulary_dictionary(
             let mut one = VarDictionary::new();
             one.set(&"family".to_variant(), &family.id.to_variant());
             one.set(&"title".to_variant(), &family.title.to_variant());
-            one.set(
-                &"locked".to_variant(),
-                &text_or_empty(family.locked.as_deref()).to_variant(),
-            );
+            locked_into(&mut one, family.locked.as_ref());
             let mut predicates = VarArray::new();
             for entry in &family.predicates {
                 predicates.push(&entry_dictionary(entry).to_variant());
@@ -895,18 +898,48 @@ fn failed_into(out: &mut VarDictionary, failed: Option<&ReadFailed>) {
     out.set(&"detail".to_variant(), &detail.to_variant());
 }
 
-/// One vocabulary entry: `name`, `title`, `locked` and `anchor_shape` (`point`, `box` or `""`)
-/// as sent, and `parameters`, each `{pointer, title, shape}` with `shape` `number` (with
-/// `has_min`/`min`/`min_text`, `has_max`/`max`/`max_text`, `unit` and `display_unit`), `choice` (with `values` and
-/// `titles`), `reference` (with `kind`) or `unknown`.
+/// An entry's or a family's lock as GDScript reads it, as sent: `locked`, its reason, and `lock`,
+/// the lock's name (M5's `study2`), each `""` for an open one.
+fn locked_into(out: &mut VarDictionary, locked: Option<&Locked>) {
+    let (reason, lock) = locked_words(locked);
+    out.set(&"locked".to_variant(), &reason.to_variant());
+    out.set(&"lock".to_variant(), &lock.to_variant());
+}
+
+/// A lock's reason and its lock's name as GDScript reads them, as sent; an open entry or value,
+/// which the gateway sends no lock for, is `""` for both, the editor's spelling of "open".
+fn locked_words(locked: Option<&Locked>) -> (&str, &'static str) {
+    match locked {
+        Some(held) => (held.reason.as_str(), held.lock.name()),
+        None => ("", ""),
+    }
+}
+
+/// A choice's locks as GDScript reads them, one per value in `values`' order, as sent:
+/// `locked`, each value's reason, and `locks`, each value's lock by name, `""` for an open
+/// value, so a menu greys a locked value with its reason (M5's `study2`).
+fn choice_locks_into(out: &mut VarDictionary, locked: &[Option<Locked>]) {
+    let (reasons, locks): (Vec<String>, Vec<String>) = locked
+        .iter()
+        .map(|one| {
+            let (reason, lock) = locked_words(one.as_ref());
+            (reason.to_owned(), lock.to_owned())
+        })
+        .unzip();
+    out.set(&"locked".to_variant(), &packed(&reasons).to_variant());
+    out.set(&"locks".to_variant(), &packed(&locks).to_variant());
+}
+
+/// One vocabulary entry: `name`, `title`, `locked`, `lock` (its kind, `""` for open) and
+/// `anchor_shape` (`point`, `box` or `""`) as sent, and `parameters`, each `{pointer, title,
+/// shape}` with `shape` `number` (with `has_min`/`min`/`min_text`, `has_max`/`max`/`max_text`,
+/// `unit` and `display_unit`), `choice` (with `values`, `titles`, `locked` and `locks`),
+/// `reference` (with `kind`) or `unknown`.
 fn entry_dictionary(entry: &Entry) -> VarDictionary {
     let mut one = VarDictionary::new();
     one.set(&"name".to_variant(), &entry.name.to_variant());
     one.set(&"title".to_variant(), &entry.title.to_variant());
-    one.set(
-        &"locked".to_variant(),
-        &text_or_empty(entry.locked.as_deref()).to_variant(),
-    );
+    locked_into(&mut one, entry.locked.as_ref());
     let anchor = match entry.anchor_shape {
         AnchorShape::Point => "point",
         AnchorShape::Box => "box",
@@ -967,9 +1000,14 @@ fn entry_dictionary(entry: &Entry) -> VarDictionary {
                 drawn.set(&"unit".to_variant(), &unit.to_variant());
                 drawn.set(&"display_unit".to_variant(), &display_unit.to_variant());
             }
-            ParameterShape::Choice { values, titles } => {
+            ParameterShape::Choice {
+                values,
+                titles,
+                locked,
+            } => {
                 drawn.set(&"values".to_variant(), &packed(values).to_variant());
                 drawn.set(&"titles".to_variant(), &packed(titles).to_variant());
+                choice_locks_into(&mut drawn, locked);
             }
             ParameterShape::Reference { kind } => {
                 drawn.set(&"kind".to_variant(), &kind.to_variant());

@@ -295,6 +295,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }
     }

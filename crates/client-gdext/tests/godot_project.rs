@@ -3312,6 +3312,8 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
             "recap_probation_ended/expected.response.json",
         ),
         ("view_built.jsonl", "view_built/expected.keyframe.jsonl"),
+        // M5's `study4b`: a Stake's study and a House's line as served (`tests/study_view.rs`).
+        ("view_study.jsonl", "view_study/expected.keyframe.jsonl"),
         (
             "list_templates_guided.json",
             "list_templates_guided/expected.response.json",
