@@ -736,7 +736,7 @@ fn the_fullest_stewards_draft_and_steward_answer_whole() {
             .map(|pointer| DraftPart {
                 pointer,
                 card: format!(
-                    "16.16, \"{}\"",
+                    "32.32, \"{}\"",
                     wide(MAX_DRAFT_CARD_CHARS.checked_sub(9).expect("a place"))
                 ),
                 line: wide(MAX_DRAFT_LINE_CHARS),

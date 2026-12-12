@@ -998,9 +998,21 @@ fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
         }
         1 => {
             if cards > 0 {
-                let copy = doctrine.cards[rng.below(cards)].clone();
-                let place = rng.below(cards + 1);
-                doctrine.cards.insert(place, copy);
+                // One card copied in, or, one time in four, copies up to the
+                // bound or one past it, so the walk reaches the bound whatever
+                // it is set at.
+                let copies = if rng.below(4) == 0 {
+                    (MAX_STEWARD_CARDS + rng.below(2))
+                        .saturating_sub(cards)
+                        .max(1)
+                } else {
+                    1
+                };
+                for _ in 0..copies {
+                    let copy = doctrine.cards[rng.below(cards)].clone();
+                    let place = rng.below(doctrine.cards.len() + 1);
+                    doctrine.cards.insert(place, copy);
+                }
             }
         }
         2 => {

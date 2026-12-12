@@ -63,6 +63,8 @@ section collects what lands, and the next tag's own pull request renames it to t
   `sentry.choice`). The briefing tells your seat how often its own fire hit its own last Push,
   and the beacon list each of your beacons' writ and the lines of the Proving Houses on its
   Build list.
+- **A doctrine holds up to 32 cards**, up from 16 (decisions-log item 331), so you can add cards
+  to a copy of Easy or Network; a doctrine file may be up to 48 KiB.
 
 ## 0.4.0-m4
 
