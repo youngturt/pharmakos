@@ -264,8 +264,9 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             "an empty pool past the bound",
             |d| {
                 let spare = play_card(steward_play::Play::GuardCore(steward_play::GuardCore {}));
-                // Sixteen cards counted, the pool's own and its two among
-                // them; then one empty pool, which counts as a card.
+                // The bound's cards counted (`MAX_STEWARD_CARDS`), the
+                // pool's own and its two among them; then one empty pool,
+                // which counts as a card.
                 d.cards.resize(MAX_STEWARD_CARDS - 2, spare);
                 let mut empty = d.cards[2].clone();
                 pool(&mut empty).cards.clear();
@@ -998,9 +999,21 @@ fn change_at_random(doctrine: &mut Doctrine, rng: &mut Seeded) {
         }
         1 => {
             if cards > 0 {
-                let copy = doctrine.cards[rng.below(cards)].clone();
-                let place = rng.below(cards + 1);
-                doctrine.cards.insert(place, copy);
+                // One card copied in, or, one time in four, copies up to the
+                // bound or one past it, so the walk reaches the bound whatever
+                // it is set at.
+                let copies = if rng.below(4) == 0 {
+                    (MAX_STEWARD_CARDS + rng.below(2))
+                        .saturating_sub(cards)
+                        .max(1)
+                } else {
+                    1
+                };
+                for _ in 0..copies {
+                    let copy = doctrine.cards[rng.below(cards)].clone();
+                    let place = rng.below(doctrine.cards.len() + 1);
+                    doctrine.cards.insert(place, copy);
+                }
             }
         }
         2 => {
@@ -1214,6 +1227,9 @@ fn only_the_typed_refusal_escapes() {
         }
     }
     assert!(taken > 0, "the walk takes some doctrines");
+    // The walk reaches the card bound whatever it is set at (arm 1 of
+    // `change_at_random`).
+    assert!(reached.contains("TooManyCards"), "{reached:?}");
     // The walk reaches nearly every refusal; the table above reaches all.
     assert!(reached.len() >= VARIANTS - 4, "{reached:?}");
 }

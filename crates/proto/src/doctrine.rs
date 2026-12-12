@@ -66,8 +66,10 @@ use crate::gp::v1::{
 /// The most cards a doctrine holds, every card counted: a pool's own card
 /// and each card in it.
 ///
-/// Settled at 16 by the owner at M2's close (decisions-log item 297 (3)).
-pub const MAX_STEWARD_CARDS: usize = 16;
+/// Settled at 16 by the owner at M2's close (decisions-log item 297 (3)), and
+/// raised to 32 by the owner on 2026-12-12 (decisions-log items 330 (11) and
+/// 331), so a player who starts from a shipped doctrine has room to add cards.
+pub const MAX_STEWARD_CARDS: usize = 32;
 
 /// The longest label a card may carry, in characters.
 pub const MAX_LABEL_CHARS: usize = 120;

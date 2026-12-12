@@ -366,7 +366,7 @@ fn steward_json(steward: &Steward) -> Result<Json, Error> {
 }
 
 /// A line or a span of a row as the wire's `uint32`: a doctrine holds at most
-/// 16 cards and a sentence a few hundred characters, so past it is a fault.
+/// 32 cards and a sentence a few hundred characters, so past it is a fault.
 fn wire_count(value: usize) -> Result<u32, Error> {
     u32::try_from(value).map_err(|_| {
         Error::internal(said!(

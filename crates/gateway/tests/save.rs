@@ -2123,7 +2123,9 @@ fn the_save_bound_is_the_matchs_own_and_is_printed_beside_its_saves() {
 /// written canonically and recorded as a save and `match.json` record it, fits
 /// `DOCTRINE_RECORD_BYTES` (S4's `seat1`): every label, the title and the note
 /// at their longest, of four-byte characters, which escape no smaller; and of
-/// quote marks, which a record escapes twice.
+/// quote marks, which a record escapes twice; the longest reading (the
+/// treasury's), and the one Sentry card and the one guns card a doctrine may
+/// hold, each machine with `MAX_GRADE_ROTES` rotes of the longest id.
 #[test]
 fn a_doctrine_record_fits_its_room() {
     use pharmakos_proto::doctrine::{
@@ -2133,23 +2135,48 @@ fn a_doctrine_record_fits_its_room() {
         let text = |chars: usize| wide.repeat(chars);
         let label = text(MAX_LABEL_CHARS);
         let when =
-            "\"when\": {\"kw_headroom\": {\"kw\": {\"op\": \"GE\", \"value\": -2147483648}}}";
-        let rote = |letter: &str| letter.repeat(pharmakos_proto::library::MAX_ID_BYTES);
-        let mut cards = vec![format!(
+            "\"when\": {\"treasury\": {\"dollars\": {\"op\": \"LT\", \"value\": -2147483648}}}";
+        // A machine's rotes at their widest: `MAX_GRADE_ROTES` rotes of the
+        // longest id, five at each grade, none twice.
+        let widest_rotes = || {
+            let mut listed = Vec::new();
+            for (grade, letters) in [
+                ("UNKEYED", "abcde"),
+                ("VOUCHED", "fghij"),
+                ("COMMISSIONED", "klmno"),
+            ] {
+                for letter in letters.chars() {
+                    listed.push(format!(
+                        "{{\"grade\": \"{grade}\", \"rote\": \"{}\"}}",
+                        letter
+                            .to_string()
+                            .repeat(pharmakos_proto::library::MAX_ID_BYTES)
+                    ));
+                }
+            }
+            assert_eq!(listed.len(), pharmakos_proto::doctrine::MAX_GRADE_ROTES);
+            listed.join(", ")
+        };
+        let rotes = widest_rotes();
+        // The one Sentry card and the one guns card a doctrine may hold, each at
+        // its widest: every gun, each with its rotes at their widest.
+        let sentry = format!(
             "{{\"label\": \"{label}\", {when}, \"play\": {{\"raise_sentry\": {{\"site\": \
-             {{\"kind\": \"CORE\"}}, \"rotes\": [{{\"grade\": \"UNKEYED\", \"rote\": \"{}\"}}, \
-             {{\"grade\": \"VOUCHED\", \"rote\": \"{}\"}}, {{\"grade\": \"COMMISSIONED\", \
-             \"rote\": \"{}\"}}]}}}}}}",
-            rote("a"),
-            rote("b"),
-            rote("c")
-        )];
+             {{\"kind\": \"CORE\"}}, \"rotes\": [{rotes}]}}}}}}"
+        );
+        let guns = format!(
+            "{{\"label\": \"{label}\", {when}, \"play\": {{\"arm_guns\": {{\"site\": \
+             {{\"kind\": \"CORE\"}}, \"guns\": [{{\"machine\": \"autocannon\", \"rotes\": \
+             [{rotes}]}}, {{\"machine\": \"mortar\", \"rotes\": [{rotes}]}}, {{\"machine\": \
+             \"core\", \"rotes\": [{rotes}]}}]}}}}}}"
+        );
+        let mut cards = vec![sentry, guns];
         cards.extend(vec![
             format!(
                 "{{\"label\": \"{label}\", {when}, \"play\": {{\"cover_vent\": {{\"choose\": \
                  {{\"kind\": \"BEST_WORTH_FOR_TIME\"}}}}}}}}"
             );
-            MAX_STEWARD_CARDS - 1
+            MAX_STEWARD_CARDS - 2
         ]);
         let doctrine: pharmakos_proto::gp::v1::Doctrine = pharmakos_proto::json::decode(&format!(
             "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"widest\", \"title\": \"{}\", \

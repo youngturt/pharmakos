@@ -223,7 +223,7 @@ pub const MAX_DRAFT_PARTS: usize = pharmakos_sim::interpreter::MAX_ROUTE_STEPS;
 pub const MAX_DRAFT_POINTER_BYTES: usize = pharmakos_verifier::MAX_POINTER_BYTES;
 
 /// The longest name of a part's card, in characters: a card's place, at most
-/// `16.16` ([`pharmakos_proto::doctrine::MAX_STEWARD_CARDS`] a list), and its
+/// `32.32` ([`pharmakos_proto::doctrine::MAX_STEWARD_CARDS`] a list), and its
 /// label quoted ([`pharmakos_proto::doctrine::card_name`]), each of the
 /// label's [`pharmakos_proto::doctrine::MAX_LABEL_CHARS`] characters written
 /// in at most two (a quote or a backslash, escaped).

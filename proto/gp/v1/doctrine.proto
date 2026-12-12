@@ -59,15 +59,15 @@
 // hold yet is passed over where a play installs rotes (M5's `study3`; see
 // `GradeRote`): the next row down is installed in its place.
 //
-// THE BOUNDS. At most 16 cards, every card counted, a pool's own card and
+// THE BOUNDS. At most 32 cards, every card counted, a pool's own card and
 // each card in it; a label of at most 120 characters and a title of at most
 // 64, each one line; a note of at most 2,000 characters. A line holds no
 // character a quote of a player's text escapes (the control characters, the
 // line and paragraph separators, the marks that reorder text and the
 // characters that hide it: `pharmakos_proto::json::grammar::HIDDEN`), and a
 // note holds none but the line break.
-// The card bound, 16, was settled by the owner at M2's close (decisions-log
-// item 297 (3)).
+// The card bound was settled at 16 by the owner at M2's close (decisions-log
+// item 297 (3)), and raised to 32 by the owner on 2026-12-12 (item 330 (11)).
 //
 // Fields are added, never renumbered or reused (AGENTS.md section 5). A new
 // reading or play takes the next number in its oneof.
