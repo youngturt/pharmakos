@@ -277,9 +277,14 @@ impl Surface {
     ///   the recap refuses as `INTERNAL`, naming the loss, rather than tell
     ///   the round before it.
     /// * **The shortfall**, only when one of the seat's own beacons was dark
-    ///   as the segment ended: `beacon_ids` names them, `b_NN`, ascending, and
-    ///   `kw` is the grid's own shed read at that segment end
-    ///   (`power::dark_load`'s `shed`; the same item).
+    ///   as the segment ended and their going dark sheds draw: `beacon_ids`
+    ///   names them, `b_NN`, ascending, and `kw` is the grid's own shed read
+    ///   at that segment end (`power::dark_load`'s `shed`; the same item).
+    ///   When it sheds nothing or less (the load left the beacons after the
+    ///   brownout shed them, and the revive margin holds them dark), the grid
+    ///   is short of nothing: no `shortfall` is told, and the prose names the
+    ///   beacons and the margin instead ([`strings::held_dark`]; decisions-log
+    ///   item 333).
     /// * **Why a step found nothing**: one sentence per distinct `step_failed`
     ///   the seat's playbook met in the segment, with how often, in the order
     ///   each first happened ([`strings::recap_step_failed`]): "3 matched,
@@ -377,26 +382,8 @@ impl Surface {
                 String::from("tally"),
                 own_tally(facts, seat, ended, &mut prose)?,
             ));
-            if let Some(dark) = facts.dark.iter().find(|dark| dark.seat == seat) {
-                let names: Vec<String> = dark
-                    .ordinals
-                    .iter()
-                    .copied()
-                    .map(pharmakos_sim::tables::own_beacon_name)
-                    .collect();
-                let kw = dark.shed.raw();
-                prose.push(' ');
-                prose.push_str(&strings::shortfall(&names, kw));
-                entries.push((
-                    String::from("shortfall"),
-                    Json::Object(vec![
-                        (String::from("kw"), Json::Number(kw.to_string())),
-                        (
-                            String::from("beacon_ids"),
-                            Json::Array(names.into_iter().map(Json::String).collect()),
-                        ),
-                    ]),
-                ));
+            if let Some(shortfall) = dark_lines(facts, host.world().rules(), seat, &mut prose) {
+                entries.push((String::from("shortfall"), shortfall));
             }
             failure_lines(facts, seat, &mut prose)?;
             let mut unkept = Vec::new();
@@ -2404,6 +2391,43 @@ fn settlement_of(
         return Ok(Some(Json::Object(settlement)));
     }
     Ok(None)
+}
+
+/// The calling seat's beacons dark at the segment's end, for
+/// [`Surface::get_recap`]: a sentence pushed onto `prose`, and the
+/// `shortfall` entry when their going dark sheds draw. When it sheds nothing
+/// or less (the load left them after the brownout shed them, and the revive
+/// margin holds them dark), the grid is short of nothing: the sentence names
+/// the margin ([`strings::held_dark`]) and no shortfall is told
+/// (decisions-log item 333). `None` too for a seat with no dark beacon.
+fn dark_lines(
+    facts: &RecapFacts,
+    rules: &pharmakos_sim::rules::RulesTable,
+    seat: SeatId,
+    prose: &mut String,
+) -> Option<Json> {
+    let dark = facts.dark.iter().find(|dark| dark.seat == seat)?;
+    let names: Vec<String> = dark
+        .ordinals
+        .iter()
+        .copied()
+        .map(pharmakos_sim::tables::own_beacon_name)
+        .collect();
+    let kw = dark.shed.raw();
+    prose.push(' ');
+    if kw <= 0 {
+        let margin = pharmakos_sim::power::PowerRules::of(rules).revive_margin;
+        prose.push_str(&strings::held_dark(&names, margin));
+        return None;
+    }
+    prose.push_str(&strings::shortfall(&names, kw));
+    Some(Json::Object(vec![
+        (String::from("kw"), Json::Number(kw.to_string())),
+        (
+            String::from("beacon_ids"),
+            Json::Array(names.into_iter().map(Json::String).collect()),
+        ),
+    ]))
 }
 
 /// Why `seat`'s steps found nothing in the segment, pushed onto `prose`: each

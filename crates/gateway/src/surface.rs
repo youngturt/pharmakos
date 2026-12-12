@@ -866,6 +866,8 @@ pub(crate) struct DarkAtEnd {
     /// The **shed kW**: the draw the brownout order took off the seat's grid
     /// net of the supply that went dark with it, the sim's own read
     /// ([`pharmakos_sim::power::dark_load`], [`pharmakos_sim::power::DarkLoad::shed`]).
+    /// Zero or less when the load has left the dark beacons since they were
+    /// shed and the revive margin still holds them dark: no shortfall.
     pub(crate) shed: Kw,
 }
 
@@ -5110,7 +5112,9 @@ fn name_guarantors(
 }
 
 /// Every seat's own living beacons that are dark as the world stands, by
-/// per-seat ordinal, with the kW their going dark shed: the seats in
+/// per-seat ordinal, with the kW their going dark sheds now (zero or less
+/// for beacons whose load has left them since the brownout shed them, which
+/// the revive margin still holds dark): the seats in
 /// ascending id and each seat's ordinals ascending, which is
 /// `gp.api.v1.Shortfall.beacon_ids`' order. A seat with no dark beacon is
 /// left out. A beacon that has died is not dark: it is gone, and the recap's
@@ -5178,17 +5182,12 @@ fn dark_beacons(world: &pharmakos_sim::world::World) -> Result<Vec<DarkAtEnd>, E
                         crate::error::engine(&refused)
                     ))
                 })?;
-            // The brownout order sheds a beacon only when that relieves the
-            // grid, so a seat with a dark beacon has shed something: a shed
-            // of nothing or less is the sim and this crate disagreeing about
-            // the grid, and is never told as a shortfall.
-            if shed.raw() <= 0 {
-                return Err(Error::internal(said!(
-                    "seat {} has a dark beacon and the grid's read says its brownout shed {} kW",
-                    seat.raw(),
-                    shed.raw()
-                )));
-            }
+            // A shed of nothing or less is the grid as the sim keeps it, not a
+            // disagreement: the brownout sheds a beacon only while that
+            // relieves the grid, but the load can leave a dark beacon after
+            // (its units killed), and the revive margin still holds it dark.
+            // The recap tells that apart from a shortfall
+            // (`surface::knowledge`'s `get_recap`).
             Ok(DarkAtEnd {
                 seat,
                 ordinals,

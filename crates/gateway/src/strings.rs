@@ -1971,6 +1971,25 @@ pub fn shortfall(beacon_ids: &[String], shed_kw: i32) -> String {
     )
 }
 
+/// The recap's line for a seat's beacons held dark by the revive margin
+/// alone: dark at the segment's end, though their going dark sheds nothing
+/// now (the load left them after the brownout shed them), so the grid is
+/// short of nothing and no shortfall is told (decisions-log item 333).
+/// `margin_kw` is `power.revive_margin_kw`.
+#[must_use]
+pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
+    let (verb, pronoun, names) = match beacon_ids.split_last() {
+        None => ("was", "it", String::from("none of your beacons")),
+        Some((last, [])) => ("was", "it", last.clone()),
+        Some((last, rest)) => ("were", "them", format!("{} and {last}", rest.join(", "))),
+    };
+    format!(
+        "When the segment ended, {names} {verb} dark, though lighting {pronoun} again would draw \
+         nothing from the grid: a dark beacon relights only once the grid, with it lit, has \
+         {margin_kw} kW spare."
+    )
+}
+
 /// `seats 0 and 1`, `seats 0, 1 and 2`.
 fn seats_prose(seats: &[u8]) -> String {
     let names: Vec<String> = seats.iter().map(u8::to_string).collect();
@@ -2374,7 +2393,7 @@ pub struct StudyEstimate {
 mod tests {
     use super::{
         ShotSight, briefing, capitalise, clock, count, event_text, failure_reason, feed_lost,
-        killing_shot_line, map_summary, no_recap, recap, recap_step_failed, settlement,
+        held_dark, killing_shot_line, map_summary, no_recap, recap, recap_step_failed, settlement,
         settlement_unbanded, shortfall, standing, step_failed, target_wait, target_waits_line,
     };
     use pharmakos_sim::events::{Event, EventKind};
@@ -3261,6 +3280,17 @@ mod tests {
             ),
             "When the segment ended, b_01, b_02 and b_04 were dark: draw outran supply, and the \
              brownout shed 12 kW."
+        );
+        assert_eq!(
+            held_dark(&[String::from("b_05")], 2),
+            "When the segment ended, b_05 was dark, though lighting it again would draw nothing \
+             from the grid: a dark beacon relights only once the grid, with it lit, has 2 kW spare."
+        );
+        assert_eq!(
+            held_dark(&[String::from("b_01"), String::from("b_05")], 2),
+            "When the segment ended, b_01 and b_05 were dark, though lighting them again would \
+             draw nothing from the grid: a dark beacon relights only once the grid, with it lit, \
+             has 2 kW spare."
         );
     }
 
