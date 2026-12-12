@@ -2380,6 +2380,58 @@ mod tests {
         }
     }
 
+    /// The gateway's own study pages, through their byte copy (M5's `study4b`): the wire's
+    /// lower-case names, the proof as decimal text and `countersigned` spelled out as false all
+    /// decode, a Lull's study carrying no Push facts and no run, and a Push's all three.
+    #[test]
+    fn the_gateway_s_study_pages_decode_as_sent() {
+        let text = include_str!("../../../godot/fixtures/view_study.jsonl");
+        let pages: Vec<Page> = text
+            .lines()
+            .map(|line| decode_page_text(line).expect("a get_view result"))
+            .collect();
+        let of = |page: &Page, id: &str| {
+            page.entities
+                .iter()
+                .find(|one| one.id == id)
+                .cloned()
+                .expect("in the page")
+        };
+        let [lull, push] = pages.as_slice() else {
+            panic!("two pages, not {}", pages.len());
+        };
+        assert_eq!(
+            of(lull, "b_00").study,
+            Some(Study {
+                run_ms: None,
+                standing: Standing::Online,
+                push: None,
+                proof: Vec::new(),
+            })
+        );
+        assert_eq!(
+            of(push, "b_00").study,
+            Some(Study {
+                run_ms: Some(250),
+                standing: Standing::Online,
+                push: Some(PushStudy {
+                    countersigned: false,
+                    book: Book::Due,
+                    challenges_passed: 0,
+                }),
+                proof: vec![BenchProof {
+                    line: StudyLine::Judgement,
+                    kept: 0,
+                    loose: 5,
+                }],
+            })
+        );
+        for page in [lull, push] {
+            assert_eq!(of(page, "s_1").line, Some(StudyLine::Judgement));
+            assert_eq!(of(page, "s_1").study, None);
+        }
+    }
+
     /// A Stake's study and a Proving House's line are carried as sent (M5's `study4`): the run,
     /// the standing as one state, the Push's three facts together, and each bench in the order
     /// sent, a figure past GDScript's integers among them.

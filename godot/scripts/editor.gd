@@ -383,6 +383,11 @@ var _rule_slots: Array = []
 ## drawn from, the submenus built from it, and the setting a number field is open for.
 var _visit_beacon := ""
 var _visit_drawn := ""
+## The beacon the panel's heading is of (M5's study4b): its id, empty for a heading of anything
+## else, and the gateway's sentence of it once `get_beacon` answers. The panel is drawn again
+## from the view each frame, so the run, the book and the challenges move while it is open.
+var _heading_id := ""
+var _heading_prose := ""
 ## The view's pip for the beacon the visit menu is open for (S4's slice 2): true only where the
 ## view sent `entered` true. Vouch is offered on it unless the text already vouches there.
 var _visit_entered := false
@@ -710,6 +715,7 @@ func refresh() -> void:
 func _process(_delta: float) -> void:
 	if bridge != null:
 		refresh()
+	_draw_heading()
 	_place_attack_marks()
 
 
@@ -887,6 +893,7 @@ func _own_structure_under(camera: Camera3D, at: Vector2) -> Dictionary:
 func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
 	var where: Vector3i = structure["at"]
 	_selector = ""
+	_heading_id = ""
 	_beacon_label.text = Strings.text("structure_heading", {"x": where.x, "y": where.y})
 	_menu_target = {"voxel": where}
 	_menu_targets = {}
@@ -923,6 +930,7 @@ func _vent_under(camera: Camera3D, at: Vector2) -> Dictionary:
 ## (the P6a finding). Alt only puts the description first.
 func _on_vent_clicked(vent: Dictionary, alt: bool, at: Vector2) -> void:
 	_selector = ""
+	_heading_id = ""
 	_beacon_label.text = Strings.text("feature_vent", {"x": vent.get("x", ""), "y": vent.get("y", "")})
 	_menu_target = {}
 	_menu_targets = {}
@@ -954,7 +962,9 @@ func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	# The click maps onto get_beacon through the beacon's `b_NN` id (t16a notes section B,
 	# "T19" (4)); its description heads the panel while the menu is open.
 	bridge.editor_describe_beacon(id)
-	_beacon_label.text = beacon_heading(beacon)
+	_heading_id = id
+	_heading_prose = ""
+	_beacon_label.text = beacon_panel(beacon, "")
 	# The target choice is in the menu every time (the P6a finding): this beacon, or a
 	# selector chosen when the step starts. Alt held pre-selects the nearest own beacon.
 	_selector = SELECTORS[0] if alt else ""
@@ -1003,10 +1013,30 @@ static func beacon_heading(beacon: Dictionary) -> String:
 		said = Strings.text("beacon_holdfast_guarantor", {"said": said})
 	elif beacon.has("guarantors"):
 		said = Strings.text("beacon_holdfast_ward", {"said": said, "guarantors": ", ".join(PackedStringArray(beacon["guarantors"]))})
-	# The House panel (M5's study4): a Stake's study as sent, each witness on its own line.
-	if beacon.has("study"):
-		said = "\n".join(PackedStringArray([said]) + Strings.study_lines(beacon["study"]))
 	return said
+
+
+## The beacon panel (M5's study4b): the beacon's heading with its holdfast, the gateway's sentence
+## of it when one came (`prose`, "" while none has), and a Stake's study as sent, each witness on
+## its own line. Every line is drawn from what was sent; nothing here works one out.
+static func beacon_panel(beacon: Dictionary, prose: String) -> String:
+	var lines := PackedStringArray([beacon_heading(beacon)])
+	if prose != "":
+		lines.append(prose)
+	if beacon.has("study"):
+		lines.append_array(Strings.study_lines(beacon["study"]))
+	return "\n".join(lines)
+
+
+## The panel of the beacon `_heading_id` names, as the view draws it now; nothing while the
+## heading is of anything else. A beacon the view no longer draws keeps its id's heading.
+func _draw_heading() -> void:
+	if _heading_id == "" or vista == null:
+		return
+	var beacon: Dictionary = vista.beacon_of(_heading_id)
+	var said := beacon_panel(beacon if not beacon.is_empty() else {"id": _heading_id}, _heading_prose)
+	if _beacon_label.text != said:
+		_beacon_label.text = said
 
 
 func _on_ground_clicked(at: Vector3i, where: Vector2) -> void:
@@ -1014,6 +1044,7 @@ func _on_ground_clicked(at: Vector3i, where: Vector2) -> void:
 	_menu_targets = {}
 	_menu_ghost_at = null
 	_selector = ""
+	_heading_id = ""
 	_beacon_label.text = ""
 	# The ghost for this click: the draft with a beacon patched in here, checked by QUICK.
 	var asked: bool = bridge.editor_preview_place(at)
@@ -1123,8 +1154,11 @@ func _draw_state(state: Dictionary) -> void:
 	_undo_button.disabled = depth is int and depth == 0
 	_undo_button.tooltip_text = "" if depth is int else Values.unreadable_text(Strings.text("value_undo_depth"), depth)
 	_new_button.disabled = not open
-	if state.get("beacon_prose", "") != "":
-		_beacon_label.text = String(state["beacon_prose"])
+	# The gateway's sentence of the beacon clicked joins its panel; the bridge drops it at the next
+	# click, so it is never another beacon's.
+	if _heading_id != "":
+		_heading_prose = String(state.get("beacon_prose", ""))
+		_draw_heading()
 	_draw_notes(state)
 	_draw_drafts(state.get("drafts", []))
 	_draw_route(state.get("route", {}), state.get("has_text", false), unchecked_text(state, "route"))
@@ -1826,8 +1860,8 @@ func _setting_row(settings: PopupMenu, which: int, setting: Dictionary) -> void:
 
 ## A choice's values in `menu`, as sent: each by its title (through `row`, a string-table row
 ## taking `{value}`, when one is named), the value held checked, and a value the gateway locked
-## (M5's study2; `locked` and `locks`, one per value) greyed with the lock's kind and reason as
-## its tooltip, never hidden. Whether a value is locked is the gateway's; the bridge refuses a
+## (M5's study2; `locked` and `locks`, one per value) greyed with its reason and its lock's kind
+## as its tooltip, never hidden. Whether a value is locked is the gateway's; the bridge refuses a
 ## pick of one too (`RuleEditRefusal::Locked`).
 static func fill_choice(menu: PopupMenu, chip: Dictionary, row: String) -> void:
 	var values: PackedStringArray = chip.get("values", PackedStringArray())
@@ -1844,7 +1878,7 @@ static func fill_choice(menu: PopupMenu, chip: Dictionary, row: String) -> void:
 		if reason != "":
 			var index := menu.get_item_index(which)
 			menu.set_item_disabled(index, true)
-			menu.set_item_tooltip(index, Strings.locked_text(reason, locks[which] if which < locks.size() else ""))
+			menu.set_item_tooltip(index, Strings.locked_tooltip(reason, locks[which] if which < locks.size() else ""))
 
 
 ## A setting's value now as the menu says it, in the gateway's words: a number's `value_text` in
@@ -1972,7 +2006,8 @@ func _entry(entry: Dictionary, which: int) -> Control:
 	if locked != "":
 		pick.disabled = true
 		var why := Label.new()
-		why.text = Strings.text("menu_entry_locked", {"locked": Strings.locked_text(locked, String(entry.get("lock", "")))})
+		why.text = Strings.text("menu_entry_locked", {"locked": locked})
+		pick.tooltip_text = Strings.locked_tooltip(locked, String(entry.get("lock", "")))
 		why.accessibility_name = why.text
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		why.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)

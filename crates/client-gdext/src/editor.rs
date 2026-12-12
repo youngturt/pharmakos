@@ -843,7 +843,8 @@ pub enum RuleEditRefusal {
     NotInRule,
     /// No family, predicate, mandate, blueprint, setting, target or name at that index.
     NoSuchEntry,
-    /// The gateway locked the entry or its family: its reason is drawn beside it.
+    /// The gateway locked the entry, its family or the choice's value: its reason is drawn
+    /// beside it (a value's as its tooltip).
     Locked,
     /// No detail of that beacon is on hand: none was read, it was another beacon's, or its
     /// read was refused.
@@ -2171,13 +2172,16 @@ impl Editor {
     /// Ask the gateway about one beacon, for the map menu's heading
     /// (`skeleton-plan-t16a-notes.md` section B, "T19" (4): a click maps onto `get_beacon`
     /// through the beacon's `b_NN` id).
+    ///
+    /// What was said of the beacon clicked before goes at once, even when the door is shut and
+    /// nothing is asked: it is another beacon's (M5's `study4b`).
     pub fn describe_beacon(&mut self, id: &str) {
-        if self.shut_to_asks() {
-            return;
-        }
         self.beacon_prose.clear();
         self.beacon = None;
         self.beacon_failed = None;
+        if self.shut_to_asks() {
+            return;
+        }
         self.queue.retain(|job| !matches!(job, Job::Beacon { .. }));
         self.queue.push_back(Job::Beacon { id: id.to_owned() });
         self.touch();
@@ -2586,7 +2590,8 @@ impl Editor {
     /// # Errors
     ///
     /// A [`RuleEditRefusal`], said on the status line, as for [`Editor::set_number_text`], and
-    /// for a value the chip does not list, a value text that is not JSON, or a chip naming no op.
+    /// for a value the chip does not list, a value the gateway locked, a value text that is not
+    /// JSON, or a chip naming no op.
     pub fn choose(
         &mut self,
         chip: usize,
@@ -3459,8 +3464,8 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// As [`Editor::change_setting_number_text`], and for a value the setting does not list or
-    /// one that is not JSON.
+    /// As [`Editor::change_setting_number_text`], and for a value the setting does not list, one
+    /// the gateway locked, or one that is not JSON.
     pub fn change_setting_choice(
         &mut self,
         beacon: &str,
@@ -6559,8 +6564,8 @@ impl Editor {
     /// # Errors
     ///
     /// A [`RuleEditRefusal`], said on the status line, asking nothing: the Steward takes no
-    /// edit now or was redrawn since, no such chip or value, a value it holds already, a value
-    /// text that is not JSON, or a chip naming no op.
+    /// edit now or was redrawn since, no such chip or value, a value the gateway locked, a value
+    /// it holds already, a value text that is not JSON, or a chip naming no op.
     pub fn steward_choose(
         &mut self,
         chip: usize,
@@ -10257,6 +10262,106 @@ mod tests {
             OwnSteward::Read(list) => list.clone(),
             other => panic!("no Steward on screen: {other:?}"),
         }
+    }
+
+    /// Locks value `which` of a choice as the gateway would (M5's `study4b`).
+    fn lock_value(editor: &mut ChipEditor, which: usize) {
+        let ChipEditor::Choice { values, locked, .. } = editor else {
+            panic!("a choice: {editor:?}");
+        };
+        locked.resize(values.len(), None);
+        *locked.get_mut(which).expect("a listed value") = Some(rule_list::Locked {
+            lock: rule_list::Lock::Alg,
+            reason: "needs the alg Clear blast".to_owned(),
+        });
+    }
+
+    /// **A locked value is never composed** (M5's `study4b`, decisions-log item 329 (4)): a
+    /// rule chip, a beacon's setting and a Steward's chip each refuse a pick of a value the
+    /// gateway locked, asking nothing, and still take an open one.
+    #[test]
+    fn a_locked_value_is_refused_on_every_choice_and_an_open_one_taken() {
+        let mut editor = rendered(EXPAND_EAST);
+        let (priority, revision, at) = drawn(&editor, "/initial/priority");
+        lock_value(
+            &mut editor
+                .rule_list
+                .chips
+                .get_mut(priority)
+                .expect("the chip")
+                .editor,
+            1,
+        );
+        assert_eq!(
+            editor.choose(priority, revision, &at, 1),
+            Err(RuleEditRefusal::Locked)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(editor.choose(priority, revision, &at, 2), Ok(()));
+        assert!(editor.next_call(false).is_some(), "the open value's patch");
+
+        let mut editor = visit_editor();
+        let setting = setting_named(&editor, "/build/rebuild_destroyed");
+        lock_value(
+            &mut editor
+                .beacon
+                .as_mut()
+                .and_then(|detail| detail.settings.get_mut(setting.0))
+                .expect("the setting")
+                .editor,
+            0,
+        );
+        assert_eq!(
+            editor.change_setting_choice("b_00", setting.0, &setting.1, 0),
+            Err(RuleEditRefusal::Locked)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+        assert_eq!(
+            editor.change_setting_choice("b_00", setting.0, &setting.1, 1),
+            Ok(())
+        );
+
+        let mut editor = with_steward();
+        let rendering = editor.steward_rendering();
+        let pointer = "/cards/6/play/cover_seam/choose/kind";
+        let kind = steward_on_screen(&editor)
+            .chips
+            .iter()
+            .position(|chip| chip.pointer == pointer)
+            .expect("the chooser");
+        let OwnSteward::Read(list) = &mut editor.own_steward else {
+            panic!("no Steward on screen");
+        };
+        lock_value(&mut list.chips.get_mut(kind).expect("the chip").editor, 1);
+        assert_eq!(
+            editor.steward_choose(kind, rendering, pointer, 1),
+            Err(RuleEditRefusal::Locked)
+        );
+        assert!(editor.next_call(false).is_none(), "nothing asked");
+    }
+
+    /// **A click's heading is the beacon clicked** (M5's `study4b`): what the gateway said of
+    /// the last beacon goes at the next click, even when the door is shut and nothing is asked.
+    #[test]
+    fn a_shut_door_keeps_no_other_beacons_prose() {
+        let mut editor = loaded(EXPAND_EAST);
+        drain_checks(&mut editor);
+        editor.describe_beacon("b_00");
+        let _ = editor.next_call(false).expect("get_beacon");
+        editor
+            .answered(Ok(&read(
+                r#"{"prose":"Yours.","mandate":"build","settings":[]}"#,
+            )))
+            .expect("reads");
+        assert_eq!(editor.beacon_prose(), "Yours.");
+        editor.door = Door::Push;
+        editor.describe_beacon("b_01");
+        assert_eq!(editor.beacon_prose(), "");
+        assert!(editor.beacon_detail().is_none());
+        assert!(
+            editor.next_call(false).is_none(),
+            "nothing asked through a shut door"
+        );
     }
 
     /// A `patch_doctrine` answer: the fixture's Steward, its fingerprint `fingerprint`, and

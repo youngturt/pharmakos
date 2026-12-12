@@ -278,19 +278,25 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    bridge's `study` and `line` keys (`study_dictionary`: the run as `pacer.rs`'s `clock_text`
    draws it, a unit conversion for drawing as `yaw_of` is, and each bench's kept and loose proof
    as the decimal text of what was sent, so no figure is converted); `vista.gd`'s `_set_study`,
-   `book_badge`, `study_of`, `BOOK_COLOURS`, `BOOK_LIFT` and `BOOK_SIZE` (the book badge, drawn
-   from the book's name as sent, in a Push only because the view sends a book in a Push only),
-   a Proving House's name drawn with its line (`structure_line`) and `_same_look`'s redraw on a
-   change of line, and `beacons()`' `study` key; `strings.gd`'s `study_lines`, the House panel's
-   one line a fact, each witness on its own, and `locked_text`, a lock's kind beside its reason;
-   `editor.gd`'s `beacon_heading` with the study's lines, `fill_choice`, which draws a choice's
-   values as sent and greys a locked one with its lock's kind and reason and hides none, and the
-   entry list's and `condition_picker.gd`'s lock kinds; `rule_list.rs`'s `Lock`, `Locked` (with
+   `book_badge`, `study_of`, `beacon_of`, `BOOK_COLOURS`, `BOOK_LIFT` and `BOOK_SIZE` (the book
+   badge, drawn from the book's name as sent, in a Push only because the view sends a book in a
+   Push only), a Proving House's name drawn with its line (`structure_line`) and `_same_look`'s
+   redraw on a change of line, and `beacons()`' `study` key; `strings.gd`'s `study_lines`, the
+   panel's one line a fact, each witness on its own, and `locked_tooltip`, a lock's reason with
+   its kind on a line of its own; `editor.gd`'s `beacon_panel` (the beacon's heading, the
+   gateway's sentence of it and the study's lines, in that order) and `_draw_heading`, which
+   draws it again each frame from `beacon_of` while the panel is of that beacon and no other,
+   `fill_choice`, which draws a choice's values as sent and greys a locked one with its reason
+   and its lock's kind as its tooltip and hides none, and the entry list's and
+   `condition_picker.gd`'s lock tooltips; `rule_list.rs`'s `Lock`, `Locked` (with
    `Locked::of_wire`) and `choice_locks`, with their refusals (a locked value the choice does not
    list, one locked twice or out of the values' order, a lock with no reason, no lock or one this
    build has no name for), carried on `ChipEditor::Choice`, `ParameterShape::Choice` and a
    vocabulary entry and family; `editor_view.rs`'s `locked_into`, `locked_words` and
    `choice_locks_into` (the `lock`, `locked` and `locks` keys, `""` for open); `editor.rs`'s
    refusal to compose a pick of a locked value (`RuleEditRefusal::Locked`, as for a locked
-   entry); and the check `client_check.gd`'s `_check_a_stakes_study`, whether a value is locked,
-   what a Stake's study holds and what the recap says of it being the gateway's.
+   entry) and `describe_beacon`'s drop of what was said of the beacon clicked before, even
+   through a shut door; and the check `client_check.gd`'s `_check_a_stakes_study`, with the
+   gateway's own study pages (`godot/fixtures/view_study.jsonl`) through the bridge, whether a
+   value is locked, what a Stake's study holds and what the recap says of it being the
+   gateway's.

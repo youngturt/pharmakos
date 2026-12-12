@@ -324,11 +324,13 @@ no fog is told all of it. The sim keeps no count of challenges passed, so the ga
 from `challenge_passed`, at the seat's Stake standing at each one's place, from the start of each
 Push; the count is not saved, since a sealed save's Push is played again from its start. *As
 drawn by M5's `study4b` (decisions-log item 329):* the editor's beacon panel draws a Stake's
-study under its holdfast, one line a fact as sent: the run (as `m:ss`, or never online), the
-log, the network, and in a Push the countersign, the Ledger's book and the challenges passed,
-then each bench's kept and loose proof; outside a Push it says those three are told in a Push.
-The vista draws the book as a badge above the holdfast marks in a Push, hollow while no clean
-book is due, lit while one is due, red once marked, and names a Proving House with its line.
+study under its heading and the gateway's sentence of it, one line a fact as sent: its time
+online (the run, as `m:ss`, or never), the log, the network, and in a Push the countersign, the
+Ledger's book and the challenges passed, then each bench's kept and loose proof; outside a Push
+it says those three are told in a Push. The panel is drawn again from the view each frame while
+it is open. The vista draws the book as a badge above the holdfast marks in a Push, hollow while
+no clean book is due, lit while one is due, red once there is a mark against it, and names a
+Proving House with its line.
 
 ### 3.4 Marks against a Stake
 
@@ -650,8 +652,9 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   and the kin tag), and each choice is built with its locks in one pass. A reading the machine's
   level does not read stays hidden (decisions-log item 299), and the grade lock stays the rote's
   per-grade prose (3.1; `holdfast.md` section 13). The gateway sends each locked value in
-  `EnumShape.locked`, and from `study4b` the client draws each locked value greyed with its
-  lock's kind and reason, never hidden, and composes no pick of one (decisions-log item 329).
+  `EnumShape.locked`, and from `study4b` the client draws each locked value greyed, its reason
+  and its lock's kind its tooltip, never hidden, and composes no pick of one (decisions-log item
+  329).
 - **Lock kinds.** Every lock in the vocabulary says its kind beside its reason (`gp.api.v1.Lock`):
   stage ("from S6"), not here (a slot that never takes the word, the verifier's own sentence),
   licence (the Resonance Spire's, and on a chip the kin tag's) and alg.

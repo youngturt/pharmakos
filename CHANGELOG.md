@@ -38,9 +38,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   build. The Ledger warns of a Proving House planned at a Stake with no hand vouch and no surety
   that your playbook does not vouch for or cover by an underwrite (`W0510`, with a Fix that
   vouches first) or at a new Stake (`W0511`). Reports are verifier `0.1.0-s4.13`.
-- **Locks say their kind** (decisions-log item 329): a locked word or value says which lock
-  holds it (later, not here, a licence or an alg) beside its reason, and a choice greys a value
-  you cannot pick yet, with its reason, rather than offering it.
+- **Locks say their kind** (decisions-log item 329): hovering a locked word or value says which
+  lock holds it (a later stage, not in this place, a licence or an alg) under its reason, and a
+  choice greys a value you cannot pick yet, with its reason, rather than offering it.
 - **Your Stakes' study in the view and the recap** (decisions-log item 328): the gateway tells
   you, for each of your Stakes that studies, its run, whether it is online and whether the
   network witnesses it, and in a Push its countersign, its book and the challenges its guns

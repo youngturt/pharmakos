@@ -130,8 +130,8 @@ const PIP_COLOUR := Color(0.40, 1.0, 0.55)
 ## PLACEHOLDER: the surety's badge and line colour — OWNER, at M4's demo.
 const SURETY_COLOUR := Color(0.95, 0.55, 1.0)
 const SURETY_LINE_COLOUR := Color(0.95, 0.55, 1.0, 0.75)
-## The Ledger's book on a Stake of the viewer's own in a Push (M5's study4; study.md, section
-## 3.3), a flat slab above the holdfast marks: hollow while no clean book is due, lit while one
+## The Ledger's book on a Stake whose study the view sent, in a Push (M5's study4; study.md,
+## section 3.3: its own seat's, or every seat's to a spectator with no fog), a flat slab above the holdfast marks: hollow while no clean book is due, lit while one
 ## is due, and in the marked colour once marked (M6's). Each colour names a book the view sends
 ## by name, and nothing here works one out.
 ## PLACEHOLDER: the book badge's look and colours — OWNER, at M5's demo.
@@ -322,19 +322,29 @@ func marker_count() -> int:
 ## middle of the marker in the world, for the editor to pick by screen distance; and its
 ## holdfast as the view sent it, `grade`, `pressed`, `entered`, `underwritten` and `guarantors`,
 ## each only where sent (S4's slice 2; M4's surety), which is how the editor knows a Stake's
-## words and which presses to offer.
+## words and which presses to offer; and `study`, a Stake's study as sent, where sent (M5's
+## study4b).
 func beacons() -> Array:
 	var out := []
 	for id in _markers:
-		var marker: Dictionary = _markers[id]
-		if marker["kind"] == "beacon":
-			var node: Node3D = marker["node"]
-			var beacon := {"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
-			beacon.merge(marker["holdfast"])
-			if not (marker["study"] as Dictionary).is_empty():
-				beacon["study"] = (marker["study"] as Dictionary).duplicate(true)
+		var beacon := beacon_of(id)
+		if not beacon.is_empty():
 			out.append(beacon)
 	return out
+
+
+## One beacon as `beacons()` lists it, now; empty when the view draws no beacon by that id. The
+## editor's beacon panel reads it each frame, so what it says follows the view (M5's study4b).
+func beacon_of(id: String) -> Dictionary:
+	if not _markers.has(id) or _markers[id]["kind"] != "beacon":
+		return {}
+	var marker: Dictionary = _markers[id]
+	var node: Node3D = marker["node"]
+	var beacon := {"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
+	beacon.merge(marker["holdfast"])
+	if not (marker["study"] as Dictionary).is_empty():
+		beacon["study"] = (marker["study"] as Dictionary).duplicate(true)
+	return beacon
 
 
 ## The structures drawn, neither a ruin nor a wall among them: a wall is ground, which the

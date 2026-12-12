@@ -196,7 +196,9 @@ pub struct Vocabulary {
 /// [`BridgeError::Schema`] when the answer is not a `GetVocabularyResponse`, and
 /// [`BridgeError::Rpc`] for a choice whose titles do not pair with its values one for one (S3's
 /// `fixq-c`, fix pass 1: a choice drawn with a title short would draw a value's JSON, or the
-/// wrong words beside a value): the picker's line says why.
+/// wrong words beside a value), for a lock out of its shape (a reason with no lock this build
+/// names, a lock with no reason, or a choice's lock on a value it does not list, twice or out
+/// of order; M5's `study4b`): the picker's line says why.
 pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
     let (answer, _) = split_footer(result);
     let canonical = enums::canonical("gp.api.v1.GetVocabularyResponse", &answer);

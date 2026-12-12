@@ -1674,27 +1674,39 @@ func _check_a_cable_is_a_ribbon_over_the_ground(vista: Node3D, failures: Array[S
 	vista.take_view({"entities": []})
 
 
-## A Stake's holdfast (S4's slice 2), drawn as the view sent it: the grade in force as a lit mark
-## on every beacon, the hollow mark where a pressed grade was sent, the pip where `entered` is
-## true; the heading says it in the string table's words; and Visit & change offers Vouch only
-## where the pip was sent, its click sending one visit whose one row is the press.
-## **A gun's danger area** (decisions-log item 307): a mortar the view sends a reach and a
-## blast for is drawn as a sphere of the reach and a shell the blast further out, a core with the
-## reach alone, and a structure the view sends none for with none; a reach the next view widens is
-## redrawn as one area of the new size, and one it drops is taken away. A planned gun's area is
-## three circles at the reach, three more at the reach and blast where its blueprint has a blast,
-## and nothing without a reach, and Build's drawing of a planned mortar reaches as far as both.
-## Install a rote's line says the grades a rote spares the seat's own units at, as sent, under the
-## rote's title in the list.
-## A Stake's study as the view sends it (M5's study4): the House panel's lines, each witness on
-## its own line and each as sent; the book badge drawn in a Push and redrawn or taken away as the
-## view changes; a Proving House named with its line; a choice's locked value greyed with its
-## lock's kind and reason; and the recap's study sentence drawn whole, as the gateway wrote it.
+## A Stake's study as the view sends it (M5's study4b): the gateway's own study pages, through
+## the bridge, handed to GDScript with every key the panel reads; the House panel's lines, each
+## witness on its own line and each as sent, in a Lull, in a Push and for an online Stake, with
+## the gateway's sentence between the heading and the study and drawn again as the view changes;
+## the book badge drawn in a Push and redrawn or taken away as the view changes; a Proving House
+## named with its line; and a choice's locked value greyed with its reason and its lock's kind,
+## never hidden, on a chip and in a setting's submenu alike.
 func _check_a_stakes_study(editor: CanvasLayer, failures: Array[String]) -> void:
 	var vista: Node3D = editor.vista
+	# The gateway's own pages (`tests/golden/gateway/view_study/`), through the bridge.
+	# Its chunks are left out, so the opening keyframe's ground goes first, as the ring shot's does.
+	vista.configure()
+	for line in FileAccess.get_file_as_string("res://fixtures/view_keyframe.jsonl").split("
+", false):
+		vista.bridge.view_apply(line)
+	var told := []
+	for line in FileAccess.get_file_as_string("res://fixtures/view_study.jsonl").split("\n", false):
+		var page: Dictionary = vista.bridge.view_apply(line)
+		var by_id := {}
+		for entity in page.get("entities", []):
+			by_id[String(entity["id"])] = entity
+		told.append(by_id)
+	var sent_lull := {"standing": "online", "proof": []}
+	var sent_push := {"run": "0:00", "standing": "online", "countersigned": false, "book": "due", "challenges_passed": 0, "proof": [{"line": "judgement", "kept": "0", "loose": "5"}]}
+	if told.size() != 2 or told[0].get("b_00", {}).get("study") != sent_lull or told[1].get("b_00", {}).get("study") != sent_push:
+		failures.append("the study: the bridge hands over %s" % [told.map(func(page: Dictionary) -> Variant: return page.get("b_00", {}).get("study"))])
+	for page in told:
+		if String(page.get("s_1", {}).get("line", "")) != "judgement" or page.get("s_1", {}).has("study") or page.get("b_00", {}).has("line"):
+			failures.append("the study: the House and the core are handed over as %s and %s" % [page.get("s_1"), page.get("b_00")])
 	var look := {"shape": "block", "x": 2, "y": 2, "z": 2}
 	var in_push := {"run": "3:12", "standing": "witnessed", "countersigned": false, "book": "due", "challenges_passed": 2, "proof": [{"line": "judgement", "kept": "40", "loose": "5"}]}
 	var in_lull := {"standing": "offline", "proof": []}
+	var online := {"run": "0:05", "standing": "online", "countersigned": true, "book": "not_yet", "challenges_passed": 0, "proof": [{"line": "kin", "kept": "0", "loose": "18446744073709551615"}]}
 	var view := func(first: Dictionary) -> Dictionary:
 		var core := {"id": "b_00", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(40, 40, 30), "title": "Beacon", "grade": "unkeyed"}
 		if not first.is_empty():
@@ -1702,6 +1714,7 @@ func _check_a_stakes_study(editor: CanvasLayer, failures: Array[String]) -> void
 		return {"entities": [
 			core,
 			{"id": "b_01", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(60, 40, 30), "title": "Beacon", "grade": "unkeyed", "study": in_lull},
+			{"id": "b_02", "kind": "beacon", "subtype": "", "owner": vista.my_seat, "at": Vector3i(80, 40, 30), "title": "Beacon", "grade": "unkeyed", "study": online},
 			{"id": "s_house", "kind": "structure", "subtype": "proving_house", "owner": vista.my_seat, "at": Vector3i(44, 40, 30), "title": "Proving House", "look": look, "line": "judgement"},
 		]}
 	var badge := func(id: String) -> String:
@@ -1714,55 +1727,92 @@ func _check_a_stakes_study(editor: CanvasLayer, failures: Array[String]) -> void
 	var due := "%s %s" % [vista.BOOK_COLOURS["due"], snappedf(vista.HOLDFAST_LIFT + vista.BOOK_LIFT, 0.01)]
 	if badge.call("b_00") != due or badge.call("b_01") != "" or vista.study_of("b_00") != in_push:
 		failures.append("the study: b_00's book is drawn `%s`, not `%s`, b_01's `%s` (none in a Lull), and kept %s" % [badge.call("b_00"), due, badge.call("b_01"), vista.study_of("b_00")])
+	var hollow: Color = vista.BOOK_COLOURS["not_yet"]
+	hollow.a = vista.HOLLOW_ALPHA
+	var not_yet := "%s %s" % [hollow, snappedf(vista.HOLDFAST_LIFT + vista.BOOK_LIFT, 0.01)]
+	if badge.call("b_02") != not_yet:
+		failures.append("the study: a book not yet due is drawn `%s`, not `%s`" % [badge.call("b_02"), not_yet])
 	var house: Node = vista.marker_node("s_house").get_node_or_null("Name")
 	var named := Strings.text("structure_line", {"title": "Proving House", "line": Strings.text("study_line_judgement")})
 	if house == null or (house as Label3D).text != named:
 		failures.append("the study: the Proving House is named `%s`, not `%s`" % [(house as Label3D).text if house != null else "nothing", named])
-	# The House panel, as `beacons()` hands the Stake to the editor; each line built here from the
-	# string table's rows, not through the panel's own helper.
-	var listed := {}
-	for one in vista.beacons():
-		listed[String(one["id"])] = one
-	var heading := Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_00"}), "grade": Strings.text("holdfast_grade_unkeyed")})
-	var push_lines := [heading, Strings.text("study_run", {"run": "3:12"}), Strings.text("study_log_online"), Strings.text("study_network_witnessed"), Strings.text("study_not_countersigned"), Strings.text("study_book_due"), Strings.text("study_challenges", {"count": 2}), Strings.text("study_bench", {"line": Strings.text("study_line_judgement"), "kept": "40", "loose": "5"})]
-	if not listed.has("b_00") or EditorPanel.beacon_heading(listed["b_00"]) != "\n".join(PackedStringArray(push_lines)):
-		failures.append("the study: the panel says `%s`" % [EditorPanel.beacon_heading(listed.get("b_00", {}))])
-	var lull_heading := Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": "b_01"}), "grade": Strings.text("holdfast_grade_unkeyed")})
-	var lull_lines := [lull_heading, Strings.text("study_never_online"), Strings.text("study_log_offline"), Strings.text("study_network_unwitnessed"), Strings.text("study_push_only"), Strings.text("study_no_bench")]
-	if not listed.has("b_01") or EditorPanel.beacon_heading(listed["b_01"]) != "\n".join(PackedStringArray(lull_lines)):
-		failures.append("the study: an offline Stake's panel says `%s`" % [EditorPanel.beacon_heading(listed.get("b_01", {}))])
-	# A marked book redraws the badge; a study the view dropped takes it away.
+	# The House panel, as `beacon_of()` hands the Stake to the editor; each line built here from
+	# the string table's rows, not through the panel's own helper.
+	var headed := func(id: String) -> String:
+		return Strings.text("beacon_holdfast", {"heading": Strings.text("beacon_heading", {"id": id}), "grade": Strings.text("holdfast_grade_unkeyed")})
+	var push_study := [Strings.text("study_run", {"run": "3:12"}), Strings.text("study_log_online"), Strings.text("study_network_witnessed"), Strings.text("study_not_countersigned"), Strings.text("study_book_due"), Strings.text("study_challenges", {"count": 2}), Strings.text("study_bench", {"line": Strings.text("study_line_judgement"), "kept": "40", "loose": "5"})]
+	var cases := [
+		["b_00", "", [headed.call("b_00")] + push_study],
+		["b_00", "Yours.", [headed.call("b_00"), "Yours."] + push_study],
+		["b_01", "", [headed.call("b_01"), Strings.text("study_never_online"), Strings.text("study_log_offline"), Strings.text("study_network_unwitnessed"), Strings.text("study_push_only"), Strings.text("study_no_bench")]],
+		["b_02", "", [headed.call("b_02"), Strings.text("study_run", {"run": "0:05"}), Strings.text("study_log_online"), Strings.text("study_network_unwitnessed"), Strings.text("study_countersigned"), Strings.text("study_book_not_yet"), Strings.text("study_challenges", {"count": 0}), Strings.text("study_bench", {"line": Strings.text("study_line_kin"), "kept": "0", "loose": "18446744073709551615"})]],
+	]
+	for one in cases:
+		var panel := EditorPanel.beacon_panel(vista.beacon_of(one[0]), one[1])
+		if panel != "\n".join(PackedStringArray(one[2])):
+			failures.append("the study: %s's panel with `%s` says `%s`" % [one[0], one[1], panel])
+	# The open panel follows the view: a marked book is said at the next frame's drawing, and its
+	# badge redrawn.
+	editor._heading_id = "b_00"
+	editor._heading_prose = "Yours."
+	editor._draw_heading()
 	var marked := in_push.duplicate(true)
 	marked["book"] = "marked"
 	vista.take_view(view.call(marked))
 	vista.settle_markers()
+	editor._draw_heading()
+	var marked_panel := "\n".join(PackedStringArray([headed.call("b_00"), "Yours."] + push_study)).replace(Strings.text("study_book_due"), Strings.text("study_book_marked"))
+	if editor._beacon_label.text != marked_panel:
+		failures.append("the study: the open panel says `%s` once the book is marked" % editor._beacon_label.text)
+	editor._heading_id = ""
+	editor._heading_prose = ""
 	var marked_drawn := "%s %s" % [vista.BOOK_COLOURS["marked"], snappedf(vista.HOLDFAST_LIFT + vista.BOOK_LIFT, 0.01)]
 	var books: int = vista.marker_node("b_00").get_children().filter(func(child: Node) -> bool: return String(child.name).begins_with("Book")).size()
 	if badge.call("b_00") != marked_drawn or books != 1:
 		failures.append("the study: a marked book is drawn `%s` in %d badges, not `%s` in one" % [badge.call("b_00"), books, marked_drawn])
 	vista.take_view(view.call({}))
 	vista.settle_markers()
-	if badge.call("b_00") != "" or not vista.study_of("b_00").is_empty():
+	if badge.call("b_00") != "" or not vista.study_of("b_00").is_empty() or vista.beacon_of("b_00").has("study"):
 		failures.append("the study: a study the view dropped still draws `%s`" % badge.call("b_00"))
 	if vista.book_badge("unnamed") != null:
 		failures.append("the study: a book this build has no colour for is drawn")
 	vista.take_view({"entities": []})
 	vista.settle_markers()
-	# A choice's locked value: greyed, its lock's kind and reason its tooltip, never hidden.
-	var menu := PopupMenu.new()
-	EditorPanel.fill_choice(menu, {"values": PackedStringArray(["\"A\"", "\"B\""]), "titles": PackedStringArray(["a", "b"]), "locked": PackedStringArray(["", "needs the alg Clear blast"]), "locks": PackedStringArray(["", "alg"]), "value_json": "\"A\""}, "")
-	var reason := Strings.text("lock_alg", {"locked": "needs the alg Clear blast"})
-	if menu.item_count != 2 or menu.is_item_disabled(0) or not menu.is_item_checked(0) or not menu.is_item_disabled(1) or menu.get_item_tooltip(1) != reason or menu.get_item_text(1) != Strings.text("choice_locked", {"title": "b"}):
-		failures.append("the study: a locked choice is drawn %d items, the second `%s` disabled %s, its tooltip `%s`" % [menu.item_count, menu.get_item_text(1) if menu.item_count > 1 else "", menu.is_item_disabled(1) if menu.item_count > 1 else false, menu.get_item_tooltip(1) if menu.item_count > 1 else ""])
-	menu.free()
-	if Strings.locked_text("from S6", "") != "from S6" or Strings.locked_text("from S6", "stage") != Strings.text("lock_stage", {"locked": "from S6"}):
-		failures.append("the study: a lock's words are `%s` and `%s`" % [Strings.locked_text("from S6", ""), Strings.locked_text("from S6", "stage")])
-	# The recap's study lines are the gateway's prose, drawn whole.
-	var prose := "The Ledger entered 25 proof on the judgement line: not enough for a step yet."
-	if not Lobby.recap_text_of({"round": 2, "prose": prose}).contains(prose):
-		failures.append("the study: the recap draws `%s`" % Lobby.recap_text_of({"round": 2, "prose": prose}))
+	# A choice's locked value: greyed, its reason and its lock's kind its tooltip, never hidden,
+	# each value's id its index, on a chip and in a setting's submenu (the held value locked).
+	var reason := "needs the alg Clear blast"
+	var tooltip := "%s\n%s" % [reason, Strings.text("lock_alg")]
+	for row in ["", "menu_setting_value"]:
+		var menu := PopupMenu.new()
+		var locked_at := 1 if row == "" else 0
+		var locked := PackedStringArray(["", ""])
+		var locks := PackedStringArray(["", ""])
+		locked[locked_at] = reason
+		locks[locked_at] = "alg"
+		EditorPanel.fill_choice(menu, {"values": PackedStringArray(["\"A\"", "\"B\""]), "titles": PackedStringArray(["a", "b"]), "locked": locked, "locks": locks, "value_json": "\"A\""}, row)
+		var title := "b" if locked_at == 1 else "a"
+		if row != "":
+			title = Strings.text(row, {"value": title})
+		var drawn := [menu.item_count, menu.get_item_id(0), menu.get_item_id(1), menu.is_item_checked(0), menu.is_item_disabled(locked_at), menu.is_item_disabled(1 - locked_at), menu.get_item_tooltip(locked_at), menu.get_item_text(locked_at)]
+		if drawn != [2, 0, 1, true, true, false, tooltip, Strings.text("choice_locked", {"title": title})]:
+			failures.append("the study: a locked choice in `%s` is drawn %s" % [row, drawn])
+		menu.free()
+	if Strings.locked_tooltip("from S6", "") != "from S6" or Strings.locked_tooltip("from S6", "stage") != "from S6\n" + Strings.text("lock_stage"):
+		failures.append("the study: a lock's tooltip is `%s` and `%s`" % [Strings.locked_tooltip("from S6", ""), Strings.locked_tooltip("from S6", "stage")])
 
 
+## A Stake's holdfast (S4's slice 2), drawn as the view sent it: the grade in force as a lit mark
+## on every beacon, the hollow mark where a pressed grade was sent, the pip where `entered` is
+## true; the heading says it in the string table's words; and Visit & change offers Vouch only
+## where the pip was sent, its click sending one visit whose one row is the press.
+## **A gun's danger area** (decisions-log item 307): a mortar the view sends a reach and a
+## blast for is drawn as a sphere of the reach and a shell the blast further out, a core with the
+## reach alone, and a structure the view sends none for with none; a reach the next view widens is
+## redrawn as one area of the new size, and one it drops is taken away. A planned gun's area is
+## three circles at the reach, three more at the reach and blast where its blueprint has a blast,
+## and nothing without a reach, and Build's drawing of a planned mortar reaches as far as both.
+## Install a rote's line says the grades a rote spares the seat's own units at, as sent, under the
+## rote's title in the list.
 func _check_a_guns_danger_area(editor: CanvasLayer, failures: Array[String]) -> void:
 	var vista: Node3D = editor.vista
 	var look := {"shape": "block", "x": 1, "y": 1, "z": 1}
@@ -1889,8 +1939,13 @@ func _check_a_stakes_holdfast(editor: CanvasLayer, bridge: Node, failures: Array
 		var offered: bool = editor._visit_menu.get_item_index(EditorPanel.ITEM_VOUCH) >= 0
 		if offered != (id == "b_00"):
 			failures.append("the holdfast: Vouch is %s on %s" % ["offered" if offered else "not offered", id])
-		if editor._beacon_label.text != EditorPanel.beacon_heading(listed[id]):
-			failures.append("the holdfast: %s is headed `%s`" % [id, editor._beacon_label.text])
+		# The panel after the editor's own frames: the heading, then the gateway's sentence of this
+		# beacon, never another's (M5's study4b).
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var prose := String(bridge.editor_state().get("beacon_prose", ""))
+		if prose == "" or editor._beacon_label.text != EditorPanel.beacon_panel(listed[id], prose):
+			failures.append("the holdfast: %s is headed `%s` with the prose `%s`" % [id, editor._beacon_label.text, prose])
 	_patches.clear()
 	editor._on_menu(EditorPanel.ITEM_VOUCH)
 	await _rig_until(bridge, func(state: Dictionary) -> bool: return not _patches.is_empty() and not state.get("busy", true))

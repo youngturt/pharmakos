@@ -651,8 +651,8 @@ const TEXT := {
 	"holdfast_grade_commissioned": "Commissioned",
 	"holdfast_unnamed": "The holdfast grade {grade} has no drawing.",
 	# A Stake's study as the view sent it (M5's study4), each witness on its own line.
-	"study_run": "Study: a run of {run} online",
-	"study_never_online": "Study: never online",
+	"study_run": "Time online: {run}",
+	"study_never_online": "Time online: never",
 	"study_log_online": "The log: online, entering proof",
 	"study_log_offline": "The log: offline, entering nothing",
 	"study_network_witnessed": "The network: witnessed",
@@ -661,7 +661,7 @@ const TEXT := {
 	"study_not_countersigned": "The countersign: not given this Push",
 	"study_book_not_yet": "The Ledger's book: no clean book due",
 	"study_book_due": "The Ledger's book: a clean book due at the settlement",
-	"study_book_marked": "The Ledger's book: marked",
+	"study_book_marked": "The Ledger's book: a mark against it",
 	"study_push_only": "The countersign, the Ledger's book and the challenges are told in a Push.",
 	"study_challenges": "Challenges passed this Push: {count}",
 	"study_bench": "{line} bench: {kept} kept, {loose} loose",
@@ -672,10 +672,10 @@ const TEXT := {
 	"structure_line": "{title}, {line} line",
 	"book_unnamed": "The Ledger's book {book} has no drawing.",
 	# Which lock holds a word or a value (M5's study2), beside the gateway's reason.
-	"lock_stage": "later: {locked}",
-	"lock_not_here": "not here: {locked}",
-	"lock_licence": "licence: {locked}",
-	"lock_alg": "alg: {locked}",
+	"lock_stage": "Lock: a later stage",
+	"lock_not_here": "Lock: not in this place",
+	"lock_licence": "Lock: a licence",
+	"lock_alg": "Lock: an alg",
 	"choice_locked": "{title} (locked)",
 	"structure_heading": "Your structure at ({x}, {y})",
 	"menu_visit": "Visit & change",
@@ -758,12 +758,13 @@ static func write_words(answer: Dictionary) -> String:
 	return ""
 
 
-## A lock's reason with the lock's kind before it, both as the gateway sent them (M5's
-## study2): the reason alone for a lock this build has no words for, or none sent.
-static func locked_text(reason: String, lock: String) -> String:
-	if not TEXT.has("lock_" + lock):
+## A locked word's or value's tooltip (M5's study4b): the gateway's reason, and on its own line
+## which lock holds it (`gp.api.v1.Lock`, as sent), so the kinds are told apart without reading
+## the sentence. The reason alone where no lock is named.
+static func locked_tooltip(reason: String, lock: String) -> String:
+	if lock == "":
 		return reason
-	return text("lock_" + lock, {"locked": reason})
+	return "%s\n%s" % [reason, text("lock_" + lock)]
 
 
 ## A Stake's study as the panel draws it (M5's study4), one line a fact, each as the view sent
@@ -776,7 +777,7 @@ static func study_lines(study: Dictionary) -> PackedStringArray:
 		lines.append(text("study_run", {"run": study["run"]}))
 	else:
 		lines.append(text("study_never_online"))
-	match String(study.get("standing", "")):
+	match String(study["standing"]):
 		"witnessed":
 			lines.append(text("study_log_online"))
 			lines.append(text("study_network_witnessed"))
@@ -788,19 +789,22 @@ static func study_lines(study: Dictionary) -> PackedStringArray:
 			lines.append(text("study_network_unwitnessed"))
 		var other:
 			lines.append(text("study_unnamed", {"word": other}))
+	# The bridge sends the countersign, the book and the challenges together or not at all, and
+	# every key read here: each is indexed, so a dictionary missing one is an error, never a
+	# default drawn as if sent.
 	if study.has("book"):
-		lines.append(text("study_countersigned" if study.get("countersigned", false) == true else "study_not_countersigned"))
+		lines.append(text("study_countersigned" if study["countersigned"] == true else "study_not_countersigned"))
 		var book := "study_book_" + String(study["book"])
 		lines.append(text(book) if TEXT.has(book) else text("study_unnamed", {"word": study["book"]}))
-		lines.append(text("study_challenges", {"count": study.get("challenges_passed", 0)}))
+		lines.append(text("study_challenges", {"count": study["challenges_passed"]}))
 	else:
 		lines.append(text("study_push_only"))
-	var proof: Array = study.get("proof", [])
+	var proof: Array = study["proof"]
 	if proof.is_empty():
 		lines.append(text("study_no_bench"))
 	for bench in proof:
-		var line := "study_line_" + String(bench.get("line", ""))
-		lines.append(text("study_bench", {"line": text(line) if TEXT.has(line) else String(bench.get("line", "")), "kept": bench.get("kept", ""), "loose": bench.get("loose", "")}))
+		var line := "study_line_" + String(bench["line"])
+		lines.append(text("study_bench", {"line": text(line) if TEXT.has(line) else String(bench["line"]), "kept": bench["kept"], "loose": bench["loose"]}))
 	return lines
 
 

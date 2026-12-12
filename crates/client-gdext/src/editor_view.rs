@@ -531,7 +531,8 @@ fn bounds_into(
 /// and `value_title`, what the field is typed in, pre-fills with and says beside it, and
 /// `zero_title`, what a 0 does there, all as sent),
 /// `text` (with `value_text`, what the field pre-fills with; a card's label, decisions-log item
-/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent), `pick` (with
+/// 255), `choice` (with `values`, the JSON texts, and `titles`, their words, as sent, and
+/// `locked` and `locks`, each value's lock reason and kind, `""` for open), `pick` (with
 /// `kind` and `arms`), `name` (with `kind`) or `read_only` (with `why`).
 fn editor_into(out: &mut VarDictionary, editor: &ChipEditor) {
     let named = match editor {
@@ -929,10 +930,11 @@ fn choice_locks_into(out: &mut VarDictionary, locked: &[Option<Locked>]) {
     out.set(&"locks".to_variant(), &packed(&locks).to_variant());
 }
 
-/// One vocabulary entry: `name`, `title`, `locked` and `anchor_shape` (`point`, `box` or `""`)
-/// as sent, and `parameters`, each `{pointer, title, shape}` with `shape` `number` (with
-/// `has_min`/`min`/`min_text`, `has_max`/`max`/`max_text`, `unit` and `display_unit`), `choice` (with `values` and
-/// `titles`), `reference` (with `kind`) or `unknown`.
+/// One vocabulary entry: `name`, `title`, `locked`, `lock` (its kind, `""` for open) and
+/// `anchor_shape` (`point`, `box` or `""`) as sent, and `parameters`, each `{pointer, title,
+/// shape}` with `shape` `number` (with `has_min`/`min`/`min_text`, `has_max`/`max`/`max_text`,
+/// `unit` and `display_unit`), `choice` (with `values`, `titles`, `locked` and `locks`),
+/// `reference` (with `kind`) or `unknown`.
 fn entry_dictionary(entry: &Entry) -> VarDictionary {
     let mut one = VarDictionary::new();
     one.set(&"name".to_variant(), &entry.name.to_variant());
