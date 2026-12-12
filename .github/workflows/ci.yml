@@ -314,7 +314,7 @@ jobs:
       # fall back to cargo-binstall with a warning. Shard 1 alone runs the `deny` step.
       - name: Install cargo-deny
         if: matrix.shard == 1 && steps.scope.outputs.prose_only != 'true'
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny@0.20.2
           fallback: none
