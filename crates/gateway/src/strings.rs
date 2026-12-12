@@ -1971,22 +1971,39 @@ pub fn shortfall(beacon_ids: &[String], shed_kw: i32) -> String {
     )
 }
 
-/// The recap's line for a seat's beacons held dark by the revive margin
-/// alone: dark at the segment's end, though their going dark sheds nothing
-/// now (the load left them after the brownout shed them), so the grid is
-/// short of nothing and no shortfall is told (decisions-log item 333).
-/// `margin_kw` is `power.revive_margin_kw`.
-#[must_use]
-pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
-    let (verb, pronoun, names) = match beacon_ids.split_last() {
+/// `b_05`, `b_01 and b_05`, `b_01, b_02 and b_05`, with the verb and the
+/// pronoun that agree with them.
+fn dark_names(beacon_ids: &[String]) -> (&'static str, &'static str, String) {
+    match beacon_ids.split_last() {
         None => ("was", "it", String::from("none of your beacons")),
         Some((last, [])) => ("was", "it", last.clone()),
         Some((last, rest)) => ("were", "them", format!("{} and {last}", rest.join(", "))),
-    };
+    }
+}
+
+/// The recap's line for a seat's beacons held dark by the revive margin
+/// alone: dark at the segment's end, though supply would cover draw with
+/// them lit, so the grid is short of nothing and no shortfall is told
+/// (decisions-log item 333). `margin_kw` is `power.revive_margin_kw`.
+#[must_use]
+pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
+    let (verb, pronoun, names) = dark_names(beacon_ids);
     format!(
-        "When the segment ended, {names} {verb} dark, though lighting {pronoun} again would draw \
-         nothing from the grid: a dark beacon relights only once the grid, with it lit, has \
-         {margin_kw} kW spare."
+        "When the segment ended, {names} {verb} dark, though supply would cover draw with \
+         {pronoun} lit: a dark beacon relights only once the grid, with it lit, has {margin_kw} \
+         kW spare."
+    )
+}
+
+/// The recap's line for a seat short of power whose dark beacons shed
+/// nothing: with every beacon lit, draw would outrun supply by `short_by_kw`
+/// (decisions-log item 333).
+#[must_use]
+pub fn short_unrelieved(beacon_ids: &[String], short_by_kw: i32) -> String {
+    let (verb, _, names) = dark_names(beacon_ids);
+    format!(
+        "When the segment ended, {names} {verb} dark, and with every beacon lit draw would \
+         outrun supply by {short_by_kw} kW."
     )
 }
 
@@ -2394,7 +2411,8 @@ mod tests {
     use super::{
         ShotSight, briefing, capitalise, clock, count, event_text, failure_reason, feed_lost,
         held_dark, killing_shot_line, map_summary, no_recap, recap, recap_step_failed, settlement,
-        settlement_unbanded, shortfall, standing, step_failed, target_wait, target_waits_line,
+        settlement_unbanded, short_unrelieved, shortfall, standing, step_failed, target_wait,
+        target_waits_line,
     };
     use pharmakos_sim::events::{Event, EventKind};
     use pharmakos_sim::math::quantity::{Ms, Tick};
@@ -3283,14 +3301,26 @@ mod tests {
         );
         assert_eq!(
             held_dark(&[String::from("b_05")], 2),
-            "When the segment ended, b_05 was dark, though lighting it again would draw nothing \
-             from the grid: a dark beacon relights only once the grid, with it lit, has 2 kW spare."
+            "When the segment ended, b_05 was dark, though supply would cover draw with it lit: \
+             a dark beacon relights only once the grid, with it lit, has 2 kW spare."
         );
         assert_eq!(
-            held_dark(&[String::from("b_01"), String::from("b_05")], 2),
-            "When the segment ended, b_01 and b_05 were dark, though lighting them again would \
-             draw nothing from the grid: a dark beacon relights only once the grid, with it lit, \
-             has 2 kW spare."
+            held_dark(
+                &[
+                    String::from("b_01"),
+                    String::from("b_02"),
+                    String::from("b_05")
+                ],
+                2
+            ),
+            "When the segment ended, b_01, b_02 and b_05 were dark, though supply would cover \
+             draw with them lit: a dark beacon relights only once the grid, with it lit, has 2 \
+             kW spare."
+        );
+        assert_eq!(
+            short_unrelieved(&[String::from("b_01"), String::from("b_05")], 4),
+            "When the segment ended, b_01 and b_05 were dark, and with every beacon lit draw \
+             would outrun supply by 4 kW."
         );
     }
 

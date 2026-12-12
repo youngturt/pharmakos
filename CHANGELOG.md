@@ -66,10 +66,11 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **A doctrine holds up to 32 cards**, up from 16 (decisions-log item 331), so you can add cards
   to a copy of Easy or Network; a doctrine file may be up to 48 KiB.
 - **Fixed: a match stopped at a round's end over a dark beacon that carried no load**
-  (decisions-log item 333). A beacon the brownout shed can lose its load while dark (its units
-  killed) and stay dark until the grid has the revive margin spare; the host refused its own
-  recap over it and stopped. The recap now says the beacon is dark and what relights it, and
-  tells no shortfall, since the grid is short of nothing.
+  (decisions-log item 333). A beacon that went dark in a brownout can lose its load while dark
+  (its units killed) and stay dark until the grid has a little power spare; the match stopped
+  as that round ended. The recap now tells a power shortfall only when draw would outrun supply
+  with every beacon lit, and otherwise says which beacons are dark and how much spare power
+  relights them. Saves are format version 14; a version-13 save still loads.
 
 ## 0.4.0-m4
 

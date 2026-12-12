@@ -867,8 +867,16 @@ pub(crate) struct DarkAtEnd {
     /// net of the supply that went dark with it, the sim's own read
     /// ([`pharmakos_sim::power::dark_load`], [`pharmakos_sim::power::DarkLoad::shed`]).
     /// Zero or less when the load has left the dark beacons since they were
-    /// shed and the revive margin still holds them dark: no shortfall.
+    /// shed, or the supply that went dark with them counts again, and the
+    /// revive margin still holds them dark.
     pub(crate) shed: Kw,
+    /// The seat's headroom as the segment ended, its dark beacons dark
+    /// ([`pharmakos_sim::power::DarkLoad::headroom`]): the shed past it is
+    /// how far draw would outrun supply with every beacon lit, the recap's
+    /// shortfall (decisions-log item 333). `None` for a record read from a
+    /// save of format version 13 or older
+    /// ([`crate::save::HEADROOM_ABSENT`]), which kept none.
+    pub(crate) headroom: Option<Kw>,
 }
 
 /// A seat's band at a settlement: its place on the ladder, from 1 for the
@@ -5113,8 +5121,9 @@ fn name_guarantors(
 
 /// Every seat's own living beacons that are dark as the world stands, by
 /// per-seat ordinal, with the kW their going dark sheds now (zero or less
-/// for beacons whose load has left them since the brownout shed them, which
-/// the revive margin still holds dark): the seats in
+/// once their load has left them or the supply that went dark with them
+/// counts again, while the revive margin still holds them dark) and the
+/// seat's headroom: the seats in
 /// ascending id and each seat's ordinals ascending, which is
 /// `gp.api.v1.Shortfall.beacon_ids`' order. A seat with no dark beacon is
 /// left out. A beacon that has died is not dark: it is gone, and the recap's
@@ -5173,25 +5182,25 @@ fn dark_beacons(world: &pharmakos_sim::world::World) -> Result<Vec<DarkAtEnd>, E
     grouped
         .into_iter()
         .map(|(seat, ordinals)| {
-            let shed = pharmakos_sim::power::dark_load(world, seat)
-                .and_then(pharmakos_sim::power::DarkLoad::shed)
-                .map_err(|refused| {
-                    Error::internal(said!(
-                        "the grid's shed read refused seat {}: {}",
-                        seat.raw(),
-                        crate::error::engine(&refused)
-                    ))
-                })?;
+            let refused = |refused: pharmakos_sim::power::PowerError| {
+                Error::internal(said!(
+                    "the grid's shed read refused seat {}: {}",
+                    seat.raw(),
+                    crate::error::engine(&refused)
+                ))
+            };
+            let load = pharmakos_sim::power::dark_load(world, seat).map_err(refused)?;
             // A shed of nothing or less is the grid as the sim keeps it, not a
             // disagreement: the brownout sheds a beacon only while that
-            // relieves the grid, but the load can leave a dark beacon after
-            // (its units killed), and the revive margin still holds it dark.
-            // The recap tells that apart from a shortfall
-            // (`surface::knowledge`'s `get_recap`).
+            // relieves the grid, but the load can leave a dark beacon after,
+            // and the revive margin still holds it dark. The recap tells a
+            // shortfall from the shed and the headroom together
+            // (`surface::knowledge`'s `dark_lines`).
             Ok(DarkAtEnd {
                 seat,
                 ordinals,
-                shed,
+                shed: load.shed().map_err(refused)?,
+                headroom: Some(load.headroom),
             })
         })
         .collect()

@@ -1048,7 +1048,9 @@ message GetRecapResponse {
   // on this surface: another seat's income is on no wire.
   Settlement settlement = 2;
 
-  // The grid's shortfall at segment end. Unset when supply covered draw.
+  // The grid's shortfall at segment end. Unset when supply would cover draw
+  // with every beacon lit, the seat's dark beacons held dark by the revive
+  // margin alone (decisions-log item 333).
   Shortfall shortfall = 3;
 
   // The calling seat's kills and losses, S2's (spec section 3: "The recap
@@ -1196,9 +1198,14 @@ message Settlement {
   int32 award_dollars = 4;
 }
 
-// A grid short of power at segment end (spec section 7, the brownout order).
+// A grid short of power at segment end, its draw outrunning its supply with
+// every beacon lit (spec section 7, the brownout order; decisions-log item
+// 333).
 message Shortfall {
-  // The draw the brownout order shed to bring draw within supply, whole kW.
+  // The draw the seat's dark beacons hold off the grid, less the supply that
+  // went dark with them, whole kW: what the brownout order shed to bring draw
+  // within supply. Zero or less when relighting them would draw nothing, which
+  // a grid short of power can still be.
   int32 kw = 1;
 
   // The seat's own beacons that were dark at segment end, as `b_NN`, in

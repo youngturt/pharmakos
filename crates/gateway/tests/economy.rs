@@ -854,9 +854,8 @@ fn a_beacon_held_dark_after_its_load_has_left_is_told_and_is_no_shortfall() {
     let prose = text_of(&recap, "prose");
     assert!(
         prose.ends_with(
-            "When the segment ended, b_01 was dark, though lighting it again would draw nothing \
-             from the grid: a dark beacon relights only once the grid, with it lit, has 60 kW \
-             spare."
+            "When the segment ended, b_01 was dark, though supply would cover draw with it lit: \
+             a dark beacon relights only once the grid, with it lit, has 60 kW spare."
         ),
         "{prose}"
     );

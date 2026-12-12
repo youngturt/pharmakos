@@ -76,6 +76,9 @@
 //!   none, read as `None`) are a row a seat and an armament this build
 //!   names, ascending and each once, with at least one hit a shell and no
 //!   more shells in all than the segment's lines;
+//! * a seat's dark beacons are listed, at least one, and from format
+//!   version 14 carry the seat's headroom (`headroom_kw`; older saves hold
+//!   none, read as `None`);
 //! * the dropped wards (format version 12; older saves hold none, read as
 //!   `None`) are rows of a seat, a time within the segment, a ward that is not
 //!   its own guarantor, and whether the guarantor fell, in the record's order
@@ -634,7 +637,7 @@ fn check_facts(
             .ordinals
             .windows(2)
             .all(|pair| matches!(pair, [a, b] if a < b));
-        if !ordered || dark.ordinals.len() > beacon_rows {
+        if !ordered || dark.ordinals.is_empty() || dark.ordinals.len() > beacon_rows {
             return Err(damaged(said!(
                 "its recap's dark beacons of seat {} are not the beacons a seat can have, each \
                  once and in order",
@@ -1081,16 +1084,7 @@ fn render_facts(facts: &RecapFacts, format_version: u32) -> Json {
                 facts
                     .dark
                     .iter()
-                    .map(|dark| {
-                        object(vec![
-                            ("seat", seat_json(dark.seat)),
-                            (
-                                "ordinals",
-                                Json::Array(dark.ordinals.iter().map(|o| unsigned(*o)).collect()),
-                            ),
-                            ("shed_kw", signed(dark.shed.raw())),
-                        ])
-                    })
+                    .map(|dark| render_dark(dark, format_version))
                     .collect(),
             ),
         ),
@@ -1336,6 +1330,72 @@ const fn lists_ward_drops(format_version: u32) -> bool {
     format_version > crate::save::WARD_DROPS_ABSENT
 }
 
+/// One seat's dark beacons as the record writes them under
+/// `format_version`, the headroom from version 14.
+fn render_dark(dark: &DarkAtEnd, format_version: u32) -> Json {
+    let mut row = vec![
+        ("seat", seat_json(dark.seat)),
+        (
+            "ordinals",
+            Json::Array(dark.ordinals.iter().map(|o| unsigned(*o)).collect()),
+        ),
+        ("shed_kw", signed(dark.shed.raw())),
+    ];
+    if keeps_headroom(format_version) {
+        row.push((
+            "headroom_kw",
+            nullable(dark.headroom.as_ref(), |kw| signed(kw.raw())),
+        ));
+    }
+    object(row)
+}
+
+/// One seat's dark beacons read back from a record of `format_version`
+/// ([`render_dark`]'s shape, and no other member).
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] for a row of another shape, a
+/// value of the wrong kind or range, or more dark beacons than a seat can
+/// have.
+fn parse_dark(row: &Json, format_version: u32) -> Result<DarkAtEnd, Error> {
+    if keeps_headroom(format_version) {
+        only_keys(row, &["seat", "ordinals", "shed_kw", "headroom_kw"])?;
+    } else {
+        only_keys(row, &["seat", "ordinals", "shed_kw"])?;
+    }
+    let listed = array_at(row, "ordinals")?;
+    if listed.len() > usize::from(u16::MAX) {
+        return Err(damaged(
+            "its recap lists more dark beacons than a seat can have",
+        ));
+    }
+    let mut ordinals = Vec::with_capacity(listed.len());
+    for ordinal in listed {
+        ordinals.push(u32_of(ordinal, "ordinals")?);
+    }
+    let headroom = if keeps_headroom(format_version) {
+        match member(row, "headroom_kw")? {
+            Json::Null => None,
+            kw => Some(Kw::new(i32_of(kw, "headroom_kw")?)),
+        }
+    } else {
+        None
+    };
+    Ok(DarkAtEnd {
+        seat: seat_of(member(row, "seat")?)?,
+        ordinals,
+        shed: Kw::new(i32_of(member(row, "shed_kw")?, "shed_kw")?),
+        headroom,
+    })
+}
+
+/// Whether a record of `format_version` carries each dark-beacon row's
+/// headroom: from version 14 (`darkfix`, decisions-log item 333).
+const fn keeps_headroom(format_version: u32) -> bool {
+    format_version > crate::save::HEADROOM_ABSENT
+}
+
 /// Whether a record of `format_version` lists the seats' study: from
 /// version 13 (M5's `study4`).
 const fn lists_study(format_version: u32) -> bool {
@@ -1437,22 +1497,7 @@ fn parse_facts(value: &Json, format_version: u32) -> Result<RecapFacts, Error> {
     }
     let mut dark = Vec::new();
     for row in seated("dark")? {
-        only_keys(row, &["seat", "ordinals", "shed_kw"])?;
-        let listed = array_at(row, "ordinals")?;
-        if listed.len() > usize::from(u16::MAX) {
-            return Err(damaged(
-                "its recap lists more dark beacons than a seat can have",
-            ));
-        }
-        let mut ordinals = Vec::with_capacity(listed.len());
-        for ordinal in listed {
-            ordinals.push(u32_of(ordinal, "ordinals")?);
-        }
-        dark.push(DarkAtEnd {
-            seat: seat_of(member(row, "seat")?)?,
-            ordinals,
-            shed: Kw::new(i32_of(member(row, "shed_kw")?, "shed_kw")?),
-        });
+        dark.push(parse_dark(row, format_version)?);
     }
     let mut held = Vec::new();
     for row in seated("held")? {
@@ -2119,6 +2164,99 @@ mod tests {
             study: None,
         };
         (rows, facts)
+    }
+
+    /// Decisions-log item 333: from format version 14 each dark row carries
+    /// its seat's headroom, `null` for one carried from an older save; a
+    /// version-13 row holds none (read as `None`), and neither version reads
+    /// the other's shape; a seat listed dark with no dark beacon is refused.
+    #[test]
+    fn the_dark_beacons_headroom_is_kept_from_version_14() {
+        use super::{check_facts, parse_facts, render_facts};
+        use crate::surface::DarkAtEnd;
+        use pharmakos_proto::json::Json;
+        use pharmakos_sim::math::quantity::Kw;
+        let (_, sentries) = facts_with_sentry_fire();
+        let base = super::RecapFacts {
+            sentry_fire: None,
+            ward_drops: Some(Vec::new()),
+            ..sentries
+        };
+        let dark = |ordinals: Vec<u32>, headroom: Option<i32>| DarkAtEnd {
+            seat: SeatId::new(0),
+            ordinals,
+            shed: Kw::new(-1),
+            headroom: headroom.map(Kw::new),
+        };
+        let facts = super::RecapFacts {
+            dark: vec![dark(vec![1, 5], Some(0))],
+            ..base.clone()
+        };
+        let now = crate::save::SAVE_FORMAT_VERSION;
+        let before = crate::save::HEADROOM_ABSENT;
+        let compact = |value: &Json| {
+            pharmakos_proto::json::write(value)
+                .split_whitespace()
+                .collect::<String>()
+        };
+        let row = |rendered: &Json| match rendered.get("dark") {
+            Some(Json::Array(rows)) => rows.iter().map(compact).collect::<Vec<String>>(),
+            other => panic!("dark is a list: {other:?}"),
+        };
+        let rendered = render_facts(&facts, now);
+        assert_eq!(
+            row(&rendered),
+            [r#"{"seat":0,"ordinals":[1,5],"shed_kw":-1,"headroom_kw":0}"#]
+        );
+        assert_eq!(parse_facts(&rendered, now).expect("it reads back"), facts);
+        // A record carried from an older save writes `null` and reads it so.
+        let carried = super::RecapFacts {
+            dark: vec![dark(vec![1, 5], None)],
+            ..base.clone()
+        };
+        let unkept = render_facts(&carried, now);
+        assert_eq!(
+            row(&unkept),
+            [r#"{"seat":0,"ordinals":[1,5],"shed_kw":-1,"headroom_kw":null}"#]
+        );
+        assert_eq!(parse_facts(&unkept, now).expect("null reads"), carried);
+        // Version 13's shape: no member, read back with the headroom absent.
+        let thirteenth = render_facts(&carried, before);
+        assert_eq!(
+            row(&thirteenth),
+            [r#"{"seat":0,"ordinals":[1,5],"shed_kw":-1}"#]
+        );
+        assert_eq!(
+            parse_facts(&thirteenth, before).expect("version 13 reads"),
+            carried
+        );
+        for (text, version, why) in [
+            (&thirteenth, now, "version 14 requires the member"),
+            (&rendered, before, "version 13 never wrote it"),
+        ] {
+            assert_eq!(
+                parse_facts(text, version).expect_err(why).code(),
+                Code::InvalidArgument,
+                "{why}"
+            );
+        }
+        // A seat listed dark with no dark beacon is no record a match makes.
+        let seats = [SeatId::new(0)];
+        let with = |ordinals: Vec<u32>| super::RecapFacts {
+            dark: vec![dark(ordinals, Some(0))],
+            held: vec![(SeatId::new(0), None)],
+            tallies: vec![(SeatId::new(0), pharmakos_sim::tables::Tally::default())],
+            ..base.clone()
+        };
+        assert!(check_facts(&with(vec![5]), 2, None, None, 200, &seats, 16).is_ok());
+        let refused = check_facts(&with(Vec::new()), 2, None, None, 200, &seats, 16)
+            .expect_err("an empty list of dark beacons");
+        assert_eq!(refused.code(), Code::InvalidArgument);
+        assert!(
+            refused.message().contains("dark beacons of seat 0"),
+            "{}",
+            refused.message()
+        );
     }
 
     /// M4's surety: under format version 12 the record's dropped wards go
