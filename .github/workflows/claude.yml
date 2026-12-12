@@ -193,7 +193,9 @@ jobs:
       # (src/github/operations/session-guard.ts, snapshotSessionFiles, called from
       # src/entrypoints/run.ts). By v1.0.295 the guard also takes back what a session adds to
       # $GITHUB_OUTPUT, keeps $GITHUB_STEP_SUMMARY's writes but not a link put in its place,
-      # and checks each file's mode, owner and links before it restores it. The action's
+      # and checks those two files' mode, owner and links; the others it compares by content
+      # and by whether a link stands in a file's place, and every file it restores gets its
+      # earlier mode and owner back. The action's
       # "Revoke app token" step runs `curl -q`, which skips a ~/.curlrc the session could
       # write. The action says that guard is not a sandbox: code running as the runner's
       # user can stop the action before it restores anything, so this step stays at every
@@ -202,12 +204,15 @@ jobs:
       # LD_PRELOAD, LD_LIBRARY_PATH and the DYLD_* variables, as the action's step does, for
       # the steps that follow it, which here are the checkout's post step (its `token` input
       # is the job's read-only token). What a workflow cannot reach: the action's own steps
-      # after the run ("Revoke app token", and at v1.0.277 "Post buffered inline comments",
-      # which held the App token) run inside the action before any step here can, and the
+      # after the run that run here ("Revoke app token", and at v1.0.277 "Post buffered
+      # inline comments", which held the App token; "Cleanup SSH signing key" runs only with
+      # `ssh_signing_key`, which this workflow does not set) run inside the action before
+      # any step here can, and the
       # bun pin copies bun into the action's own folder after the action's own Install Bun
       # step. By v1.0.295 the buffered inline comments are posted at the end of "Run Claude
-      # Code Action" itself, only when a session ran, so no step of their own holds the App
-      # token after the run. At v1.0.270 the routes to those steps stay open. From v1.0.273
+      # Code Action" itself, with the App token, only when a session ran and the action
+      # classifies inline comments, so no step of their own holds the App token after the
+      # run. At v1.0.270 the routes to those steps stay open. From v1.0.273
       # the session guard above closes the $GITHUB_ENV and $GITHUB_PATH route to them for a
       # session that writes only through its tools, and none is closed against code that
       # stops the action before it restores. That is not this workflow's case: its own allow
