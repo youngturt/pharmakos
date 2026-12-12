@@ -2606,10 +2606,13 @@ impl Editor {
         which: usize,
     ) -> Result<(String, String), RuleEditRefusal> {
         let found = self.chip_drawn(chip, revision, pointer)?;
-        let ChipEditor::Choice { values, .. } = &found.editor else {
+        let ChipEditor::Choice { values, locked, .. } = &found.editor else {
             return Err(RuleEditRefusal::NotThisEditor);
         };
         let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if locked.get(which).is_some_and(Option::is_some) {
+            return Err(RuleEditRefusal::Locked);
+        }
         if *text == found.value_json {
             return Err(RuleEditRefusal::Unchanged);
         }
@@ -3477,11 +3480,14 @@ impl Editor {
         which: usize,
     ) -> Result<Json, RuleEditRefusal> {
         let found = self.setting_drawn(beacon, setting, pointer)?;
-        let ChipEditor::Choice { values, .. } = &found.editor else {
+        let ChipEditor::Choice { values, locked, .. } = &found.editor else {
             return Err(RuleEditRefusal::NotThisEditor);
         };
         // No `Unchanged`, as for a number: the verifier says what the row does.
         let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if locked.get(which).is_some_and(Option::is_some) {
+            return Err(RuleEditRefusal::Locked);
+        }
         let value = json::read(text).map_err(|_| RuleEditRefusal::NotJson)?;
         let settings = vocabulary::nested_setting(&found.pointer, value)?;
         Ok(vocabulary::settings_row(settings))
@@ -6578,10 +6584,13 @@ impl Editor {
         if found.pointer != pointer {
             return Err(RuleEditRefusal::Changed);
         }
-        let ChipEditor::Choice { values, .. } = &found.editor else {
+        let ChipEditor::Choice { values, locked, .. } = &found.editor else {
             return Err(RuleEditRefusal::NotThisEditor);
         };
         let text = values.get(which).ok_or(RuleEditRefusal::NoSuchValue)?;
+        if locked.get(which).is_some_and(Option::is_some) {
+            return Err(RuleEditRefusal::Locked);
+        }
         if *text == found.value_json {
             return Err(RuleEditRefusal::Unchanged);
         }
@@ -7642,6 +7651,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }]);
         // The load itself owes a route estimate.
@@ -8111,6 +8122,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -10859,6 +10872,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11159,6 +11174,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11483,6 +11500,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11528,6 +11547,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11563,6 +11584,8 @@ mod tests {
             cable: None,
             marked_by: Vec::new(),
             guarantors: Vec::new(),
+            study: None,
+            line: None,
             fired: false,
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {

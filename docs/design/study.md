@@ -23,13 +23,13 @@ Every rule here carries one of four labels, as in `holdfast.md`:
   answer to a question the owner asked. The owner can veto each one.
 - **Held**: not decided. Section 9 lists every held question.
 
-Research is partly built. M5's `study0`, `study1`, `study1k`, `study2` and `study4a`
-(decisions-log items 324 to 328) built the Proving House and the record, the algs as card words,
-the kin tag, what the Ledger, the editor and the briefing say of them, and a Stake's study on the
-view feed and in the recap; where a section says "as built", it records how. Not built: Easy's
-House card and the library's study rotes (`study3`), the client's House panel and the recap's
-study lines drawn (`study4b`), and all of M6: tampering, marks against a Stake, doubt, sleepers
-and the scan's depth. Every duration, price and pace is a rules-table row whose value is set by
+Research is partly built. M5's `study0`, `study1`, `study1k`, `study2`, `study4a` and `study4b`
+(decisions-log items 324 to 329) built the Proving House and the record, the algs as card words,
+the kin tag, what the Ledger, the editor and the briefing say of them, a Stake's study on the
+view feed and in the recap, and the client's House panel, book badge and lock kinds; where a
+section says "as built", it records how. Not built: Easy's House card and the library's study
+rotes (`study3`), and all of M6: tampering, marks against a Stake, doubt, sleepers and the
+scan's depth. Every duration, price and pace is a rules-table row whose value is set by
 the lane that builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
 balance is paused (item 227, point 35); section 3.9 gives illustrative values only. Words follow
 `terms.md`, whose rows for this design came with item 290. "Research" is the game's prose and
@@ -322,8 +322,13 @@ challenges its machines passed this Push; and the kept and loose proof on each o
 Proving House is told its line. Another seat is told none of it, fog or no fog; a spectator with
 no fog is told all of it. The sim keeps no count of challenges passed, so the gateway counts them
 from `challenge_passed`, at the seat's Stake standing at each one's place, from the start of each
-Push; the count is not saved, since a sealed save's Push is played again from its start. The
-client draws the panel with `study4b`.
+Push; the count is not saved, since a sealed save's Push is played again from its start. *As
+drawn by M5's `study4b` (decisions-log item 329):* the editor's beacon panel draws a Stake's
+study under its holdfast, one line a fact as sent: the run (as `m:ss`, or never online), the
+log, the network, and in a Push the countersign, the Ledger's book and the challenges passed,
+then each bench's kept and loose proof; outside a Push it says those three are told in a Push.
+The vista draws the book as a badge above the holdfast marks in a Push, hollow while no clean
+book is due, lit while one is due, red once marked, and names a Proving House with its line.
 
 ### 3.4 Marks against a Stake
 
@@ -645,8 +650,8 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   and the kin tag), and each choice is built with its locks in one pass. A reading the machine's
   level does not read stays hidden (decisions-log item 299), and the grade lock stays the rote's
   per-grade prose (3.1; `holdfast.md` section 13). The gateway sends each locked value in
-  `EnumShape.locked`; the client ignores the new lock fields until `study4b`, which draws them
-  (`s4-plan.md` section 8.7).
+  `EnumShape.locked`, and from `study4b` the client draws each locked value greyed with its
+  lock's kind and reason, never hidden, and composes no pick of one (decisions-log item 329).
 - **Lock kinds.** Every lock in the vocabulary says its kind beside its reason (`gp.api.v1.Lock`):
   stage ("from S6"), not here (a slot that never takes the word, the verifier's own sentence),
   licence (the Resonance Spire's, and on a chip the kin tag's) and alg.
@@ -699,7 +704,8 @@ fell or was relined), each Stake and line once, with how many times and the loos
 Stake that no longer stood when the event was told is said as "a fallen Stake". Each sentence
 names at most a page of Stakes or benches and counts the rest, so one answer stays a page. The record behind it is kept in the save from format version
 13; a round read from an older save says "no record of your study". The recap's marks, scans and
-tampering lines are M6's, above. The client draws the lines with `study4b`.
+tampering lines are M6's, above. The client draws the recap's prose whole, as sent, so the
+study lines need no piece of their own (`study4b`, decisions-log item 329).
 
 ## 5. Costs
 

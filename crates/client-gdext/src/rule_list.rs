@@ -31,7 +31,7 @@
 use pharmakos_proto::gp::api::v1::condition_slot::{PickOp, State};
 use pharmakos_proto::gp::api::v1::reference_shape::Kind;
 use pharmakos_proto::gp::api::v1::value_shape::Shape;
-use pharmakos_proto::gp::api::v1::{Chip, RenderPlanResponse};
+use pharmakos_proto::gp::api::v1::{Chip, Lock as WireLock, LockedValue, RenderPlanResponse};
 use pharmakos_proto::json::{self, Json};
 
 use crate::editor::Target;
@@ -152,6 +152,8 @@ pub enum ChipEditor {
         values: Vec<String>,
         /// Each value in the player's words, one per value, in the same order.
         titles: Vec<String>,
+        /// Each value's lock as sent, one per value, `None` for an open one ([`choice_locks`]).
+        locked: Vec<Option<Locked>>,
     },
     /// A reference picked on the map, within the arms the gateway names.
     Pick {
@@ -605,6 +607,7 @@ pub(crate) fn editor_of(chip: &Chip) -> Result<ChipEditor, BridgeError> {
             ChipEditor::Choice {
                 values: choice.values.clone(),
                 titles: choice.titles.clone(),
+                locked: choice_locks(&chip.pointer, &choice.values, &choice.locked)?,
             }
         }
         Shape::Reference(reference) => {
@@ -624,6 +627,114 @@ pub(crate) fn editor_of(chip: &Chip) -> Result<ChipEditor, BridgeError> {
             }
         }
     })
+}
+
+/// What holds a word or a value back from the calling seat, as the gateway names it
+/// (`gp.api.v1.Lock`; M5's `study2`, decisions-log item 327 (2)): the kind beside every lock's
+/// reason, so the editor tells the locks apart without reading the sentence. Drawn as sent: the
+/// client never works out a lock.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lock {
+    /// The schema does not hold the word yet.
+    Stage,
+    /// The slot never takes the word.
+    NotHere,
+    /// A Ledger licence the seat does not hold.
+    Licence,
+    /// An alg the seat does not hold.
+    Alg,
+}
+
+impl Lock {
+    /// The wire's lock, or `None` for one this build has no name for, the unset value among
+    /// them.
+    #[must_use]
+    pub fn of_wire(lock: i32) -> Option<Self> {
+        match WireLock::try_from(lock) {
+            Ok(WireLock::Stage) => Some(Self::Stage),
+            Ok(WireLock::NotHere) => Some(Self::NotHere),
+            Ok(WireLock::Licence) => Some(Self::Licence),
+            Ok(WireLock::Alg) => Some(Self::Alg),
+            Ok(WireLock::Unspecified) | Err(_) => None,
+        }
+    }
+
+    /// Its name as the bridge hands it to GDScript, the wire's own lower-case spelling.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Stage => "stage",
+            Self::NotHere => "not_here",
+            Self::Licence => "licence",
+            Self::Alg => "alg",
+        }
+    }
+}
+
+/// A lock and its reason, as sent: an entry, a family or a choice's value the calling seat
+/// cannot pick here yet.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Locked {
+    /// Which lock holds it.
+    pub lock: Lock,
+    /// Why, in the gateway's words.
+    pub reason: String,
+}
+
+impl Locked {
+    /// An entry's or a family's lock from its two wire fields (`locked` and `lock`), which the
+    /// gateway sets together or not at all.
+    ///
+    /// # Errors
+    ///
+    /// The refusal's words, for the caller to name the entry with: a reason with no lock this
+    /// build names, a lock with no reason, or a reason of no words.
+    pub fn of_wire(reason: Option<String>, lock: i32) -> Result<Option<Self>, &'static str> {
+        match (reason, lock) {
+            (None, 0) => Ok(None),
+            (None, _) => Err("names a lock with no reason"),
+            (Some(reason), _) if reason.is_empty() => Err("is locked for no reason"),
+            (Some(reason), lock) => Ok(Some(Self {
+                lock: Lock::of_wire(lock)
+                    .ok_or("is locked by a lock this build has no name for")?,
+                reason,
+            })),
+        }
+    }
+}
+
+/// A choice's locks, one per value in `values`' order, `None` for an open value (M5's `study2`;
+/// `EnumShape.locked`), so a menu greys a locked value with its reason and never hides it.
+///
+/// # Errors
+///
+/// [`BridgeError::Rpc`], naming the choice at `at`, for a locked value the choice does not list,
+/// one listed twice or out of `values`' order, or a lock [`Locked::of_wire`] refuses.
+pub fn choice_locks(
+    at: &str,
+    values: &[String],
+    locked: &[LockedValue],
+) -> Result<Vec<Option<Locked>>, BridgeError> {
+    let refused = |why: &str| BridgeError::Rpc(format!("the choice at {at} {why}"));
+    let mut locks: Vec<Option<Locked>> = vec![None; values.len()];
+    let mut after: Option<usize> = None;
+    for value in locked {
+        let index = values
+            .iter()
+            .position(|listed| *listed == value.value)
+            .ok_or_else(|| refused(&format!("locks {} and does not list it", value.value)))?;
+        if after.is_some_and(|last| index <= last) {
+            return Err(refused("locks its values twice or out of their order"));
+        }
+        after = Some(index);
+        let one = Locked::of_wire(Some(value.reason.clone()), value.lock)
+            .map_err(refused)?
+            .ok_or_else(|| refused("locks a value for no reason"))?;
+        if let Some(slot) = locks.get_mut(index) {
+            *slot = Some(one);
+        }
+    }
+    Ok(locks)
 }
 
 /// The op a wire `PickOp` names; [`SlotOp::None`] for unset or unknown, so no edit is guessed.
@@ -869,7 +980,8 @@ mod tests {
                     "\"NORMAL\"".to_owned(),
                     "\"HIGH\"".to_owned()
                 ],
-                titles: vec!["low".to_owned(), "normal".to_owned(), "high".to_owned()]
+                titles: vec!["low".to_owned(), "normal".to_owned(), "high".to_owned()],
+                locked: vec![None, None, None],
             }
         );
         assert_eq!(chip.op, SlotOp::Replace, "the op is the gateway's");
@@ -1041,6 +1153,87 @@ mod tests {
             ),
         ] {
             assert!(rule_list_of(&answer(&chip(shape, title))).is_err(), "{why}");
+        }
+    }
+
+    /// A choice's locks are carried as sent, one per value in the values' order (M5's `study2`,
+    /// `EnumShape.locked`), and an entry's lock with its reason. A locked value the choice does
+    /// not list, one locked twice or out of order, a lock with no reason, no lock or one this
+    /// build has no name for are refused, never drawn as an open value or a guessed lock.
+    #[test]
+    fn a_choices_locks_are_carried_as_sent_and_one_out_of_its_shape_is_refused() {
+        use pharmakos_proto::gp::api::v1::{Lock as WireLock, LockedValue};
+        let values = vec!["\"A\"".to_owned(), "\"B\"".to_owned(), "\"C\"".to_owned()];
+        let lock = |value: &str, lock: WireLock, reason: &str| LockedValue {
+            value: value.to_owned(),
+            lock: lock.into(),
+            reason: reason.to_owned(),
+        };
+        assert_eq!(
+            choice_locks(
+                "/p",
+                &values,
+                &[
+                    lock("\"A\"", WireLock::Alg, "needs the alg Clear blast"),
+                    lock("\"C\"", WireLock::Licence, "needs the kin tag"),
+                ]
+            )
+            .expect("carried"),
+            vec![
+                Some(Locked {
+                    lock: Lock::Alg,
+                    reason: "needs the alg Clear blast".to_owned()
+                }),
+                None,
+                Some(Locked {
+                    lock: Lock::Licence,
+                    reason: "needs the kin tag".to_owned()
+                }),
+            ]
+        );
+        assert_eq!(
+            choice_locks("/p", &values, &[]).expect("open"),
+            vec![None, None, None]
+        );
+        for refused in [
+            vec![lock("\"D\"", WireLock::Alg, "why")],
+            vec![
+                lock("\"B\"", WireLock::Alg, "why"),
+                lock("\"A\"", WireLock::Alg, "why"),
+            ],
+            vec![
+                lock("\"B\"", WireLock::Alg, "why"),
+                lock("\"B\"", WireLock::Alg, "why"),
+            ],
+            vec![lock("\"B\"", WireLock::Alg, "")],
+            vec![lock("\"B\"", WireLock::Unspecified, "why")],
+            vec![LockedValue {
+                value: "\"B\"".to_owned(),
+                lock: 9,
+                reason: "why".to_owned(),
+            }],
+        ] {
+            let error = choice_locks("/p", &values, &refused).expect_err("refused");
+            assert!(
+                matches!(&error, BridgeError::Rpc(words) if words.starts_with("the choice at /p ")),
+                "{error}"
+            );
+        }
+        assert_eq!(Locked::of_wire(None, 0), Ok(None));
+        assert_eq!(
+            Locked::of_wire(Some("from S6".to_owned()), WireLock::Stage.into()),
+            Ok(Some(Locked {
+                lock: Lock::Stage,
+                reason: "from S6".to_owned()
+            }))
+        );
+        for (reason, lock) in [
+            (None, i32::from(WireLock::Alg)),
+            (Some(String::new()), i32::from(WireLock::Alg)),
+            (Some("why".to_owned()), 0),
+            (Some("why".to_owned()), 9),
+        ] {
+            assert!(Locked::of_wire(reason, lock).is_err());
         }
     }
 

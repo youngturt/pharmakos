@@ -33,7 +33,7 @@ use pharmakos_proto::json::{self, Json};
 use crate::editor::lax_document;
 use crate::enums;
 use crate::error::BridgeError;
-use crate::rule_list::{self, ChipEditor};
+use crate::rule_list::{self, ChipEditor, Locked};
 use crate::view::{Danger, Grade, danger_of, split_footer};
 
 /// What a picker's parameter holds, by the shape the gateway sent: drawn beside its title,
@@ -64,6 +64,9 @@ pub enum ParameterShape {
         /// Each value in the player's words, one per value: an answer whose titles do not
         /// pair with its values is refused ([`vocabulary_of`]).
         titles: Vec<String>,
+        /// Each value's lock as sent, one per value, `None` for an open one
+        /// ([`rule_list::choice_locks`]).
+        locked: Vec<Option<Locked>>,
     },
     /// A reference picked from the map or the playbook: the reference's kind, by name.
     Reference {
@@ -109,8 +112,8 @@ pub struct Entry {
     pub parameters: Vec<Parameter>,
     /// What a pick inserts, as JSON text; empty on a locked entry.
     pub skeleton_json: String,
-    /// Why this seat cannot use it, in the gateway's words; `None` when it can.
-    pub locked: Option<String>,
+    /// Why this seat cannot use it, and which lock holds it, as sent; `None` when it can.
+    pub locked: Option<Locked>,
     /// On a blueprint, how its Build target is anchored, as the gateway read it from the
     /// verifier's table (`VocabularyEntry.anchor_shape`).
     pub anchor_shape: AnchorShape,
@@ -156,8 +159,8 @@ pub struct Family {
     pub id: String,
     /// Its name in the player's words.
     pub title: String,
-    /// Why the whole family cannot be used, in the gateway's words; `None` when it can.
-    pub locked: Option<String>,
+    /// Why the whole family cannot be used, and which lock holds it, as sent; `None` when it can.
+    pub locked: Option<Locked>,
     /// Its predicates, in the gateway's order.
     pub predicates: Vec<Entry>,
 }
@@ -205,10 +208,12 @@ pub fn vocabulary_of(result: &Json) -> Result<Vocabulary, BridgeError> {
     };
     let mut families = Vec::with_capacity(response.families.len());
     for family in response.families {
+        let locked = Locked::of_wire(family.locked, family.lock)
+            .map_err(|why| BridgeError::Rpc(format!("the family {:?} {why}", family.family)))?;
         families.push(Family {
             id: family.family,
             title: family.title,
-            locked: family.locked,
+            locked,
             predicates: entries(family.predicates)?,
         });
     }
@@ -311,12 +316,14 @@ fn entry_of(entry: VocabularyEntry, listed: Listed) -> Result<Entry, BridgeError
             title: parameter.title,
         });
     }
+    let locked = Locked::of_wire(entry.locked, entry.lock)
+        .map_err(|why| BridgeError::Rpc(format!("the entry {:?} {why}", entry.name)))?;
     Ok(Entry {
         name: entry.name,
         title: entry.title,
         parameters,
         skeleton_json: entry.skeleton_json,
-        locked: entry.locked,
+        locked,
         anchor_shape: match WireAnchorShape::try_from(entry.anchor_shape) {
             Ok(WireAnchorShape::Point) => AnchorShape::Point,
             Ok(WireAnchorShape::Box) => AnchorShape::Box,
@@ -396,6 +403,11 @@ fn parameter_shape(
         Some(Shape::Choice(choice)) => ParameterShape::Choice {
             values: choice.values.clone(),
             titles: choice.titles.clone(),
+            locked: rule_list::choice_locks(
+                &format!("{entry}{pointer}"),
+                &choice.values,
+                &choice.locked,
+            )?,
         },
         Some(Shape::Reference(reference)) => match Kind::try_from(reference.kind) {
             Ok(Kind::Beacon) => ParameterShape::Reference { kind: "beacon" },
@@ -965,7 +977,10 @@ mod tests {
             title: String::from("install the rote"),
             parameters: Vec::new(),
             skeleton_json: skeleton.to_owned(),
-            locked: locked.map(str::to_owned),
+            locked: locked.map(|reason| Locked {
+                lock: crate::rule_list::Lock::NotHere,
+                reason: reason.to_owned(),
+            }),
             anchor_shape: AnchorShape::Unnamed,
             arc_reach: None,
             danger: None,
@@ -1035,7 +1050,14 @@ mod tests {
             .iter()
             .find(|entry| entry.name.is_empty())
             .expect("the locked rest of the clock");
-        assert_eq!(rest.locked.as_deref(), Some("from S6"));
+        assert_eq!(
+            rest.locked,
+            Some(Locked {
+                lock: crate::rule_list::Lock::Stage,
+                reason: "from S6".to_owned()
+            }),
+            "the lock and its reason, as sent"
+        );
         let elapsed = entry(&clock.predicates, "segment_elapsed");
         // A duration is a number shown in the gateway's seconds (S3's `fixq-c`, item 7).
         assert!(matches!(
@@ -1044,7 +1066,7 @@ mod tests {
         ));
         let compared = parameter(elapsed, "/ms/op");
         assert!(
-            matches!(&compared.shape, ParameterShape::Choice { values, titles } if values.first().map(String::as_str) == Some("\"LT\"") && titles.first().map(String::as_str) == Some("below"))
+            matches!(&compared.shape, ParameterShape::Choice { values, titles, .. } if values.first().map(String::as_str) == Some("\"LT\"") && titles.first().map(String::as_str) == Some("below"))
         );
         // Each list as sent: the Queue's own, every kind but the Spire locked by its rule; the
         // wall the one blueprint a box anchors; the three groups.
@@ -1166,7 +1188,8 @@ mod tests {
             rebuild.editor,
             ChipEditor::Choice {
                 values: vec!["true".to_owned(), "false".to_owned()],
-                titles: vec!["yes".to_owned(), "no".to_owned()]
+                titles: vec!["yes".to_owned(), "no".to_owned()],
+                locked: vec![None, None],
             }
         );
         // A percentage setting carries its value in its display unit, as sent.
@@ -1375,7 +1398,10 @@ mod tests {
             title: name.to_owned(),
             parameters: Vec::new(),
             skeleton_json: skeleton.to_owned(),
-            locked: locked.map(str::to_owned),
+            locked: locked.map(|reason| Locked {
+                lock: crate::rule_list::Lock::NotHere,
+                reason: reason.to_owned(),
+            }),
             anchor_shape: AnchorShape::Point,
             arc_reach: None,
             danger: None,

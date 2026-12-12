@@ -80,7 +80,7 @@ use crate::editor_view::{
 };
 use crate::engine::ChunkRenderer;
 use crate::error::BridgeError;
-use crate::pacer::WallClock;
+use crate::pacer::{WallClock, clock_text};
 use crate::panics::PanicCounter;
 use crate::playtest::{self, Another, CameraMove, ExportFailure, Recorder, Understood};
 use crate::rig::{Answer, EventRow, LullLengths, MatchPreset, Phase, PresetCheck, Rig, Speaker};
@@ -89,7 +89,7 @@ use crate::sound::Ear;
 use crate::surface::{ColourQuantisation, Surface, SurfaceProbe};
 use crate::upload::{DEFAULT_UPLOAD_PATH, ResidentSurface, UploadCounters, UploadPath, Uploader};
 use crate::variant::{int_variant, json_to_variant, text_or_empty};
-use crate::view::{self, Applied, Entity, ViewModel};
+use crate::view::{self, Applied, Entity, Study, ViewModel};
 
 /// The bridge node. One per client; the scenes hold it and GDScript calls it.
 #[derive(GodotClass)]
@@ -2894,6 +2894,47 @@ fn event_row_dictionary(row: &EventRow) -> VarDictionary {
     one
 }
 
+/// A Stake's study as GDScript reads it (M5's `study4`), each fact as sent: `run`, the run as
+/// the pacer's `m:ss` (`clock_text`, a drawing of the milliseconds sent), only where the view
+/// sent one; `standing` by name; in a Push only, `countersigned`, `book` by name and
+/// `challenges_passed`; and `proof`, one `{line, kept, loose}` a bench in the order sent, the
+/// two figures as the decimal text of what was sent, so a figure past GDScript's integers is
+/// drawn whole rather than converted.
+fn study_dictionary(study: &Study) -> VarDictionary {
+    let mut drawn = VarDictionary::new();
+    if let Some(run_ms) = study.run_ms {
+        drawn.set(
+            &"run".to_variant(),
+            &clock_text(u64::from(run_ms)).to_variant(),
+        );
+    }
+    drawn.set(
+        &"standing".to_variant(),
+        &study.standing.name().to_variant(),
+    );
+    if let Some(push) = study.push {
+        drawn.set(
+            &"countersigned".to_variant(),
+            &push.countersigned.to_variant(),
+        );
+        drawn.set(&"book".to_variant(), &push.book.name().to_variant());
+        drawn.set(
+            &"challenges_passed".to_variant(),
+            &i64::from(push.challenges_passed).to_variant(),
+        );
+    }
+    let mut proof = VarArray::new();
+    for bench in &study.proof {
+        let mut one = VarDictionary::new();
+        one.set(&"line".to_variant(), &bench.line.name().to_variant());
+        one.set(&"kept".to_variant(), &bench.kept.to_string().to_variant());
+        one.set(&"loose".to_variant(), &bench.loose.to_string().to_variant());
+        proof.push(&one.to_variant());
+    }
+    drawn.set(&"proof".to_variant(), &proof.to_variant());
+    drawn
+}
+
 /// One entity as a dictionary GDScript can read.
 fn entity_dictionary(entity: &Entity) -> VarDictionary {
     let mut dictionary = VarDictionary::new();
@@ -2976,6 +3017,14 @@ fn entity_dictionary(entity: &Entity) -> VarDictionary {
             guarantors.push(&guarantor.to_variant());
         }
         dictionary.set(&"guarantors".to_variant(), &guarantors.to_variant());
+    }
+    // A Stake's study as sent (M5's `study4`): `study` only where the view carried one, and a
+    // Proving House's `line`, so an absent key is "draw no panel lines, no book and no line".
+    if let Some(study) = &entity.study {
+        dictionary.set(&"study".to_variant(), &study_dictionary(study).to_variant());
+    }
+    if let Some(line) = entity.line {
+        dictionary.set(&"line".to_variant(), &line.name().to_variant());
     }
     // A cable's line as sent (S4's slice 3): its two Stakes' ids, whether it is whole, and its
     // first gap where it is not, so `vista.gd` draws a line between two beacons it lists.

@@ -2672,7 +2672,7 @@ fn the_picker_draws_the_vocabulary_as_sent_and_a_lock_with_its_reason() {
     let fill = gd_code(&picker, "fill");
     for wanted in [
         "item.set_selectable(0, locked == \"\" and family_locked == \"\")",
-        "item.set_text(0, Strings.text(\"picker_entry_locked\", {\"title\": entry.get(\"title\", \"\"), \"locked\": locked}))",
+        "item.set_text(0, Strings.text(\"picker_entry_locked\", {\"title\": entry.get(\"title\", \"\"), \"locked\": Strings.locked_text(locked, String(entry.get(\"lock\", \"\")))}))",
         "item.set_metadata(0, {\"family\": family_index, \"entry\": entry_index})",
         "item.set_metadata(0, {\"group\": group_index})",
         "heading.set_text(0, Strings.text(\"picker_groups\"))",
@@ -2790,7 +2790,7 @@ fn a_name_chip_and_the_visit_rows_go_through_the_bridge() {
     let entry = gd_code(&editor, "_entry");
     for wanted in [
         "pick.disabled = true",
-        "why.text = Strings.text(\"menu_entry_locked\", {\"locked\": locked})",
+        "why.text = Strings.text(\"menu_entry_locked\", {\"locked\": Strings.locked_text(locked, String(entry.get(\"lock\", \"\")))})",
         "why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART",
     ] {
         assert!(entry.contains(&wanted), "{wanted}: {entry:?}");

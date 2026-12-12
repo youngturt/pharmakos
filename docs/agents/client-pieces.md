@@ -268,4 +268,29 @@ This file is part of AGENTS.md's rules, and a contract as AGENTS.md is (its §5)
    `_on_save_doctrine` and `_send_doctrine_name`; the fixture `godot/fixtures/own_steward.json`,
    a byte copy of the gateway's golden; and the check `client_check.gd`'s
    `_check_the_stewards_rule_list` with `_draw_steward`, whether a doctrine may be
-   left as edited, and under what name it may be saved, being the gateway's.
+   left as edited, and under what name it may be saved, being the gateway's; and, from M5's
+   `study4b` (decisions-log item 329), a Stake's study and each lock's kind, each piece drawing
+   what the gateway sent: `view.rs`'s `Study`, `Standing`, `Book`, `PushStudy`, `BenchProof`,
+   `StudyLine`, `study_of` and `line_of`, carried as sent, with their refusals (a study on
+   anything but a beacon, a run of negative time, witnessed and not online, some of a Push's
+   facts without the rest, a book or a bench's line this build has no name for, two benches on
+   one line, a line on anything but a structure or one this build has no name for), and the
+   bridge's `study` and `line` keys (`study_dictionary`: the run as `pacer.rs`'s `clock_text`
+   draws it, a unit conversion for drawing as `yaw_of` is, and each bench's kept and loose proof
+   as the decimal text of what was sent, so no figure is converted); `vista.gd`'s `_set_study`,
+   `book_badge`, `study_of`, `BOOK_COLOURS`, `BOOK_LIFT` and `BOOK_SIZE` (the book badge, drawn
+   from the book's name as sent, in a Push only because the view sends a book in a Push only),
+   a Proving House's name drawn with its line (`structure_line`) and `_same_look`'s redraw on a
+   change of line, and `beacons()`' `study` key; `strings.gd`'s `study_lines`, the House panel's
+   one line a fact, each witness on its own, and `locked_text`, a lock's kind beside its reason;
+   `editor.gd`'s `beacon_heading` with the study's lines, `fill_choice`, which draws a choice's
+   values as sent and greys a locked one with its lock's kind and reason and hides none, and the
+   entry list's and `condition_picker.gd`'s lock kinds; `rule_list.rs`'s `Lock`, `Locked` (with
+   `Locked::of_wire`) and `choice_locks`, with their refusals (a locked value the choice does not
+   list, one locked twice or out of the values' order, a lock with no reason, no lock or one this
+   build has no name for), carried on `ChipEditor::Choice`, `ParameterShape::Choice` and a
+   vocabulary entry and family; `editor_view.rs`'s `locked_into`, `locked_words` and
+   `choice_locks_into` (the `lock`, `locked` and `locks` keys, `""` for open); `editor.rs`'s
+   refusal to compose a pick of a locked value (`RuleEditRefusal::Locked`, as for a locked
+   entry); and the check `client_check.gd`'s `_check_a_stakes_study`, whether a value is locked,
+   what a Stake's study holds and what the recap says of it being the gateway's.

@@ -1003,6 +1003,9 @@ static func beacon_heading(beacon: Dictionary) -> String:
 		said = Strings.text("beacon_holdfast_guarantor", {"said": said})
 	elif beacon.has("guarantors"):
 		said = Strings.text("beacon_holdfast_ward", {"said": said, "guarantors": ", ".join(PackedStringArray(beacon["guarantors"]))})
+	# The House panel (M5's study4): a Stake's study as sent, each witness on its own line.
+	if beacon.has("study"):
+		said = "\n".join(PackedStringArray([said]) + Strings.study_lines(beacon["study"]))
 	return said
 
 
@@ -1602,11 +1605,7 @@ func _on_rule_chip(index: int) -> void:
 			_choice_chip = named
 			_choice_menu.clear()
 			# Drawn by the gateway's titles; the value sent is its own JSON, beside the title.
-			var values: PackedStringArray = chip.get("values", PackedStringArray())
-			var titles: PackedStringArray = chip.get("titles", PackedStringArray())
-			for which in values.size():
-				_choice_menu.add_radio_check_item(titles[which], which)
-				_choice_menu.set_item_checked(which, values[which] == String(chip.get("value_json", "")))
+			fill_choice(_choice_menu, chip, "")
 			_choice_menu.position = Vector2i(get_viewport().get_mouse_position())
 			_choice_menu.popup()
 		"pick":
@@ -1808,11 +1807,7 @@ func _setting_row(settings: PopupMenu, which: int, setting: Dictionary) -> void:
 			opaque(values)
 			settings.add_child(values)
 			settings.add_submenu_node_item(title, values)
-			var listed: PackedStringArray = setting.get("values", PackedStringArray())
-			var titles: PackedStringArray = setting.get("titles", PackedStringArray())
-			for value in listed.size():
-				values.add_radio_check_item(Strings.text("menu_setting_value", {"value": titles[value]}), value)
-				values.set_item_checked(value, listed[value] == String(setting.get("value_json", "")))
+			fill_choice(values, setting, "menu_setting_value")
 			var pointer := String(setting.get("pointer", ""))
 			values.id_pressed.connect(func(value: int) -> void: _on_setting_choice(which, pointer, value))
 		"number":
@@ -1827,6 +1822,29 @@ func _setting_row(settings: PopupMenu, which: int, setting: Dictionary) -> void:
 			if cause != "":
 				said = Strings.text("menu_setting_unreadable", {"said": said, "cause": cause})
 			settings.set_item_tooltip(settings.item_count - 1, said)
+
+
+## A choice's values in `menu`, as sent: each by its title (through `row`, a string-table row
+## taking `{value}`, when one is named), the value held checked, and a value the gateway locked
+## (M5's study2; `locked` and `locks`, one per value) greyed with the lock's kind and reason as
+## its tooltip, never hidden. Whether a value is locked is the gateway's; the bridge refuses a
+## pick of one too (`RuleEditRefusal::Locked`).
+static func fill_choice(menu: PopupMenu, chip: Dictionary, row: String) -> void:
+	var values: PackedStringArray = chip.get("values", PackedStringArray())
+	var titles: PackedStringArray = chip.get("titles", PackedStringArray())
+	var locked: PackedStringArray = chip.get("locked", PackedStringArray())
+	var locks: PackedStringArray = chip.get("locks", PackedStringArray())
+	for which in values.size():
+		var title := Strings.text(row, {"value": titles[which]}) if row != "" else titles[which]
+		var reason := locked[which] if which < locked.size() else ""
+		if reason != "":
+			title = Strings.text("choice_locked", {"title": title})
+		menu.add_radio_check_item(title, which)
+		menu.set_item_checked(menu.get_item_index(which), values[which] == String(chip.get("value_json", "")))
+		if reason != "":
+			var index := menu.get_item_index(which)
+			menu.set_item_disabled(index, true)
+			menu.set_item_tooltip(index, Strings.locked_text(reason, locks[which] if which < locks.size() else ""))
 
 
 ## A setting's value now as the menu says it, in the gateway's words: a number's `value_text` in
@@ -1954,7 +1972,7 @@ func _entry(entry: Dictionary, which: int) -> Control:
 	if locked != "":
 		pick.disabled = true
 		var why := Label.new()
-		why.text = Strings.text("menu_entry_locked", {"locked": locked})
+		why.text = Strings.text("menu_entry_locked", {"locked": Strings.locked_text(locked, String(entry.get("lock", "")))})
 		why.accessibility_name = why.text
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		why.custom_minimum_size = Vector2(PANEL_WIDTH - 40.0, 0)
@@ -2180,11 +2198,7 @@ func _on_steward_chip(index: int) -> void:
 	var chip: Dictionary = _steward_chips[index]
 	_choice_chip = {"index": index, "revision": _steward_rendering, "pointer": String(chip.get("pointer", "")), "steward": true}
 	_choice_menu.clear()
-	var values: PackedStringArray = chip.get("values", PackedStringArray())
-	var titles: PackedStringArray = chip.get("titles", PackedStringArray())
-	for which in values.size():
-		_choice_menu.add_radio_check_item(titles[which], which)
-		_choice_menu.set_item_checked(which, values[which] == String(chip.get("value_json", "")))
+	fill_choice(_choice_menu, chip, "")
 	_choice_menu.position = Vector2i(get_viewport().get_mouse_position())
 	_choice_menu.popup()
 

@@ -237,9 +237,13 @@ editor UI. Nothing else executes. Directories are under `crates/`; package names
    value's refusal is the gateway's; the lobby's opponents, with the check `client_check.gd`'s
    `_check_the_opponents`, which doctrine plays and what it does being the host's; every gun's
    danger area and what each rote spares (M3's `gun4`, decisions-log item 307), with the check
-   `client_check.gd`'s `_check_a_guns_danger_area`; and, last, the Steward's draft drawn as sent
+   `client_check.gd`'s `_check_a_guns_danger_area`; the Steward's draft drawn as sent
    and opened each Lull, Redraft, Last round's orders and the lobby's switch (M4's `draft2`,
-   decisions-log item 316), with the check `client_check.gd`'s `_check_the_stewards_draft`. The
+   decisions-log item 316), with the check `client_check.gd`'s `_check_the_stewards_draft`; and,
+   last, a Stake's study drawn as sent in the House panel, its book badge and a Proving House's
+   line, and each lock's kind beside its reason, a locked choice greyed and never hidden (M5's
+   `study4b`, decisions-log item 329), with the check `client_check.gd`'s
+   `_check_a_stakes_study`. The
    client may compose a JSON Patch from a click; a verdict, a
    travel time, a legality answer, a Fix and the patched text (`patch_plan`'s answer) still come
    from the gateway. The gateway's JSON-RPC answers are not canonical `gp.api.v1` JSON — they carry

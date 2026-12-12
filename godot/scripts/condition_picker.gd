@@ -41,7 +41,7 @@ static func fill(tree: Tree, vocabulary: Dictionary) -> void:
 		var row := tree.create_item(root)
 		row.set_selectable(0, false)
 		if family_locked != "":
-			row.set_text(0, Strings.text("picker_family_locked", {"title": family.get("title", ""), "locked": family_locked}))
+			row.set_text(0, Strings.text("picker_family_locked", {"title": family.get("title", ""), "locked": Strings.locked_text(family_locked, String(family.get("lock", "")))}))
 			row.set_custom_color(0, LOCKED_COLOUR)
 			row.collapsed = true
 		else:
@@ -53,7 +53,7 @@ static func fill(tree: Tree, vocabulary: Dictionary) -> void:
 			var item := tree.create_item(row)
 			item.set_metadata(0, {"family": family_index, "entry": entry_index})
 			if locked != "":
-				item.set_text(0, Strings.text("picker_entry_locked", {"title": entry.get("title", ""), "locked": locked}))
+				item.set_text(0, Strings.text("picker_entry_locked", {"title": entry.get("title", ""), "locked": Strings.locked_text(locked, String(entry.get("lock", "")))}))
 				item.set_custom_color(0, LOCKED_COLOUR)
 			else:
 				item.set_text(0, Strings.text("picker_entry", {"title": entry.get("title", "")}))
@@ -74,7 +74,7 @@ static func fill(tree: Tree, vocabulary: Dictionary) -> void:
 			var item := tree.create_item(heading)
 			item.set_metadata(0, {"group": group_index})
 			if locked != "":
-				item.set_text(0, Strings.text("picker_entry_locked", {"title": group.get("title", ""), "locked": locked}))
+				item.set_text(0, Strings.text("picker_entry_locked", {"title": group.get("title", ""), "locked": Strings.locked_text(locked, String(group.get("lock", "")))}))
 				item.set_custom_color(0, LOCKED_COLOUR)
 			else:
 				item.set_text(0, Strings.text("picker_entry", {"title": group.get("title", "")}))
