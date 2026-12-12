@@ -374,6 +374,8 @@ pub struct InterfaceTimes {
     press_commission: i32,
     press_strike: i32,
     press_underwrite: i32,
+    /// The kin-tag setting's row, `interface_times.set_kin_tag_ms` (M5).
+    set_kin_tag: i32,
     /// A scan's base time, `scan.base_ms` (M5): what a scan that finds
     /// nothing takes, and all a scan takes until tampering gives it depth.
     press_scan: i32,
@@ -446,6 +448,7 @@ impl InterfaceTimes {
                 "interface_times.press_underwrite_ms",
                 times.press_underwrite_ms,
             )?,
+            set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
             press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
         })
     }
@@ -625,6 +628,14 @@ pub enum Row {
         /// `gp.v1.InterfaceRow.QuartermasterPriority`'s wire value.
         priority: u8,
     },
+    /// Set the beacon's kin tag on or off -- `interface_times.set_kin_tag_ms`
+    /// (M5's `study1k`; `gp.v1.KinTagRow`). Setting it on needs the seat to
+    /// hold the kin tag when the row commits
+    /// ([`crate::world::World::set_beacon_kin_tag`]).
+    KinTag {
+        /// On: the units the beacon makes from now on carry the tag.
+        on: bool,
+    },
     /// Recycle the beacon — `interface_times.recycle_ms`.
     ///
     /// `economy.recycle_refund_percent` of its remaining value is refunded when
@@ -720,6 +731,7 @@ impl Row {
                 times.mandate_ms(edit).ok_or(PlanError::RowTooLong)?
             }
             Row::Priority { .. } => i64::from(times.set_priority),
+            Row::KinTag { .. } => i64::from(times.set_kin_tag),
             Row::Recycle => i64::from(times.recycle),
             Row::AddTarget { .. } | Row::RemoveTarget { .. } => i64::from(times.build_target),
             Row::QueueStructure { .. } => i64::from(times.queue_structure),
@@ -754,6 +766,7 @@ impl Row {
             } => *fields > 0 || !targets.is_empty(),
             Row::Mandate { .. }
             | Row::Priority { .. }
+            | Row::KinTag { .. }
             | Row::Recycle
             | Row::AddTarget { .. }
             | Row::RemoveTarget { .. }
@@ -778,6 +791,7 @@ impl Row {
                 settings.as_ref().map_or(0, |edit| edit.binding_slots())
             }
             Row::Priority { .. }
+            | Row::KinTag { .. }
             | Row::Recycle
             | Row::RemoveTarget { .. }
             | Row::QueueStructure { .. }
@@ -1488,6 +1502,12 @@ fn compile_action(step: &gp::v1::Step, names: &Names<'_>) -> Result<Action, Plan
                     let priority = compile_priority(initial.priority)?;
                     rows.push(Row::Priority { priority });
                 }
+                // Unset leaves the new beacon's tag off, as a beacon starts,
+                // and files no row (M5's `study1k`).
+                if initial.kin_tag != 0 {
+                    let on = compile_kin_tag("place_beacon.initial.kin_tag", initial.kin_tag)?;
+                    rows.push(Row::KinTag { on });
+                }
             }
             // A tag list past `u32` prices a deploy past any signed duration.
             let tags = u32::try_from(place.tags.len()).map_err(|_| PlanError::RowTooLong)?;
@@ -1538,6 +1558,9 @@ fn compile_row(
         }
         gp::v1::interface_row::Row::SetPriority(priority) => Ok(Row::Priority {
             priority: compile_priority(*priority)?,
+        }),
+        gp::v1::interface_row::Row::SetKinTag(kin_tag) => Ok(Row::KinTag {
+            on: compile_kin_tag("set_kin_tag.tagging", kin_tag.tagging)?,
         }),
         gp::v1::interface_row::Row::Recycle(_) => Ok(Row::Recycle),
         gp::v1::interface_row::Row::AddBuildTarget(add) => {
@@ -1745,6 +1768,20 @@ fn compile_switch_settings(
     }
     let row = compile_settings_row(settings, names, covering, Carrier::Fresh)?;
     Ok(row.writes().then(|| Box::new(row)))
+}
+
+/// A kin-tag setting's wire value (`gp.v1.KinTagRow.Tagging`): on or off,
+/// and an unset or unknown value refused under `field`.
+fn compile_kin_tag(field: &'static str, tagging: i32) -> Result<bool, PlanError> {
+    match gp::v1::kin_tag_row::Tagging::try_from(tagging) {
+        Ok(gp::v1::kin_tag_row::Tagging::On) => Ok(true),
+        Ok(gp::v1::kin_tag_row::Tagging::Off) => Ok(false),
+        Ok(gp::v1::kin_tag_row::Tagging::Unspecified) => Err(PlanError::UnsetEnum(field)),
+        Err(_) => Err(PlanError::UnknownEnum {
+            field,
+            value: tagging,
+        }),
+    }
 }
 
 /// A Quartermaster priority's wire value, refused when it is one this build

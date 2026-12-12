@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-165 messages. A field's name is the one the canonical form writes, which is
+166 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -352,6 +352,7 @@ gp.v1.HoldStep
 gp.v1.InitialSettings
   priority                     1   gp.v1.InterfaceRow.QuartermasterPriority
   mandate                      2   gp.v1.MandateSettings
+  kin_tag                      3   gp.v1.KinTagRow.Tagging
 
 gp.v1.InstallRoteRow
   rote                         1   gp.v1.Rote
@@ -382,10 +383,14 @@ gp.v1.InterfaceRow
   install_rote                 8   gp.v1.InstallRoteRow
   press                        9   gp.v1.PressRow
   recycle_structure            10  gp.v1.RecycleStructureRow
+  set_kin_tag                  11  gp.v1.KinTagRow
 
 gp.v1.InterfaceStep
   beacon                       1   gp.v1.BeaconRef
   rows                         2   repeated gp.v1.InterfaceRow
+
+gp.v1.KinTagRow
+  tagging                      1   gp.v1.KinTagRow.Tagging
 
 gp.v1.KwDraw
   kw                           1   gp.v1.IntCompare
@@ -641,6 +646,7 @@ gp.v1.RulesTable.InterfaceTimes
   press_commission_ms          14  int32
   press_strike_ms              15  int32
   press_underwrite_ms          16  int32
+  set_kin_tag_ms               17  int32
 
 gp.v1.RulesTable.Licences
   resonance_vents              1   uint32
@@ -778,6 +784,7 @@ gp.v1.RulesTable.Units
   scout                        5   gp.v1.RulesTable.UnitKind
   starting_build_drones        6   uint32
   starting_mining_drones       7   uint32
+  kin_tag_cost_dollars         8   uint32
 
 gp.v1.RulesTable.Verifier
   size_budget_units            1   uint32
@@ -993,7 +1000,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-32 of them. JSON spells an enum by value name.
+33 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -1107,6 +1114,11 @@ gp.v1.InterfaceRow.QuartermasterPriority
   NORMAL                           2
   HIGH                             3
 
+gp.v1.KinTagRow.Tagging
+  TAGGING_UNSPECIFIED              0
+  ON                               1
+  OFF                              2
+
 gp.v1.Licence
   LICENCE_UNSPECIFIED              0
   RESONANCE_SPIRE                  1
@@ -1192,7 +1204,7 @@ gp.v1.StewardPool.Order
 
 ## Diagnostics
 
-151 codes. A code is language-neutral, append-only and never
+152 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1632,6 +1644,10 @@ E0525  ERROR  settings and recycle  raised at: semantics
 E0526  ERROR  settings and recycle  raised at: semantics
   a card of a rote for `{id}` names {alg}, an alg your seat does not hold yet.
   A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg.
+
+E0527  ERROR  settings and recycle  raised at: semantics
+  this sets the kin tag on, a part your seat does not hold yet.
+  A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

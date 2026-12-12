@@ -292,7 +292,11 @@ fn no_scouts_at_zero() {
         assert_eq!(
             survey
                 .request(&world, post)
-                .is_some_and(|request| request.buys == Purchase::Unit(UnitKind::Scout)),
+                .is_some_and(|request| request.buys
+                    == Purchase::Unit {
+                        kind: UnitKind::Scout,
+                        tagged: false
+                    }),
             asks,
             "scout_count {scouts}"
         );
@@ -415,7 +419,11 @@ fn picket_is_off_at_zero() {
         let defend = mandate_for(MandateKind::Defend).expect("Defend runs");
         let request = defend.request(&world, post);
         assert_eq!(
-            request.is_some_and(|request| request.buys == Purchase::Unit(UnitKind::Scout)),
+            request.is_some_and(|request| request.buys
+                == Purchase::Unit {
+                    kind: UnitKind::Scout,
+                    tagged: false
+                }),
             asks,
             "picket_scouts {pickets}"
         );

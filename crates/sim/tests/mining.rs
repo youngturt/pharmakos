@@ -1108,7 +1108,10 @@ fn the_mine_mandate_files_its_drone_in_the_mine_band() {
     assert_eq!(request.urgency, Urgency::Mine, "spec section 7: mine last");
     assert_eq!(
         request.buys,
-        pharmakos_sim::Purchase::Unit(UnitKind::MiningDrone)
+        pharmakos_sim::Purchase::Unit {
+            kind: UnitKind::MiningDrone,
+            tagged: false
+        }
     );
 }
 

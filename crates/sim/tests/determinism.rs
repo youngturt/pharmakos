@@ -903,7 +903,7 @@ fn the_rules_hash_is_pinned_to_the_committed_table() {
     // not.
     assert_eq!(
         hex(rules().rules_hash()),
-        "60e18a2d41e08da7",
+        "44c5c72fccbb9dd3",
         "the rules hash moved; say in the pull request which row changed and why"
     );
 }

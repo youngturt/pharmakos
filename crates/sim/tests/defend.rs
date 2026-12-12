@@ -595,7 +595,13 @@ fn a_threat_in_the_sphere_fields_a_guard_and_pickets_fill_their_count() {
     // Quiet: the pickets, counted as Survey's scouts, in the units band.
     let request = defend.request(&world, post).expect("a picket is wanted");
     assert_eq!(request.urgency, pharmakos_sim::Urgency::Units);
-    assert_eq!(request.buys, pharmakos_sim::Purchase::Unit(UnitKind::Scout));
+    assert_eq!(
+        request.buys,
+        pharmakos_sim::Purchase::Unit {
+            kind: UnitKind::Scout,
+            tagged: false
+        }
+    );
     unit(&mut world, seat(0), post, UnitKind::Scout, here);
     unit(&mut world, seat(0), post, UnitKind::Scout, here);
     assert_eq!(
@@ -613,7 +619,10 @@ fn a_threat_in_the_sphere_fields_a_guard_and_pickets_fill_their_count() {
     assert_eq!(request.urgency, pharmakos_sim::Urgency::DefendUnderAttack);
     assert_eq!(
         request.buys,
-        pharmakos_sim::Purchase::Unit(UnitKind::Raider)
+        pharmakos_sim::Purchase::Unit {
+            kind: UnitKind::Raider,
+            tagged: false
+        }
     );
     // One guard for one threat: no more.
     unit(&mut world, seat(0), post, UnitKind::Raider, here);

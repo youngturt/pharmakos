@@ -33,6 +33,7 @@
 //! |---|---|
 //! | Visit handshake, once per visit | `interface_times.visit_handshake_ms` |
 //! | Set Quartermaster priority | `interface_times.set_priority_ms` |
+//! | Set the kin tag on or off (M5) | `interface_times.set_kin_tag_ms` |
 //! | Edit mandate settings | `edit_settings_base_ms` + `edit_settings_per_field_ms` per **extra** field, capped at `edit_settings_max_ms` |
 //! | Add or remove a build target | `interface_times.build_target_ms`, each |
 //! | Queue a capability structure | `interface_times.queue_structure_ms` (plus the fabricator's own construction time, which is the mandate's and not counted here) |
@@ -161,6 +162,7 @@ fn length<T>(list: &[T]) -> u64 {
 pub struct Rates {
     visit_handshake: Ms,
     set_priority: Ms,
+    set_kin_tag: Ms,
     edit_settings_base: Ms,
     edit_settings_per_field: Ms,
     edit_settings_max: Ms,
@@ -200,6 +202,7 @@ impl Rates {
                 times.visit_handshake_ms,
             )?,
             set_priority: rate("interface_times.set_priority_ms", times.set_priority_ms)?,
+            set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
             edit_settings_base: rate(
                 "interface_times.edit_settings_base_ms",
                 times.edit_settings_base_ms,
@@ -334,6 +337,7 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         }
         Some(interface_row::Row::SetMandateSettings(settings)) => settings_ms(settings, rates),
         Some(interface_row::Row::SetPriority(_)) => WideMs::of(rates.set_priority),
+        Some(interface_row::Row::SetKinTag(_)) => WideMs::of(rates.set_kin_tag),
         Some(interface_row::Row::Recycle(_)) => WideMs::of(rates.recycle),
         Some(interface_row::Row::AddBuildTarget(_) | interface_row::Row::RemoveBuildTarget(_)) => {
             WideMs::of(rates.build_target)
@@ -401,7 +405,8 @@ pub fn place_beacon_ms(place: &PlaceBeaconStep, rates: &Rates) -> Visit {
 }
 
 /// The initial settings of a `place_beacon`, as the rows they are, in the
-/// order the sim commits them: the settings, then the priority.
+/// order the sim commits them: the settings, then the priority, then the kin
+/// tag (M5's `study1k`).
 ///
 /// Spec section 5: "Choosing the mandate type is free. Every other initial
 /// setting or target costs its normal interface time after the deploy." So the
@@ -423,6 +428,9 @@ fn initial_rows(initial: &InitialSettings, rates: &Rates) -> Vec<WideMs> {
     }
     if initial.priority != 0 {
         rows.push(WideMs::of(rates.set_priority));
+    }
+    if initial.kin_tag != 0 {
+        rows.push(WideMs::of(rates.set_kin_tag));
     }
     rows
 }
@@ -799,6 +807,7 @@ mod tests {
             tags: vec!["east".to_owned()],
             initial: Some(InitialSettings {
                 priority: 2,
+                kin_tag: 0,
                 mandate: Some(MandateSettings {
                     roe: 2,
                     retreat_hp_pct: None,

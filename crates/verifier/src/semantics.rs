@@ -112,7 +112,7 @@ use pharmakos_proto::gp::v1::on_fail::Action;
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, DefendSettings, FeatureRef,
     InterfaceStep, Licence, Location, MandateSettings, Playbook, Step, Voxel, attack_target,
-    beacon_ref, interface_row, location, mandate_settings, protected_asset, step,
+    beacon_ref, interface_row, kin_tag_row, location, mandate_settings, protected_asset, step,
 };
 use std::collections::BTreeMap;
 
@@ -978,12 +978,20 @@ impl Visit for Semantics<'_> {
         self.jump(at, entry, list, index);
         self.waits(at, entry);
         self.pace(at, entry);
+        if let Some(step::Kind::PlaceBeacon(place)) = entry.kind.as_ref()
+            && let Some(initial) = place.initial.as_ref()
+            && initial.kin_tag == i32::from(kin_tag_row::Tagging::On)
+        {
+            let tag_at = pointer::join(at, &["place_beacon", "initial", "kin_tag"]);
+            self.kin_tag_held(tag_at.clone(), patch_remove(&tag_at));
+        }
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
         self.visit_vouched.clear();
         self.licences(at, interface);
         self.algs(at, interface);
+        self.kin_tags(at, interface);
         self.turns(at, interface);
         self.recycles(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
@@ -1877,6 +1885,40 @@ impl Semantics<'_> {
                 }
             }
         }
+    }
+
+    /// `E0527`: a visit's `set_kin_tag` row that sets the tag on where the
+    /// seat does not hold the kin tag (M5's `study1k`; `study.md` sections
+    /// 3.1 and 5). The part is the seat's, so the visit's beacon is not read;
+    /// a seat never loses it in a match, so a row that passes here commits.
+    /// Setting it off needs nothing.
+    fn kin_tags(&mut self, at: &str, interface: &InterfaceStep) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, row) in interface.rows.iter().enumerate() {
+            let Some(interface_row::Row::SetKinTag(kin_tag)) = row.row.as_ref() else {
+                continue;
+            };
+            if kin_tag.tagging != i32::from(kin_tag_row::Tagging::On) {
+                continue;
+            }
+            let row_at = pointer::at(&rows_base, index);
+            let tag_at = pointer::join(&row_at, &["set_kin_tag", "tagging"]);
+            self.kin_tag_held(tag_at, patch_remove(&row_at));
+        }
+    }
+
+    /// `E0527` at `at` unless the seat holds the kin tag, with `fix` (the
+    /// row's removal, or the initial setting's) as its Fix: the beacon then
+    /// makes its units untagged, which seals wherever the seat stands.
+    fn kin_tag_held(&mut self, at: String, fix: String) {
+        if self.scope.holds(Licence::KinTag) {
+            return;
+        }
+        self.out.emit(Diag::new("E0527", at).fix(
+            strings::FIX_LEAVE_THE_KIN_TAG_OFF,
+            fix,
+            Applicability::MaybeIncorrect,
+        ));
     }
 
     /// `E0513`: one Spire per beacon, for a beacon of the seat's own the visit

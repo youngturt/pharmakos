@@ -25,6 +25,9 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **The algs on cards** (decisions-log item 325): a card may read a stranger in its Stake's
   holding (arming), hold its shot to a clear line or a clear blast, and choose its target, once
   the Ledger has granted the seat that alg; a House logs own fire.
+- **The kin tag** (decisions-log item 326): once the Ledger grants the kin tag, a visit can turn
+  a beacon's kin-tag setting on, and each unit it then makes pays for a tag ($5). A machine at a
+  Vouched Stake knows a tagged unit of its own seat at once, with no challenge to answer.
 
 ## 0.4.0-m4
 

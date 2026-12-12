@@ -196,7 +196,8 @@ pub enum EventKind {
     /// `power.revive_margin_kw` with this beacon's own load added back.
     BeaconRevived,
     /// A beacon's fabricator produced a unit. `value` carries
-    /// [`crate::tables::UnitKind::id`].
+    /// [`crate::tables::UnitKind::id`] in bits 0-7 and, from M5's `study1k`,
+    /// whether the unit carries the kin tag in bit 8 ([`Fabricated`]).
     UnitFabricated,
     /// The Quartermaster paid for a Build target and the structure went into
     /// the ground at one hit point. `value` carries
@@ -1463,6 +1464,45 @@ impl CardSkipped {
             contact_kind: byte(24)?,
             contact_seat: SeatId::new(byte(32)?),
             machine: machine_at(value, Self::MACHINE_SHIFT)?,
+        })
+    }
+}
+
+/// What a `unit_fabricated` line's value says (M5's `study1k`): the unit's
+/// kind ([`crate::tables::UnitKind::id`]) in bits 0-7, as every line before
+/// it, and whether it carries the kin tag in bit 8, which an older line
+/// holds zero, so a line written before the tag decodes as an untagged unit
+/// of its kind. Bits 9-63 are zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Fabricated {
+    /// The unit's kind.
+    pub kind: crate::tables::UnitKind,
+    /// Whether it carries its seat's kin tag.
+    pub tagged: bool,
+}
+
+impl Fabricated {
+    /// The bit that says the unit is tagged.
+    const TAGGED: i64 = 1 << 8;
+
+    /// The line's value.
+    #[must_use]
+    pub fn encode(self) -> i64 {
+        let tagged = if self.tagged { Self::TAGGED } else { 0 };
+        i64::from(self.kind.id()) | tagged
+    }
+
+    /// The value a line carries, read back; `None` when it holds bits the
+    /// layout does not use or names no kind.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<Fabricated> {
+        if value & !(0xFF | Self::TAGGED) != 0 {
+            return None;
+        }
+        let kind = u8::try_from(value & 0xFF).ok()?;
+        Some(Fabricated {
+            kind: crate::tables::UnitKind::from_id(kind)?,
+            tagged: value & Self::TAGGED != 0,
         })
     }
 }

@@ -314,6 +314,11 @@ pub struct UnitRow {
     /// The build cost, `cost_dollars`. Zero for the commander, which is never
     /// bought: it has no `units` row and no price (spec section 4).
     pub cost: Money,
+    /// The build cost of one made with the kin tag: `cost` and
+    /// `units.kin_tag_cost_dollars` (M5's `study1k`), summed once at load and
+    /// refused there were it to overflow. Zero for the commander, which is
+    /// never bought and never tagged.
+    pub tagged_cost: Money,
     /// The hit points at full condition. Refused at load at zero, which would
     /// be a unit dead on the tick it was made.
     pub hp: Hp,
@@ -351,6 +356,19 @@ pub struct StructureRow {
     pub weapon: Option<crate::arms::WeaponRow>,
 }
 
+/// The kin tag's price, `units.kin_tag_cost_dollars`, refused at zero: a
+/// free part would put the tag on every unit with no choice to make, which
+/// `study.md` section 5 rules out (each part is paid for).
+fn kin_tag_cost(dollars: u32) -> Result<Money, RulesError> {
+    if dollars == 0 {
+        return Err(RulesError::OutOfRange {
+            field: "units.kin_tag_cost_dollars".to_owned(),
+            value: "0; the kin tag is a part, and each one is paid for".to_owned(),
+        });
+    }
+    Ok(Money::new(i64::from(dollars)))
+}
+
 /// Every kind row the tick reads, typed at load.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct KindRows {
@@ -384,6 +402,9 @@ struct KindRows {
     /// One wall voxel's price, `structures.wall_cost_per_voxel`: a wall has no
     /// structure row by design (`rules.proto`), and is priced by the voxel.
     wall_cost_per_voxel: Money,
+    /// The kin tag's price per unit, `units.kin_tag_cost_dollars` (M5's
+    /// `study1k`): at least one dollar, refused at load otherwise.
+    kin_tag_cost: Money,
     /// Item 22's work items per drone, `economy.backlog_threshold_per_drone`.
     backlog_threshold_per_drone: u32,
     /// A mining drone's time per voxel, `economy.mining_ms_per_voxel`.
@@ -464,6 +485,33 @@ impl StructureRow {
     }
 }
 
+impl UnitRow {
+    /// Read one unit kind's row, with its price when it is made with a kin tag
+    /// (`part` added), refusing a price the tag would take past `Money`'s type.
+    fn read(
+        name: &'static str,
+        row: Option<gp::v1::rules_table::UnitKind>,
+        part: Money,
+    ) -> Result<UnitRow, RulesError> {
+        let row = row.ok_or(RulesError::MissingBlock(name))?;
+        let cost = Money::new(i64::from(row.cost_dollars));
+        Ok(UnitRow {
+            cost,
+            tagged_cost: cost
+                .checked_add(part)
+                .ok_or_else(|| RulesError::OutOfRange {
+                    field: format!("{name}.cost_dollars"),
+                    value: "too large to add units.kin_tag_cost_dollars to".to_owned(),
+                })?,
+            hp: hit_points(name, row.hp)?,
+            draw: Kw::new(signed(name, row.draw_kw)?),
+            cost_per_second: signed(name, row.cost_per_second)?,
+            vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
+            weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
+        })
+    }
+}
+
 impl KindRows {
     /// Read every kind row, refusing a missing block or row, a value past the
     /// sim's type for it, and zero hit points.
@@ -488,24 +536,14 @@ impl KindRows {
             .economy
             .as_ref()
             .ok_or(RulesError::MissingBlock("economy"))?;
-        let unit = |name: &'static str,
-                    row: Option<gp::v1::rules_table::UnitKind>|
-         -> Result<UnitRow, RulesError> {
-            let row = row.ok_or(RulesError::MissingBlock(name))?;
-            Ok(UnitRow {
-                cost: Money::new(i64::from(row.cost_dollars)),
-                hp: hit_points(name, row.hp)?,
-                draw: Kw::new(signed(name, row.draw_kw)?),
-                cost_per_second: signed(name, row.cost_per_second)?,
-                vision_radius_voxels: voxel_length(name, row.vision_radius_voxels)?,
-                weapon: crate::arms::WeaponRow::read_optional(name, row.weapon.as_ref())?,
-            })
-        };
+        let part = kin_tag_cost(units.kin_tag_cost_dollars)?;
+        let unit = |name, row| UnitRow::read(name, row, part);
         let structure = |name, row| StructureRow::read(name, row, Gunnery::Unarmed);
         let sentry = read_sentry(structures)?;
         Ok(KindRows {
             commander: UnitRow {
                 cost: Money::ZERO,
+                tagged_cost: Money::ZERO,
                 hp: hit_points("commander.hp", commander.hp)?,
                 draw: Kw::ZERO,
                 cost_per_second: signed("commander.cost_per_second", commander.cost_per_second)?,
@@ -551,6 +589,7 @@ impl KindRows {
                     .ok_or(RulesError::MissingBlock("beacon.core_weapon"))?,
             )?,
             wall_cost_per_voxel: Money::new(i64::from(structures.wall_cost_per_voxel)),
+            kin_tag_cost: part,
             backlog_threshold_per_drone: economy.backlog_threshold_per_drone,
             mining_ms_per_voxel: economy.mining_ms_per_voxel,
             recycle_refund_percent: economy.recycle_refund_percent,
@@ -1022,6 +1061,14 @@ impl RulesTable {
     #[must_use]
     pub const fn wall_cost_per_voxel(&self) -> Money {
         self.kinds.wall_cost_per_voxel
+    }
+
+    /// The kin tag's price per unit, `units.kin_tag_cost_dollars` (M5's
+    /// `study1k`; `study.md` section 5): paid with each unit a beacon makes
+    /// while its kin-tag setting is on. At least one dollar.
+    #[must_use]
+    pub const fn kin_tag_cost(&self) -> Money {
+        self.kinds.kin_tag_cost
     }
 
     /// Item 22's threshold, `economy.backlog_threshold_per_drone`: work items

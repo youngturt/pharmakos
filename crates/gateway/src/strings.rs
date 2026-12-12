@@ -121,7 +121,15 @@ pub fn event_text(event: &Event) -> String {
         // as well as in the number, because a feed is read rather than parsed.
         EventKind::BeaconBrownedOut => format!("A beacon of {seat} went dark: draw outran supply."),
         EventKind::BeaconRevived => format!("A beacon of {seat} came back on."),
-        EventKind::UnitFabricated => format!("A fabricator of {seat} produced a unit."),
+        // M5's `study1k`: a unit made with the kin tag says so.
+        EventKind::UnitFabricated => {
+            match pharmakos_sim::events::Fabricated::of_value(event.value) {
+                Some(made) if made.tagged => {
+                    format!("A fabricator of {seat} produced a unit carrying the kin tag.")
+                }
+                _ => format!("A fabricator of {seat} produced a unit."),
+            }
+        }
         EventKind::StructureQueued => format!("{seat} paid for a structure; it is going up now."),
         EventKind::StructureCompleted => format!("A structure of {seat} is finished."),
         EventKind::OreDelivered => {
@@ -2160,6 +2168,27 @@ mod tests {
             at: None,
             value,
         }
+    }
+
+    /// A unit made with the kin tag says so; one made without, or written
+    /// before the tag, reads as it always did (M5's `study1k`).
+    #[test]
+    fn a_tagged_unit_is_said_in_the_feed() {
+        use pharmakos_sim::events::Fabricated;
+        use pharmakos_sim::tables::UnitKind;
+        let said = |value| event_text(&event(EventKind::UnitFabricated, Some(0), value));
+        let tagged = Fabricated {
+            kind: UnitKind::Scout,
+            tagged: true,
+        };
+        assert_eq!(
+            said(tagged.encode()),
+            "A fabricator of seat 0 produced a unit carrying the kin tag."
+        );
+        assert_eq!(
+            said(i64::from(UnitKind::Scout.id())),
+            "A fabricator of seat 0 produced a unit."
+        );
     }
 
     /// M5's five research lines and a studied licence, said in the feed's

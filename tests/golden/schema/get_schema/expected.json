@@ -2853,6 +2853,9 @@
         },
         "mandate": {
           "$ref": "#/$defs/MandateSettings"
+        },
+        "kin_tag": {
+          "$ref": "#/$defs/KinTagRow.Tagging"
         }
       }
     },
@@ -2958,6 +2961,9 @@
         },
         "recycle_structure": {
           "$ref": "#/$defs/RecycleStructureRow"
+        },
+        "set_kin_tag": {
+          "$ref": "#/$defs/KinTagRow"
         }
       },
       "allOf": [
@@ -3036,6 +3042,14 @@
         {
           "not": {
             "required": [
+              "set_mandate",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_mandate_settings",
               "set_priority"
             ]
@@ -3100,6 +3114,14 @@
         {
           "not": {
             "required": [
+              "set_mandate_settings",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_priority",
               "recycle"
             ]
@@ -3156,6 +3178,14 @@
         {
           "not": {
             "required": [
+              "set_priority",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle",
               "add_build_target"
             ]
@@ -3204,6 +3234,14 @@
         {
           "not": {
             "required": [
+              "recycle",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "add_build_target",
               "remove_build_target"
             ]
@@ -3244,6 +3282,14 @@
         {
           "not": {
             "required": [
+              "add_build_target",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "remove_build_target",
               "queue_structure"
             ]
@@ -3276,6 +3322,14 @@
         {
           "not": {
             "required": [
+              "remove_build_target",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "queue_structure",
               "install_rote"
             ]
@@ -3300,6 +3354,14 @@
         {
           "not": {
             "required": [
+              "queue_structure",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "install_rote",
               "press"
             ]
@@ -3316,8 +3378,32 @@
         {
           "not": {
             "required": [
+              "install_rote",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "press",
               "recycle_structure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "press",
+              "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recycle_structure",
+              "set_kin_tag"
             ]
           }
         }
@@ -3348,6 +3434,25 @@
           }
         }
       }
+    },
+    "KinTagRow": {
+      "type": "object",
+      "description": "gp.v1.KinTagRow",
+      "additionalProperties": false,
+      "properties": {
+        "tagging": {
+          "$ref": "#/$defs/KinTagRow.Tagging"
+        }
+      }
+    },
+    "KinTagRow.Tagging": {
+      "type": "string",
+      "description": "`gp.v1.KinTagRow.Tagging`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "TAGGING_UNSPECIFIED",
+        "ON",
+        "OFF"
+      ]
     },
     "KwDraw": {
       "type": "object",

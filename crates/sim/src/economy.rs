@@ -150,8 +150,15 @@ pub struct SpendRequest {
 /// What a [`SpendRequest`] buys, once it is approved.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Purchase {
-    /// One unit of this kind, homed to the asking beacon.
-    Unit(crate::tables::UnitKind),
+    /// One unit of this kind, homed to the asking beacon; carrying the kin
+    /// tag when `tagged`, whose part the request's cost already holds
+    /// (M5's `study1k`; `units.kin_tag_cost_dollars`).
+    Unit {
+        /// The kind.
+        kind: crate::tables::UnitKind,
+        /// Whether the asking beacon fits the kin tag to it.
+        tagged: bool,
+    },
     /// The Build target at this row of [`crate::tables::TargetTable`]: the
     /// structure goes into the ground at one hit point and a build drone
     /// raises it.

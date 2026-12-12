@@ -306,6 +306,11 @@ fn structure_price(world: &World, kind: StructureKind) -> (Money, Kw) {
 
 /// A fabrication request for one unit kind, in the urgency band it is filed
 /// under.
+///
+/// A beacon whose kin-tag setting is on, of a seat that holds the kin tag,
+/// asks for the part with the unit, at `units.kin_tag_cost_dollars` on top
+/// of the unit's own price (M5's `study1k`): the row's `tagged_cost`, which
+/// the rules table sums once at load and refuses there on overflow.
 fn unit_request(
     world: &World,
     seat: SeatId,
@@ -313,13 +318,15 @@ fn unit_request(
     kind: UnitKind,
     urgency: Urgency,
 ) -> SpendRequest {
+    let tagged = world.makes_tagged(seat, beacon);
+    let row = world.rules().unit(kind);
     SpendRequest {
         seat,
         beacon,
         urgency,
-        cost: world.unit_cost(kind),
+        cost: if tagged { row.tagged_cost } else { row.cost },
         draw: Kw::new(crate::power::PowerRules::of(world.rules()).per_unit),
-        buys: Purchase::Unit(kind),
+        buys: Purchase::Unit { kind, tagged },
     }
 }
 

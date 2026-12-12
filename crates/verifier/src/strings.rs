@@ -723,6 +723,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    use the raw words: it seals once your seat holds the alg.",
     },
     Text {
+        code: "E0527",
+        message: "this sets the kin tag on, a part your seat does not hold yet.",
+        beginner: "A beacon can fit the kin tag to the units it makes only once the Ledger has \
+                   granted the tag to your seat, for proof a Proving House on the kin line \
+                   entered at a settlement. Leave it off until then.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -1540,6 +1547,9 @@ pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's 
 
 /// `E0525`'s fix: the check the card's gun fits.
 pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";
+
+/// `E0527`'s Fix: leave the beacon's kin tag off (M5's `study1k`).
+pub const FIX_LEAVE_THE_KIN_TAG_OFF: &str = "Leave the kin tag off";
 
 /// `E0525`'s and `E0526`'s Fix: leave the check out, for the raw shot.
 pub const FIX_DROP_THE_CHECK: &str = "Fire without a check";

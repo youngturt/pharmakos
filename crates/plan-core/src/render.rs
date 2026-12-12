@@ -121,8 +121,8 @@ use pharmakos_proto::gp::v1::{
     NearPlace, Options, Playbook, Step, SurveySettings, Voxel, attack_settings, attack_target,
     beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct, condition,
     defend_settings, enemy_structure_near, fallback, freshness, handler, int_compare,
-    interface_row, location, mandate_settings, meta, mine_settings, near_place, on_fail, playbook,
-    protected_asset, step,
+    interface_row, kin_tag_row, location, mandate_settings, meta, mine_settings, near_place,
+    on_fail, playbook, protected_asset, step,
 };
 use pharmakos_proto::json::grammar::escaped;
 
@@ -1188,6 +1188,15 @@ fn initial_parts(
             priority_chip(initial.priority, at(initial_at, "priority")),
             " Quartermaster priority"
         ));
+        after_mandate = "; at ";
+    }
+    if initial.kin_tag != 0 {
+        let lead = if after_mandate == ", at " { ", " } else { "; " };
+        sentence.push(cat!(
+            lead,
+            s::INITIAL_KIN_TAG,
+            kin_tag_chip(initial.kin_tag, at(initial_at, "kin_tag"))
+        ));
     }
 }
 
@@ -1311,6 +1320,11 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
             s::ROW_SET_PRIORITY,
             " ",
             priority_chip(*value, at(here, "set_priority"))
+        ),
+        Some(interface_row::Row::SetKinTag(kin_tag)) => cat!(
+            s::ROW_SET_KIN_TAG,
+            " ",
+            kin_tag_chip(kin_tag.tagging, at(&at(here, "set_kin_tag"), "tagging"))
         ),
         Some(interface_row::Row::Recycle(_)) => cat!(s::ROW_RECYCLE),
         Some(interface_row::Row::AddBuildTarget(add)) => add_target_words(add, here),
@@ -2626,6 +2640,20 @@ fn priority(value: i32) -> &'static str {
         Ok(interface_row::QuartermasterPriority::High) => s::PRIORITY_HIGH,
         Ok(interface_row::QuartermasterPriority::Unspecified) | Err(_) => s::PRIORITY_UNSET,
     }
+}
+
+/// A kin-tag setting's word (M5's `study1k`).
+fn kin_tag(value: i32) -> &'static str {
+    match kin_tag_row::Tagging::try_from(value) {
+        Ok(kin_tag_row::Tagging::On) => s::KIN_TAG_ON,
+        Ok(kin_tag_row::Tagging::Off) => s::KIN_TAG_OFF,
+        Ok(kin_tag_row::Tagging::Unspecified) | Err(_) => s::KIN_TAG_UNSET,
+    }
+}
+
+/// A kin-tag setting's word, as a chip when the file writes one.
+fn kin_tag_chip(value: i32, pointer: String) -> Text {
+    enum_chip(kin_tag(value), value, pointer, "gp.v1.KinTagRow.Tagging")
 }
 
 /// A Quartermaster priority's word, as a chip when the file writes one.

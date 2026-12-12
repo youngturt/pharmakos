@@ -302,7 +302,12 @@ use serde::{Deserialize, Serialize};
 /// challenges credited this Push (`study_credit`) and the shells fired on a
 /// challenge, in flight (`study_pending`), after `mark_seen`. A
 /// version-23 file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 24;
+///
+/// **Version 25 is the kin tag** (M5's `study1k`). It adds each beacon's
+/// kin-tag setting (`beacon_kin_tag`) and each unit's tag (`unit_kin_tag`),
+/// one flag a row, after `study_pending`. A version-24 file is refused
+/// rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 25;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -805,6 +810,10 @@ pub struct Snapshot {
     /// Each shell fired on a challenge, in flight: landing tick, firer, fire
     /// tick, stranger and the machine's Stake, ascending.
     pub study_pending: Vec<(u32, u32, u32, u32, u32)>,
+    /// Each beacon's kin-tag setting, one flag a row (M5's `study1k`).
+    pub beacon_kin_tag: Vec<u8>,
+    /// Whether each unit carries its seat's kin tag, one flag a row.
+    pub unit_kin_tag: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1032,6 +1041,8 @@ impl Default for Snapshot {
             study_line: Vec::new(),
             study_credit: Vec::new(),
             study_pending: Vec::new(),
+            beacon_kin_tag: Vec::new(),
+            unit_kin_tag: Vec::new(),
         }
     }
 }
@@ -1867,6 +1878,8 @@ impl Snapshot {
                     )
                 })
                 .collect(),
+            beacon_kin_tag: beacons.kin_tags().iter().map(|f| u8::from(*f)).collect(),
+            unit_kin_tag: units.kin_tags().iter().map(|f| u8::from(*f)).collect(),
         }
     }
 
@@ -2006,6 +2019,7 @@ impl Snapshot {
 
         let match_state = self.restore_match()?;
         self.check_codes()?;
+        self.check_kin_tags()?;
         self.check_rows()?;
 
         // E7: rule: a capacity only; the unit table's restore checks the columns it is handed
@@ -2040,6 +2054,7 @@ impl Snapshot {
                 .copied()
                 .map(BeaconId::new)
                 .collect(),
+            kin_tag: flags(&self.unit_kin_tag, "unit_kin_tag")?,
             free: flags(&self.unit_free, "unit_free")?,
         }) {
             return Err(SnapshotError::Ragged("unit"));
@@ -2068,6 +2083,7 @@ impl Snapshot {
             hp: self.beacon_hp.iter().copied().map(Hp::new).collect(),
             dormant: flags(&self.beacon_dormant, "beacon_dormant")?,
             priority: self.beacon_priority.clone(),
+            kin_tag: flags(&self.beacon_kin_tag, "beacon_kin_tag")?,
             scouts: self.beacon_scouts.clone(),
             ordinal: self.beacon_ordinal.clone(),
             dig_depth: self.beacon_dig_depth.clone(),
@@ -2453,6 +2469,36 @@ impl Snapshot {
             return Err(SnapshotError::Ragged("credit"));
         }
         Ok(credit)
+    }
+
+    /// A kin tag stands only where a run could have put one (M5's
+    /// `study1k`): on a live row, since freeing a row clears its tag, and,
+    /// for a unit, on a kind a fabricator makes, never on a commander. The
+    /// lengths are the tables' own check, and each byte `0` or `1` is
+    /// `flags`'.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`], naming the column.
+    fn check_kin_tags(&self) -> Result<(), SnapshotError> {
+        let commander = crate::tables::UnitKind::Commander.id();
+        let units = self
+            .unit_kin_tag
+            .iter()
+            .zip(self.unit_free.iter().zip(&self.unit_kind))
+            .all(|(tag, (free, kind))| *tag == 0 || (*free == 0 && *kind != commander));
+        if !units {
+            return Err(SnapshotError::OutOfRange("unit_kin_tag"));
+        }
+        let beacons = self
+            .beacon_kin_tag
+            .iter()
+            .zip(&self.beacon_free)
+            .all(|(tag, free)| *tag == 0 || *free == 0);
+        if !beacons {
+            return Err(SnapshotError::OutOfRange("beacon_kin_tag"));
+        }
+        Ok(())
     }
 
     /// Every byte-coded column names a value this build defines (S2's #116
