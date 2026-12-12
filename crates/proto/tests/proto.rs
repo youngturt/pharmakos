@@ -1233,8 +1233,21 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 17,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, and revision 17 the clear line's width"
+        table.revision, 18,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, and revision 18 the kin tag's price and time"
+    );
+    // Revision 18 (M5's `study1k`; decisions-log item 326): the kin tag's
+    // part price and its row's time.
+    assert_eq!(
+        table.units.as_ref().map(|units| units.kin_tag_cost_dollars),
+        Some(5)
+    );
+    assert_eq!(
+        table
+            .interface_times
+            .as_ref()
+            .map(|times| times.set_kin_tag_ms),
+        Some(1_500)
     );
     // Revision 17 (M5's `study1`; decisions-log item 325): the clear line.
     assert_eq!(

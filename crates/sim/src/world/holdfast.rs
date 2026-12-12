@@ -600,8 +600,20 @@ impl World {
             && self.units.kinds().get(row.index()) == Some(&crate::tables::UnitKind::Commander.id())
     }
 
+    /// Whether the unit at `row` is of the challenger's own seat and carries
+    /// the kin tag (M5's `study1k`): a friend the machine knows at once,
+    /// with no challenge wait (`study.md` section 3.1). A challenger runs
+    /// only where Vouched is in force ([`World::challenger`]), which is the
+    /// grade the tag asks for, so it is put no challenge, takes no slot, and
+    /// reads as answered ([`World::read_card`]'s `answered` arm).
+    fn is_known_kin(&self, challenger: &Challenger, row: Row) -> bool {
+        self.units.seats().get(row.index()) == Some(&challenger.seat)
+            && self.units.kin_tags().get(row.index()) == Some(&true)
+    }
+
     /// Whether a held challenge still stands on this beat: its machine still
-    /// challenges and its contact is still one it may hold.
+    /// challenges and its contact is still one it may hold, and is not a
+    /// tagged unit of its seat, which it knows without one.
     fn challenge_stands(&self, row: &crate::holdfast::ChallengeRow) -> bool {
         let Some(challenger) = self.challenger(AssetId::new(row.machine)) else {
             return false;
@@ -609,7 +621,7 @@ impl World {
         let Ok(unit) = self.units.row_of(UnitId::new(row.unit)) else {
             return false;
         };
-        self.holds_contact(&challenger, unit)
+        self.holds_contact(&challenger, unit) && !self.is_known_kin(&challenger, unit)
     }
 
     /// The challenge pass, once a tick in a Push, before any gun fires
@@ -646,6 +658,7 @@ impl World {
                     if self.holds_contact(&challenger, *row)
                         && self.moved_this_beat(*row)
                         && !self.is_spared_keybearer(&challenger, *row)
+                        && !self.is_known_kin(&challenger, *row)
                         && let Some(unit) = self.units.id_of(*row)
                         && let Some(at) = self.units.positions().get(row.index())
                     {

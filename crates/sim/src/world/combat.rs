@@ -985,7 +985,17 @@ impl World {
                 self.nearest_mover(gun, machine, rows, aim)
             }
             crate::rote::Reading::Answered => {
-                self.nearest_challenged(gun, machine, Challenged::Answered, aim)
+                // A friend is one that answered a challenge, or, at a Stake
+                // Vouched in force, one of the seat's units that carries the
+                // kin tag, read at once and never challenged (M5's
+                // `study1k`). The nearer of the two by every gun's ranking.
+                let challenged = self.nearest_challenged(gun, machine, Challenged::Answered, aim);
+                let kin = if in_force >= crate::holdfast::Grade::Vouched {
+                    self.nearest_kin(gun, machine, rows, aim)
+                } else {
+                    None
+                };
+                self.nearer(gun, machine, aim, challenged, kin)
             }
             crate::rote::Reading::UnansweredInArc | crate::rote::Reading::UnansweredInReach => {
                 self.nearest_challenged(gun, machine, Challenged::Unanswered, aim)
@@ -1329,6 +1339,93 @@ impl World {
             };
         }
         best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+    }
+
+    /// The nearest of the machine's own seat's units that carry the kin tag
+    /// (M5's `study1k`; `study.md` section 3.1: a machine at a Vouched Stake
+    /// reads a tagged unit as a friend with no challenge wait), alive, inside
+    /// the gun's range and its sensor's cover and seen by its seat, moving or
+    /// not, as an answered contact is; ties as every gun's ([`Mark::key`]).
+    /// The caller reads it only where Vouched is in force. A Keybearer
+    /// carries no tag, and none of the units read here holds a challenge
+    /// ([`World::challenge_pass`] puts none on them). With the mark, the
+    /// unit's kind id and its seat.
+    fn nearest_kin(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        rows: &mut Vec<Row>,
+        aim: Option<Aim<'_>>,
+    ) -> Option<(Mark, u8, u8)> {
+        self.units_within(gun.at, gun.weapon.range(), rows);
+        let reach = Sq::of_radius(gun.weapon.range());
+        let mut best: Option<(Mark, i64, u8, u8)> = None;
+        for row in rows.iter() {
+            let index = row.index();
+            let (Some(seat), Some(hp), Some(kind), Some(at), Some(tagged)) = (
+                self.units.seats().get(index).copied(),
+                self.units.hit_points().get(index).copied(),
+                self.units.kinds().get(index).copied(),
+                self.units.positions().get(index).copied(),
+                self.units.kin_tags().get(index).copied(),
+            ) else {
+                continue;
+            };
+            if !tagged || seat != gun.seat || !hp.is_alive() {
+                continue;
+            }
+            if !machine.covers(gun.at, at)
+                || Sq::between(gun.at, at) > reach
+                || !self.seen_by(gun.seat, at)
+                || !self.shot_allowed(gun, aim, at, seat)
+            {
+                continue;
+            }
+            let Some(id) = self.units.id_of(*row) else {
+                continue;
+            };
+            let Ok(asset) = AssetId::of_unit(id) else {
+                continue;
+            };
+            let mark = Mark {
+                target: DamageTarget::Unit(id),
+                asset,
+                at,
+                d2: Sq::between(gun.at, at),
+            };
+            let rank = self.rank(gun, machine, aim, at, id.raw());
+            best = match best {
+                Some((held, held_rank, ..)) if (held_rank, held.key()) <= (rank, mark.key()) => {
+                    best
+                }
+                _ => Some((mark, rank, kind, seat)),
+            };
+        }
+        best.map(|(mark, _, kind, seat)| (mark, kind, seat))
+    }
+
+    /// The nearer of two contacts by every gun's ranking (the chooser's rank,
+    /// then [`Mark::key`]), either of which may be absent.
+    fn nearer(
+        &self,
+        gun: &Gun,
+        machine: Mount,
+        aim: Option<Aim<'_>>,
+        first: Option<(Mark, u8, u8)>,
+        second: Option<(Mark, u8, u8)>,
+    ) -> Option<(Mark, u8, u8)> {
+        let ranked = |found: &(Mark, u8, u8)| {
+            let raw = match found.0.target {
+                DamageTarget::Unit(id) => id.raw(),
+                DamageTarget::Structure(id) => id.raw(),
+                DamageTarget::Beacon(id) => id.raw(),
+            };
+            (self.rank(gun, machine, aim, found.0.at, raw), found.0.key())
+        };
+        match (first, second) {
+            (Some(a), Some(b)) => Some(if ranked(&b) < ranked(&a) { b } else { a }),
+            (a, b) => a.or(b),
+        }
     }
 
     /// The nearest contact a motion sensor reads (decisions-log item 237 (2)):

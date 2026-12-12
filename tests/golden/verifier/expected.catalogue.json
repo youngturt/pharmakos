@@ -872,6 +872,14 @@
     "beginner": "A card may use an alg only once the Ledger has granted it to your seat, for proof a Proving House entered at a settlement. Save the rote for later, or use the raw words: it seals once your seat holds the alg."
   },
   {
+    "code": "E0527",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "this sets the kin tag on, a part your seat does not hold yet.",
+    "beginner": "A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",

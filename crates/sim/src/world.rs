@@ -154,6 +154,10 @@ const PRESSED_HASH_TAG: u8 = 12;
 /// cable table's 14 ([`crate::cable::CableTable::HASH_TAG`]; S4's slice 3).
 const TARGET_CABLE_HASH_TAG: u8 = 15;
 
+/// The kin-tag block's tag in the state hash, after the study table's 17
+/// ([`crate::study::StudyTable::HASH_TAG`]; M5's `study1k`).
+const KIN_HASH_TAG: u8 = 18;
+
 /// The tick, in order. Determinism code: see the module docs.
 pub const PHASE_ORDER: [Phase; 12] = [
     Phase::Broadphase,
@@ -1952,6 +1956,29 @@ impl World {
         self.licences.award(seat, licence, round)
     }
 
+    /// Set `beacon`'s kin-tag setting directly, as a committed `set_kin_tag`
+    /// row of `seat`'s would (M5's `study1k`).
+    ///
+    /// Fixture API, like [`World::award_licence_directly`]: a visit sets it,
+    /// and nothing outside a test or a scenario fixture may call this.
+    ///
+    /// # Errors
+    ///
+    /// The row's own refusals ([`World::set_beacon_kin_tag`]), and
+    /// [`StepFailure::BeaconGone`] for a beacon the table does not hold.
+    pub fn set_kin_tag_directly(
+        &mut self,
+        seat: SeatId,
+        beacon: BeaconId,
+        on: bool,
+    ) -> Result<(), StepFailure> {
+        let row = self
+            .beacons
+            .row_of(beacon)
+            .map_err(|_| StepFailure::BeaconGone)?;
+        self.set_beacon_kin_tag(seat, row.index(), on)
+    }
+
     /// Every Attack beacon's settings and force, the avoid areas and the
     /// planted charges (S2's `atk`).
     #[must_use]
@@ -2611,6 +2638,55 @@ impl World {
         }
     }
 
+    /// Write a beacon's kin-tag setting: the committed `set_kin_tag` row
+    /// (M5's `study1k`). Setting it on needs `seat` to hold the kin tag
+    /// (`Licence.KIN_TAG`), which the Ledger checks at the seal; a seat's
+    /// algs are never taken back while it plays, so a sealed row finds it
+    /// held, and a row that does not is refused here rather than written.
+    /// Setting it off needs nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailure::NotLicensed`] for a row that sets it on where the seat
+    /// does not hold the kin tag, and [`StepFailure::BeaconGone`] for a row
+    /// the table no longer holds.
+    pub(crate) fn set_beacon_kin_tag(
+        &mut self,
+        seat: SeatId,
+        row: usize,
+        on: bool,
+    ) -> Result<(), StepFailure> {
+        if on
+            && !self
+                .licences
+                .holds(seat, pharmakos_proto::gp::v1::Licence::KinTag)
+        {
+            return Err(StepFailure::NotLicensed);
+        }
+        let slot = self
+            .beacons
+            .kin_tags_mut()
+            .get_mut(row)
+            .ok_or(StepFailure::BeaconGone)?;
+        *slot = on;
+        Ok(())
+    }
+
+    /// Whether a unit `beacon` makes now carries the kin tag: its setting is
+    /// on and its seat holds the kin tag (M5's `study1k`). The second half is
+    /// what the setting's own row already checked; it is read again here so
+    /// that a seat that no longer holds the part (an eliminated seat's algs
+    /// are void) is never charged for one.
+    pub(crate) fn makes_tagged(&self, seat: SeatId, beacon: BeaconId) -> bool {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return false;
+        };
+        self.beacons.kin_tags().get(row.index()).copied() == Some(true)
+            && self
+                .licences
+                .holds(seat, pharmakos_proto::gp::v1::Licence::KinTag)
+    }
+
     /// Write what a committed settings row says about a Defend beacon's
     /// settings (S2's `dfnd`): each field the row names, and nothing it is
     /// silent about; `protect`, when the row names a protect list, is the
@@ -3222,7 +3298,9 @@ impl World {
         count_seat(self.structures.seats(), seat)
     }
 
-    /// Produce one unit at `beacon`, homed to it.
+    /// Produce one unit at `beacon`, homed to it, carrying the kin tag when
+    /// `tagged` (M5's `study1k`: the purchase that paid for it says so,
+    /// [`crate::economy::Purchase::Unit`]).
     ///
     /// `None` when the seat has used its share of [`UNIT_TABLE_ROOM`], which
     /// the Quartermaster reports by charging nothing rather than growing a
@@ -3232,6 +3310,7 @@ impl World {
         seat: SeatId,
         beacon: BeaconId,
         kind: UnitKind,
+        tagged: bool,
     ) -> Option<UnitId> {
         let row = self.beacons.row_of(beacon).ok()?;
         let at = self.beacons.positions().get(row.index()).copied()?;
@@ -3255,14 +3334,18 @@ impl World {
         }
         self.router.request(unit.raw());
         self.placed_since_broadphase.push(unit);
+        if tagged && let Some(slot) = self.units.kin_tags_mut().get_mut(unit.index()) {
+            *slot = true;
+        }
         let tick = self.tick;
+        let value = crate::events::Fabricated { kind, tagged }.encode();
         self.emit(
             tick,
             Emission::of(EventKind::UnitFabricated)
                 .seat(seat)
                 .subject_of(AssetId::of_unit(id))
                 .at(Position::from_array(at))
-                .value(i64::from(kind.id())),
+                .value(value),
         );
         Some(id)
     }
@@ -3775,7 +3858,33 @@ impl World {
         kind: UnitKind,
         at: [Fx; 3],
     ) -> Option<UnitId> {
-        let id = self.fabricate(seat, home, kind)?;
+        self.field(seat, home, (kind, false), at)
+    }
+
+    /// [`World::field_unit`] for a unit that carries its seat's kin tag, as
+    /// one made at a beacon whose kin-tag setting is on (M5's `study1k`).
+    ///
+    /// Fixture API; see the block comment above.
+    pub fn field_kin_unit(
+        &mut self,
+        seat: SeatId,
+        home: BeaconId,
+        kind: UnitKind,
+        at: [Fx; 3],
+    ) -> Option<UnitId> {
+        self.field(seat, home, (kind, true), at)
+    }
+
+    /// The fixtures' one body: fabricate, tagged or not, then stand the unit
+    /// at `at`.
+    fn field(
+        &mut self,
+        seat: SeatId,
+        home: BeaconId,
+        (kind, tagged): (UnitKind, bool),
+        at: [Fx; 3],
+    ) -> Option<UnitId> {
+        let id = self.fabricate(seat, home, kind, tagged)?;
         let row = self.units.row_of(id).ok()?;
         if let Some(slot) = self.units.positions_mut().get_mut(row.index()) {
             *slot = at;
@@ -6302,7 +6411,9 @@ impl World {
     /// one (item 23).
     fn commit_purchase(&mut self, request: &SpendRequest) -> bool {
         match request.buys {
-            Purchase::Unit(kind) => self.fabricate(request.seat, request.beacon, kind).is_some(),
+            Purchase::Unit { kind, tagged } => self
+                .fabricate(request.seat, request.beacon, kind, tagged)
+                .is_some(),
             Purchase::Structure(target) => self.queue_target(request.seat, request.beacon, target),
             Purchase::RepairWork => self.pay_site_fund(request.beacon, true, request.cost),
             Purchase::BuildWork => self.pay_site_fund(request.beacon, false, request.cost),
@@ -7875,6 +7986,37 @@ impl World {
         self.encode_target_cables(enc);
         self.marks.encode(enc);
         self.encode_study(enc);
+        // M5's `study1k`: the beacons whose kin-tag setting is on and the
+        // tagged units, writing nothing while neither holds one (item 136's
+        // block rule).
+        self.encode_kin(enc);
+    }
+
+    /// The kin-tag block (M5's `study1k`): **nothing while no beacon's
+    /// setting is on and no unit is tagged**, so a match that never sets one
+    /// keeps its chain; otherwise its tag, then how many beacon rows have the
+    /// setting on and each such row, then how many unit rows carry the tag and
+    /// each such row, in the tables' order. The tables' own counts above fix
+    /// what a row index means.
+    fn encode_kin(&self, enc: &mut Enc) {
+        let beacons = self.beacons.kin_tags().iter().filter(|on| **on).count();
+        let units = self.units.kin_tags().iter().filter(|on| **on).count();
+        if beacons == 0 && units == 0 {
+            return;
+        }
+        enc.u8(KIN_HASH_TAG);
+        enc.len(table_len(beacons));
+        for (row, on) in (0_u32..).zip(self.beacons.kin_tags()) {
+            if *on {
+                enc.u32(row);
+            }
+        }
+        enc.len(table_len(units));
+        for (row, on) in (0_u32..).zip(self.units.kin_tags()) {
+            if *on {
+                enc.u32(row);
+            }
+        }
     }
 
     /// Each cable target's ends (S4's slice 3;
@@ -9938,12 +10080,16 @@ mod ids_tests {
         let started = world.units_held_by(SEAT);
         let room = world.unit_room_of(SEAT);
         let mut made: Vec<UnitId> = Vec::new();
-        while let Some(id) = world.fabricate(SEAT, home, UnitKind::Scout) {
+        while let Some(id) = world.fabricate(SEAT, home, UnitKind::Scout, false) {
             made.push(id);
         }
         assert_eq!(world.units_held_by(SEAT), room, "the share is full");
         assert_eq!(u32::try_from(made.len()).must("a value"), room - started);
-        assert!(world.fabricate(SEAT, home, UnitKind::Scout).is_none());
+        assert!(
+            world
+                .fabricate(SEAT, home, UnitKind::Scout, false)
+                .is_none()
+        );
 
         // Attrition: every fabricated unit dies, and its death settles.
         for id in &made {
@@ -9957,7 +10103,7 @@ mod ids_tests {
             .iter()
             .map(|_| {
                 world
-                    .fabricate(SEAT, home, UnitKind::Scout)
+                    .fabricate(SEAT, home, UnitKind::Scout, false)
                     .must("a seat that lost its units can field again")
             })
             .collect();
@@ -9973,7 +10119,9 @@ mod ids_tests {
         let mut world = world();
         let home = core(&world, SEAT);
         let other = SeatId::new(1);
-        let old = world.fabricate(SEAT, home, UnitKind::Scout).must("room");
+        let old = world
+            .fabricate(SEAT, home, UnitKind::Scout, false)
+            .must("room");
         let old_asset = AssetId::of_unit(old).must("a value");
         let place = world.units.positions()[old.row().must("a value").index()];
         world.see(
@@ -9989,7 +10137,7 @@ mod ids_tests {
         world.free_settled_rows();
         world.clear_events();
         let new = world
-            .fabricate(SEAT, home, UnitKind::Scout)
+            .fabricate(SEAT, home, UnitKind::Scout, false)
             .must("room again");
         let new_asset = AssetId::of_unit(new).must("a value");
         assert_eq!(old.row(), new.row(), "the same row");
@@ -10045,7 +10193,7 @@ mod ids_tests {
         let mut world = world();
         let home = core(&world, SEAT);
         let old = world
-            .fabricate(SEAT, home, UnitKind::MiningDrone)
+            .fabricate(SEAT, home, UnitKind::MiningDrone, false)
             .must("room");
         let row = old.row().must("a value");
         let index = row.index();
@@ -10069,7 +10217,7 @@ mod ids_tests {
 
         let second = extra_beacon(&mut world, SEAT, 6);
         let new = world
-            .fabricate(SEAT, second, UnitKind::Scout)
+            .fabricate(SEAT, second, UnitKind::Scout, false)
             .must("room again");
         assert_eq!(new.row(), Ok(row));
         assert!(!world.units.frees()[index]);
@@ -10645,7 +10793,7 @@ mod ids_tests {
             .must("room");
         world.ruin_structures(Some(outpost), None);
         let drone = world
-            .fabricate(SEAT, core(&world, SEAT), UnitKind::Scout)
+            .fabricate(SEAT, core(&world, SEAT), UnitKind::Scout, false)
             .must("room");
         kill_unit(&mut world, drone);
         world.free_settled_rows();
@@ -10751,7 +10899,9 @@ mod ids_tests {
         use crate::ids::IdDrop;
         let mut world = world();
         let home = core(&world, SEAT);
-        let drone = world.fabricate(SEAT, home, UnitKind::Scout).must("room");
+        let drone = world
+            .fabricate(SEAT, home, UnitKind::Scout, false)
+            .must("room");
         let row = drone.row().must("a row");
         // Take the row to its last generation through a restore, as a long
         // match would.
@@ -10765,7 +10915,9 @@ mod ids_tests {
         world.free_settled_rows();
         assert!(world.units.frees()[row.index()]);
         assert_eq!(world.stale_refs().dropped(IdDrop::Retired), 1);
-        let next = world.fabricate(SEAT, home, UnitKind::Scout).must("room");
+        let next = world
+            .fabricate(SEAT, home, UnitKind::Scout, false)
+            .must("room");
         assert_ne!(next.row(), Ok(row), "a retired row is never reused");
         assert_eq!(
             next.generation(),
@@ -10871,7 +11023,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "60e18a2d41e08da7",
+            "44c5c72fccbb9dd3",
             "the committed table's rules hash is the one every golden names"
         );
     }

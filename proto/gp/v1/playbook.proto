@@ -409,6 +409,7 @@ message MoveStep {
 //                         a standing Sentry
 //   recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
 //                         beacon's structures
+//   set_kin_tag           the kin-tag setting       set_kin_tag_ms, 1.5 s
 //
 // The visit handshake (visit_handshake_ms, 1.5 s, once per visit) is charged
 // by the engine and is not an authored row; a deploy pays no separate
@@ -479,6 +480,11 @@ message InterfaceRow {
     // Recycle one of the beacon's own structures — 2.5 s (decisions-log item
     // 249).
     RecycleStructureRow recycle_structure = 10;
+
+    // Set the beacon's kin tag on or off — 1.5 s (M5's `study1k`;
+    // docs/design/study.md, sections 3.1 and 5). A setting of the beacon, as
+    // its priority is: it survives a mandate switch.
+    KinTagRow set_kin_tag = 11;
   }
 
   // Belongs to the beacon, not the mandate: it survives a mandate switch (spec
@@ -506,6 +512,32 @@ message InterfaceRow {
 // seat's drones may salvage (decisions-log item 249). A core is never
 // recycled (`E0504`).
 message RecycleRow {}
+
+// A beacon's kin-tag setting (M5's `study1k`; docs/design/study.md, sections
+// 3.1 and 5). While it is on, each unit the beacon makes carries the seat's
+// kin mark outward and pays `units.kin_tag_cost_dollars` for the part, on
+// top of its own price; a machine at a Stake whose grade in force is at
+// least Vouched reads a tagged unit of its own seat as a friend with no
+// challenge wait. Units made while it is off, and units made before, carry
+// no tag: a tag is fitted at the press as the unit is made, never later.
+// Setting it on needs the seat to hold the kin tag (`Licence.KIN_TAG`), and
+// the Ledger refuses a row that sets it on where the seat does not
+// (`E0527`); setting it off needs nothing.
+message KinTagRow {
+  Tagging tagging = 1;
+
+  // Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names
+  // stay out of the package scope. Unspecified is no setting, which the
+  // Ledger refuses on a row (`E0101`) and reads as "leave it off" in
+  // `InitialSettings`.
+  enum Tagging {
+    TAGGING_UNSPECIFIED = 0;
+    // Units made here carry the tag.
+    ON = 1;
+    // Units made here carry none.
+    OFF = 2;
+  }
+}
 
 // Recycles one structure of the visited beacon's: refunds
 // `economy.recycle_refund_percent` of its remaining value (its build cost
@@ -1232,6 +1264,10 @@ message InitialSettings {
   // Choosing the mandate type is free; every other initial setting costs its
   // normal interface time after the deploy.
   MandateSettings mandate = 2;
+
+  // The new beacon's kin-tag setting, at `set_kin_tag_ms` after the deploy
+  // (M5's `study1k`). Unset leaves it off, as a beacon starts.
+  KinTagRow.Tagging kin_tag = 3;
 }
 
 message WaitUntilStep {

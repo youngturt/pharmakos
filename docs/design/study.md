@@ -205,6 +205,14 @@ only), in integers, in ascending seat then Stake id (AGENTS.md section 4.6).
   a tagged unit as a friend with no challenge wait), then kin on the network (a Commissioned Stake
   posts its tagged units' places as friendly contacts; with M7's sensing). The kin tag is a part,
   not an alg. Untagged units still answer their seat's challenges (`holdfast.md` section 4).
+  *As built by M5's `study1k` (decisions-log item 326; decided, the owner can veto):* the setting
+  is a visit row, `set_kin_tag` (on or off), and a new beacon's initial setting, `kin_tag`; setting
+  it on needs the kin tag held, refused at the seal (`E0527`) and, in a Push, failed with
+  `not_licensed`, while setting it off needs nothing. A unit carries the tag only if it is made
+  while the setting is on, and keeps it until it falls; a unit made before, a commander and a
+  structure never carry it. A machine at a Stake with Vouched in force puts a tagged unit of its
+  own seat no challenge and drops any challenge it holds on one; an `answered` reading takes it at
+  once. Below Vouched the tag means nothing.
 - **The alg lock** is the third arm of the lock function every card reads (level, grade, alg;
   item 290 (1)). M3's `gun1` writes the function with the alg arm answering "held" for every
   shipped word. A card may name an alg only if its seat holds it: that is the option the owner

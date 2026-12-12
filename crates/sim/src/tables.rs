@@ -144,6 +144,7 @@ pub struct UnitTable {
     busy_until: Reserved<u32>,
     arms: Reserved<Arms>,
     retreat: Reserved<BeaconId>,
+    kin_tag: Reserved<bool>,
     free: Reserved<bool>,
 }
 
@@ -338,6 +339,7 @@ impl UnitTable {
             busy_until: Reserved::with_capacity(n),
             arms: Reserved::with_capacity(n),
             retreat: Reserved::with_capacity(n),
+            kin_tag: Reserved::with_capacity(n),
             free: Reserved::with_capacity(n),
         }
     }
@@ -364,6 +366,7 @@ impl UnitTable {
         self.busy_until.reserve(n);
         self.arms.reserve(n);
         self.retreat.reserve(n);
+        self.kin_tag.reserve(n);
         self.free.reserve(n);
     }
 
@@ -431,6 +434,7 @@ impl UnitTable {
         put(&mut self.busy_until, row, NO_WORK);
         put(&mut self.arms, row, Arms::ready_at(ready_at));
         put(&mut self.retreat, row, BeaconId::NONE);
+        put(&mut self.kin_tag, row, false);
         put(&mut self.free, row, false);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`, so the
@@ -493,6 +497,9 @@ impl UnitTable {
         }
         if let Some(slot) = self.retreat.get_mut(index) {
             *slot = BeaconId::NONE;
+        }
+        if let Some(slot) = self.kin_tag.get_mut(index) {
+            *slot = false;
         }
         if let (Some(here), Some(slot)) = (self.pos.get(index).copied(), self.dest.get_mut(index)) {
             *slot = here;
@@ -724,6 +731,22 @@ impl UnitTable {
         &mut self.retreat
     }
 
+    /// The kin-tag column (M5's `study1k`): whether each unit carries its
+    /// seat's kin mark outward, fitted at the press as it was made at a
+    /// beacon whose kin-tag setting was on ([`BeaconTable::kin_tags`]). A
+    /// row starts untagged, and a freed row is cleared, so a reused row
+    /// never inherits a tag.
+    #[must_use]
+    pub fn kin_tags(&self) -> &[bool] {
+        &self.kin_tag
+    }
+
+    /// Mutable kin-tag column: the fabricator's one write, as the unit is
+    /// made ([`crate::world::World::fabricate`]).
+    pub fn kin_tags_mut(&mut self) -> &mut [bool] {
+        &mut self.kin_tag
+    }
+
     /// Replace the whole table from the columns of a restored snapshot.
     ///
     /// Returns `false` and changes nothing when the columns disagree in
@@ -742,6 +765,7 @@ impl UnitTable {
             || columns.busy_until.len() != n
             || columns.arms.len() != n
             || columns.retreat.len() != n
+            || columns.kin_tag.len() != n
             || columns.free.len() != n
             || !ids_name_their_rows(&columns.id)
         {
@@ -763,6 +787,7 @@ impl UnitTable {
         self.busy_until = columns.busy_until.into();
         self.arms = columns.arms.into();
         self.retreat = columns.retreat.into();
+        self.kin_tag = columns.kin_tag.into();
         self.free = columns.free.into();
         true
     }
@@ -799,6 +824,8 @@ pub struct UnitColumns {
     pub arms: Vec<Arms>,
     /// The beacon each unit is retreating to, or [`BeaconId::NONE`].
     pub retreat: Vec<BeaconId>,
+    /// Whether each unit carries its seat's kin tag (M5).
+    pub kin_tag: Vec<bool>,
     /// Whether each row is free (S2's plan, E1).
     pub free: Vec<bool>,
 }
@@ -3574,6 +3601,8 @@ pub struct BeaconColumns {
     pub dormant: Vec<bool>,
     /// The Quartermaster priority knob.
     pub priority: Vec<u8>,
+    /// The kin-tag setting ([`BeaconTable::kin_tags`]; M5).
+    pub kin_tag: Vec<bool>,
     /// The Survey mandate's scout count.
     pub scouts: Vec<u8>,
     /// Each beacon's per-seat ordinal ([`BeaconTable::ordinals`]).
@@ -3650,6 +3679,7 @@ pub struct BeaconTable {
     hp: Reserved<Hp>,
     dormant: Reserved<bool>,
     priority: Reserved<u8>,
+    kin_tag: Reserved<bool>,
     scouts: Reserved<u8>,
     ordinal: Reserved<u32>,
     dig_depth: Reserved<u32>,
@@ -3691,6 +3721,7 @@ impl BeaconTable {
             hp: Reserved::with_capacity(n),
             dormant: Reserved::with_capacity(n),
             priority: Reserved::with_capacity(n),
+            kin_tag: Reserved::with_capacity(n),
             scouts: Reserved::with_capacity(n),
             ordinal: Reserved::with_capacity(n),
             dig_depth: Reserved::with_capacity(n),
@@ -3812,6 +3843,7 @@ impl BeaconTable {
         put(&mut self.hp, row, start.hp);
         put(&mut self.dormant, row, start.dormant);
         put(&mut self.priority, row, PRIORITY_NORMAL);
+        put(&mut self.kin_tag, row, false);
         put(&mut self.scouts, row, 0);
         put(&mut self.ordinal, row, start.ordinal);
         put(&mut self.dig_depth, row, mine.dig_max_depth);
@@ -3861,6 +3893,9 @@ impl BeaconTable {
         }
         if let Some(slot) = self.priority.get_mut(index) {
             *slot = PRIORITY_NORMAL;
+        }
+        if let Some(slot) = self.kin_tag.get_mut(index) {
+            *slot = false;
         }
         if let Some(slot) = self.scouts.get_mut(index) {
             *slot = 0;
@@ -3989,6 +4024,7 @@ impl BeaconTable {
         self.hp.reserve(n);
         self.dormant.reserve(n);
         self.priority.reserve(n);
+        self.kin_tag.reserve(n);
         self.scouts.reserve(n);
         self.ordinal.reserve(n);
         self.dig_depth.reserve(n);
@@ -4094,6 +4130,21 @@ impl BeaconTable {
     #[must_use]
     pub fn priorities(&self) -> &[u8] {
         &self.priority
+    }
+
+    /// The kin-tag setting column (M5's `study1k`; `gp.v1.KinTagRow`): on, the
+    /// units the beacon makes carry the seat's kin mark and pay for the part.
+    /// Like the priority it belongs to the beacon, so a mandate switch keeps
+    /// it; a beacon starts with it off, and a freed row is cleared.
+    #[must_use]
+    pub fn kin_tags(&self) -> &[bool] {
+        &self.kin_tag
+    }
+
+    /// Mutable kin-tag column: the committed `set_kin_tag` row's write
+    /// ([`crate::world::World::set_beacon_kin_tag`]).
+    pub fn kin_tags_mut(&mut self) -> &mut [bool] {
+        &mut self.kin_tag
     }
 
     /// The priority column, to write into. The interpreter's committed
@@ -4304,6 +4355,7 @@ impl BeaconTable {
             || columns.hp.len() != n
             || columns.dormant.len() != n
             || columns.priority.len() != n
+            || columns.kin_tag.len() != n
             || columns.scouts.len() != n
             || columns.ordinal.len() != n
             || columns.dig_depth.len() != n
@@ -4369,6 +4421,7 @@ impl BeaconTable {
         self.hp = columns.hp.into();
         self.dormant = columns.dormant.into();
         self.priority = columns.priority.into();
+        self.kin_tag = columns.kin_tag.into();
         self.scouts = columns.scouts.into();
         self.ordinal = columns.ordinal.into();
         self.dig_depth = columns.dig_depth.into();

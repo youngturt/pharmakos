@@ -112,6 +112,8 @@ pub const ROW_SET_MANDATE: &str = "switch it to";
 pub const ROW_SET_SETTINGS: &str = "change its mandate settings";
 /// `set_priority`.
 pub const ROW_SET_PRIORITY: &str = "set its Quartermaster priority to";
+/// `set_kin_tag` (M5's `study1k`), before the setting's chip.
+pub const ROW_SET_KIN_TAG: &str = "set its kin tag";
 /// `recycle`.
 pub const ROW_RECYCLE: &str = "recycle it and its structures";
 /// `recycle_structure`, before the structure's column (decisions-log item
@@ -431,6 +433,13 @@ pub const PRIORITY_NORMAL: &str = "normal";
 pub const PRIORITY_HIGH: &str = "high";
 /// The priority left unspecified, which the verifier rejects.
 pub const PRIORITY_UNSET: &str = "unset";
+/// `KinTagRow.Tagging.ON`.
+pub const KIN_TAG_ON: &str = "on";
+/// `KinTagRow.Tagging.OFF`.
+pub const KIN_TAG_OFF: &str = "off";
+/// `KinTagRow.Tagging.TAGGING_UNSPECIFIED`, or a value the schema does not
+/// name.
+pub const KIN_TAG_UNSET: &str = "unset";
 
 // --- Conditions -------------------------------------------------------------
 

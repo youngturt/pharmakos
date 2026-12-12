@@ -359,6 +359,8 @@ pub(crate) struct Times {
     pub(crate) recycle_structure: i64,
     /// `press_vouch_ms` (S4's slice 2).
     pub(crate) press_vouch: i64,
+    /// `set_kin_tag_ms` (M5's `study1k`).
+    pub(crate) set_kin_tag: i64,
     /// `switch_mandate_ms`.
     pub(crate) switch_mandate: i64,
     /// `recycle_ms`.
@@ -400,6 +402,8 @@ impl Times {
             // Easy writes no such row, and the sim loads a zero one.
             recycle_structure: rate("recycle_structure_ms", times.recycle_structure_ms, false)?,
             press_vouch: rate("press_vouch_ms", times.press_vouch_ms, true)?,
+            // Easy writes no such row, and the sim loads a zero one.
+            set_kin_tag: rate("set_kin_tag_ms", times.set_kin_tag_ms, false)?,
             switch_mandate: rate("switch_mandate_ms", times.switch_mandate_ms, false)?,
             recycle: rate("recycle_ms", times.recycle_ms, false)?,
             place_beacon_deploy: rate(

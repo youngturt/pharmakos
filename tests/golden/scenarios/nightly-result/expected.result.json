@@ -4,7 +4,7 @@
   "source": "scenarios/nightly/fixture/result-golden.scenario.jsonc",
   "seed_file": "scenarios/nightly/fixture/two.seeds.txt",
   "operator": "easy",
-  "rules_hash": "60e18a2d41e08da7",
+  "rules_hash": "44c5c72fccbb9dd3",
   "seeds": [
     {"seed": "0x0102030405060708", "arm_seat": 0, "winners": [0, 1], "end_reason": "round_limit", "end_tick": 2400, "rounds": 2, "arm": "shared", "launches": [[0, 0], [0, 0]], "hunts_unlaunched": [0, 0], "audit": [{"seat": 0, "held": 621, "destroyed": 0, "beacons_lost": 0}, {"seat": 1, "held": 621, "destroyed": 0, "beacons_lost": 0}]},
     {"seed": "0x00000000ca5caded", "arm_seat": 1, "winners": [1], "end_reason": "round_limit", "end_tick": 2400, "rounds": 2, "arm": "win", "launches": [[0, 0], [0, 0]], "hunts_unlaunched": [0, 0], "audit": [{"seat": 0, "held": 617, "destroyed": 0, "beacons_lost": 0}, {"seat": 1, "held": 625, "destroyed": 0, "beacons_lost": 0}]}

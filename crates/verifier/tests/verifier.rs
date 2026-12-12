@@ -2517,6 +2517,48 @@ fn e0526_names_only_the_algs_the_seat_does_not_hold() {
     assert!(with_code(&all, "E0525").is_empty(), "{all:?}");
 }
 
+/// `E0527` reads the seat's own licences: a row or a new beacon's initial
+/// setting that sets the kin tag on is refused until the seat holds the
+/// part, with a Fix that leaves it off; setting it off needs nothing (M5's
+/// `study1k`).
+#[test]
+fn e0527_refuses_the_kin_tag_on_until_the_seat_holds_it() {
+    let rows = one_visit(
+        "b_01",
+        r#"{"set_kin_tag":{"tagging":"ON"}},{"set_kin_tag":{"tagging":"OFF"}}"#,
+    );
+    let none = found_in(&rows, &fixture_scope());
+    assert_eq!(
+        with_code(&none, "E0527"),
+        ["/declarative/route/0/interface/rows/0/set_kin_tag/tagging"]
+    );
+    let held = fixture_scope()
+        .with_licence(Licence::KinTag)
+        .unwrap_or_else(|error| panic!("the licence joins the view: {error}"));
+    assert!(with_code(&found_in(&rows, &held), "E0527").is_empty());
+
+    let placed = route_of(
+        r#"{"label":"p","place_beacon":{"at":{"voxel":{"x":96,"y":11,"z":62}},"initial":{"kin_tag":"ON"}}}"#,
+        "",
+    );
+    assert_eq!(
+        with_code(&found_in(&placed, &fixture_scope()), "E0527"),
+        ["/declarative/route/0/place_beacon/initial/kin_tag"]
+    );
+    assert!(with_code(&found_in(&placed, &held), "E0527").is_empty());
+}
+
+/// A kin-tag row that says neither on nor off is refused by the structure
+/// stage, as the sim's compile refuses it (`E0111`).
+#[test]
+fn an_unset_kin_tag_row_is_refused() {
+    let rows = one_visit("b_01", r#"{"set_kin_tag":{}}"#);
+    assert_eq!(
+        with_code(&found_in(&rows, &fixture_scope()), "E0111"),
+        ["/declarative/route/0/interface/rows/0/set_kin_tag"]
+    );
+}
+
 /// `E0525` for each gun: clear line on a gun whose shell bursts is refused
 /// as clear blast on a Sentry is, and each gun's own check is not.
 #[test]
@@ -3552,6 +3594,8 @@ const CARRIES: &[(&str, Carries)] = &[
     // string table.
     ("E0525", Carries::Engine),
     ("E0526", Carries::Engine),
+    // The message names nothing the player wrote.
+    ("E0527", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

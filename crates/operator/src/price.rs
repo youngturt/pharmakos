@@ -71,6 +71,9 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
             .checked_add(settings_ms(settings, tuning)?),
         Some(interface_row::Row::SetMandateSettings(settings)) => settings_ms(settings, tuning),
         Some(interface_row::Row::SetPriority(_)) => Some(tuning.times.set_priority),
+        // Easy composes no kin-tag row (M5's `study1k`); the price is the
+        // verifier's.
+        Some(interface_row::Row::SetKinTag(_)) => Some(tuning.times.set_kin_tag),
         Some(interface_row::Row::Recycle(_)) => Some(tuning.times.recycle),
         Some(interface_row::Row::AddBuildTarget(_) | interface_row::Row::RemoveBuildTarget(_)) => {
             Some(tuning.times.build_target)
@@ -91,7 +94,8 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
     }
 }
 
-/// A placed beacon's initial settings: the settings edit, then the priority.
+/// A placed beacon's initial settings: the settings edit, then the priority,
+/// then the kin tag.
 fn initial_ms(initial: &InitialSettings, tuning: &Tuning) -> Option<i64> {
     let settings = match initial.mandate.as_ref() {
         Some(settings) => settings_ms(settings, tuning)?,
@@ -102,7 +106,12 @@ fn initial_ms(initial: &InitialSettings, tuning: &Tuning) -> Option<i64> {
     } else {
         tuning.times.set_priority
     };
-    settings.checked_add(priority)
+    let kin_tag = if initial.kin_tag == 0 {
+        0
+    } else {
+        tuning.times.set_kin_tag
+    };
+    settings.checked_add(priority)?.checked_add(kin_tag)
 }
 
 /// An edit of mandate settings: the fields at the edit rate, each Build

@@ -404,6 +404,7 @@ fn walk_row(
             | interface_row::Row::RecycleStructure(_)
             | interface_row::Row::Press(_)
             | interface_row::Row::SetPriority(_)
+            | interface_row::Row::SetKinTag(_)
             | interface_row::Row::Recycle(_)
             | interface_row::Row::QueueStructure(_),
         )

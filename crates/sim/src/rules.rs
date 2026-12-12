@@ -351,6 +351,19 @@ pub struct StructureRow {
     pub weapon: Option<crate::arms::WeaponRow>,
 }
 
+/// The kin tag's price, `units.kin_tag_cost_dollars`, refused at zero: a
+/// free part would put the tag on every unit with no choice to make, which
+/// `study.md` section 5 rules out (each part is paid for).
+fn kin_tag_cost(dollars: u32) -> Result<Money, RulesError> {
+    if dollars == 0 {
+        return Err(RulesError::OutOfRange {
+            field: "units.kin_tag_cost_dollars".to_owned(),
+            value: "0; the kin tag is a part, and each one is paid for".to_owned(),
+        });
+    }
+    Ok(Money::new(i64::from(dollars)))
+}
+
 /// Every kind row the tick reads, typed at load.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct KindRows {
@@ -384,6 +397,9 @@ struct KindRows {
     /// One wall voxel's price, `structures.wall_cost_per_voxel`: a wall has no
     /// structure row by design (`rules.proto`), and is priced by the voxel.
     wall_cost_per_voxel: Money,
+    /// The kin tag's price per unit, `units.kin_tag_cost_dollars` (M5's
+    /// `study1k`): at least one dollar, refused at load otherwise.
+    kin_tag_cost: Money,
     /// Item 22's work items per drone, `economy.backlog_threshold_per_drone`.
     backlog_threshold_per_drone: u32,
     /// A mining drone's time per voxel, `economy.mining_ms_per_voxel`.
@@ -551,6 +567,7 @@ impl KindRows {
                     .ok_or(RulesError::MissingBlock("beacon.core_weapon"))?,
             )?,
             wall_cost_per_voxel: Money::new(i64::from(structures.wall_cost_per_voxel)),
+            kin_tag_cost: kin_tag_cost(units.kin_tag_cost_dollars)?,
             backlog_threshold_per_drone: economy.backlog_threshold_per_drone,
             mining_ms_per_voxel: economy.mining_ms_per_voxel,
             recycle_refund_percent: economy.recycle_refund_percent,
@@ -1022,6 +1039,14 @@ impl RulesTable {
     #[must_use]
     pub const fn wall_cost_per_voxel(&self) -> Money {
         self.kinds.wall_cost_per_voxel
+    }
+
+    /// The kin tag's price per unit, `units.kin_tag_cost_dollars` (M5's
+    /// `study1k`; `study.md` section 5): paid with each unit a beacon makes
+    /// while its kin-tag setting is on. At least one dollar.
+    #[must_use]
+    pub const fn kin_tag_cost(&self) -> Money {
+        self.kinds.kin_tag_cost
     }
 
     /// Item 22's threshold, `economy.backlog_threshold_per_drone`: work items

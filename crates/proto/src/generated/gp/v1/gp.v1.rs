@@ -402,6 +402,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 ///                          a standing Sentry
 ///    recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
 ///                          beacon's structures
+///    set_kin_tag           the kin-tag setting       set_kin_tag_ms, 1.5 s
 ///
 /// The visit handshake (visit_handshake_ms, 1.5 s, once per visit) is charged
 /// by the engine and is not an authored row; a deploy pays no separate
@@ -439,7 +440,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() 
 /// press row and so took the number after the one held.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceRow {
-    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
     pub row: ::core::option::Option<interface_row::Row>,
 }
 /// Nested message and enum types in `InterfaceRow`.
@@ -529,6 +530,11 @@ pub mod interface_row {
         /// 249).
         #[prost(message, tag="10")]
         RecycleStructure(super::RecycleStructureRow),
+        /// Set the beacon's kin tag on or off — 1.5 s (M5's `study1k`;
+        /// docs/design/study.md, sections 3.1 and 5). A setting of the beacon, as
+        /// its priority is: it survives a mandate switch.
+        #[prost(message, tag="11")]
+        SetKinTag(super::KinTagRow),
     }
 }
 impl ::prost::Name for InterfaceRow {
@@ -546,6 +552,63 @@ impl ::prost::Name for RecycleRow {
 const NAME: &'static str = "RecycleRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RecycleRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RecycleRow".into() }}
+/// A beacon's kin-tag setting (M5's `study1k`; docs/design/study.md, sections
+/// 3.1 and 5). While it is on, each unit the beacon makes carries the seat's
+/// kin mark outward and pays `units.kin_tag_cost_dollars` for the part, on
+/// top of its own price; a machine at a Stake whose grade in force is at
+/// least Vouched reads a tagged unit of its own seat as a friend with no
+/// challenge wait. Units made while it is off, and units made before, carry
+/// no tag: a tag is fitted at the press as the unit is made, never later.
+/// Setting it on needs the seat to hold the kin tag (`Licence.KIN_TAG`), and
+/// the Ledger refuses a row that sets it on where the seat does not
+/// (`E0527`); setting it off needs nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KinTagRow {
+    #[prost(enumeration="kin_tag_row::Tagging", tag="1")]
+    pub tagging: i32,
+}
+/// Nested message and enum types in `KinTagRow`.
+pub mod kin_tag_row {
+    /// Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names
+    /// stay out of the package scope. Unspecified is no setting, which the
+    /// Ledger refuses on a row (`E0101`) and reads as "leave it off" in
+    /// `InitialSettings`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Tagging {
+        Unspecified = 0,
+        /// Units made here carry the tag.
+        On = 1,
+        /// Units made here carry none.
+        Off = 2,
+    }
+    impl Tagging {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "TAGGING_UNSPECIFIED",
+                Self::On => "ON",
+                Self::Off => "OFF",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "TAGGING_UNSPECIFIED" => Some(Self::Unspecified),
+                "ON" => Some(Self::On),
+                "OFF" => Some(Self::Off),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for KinTagRow {
+const NAME: &'static str = "KinTagRow";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.KinTagRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.KinTagRow".into() }}
 /// Recycles one structure of the visited beacon's: refunds
 /// `economy.recycle_refund_percent` of its remaining value (its build cost
 /// scaled by its hit points), books whatever damage anybody had done to it
@@ -1464,6 +1527,10 @@ pub struct InitialSettings {
     /// normal interface time after the deploy.
     #[prost(message, optional, tag="2")]
     pub mandate: ::core::option::Option<MandateSettings>,
+    /// The new beacon's kin-tag setting, at `set_kin_tag_ms` after the deploy
+    /// (M5's `study1k`). Unset leaves it off, as a beacon starts.
+    #[prost(enumeration="kin_tag_row::Tagging", tag="3")]
+    pub kin_tag: i32,
 }
 impl ::prost::Name for InitialSettings {
 const NAME: &'static str = "InitialSettings";
@@ -4732,6 +4799,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Broadphase"
         /// 3000
         #[prost(int32, tag="16")]
         pub press_underwrite_ms: i32,
+        /// Setting a beacon's kin tag on or off (`InterfaceRow.set_kin_tag`; M5's
+        /// `study1k`; docs/design/study.md, section 5): a setting of the beacon,
+        /// like its Quartermaster priority, and priced as that row is.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 1500
+        #[prost(int32, tag="17")]
+        pub set_kin_tag_ms: i32,
     }
 impl ::prost::Name for InterfaceTimes {
 const NAME: &'static str = "InterfaceTimes";
@@ -5315,6 +5391,17 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.UnitKind".i
         /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
         #[prost(uint32, tag="7")]
         pub starting_mining_drones: u32,
+        /// The kin tag's price per unit (M5's `study1k`; docs/design/study.md,
+        /// section 5): a part stamped at the Proving House's press, paid with
+        /// each unit a beacon makes while its kin-tag setting is on and its seat
+        /// holds the kin tag (`Licence.KIN_TAG`). The unit's own row prices the
+        /// unit; this prices the part, so a tagged unit costs both, and its value
+        /// in the audit and the damage split stays its kind's build cost. At
+        /// least 1: a free part would be a tag on every unit.
+        ///
+        /// PLACEHOLDER: tuning, 5 — owner, at S4's stage demo.
+        #[prost(uint32, tag="8")]
+        pub kin_tag_cost_dollars: u32,
     }
 impl ::prost::Name for Units {
 const NAME: &'static str = "Units";

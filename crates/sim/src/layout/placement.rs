@@ -155,6 +155,6 @@ impl<'w> Placement<'w> {
         beacon: BeaconId,
         kind: UnitKind,
     ) -> Option<UnitId> {
-        self.world.fabricate(seat, beacon, kind)
+        self.world.fabricate(seat, beacon, kind, false)
     }
 }

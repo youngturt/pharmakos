@@ -331,6 +331,13 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     int32 press_underwrite_ms = 16;        // 3000
+
+    // Setting a beacon's kin tag on or off (`InterfaceRow.set_kin_tag`; M5's
+    // `study1k`; docs/design/study.md, section 5): a setting of the beacon,
+    // like its Quartermaster priority, and priced as that row is.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    int32 set_kin_tag_ms = 17;             // 1500
   }
 
   // The mesher's per-frame drain budget and its drain order (item 54). Read
@@ -767,6 +774,17 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 starting_mining_drones = 7;
+
+    // The kin tag's price per unit (M5's `study1k`; docs/design/study.md,
+    // section 5): a part stamped at the Proving House's press, paid with
+    // each unit a beacon makes while its kin-tag setting is on and its seat
+    // holds the kin tag (`Licence.KIN_TAG`). The unit's own row prices the
+    // unit; this prices the part, so a tagged unit costs both, and its value
+    // in the audit and the damage split stays its kind's build cost. At
+    // least 1: a free part would be a tag on every unit.
+    //
+    // PLACEHOLDER: tuning, 5 — owner, at S4's stage demo.
+    uint32 kin_tag_cost_dollars = 8;
   }
 
   // One structure kind's numbers (spec sections 7 and 9; item 90).

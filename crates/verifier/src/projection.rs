@@ -830,6 +830,10 @@ fn orders(
                         interface_row::Row::SetPriority(_)
                         | interface_row::Row::Recycle(_)
                         | interface_row::Row::RemoveBuildTarget(_)
+                        // The kin tag's part is paid with each unit a
+                        // beacon makes, and the projection counts no unit
+                        // (M5's `study1k`).
+                        | interface_row::Row::SetKinTag(_)
                         // Installing a rote buys nothing: the cards are data.
                         | interface_row::Row::InstallRote(_)
                         // A structure's recycle buys nothing, and its refund
@@ -1182,6 +1186,7 @@ mod tests {
                 tags: Vec::new(),
                 initial: mandate.map(|mandate| InitialSettings {
                     priority: 0,
+                    kin_tag: 0,
                     mandate: Some(MandateSettings {
                         roe: 0,
                         retreat_hp_pct: None,

@@ -402,6 +402,42 @@ fn walk_route_entry(entry: &Step, at: &str, out: &mut Builder) {
     walk_action(kind, at, out);
 }
 
+/// A Build target's removal names its anchor's place, and a cable's names
+/// two different Stakes of the seat's own (S4's slice 3).
+fn remove_build_target_row(
+    remove: &pharmakos_proto::gp::v1::RemoveBuildTargetRow,
+    row_at: &str,
+    out: &mut Builder,
+) {
+    let anchor_at = pointer::child(&pointer::child(row_at, "remove_build_target"), "anchor");
+    match remove.anchor.as_ref() {
+        None => out.emit(Diag::new("E0101", anchor_at).arg("what", "`anchor`")),
+        Some(anchor) if anchor.place.is_none() => {
+            out.emit(Diag::new("E0111", anchor_at).arg("field", "place"));
+        }
+        Some(_) => {}
+    }
+    // A cable to remove is named by its two Stakes (S4's slice 3).
+    if let (Some(far), Some(anchor)) = (remove.cable_to.as_ref(), remove.anchor.as_ref())
+        && anchor.place.is_some()
+    {
+        let near = match anchor.place.as_ref() {
+            Some(location::Place::BeaconAnchor(beacon)) => own_stake(beacon),
+            _ => Err(strings::CABLE_ANCHOR_NOT_A_STAKE),
+        };
+        let removal_at = pointer::child(row_at, "remove_build_target");
+        let why = match (near, own_stake(far)) {
+            (Err(why), _) => Some(("anchor", why)),
+            (_, Err(why)) => Some(("cable_to", why)),
+            (Ok(near), Ok(far)) if near == far => Some(("cable_to", strings::CABLE_ONE_STAKE)),
+            (Ok(_), Ok(_)) => None,
+        };
+        if let Some((field, why)) = why {
+            out.emit(Diag::new("E0519", pointer::child(&removal_at, field)).arg("why", why));
+        }
+    }
+}
+
 /// An interface step's shape: the beacon it visits and each row's required
 /// blocks ([`walk_action`]).
 fn check_interface(
@@ -445,39 +481,7 @@ fn check_interface(
                 }
             }
             Some(interface_row::Row::RemoveBuildTarget(remove)) => {
-                let anchor_at =
-                    pointer::child(&pointer::child(&row_at, "remove_build_target"), "anchor");
-                match remove.anchor.as_ref() {
-                    None => out.emit(Diag::new("E0101", anchor_at).arg("what", "`anchor`")),
-                    Some(anchor) if anchor.place.is_none() => {
-                        out.emit(Diag::new("E0111", anchor_at).arg("field", "place"));
-                    }
-                    Some(_) => {}
-                }
-                // A cable to remove is named by its two Stakes (S4's slice 3).
-                if let (Some(far), Some(anchor)) =
-                    (remove.cable_to.as_ref(), remove.anchor.as_ref())
-                    && anchor.place.is_some()
-                {
-                    let near = match anchor.place.as_ref() {
-                        Some(location::Place::BeaconAnchor(beacon)) => own_stake(beacon),
-                        _ => Err(strings::CABLE_ANCHOR_NOT_A_STAKE),
-                    };
-                    let removal_at = pointer::child(&row_at, "remove_build_target");
-                    let why = match (near, own_stake(far)) {
-                        (Err(why), _) => Some(("anchor", why)),
-                        (_, Err(why)) => Some(("cable_to", why)),
-                        (Ok(near), Ok(far)) if near == far => {
-                            Some(("cable_to", strings::CABLE_ONE_STAKE))
-                        }
-                        (Ok(_), Ok(_)) => None,
-                    };
-                    if let Some((field, why)) = why {
-                        out.emit(
-                            Diag::new("E0519", pointer::child(&removal_at, field)).arg("why", why),
-                        );
-                    }
-                }
+                remove_build_target_row(remove, &row_at, out);
             }
             Some(interface_row::Row::InstallRote(install)) => {
                 install_row(&pointer::child(&row_at, "install_rote"), install, out);
@@ -504,6 +508,16 @@ fn check_interface(
                 if press.kind == 0 {
                     out.emit(
                         Diag::new("E0111", pointer::child(&row_at, "press")).arg("field", "kind"),
+                    );
+                }
+            }
+            // A kin-tag row says on or off; the sim's compile refuses one
+            // that says neither (M5's `study1k`).
+            Some(interface_row::Row::SetKinTag(kin_tag)) => {
+                if kin_tag.tagging == 0 {
+                    out.emit(
+                        Diag::new("E0111", pointer::child(&row_at, "set_kin_tag"))
+                            .arg("field", "tagging"),
                     );
                 }
             }

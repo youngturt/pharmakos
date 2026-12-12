@@ -258,6 +258,17 @@ the line). It loads only as a whole number of voxels of at least 1 and no more
 than the map's widest extent. A PLACEHOLDER, the owner's at S4's stage demo. The row
 moves `rules_hash`; no chain moves until a card names an alg.
 
+Revision 18 (M5, the kin tag; S4's plan, section 8.7, `study1k`;
+`docs/design/study.md`, sections 3.1 and 5; decisions-log item 326) adds two
+rows and moves no other value: `units.kin_tag_cost_dollars` 5, what each unit
+made at a beacon whose kin-tag setting is on pays for its tag on top of its
+kind's price, loaded only as a positive whole number of dollars (a free part
+would be a part fitted to every unit, which `study.md` section 5 rules out);
+and `interface_times.set_kin_tag_ms` 1 500, the `set_kin_tag` row's time,
+priced as the other one-setting rows. Each is a PLACEHOLDER, the owner's at
+S4's stage demo. The rows move `rules_hash`; no chain moves until a seat holds
+the kin tag and sets it on.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -401,6 +412,8 @@ so it is the first place the omission is visible.
 | `interface_times.press_commission_ms` 3000 | `holdfast.md` §§6 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a commission press (`press` with `kind: COMMISSION`), priced as the vouch is |
 | `interface_times.press_strike_ms` 3000 | `holdfast.md` §§8 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a strike press (`press` with `kind: STRIKE`) |
 | `interface_times.press_underwrite_ms` 3000 | `holdfast.md` §7, item 314 (revision 15) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of an underwrite press (`press` with `kind: UNDERWRITE`), priced as the vouch is |
+| `interface_times.set_kin_tag_ms` 1500 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a `set_kin_tag` row, which turns a beacon's kin-tag setting on or off, priced as the other one-setting rows |
+| `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |
 | `structures.sentry_challenge_ms` 1000 | `holdfast.md` §§4, 6 and 15, S4's plan step 3 | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a Sentry's challenge runs before its answer, or its absence, is read: the time a fast mover has to cross the arc unread. Loaded only as a positive whole number of ticks (revision 11) |

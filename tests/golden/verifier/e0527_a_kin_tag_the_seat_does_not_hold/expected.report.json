@@ -1,0 +1,40 @@
+{
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "E0527",
+      "severity": "ERROR",
+      "path": "/declarative/route/0/interface/rows/0/set_kin_tag/tagging",
+      "message": "this sets the kin tag on, a part your seat does not hold yet.",
+      "beginner": "A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then.",
+      "suggestions": [
+        {
+          "title": "Leave the kin tag off",
+          "json_patch": "[{\"op\":\"remove\",\"path\":\"/declarative/route/0/interface/rows/0\"}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    }
+  ],
+  "report_hash": "xzW8ief9+JE=",
+  "rules_hash": "RMXHL8y7ndM=",
+  "plan_fingerprint": "Y4YUC+znMfM=",
+  "verifier_version": "0.1.0-s4.12",
+  "size_units": 3,
+  "size_budget": 128
+}
+

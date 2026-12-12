@@ -129,6 +129,12 @@ impl Visit for Enums<'_> {
                         "priority",
                         initial.priority,
                     );
+                    self.raw::<pharmakos_proto::gp::v1::kin_tag_row::Tagging>(
+                        at,
+                        &["place_beacon", "initial", "kin_tag"],
+                        "kin_tag",
+                        initial.kin_tag,
+                    );
                 }
             }
             _ => {}
@@ -145,6 +151,14 @@ impl Visit for Enums<'_> {
                     &["set_priority"],
                     "set_priority",
                     *priority,
+                );
+            }
+            if let Some(interface_row::Row::SetKinTag(kin_tag)) = row.row.as_ref() {
+                self.raw::<pharmakos_proto::gp::v1::kin_tag_row::Tagging>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["set_kin_tag", "tagging"],
+                    "tagging",
+                    kin_tag.tagging,
                 );
             }
             if let Some(interface_row::Row::Press(press)) = row.row.as_ref()
