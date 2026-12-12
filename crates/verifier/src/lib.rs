@@ -486,8 +486,12 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// before it is refused or warned as a commission is, a rote's cards at a
 /// ward are no longer warned skipped, and the warnings `W0508` and `W0509`
 /// name the one guarantor a ward's Vouched rests on. Its reports are not
-/// comparable with `0.1.0-s4.11`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.12";
+/// comparable with `0.1.0-s4.11`'s. `0.1.0-s4.13` reads study (M5's
+/// `study2`; decisions-log item 327): a Proving House planned at a Stake
+/// below Vouched, which no row of the playbook vouches for, is warned
+/// (`W0510`, with a Fix that vouches first, or `W0511` at a Stake the
+/// playbook places). Its reports are not comparable with `0.1.0-s4.12`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.13";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

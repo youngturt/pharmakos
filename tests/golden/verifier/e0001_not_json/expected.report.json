@@ -9,9 +9,9 @@
       "beginner": "This file is not a playbook the game can read. The message says where reading stopped."
     }
   ],
-  "report_hash": "e9a1zHTnJ7g=",
+  "report_hash": "JsjiwdqekHQ=",
   "rules_hash": "RMXHL8y7ndM=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_budget": 128
 }
 

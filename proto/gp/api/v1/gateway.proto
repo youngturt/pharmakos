@@ -830,6 +830,97 @@ message GetBriefingResponse {
   // so its first fields stay in the one-byte tag range. T13 filled the prose
   // above and left this half for the stage that names its fields.
   reserved 6 to 15;
+
+  // The seat's lines of study, judgement then kin, each with its proof and
+  // its benches (M5's `study2`; `study.md` sections 3.3 and 3.9). The seat's
+  // OWN: no seat reads another seat's proof here. Left out while the seat
+  // has never raised a Proving House, entered proof or held a step.
+  repeated StudyLine study = 16;
+}
+
+// One line of study, as the Ledger holds it for the calling seat between
+// settlements (M5's `study2`). Proof is in the Ledger's units, which the
+// line's thresholds are written in. A STRING on the wire, as proto3's JSON
+// writes a uint64.
+message StudyLine {
+  // Which line. On the JSON-RPC wire lower case: "judgement", "kin".
+  gp.v1.BuildTarget.Line line = 1;
+
+  // Its name in the player's words: "the judgement line".
+  string title = 2;
+
+  // The steps the Ledger has granted, and the line's length: 2 of 4.
+  uint32 steps_held = 3;
+  uint32 steps = 4;
+
+  // The next step's word in the player's words, "clear blast", or the kin
+  // tag; empty once the line is complete.
+  string next = 5;
+
+  // Proof the Ledger carries toward the next step from earlier
+  // settlements, and the next step's threshold. Both 0 once the line is
+  // complete.
+  uint64 entered = 6;
+  uint64 threshold = 7;
+
+  // Proof banked for this line from benches that fell, entered at the next
+  // settlement.
+  uint64 banked = 8;
+
+  // Each of the seat's Stakes with a bench on this line, ascending by
+  // beacon id: proof held there now, and the coming Push's estimate.
+  repeated StudyBench benches = 9;
+
+  // What the next settlement enters if every bench below is online for the
+  // whole coming Push, unwitnessed by the network, and nothing marks it:
+  // `entered` plus `banked` plus each bench's `kept`, `loose` and
+  // `if_online`. And the same with each bench witnessed for the whole Push.
+  // Ramp arithmetic over the Ledger's own rows and the rules table, never
+  // a prediction (AGENTS.md section 3 rule 2): it reads no ground, no gun
+  // and no enemy, and counts no challenge passed and no countersign, which
+  // only a Push can earn. 0 on a complete line.
+  uint64 if_online = 10;
+  uint64 if_witnessed = 11;
+
+  // The steps the Ledger would grant at the next settlement on
+  // `if_online`'s and on `if_witnessed`'s figure: each step whose
+  // threshold the figure meets, in order, the surplus carried.
+  uint32 steps_if_online = 12;
+  uint32 steps_if_witnessed = 13;
+
+  // The line in one sentence, the gateway's: "The judgement line: 2 of 4
+  // steps held; 9,600 of 14,400 proof toward clear blast; a whole Push
+  // online at B1 enters 13,200 more (18,600 witnessed), enough for clear
+  // blast."
+  string prose = 14;
+}
+
+// One Stake's bench on a line (M5's `study2`; `study.md` section 3.3): the
+// proof held there while a finished Proving House on the line stands.
+message StudyBench {
+  string beacon_id = 1;
+
+  // The Stake's run, in game milliseconds: the time it has been online,
+  // which an outage pauses and never resets (`study.md` section 3.2). Left
+  // out where the Ledger keeps no run for the Stake (its list of runs was
+  // full, which the sim counts): the Stake then earns nothing, and its
+  // `if_online` and `if_witnessed` are 0.
+  optional int32 run_ms = 2;
+
+  // Proof kept (witnessed by the network or swept up by a countersign) and
+  // loose (unwitnessed). A settlement enters both; a bench that goes banks
+  // its kept proof and loses its loose (`study.md` section 3.2). A mark
+  // against the Stake will void loose proof once tampering arrives (M6);
+  // nothing voids it in this build.
+  uint64 kept = 3;
+  uint64 loose = 4;
+
+  // What the coming Push adds here if the Stake is online for the whole of
+  // it: the log's ramp from `run_ms` over the Push's length, and the clean
+  // book at its settlement; and the same plus the network's pace over every
+  // tick, as when the Stake is witnessed from the first.
+  uint64 if_online = 5;
+  uint64 if_witnessed = 6;
 }
 
 // The seat's own place on the displayed standing (the full audit score of
@@ -1704,6 +1795,10 @@ message VocabularyFamily {
   // Why the whole family cannot be used, when it cannot: "from S6" for a block
   // the schema still reserves. Unset when it can be picked.
   optional string locked = 4;
+
+  // Which lock `locked` names (M5's `study2`): set exactly when `locked` is,
+  // LOCK_UNSPECIFIED, left out, when the family can be picked.
+  Lock lock = 5;
 }
 
 message VocabularyEntry {
@@ -1720,8 +1815,9 @@ message VocabularyEntry {
   // starting value. Empty on a locked entry.
   string skeleton_json = 4;
 
-  // Why this seat cannot use the entry yet: a licence it does not hold, or
-  // "from S6". Unset when it can.
+  // Why this seat cannot use the entry yet: a licence it does not hold, an
+  // alg it does not hold, a slot that never takes it, or "from S6". Unset
+  // when it can.
   optional string locked = 5;
 
   // On an entry of GetVocabularyResponse.blueprints, how a Build target of that
@@ -1762,6 +1858,16 @@ message VocabularyEntry {
   // for a rote that may fire on the seat's own at every grade (a raw gun's
   // basic rote). Unset on every other entry.
   repeated ViewEntity.Grade spares = 10;
+
+  // Which lock `locked` names (M5's `study2`; `study.md` section 3.1): set
+  // exactly when `locked` is, LOCK_UNSPECIFIED, left out, when the entry is
+  // open. A library rote one of whose cards names an alg the calling seat
+  // does not hold is LOCK_ALG, its `locked` naming the first such alg in the
+  // line's order, and its `skeleton_json` empty, as every locked entry's is:
+  // the Ledger refuses the rote at the seal (`E0526`) until the seat holds
+  // it, and a seat never loses an alg in a match, so the entry opens for good
+  // at the settlement that grants it.
+  Lock lock = 11;
 
   enum AnchorShape {
     ANCHOR_SHAPE_UNSPECIFIED = 0;
@@ -1851,6 +1957,58 @@ message EnumShape {
   // value's JSON text (S3's `fixq`). Static words from plan-core's string
   // table, the same for every seat.
   repeated string titles = 2;
+
+  // The values of `values` the calling seat cannot pick here yet, each with
+  // the lock that holds it and why, in `values`' order (M5's `study2`;
+  // `study.md` section 3.1). Every value is still listed in `values` and
+  // `titles`, so a menu draws a locked one greyed with its reason and never
+  // hides it; a value not named here is open. Today only the alg lock
+  // reaches a choice: a fire card's check and chooser, and a card's reading,
+  // each where the word names an alg the seat does not hold. A reading the
+  // machine's sensor does not read (the level) is not offered at all, as
+  // decisions-log item 299 decided; the grade lock is the Stake's, which a
+  // rote's words say per grade, not a value's. The calling seat's own algs
+  // only, read from the frozen snapshot.
+  repeated LockedValue locked = 3;
+}
+
+// One value of a choice the calling seat cannot pick yet (M5's `study2`).
+message LockedValue {
+  // The value, as `EnumShape.values` spells it.
+  string value = 1;
+
+  // Which lock holds it.
+  Lock lock = 2;
+
+  // Why, in the player's words, naming the lock: "your seat does not hold
+  // the alg clear blast yet: the Ledger grants it on the judgement line".
+  string reason = 3;
+}
+
+// What holds a word back from the calling seat (M5's `study2`; decisions-log
+// item 290 (1): every card word sits behind three locks, the level, the
+// grade in force and whether the seat holds it; `study.md` section 3.1):
+// the kind beside every `locked` sentence, so a client greys an entry or a
+// value with its reason and tells the locks apart without reading the
+// sentence. On the JSON-RPC wire lower case (decisions-log item 80):
+// "stage", "not_here", "licence", "alg".
+enum Lock {
+  // Open: left out.
+  LOCK_UNSPECIFIED = 0;
+
+  // The schema does not hold the word yet: "from S6".
+  LOCK_STAGE = 1;
+
+  // The slot never takes the word: the verifier's own sentence for the code
+  // that refuses it there (`E0009`, `E0010`, `E0028`).
+  LOCK_NOT_HERE = 2;
+
+  // A Ledger licence the seat does not hold: the Resonance Spire's.
+  LOCK_LICENCE = 3;
+
+  // An alg the seat does not hold: the Ledger grants it on a line of study,
+  // at a settlement, and never takes it back in a match.
+  LOCK_ALG = 4;
 }
 
 // A value picked from the world or the playbook rather than typed.

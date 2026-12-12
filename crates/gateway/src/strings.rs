@@ -709,7 +709,7 @@ fn facing_name(value: i64) -> String {
 /// A study line's name (M5), by the sim's id: an id it does not name is said
 /// as the code it is, in the words every other unknown value of the feed
 /// takes ("this build does not name (code N)").
-fn line_name(id: i64) -> String {
+pub(crate) fn line_name(id: i64) -> String {
     match u8::try_from(id)
         .ok()
         .and_then(pharmakos_sim::study::Line::from_id)
@@ -3537,5 +3537,85 @@ mod tests {
                  `commander_dead` before it reads the map."
             ))
         );
+    }
+}
+
+/// One line of study in the briefing (M5's `study2`; `gp.api.v1.StudyLine`'s
+/// `prose`): where the line stands and what a whole Push online would
+/// enter, as the Ledger's own arithmetic says it, never a prediction.
+#[must_use]
+pub fn study_line(line: &StudyLineWords<'_>) -> String {
+    let name = line_name(i64::from(line.line.id()));
+    let Some(next) = line.next else {
+        return format!(
+            "{} is complete: all {} of its steps are held.",
+            capital(&name),
+            line.steps
+        );
+    };
+    let stands = format!(
+        "{}: {} of {} steps held; {} of {} proof toward {next}",
+        capital(&name),
+        line.steps_held,
+        line.steps,
+        line.carried,
+        line.threshold
+    );
+    if line.stakes.is_empty() {
+        return format!(
+            "{stands}. No Proving House on it stands at a Stake, so the next settlement enters \
+             only what is banked."
+        );
+    }
+    let steps = |count: u32| match count {
+        0 => String::from("not yet enough for a step"),
+        1 => String::from("enough for one step"),
+        more => format!("enough for {more} steps"),
+    };
+    format!(
+        "{stands}. A whole Push online at {} would bring it to {} ({}); witnessed by the network \
+         throughout, {} ({}).",
+        line.stakes.join(", "),
+        line.if_online,
+        steps(line.steps_if_online),
+        line.if_witnessed,
+        steps(line.steps_if_witnessed)
+    )
+}
+
+/// What [`study_line`] says.
+#[derive(Clone, Copy, Debug)]
+pub struct StudyLineWords<'a> {
+    /// The line.
+    pub line: pharmakos_sim::study::Line,
+    /// The steps held.
+    pub steps_held: u32,
+    /// The line's length.
+    pub steps: u32,
+    /// The next step's name; `None` once the line is complete.
+    pub next: Option<&'static str>,
+    /// Proof the Ledger holds toward the next step now: carried, banked
+    /// and on the benches.
+    pub carried: u64,
+    /// The next step's threshold.
+    pub threshold: u64,
+    /// The Stakes with a bench on the line, by name.
+    pub stakes: &'a [String],
+    /// The proof after a whole Push online, alone and witnessed.
+    pub if_online: u64,
+    /// As `if_online`, witnessed every tick.
+    pub if_witnessed: u64,
+    /// The steps each figure would earn.
+    pub steps_if_online: u32,
+    /// As `steps_if_online`, witnessed.
+    pub steps_if_witnessed: u32,
+}
+
+/// `text` with its first letter upper case.
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
     }
 }

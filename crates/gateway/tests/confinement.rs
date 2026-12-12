@@ -2778,6 +2778,11 @@ fn surface_calls_no_save_seam(surface_text: &str, needles: &[(&str, &str)]) {
 /// for "none", nothing to see where no match is hosted -- and says so here.
 const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     (
+        "knowledge.rs",
+        "let (step, entered, banked) = row.map_or((0, 0, 0), |r| (r.step, r.entered, r.banked));",
+        "a seat with no row for a line of study has held, entered and banked nothing on it: the sim writes the row with the line's first proof and reads a missing one as nothing (`enter_line`; M5's `study2`)",
+    ),
+    (
         "save.rs",
         "self.config.first_round.map_or(Json::Null, |setting| {",
         "a save writes a config with no first-round setting as `null`, the preset's own, which is what `None` means and what the reader reads back (S4's slice 2)",

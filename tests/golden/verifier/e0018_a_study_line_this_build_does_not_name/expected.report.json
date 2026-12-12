@@ -79,6 +79,13 @@
       ]
     },
     {
+      "code": "W0511",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/blueprint_id",
+      "message": "this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which can hold only once the Ledger has entered it, at a settlement.",
+      "beginner": "A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it once the Ledger has entered it."
+    },
+    {
       "code": "E0422",
       "severity": "WARNING",
       "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/anchor/voxel",
@@ -107,10 +114,10 @@
       "beginner": "The least time the walking can take; going round anything in the way takes longer."
     }
   ],
-  "report_hash": "1Oj7PIwuVtU=",
+  "report_hash": "UiOuuc6ISuQ=",
   "rules_hash": "RMXHL8y7ndM=",
   "plan_fingerprint": "d/IJvaDTeIM=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_units": 4,
   "size_budget": 128
 }

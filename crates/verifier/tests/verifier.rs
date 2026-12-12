@@ -500,6 +500,7 @@ const CABLE_CASES: &[&str] = &[
     "e0523_an_underwrite_with_no_vouch",
     "w0507_an_underwrite_before_its_vouch",
     "w0509_a_rote_resting_on_a_planned_underwrite",
+    "w0510_a_house_at_an_unkeyed_stake",
 ];
 
 /// [`cable_scope`] with `b_01`, `b_02` and `b_03` vouched by hand, entered
@@ -3610,6 +3611,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0507", Carries::Engine),
     ("W0508", Carries::Engine),
     ("W0509", Carries::Engine),
+    ("W0510", Carries::Engine),
+    ("W0511", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),

@@ -711,6 +711,11 @@ pub const ARTICLE_AN: &str = "an";
 
 /// A lock's lead before the stage: "from S6".
 pub const VOCABULARY_FROM: &str = "from";
+/// An alg's lock (M5's `study2`), before the alg's name: "needs the alg
+/// Clear blast, which the Ledger grants ...".
+pub const VOCABULARY_NEEDS_ALG: &str = "needs the alg";
+/// An alg's lock, after the alg's name.
+pub const VOCABULARY_ALG_GRANTED: &str = "which the Ledger grants on the judgement line at a settlement, from the proof your Proving Houses earn";
 /// The Resonance Spire's lock while the seat holds no licence.
 pub const VOCABULARY_NEEDS_SPIRE_LICENCE: &str = "needs the Resonance Spire licence, which the Ledger awards at a settlement where your \
      Generators run on two vents";

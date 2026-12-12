@@ -187,6 +187,21 @@ impl Reading {
             _ => None,
         }
     }
+
+    /// The alg the reading needs: arming for `stranger_in_holding`, `None`
+    /// for a raw reading (`study.md` section 3.1).
+    #[must_use]
+    pub const fn alg(self) -> Option<Alg> {
+        match self {
+            Reading::StrangerInHolding => Some(Alg::Arming),
+            Reading::MotionInArc
+            | Reading::Answered
+            | Reading::UnansweredInArc
+            | Reading::MarkedInRange
+            | Reading::MotionInReach
+            | Reading::UnansweredInReach => None,
+        }
+    }
 }
 
 /// The judgement a shot is held to (`gp.v1.Fire.Check`; M5, `study.md`
@@ -833,8 +848,8 @@ impl Card {
     #[must_use]
     pub const fn algs(self) -> Algs {
         let mut needed = Algs::NONE;
-        if matches!(self.when, Reading::StrangerInHolding) {
-            needed = needed.with(Alg::Arming);
+        if let Some(alg) = self.when.alg() {
+            needed = needed.with(alg);
         }
         if let Act::Fire(shot) = self.act {
             if let Some(alg) = shot.check.alg() {
@@ -845,6 +860,31 @@ impl Card {
             }
         }
         needed
+    }
+}
+
+/// The alg a card word needs, by the schema's names for it (M5's `study2`):
+/// a value of a fire card's check or chooser (`gp.v1.Fire.Check`,
+/// `gp.v1.Fire.Chooser`: `"CLEAR_BLAST"`), or an arm of `gp.v1.Reading`
+/// (`"stranger_in_holding"`); `None` for a raw word, an enum's unspecified
+/// zero and every name this build does not define. The vocabulary's locks
+/// read it, word by word, as [`Card::algs`] reads a whole card.
+#[must_use]
+pub fn word_alg(full_name: &str, name: &str) -> Option<Alg> {
+    match full_name {
+        "gp.v1.Fire.Check" => Check::ALL
+            .into_iter()
+            .find(|check| check.wire_name() == Some(name))
+            .and_then(Check::alg),
+        "gp.v1.Fire.Chooser" => Chooser::ALL
+            .into_iter()
+            .find(|chooser| chooser.wire_name() == Some(name))
+            .and_then(Chooser::alg),
+        "gp.v1.Reading" => (1..=u8::MAX)
+            .map_while(Reading::from_id)
+            .find(|reading| reading.wire_name() == name)
+            .and_then(Reading::alg),
+        _ => None,
     }
 }
 

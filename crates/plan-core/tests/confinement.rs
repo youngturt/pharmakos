@@ -401,8 +401,8 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
     (
         "library.rs",
         ".ok()",
-        1,
-        "as canonical.rs': a token that is not an array index names no item, and the caller says the pointer names nothing",
+        2,
+        "as canonical.rs': a token that is not an array index names no item, and the caller says the pointer names nothing;          and a library rote's card the sim's reading refuses names no alg (M5's `study2`): the Ledger refuses that card          where the rote is installed, and its alg check skips it as this does",
     ),
     (
         "render.rs",

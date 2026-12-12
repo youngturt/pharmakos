@@ -23,10 +23,10 @@
       "beginner": "\"A stepping stone toward a vent\" says where a new beacon goes, so it belongs in a place-beacon step and nowhere else."
     }
   ],
-  "report_hash": "plI4V8YhdvM=",
+  "report_hash": "kPOWI2GFBbA=",
   "rules_hash": "RMXHL8y7ndM=",
   "plan_fingerprint": "KDkyVl4ziM8=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_units": 1,
   "size_budget": 128
 }

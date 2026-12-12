@@ -1,0 +1,128 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/interface/rows/0/set_mandate/roe",
+      "message": "`roe` is omitted and reads as RETURN_FIRE.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/set_mandate/roe\",\"value\":\"RETURN_FIRE\"}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/0/interface/rows/0/set_mandate/build/terraform",
+      "message": "`terraform` is omitted and reads as NONE.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0/set_mandate/build/terraform\",\"value\":\"NONE\"}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0004",
+      "severity": "INFO",
+      "path": "/declarative/route/0/interface/rows/0/set_mandate/build/repair_threshold_pct",
+      "message": "`repair_threshold_pct` is 0, so this Build beacon's drones never repair a structure; its units and the commander are still repaired.",
+      "beginner": "A repair threshold of 0 means never. Write a percentage to have damaged structures repaired."
+    },
+    {
+      "code": "I0003",
+      "severity": "INFO",
+      "path": "/declarative/route/1/on_fail",
+      "message": "`on_fail` is omitted and reads as SKIP.",
+      "beginner": "A setting left out takes its named default.",
+      "suggestions": [
+        {
+          "title": "Write the default out",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/1/on_fail\",\"value\":{\"action\":\"SKIP\"}}]",
+          "applicability": "MACHINE_APPLICABLE"
+        }
+      ]
+    },
+    {
+      "code": "I0004",
+      "severity": "INFO",
+      "path": "/declarative/route/1/interface/rows/0/set_mandate/build/repair_threshold_pct",
+      "message": "`repair_threshold_pct` is 0, so this Build beacon's drones never repair a structure; its units and the commander are still repaired.",
+      "beginner": "A repair threshold of 0 means never. Write a percentage to have damaged structures repaired."
+    },
+    {
+      "code": "W0510",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/rows/0/set_mandate/build/targets/0/blueprint_id",
+      "related_paths": [
+        "/declarative/route/0/interface/beacon/beacon_id"
+      ],
+      "message": "this Build target raises a Proving House at `b_01`, which holds no hand vouch and no surety, and no row of this playbook vouches for it: a Stake below Vouched is offline, so the House's run waits there and it earns no proof until `b_01` is vouched by hand or covered by surety.",
+      "beginner": "A Proving House earns proof only at a Stake that is Vouched. Vouch for the Stake by hand, or cover it by surety, so its House can study.",
+      "suggestions": [
+        {
+          "title": "Vouch for the Stake first, in this visit",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0\",\"value\":{\"press\":{\"kind\":\"VOUCH\"}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ]
+    },
+    {
+      "code": "W0602",
+      "severity": "WARNING",
+      "path": "/declarative/route/0",
+      "message": "committed spending of up to $ 600 outruns the projected treasury of $ 200.",
+      "beginner": "This playbook may spend more than the seat has."
+    },
+    {
+      "code": "I0001",
+      "severity": "INFO",
+      "path": "/declarative/route",
+      "message": "the route is at least 12400 ms of walking, between the places it names.",
+      "beginner": "The least time the walking can take; going round anything in the way takes longer."
+    },
+    {
+      "code": "I0007",
+      "severity": "INFO",
+      "message": "2 more `I0003` not listed: a report lists at most 4 of one code one by one.",
+      "beginner": "Not shown: 2 more `I0003`. They say the same kind of thing as the ones shown."
+    }
+  ],
+  "report_hash": "tr/i5DcTeUg=",
+  "rules_hash": "RMXHL8y7ndM=",
+  "plan_fingerprint": "OChJAU8VGto=",
+  "verifier_version": "0.1.0-s4.13",
+  "size_units": 4,
+  "size_budget": 128,
+  "left_out": [
+    {
+      "code": "I0003",
+      "count": 2,
+      "max": 4,
+      "severity": "INFO"
+    }
+  ]
+}
+

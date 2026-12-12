@@ -58,6 +58,13 @@
       "beginner": "A Proving House studies one line, judgement or kin, named by its target's `line` or set on site by a reline, which names the line it sets; no other building takes a line."
     },
     {
+      "code": "W0511",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/blueprint_id",
+      "message": "this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which can hold only once the Ledger has entered it, at a settlement.",
+      "beginner": "A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it once the Ledger has entered it."
+    },
+    {
       "code": "E0422",
       "severity": "WARNING",
       "path": "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/anchor/voxel",
@@ -79,10 +86,10 @@
       "beginner": "This playbook may spend more than the seat has."
     }
   ],
-  "report_hash": "Jo6ehstSyRc=",
+  "report_hash": "Fq4BAEeukJg=",
   "rules_hash": "RMXHL8y7ndM=",
   "plan_fingerprint": "rOLN9rDpNDY=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_units": 2,
   "size_budget": 128
 }

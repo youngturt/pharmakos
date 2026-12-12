@@ -224,6 +224,12 @@ impl Surface {
         if !held.is_empty() {
             entries.push((String::from("licences_held"), Json::Array(held)));
         }
+        // M5's `study2`: the seat's own lines of study, left out while it
+        // has none.
+        let study = study_lines(world, seat, segment_ms)?;
+        if !study.is_empty() {
+            entries.push((String::from("study"), Json::Array(study)));
+        }
         Ok(Json::Object(entries))
     }
 
@@ -3367,12 +3373,267 @@ fn cable_names(
     ]))
 }
 
+/// The briefing's `study` (M5's `study2`; `gp.api.v1.StudyLine`): each line
+/// of the seat's that holds a step, carries or banks proof, or has a bench,
+/// judgement then kin, with its benches ascending by beacon id and the
+/// coming Push's estimate. The seat's OWN rows only; the arithmetic is the
+/// rules table's ([`pharmakos_sim::study::StudyRows::if_online`] and
+/// [`pharmakos_sim::study::StudyRows::grant`], the settlement's own grant),
+/// and it steps nothing (AGENTS.md section 3 rule 2).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a sum past a `u64`, a bench at a
+/// beacon with no live row, or a count past a `u32`, none of which a match
+/// the sim validated reaches.
+fn study_lines(
+    world: &pharmakos_sim::world::World,
+    seat: SeatId,
+    segment_ms: Ms,
+) -> Result<Vec<Json>, Error> {
+    use pharmakos_sim::study::Line;
+    let rows = world.rules().study();
+    let study = world.study();
+    let ticks = u64::from(segment_ms.to_ticks_ceil());
+    let mut lines = Vec::new();
+    for line in Line::ALL {
+        let row = study.line(seat.raw(), line).copied();
+        // A seat with no row for a line has held, entered and banked nothing
+        // on it: the sim writes the row with the line's first proof and reads
+        // a missing one as nothing (`enter_line`).
+        let (step, entered, banked) = row.map_or((0, 0, 0), |r| (r.step, r.entered, r.banked));
+        let complete = usize::from(step) >= line.steps().len();
+        let benches = study_benches(world, seat, line, complete, ticks)?;
+        if row.is_none() && benches.json.is_empty() {
+            continue;
+        }
+        let carried = entered
+            .checked_add(banked)
+            .and_then(|sum| sum.checked_add(benches.carried))
+            .ok_or_else(|| study_past("proof"))?;
+        let (threshold, next, if_online, if_witnessed) = if complete {
+            (0, None, 0, 0)
+        } else {
+            (
+                rows.thresholds(line)
+                    .get(usize::from(step))
+                    .copied()
+                    .ok_or_else(|| study_past("step"))?,
+                Some(
+                    line.steps()
+                        .get(usize::from(step))
+                        .and_then(|licence| {
+                            pharmakos_plan_core::vocabulary::studied_licence_title(*licence)
+                        })
+                        .ok_or_else(|| study_past("step"))?,
+                ),
+                carried
+                    .checked_add(benches.alone)
+                    .ok_or_else(|| study_past("Push"))?,
+                carried
+                    .checked_add(benches.witnessed)
+                    .ok_or_else(|| study_past("Push"))?,
+            )
+        };
+        let gained = |proof: u64| -> Result<u32, Error> {
+            let granted = rows.grant(line, step, proof).step;
+            Ok(u32::from(
+                granted
+                    .checked_sub(step)
+                    .ok_or_else(|| study_past("step"))?,
+            ))
+        };
+        let steps_if_online = gained(if_online)?;
+        let steps_if_witnessed = gained(if_witnessed)?;
+        let steps = u32::try_from(line.steps().len()).map_err(|_| study_past("line"))?;
+        let words = strings::StudyLineWords {
+            line,
+            steps_held: u32::from(step),
+            steps,
+            next,
+            carried: if complete { 0 } else { carried },
+            threshold,
+            stakes: &benches.names,
+            if_online,
+            if_witnessed,
+            steps_if_online,
+            steps_if_witnessed,
+        };
+        let entered = if complete { 0 } else { entered };
+        lines.push(study_line_json(&words, entered, banked, benches.json));
+    }
+    Ok(lines)
+}
+
+/// One `gp.api.v1.StudyLine`: `words`, which the prose says too, with the
+/// proof entered and banked and the benches' own values.
+fn study_line_json(
+    words: &strings::StudyLineWords<'_>,
+    entered: u64,
+    banked: u64,
+    benches: Vec<Json>,
+) -> Json {
+    let wide = |value: u64| Json::String(value.to_string());
+    let mut fields = vec![
+        (
+            String::from("line"),
+            Json::String(pharmakos_proto::scope::wire_name(
+                "gp.v1.BuildTarget.Line",
+                line_proto_name(words.line),
+            )),
+        ),
+        (
+            String::from("title"),
+            Json::String(strings::line_name(i64::from(words.line.id()))),
+        ),
+        (
+            String::from("steps_held"),
+            Json::Number(words.steps_held.to_string()),
+        ),
+        (String::from("steps"), Json::Number(words.steps.to_string())),
+    ];
+    // The next step's word, left out once the line is complete, as proto3
+    // leaves an empty string.
+    if let Some(next) = words.next {
+        fields.push((String::from("next"), Json::String(next.to_owned())));
+    }
+    fields.extend([
+        (String::from("entered"), wide(entered)),
+        (String::from("threshold"), wide(words.threshold)),
+        (String::from("banked"), wide(banked)),
+        (String::from("benches"), Json::Array(benches)),
+        (String::from("if_online"), wide(words.if_online)),
+        (String::from("if_witnessed"), wide(words.if_witnessed)),
+        (
+            String::from("steps_if_online"),
+            Json::Number(words.steps_if_online.to_string()),
+        ),
+        (
+            String::from("steps_if_witnessed"),
+            Json::Number(words.steps_if_witnessed.to_string()),
+        ),
+        (
+            String::from("prose"),
+            Json::String(strings::study_line(words)),
+        ),
+    ]);
+    Json::Object(fields)
+}
+
+/// The study estimate's refusal for a figure past its type.
+fn study_past(what: &'static str) -> Error {
+    Error::internal(said!("the study estimate's {} is past its type", what))
+}
+
+/// A line's benches as the briefing tells them ([`study_benches`]).
+struct StudyBenches {
+    /// The proof the benches hold, kept and loose, which a settlement enters.
+    carried: u64,
+    /// What a whole Push online adds across them, alone and witnessed.
+    alone: u64,
+    witnessed: u64,
+    /// Each bench's Stake name, in order.
+    names: Vec<String>,
+    /// Each bench's `gp.api.v1.StudyBench`.
+    json: Vec<Json>,
+}
+
+/// `seat`'s benches on `line`, ascending by beacon id, each with what a whole
+/// Push of `ticks` online adds there (nothing on a finished line).
+///
+/// # Errors
+///
+/// As [`study_lines`].
+fn study_benches(
+    world: &pharmakos_sim::world::World,
+    seat: SeatId,
+    line: pharmakos_sim::study::Line,
+    complete: bool,
+    ticks: u64,
+) -> Result<StudyBenches, Error> {
+    let rows = world.rules().study();
+    let study = world.study();
+    let wide = |value: u64| Json::String(value.to_string());
+    let mut benches: Vec<pharmakos_sim::study::BenchRow> = study
+        .benches()
+        .iter()
+        .filter(|bench| bench.seat == seat.raw() && bench.line == line.id())
+        .copied()
+        .collect();
+    benches.sort_by_key(|bench| bench.beacon);
+    let mut out = StudyBenches {
+        carried: 0,
+        alone: 0,
+        witnessed: 0,
+        names: Vec::with_capacity(benches.len()),
+        json: Vec::with_capacity(benches.len()),
+    };
+    for bench in &benches {
+        let name = own_stake_name(world, pharmakos_sim::tables::BeaconId::new(bench.beacon))?;
+        // A Stake with no run row was past the run list's room (counted by
+        // the sim as `StakesFull`): it gains no proof, so a Push adds nothing
+        // there, as the sim would add nothing.
+        let run = study.stake(seat.raw(), bench.beacon).map(|stake| stake.run);
+        let push = match (run, complete) {
+            (Some(run), false) => rows
+                .if_online(run, ticks)
+                .ok_or_else(|| study_past("Push"))?,
+            (None, _) | (_, true) => pharmakos_sim::study::IfOnline {
+                alone: 0,
+                witnessed: 0,
+            },
+        };
+        out.carried = out
+            .carried
+            .checked_add(bench.kept)
+            .and_then(|sum| sum.checked_add(bench.loose))
+            .ok_or_else(|| study_past("proof"))?;
+        out.alone = out
+            .alone
+            .checked_add(push.alone)
+            .ok_or_else(|| study_past("Push"))?;
+        out.witnessed = out
+            .witnessed
+            .checked_add(push.witnessed)
+            .ok_or_else(|| study_past("Push"))?;
+        let mut fields = vec![(String::from("beacon_id"), Json::String(name.clone()))];
+        // Left out where the Ledger keeps no run for the Stake.
+        if let Some(run) = run {
+            let run_ms = run
+                .checked_mul(u64::from(
+                    pharmakos_sim::math::quantity::MS_PER_TICK.unsigned_abs(),
+                ))
+                .and_then(|ms| i32::try_from(ms).ok())
+                .ok_or_else(|| study_past("run"))?;
+            fields.push((String::from("run_ms"), Json::Number(run_ms.to_string())));
+        }
+        fields.extend([
+            (String::from("kept"), wide(bench.kept)),
+            (String::from("loose"), wide(bench.loose)),
+            (String::from("if_online"), wide(push.alone)),
+            (String::from("if_witnessed"), wide(push.witnessed)),
+        ]);
+        out.json.push(Json::Object(fields));
+        out.names.push(name);
+    }
+    Ok(out)
+}
+
+/// A line's value name in `gp.v1.BuildTarget.Line`.
+const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'static str {
+    match line {
+        pharmakos_sim::study::Line::Judgement => "JUDGEMENT",
+        pharmakos_sim::study::Line::Kin => "KIN",
+    }
+}
+
 /// A live own Stake's `b_NN`, from its ordinal.
 ///
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] for a beacon with no live row, which a
-/// cable target never names: the sim forgets a cable's targets with its end.
+/// cable target or a bench never names: the sim forgets a cable's targets
+/// with its end, and a bench with its Stake.
 fn own_stake_name(
     world: &pharmakos_sim::world::World,
     beacon: pharmakos_sim::tables::BeaconId,
@@ -3384,7 +3645,7 @@ fn own_stake_name(
         .and_then(|row| beacons.ordinals().get(row.index()).copied())
         .ok_or_else(|| {
             Error::internal(said!(
-                "a cable target names beacon {}, which has no live row",
+                "a cable target or a bench names beacon {}, which has no live row",
                 beacon.raw()
             ))
         })?;
