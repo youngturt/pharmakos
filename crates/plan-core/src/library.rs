@@ -572,11 +572,11 @@ pub const DOCTRINES_FOLDER: &str = "doctrines";
 
 /// The most bytes a doctrine file may hold: 48 KiB, which holds the largest
 /// doctrine [`pharmakos_proto::doctrine::check`] takes, in its plain UTF-8
-/// spelling (about 29 KiB at its widest, at
+/// spelling (about 33 KiB at its widest, at
 /// [`pharmakos_proto::doctrine::MAX_STEWARD_CARDS`] 32 cards), with at least
 /// 8 KiB to spare for its comments (`tests/doctrine_library.rs` holds the one
 /// to the other). It was 32 KiB while a doctrine held 16 cards (decisions-log
-/// item 330 (11)). The same doctrine spelled with `\u` escapes for its
+/// item 331 (2)). The same doctrine spelled with `\u` escapes for its
 /// characters may not fit. A file past it is refused at its length, before it
 /// is read whole.
 pub const MAX_DOCTRINE_FILE_BYTES: usize = 48 * 1024;

@@ -67,8 +67,8 @@ use crate::gp::v1::{
 /// and each card in it.
 ///
 /// Settled at 16 by the owner at M2's close (decisions-log item 297 (3)), and
-/// raised to 32 by the owner on 2026-12-12 (decisions-log item 330 (11)), so a
-/// player who starts from a shipped doctrine has room to add cards.
+/// raised to 32 by the owner on 2026-12-12 (decisions-log items 330 (11) and
+/// 331), so a player who starts from a shipped doctrine has room to add cards.
 pub const MAX_STEWARD_CARDS: usize = 32;
 
 /// The longest label a card may carry, in characters.

@@ -682,6 +682,64 @@ fn an_in_budget_playbook_at_the_inbound_cap_answers_whole() {
     }
 }
 
+/// The fullest Steward's file: a doctrine at every room the check gives, in
+/// four-byte characters: every card at its longest label and the longest
+/// reading (the treasury's), the one Sentry card and the one guns card a
+/// doctrine may hold, every gun, each machine with `MAX_GRADE_ROTES` rotes of
+/// the longest id, and the longest title and note.
+fn fullest_doctrine_text() -> String {
+    let wide = |chars: usize| "\u{1f702}".repeat(chars);
+    let label = wide(MAX_LABEL_CHARS);
+    let when = "\"when\": {\"treasury\": {\"dollars\": {\"op\": \"LT\", \"value\": -2147483648}}}";
+    // A machine's rotes at their widest: `MAX_GRADE_ROTES` rotes of the
+    // longest id, five at each grade, none twice.
+    let widest_rotes = || {
+        let mut listed = Vec::new();
+        for (grade, letters) in [
+            ("UNKEYED", "abcde"),
+            ("VOUCHED", "fghij"),
+            ("COMMISSIONED", "klmno"),
+        ] {
+            for letter in letters.chars() {
+                listed.push(format!(
+                    "{{\"grade\": \"{grade}\", \"rote\": \"{}\"}}",
+                    letter
+                        .to_string()
+                        .repeat(pharmakos_proto::library::MAX_ID_BYTES)
+                ));
+            }
+        }
+        assert_eq!(listed.len(), pharmakos_proto::doctrine::MAX_GRADE_ROTES);
+        listed.join(", ")
+    };
+    let rotes = widest_rotes();
+    // The one Sentry card and the one guns card a doctrine may hold, each at
+    // its widest: every gun, each with its rotes at their widest.
+    let sentry = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"raise_sentry\": {{\"site\": \
+         {{\"kind\": \"CORE\"}}, \"rotes\": [{rotes}]}}}}}}"
+    );
+    let guns = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"arm_guns\": {{\"site\": \
+         {{\"kind\": \"CORE\"}}, \"guns\": [{{\"machine\": \"autocannon\", \"rotes\": \
+         [{rotes}]}}, {{\"machine\": \"mortar\", \"rotes\": [{rotes}]}}, {{\"machine\": \
+         \"core\", \"rotes\": [{rotes}]}}]}}}}}}"
+    );
+    let card = format!(
+        "{{\"label\": \"{label}\", {when}, \"play\": {{\"cover_vent\": {{\"choose\": \
+         {{\"kind\": \"BEST_WORTH_FOR_TIME\"}}}}}}}}"
+    );
+    let mut cards = vec![sentry, guns];
+    cards.extend(vec![card; MAX_STEWARD_CARDS - 2]);
+    format!(
+        "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"fullest\", \"title\": \"{}\", \
+         \"note\": \"{}\", \"cards\": [{}]}}\n",
+        wide(MAX_TITLE_CHARS),
+        wide(MAX_NOTE_CHARS),
+        cards.join(", ")
+    )
+}
+
 /// **The Steward's answers fit whole** (M4's `draft1`; carried from `draft0`
 /// and `stew0`): the fullest draft the gateway files and the fullest Steward
 /// it keeps are answered whole by `get_steward_draft` and `get_steward`, each
@@ -702,19 +760,7 @@ fn the_fullest_stewards_draft_and_steward_answer_whole() {
     let library = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("outgoing-fullest-steward");
     let _ = std::fs::remove_dir_all(&library);
     std::fs::create_dir_all(library.join("doctrines")).expect("a scratch library");
-    let label = wide(MAX_LABEL_CHARS);
-    let card = format!(
-        "{{\"label\": \"{label}\", \"when\": {{\"kw_headroom\": {{\"kw\": {{\"op\": \"GE\", \
-         \"value\": -2147483648}}}}}}, \"play\": {{\"cover_vent\": {{\"choose\": {{\"kind\": \
-         \"BEST_WORTH_FOR_TIME\"}}}}}}}}"
-    );
-    let text = format!(
-        "{{\"schema_version\": {{\"major\": 1}}, \"id\": \"fullest\", \"title\": \"{}\", \
-         \"note\": \"{}\", \"cards\": [{}]}}\n",
-        wide(MAX_TITLE_CHARS),
-        wide(MAX_NOTE_CHARS),
-        vec![card; MAX_STEWARD_CARDS].join(", ")
-    );
+    let text = fullest_doctrine_text();
     std::fs::write(library.join("doctrines").join("fullest.jsonc"), text).expect("written");
     let doctrine = SeatDoctrine::from_library(&library, 0, "fullest").expect("the check takes it");
 
