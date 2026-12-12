@@ -115,6 +115,26 @@ fn underwrite_card(site: Option<steward_play::Site>) -> StewardCard {
     }))
 }
 
+/// A `raise_house` card (M5's `study3`) at a site of `kind` on `line`.
+fn house_card(kind: steward_play::site::Kind, line: i32) -> StewardCard {
+    play_card(steward_play::Play::RaiseHouse(steward_play::RaiseHouse {
+        site: Some(steward_play::Site { kind: kind.into() }),
+        line,
+    }))
+}
+
+/// A `scan` card (M5's `study3`) at a site of `kind`.
+fn scan_card(kind: steward_play::site::Kind) -> StewardCard {
+    play_card(steward_play::Play::Scan(steward_play::Scan {
+        site: Some(steward_play::Site { kind: kind.into() }),
+    }))
+}
+
+/// The judgement line, as the wire numbers it.
+fn judgement() -> i32 {
+    pharmakos_proto::gp::v1::build_target::Line::Judgement.into()
+}
+
 /// The core as a play's site.
 fn core_site() -> steward_play::Site {
     steward_play::Site {
@@ -159,10 +179,12 @@ fn variant(error: &DoctrineError) -> &'static str {
         DoctrineError::VouchReadsApart(_) => "VouchReadsApart",
         DoctrineError::VouchUncarried(_) => "VouchUncarried",
         DoctrineError::GunRotes(_) => "GunRotes",
+        DoctrineError::SiteOff(_) => "SiteOff",
+        DoctrineError::HouseLine(_) => "HouseLine",
     }
 }
 
-const VARIANTS: usize = 24;
+const VARIANTS: usize = 26;
 
 type Change = fn(&mut Doctrine);
 
@@ -412,12 +434,88 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             DoctrineError::SentryRotes(at(5, None)),
         ),
         (
-            "four rotes",
+            "more rotes than the list holds",
             |d| {
-                let one = sentry(d).rotes[0].clone();
-                sentry(d).rotes.extend([one.clone(), one]);
+                let one = sentry(d).rotes[1].clone();
+                for n in 0..pharmakos_proto::doctrine::MAX_GRADE_ROTES {
+                    let mut more = one.clone();
+                    more.rote = format!("sentry.more{n}");
+                    sentry(d).rotes.push(more);
+                }
             },
             DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "a rote listed twice",
+            |d| {
+                let again = sentry(d).rotes[1].clone();
+                sentry(d).rotes.push(again);
+            },
+            DoctrineError::SentryRotes(at(5, None)),
+        ),
+        (
+            "a Sentry at the quietest vouched Stake",
+            |d| {
+                sentry(d).site = Some(steward_play::Site {
+                    kind: steward_play::site::Kind::QuietestVouched.into(),
+                });
+            },
+            DoctrineError::SiteOff(at(5, None)),
+        ),
+        (
+            "a House on no line",
+            |d| d.cards.push(house_card(steward_play::site::Kind::Core, 0)),
+            DoctrineError::HouseLine(at(9, None)),
+        ),
+        (
+            "a House at the benches",
+            |d| {
+                d.cards
+                    .push(house_card(steward_play::site::Kind::Benches, judgement()));
+            },
+            DoctrineError::SiteOff(at(9, None)),
+        ),
+        (
+            "a House on a line no value names",
+            |d| d.cards.push(house_card(steward_play::site::Kind::Core, 9)),
+            DoctrineError::UnknownValue(at(9, None), 9),
+        ),
+        (
+            "a second House on the same line",
+            |d| {
+                d.cards
+                    .push(house_card(steward_play::site::Kind::Core, judgement()));
+                d.cards.push(house_card(
+                    steward_play::site::Kind::QuietestVouched,
+                    judgement(),
+                ));
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "a scan at the quietest vouched Stake",
+            |d| {
+                d.cards
+                    .push(scan_card(steward_play::site::Kind::QuietestVouched));
+            },
+            DoctrineError::SiteOff(at(9, None)),
+        ),
+        (
+            "a second scan",
+            |d| {
+                d.cards.push(scan_card(steward_play::site::Kind::Core));
+                d.cards.push(scan_card(steward_play::site::Kind::Benches));
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "a House in a pool",
+            |d| {
+                pool(card(d, 2))
+                    .cards
+                    .push(house_card(steward_play::site::Kind::Core, judgement()));
+            },
+            DoctrineError::NotInAPool(at(3, Some(3))),
         ),
         (
             "a second Spire",
@@ -583,33 +681,95 @@ fn the_good_doctrine_is_taken() {
     assert_eq!(checked.cards().len(), 8);
 }
 
-/// M5's algs and part (decisions-log item 324): no doctrine reads one until
-/// `study3` gives the reading a meaning, so a `licence_held` card naming any
-/// of the five is refused at its card, never read as false.
+/// M5's algs and part: `study3` gives a `licence_held` card naming any of
+/// them its meaning, the seat holding it (decisions-log items 324 and 330),
+/// so every value the schema names is read, each as itself.
 #[test]
-fn a_card_reading_a_studied_licence_is_refused_until_study3() {
-    use pharmakos_proto::gp::v1::Licence;
-    for licence in [
-        Licence::Arming,
-        Licence::ClearLine,
-        Licence::ClearBlast,
-        Licence::TargetChoice,
-        Licence::KinTag,
-    ] {
+fn a_card_reads_every_licence_the_schema_names() {
+    use pharmakos_proto::doctrine::{Licence, Reading};
+    for licence in Licence::ALL {
         let mut doctrine = good();
         card(&mut doctrine, 0).when = Some(pharmakos_proto::gp::v1::SituationReading {
             reading: Some(situation_reading::Reading::LicenceHeld(
                 situation_reading::LicenceHeld {
-                    licence: licence.into(),
+                    licence: licence.wire().into(),
                 },
             )),
         });
-        assert_eq!(
-            check(&doctrine),
-            Err(DoctrineError::Reading(at(1, None))),
-            "{licence:?}"
-        );
+        let checked = check(&doctrine).expect("taken");
+        let read = checked.cards().iter().find_map(|entry| match entry {
+            pharmakos_proto::doctrine::Entry::Play(card) if card.place == at(1, None) => {
+                Some(card.when)
+            }
+            _ => None,
+        });
+        assert_eq!(read, Some(Reading::Holds(licence)), "{licence:?}");
+        assert_eq!(Licence::of_wire(licence.wire()), Some(licence));
     }
+}
+
+/// A House on each line, a scan, and a card reading each of `study3`'s two
+/// readings are taken, each as itself.
+#[test]
+fn a_house_a_scan_and_their_readings_are_taken() {
+    use pharmakos_proto::doctrine::{HouseSite, Line, Play, Reading, ScanSite};
+    let mut doctrine = good();
+    let kin: i32 = pharmakos_proto::gp::v1::build_target::Line::Kin.into();
+    let mut house = house_card(steward_play::site::Kind::QuietestVouched, judgement());
+    house.when = Some(pharmakos_proto::gp::v1::SituationReading {
+        reading: Some(situation_reading::Reading::OwnFire(
+            situation_reading::OwnFire {
+                hits: Some(pharmakos_proto::gp::v1::IntCompare {
+                    op: pharmakos_proto::gp::v1::int_compare::Op::Ge.into(),
+                    value: 1,
+                }),
+            },
+        )),
+    });
+    doctrine.cards.push(house);
+    let mut second = house_card(steward_play::site::Kind::Core, kin);
+    second.when = Some(pharmakos_proto::gp::v1::SituationReading {
+        reading: Some(situation_reading::Reading::HouseStands(
+            situation_reading::HouseStands { line: judgement() },
+        )),
+    });
+    doctrine.cards.push(second);
+    doctrine
+        .cards
+        .push(scan_card(steward_play::site::Kind::Benches));
+    let checked = check(&doctrine).expect("taken");
+    let plays: Vec<(Reading, Play)> = checked
+        .cards()
+        .iter()
+        .filter_map(|entry| match entry {
+            pharmakos_proto::doctrine::Entry::Play(card) if card.place.card >= 9 => {
+                Some((card.when, card.play.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plays.len(), 3, "{plays:?}");
+    assert!(matches!(
+        plays[0],
+        (
+            Reading::OwnFire(_),
+            Play::House {
+                site: HouseSite::QuietestVouched,
+                line: Line::Judgement
+            }
+        )
+    ));
+    assert_eq!(
+        plays[1],
+        (
+            Reading::HouseStands(Line::Judgement),
+            Play::House {
+                site: HouseSite::Core,
+                line: Line::Kin
+            }
+        )
+    );
+    assert_eq!(plays[2], (Reading::Always, Play::Scan(ScanSite::Benches)));
 }
 
 #[test]
@@ -710,10 +870,54 @@ fn the_rote_at_a_grade_is_the_highest_listed_at_or_below_it() {
         (Grade::Unkeyed, String::from(BASIC_SENTRY_ROTE)),
         (Grade::Commissioned, String::from("sentry.mark")),
     ];
-    assert_eq!(rote_at(&rotes, Grade::Unkeyed), Some(BASIC_SENTRY_ROTE));
-    assert_eq!(rote_at(&rotes, Grade::Vouched), Some(BASIC_SENTRY_ROTE));
-    assert_eq!(rote_at(&rotes, Grade::Commissioned), Some("sentry.mark"));
-    assert_eq!(rote_at(&rotes[1..], Grade::Vouched), None);
+    let any = |_: &str| true;
+    assert_eq!(
+        rote_at(&rotes, Grade::Unkeyed, any),
+        Some(BASIC_SENTRY_ROTE)
+    );
+    assert_eq!(
+        rote_at(&rotes, Grade::Vouched, any),
+        Some(BASIC_SENTRY_ROTE)
+    );
+    assert_eq!(
+        rote_at(&rotes, Grade::Commissioned, any),
+        Some("sentry.mark")
+    );
+    assert_eq!(rote_at(&rotes[1..], Grade::Vouched, any), None);
+}
+
+/// A grade listed again waits on an alg (M5's `study3`): the last rote at or
+/// below the grade that the seat may install is the one, so an armed rote
+/// listed after a stand-down one takes over once its alg is held, and the
+/// stand-down one stands until then.
+#[test]
+fn a_grade_listed_again_takes_the_last_rote_the_seat_may_install() {
+    let rotes = vec![
+        (Grade::Unkeyed, String::from(BASIC_SENTRY_ROTE)),
+        (Grade::Vouched, String::from("sentry.stand_down")),
+        (Grade::Vouched, String::from("sentry.armed")),
+    ];
+    let any = |_: &str| true;
+    let not_armed = |rote: &str| rote != "sentry.armed";
+    let nothing_but_basic = |rote: &str| rote == BASIC_SENTRY_ROTE;
+    assert_eq!(rote_at(&rotes, Grade::Vouched, any), Some("sentry.armed"));
+    assert_eq!(
+        rote_at(&rotes, Grade::Commissioned, any),
+        Some("sentry.armed")
+    );
+    assert_eq!(
+        rote_at(&rotes, Grade::Vouched, not_armed),
+        Some("sentry.stand_down")
+    );
+    assert_eq!(
+        rote_at(&rotes, Grade::Vouched, nothing_but_basic),
+        Some(BASIC_SENTRY_ROTE)
+    );
+    assert_eq!(
+        rote_at(&rotes, Grade::Unkeyed, any),
+        Some(BASIC_SENTRY_ROTE)
+    );
+    assert_eq!(rote_at(&rotes, Grade::Vouched, |_| false), None);
 }
 
 /// A small seeded generator: the walk is the same on every run and every

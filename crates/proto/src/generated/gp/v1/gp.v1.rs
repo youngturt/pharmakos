@@ -3820,7 +3820,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPool".into() }f
 /// playbook predicate means, it is that predicate, with its name and words.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SituationReading {
-    #[prost(oneof="situation_reading::Reading", tags="1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof="situation_reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8, 9")]
     pub reading: ::core::option::Option<situation_reading::Reading>,
 }
 /// Nested message and enum types in `SituationReading`.
@@ -3872,6 +3872,30 @@ impl ::prost::Name for RoundNumber {
 const NAME: &'static str = "RoundNumber";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.RoundNumber".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.RoundNumber".into() }}
+    /// True while a Proving House of the seat's on `line` stands or is going
+    /// up.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct HouseStands {
+        /// Required.
+        #[prost(enumeration="super::build_target::Line", tag="1")]
+        pub line: i32,
+    }
+impl ::prost::Name for HouseStands {
+const NAME: &'static str = "HouseStands";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.HouseStands".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.HouseStands".into() }}
+    /// The last Push's own fire, compared with a whole number.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct OwnFire {
+        /// Required: the count, shots opened on the seat's own units and assets
+        /// of its own its blasts held, added.
+        #[prost(message, optional, tag="1")]
+        pub hits: ::core::option::Option<super::IntCompare>,
+    }
+impl ::prost::Name for OwnFire {
+const NAME: &'static str = "OwnFire";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.OwnFire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.OwnFire".into() }}
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Reading {
         /// Always true: the card is gated only by its play's own preconditions.
@@ -3887,7 +3911,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.Round
         /// knows of where its enemy stands has gone stale.
         #[prost(message, tag="3")]
         SightingsStale(SightingsStale),
-        /// The seat holds this licence (the Ledger's grant at a settlement).
+        /// The seat holds this licence (the Ledger's grant at a settlement): the
+        /// Resonance Spire's, or from M5's `study3` an alg or a part of a line
+        /// of study, which the Ledger grants as a step of that line
+        /// (`docs/design/study.md`, section 3.1: "an alg held").
         #[prost(message, tag="4")]
         LicenceHeld(LicenceHeld),
         /// The seat's treasury, in whole $, as the playbook predicate reads it.
@@ -3899,6 +3926,22 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.Round
         /// The round about to be played, from 1.
         #[prost(message, tag="7")]
         Round(RoundNumber),
+        /// A Proving House of the seat's own on this line stands or is going up,
+        /// as its view shows (M5's `study3`; `docs/design/study.md`, section
+        /// 6.4: "a House stands").
+        #[prost(message, tag="8")]
+        HouseStands(HouseStands),
+        /// How many times the seat's own fire hit its own in the last Push, as
+        /// its briefing tells it (`gp.api.v1.GetBriefingResponse.own_fire`):
+        /// every time one of its guns opened fire on a unit of its own, and every
+        /// asset of its own a blast of its shells held (M5's `study3`;
+        /// `docs/design/study.md`, section 6.4: "your units hit by your own
+        /// fire last Push"). In the first round, before any Push, it reads 0.
+        /// Where the briefing does not tell it (the last Push's record holds no
+        /// count, or lost events), the card does not play, and the round says
+        /// why.
+        #[prost(message, tag="9")]
+        OwnFire(OwnFire),
     }
 }
 impl ::prost::Name for SituationReading {
@@ -3910,7 +3953,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading".into
 /// "A play knows when it has nothing to do").
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StewardPlay {
-    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13")]
+    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
     pub play: ::core::option::Option<steward_play::Play>,
 }
 /// Nested message and enum types in `StewardPlay`.
@@ -3984,6 +4027,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
             /// added as values when the operator places machines away from its
             /// core.
             Core = 1,
+            /// The seat's quietest Stake of those a Proving House may be raised at
+            /// (`RaiseHouse`): the one with the least threat from enemies the seat
+            /// sees near it, the operator's `core_threat` measured at that Stake;
+            /// ties to the core, then to the lowest handle. `raise_house` only
+            /// (M5's `study3`; `docs/design/study.md`, section 6.4: "the quietest
+            /// vouched Stake").
+            QuietestVouched = 2,
+            /// Every Stake of the seat's own where a bench stands, in ascending
+            /// handle. `scan` only (M5's `study3`).
+            Benches = 3,
         }
         impl Kind {
             /// String value of the enum field names used in the ProtoBuf definition.
@@ -3994,6 +4047,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
                 match self {
                     Self::Unspecified => "KIND_UNSPECIFIED",
                     Self::Core => "CORE",
+                    Self::QuietestVouched => "QUIETEST_VOUCHED",
+                    Self::Benches => "BENCHES",
                 }
             }
             /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4001,6 +4056,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
                 match value {
                     "KIND_UNSPECIFIED" => Some(Self::Unspecified),
                     "CORE" => Some(Self::Core),
+                    "QUIETEST_VOUCHED" => Some(Self::QuietestVouched),
+                    "BENCHES" => Some(Self::Benches),
                     _ => None,
                 }
             }
@@ -4018,6 +4075,32 @@ impl ::prost::Name for RaiseSpire {
 const NAME: &'static str = "RaiseSpire";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseSpire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseSpire".into() }}
+    /// Raise a Proving House.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct RaiseHouse {
+        /// Where: CORE or QUIETEST_VOUCHED. Required.
+        #[prost(message, optional, tag="1")]
+        pub site: ::core::option::Option<Site>,
+        /// The line it studies. Required.
+        #[prost(enumeration="super::build_target::Line", tag="2")]
+        pub line: i32,
+    }
+impl ::prost::Name for RaiseHouse {
+const NAME: &'static str = "RaiseHouse";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseHouse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.RaiseHouse".into() }}
+    /// Scan Stakes.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Scan {
+        /// Where: CORE (the core, while a bench stands there) or BENCHES.
+        /// Required.
+        #[prost(message, optional, tag="1")]
+        pub site: ::core::option::Option<Site>,
+    }
+impl ::prost::Name for Scan {
+const NAME: &'static str = "Scan";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Scan".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Scan".into() }}
     /// A Defend post beside the core.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct GuardCore {
@@ -4130,11 +4213,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.SteppingSt
         #[prost(message, optional, tag="1")]
         pub site: ::core::option::Option<Site>,
         /// The rote the Sentry runs at each grade of holdfast its Stake may hold,
-        /// by the library's rote id: at least one, the grades set and rising, the
-        /// first at the lowest grade listed. A Sentry at a Stake whose grade in
-        /// force has a rote here is installed with it, the highest grade at or
-        /// below the grade in force; a Sentry whose grade names none keeps the
-        /// rote it runs. `sentry.basic` is never installed: every Sentry runs it
+        /// by the library's rote id: at least one, the grades set and never
+        /// falling, the first at the lowest grade listed, no rote twice. A
+        /// Sentry at a Stake whose grade in force has a rote here is installed
+        /// with the last one listed at or below that grade that the seat may
+        /// install: a rote naming an alg the seat does not hold yet is passed
+        /// over, so a grade listed twice runs its first rote until the seat
+        /// holds the alg its second names (M5's `study3`). A Sentry whose grade
+        /// names none it may install keeps the rote it runs. `sentry.basic` is never installed: every Sentry runs it
         /// until another is, so it is listed, if at all, only first; listed above
         /// another it could never be, and is refused at load. Each id is a name
         /// the library may hold, and where a
@@ -4169,8 +4255,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.ArmGuns".i
         #[prost(string, tag="1")]
         pub machine: ::prost::alloc::string::String,
         /// The rote the gun runs at each grade, read as `RaiseSentry.rotes` is:
-        /// at least one, the grades rising, the highest at or below the grade in
-        /// force installed, the kind's basic rote (`<machine>.basic`) listed, if
+        /// at least one, the grades never falling and no rote twice, the last
+        /// listed at or below the grade in force that the seat may install
+        /// installed, the kind's basic rote (`<machine>.basic`) listed, if
         /// at all, only first. Each id is a name the library may hold, and where
         /// a doctrine is read beside the library, a rote it ships for this
         /// machine.
@@ -4348,6 +4435,28 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Underwrite
         /// of a doctrine underwrites; see `Underwrite` for when it is written.
         #[prost(message, tag="13")]
         Underwrite(Underwrite),
+        /// Raise a Proving House on `line` at a site's Stake (M5's `study3`;
+        /// `docs/design/study.md`, sections 3.2 and 6.4): only while no House of
+        /// the seat's on that line stands or is going up, the line is still open
+        /// (the seat does not hold its last step), and the Stake is the seat's
+        /// own, standing, lit, Vouched or better in force and on the Build
+        /// mandate, whose drones raise it. Funded in its card's place, as every
+        /// play is. Nor while a Stake of the seat's on the Build mandate holds a
+        /// House target on that line on its Build list, written and not yet
+        /// raised, or fallen and to be raised again by its drones
+        /// (`gp.api.v1.BeaconSummary.house_lines`), so a round never writes a
+        /// second. At most one card of a doctrine raises a House on each line.
+        #[prost(message, tag="14")]
+        RaiseHouse(RaiseHouse),
+        /// Scan a Stake of the seat's own at a visit (M5's `study3`; `study.md`,
+        /// section 3.8): at an online Stake whose book is not yet countersigned
+        /// this Push, the commander's countersign, which sweeps the bench's
+        /// proof up as kept and adds the countersign's proof. Written only at a
+        /// Stake where a bench of the seat's stands, since a countersign adds
+        /// proof only there; scanning a Stake in doubt arrives with doubt (M6).
+        /// At most one card of a doctrine scans.
+        #[prost(message, tag="15")]
+        Scan(Scan),
     }
 }
 impl ::prost::Name for StewardPlay {

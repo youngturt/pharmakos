@@ -15,8 +15,9 @@
 // stone, ranked by worth over time. Card 3 queues the Resonance Spire once
 // the licence is held.
 //
-// It raises no guard post and no Sentry. That is its weakness, said in its
-// note: its own core stands open to a counter-raid.
+// It raises no guard post and no Sentry, and never a Proving House: it
+// never proves (`docs/design/study.md`, section 6.4). Its weakness, said in
+// its note: its own core stands open to a counter-raid.
 {
   "schema_version": {"major": 1},
   "id": "raider",

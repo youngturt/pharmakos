@@ -6879,7 +6879,8 @@ mod tests {
                 "powered",
                 "hp",
                 "max_hp",
-                "sphere_radius_voxels"
+                "sphere_radius_voxels",
+                "mandate"
             ],
             "a seat's own beacon carries its hit points and its sphere too"
         );

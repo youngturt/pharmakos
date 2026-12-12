@@ -23,14 +23,21 @@
 //!
 //! # The rules beyond the fields' own
 //!
-//! - **One of each engine play at the core**: at most one card of each of
-//!   `raise_spire`, `raise_sentry`, `vouch`, `network`, `arm_guns` and
-//!   `underwrite`, since the engine raises one Spire and one Sentry at the
-//!   core, writes one network, arms the guns there once and pledges there
-//!   once. A second would be a card that
+//! - **One of each engine play**: at most one card of each of
+//!   `raise_spire`, `raise_sentry`, `vouch`, `network`, `arm_guns`,
+//!   `underwrite` and `scan`, and one `raise_house` card a line, since the
+//!   engine raises one Spire and one Sentry at the core, writes one network,
+//!   arms the guns there once, pledges there once, scans once a round and
+//!   raises one House a line (M5's `study3`). A second would be a card that
 //!   never acts ([`DoctrineError::Twice`]).
-//! - **Only plays that offer candidates stand in a pool**: those six offer
+//! - **Only plays that offer candidates stand in a pool**: those eight offer
 //!   none to rank ([`DoctrineError::NotInAPool`]).
+//! - **Each play takes its own sites**: `raise_house` the core or the
+//!   quietest vouched Stake, `scan` the core or every bench, and every other
+//!   play that names a site the core ([`DoctrineError::SiteOff`]).
+//! - **A machine's rotes never fall in grade**, and list no rote twice: a
+//!   grade may be listed again, its later rote one that names an alg, which
+//!   is installed once the seat holds it ([`rote_at`]; M5's `study3`).
 //! - **A vouch is written in the Sentry's visit** to the core, beside the
 //!   rote installed there, so a doctrine that vouches raises a Sentry
 //!   ([`DoctrineError::VouchWithoutSentry`]) whose card reads `always` or
@@ -81,6 +88,14 @@ pub const DOCTRINE_MINOR: u32 = 0;
 /// section 3): a doctrine's Sentry never installs it, and a vouch needs a
 /// rote other than it to ride with.
 pub const BASIC_SENTRY_ROTE: &str = "sentry.basic";
+
+/// The most rotes one machine's list holds: a rote for each of the three
+/// grades, and at each a further rote for each of the four algs of the
+/// judgement line that a later rote may wait on (M5's `study3`;
+/// `docs/design/study.md`, section 3.1). The list's size is the bound on the
+/// rows a doctrine's play may write; a fifth rote at one grade could only
+/// wait on an alg the line does not hold.
+pub const MAX_GRADE_ROTES: usize = 3 * 5;
 
 /// A doctrine, checked: what [`check`] answers, and only [`check`] makes.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -247,14 +262,128 @@ pub enum Reading {
     ThreatAtCore,
     /// What the seat knows of its enemies' beacons is stale or missing.
     SightingsStale,
-    /// The seat holds the Resonance Spire's licence, the one licence there is.
-    SpireLicence,
+    /// The seat holds this licence: the Spire's, or an alg or a part of a
+    /// line of study (M5's `study3`).
+    Holds(Licence),
     /// The treasury, in whole $.
     Treasury(Compare),
     /// Supply less draw, in whole kW.
     KwHeadroom(Compare),
     /// The round about to be played.
     Round(Compare),
+    /// A Proving House of the seat's on this line stands or is going up
+    /// (M5's `study3`).
+    HouseStands(Line),
+    /// The last Push's own fire: shots opened on the seat's own units and
+    /// assets of its own its blasts held, added (M5's `study3`).
+    OwnFire(Compare),
+}
+
+/// A licence a card may read (`gp.v1.Licence`): every value the schema
+/// names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Licence {
+    /// The Resonance Spire.
+    ResonanceSpire,
+    /// The judgement line's arming.
+    Arming,
+    /// The judgement line's clear line.
+    ClearLine,
+    /// The judgement line's clear blast.
+    ClearBlast,
+    /// The judgement line's target choice.
+    TargetChoice,
+    /// The kin line's kin tag, a part.
+    KinTag,
+}
+
+impl Licence {
+    /// Every licence, in the schema's order.
+    pub const ALL: [Licence; 6] = [
+        Licence::ResonanceSpire,
+        Licence::Arming,
+        Licence::ClearLine,
+        Licence::ClearBlast,
+        Licence::TargetChoice,
+        Licence::KinTag,
+    ];
+
+    /// The `gp.v1.Licence` value.
+    #[must_use]
+    pub const fn wire(self) -> gp::Licence {
+        match self {
+            Licence::ResonanceSpire => gp::Licence::ResonanceSpire,
+            Licence::Arming => gp::Licence::Arming,
+            Licence::ClearLine => gp::Licence::ClearLine,
+            Licence::ClearBlast => gp::Licence::ClearBlast,
+            Licence::TargetChoice => gp::Licence::TargetChoice,
+            Licence::KinTag => gp::Licence::KinTag,
+        }
+    }
+
+    /// The licence a `gp.v1.Licence` value names, or `None` for the unset
+    /// zero.
+    #[must_use]
+    pub const fn of_wire(licence: gp::Licence) -> Option<Licence> {
+        match licence {
+            gp::Licence::ResonanceSpire => Some(Licence::ResonanceSpire),
+            gp::Licence::Arming => Some(Licence::Arming),
+            gp::Licence::ClearLine => Some(Licence::ClearLine),
+            gp::Licence::ClearBlast => Some(Licence::ClearBlast),
+            gp::Licence::TargetChoice => Some(Licence::TargetChoice),
+            gp::Licence::KinTag => Some(Licence::KinTag),
+            gp::Licence::Unspecified => None,
+        }
+    }
+}
+
+/// A line of study (`gp.v1.BuildTarget.Line`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Line {
+    /// The judgement line.
+    Judgement,
+    /// The kin line.
+    Kin,
+}
+
+impl Line {
+    /// Its name on the wire and in a Build target, lower case as the
+    /// gateway's JSON-RPC answers spell it: `judgement`, `kin`.
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Line::Judgement => "judgement",
+            Line::Kin => "kin",
+        }
+    }
+
+    /// Its name as a playbook's canonical proto JSON spells it:
+    /// `JUDGEMENT`, `KIN`.
+    #[must_use]
+    pub const fn proto_name(self) -> &'static str {
+        match self {
+            Line::Judgement => "JUDGEMENT",
+            Line::Kin => "KIN",
+        }
+    }
+}
+
+/// Where a `raise_house` card raises its House.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HouseSite {
+    /// At the core.
+    Core,
+    /// At the quietest Stake a House may be raised at.
+    QuietestVouched,
+}
+
+/// Where a `scan` card scans.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScanSite {
+    /// The core, while a bench stands there.
+    Core,
+    /// Every Stake where a bench stands.
+    Benches,
 }
 
 /// A comparison with a whole number, as `gp.v1.IntCompare` reads.
@@ -321,6 +450,15 @@ pub enum Play {
     Guns(Vec<(Gun, Vec<(Grade, String)>)>),
     /// Underwrite the core once a hand has vouched it (M4, surety).
     Underwrite,
+    /// Raise a Proving House on a line at a site (M5's `study3`).
+    House {
+        /// Where.
+        site: HouseSite,
+        /// The line it studies.
+        line: Line,
+    },
+    /// Scan Stakes where a bench stands (M5's `study3`).
+    Scan(ScanSite),
 }
 
 /// A kind of gun with no arc that a doctrine arms (`gp.v1.StewardPlay.GunRotes`).
@@ -455,16 +593,25 @@ pub enum Grade {
     Commissioned,
 }
 
-/// The rote `rotes` installs at `grade`: the one listed for the highest grade
-/// at or below it, or none when no grade so low is listed. [`BASIC_SENTRY_ROTE`]
-/// is answered as listed; whether to install it is the caller's.
+/// The rote `rotes` installs at `grade`: the last one listed at a grade at
+/// or below it that `may` install, or none when there is none. `may` answers
+/// whether the seat may install a rote, false for one that names an alg the
+/// seat does not hold yet (M5's `study3`), so a grade listed twice runs its
+/// first rote until the seat holds what its second names.
+/// [`BASIC_SENTRY_ROTE`] is answered as listed; whether to install it is the
+/// caller's.
 #[must_use]
-pub fn rote_at(rotes: &[(Grade, String)], grade: Grade) -> Option<&str> {
+pub fn rote_at(
+    rotes: &[(Grade, String)],
+    grade: Grade,
+    may: impl Fn(&str) -> bool,
+) -> Option<&str> {
     rotes
         .iter()
         .rev()
-        .find(|(listed, _)| *listed <= grade)
+        .filter(|(listed, _)| *listed <= grade)
         .map(|(_, rote)| rote.as_str())
+        .find(|rote| may(rote))
 }
 
 /// Why a doctrine is refused. Each names the card it is about, where there is
@@ -510,9 +657,9 @@ pub enum DoctrineError {
     RaidTarget(Place),
     /// A play with no site.
     Site(Place),
-    /// A Sentry with no rote, a grade unset or out of order, a rote id that
-    /// is not a library name, or [`BASIC_SENTRY_ROTE`] listed other than
-    /// first.
+    /// A Sentry with no rote or past [`MAX_GRADE_ROTES`], a grade unset or
+    /// falling, a rote listed twice, a rote id that is not a library name,
+    /// or [`BASIC_SENTRY_ROTE`] listed other than first.
     SentryRotes(Place),
     /// A second card of a play the engine plays once a round at the core.
     Twice(Place),
@@ -531,10 +678,17 @@ pub enum DoctrineError {
     /// vouch to ride with.
     VouchUncarried(Place),
     /// An `arm_guns` card naming no gun, a machine that is not a gun with no
-    /// arc ([`Gun`]), one kind twice, or a kind with no rote, a grade unset
-    /// or out of order, a rote id that is not a library name, or its basic
-    /// rote listed other than first.
+    /// arc ([`Gun`]), one kind twice, or a kind with no rote or past
+    /// [`MAX_GRADE_ROTES`], a grade unset or falling, a rote listed twice, a
+    /// rote id that is not a library name, or its basic rote listed other
+    /// than first.
     GunRotes(Place),
+    /// A play naming a site it does not take: `raise_house` takes the core
+    /// or the quietest vouched Stake, `scan` the core or every bench, and
+    /// every other play the core.
+    SiteOff(Place),
+    /// A `raise_house` card naming no line.
+    HouseLine(Place),
 }
 
 impl core::fmt::Display for DoctrineError {
@@ -587,9 +741,9 @@ impl core::fmt::Display for DoctrineError {
             Self::Site(at) => write!(formatter, "card {at}'s play names no site"),
             Self::SentryRotes(at) => write!(
                 formatter,
-                "card {at}'s Sentry needs a rote for at least one grade, the grades set and \
-                 rising, each rote a name the library may hold, and `{BASIC_SENTRY_ROTE}` \
-                 only as the first"
+                "card {at}'s Sentry needs a rote for at least one grade and at most \
+                 {MAX_GRADE_ROTES}, the grades set and never falling, no rote twice, each rote \
+                 a name the library may hold, and `{BASIC_SENTRY_ROTE}` only as the first"
             ),
             Self::NothingPlays => write!(
                 formatter,
@@ -621,9 +775,19 @@ impl core::fmt::Display for DoctrineError {
             Self::GunRotes(at) => write!(
                 formatter,
                 "card {at} arms guns: it needs at least one of `autocannon`, `mortar` and \
-                 `core`, each at most once, each with a rote for at least one grade, the grades \
-                 set and rising, each rote a name the library may hold, and the gun's basic \
-                 rote only as the first"
+                 `core`, each at most once, each with a rote for at least one grade and at \
+                 most {MAX_GRADE_ROTES}, the grades set and never falling, no rote twice, each \
+                 rote a name the library may hold, and the gun's basic rote only as the first"
+            ),
+            Self::SiteOff(at) => write!(
+                formatter,
+                "card {at} names a site its play does not take: a House is raised at the core \
+                 or the quietest vouched Stake, a scan is at the core or every bench, and \
+                 every other play is at the core"
+            ),
+            Self::HouseLine(at) => write!(
+                formatter,
+                "card {at} raises a Proving House and names no line for it to study"
             ),
         }
     }
@@ -823,16 +987,15 @@ fn pool_of(
 
 /// A machine's rote at each grade, as `RaiseSentry.rotes` and
 /// `GunRotes.rotes` write them: `None` when they break the shape (no rote,
-/// more than one a grade, a grade unset or out of order, an id that is not a
-/// library name, or `basic` listed other than first), or the card's refusal
-/// of a number its grade does not name.
+/// past [`MAX_GRADE_ROTES`], a grade unset or falling, a rote twice, an id
+/// that is not a library name, or `basic` listed other than first), or the
+/// card's refusal of a number its grade does not name.
 fn grade_rotes(
     listed: &[steward_play::GradeRote],
     basic: &str,
     place: Place,
 ) -> Option<Result<Vec<(Grade, String)>, DoctrineError>> {
-    // One rote a grade at most, the grades rising: three.
-    if listed.is_empty() || listed.len() > 3 {
+    if listed.is_empty() || listed.len() > MAX_GRADE_ROTES {
         return None;
     }
     let mut rotes: Vec<(Grade, String)> = Vec::with_capacity(listed.len());
@@ -844,11 +1007,14 @@ fn grade_rotes(
             Ok(steward_play::grade_rote::Grade::Commissioned) => Grade::Commissioned,
             Ok(steward_play::grade_rote::Grade::Unspecified) => return None,
         };
-        let rising = rotes.last().is_none_or(|(before, _)| *before < grade);
+        // A grade may be listed again (M5's `study3`): its later rote waits
+        // on an alg ([`rote_at`]).
+        let falling = rotes.last().is_some_and(|(before, _)| *before > grade);
+        let twice = rotes.iter().any(|(_, seen)| *seen == rote.rote);
         // The basic rote is what the machine runs until another is
         // installed: listed above another, it could never be.
         let basic_later = !rotes.is_empty() && rote.rote == basic;
-        if !rising || basic_later || crate::library::id_fault(&rote.rote).is_some() {
+        if falling || twice || basic_later || crate::library::id_fault(&rote.rote).is_some() {
             return None;
         }
         rotes.push((grade, rote.rote.clone()));
@@ -891,6 +1057,8 @@ struct Seen {
     network: Option<Place>,
     guns: Option<Place>,
     underwrite: Option<Place>,
+    scan: Option<Place>,
+    houses: Vec<Line>,
 }
 
 impl Seen {
@@ -910,6 +1078,12 @@ impl Seen {
             Play::Network => self.network.replace(place).is_some(),
             Play::Guns(_) => self.guns.replace(place).is_some(),
             Play::Underwrite => self.underwrite.replace(place).is_some(),
+            Play::Scan(_) => self.scan.replace(place).is_some(),
+            Play::House { line, .. } => {
+                let twice = self.houses.contains(line);
+                self.houses.push(*line);
+                twice
+            }
             Play::Lone(_) => false,
         };
         if taken {
@@ -929,7 +1103,10 @@ impl Seen {
         if sentry.when != Reading::Always && sentry.when != vouch_reads {
             return Err(DoctrineError::VouchReadsApart(vouch));
         }
-        match rote_at(&sentry.rotes, Grade::Vouched) {
+        // Every rote counted as one the seat may install: the vouch rides
+        // with the rote the list holds at the vouched grade before any alg
+        // waits on it, and an alg the seat holds only moves it up the list.
+        match rote_at(&sentry.rotes, Grade::Vouched, |_| true) {
             Some(rote) if rote != BASIC_SENTRY_ROTE => Ok(()),
             Some(_) | None => Err(DoctrineError::VouchUncarried(vouch)),
         }
@@ -975,18 +1152,11 @@ fn reading_of(
         Some(situation_reading::Reading::Always(_)) => Ok(Reading::Always),
         Some(situation_reading::Reading::ThreatAtCore(_)) => Ok(Reading::ThreatAtCore),
         Some(situation_reading::Reading::SightingsStale(_)) => Ok(Reading::SightingsStale),
-        Some(situation_reading::Reading::LicenceHeld(held)) => match named(held.licence, place)? {
-            gp::Licence::ResonanceSpire => Ok(Reading::SpireLicence),
-            // M5's algs and part (decisions-log item 324): no doctrine reads
-            // one until Easy's study cards (`study3`) give the reading a
-            // meaning, so a card naming one is refused, never read as false.
-            gp::Licence::Arming
-            | gp::Licence::ClearLine
-            | gp::Licence::ClearBlast
-            | gp::Licence::TargetChoice
-            | gp::Licence::KinTag
-            | gp::Licence::Unspecified => Err(refused.clone()),
-        },
+        Some(situation_reading::Reading::LicenceHeld(held)) => {
+            Licence::of_wire(named(held.licence, place)?)
+                .map(Reading::Holds)
+                .ok_or_else(|| refused.clone())
+        }
         Some(situation_reading::Reading::Treasury(treasury)) => {
             Ok(Reading::Treasury(compare(treasury.dollars.as_ref())?))
         }
@@ -996,7 +1166,23 @@ fn reading_of(
         Some(situation_reading::Reading::Round(round)) => {
             Ok(Reading::Round(compare(round.round.as_ref())?))
         }
+        Some(situation_reading::Reading::HouseStands(stands)) => line_of(stands.line, place)?
+            .map(Reading::HouseStands)
+            .ok_or(refused),
+        Some(situation_reading::Reading::OwnFire(fire)) => {
+            Ok(Reading::OwnFire(compare(fire.hits.as_ref())?))
+        }
     }
+}
+
+/// The line a `gp.v1.BuildTarget.Line` value names, `None` for the unset
+/// zero, or the card's refusal of a number the schema does not name.
+fn line_of(line: i32, place: Place) -> Result<Option<Line>, DoctrineError> {
+    Ok(match named(line, place)? {
+        gp::build_target::Line::Judgement => Some(Line::Judgement),
+        gp::build_target::Line::Kin => Some(Line::Kin),
+        gp::build_target::Line::Unspecified => None,
+    })
 }
 
 /// A card's play outside a pool: an engine play, or a play that offers
@@ -1041,11 +1227,17 @@ enum Wired<'p> {
 
 fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineError> {
     use steward_play::Play as Wire;
-    let core = |site: Option<&steward_play::Site>| -> Result<(), DoctrineError> {
+    let site_of = |site: Option<&steward_play::Site>| {
         let site = site.ok_or(DoctrineError::Site(place))?;
         match named(site.kind, place)? {
-            steward_play::site::Kind::Core => Ok(()),
             steward_play::site::Kind::Unspecified => Err(DoctrineError::Site(place)),
+            kind => Ok(kind),
+        }
+    };
+    let core = |site: Option<&steward_play::Site>| -> Result<(), DoctrineError> {
+        match site_of(site)? {
+            steward_play::site::Kind::Core => Ok(()),
+            _ => Err(DoctrineError::SiteOff(place)),
         }
     };
     Ok(match play.play.as_ref() {
@@ -1096,5 +1288,19 @@ fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineErro
             core(underwrite.site.as_ref())?;
             Wired::Engine(Play::Underwrite)
         }
+        Some(Wire::RaiseHouse(house)) => {
+            let site = match site_of(house.site.as_ref())? {
+                steward_play::site::Kind::Core => HouseSite::Core,
+                steward_play::site::Kind::QuietestVouched => HouseSite::QuietestVouched,
+                _ => return Err(DoctrineError::SiteOff(place)),
+            };
+            let line = line_of(house.line, place)?.ok_or(DoctrineError::HouseLine(place))?;
+            Wired::Engine(Play::House { site, line })
+        }
+        Some(Wire::Scan(scan)) => Wired::Engine(Play::Scan(match site_of(scan.site.as_ref())? {
+            steward_play::site::Kind::Core => ScanSite::Core,
+            steward_play::site::Kind::Benches => ScanSite::Benches,
+            _ => return Err(DoctrineError::SiteOff(place)),
+        })),
     })
 }

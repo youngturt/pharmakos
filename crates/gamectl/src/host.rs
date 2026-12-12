@@ -534,6 +534,7 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         | pharmakos_operator::NetworkRound::Written { .. } => None,
     };
     let guns = guns_said(played);
+    let study = study_said(played);
     let said: Vec<String> = read
         .into_iter()
         .chain(estimates)
@@ -544,8 +545,47 @@ pub fn refusals_said(seat: u8, played: &Played) -> Option<String> {
         .chain(rote)
         .chain(network)
         .chain(guns)
+        .chain(study)
         .collect();
     (!said.is_empty()).then(|| strings::operator_round(seat, played.round, &said.join(" ")))
+}
+
+/// What became of the round's Proving House and scans, when it is worth
+/// saying: a refused call for either, and an own-fire card read false for
+/// want of the record (M5's `study3`).
+fn study_said(played: &Played) -> Vec<String> {
+    let house =
+        match &played.house {
+            pharmakos_operator::HouseRound::Refused(refused) => Some(
+                strings::operator_house_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::HouseRound::NotWanted
+            | pharmakos_operator::HouseRound::Stands { .. }
+            | pharmakos_operator::HouseRound::Waiting { .. }
+            | pharmakos_operator::HouseRound::LineHeld { .. }
+            | pharmakos_operator::HouseRound::NoStake { .. }
+            | pharmakos_operator::HouseRound::Poor { .. }
+            | pharmakos_operator::HouseRound::NoColumn { .. }
+            | pharmakos_operator::HouseRound::Unfunded { .. }
+            | pharmakos_operator::HouseRound::NotSealed
+            | pharmakos_operator::HouseRound::Withdrawn { .. }
+            | pharmakos_operator::HouseRound::Written { .. } => None,
+        };
+    let scan =
+        match &played.scan {
+            pharmakos_operator::ScanRound::Refused(refused) => Some(
+                strings::operator_scan_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::ScanRound::NotWanted
+            | pharmakos_operator::ScanRound::NoBench
+            | pharmakos_operator::ScanRound::NotSealed
+            | pharmakos_operator::ScanRound::Withdrawn { .. }
+            | pharmakos_operator::ScanRound::Written { .. } => None,
+        };
+    let own_fire = played
+        .own_fire_untold
+        .then(strings::operator_own_fire_untold);
+    house.into_iter().chain(scan).chain(own_fire).collect()
 }
 
 /// What became of the round's guns at the core, when it is worth saying: a
@@ -1001,7 +1041,37 @@ mod tests {
             surety: pharmakos_operator::SuretyRound::NotWanted,
             guns: pharmakos_operator::GunsRound::NotWanted,
             unarmed: Vec::new(),
+            house: pharmakos_operator::HouseRound::NotWanted,
+            scan: pharmakos_operator::ScanRound::NotWanted,
+            own_fire_untold: false,
         }
+    }
+
+    /// The House's and the scans' refusals are said, each by its code, and
+    /// an own-fire card read false for want of the record (M5's `study3`).
+    #[test]
+    fn a_refused_house_or_scan_and_an_untold_own_fire_are_said() {
+        let refused = Refused {
+            method: String::from("compose_build_target"),
+            code: String::from("NOT_FOUND"),
+            message: String::from("no such beacon"),
+        };
+        let mut round = played(None, Vec::new());
+        round.house = pharmakos_operator::HouseRound::Refused(refused.clone());
+        round.scan = pharmakos_operator::ScanRound::Refused(Refused {
+            method: String::from("patch_plan"),
+            ..refused
+        });
+        round.own_fire_untold = true;
+        let said = refusals_said(1, &round).expect("said");
+        assert!(
+            said.contains("compose_build_target with NOT_FOUND"),
+            "{said}"
+        );
+        assert!(said.contains("for the Proving House"), "{said}");
+        assert!(said.contains("patch_plan with NOT_FOUND"), "{said}");
+        assert!(said.contains("for the scans"), "{said}");
+        assert!(said.contains("the card that reads it read false"), "{said}");
     }
 
     /// The guns not armed are said: a refused call by its code, a rote the

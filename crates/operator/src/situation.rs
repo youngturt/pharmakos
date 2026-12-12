@@ -45,6 +45,7 @@
 //! * the view's chunks: the ground is the gateway's to read now, through the
 //!   feature list and the estimates.
 
+use pharmakos_proto::doctrine::{Licence, Line};
 use pharmakos_proto::json::Json;
 
 use crate::easy::PAGES_MAX;
@@ -83,6 +84,74 @@ pub(crate) struct Beacon {
     /// Resonance Spire stands on the beacon. `None` for another seat's
     /// beacon, whose radius is on no wire.
     pub(crate) sphere_radius_voxels: Option<i64>,
+    /// Own beacons only: its writ and its Build list's Houses (M5's
+    /// `study3`); empty on another seat's beacon.
+    pub(crate) works: Works,
+}
+
+/// An own beacon's work, as `list_beacons` tells it (M5's `study3`).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Works {
+    /// True while it is on the Build mandate (`BeaconSummary.mandate`),
+    /// whose drones raise its Build targets.
+    pub(crate) building: bool,
+    /// Each line a Proving House target on its Build list studies
+    /// (`BeaconSummary.house_lines`): a House written and not yet raised, or
+    /// fallen and to be raised again.
+    pub(crate) house_lines: Vec<Line>,
+}
+
+impl Works {
+    /// The work `row`, an own beacon's summary, tells.
+    ///
+    /// # Errors
+    ///
+    /// `MALFORMED` for a mandate or a line the schema does not name.
+    fn of(row: &Json) -> Result<Works, Refused> {
+        // Left out on a beacon on no writ, as proto3 leaves out a default; a
+        // name the schema does not give is refused.
+        let building = match row.get("mandate") {
+            None => false,
+            Some(value) => {
+                Wire::enum_name("gp.v1.BeaconFilter.MandateKind", Some(value)).ok_or_else(|| {
+                    malformed(
+                        "list_beacons",
+                        "a mandate that is no mandate the schema names",
+                    )
+                })? == "BUILD"
+            }
+        };
+        let mut house_lines = Vec::new();
+        let lines =
+            array_of(row, "house_lines").map_err(|misread| misread.refused("list_beacons"))?;
+        for line in lines {
+            let line = line_of(Some(line)).ok_or_else(|| {
+                malformed(
+                    "list_beacons",
+                    "a House line that is no line the schema names",
+                )
+            })?;
+            if !house_lines.contains(&line) {
+                house_lines.push(line);
+            }
+        }
+        Ok(Works {
+            building,
+            house_lines,
+        })
+    }
+}
+
+/// One line of study as the briefing tells the seat (`StudyLine`, M5's
+/// `study2`): whether it is still open, and where its benches stand.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Study {
+    /// Which line.
+    pub(crate) line: Line,
+    /// True while the seat does not hold its last step.
+    pub(crate) open: bool,
+    /// Each Stake of the seat's with a bench on the line, by its `b_NN`.
+    pub(crate) benches: Vec<String>,
 }
 
 /// A Quartermaster priority, in the brownout order's sense: the lowest sheds
@@ -363,9 +432,18 @@ pub(crate) struct Situation {
     pub(crate) failed_steps: FailedSteps,
     /// The template ids the library lists, ascending.
     pub(crate) templates: Vec<String>,
-    /// True when the briefing's `licences_held` holds the Resonance Spire's
-    /// licence (decisions-log item 153 (3); S3's plan, E2).
-    pub(crate) spire_licensed: bool,
+    /// The licences the briefing's `licences_held` holds (decisions-log item
+    /// 153 (3); S3's plan, E2): the Resonance Spire's, and from M5 the algs
+    /// and parts of the lines of study.
+    pub(crate) licences: Vec<Licence>,
+    /// What the seat's own fire hit of its own in the last Push, shots and
+    /// blast hits added (`GetBriefingResponse.own_fire`, M5's `study3`): 0 in
+    /// the first round, before any Push; `None` where the briefing does not
+    /// tell it, so a card reading it does not play.
+    pub(crate) own_fire: Option<i64>,
+    /// The seat's lines of study as the briefing tells them, in the
+    /// briefing's order; a line it does not list is open, with no bench.
+    pub(crate) study: Vec<Study>,
 }
 
 impl Situation {
@@ -377,6 +455,41 @@ impl Situation {
     /// The seat's core, if the seat is shown one.
     pub(crate) fn core(&self) -> Option<&Beacon> {
         self.own_beacons().find(|beacon| beacon.core)
+    }
+
+    /// Whether the seat holds `licence`.
+    pub(crate) fn holds(&self, licence: Licence) -> bool {
+        self.licences.contains(&licence)
+    }
+
+    /// Whether `line` is still open to the seat: it does not hold the
+    /// line's last step. A line the briefing does not list is open.
+    pub(crate) fn line_open(&self, line: Line) -> bool {
+        self.study
+            .iter()
+            .find(|study| study.line == line)
+            .is_none_or(|study| study.open)
+    }
+
+    /// Every Stake of the seat's where a bench stands, on any line, each
+    /// once, ascending by handle (a shorter handle is a lower one).
+    pub(crate) fn benches(&self) -> Vec<&str> {
+        let mut benches: Vec<&str> = self
+            .study
+            .iter()
+            .flat_map(|study| study.benches.iter().map(String::as_str))
+            .collect();
+        benches.sort_by(|a, b| (a.len(), *a).cmp(&(b.len(), *b)));
+        benches.dedup();
+        benches
+    }
+
+    /// True when a complete view shows a Proving House of the seat's own on
+    /// `line`, finished or still going up.
+    pub(crate) fn house_seen(&self, line: Line) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|view| view.houses.contains(&line))
     }
 
     /// Whether `get_view` reached its complete page within [`PAGES_MAX`]
@@ -496,7 +609,9 @@ impl Situation {
             0 => int_of(status, "segment_length_ms").map_err(at("get_status"))?,
             found => found,
         };
-        let spire_licensed = read_licences(&briefing)?;
+        let licences = read_licences(&briefing)?;
+        let own_fire = read_own_fire(&briefing, round)?;
+        let study = read_study(&briefing)?;
 
         let beacons = read_beacons(wire, &own)?;
 
@@ -534,7 +649,9 @@ impl Situation {
             view: seen,
             failed_steps,
             templates,
-            spire_licensed,
+            licences,
+            own_fire,
+            study,
         })
     }
 }
@@ -632,31 +749,104 @@ fn feature_of(row: &Json) -> Result<Feature, Refused> {
     })
 }
 
-/// Whether the briefing's `licences_held` holds the Resonance Spire's
-/// licence. Each value is a `gp.v1.Licence` in the wire's lower case,
-/// translated by [`Wire::enum_name`]; the member is left out while the seat
-/// holds none, which reads as proto3's empty list.
+/// The licences the briefing's `licences_held` holds. Each value is a
+/// `gp.v1.Licence` in the wire's lower case, translated by
+/// [`Wire::enum_name`]; the member is left out while the seat holds none,
+/// which reads as proto3's empty list.
 ///
 /// # Errors
 ///
 /// `MALFORMED` for a member that is not a list of licence names the schema
 /// knows: a licence the operator cannot read is not one it may guess at.
-fn read_licences(briefing: &Json) -> Result<bool, Refused> {
-    let mut spire = false;
+fn read_licences(briefing: &Json) -> Result<Vec<Licence>, Refused> {
+    let mut licences = Vec::new();
     for held in
         array_of(briefing, "licences_held").map_err(|misread| misread.refused("get_briefing"))?
     {
-        let name = Wire::enum_name("gp.v1.Licence", Some(held)).ok_or_else(|| {
-            malformed(
-                "get_briefing",
-                "a held licence that is no licence the schema names",
-            )
-        })?;
-        if name == pharmakos_proto::gp::v1::Licence::ResonanceSpire.as_str_name() {
-            spire = true;
+        let licence = Wire::enum_name("gp.v1.Licence", Some(held))
+            .as_deref()
+            .and_then(pharmakos_proto::gp::v1::Licence::from_str_name)
+            .and_then(Licence::of_wire)
+            .ok_or_else(|| {
+                malformed(
+                    "get_briefing",
+                    "a held licence that is no licence the schema names",
+                )
+            })?;
+        if !licences.contains(&licence) {
+            licences.push(licence);
         }
     }
-    Ok(spire)
+    Ok(licences)
+}
+
+/// The last Push's own fire as the briefing tells it (`own_fire`, M5's
+/// `study3`): its shots and blast hits added. 0 in the first round, which
+/// follows no Push; `None` where the briefing leaves it out after one, since
+/// the record does not hold it whole.
+///
+/// # Errors
+///
+/// `MALFORMED` for a member, or a count in it, that does not read.
+fn read_own_fire(briefing: &Json, round: u32) -> Result<Option<i64>, Refused> {
+    let misread = |misread: Misread| misread.refused("get_briefing");
+    let Some(fire) = briefing.get("own_fire") else {
+        return Ok((round <= 1).then_some(0));
+    };
+    let shots = int_of(fire, "shots").map_err(misread)?;
+    let blast_hits = int_of(fire, "blast_hits").map_err(misread)?;
+    if shots < 0 || blast_hits < 0 {
+        return Err(malformed("get_briefing", "an own-fire count below zero"));
+    }
+    shots
+        .checked_add(blast_hits)
+        .map(Some)
+        .ok_or_else(|| malformed("get_briefing", "own-fire counts past the arithmetic"))
+}
+
+/// The seat's lines of study as the briefing tells them (`study`, M5's
+/// `study2`): each line, whether it is open, and its benches.
+///
+/// # Errors
+///
+/// `MALFORMED` for a line the schema does not name, a line told twice, or a
+/// row or bench that does not read.
+fn read_study(briefing: &Json) -> Result<Vec<Study>, Refused> {
+    let misread = |misread: Misread| misread.refused("get_briefing");
+    let mut lines: Vec<Study> = Vec::new();
+    for row in array_of(briefing, "study").map_err(misread)? {
+        let line = line_of(row.get("line")).ok_or_else(|| {
+            malformed(
+                "get_briefing",
+                "a line of study that is no line the schema names",
+            )
+        })?;
+        if lines.iter().any(|study| study.line == line) {
+            return Err(malformed("get_briefing", "a line of study told twice"));
+        }
+        let held = int_of(row, "steps_held").map_err(misread)?;
+        let steps = int_of(row, "steps").map_err(misread)?;
+        let mut benches = Vec::new();
+        for bench in array_of(row, "benches").map_err(misread)? {
+            benches.push(text_of(bench, "beacon_id").map_err(misread)?.to_owned());
+        }
+        lines.push(Study {
+            line,
+            open: held < steps,
+            benches,
+        });
+    }
+    Ok(lines)
+}
+
+/// The line a `gp.v1.BuildTarget.Line` member names, `None` for an absent,
+/// unset or unknown one.
+fn line_of(value: Option<&Json>) -> Option<Line> {
+    match Wire::enum_name("gp.v1.BuildTarget.Line", value).as_deref() {
+        Some("JUDGEMENT") => Some(Line::Judgement),
+        Some("KIN") => Some(Line::Kin),
+        _ => None,
+    }
 }
 
 /// Every beacon `list_beacons` shows, ascending by id, at most
@@ -718,6 +908,11 @@ fn read_beacons(wire: &mut Wire<'_, '_>, own: &str) -> Result<Vec<Beacon>, Refus
             )
             .as_deref()
             .and_then(Priority::of);
+            let works = if mine {
+                Works::of(row)?
+            } else {
+                Works::default()
+            };
             beacons.push(Beacon {
                 id: text_of(row, "beacon_id").map_err(misread)?.to_owned(),
                 at,
@@ -728,6 +923,7 @@ fn read_beacons(wire: &mut Wire<'_, '_>, own: &str) -> Result<Vec<Beacon>, Refus
                 priority: if mine { priority } else { None },
                 sighting_age_ms,
                 sphere_radius_voxels,
+                works,
             });
         }
         text_of(&page, "next_cursor")
@@ -760,6 +956,9 @@ struct Seen {
     /// Each own beacon whose record holds an underwrite: a guarantor (M4,
     /// surety; the view's `underwritten`).
     underwritten: Vec<String>,
+    /// The line of each Proving House of the seat's own, finished or going
+    /// up (M5's `study3`; `ViewEntity.line`).
+    houses: Vec<Line>,
 }
 
 /// A gun with no arc of the seat's own that a complete view shows, finished
@@ -977,6 +1176,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
         gun_areas: Vec::new(),
         holds: Vec::new(),
         underwritten: Vec::new(),
+        houses: Vec::new(),
     };
     let mut cursor = String::new();
     for _ in 0..PAGES_MAX {
@@ -993,67 +1193,7 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
             let subtype = text_of(entity, "subtype").map_err(misread)?;
             let owner = text_of(entity, "owner").map_err(misread)?;
             if owner == own {
-                if kind.as_deref() == Some("STRUCTURE") {
-                    seen.own_structures.push(at);
-                    let gun = match subtype {
-                        "autocannon" => Some("autocannon"),
-                        "mortar" => Some("mortar"),
-                        _ => None,
-                    };
-                    if let Some(gun) = gun {
-                        let (reach, blast) = area_of(entity)?;
-                        seen.gun_areas.push(GunArea {
-                            machine: gun,
-                            at,
-                            reach,
-                            blast,
-                        });
-                    }
-                }
-                if kind.as_deref() == Some("BEACON") {
-                    let id = text_of(entity, "id").map_err(misread)?.to_owned();
-                    if underwritten_of(entity)? {
-                        seen.underwritten.push(id.clone());
-                    }
-                    seen.holds.push((id, hold_of(entity)?));
-                    // A core's gun is told on its beacon: the one beacon the
-                    // view tells a reach on (decisions-log item 307).
-                    if let (Some(reach), blast) = area_of(entity)? {
-                        seen.gun_areas.push(GunArea {
-                            machine: "core",
-                            at,
-                            reach: Some(reach),
-                            blast,
-                        });
-                    }
-                }
-                if kind.as_deref() == Some("STRUCTURE") && subtype == "resonance_spire" {
-                    seen.own_spire = true;
-                }
-                if kind.as_deref() == Some("STRUCTURE") && subtype == "sentry" {
-                    let facing = entity
-                        .get("heading")
-                        .and_then(crate::wire::int)
-                        .and_then(quarter_of_heading)
-                        .ok_or_else(|| {
-                            malformed("get_view", "a Sentry of the seat's carries no quarter")
-                        })?;
-                    // The least position when the view shows two, so the
-                    // answer does not hang on the order of the list.
-                    let standing = StandingSentry { at, facing };
-                    seen.standing_sentry = Some(match seen.standing_sentry {
-                        Some(held) if held.at <= at => held,
-                        _ => standing,
-                    });
-                }
-                if kind.as_deref() == Some("UNIT") && subtype == "commander" {
-                    // The least position when the view shows two, so the
-                    // answer does not hang on the order of the list.
-                    seen.commander = Some(match seen.commander {
-                        Some(held) => held.min(at),
-                        None => at,
-                    });
-                }
+                read_own(&mut seen, entity, (kind.as_deref(), subtype), at)?;
             } else if !owner.is_empty()
                 && let Some(asset) = Asset::of(kind.as_deref(), subtype)?
             {
@@ -1079,6 +1219,96 @@ fn read_view(wire: &mut Wire<'_, '_>, own: &str) -> Result<Option<Seen>, Refused
     }
     // Not complete within `PAGES_MAX` pages: no view, and nothing of the part read.
     Ok(None)
+}
+
+/// One entity of the seat's own the view shows, read into `seen`: its
+/// structures and each gun's area, its beacons' grades and pledges, its
+/// Spire, its Houses' lines (M5's `study3`), its Sentry and its commander.
+///
+/// # Errors
+///
+/// `MALFORMED` for an entity that does not read.
+fn read_own(
+    seen: &mut Seen,
+    entity: &Json,
+    (kind, subtype): (Option<&str>, &str),
+    at: [i32; 3],
+) -> Result<(), Refused> {
+    let misread = |misread: Misread| misread.refused("get_view");
+    if kind == Some("STRUCTURE") {
+        seen.own_structures.push(at);
+        let gun = match subtype {
+            "autocannon" => Some("autocannon"),
+            "mortar" => Some("mortar"),
+            _ => None,
+        };
+        if let Some(gun) = gun {
+            let (reach, blast) = area_of(entity)?;
+            seen.gun_areas.push(GunArea {
+                machine: gun,
+                at,
+                reach,
+                blast,
+            });
+        }
+    }
+    if kind == Some("BEACON") {
+        let id = text_of(entity, "id").map_err(misread)?.to_owned();
+        if underwritten_of(entity)? {
+            seen.underwritten.push(id.clone());
+        }
+        seen.holds.push((id, hold_of(entity)?));
+        // A core's gun is told on its beacon: the one beacon the
+        // view tells a reach on (decisions-log item 307).
+        if let (Some(reach), blast) = area_of(entity)? {
+            seen.gun_areas.push(GunArea {
+                machine: "core",
+                at,
+                reach: Some(reach),
+                blast,
+            });
+        }
+    }
+    if kind == Some("STRUCTURE") && subtype == "resonance_spire" {
+        seen.own_spire = true;
+    }
+    // Every House is told its line (`ViewEntity.line`, M5's
+    // `study4a`): one that is not is an answer refused, never
+    // read as no House.
+    if kind == Some("STRUCTURE") && subtype == "proving_house" {
+        let line = line_of(entity.get("line")).ok_or_else(|| {
+            malformed(
+                "get_view",
+                "a Proving House of the seat's told no line the schema names",
+            )
+        })?;
+        if !seen.houses.contains(&line) {
+            seen.houses.push(line);
+        }
+    }
+    if kind == Some("STRUCTURE") && subtype == "sentry" {
+        let facing = entity
+            .get("heading")
+            .and_then(crate::wire::int)
+            .and_then(quarter_of_heading)
+            .ok_or_else(|| malformed("get_view", "a Sentry of the seat's carries no quarter"))?;
+        // The least position when the view shows two, so the
+        // answer does not hang on the order of the list.
+        let standing = StandingSentry { at, facing };
+        seen.standing_sentry = Some(match seen.standing_sentry {
+            Some(held) if held.at <= at => held,
+            _ => standing,
+        });
+    }
+    if kind == Some("UNIT") && subtype == "commander" {
+        // The least position when the view shows two, so the
+        // answer does not hang on the order of the list.
+        seen.commander = Some(match seen.commander {
+            Some(held) => held.min(at),
+            None => at,
+        });
+    }
+    Ok(())
 }
 
 /// Whether [`Situation::read`] reads the seat's own failed route steps from

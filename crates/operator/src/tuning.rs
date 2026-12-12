@@ -156,6 +156,11 @@ pub(crate) struct Tuning {
     pub(crate) sentry_cost_dollars: i64,
     /// `structures.sentry.draw_kw`: what it draws once it stands.
     pub(crate) sentry_draw_kw: i64,
+    /// `structures.proving_house.cost_dollars`: what a House takes from the
+    /// treasury when its target is paid for (M5's `study3`; [`crate::house`]).
+    pub(crate) house_cost_dollars: i64,
+    /// `structures.proving_house.draw_kw`: what it draws once it stands.
+    pub(crate) house_draw_kw: i64,
     /// `structures.sentry.weapon.range_voxels`: how far its gun reaches,
     /// which bounds what Easy reads of its arc ([`crate::sentry`]).
     pub(crate) sentry_range_voxels: i64,
@@ -522,6 +527,9 @@ impl Tuning {
             .weapon
             .ok_or_else(|| missing("structures.sentry.weapon"))?
             .range_voxels;
+        let house_row = structures
+            .proving_house
+            .ok_or_else(|| missing("structures.proving_house"))?;
         let rates = Times::read(&times)?;
         // Zero (or, for a time, below it) where zero means nothing: refused.
         for (row, value) in [
@@ -579,6 +587,8 @@ impl Tuning {
             sentry_cost_dollars: i64::from(sentry_row.cost_dollars),
             sentry_draw_kw: i64::from(sentry_row.draw_kw),
             sentry_range_voxels: i64::from(sentry_range),
+            house_cost_dollars: i64::from(house_row.cost_dollars),
+            house_draw_kw: i64::from(house_row.draw_kw),
             walk_allowance_ms: walk_allowance_ms(locomotion.repath_cap_per_tick)?,
             step_cost_min,
             commander_cost_per_second,

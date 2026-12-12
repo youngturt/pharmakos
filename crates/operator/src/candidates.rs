@@ -1871,6 +1871,19 @@ pub(crate) fn core_threat_whole(situation: &Situation, tuning: &Tuning) -> Optio
     )
 }
 
+/// The summed threat of the other seats' assets the view shows inside the
+/// sphere of the seat's own Stake `stake`, as [`core_threat`] reads the
+/// core's (M5's `study3`: the quietest Stake a House may be raised at);
+/// `None` for a Stake whose sphere the seat is not told, or a sum that does
+/// not fit.
+pub(crate) fn threat_at(
+    situation: &Situation,
+    tuning: &Tuning,
+    stake: &crate::situation::Beacon,
+) -> Option<u64> {
+    threat_near(situation, tuning, stake.at, stake.sphere_radius_voxels?)
+}
+
 /// The summed threat of the other seats' assets the view shows within
 /// `radius` of `at`, in thousandths of a hit point per second (decision
 /// 12's model, as [`core_threat`] reads it); `None` when a sum does not fit.

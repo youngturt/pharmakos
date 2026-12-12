@@ -495,9 +495,27 @@ fn kin_rows(
         Hold::Commissioned => (Kin::Install, Grade::Commissioned),
         Hold::Entered | Hold::NotEntered => (Kin::Install, Grade::Unkeyed),
     };
-    let rote = pharmakos_proto::doctrine::rote_at(rotes, grade)
-        .filter(|rote| *rote != BASIC_ROTE)?
-        .to_owned();
+    // A rote that names an alg the seat does not hold yet is passed over
+    // (M5's `study3`): the library's locks are read only when a rote other
+    // than the basic one could be installed at all.
+    let locked = if pharmakos_proto::doctrine::rote_at(rotes, grade, |_| true)
+        .is_some_and(|rote| rote != BASIC_ROTE)
+    {
+        match notes.reads.locked(wire) {
+            Ok(locked) => locked,
+            Err(refused) => {
+                *notes.unread = Some(refused);
+                return None;
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let rote = pharmakos_proto::doctrine::rote_at(rotes, grade, |rote| {
+        !locked.iter().any(|held| held == rote)
+    })
+    .filter(|rote| *rote != BASIC_ROTE)?
+    .to_owned();
     let install = match notes.reads.rote_row(wire, &rote, SENTRY_BLUEPRINT) {
         Ok(Some(row)) => row,
         Ok(None) => {
@@ -730,7 +748,7 @@ pub(crate) fn at_core(label: &str, core: &str, rows: Vec<Json>) -> Json {
 }
 
 /// Whether a column lies on the map, `0 <= x < size` on both axes.
-const fn on_the_map([x, y]: [i32; 2], [sx, sy, _]: [i32; 3]) -> bool {
+pub(crate) const fn on_the_map([x, y]: [i32; 2], [sx, sy, _]: [i32; 3]) -> bool {
     x >= 0 && y >= 0 && x < sx && y < sy
 }
 
@@ -786,7 +804,7 @@ pub(crate) fn ways(situation: &Situation, sites: &[[i32; 2]]) -> Option<Vec<Walk
 }
 
 /// The middle of the map, as whole columns.
-fn middle(situation: &Situation) -> Option<[i32; 2]> {
+pub(crate) fn middle(situation: &Situation) -> Option<[i32; 2]> {
     let [sx, sy, _] = situation.map_size;
     let half = |size: i32| size.checked_sub(1)?.checked_div(2);
     Some([half(sx)?, half(sy)?])

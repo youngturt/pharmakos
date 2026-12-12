@@ -338,25 +338,18 @@ pub(crate) fn guns(
         Hold::Vouched | Hold::Ward => (Grade::Vouched, false),
         Hold::Entered | Hold::NotEntered => (Grade::Unkeyed, false),
     };
-    // The rote each listed kind runs at the grade, its basic one included:
-    // a basic rote may fire on the seat's own units, and the traffic rule
+    // Each listed kind with a rote at the grade, its basic one included: a
+    // basic rote may fire on the seat's own units, and the traffic rule
     // reads it (M3's `site`).
-    let wanted: Vec<Kind<'_>> = listed
+    let wanted: Vec<&crate::doctrine::Armed> = listed
         .iter()
-        .filter_map(|(gun, card)| {
-            pharmakos_proto::doctrine::rote_at(card, grade).map(|rote| Kind {
-                gun: *gun,
-                rote,
-                card,
-                grade,
-            })
-        })
+        .filter(|(_, card)| pharmakos_proto::doctrine::rote_at(card, grade, |_| true).is_some())
         .collect();
     // The core's list is asked only when the card would arm a kind besides
     // the core's gun: the guns of those kinds at the core are the ones its
     // targets raise, risen or not. Unread, it leaves out the guns it raises,
     // and the core's own gun is armed still.
-    let raised = if wanted.iter().any(|kind| kind.gun != Gun::Core) {
+    let raised = if wanted.iter().any(|(gun, _)| *gun != Gun::Core) {
         match raised_at(wire, reads, &core.id) {
             Ok(raised) => raised,
             Err(refused) => {
@@ -367,9 +360,29 @@ pub(crate) fn guns(
     } else {
         Vec::new()
     };
+    let wanted: Vec<&crate::doctrine::Armed> = wanted
+        .into_iter()
+        .filter(|(gun, _)| *gun == Gun::Core || raised.iter().any(|target| target.gun == *gun))
+        .collect();
+    // The rote each kind runs at the grade: a rote that names an alg the
+    // seat does not hold yet is passed over (M5's `study3`), so the
+    // library's locks are read once some kind is to be armed.
+    let locked = if wanted.is_empty() {
+        Vec::new()
+    } else {
+        reads.locked(wire).map_err(GunsRound::Refused)?
+    };
+    let may = |rote: &str| !locked.iter().any(|held| held == rote);
     let armed: Vec<Kind<'_>> = wanted
         .into_iter()
-        .filter(|kind| kind.gun == Gun::Core || raised.iter().any(|target| target.gun == kind.gun))
+        .filter_map(|(gun, card)| {
+            pharmakos_proto::doctrine::rote_at(card, grade, may).map(|rote| Kind {
+                gun: *gun,
+                rote,
+                card,
+                grade,
+            })
+        })
         .collect();
     let ways =
         crate::sentry::ways(situation, sites).ok_or_else(|| GunsRound::Refused(arithmetic()))?;
@@ -540,17 +553,35 @@ fn may_ever_fire(
     card: &[(Grade, String)],
 ) -> Result<bool, GunsRound> {
     for grade in [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned] {
-        let Some(rote) = pharmakos_proto::doctrine::rote_at(card, grade) else {
-            continue;
-        };
-        let spares = reads
-            .spares(wire, rote, gun.machine())
-            .map_err(GunsRound::Refused)?;
-        if spares.is_some_and(|spares| !spares.contains(&grade)) {
-            return Ok(true);
+        for rote in installable_at(card, grade) {
+            let spares = reads
+                .spares(wire, rote, gun.machine())
+                .map_err(GunsRound::Refused)?;
+            if spares.is_some_and(|spares| !spares.contains(&grade)) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
+}
+
+/// Every rote the card may have installed at `grade`, whichever algs the
+/// seat held when it did: the rotes listed at the highest grade listed at or
+/// below it, one or several (a grade listed again waits on an alg, M5's
+/// `study3`), so a card that lists each grade once reads as it did before.
+fn installable_at(card: &[(Grade, String)], grade: Grade) -> Vec<&str> {
+    let Some(top) = card
+        .iter()
+        .map(|(listed, _)| *listed)
+        .filter(|listed| *listed <= grade)
+        .max()
+    else {
+        return Vec::new();
+    };
+    card.iter()
+        .filter(|(listed, _)| *listed == top)
+        .map(|(_, rote)| rote.as_str())
+        .collect()
 }
 
 /// The id of the rote that stands a kind of gun down (decisions-log items

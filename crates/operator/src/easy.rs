@@ -67,6 +67,7 @@
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
 //! | the core's list ([`CORE_LIST_CALLS`]) | one `get_beacon` of the core, read at most once a round and shared ([`crate::reads`]) by the Sentry, for the Sentry targets a destroyed Sentry left on its list, the guns, for the autocannons and mortars it raises, and the network, for its mandate and its cables; a built-in seat's only |
 //! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `compose_build_target` (to recycle one hemmed in, none); one `get_vocabulary`, the library's rotes, read at most once a round and shared with the guns ([`KIN_CALLS`]), for the kin-mark rote's install row when the view says the core may be vouched or is; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
+//! | the House ([`HOUSE_CALLS`]) | when a true `raise_house` card's House may be written ([`crate::house`]), one `compose_build_target`: at most one House a round, so one call; a built-in seat's only |
 //! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), or the pledge has a step ([`crate::surety`]), one `patch_plan` appending the guns' step, the network's and the pledge's ([`crate::surety`]) to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
@@ -76,7 +77,11 @@
 //!
 //! The Resonance Spire costs no call: the licence is the briefing's, the
 //! core's radius `list_beacons`', and a Spire going up the view's, all fixed
-//! reads, and its step rides the composing `patch_plan`.
+//! reads, and its step rides the composing `patch_plan`. Nor do the scans
+//! (M5's `study3`): the benches are the briefing's, a Stake's grade the
+//! view's, and their steps ride the last steps' `patch_plan`; nor does a
+//! rote the seat may not install yet, whose lock is read from the library's
+//! rotes ([`KIN_CALLS`]).
 //!
 //! An advisor makes the fixed reads, the three probes, the estimates, the
 //! instantiates and the safe playbook's calls for its advice, with no stone
@@ -266,13 +271,14 @@ pub const SURVEY_RAID_ROUNDS: i64 = 2;
 /// at most, and Easy evaluates [`EASY_CANDIDATES`] candidates, so no round
 /// can have more refused placements than that: the largest retry count there
 /// can be is [`EASY_CANDIDATES`], and its worst case fits. With it the
-/// built-in seat's budget is [`EASY_CALL_BUDGET`], 127 calls, 129 under the
+/// built-in seat's budget is [`EASY_CALL_BUDGET`], 128 calls, 128 under the
 /// limit (at most half of it is the stated margin), held when
 /// `crates/gamectl/tests/operator.rs` compiles (110 and 18 before S3's
 /// `vcap` asked the tap probe in parts of three, 119 and 9 before S4's
 /// Sentry, 124 and 4 before its kin-mark rote, 125 and 3 before its network,
 /// against the 128 the limit was then; 128 before M3's `gun3` read the
-/// core's list once a round for the Sentry, the guns and the network);
+/// core's list once a round for the Sentry, the guns and the network, and
+/// 127 before M5's `study3` composed a Proving House);
 /// `crates/gamectl/tests/operator.rs`' `easy_fits_the_in_process_limits`
 /// holds the two together when it compiles,
 /// `easy_never_exceeds_its_derived_call_budget` builds the worst case of the
@@ -424,8 +430,15 @@ pub const SENTRY_CALLS: u32 = 1
 /// The library's rotes (S4's slice 2, decisions-log item 261; M3's `gun3`,
 /// item 306): one `get_vocabulary` a round, read by the first of the Sentry
 /// and the guns that installs a rote and kept for the other
-/// ([`crate::reads`]).
+/// ([`crate::reads`]), with each rote's lock: a rote that names an alg the
+/// seat does not hold yet is passed over (M5's `study3`).
 pub const KIN_CALLS: u32 = 1;
+
+/// The round's Proving House (M5's `study3`; [`crate::house`]): one
+/// `compose_build_target`, since the round composes one House at most. Its
+/// step rides the last steps' `patch_plan` and offer ([`NETWORK_CALLS`]). A
+/// built-in seat's only: the advisor raises none.
+pub const HOUSE_CALLS: u32 = 1;
 
 /// The core's list (M3's `gun3`, decisions-log item 306): one `get_beacon` of
 /// the core a round, read by the first of the Sentry, the guns and the
@@ -502,6 +515,7 @@ pub const EASY_CALL_BUDGET: u32 = FIXED_READS
     + EASY_TEMPLATES
     + CORE_LIST_CALLS
     + SENTRY_CALLS
+    + HOUSE_CALLS
     + NETWORK_CALLS
     + COMPOSE_CALLS
     + VERIFY_CALLS
@@ -539,6 +553,7 @@ pub const DRAFT_CALLS: u32 = TAP_PROBE_CALLS
     + EASY_TEMPLATES
     + CORE_LIST_CALLS
     + SENTRY_CALLS
+    + HOUSE_CALLS
     + NETWORK_CALLS
     + COMPOSE_CALLS
     + VERIFY_CALLS
@@ -622,6 +637,15 @@ pub struct Played {
     /// Each gun the doctrine would arm that the round's step left out, with
     /// its reason, whatever became of the step.
     pub unarmed: Vec<crate::Unarmed>,
+    /// What became of the round's Proving House (M5's `study3`;
+    /// [`crate::house`]).
+    pub house: crate::HouseRound,
+    /// What became of the round's scans (M5's `study3`).
+    pub scan: crate::ScanRound,
+    /// A card of the doctrine reads the last Push's own fire, and the
+    /// briefing did not tell it (the record was incomplete): the card read
+    /// false.
+    pub own_fire_untold: bool,
 }
 
 /// Which of last round's stones failed, read from the last Push's feed and
@@ -733,6 +757,9 @@ impl Played {
             surety: crate::SuretyRound::NotWanted,
             guns: crate::GunsRound::NotWanted,
             unarmed: Vec::new(),
+            house: crate::HouseRound::NotWanted,
+            scan: crate::ScanRound::NotWanted,
+            own_fire_untold: false,
         }
     }
 }
@@ -879,6 +906,8 @@ impl Easy {
         match Situation::read(&mut wire, seat, Steps::Read) {
             Ok(situation) => {
                 round.round = situation.round;
+                round.own_fire_untold =
+                    self.steward.reads_own_fire() && situation.own_fire.is_none();
                 // The steps the cards wrote name a draft's parts; a sealed
                 // round names none ([`Easy::plan`] at `Seal`).
                 let _unnamed = self.plan(&mut wire, &situation, &mut round, Door::Seal);
@@ -1010,22 +1039,19 @@ impl Easy {
         // Composed before funding, since its price is the gateway's answer;
         // funded last, from what the rest leave ([`crate::sentry`]). Its
         // ways include the site of every goal weighed, funded or not.
-        let sites: Vec<[i32; 2]> = evaluated
-            .iter()
-            .map(|candidate| [candidate.place[0], candidate.place[1]])
-            .collect();
+        let sites = sites_of(&evaluated);
         // The library's rotes and the core's list, each read at most once
         // for the Sentry, the guns and the network.
         let mut reads = crate::reads::Reads::default();
         let sentry = self.sentry(wire, situation, &sites, &cards, round, &mut reads);
+        let house = crate::house::house(wire, situation, &self.tuning, &cards.houses, &sites);
         let compose_with = |sentry: Option<&crate::sentry::Sentry>| {
             compose::compose(
                 situation,
                 &self.tuning,
                 &evaluated,
                 &cards.claims,
-                spire.as_ref(),
-                sentry,
+                (spire.as_ref(), sentry, house.as_ref().ok()),
                 &declared,
             )
         };
@@ -1033,19 +1059,17 @@ impl Easy {
         let funded = composed
             .as_ref()
             .is_some_and(|composed| composed.sentry_step.is_some());
-        let mut checked = match &composed {
-            Some(composed) => verified(wire, &declared, composed, &mut round.repairs),
-            None => None,
-        };
+        let mut checked = composed
+            .as_ref()
+            .and_then(|composed| verified(wire, &declared, composed, &mut round.repairs));
         // A plan that does not qualify with the Sentry's step is composed
         // again without it: the Sentry never costs the round its goals.
         let mut withdrawn = false;
         if checked.is_none() && funded {
             composed = compose_with(None);
-            checked = match &composed {
-                Some(composed) => verified(wire, &declared, composed, &mut round.repairs),
-                None => None,
-            };
+            checked = composed
+                .as_ref()
+                .and_then(|composed| verified(wire, &declared, composed, &mut round.repairs));
             withdrawn = checked.is_some();
         }
         if let (Some(composed), Some((text, report))) = (composed, checked) {
@@ -1055,7 +1079,9 @@ impl Easy {
                 _ => (text, round.sentry.clone()),
             };
             let with = (&mut text, &mut reads);
-            let sealed = seal_with_the_rest(wire, situation, (&cards, &sites), with, round, door);
+            let house = crate::house::funded(house, composed.house);
+            let sealed =
+                seal_with_the_rest(wire, situation, (&cards, &sites, house), with, round, door);
             round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
                 (true, true, _, true) => crate::SentryRound::Withdrawn,
                 (true, _, false, _) => crate::SentryRound::Unfunded,
@@ -1082,6 +1108,11 @@ impl Easy {
             } else {
                 crate::SentryRound::Unfunded
             };
+        }
+        // No plan of its own qualified: the House and the scans go unsealed.
+        round.house = crate::house::unsealed(house);
+        if cards.scan.is_some() {
+            round.scan = crate::ScanRound::NotSealed;
         }
         if door == Door::Seal {
             seal_safe(wire, situation, &declared, round);
@@ -1223,7 +1254,13 @@ fn reads(situation: &Situation, tuning: &Tuning, reading: Reading) -> bool {
             candidates::core_threat_whole(situation, tuning).is_some_and(|threat| threat > 0)
         }
         Reading::SightingsStale => candidates::sightings_stale(situation, tuning),
-        Reading::SpireLicence => situation.spire_licensed,
+        Reading::Holds(licence) => situation.holds(licence),
+        Reading::HouseStands(line) => situation.house_seen(line),
+        // Untold (a record with lines dropped) reads false, and the round
+        // says so ([`Played::own_fire_untold`]).
+        Reading::OwnFire(compare) => situation
+            .own_fire
+            .is_some_and(|hits| compare.holds(i128::from(hits))),
         Reading::Treasury(compare) => compare.holds(i128::from(situation.economy.treasury)),
         // Two `i64`s apart, in `i128`: the difference always fits.
         Reading::KwHeadroom(compare) => compare
@@ -1587,19 +1624,23 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
     Ok(out.to_owned())
 }
 
-/// Seal `text` with the round's last steps appended to its route: the guns'
-/// ([`crate::guns`]), then the network's ([`crate::network`]), then the
-/// pledge ([`crate::surety`]), in one patch and one offer to the seal, which
-/// verifies at FULL depth as `verify_plan` does. Turned down, the plan goes
-/// without all three, so they never cost the round its own plan; they fall
-/// together, since a second offer without the pledge would take the round
-/// past its derived budget ([`EASY_CALL_BUDGET`]). `text` becomes
-/// what was sealed; the answer is whether anything was sealed, and `round` is
-/// told what became of the guns, the network and the pledge.
+/// Seal `text` with the round's last steps added to its route: the guns'
+/// ([`crate::guns`]), the House's ([`crate::house`]), the network's
+/// ([`crate::network`]), the pledge ([`crate::surety`]) and the scans, in
+/// one patch and one offer to the seal, which verifies at FULL depth as
+/// `verify_plan` does. Turned down, the plan goes without all of them, so
+/// they never cost the round its own plan; they fall together, since a
+/// second offer without the pledge would take the round past its derived
+/// budget ([`EASY_CALL_BUDGET`]). `text` becomes what was sealed; the answer
+/// is whether anything was sealed, and `round` is told what became of each.
 fn seal_with_the_rest(
     wire: &mut Wire<'_, '_>,
     situation: &Situation,
-    (cards, sites): (&crate::doctrine::Round, &[[i32; 2]]),
+    (cards, sites, house): (
+        &crate::doctrine::Round,
+        &[[i32; 2]],
+        Result<crate::house::House, crate::HouseRound>,
+    ),
     (text, reads): (&mut String, &mut crate::reads::Reads),
     round: &mut Played,
     door: Door,
@@ -1619,7 +1660,11 @@ fn seal_with_the_rest(
         Err(crate::NetworkRound::NotWanted)
     };
     let surety = pledge_of(cards, situation, &network);
-    let ops = last_ops(&guns, &network, &surety);
+    let scans = match cards.scan {
+        Some(site) => crate::house::scans(situation, site),
+        None => Err(crate::ScanRound::NotWanted),
+    };
+    let ops = last_ops(&guns, &house, &network, &surety, &scans);
     // Nothing to offer when none has a step: the plan goes alone.
     let (mut sealed_with, turned) = if ops.is_empty() {
         (None, None)
@@ -1652,7 +1697,7 @@ fn seal_with_the_rest(
             (None, no_stand_down) => last_word = crate::LastWord::NoStandDown(no_stand_down),
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
-                let ops = last_ops(&again, &network, &surety);
+                let ops = last_ops(&again, &house, &network, &surety, &scans);
                 last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
@@ -1691,6 +1736,7 @@ fn seal_with_the_rest(
             wards: surety.wards,
         },
     };
+    told_study(round, house, scans, turned.as_ref());
     match sealed_with {
         Some((with, _)) => {
             *text = with;
@@ -1698,6 +1744,31 @@ fn seal_with_the_rest(
         }
         None => submit(wire, door, text),
     }
+}
+
+/// What became of the round's House and its scans, once its last steps were
+/// offered: written, or turned with the rest, or why they had no step.
+fn told_study(
+    round: &mut Played,
+    house: Result<crate::house::House, crate::HouseRound>,
+    scans: Result<crate::house::Scans, crate::ScanRound>,
+    turned: Option<&Turned>,
+) {
+    round.house = match (house, turned) {
+        (Err(why), _) => why,
+        (Ok(house), Some(turned)) => turned.house(house.stake, house.line),
+        (Ok(house), None) => crate::HouseRound::Written {
+            stake: house.stake,
+            line: house.line,
+        },
+    };
+    round.scan = match (scans, turned) {
+        (Err(why), _) => why,
+        (Ok(scans), Some(turned)) => turned.scan(scans.stakes),
+        (Ok(scans), None) => crate::ScanRound::Written {
+            stakes: scans.stakes,
+        },
+    };
 }
 
 /// The round's pledge, when its card asks for one ([`crate::surety`]). The
@@ -1761,6 +1832,24 @@ impl Turned {
             Turned::Withdrawn => crate::SuretyRound::Withdrawn { wards },
             Turned::NotSealed => crate::SuretyRound::NotSealed,
             Turned::Refused(refused) => crate::SuretyRound::Refused(refused.clone()),
+        }
+    }
+
+    /// What became of the House at this Stake on this line.
+    fn house(&self, stake: String, line: pharmakos_proto::doctrine::Line) -> crate::HouseRound {
+        match self {
+            Turned::Withdrawn => crate::HouseRound::Withdrawn { stake, line },
+            Turned::NotSealed => crate::HouseRound::NotSealed,
+            Turned::Refused(refused) => crate::HouseRound::Refused(refused.clone()),
+        }
+    }
+
+    /// What became of the scans at these Stakes.
+    fn scan(&self, stakes: Vec<String>) -> crate::ScanRound {
+        match self {
+            Turned::Withdrawn => crate::ScanRound::Withdrawn { stakes },
+            Turned::NotSealed => crate::ScanRound::NotSealed,
+            Turned::Refused(refused) => crate::ScanRound::Refused(refused.clone()),
         }
     }
 }
@@ -1863,18 +1952,29 @@ fn offer_read(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered
     }
 }
 
-/// The operations adding the round's last steps to the qualifying plan: the
-/// guns' step at the route's start when it stands a kind down, so the gun
-/// holds its fire from the commander's first visit, and otherwise at its end;
-/// then the network's steps at its end, then the underwrite's. A side that
-/// has no step (its `Err`, which says why, is the caller's to keep) adds
-/// none.
-fn last_ops<G, N, S>(
+/// The operations adding the round's last steps to the qualifying plan: a
+/// House at the core at the route's start, where the commander's walk opens
+/// (M5's `study3`); the guns' step at the route's start when it stands a
+/// kind down, so the gun holds its fire from the commander's first visit
+/// (ahead of the House's), and otherwise at its end; a House at another
+/// Stake at the end; then the network's steps, then the underwrite's, then
+/// the scans'. A side that has no step (its `Err`, which says why, is the
+/// caller's to keep) adds none.
+fn last_ops<G, H, N, S, C>(
     guns: &Result<crate::guns::Guns, G>,
+    house: &Result<crate::house::House, H>,
     network: &Result<crate::network::Network, N>,
     surety: &Result<crate::surety::Surety, S>,
+    scans: &Result<crate::house::Scans, C>,
 ) -> Vec<Json> {
     let mut ops = Vec::new();
+    if let Some(house) = house.iter().find(|house| house.at_core) {
+        ops.push(crate::playbook::op(
+            "add",
+            "/declarative/route/0",
+            Some(house.step.clone()),
+        ));
+    }
     if let Ok(guns) = guns {
         let at = if guns.first {
             "/declarative/route/0"
@@ -1883,10 +1983,13 @@ fn last_ops<G, N, S>(
         };
         ops.push(crate::playbook::op("add", at, Some(guns.step.clone())));
     }
-    let steps = network
+    let steps = house
         .iter()
-        .flat_map(|network| network.steps.iter())
-        .chain(surety.iter().map(|surety| &surety.step));
+        .filter(|house| !house.at_core)
+        .map(|house| &house.step)
+        .chain(network.iter().flat_map(|network| network.steps.iter()))
+        .chain(surety.iter().map(|surety| &surety.step))
+        .chain(scans.iter().flat_map(|scans| scans.steps.iter()));
     for step in steps {
         ops.push(crate::playbook::op(
             "add",
@@ -2089,14 +2192,26 @@ fn with_stones(why: String, stones: &FailedStones) -> String {
     )
 }
 
+/// Where every candidate weighed would stand, as columns: the ways the
+/// Sentry and the House keep clear of.
+fn sites_of(evaluated: &[Candidate]) -> Vec<[i32; 2]> {
+    evaluated
+        .iter()
+        .map(|candidate| [candidate.place[0], candidate.place[1]])
+        .collect()
+}
+
 /// The round's why once its own plan is taken: the composition's, then the
-/// guns', the network's and the pledge's, after the seed line, with last round's stones
+/// guns', the House's, the network's, the pledge's and the scans', after the
+/// seed line, with last round's stones
 /// said when they were not all known.
 fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
     let why = [
         crate::guns::guns_why(&round.guns),
+        crate::house::house_why(&round.house),
         crate::network::network_why(&round.network),
         crate::surety::surety_why(&round.surety),
+        crate::house::scan_why(&round.scan),
     ]
     .into_iter()
     .flatten()
@@ -2113,7 +2228,7 @@ fn submit(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> bool {
 /// The steps the round's cards may have written, each with its card's name
 /// and why ([`crate::draft::Written`]): the composition's, named by the claim
 /// each came from, then the guns', the network's and the pledge's when the
-/// round took them. A repair may take a goal back out, and the network writes the core's
+/// round took them, the House's and the scans'. A repair may take a goal back out, and the network writes the core's
 /// visit, the partner's or both, so a step listed here is a part only where
 /// the final text holds it ([`crate::draft::drafted`]).
 ///
@@ -2184,6 +2299,33 @@ fn written(
             card: card.clone(),
             line,
         });
+    }
+    if let (crate::HouseRound::Written { line: studied, .. }, Some(line)) =
+        (&round.house, crate::house::house_why(&round.house))
+    {
+        let card = cards
+            .houses
+            .iter()
+            .find(|card| card.line == *studied)
+            .ok_or(Undrafted::NoCard)?;
+        out.push(Written {
+            label: String::from(crate::house::RAISE_HOUSE),
+            card: card.card.clone(),
+            line,
+        });
+    }
+    if let (crate::ScanRound::Written { stakes }, Some(card), Some(line)) = (
+        &round.scan,
+        &cards.scan_card,
+        crate::house::scan_why(&round.scan),
+    ) {
+        for stake in stakes {
+            out.push(Written {
+                label: crate::house::scan_label(stake),
+                card: card.clone(),
+                line: line.clone(),
+            });
+        }
     }
     Ok(out)
 }

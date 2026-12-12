@@ -31,6 +31,7 @@ const SOURCES: &[&str] = &[
     "src/draft.rs",
     "src/easy.rs",
     "src/guns.rs",
+    "src/house.rs",
     "src/lib.rs",
     "src/network.rs",
     "src/playbook.rs",
@@ -438,6 +439,18 @@ const KEPT_FALLBACKS: &[(&str, &str, usize, &str)] = &[
         "let index = token.parse::<usize>().ok()?;",
         1,
         "RFC 6901: an array token that is not an index names nothing",
+    ),
+    (
+        "src/easy.rs",
+        "(spire.as_ref(), sentry, house.as_ref().ok()),",
+        1,
+        "the House's reason not to build is the round's, kept beside it          (`crate::house::funded`); composing funds only a House to build",
+    ),
+    (
+        "src/house.rs",
+        "if let Ok(stake) = stake_for(situation, tuning, card) {",
+        1,
+        "the round tells the first card's reason, in the doctrine's order; a later          card is read only for a House the first did not place",
     ),
     (
         "src/safe.rs",

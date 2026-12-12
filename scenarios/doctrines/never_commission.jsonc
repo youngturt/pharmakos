@@ -39,17 +39,25 @@
       "guns": [
         {"machine": "core", "rotes": [
           {"grade": "UNKEYED", "rote": "core.basic"},
-          {"grade": "VOUCHED", "rote": "core.kin"}
+          {"grade": "VOUCHED", "rote": "core.stand_down"},
+          {"grade": "VOUCHED", "rote": "core.armed"}
         ]},
         {"machine": "autocannon", "rotes": [
           {"grade": "UNKEYED", "rote": "autocannon.basic"},
-          {"grade": "VOUCHED", "rote": "autocannon.kin"}
+          {"grade": "VOUCHED", "rote": "autocannon.stand_down"},
+          {"grade": "VOUCHED", "rote": "autocannon.armed"}
         ]},
         {"machine": "mortar", "rotes": [
           {"grade": "UNKEYED", "rote": "mortar.basic"},
-          {"grade": "VOUCHED", "rote": "mortar.kin"}
+          {"grade": "VOUCHED", "rote": "mortar.stand_down"},
+          {"grade": "VOUCHED", "rote": "mortar.armed"}
         ]}
       ]
-    }}}
+    }}},
+    {"label": "prove after own fire", "when": {"own_fire": {"hits": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
+      "site": {"kind": "QUIETEST_VOUCHED"},
+      "line": "JUDGEMENT"
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
   ]
 }
