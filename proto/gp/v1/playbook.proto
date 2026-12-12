@@ -528,7 +528,7 @@ message KinTagRow {
 
   // Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names
   // stay out of the package scope. Unspecified is no setting, which the
-  // Ledger refuses on a row (`E0101`) and reads as "leave it off" in
+  // Ledger refuses on a row (`E0111`) and reads as "leave it off" in
   // `InitialSettings`.
   enum Tagging {
     TAGGING_UNSPECIFIED = 0;

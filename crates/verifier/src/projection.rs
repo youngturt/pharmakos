@@ -29,6 +29,7 @@
 //! | A `wall` target (S2) | its box's voxels, at most, at `structures.wall_cost_per_voxel` | none |
 //! | A `cable` target (S4's slice 3) | once a route for each pair of Stakes it joins, nothing for a cable the frozen snapshot holds as whole, otherwise every column of the run, at most `4r + 1` for each holder that names it, at `structures.cable_cost_per_voxel` (below, "A cable's run"); a target whose ends the snapshot does not place as the seat's own, the most columns a run is laid on inside one holding ([`Prices::cable_run_most`]) | none |
 //! | A Defend mandate's `picket_scouts` (S2) | as Survey's scouts | as Survey's scouts |
+//! | The kin tag on an ordered scout (M5's `study1k`), where the seat holds it | that many `units.kin_tag_cost_dollars`: a certain spend where the deploy's `initial` or the visit's last `set_kin_tag` row sets it on, none where it sets it off, and a possible one where the visit says nothing of a beacon whose setting the snapshot does not carry | none: the part draws nothing |
 //! | An Attack mandate with `breach_allowed` (S2) | one `structures.demolition_charge_cost_dollars` a launch, as a possible order only | none |
 //!
 //! Scouts are the one unit a playbook **orders**: spec section 6's Survey row
@@ -123,8 +124,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::{
-    BuildTarget, InterfaceStep, MandateSettings, Playbook, Step, beacon_ref, interface_row,
-    mandate_settings, step,
+    BuildTarget, InterfaceStep, Licence, MandateSettings, Playbook, Step, beacon_ref,
+    interface_row, kin_tag_row, mandate_settings, step,
 };
 use pharmakos_sim::knowledge::SeatEconomy;
 use pharmakos_sim::math::quantity::{Kw, Money};
@@ -372,6 +373,7 @@ pub struct Prices {
     cable_voxel: Money,
     cable_run_most: i64,
     charge: Money,
+    kin_tag: Money,
 }
 
 impl Prices {
@@ -484,7 +486,19 @@ impl Prices {
                     value: structures.resonance_spire_sphere_bonus_voxels,
                 })?,
             charge: Money::new(i64::from(structures.demolition_charge_cost_dollars)),
+            // The sim's own reading of the row, which refuses a free part.
+            kin_tag: rules.kin_tag_cost(),
         })
+    }
+
+    /// The kin tag on one unit (`units.kin_tag_cost_dollars`; M5's
+    /// `study1k`): a part, which draws nothing.
+    #[must_use]
+    pub const fn kin_tag(&self) -> Cost {
+        Cost {
+            spend: self.kin_tag,
+            draw: Kw::ZERO,
+        }
     }
 
     /// A placed beacon: its price, and no draw.
@@ -783,13 +797,18 @@ fn orders(
     match entry.kind.as_ref() {
         Some(step::Kind::PlaceBeacon(place)) => {
             // A new beacon fields nothing yet, so everything its initial
-            // settings order is new.
+            // settings order is new. Its kin-tag setting starts off, so only
+            // its own `initial` can turn it on.
+            let tagging = match place.initial.as_ref() {
+                Some(initial) => Tagging::of(scope, Some(initial.kin_tag)),
+                None => Tagging::Off,
+            };
             let initial = match place
                 .initial
                 .as_ref()
                 .and_then(|initial| initial.mandate.as_ref())
             {
-                Some(settings) => settings_tally(settings, prices, cables)?,
+                Some(settings) => settings_tally(settings, prices, cables, tagging)?,
                 None => Orders::default(),
             };
             Ok(Orders {
@@ -799,10 +818,25 @@ fn orders(
         }
         Some(step::Kind::Interface(visit)) => {
             let mut found = Orders::default();
+            // The visit's last kin-tag row is the setting its beacon holds
+            // when the visit ends, which is when the scouts it orders begin
+            // to be made; with none, the setting is the beacon's own, which
+            // the snapshot does not carry.
+            let tagging = Tagging::of(
+                scope,
+                visit
+                    .rows
+                    .iter()
+                    .rev()
+                    .find_map(|row| match row.row.as_ref() {
+                        Some(interface_row::Row::SetKinTag(kin_tag)) => Some(kin_tag.tagging),
+                        _ => None,
+                    }),
+            );
             for row in &visit.rows {
                 match row.row.as_ref() {
                     Some(interface_row::Row::SetMandate(settings)) => {
-                        let ordered = settings_tally(settings, prices, cables)?;
+                        let ordered = settings_tally(settings, prices, cables, tagging)?;
                         if is_a_switch(visit, settings, scope) {
                             found.adds = found.adds.plus(ordered.adds)?;
                             found.at_most = found.at_most.plus(ordered.at_most)?;
@@ -813,7 +847,7 @@ fn orders(
                     Some(interface_row::Row::SetMandateSettings(settings)) => {
                         found.at_most = found
                             .at_most
-                            .plus(settings_tally(settings, prices, cables)?.upper()?)?;
+                            .plus(settings_tally(settings, prices, cables, tagging)?.upper()?)?;
                     }
                     Some(interface_row::Row::AddBuildTarget(add)) => {
                         if let Some(target) = add.target.as_ref() {
@@ -831,8 +865,8 @@ fn orders(
                         | interface_row::Row::Recycle(_)
                         | interface_row::Row::RemoveBuildTarget(_)
                         // The kin tag's part is paid with each unit a
-                        // beacon makes, and the projection counts no unit
-                        // (M5's `study1k`).
+                        // beacon makes: priced with the scouts the visit
+                        // orders ([`Tagging`]), and nothing of its own.
                         | interface_row::Row::SetKinTag(_)
                         // Installing a rote buys nothing: the cards are data.
                         | interface_row::Row::InstallRote(_)
@@ -882,11 +916,67 @@ fn is_a_switch(visit: &InterfaceStep, settings: &MandateSettings, scope: &Scope)
     known.mandate != writ
 }
 
-/// What a settings block orders: its Build targets, or its scouts.
+/// Whether the scouts an order fields carry the kin tag (M5's `study1k`):
+/// a beacon makes a tagged unit while its setting is on and its seat holds
+/// the tag, and each pays for the part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tagging {
+    /// They do not: the seat does not hold the tag, or the setting is off.
+    Off,
+    /// They do: the playbook sets the setting on.
+    On,
+    /// They may: the seat holds the tag, and the setting is the beacon's
+    /// own, which the snapshot does not carry.
+    Unknown,
+}
+
+impl Tagging {
+    /// The tagging of a beacon whose setting `written` says (`None`: the
+    /// playbook says nothing of it), for a seat that holds the tag or not.
+    /// An unset or unknown value is refused elsewhere (`E0111`, `E0018`)
+    /// and, like the sim's initial setting, writes nothing.
+    fn of(scope: &Scope, written: Option<i32>) -> Tagging {
+        if !scope.holds(Licence::KinTag) {
+            return Tagging::Off;
+        }
+        match written.map(kin_tag_row::Tagging::try_from) {
+            None => Tagging::Unknown,
+            Some(Ok(kin_tag_row::Tagging::On)) => Tagging::On,
+            Some(Ok(kin_tag_row::Tagging::Off | kin_tag_row::Tagging::Unspecified) | Err(_)) => {
+                Tagging::Off
+            }
+        }
+    }
+}
+
+/// `count` scouts at `tagging`: each at its price, and each tagged one's
+/// part with it, certain or possible as the tagging is.
+fn scouts(prices: &Prices, count: u32, tagging: Tagging) -> Result<Orders, ProjectionError> {
+    let plain = Tally::times(prices.scout(), count);
+    let part = Tally::times(prices.kin_tag(), count);
+    Ok(match tagging {
+        Tagging::Off => Orders {
+            adds: plain,
+            at_most: Tally::ZERO,
+        },
+        Tagging::On => Orders {
+            adds: plain.plus(part)?,
+            at_most: Tally::ZERO,
+        },
+        Tagging::Unknown => Orders {
+            adds: plain,
+            at_most: part,
+        },
+    })
+}
+
+/// What a settings block orders: its Build targets, or its scouts, with the
+/// kin tag's part on each scout as `tagging` says.
 fn settings_tally(
     settings: &MandateSettings,
     prices: &Prices,
     cables: &mut Cables<'_>,
+    tagging: Tagging,
 ) -> Result<Orders, ProjectionError> {
     let ordered = |adds: Tally| Orders {
         adds,
@@ -903,13 +993,13 @@ fn settings_tally(
         // An omitted count orders no scout, and neither does a written 0
         // (decisions-log item 184 (3)).
         Some(mandate_settings::Mandate::Survey(survey)) => match survey.scout_count {
-            Some(scouts) => Ok(ordered(Tally::times(prices.scout(), scouts))),
+            Some(count) => scouts(prices, count, tagging),
             None => Ok(ordered(Tally::ZERO)),
         },
         // S2's picket (decision 13): the count is a setting, as Survey's is,
         // so the scouts it orders are priced as Survey's are.
         Some(mandate_settings::Mandate::Defend(defend)) => match defend.picket_scouts {
-            Some(pickets) => Ok(ordered(Tally::times(prices.scout(), pickets))),
+            Some(pickets) => scouts(prices, pickets, tagging),
             None => Ok(ordered(Tally::ZERO)),
         },
         // S2's demolition charge (decision 9): a raider of an Attack beacon
@@ -1601,6 +1691,81 @@ mod tests {
             Err(pharmakos_sim::rules::RulesError::MissingBlock(
                 "units.scout"
             ))
+        );
+    }
+
+    /// The kin tag's part on each ordered scout (M5's `study1k`; the review
+    /// of its pull request): certain where the deploy or the visit sets the
+    /// tag on, possible where the visit says nothing and the seat holds it,
+    /// and nothing where the seat does not hold it or the setting is off.
+    #[test]
+    fn the_kin_tag_is_priced_on_each_ordered_scout() {
+        let orders = |route: &str, held: bool| {
+            let text = format!(
+                r#"{{"schema_version":{{"major":1}},"kind":"PLAYBOOK","meta":{{"title":"t","author_kind":"HUMAN"}},"declarative":{{"route":[{route}]}},"fallback":{{"hold":{{"at":{{"safest":{{}}}}}}}}}}"#
+            );
+            let playbook: Playbook =
+                pharmakos_proto::json::decode(&text).expect("the playbook decodes");
+            let scope = if held {
+                scope()
+                    .with_licence(pharmakos_proto::gp::v1::Licence::KinTag)
+                    .expect("the licence joins the snapshot")
+            } else {
+                scope()
+            };
+            let route = &playbook.declarative.as_ref().expect("a route").route;
+            let found = route_orders(route, &prices(), &scope);
+            assert_eq!(found.refused, None);
+            *found.steps.first().expect("the route orders one step")
+        };
+        let part = i128::from(prices().kin_tag().spend.raw()) * 4;
+        assert!(part > 0);
+
+        let placed = |tagging: &str| {
+            format!(
+                r#"{{"label":"p","place_beacon":{{"at":{{"voxel":{{"x":1,"y":1,"z":0}}}},"initial":{{"mandate":{{"survey":{{"scout_count":4}}}}{tagging}}}}}}}"#
+            )
+        };
+        let plain = orders(&placed(""), true);
+        let on = orders(&placed(r#","kin_tag":"ON""#), true);
+        let unheld = orders(&placed(r#","kin_tag":"ON""#), false);
+        assert_eq!(
+            on.adds.spend - plain.adds.spend,
+            part,
+            "the deploy sets it on"
+        );
+        assert_eq!(on.at_most, plain.at_most);
+        assert_eq!(unheld, plain, "a seat that does not hold the tag buys none");
+
+        let visit = |rows: &str| {
+            format!(
+                r#"{{"label":"v","interface":{{"beacon":{{"beacon_id":"b_00"}},"rows":[{rows}]}}}}"#
+            )
+        };
+        let survey = r#"{"set_mandate":{"survey":{"scout_count":4}}}"#;
+        let silent = orders(&visit(survey), true);
+        let silent_unheld = orders(&visit(survey), false);
+        assert_eq!(
+            silent.upper().expect("sums").spend - silent_unheld.upper().expect("sums").spend,
+            part,
+            "a visit that says nothing may buy the part"
+        );
+        assert_eq!(silent.adds, silent_unheld.adds, "but never certainly");
+        let off = orders(
+            &visit(&format!(
+                r#"{{"set_kin_tag":{{"tagging":"OFF"}}}},{survey}"#
+            )),
+            true,
+        );
+        assert_eq!(off, silent_unheld, "a visit that sets it off buys none");
+        let set_on = orders(
+            &visit(&format!(r#"{survey},{{"set_kin_tag":{{"tagging":"ON"}}}}"#)),
+            true,
+        );
+        assert_eq!(
+            set_on.upper().expect("sums").spend - silent_unheld.upper().expect("sums").spend,
+            part,
+            "the visit's last kin-tag row is the setting its scouts are made under"
         );
     }
 }

@@ -3304,7 +3304,9 @@ impl World {
     ///
     /// `None` when the seat has used its share of [`UNIT_TABLE_ROOM`], which
     /// the Quartermaster reports by charging nothing rather than growing a
-    /// column inside a tick.
+    /// column inside a tick; and `None` for a commander asked for with the
+    /// tag, which no beacon makes (a commander is never bought, and a
+    /// restore refuses a tagged one: [`crate::snapshot::SnapshotError`]).
     pub(crate) fn fabricate(
         &mut self,
         seat: SeatId,
@@ -3312,6 +3314,9 @@ impl World {
         kind: UnitKind,
         tagged: bool,
     ) -> Option<UnitId> {
+        if tagged && kind == UnitKind::Commander {
+            return None;
+        }
         let row = self.beacons.row_of(beacon).ok()?;
         let at = self.beacons.positions().get(row.index()).copied()?;
         if self.units_held_by(seat) >= self.unit_room_of(seat) {
@@ -3321,7 +3326,17 @@ impl World {
         let ready_at = self.armed_ready_at(self.rules.unit(kind).weapon);
         let placed = self
             .units
-            .place(self.unit_limit, seat, kind, at, at, hp, beacon, ready_at)
+            .place(
+                self.unit_limit,
+                seat,
+                kind,
+                at,
+                at,
+                hp,
+                beacon,
+                ready_at,
+                tagged,
+            )
             .ok()?;
         let id = placed.id;
         let unit = id.row().ok()?;
@@ -3334,9 +3349,6 @@ impl World {
         }
         self.router.request(unit.raw());
         self.placed_since_broadphase.push(unit);
-        if tagged && let Some(slot) = self.units.kin_tags_mut().get_mut(unit.index()) {
-            *slot = true;
-        }
         let tick = self.tick;
         let value = crate::events::Fabricated { kind, tagged }.encode();
         self.emit(

@@ -399,7 +399,9 @@ impl UnitTable {
     /// `home` is the beacon whose fabricator produced it — the one whose
     /// mandate it follows, even outside the sphere, and the one whose dormancy
     /// powers it down (spec section 5). [`BeaconId::NONE`] is harness
-    /// scaffolding only: see [`UnitTable::homes`].
+    /// scaffolding only: see [`UnitTable::homes`]. `tagged` is whether it
+    /// carries the kin tag ([`UnitTable::kin_tags`]), written with the rest of
+    /// the row, so a unit is tagged as it is made or never.
     #[allow(
         clippy::too_many_arguments,
         reason = "one argument per column of the SoA table, named at every call site; a struct here would be `UnitColumns` with a length of one, which is the shape `restore` already has for the bulk case"
@@ -418,6 +420,7 @@ impl UnitTable {
         hp: Hp,
         home: BeaconId,
         ready_at: u32,
+        tagged: bool,
     ) -> Result<Placed<UnitId>, TableFull> {
         let at = self.vacancy(room)?;
         let id = UnitId::of(at.row, at.generation);
@@ -434,7 +437,7 @@ impl UnitTable {
         put(&mut self.busy_until, row, NO_WORK);
         put(&mut self.arms, row, Arms::ready_at(ready_at));
         put(&mut self.retreat, row, BeaconId::NONE);
-        put(&mut self.kin_tag, row, false);
+        put(&mut self.kin_tag, row, tagged);
         put(&mut self.free, row, false);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`, so the
@@ -462,8 +465,19 @@ impl UnitTable {
         hp: Hp,
         home: BeaconId,
     ) -> Result<UnitId, TableFull> {
-        self.place(crate::ids::ROOM_LIMIT, seat, kind, pos, dest, hp, home, 0)
-            .map(|placed| placed.id)
+        // A unit made at generation is never tagged: no beacon has a setting yet.
+        self.place(
+            crate::ids::ROOM_LIMIT,
+            seat,
+            kind,
+            pos,
+            dest,
+            hp,
+            home,
+            0,
+            false,
+        )
+        .map(|placed| placed.id)
     }
 
     /// Free `row`: its unit has died and its death has settled. The row
@@ -739,12 +753,6 @@ impl UnitTable {
     #[must_use]
     pub fn kin_tags(&self) -> &[bool] {
         &self.kin_tag
-    }
-
-    /// Mutable kin-tag column: the fabricator's one write, as the unit is
-    /// made ([`crate::world::World::fabricate`]).
-    pub fn kin_tags_mut(&mut self) -> &mut [bool] {
-        &mut self.kin_tag
     }
 
     /// Replace the whole table from the columns of a restored snapshot.

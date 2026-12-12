@@ -1194,7 +1194,7 @@ fn initial_parts(
         let lead = if after_mandate == ", at " { ", " } else { "; " };
         sentence.push(cat!(
             lead,
-            "with its kin tag ",
+            s::INITIAL_KIN_TAG,
             kin_tag_chip(initial.kin_tag, at(initial_at, "kin_tag"))
         ));
     }

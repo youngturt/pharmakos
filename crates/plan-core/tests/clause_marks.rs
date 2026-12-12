@@ -214,3 +214,27 @@ fn a_priority_with_no_mandate_keeps_its_comma() {
     );
     assert!(!said.contains(';'), "{said:?}");
 }
+
+/// A kin-tag row and a new beacon's kin-tag setting render, each as its word
+/// in a chip, on and off alike (M5's `study1k`; the review of its pull
+/// request: a choice with no words refused the whole rendering).
+#[test]
+fn a_kin_tag_renders_as_a_row_and_as_an_initial_setting() {
+    for (tagging, word) in [("ON", s::KIN_TAG_ON), ("OFF", s::KIN_TAG_OFF)] {
+        let row = prose(&visit(&format!(
+            r#"[{{"set_kin_tag":{{"tagging":"{tagging}"}}}}]"#
+        )));
+        assert!(
+            row.contains(&format!("{} {word}", s::ROW_SET_KIN_TAG)),
+            "{row:?}"
+        );
+        let placed = prose(&format!(
+            r#"[{{"label":"p","place_beacon":{{"at":{{"voxel":{{"x":1,"y":1,"z":0}}}},
+                "initial":{{"priority":"HIGH","kin_tag":"{tagging}"}}}}}}]"#
+        ));
+        assert!(
+            placed.contains(&format!("{}{word}", s::INITIAL_KIN_TAG)),
+            "{placed:?}"
+        );
+    }
+}

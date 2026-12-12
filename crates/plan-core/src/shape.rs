@@ -696,6 +696,14 @@ pub fn choice_title(full_name: &str, value: &str) -> Option<&'static str> {
             "KNOWN_WITHIN" => Some(s::CHOICE_KNOWN_WITHIN),
             _ => None,
         },
+        _ => setting_title(full_name, value),
+    }
+}
+
+/// [`choice_title`] for the enums of a mandate's settings and of a visit's
+/// rows.
+fn setting_title(full_name: &str, value: &str) -> Option<&'static str> {
+    match full_name {
         "gp.v1.MandateSettings.Roe" => match value {
             "HOLD_FIRE" => Some(s::CHOICE_HOLD_FIRE),
             "RETURN_FIRE" => Some(s::CHOICE_RETURN_FIRE),
@@ -742,13 +750,18 @@ pub fn choice_title(full_name: &str, value: &str) -> Option<&'static str> {
             "HIGH" => Some(s::PRIORITY_HIGH),
             _ => None,
         },
+        "gp.v1.KinTagRow.Tagging" => match value {
+            "ON" => Some(s::KIN_TAG_ON),
+            "OFF" => Some(s::KIN_TAG_OFF),
+            _ => None,
+        },
         _ => None,
     }
 }
 
 /// Every enum a chip or a vocabulary parameter offers as a choice: the ones
 /// [`choice_title`] has words for, which `tests` hold to the schema.
-pub const CHOICE_ENUMS: [&str; 13] = [
+pub const CHOICE_ENUMS: [&str; 14] = [
     "gp.v1.IntCompare.Op",
     "gp.v1.CmdrHpPct.Cmp",
     "gp.v1.BeaconUnitsByRole.Role",
@@ -762,6 +775,7 @@ pub const CHOICE_ENUMS: [&str; 13] = [
     "gp.v1.MineSettings.SeamChoice",
     "gp.v1.MoveStep.Pace",
     "gp.v1.InterfaceRow.QuartermasterPriority",
+    "gp.v1.KinTagRow.Tagging",
 ];
 
 /// The arms of a `gp.v1.BeaconRef`.

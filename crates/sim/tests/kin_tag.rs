@@ -24,6 +24,7 @@ use pharmakos_sim::events::{Event, EventKind, Fabricated};
 use pharmakos_sim::holdfast::{FirstRound, Press};
 use pharmakos_sim::interpreter::{StepFailed, StepFailure};
 use pharmakos_sim::math::fixed::Fx;
+use pharmakos_sim::math::quantity::Damage;
 use pharmakos_sim::math::quantity::{Hp, Money};
 use pharmakos_sim::rote::{Act, Card, Machine, Reading, Shot};
 use pharmakos_sim::runner::{MatchSettings, Runner};
@@ -32,7 +33,9 @@ use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
 };
-use pharmakos_sim::{Plan, Purchase, RulesError, RulesTable, World, WorldConfig};
+use pharmakos_sim::{
+    DamageOrder, DamageTarget, Plan, Purchase, RulesError, RulesTable, World, WorldConfig,
+};
 use std::path::PathBuf;
 
 const SEED: u64 = 0x00F1_2E00_C0DE_0006;
@@ -385,10 +388,8 @@ fn guarded(vouch: bool) -> (World, BeaconId, [Fx; 3]) {
             act: Act::Fire(Shot::RAW),
         },
     ];
-    let raw = [cards[1]];
-    let installed: &[Card] = if vouch { &cards } else { &raw };
     world
-        .install_rote(home, Machine::Structure(StructureKind::Sentry), installed)
+        .install_rote(home, Machine::Structure(StructureKind::Sentry), &cards)
         .expect("the rote installs");
     if vouch {
         assert!(world.press_directly(home, Press::Vouch));
@@ -482,8 +483,9 @@ fn a_tagged_friend_is_put_no_challenge() {
     assert!(challenged_plain, "the untagged friend was challenged");
 }
 
-/// Below Vouched the tag means nothing: a raw Sentry's motion card fires on
-/// a tagged friend as on any other.
+/// Below Vouched the tag means nothing: the same rote at an Unkeyed Stake
+/// skips its answered card, so its motion card fires on a tagged friend as
+/// on any other.
 #[test]
 fn an_unkeyed_sentry_reads_nothing_of_the_tag() {
     let (mut world, home, here) = guarded(false);
@@ -514,6 +516,13 @@ fn the_tags_are_hashed_and_round_trip_through_the_snapshot() {
         .expect("a scout");
     let fielded = world.state_hash();
     assert!(tagged(&world, unit));
+    // No beacon makes a commander, tagged least of all: the press refuses
+    // one, and writes nothing.
+    assert_eq!(
+        world.field_kin_unit(SEAT, home, UnitKind::Commander, ground(&world, at, 4, 4)),
+        None
+    );
+    assert_eq!(world.state_hash(), fielded);
     assert_ne!(plain, set);
 
     let mut file = Snapshot::capture(&world).expect("between ticks");
@@ -570,13 +579,70 @@ fn a_restore_refuses_a_tag_no_run_could_put() {
         .expect("the scout");
     not_a_flag.unit_kin_tag[scout] = 2;
     assert!(restores(&not_a_flag).is_err(), "a flag is 0 or 1");
+}
 
-    if let Some(free) = good.beacon_free.iter().position(|free| *free == 1) {
-        let mut on_a_free_row = good.clone();
-        on_a_free_row.beacon_kin_tag[free] = 1;
-        assert_eq!(
-            restores(&on_a_free_row),
-            Err(SnapshotError::OutOfRange("beacon_kin_tag"))
-        );
+/// A freed row holds no tag: a beacon and a unit that fell, settled by a
+/// tick, leave rows a restore refuses a tag on (the review of the pull
+/// request: a test that read only a fresh world never had a free row).
+#[test]
+fn a_restore_refuses_a_tag_on_a_freed_row() {
+    let mut world = world();
+    let home = core(&world, SEAT);
+    let at = beacon_at(&world, home);
+    let post = world
+        .place_beacon_directly(
+            SEAT,
+            ground(&world, at, 8, 0),
+            MandateKind::Build,
+            PRIORITY_NORMAL,
+        )
+        .expect("a beacon");
+    let scout = world
+        .field_unit(SEAT, home, UnitKind::Scout, ground(&world, at, 3, 3))
+        .expect("a scout");
+    let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+    for target in [DamageTarget::Beacon(post), DamageTarget::Unit(scout)] {
+        runner
+            .world_mut()
+            .request_damage(DamageOrder {
+                target,
+                amount: Damage::new(1_000_000).expect("an amount"),
+                by: SeatId::NEUTRAL,
+                source: None,
+            })
+            .expect("the order is filed");
     }
+    assert_eq!(runner.begin_push(), Ok(true));
+    for _ in 0..4 {
+        runner.step().expect("the tick runs");
+        runner.clear_events();
+    }
+    let good = Snapshot::capture(runner.world()).expect("between ticks");
+    let restores = |file: &Snapshot| {
+        let mut fresh = Runner::new(self::world()).unwrap_or_else(|error| panic!("{error}"));
+        fresh.restore(file)
+    };
+    assert_eq!(restores(&good), Ok(()));
+    let beacon_row = good
+        .beacon_free
+        .iter()
+        .position(|free| *free == 1)
+        .expect("the fallen beacon's row is free");
+    let unit_row = good
+        .unit_free
+        .iter()
+        .position(|free| *free == 1)
+        .expect("the fallen scout's row is free");
+    let mut on_a_free_beacon = good.clone();
+    on_a_free_beacon.beacon_kin_tag[beacon_row] = 1;
+    assert_eq!(
+        restores(&on_a_free_beacon),
+        Err(SnapshotError::OutOfRange("beacon_kin_tag"))
+    );
+    let mut on_a_free_unit = good.clone();
+    on_a_free_unit.unit_kin_tag[unit_row] = 1;
+    assert_eq!(
+        restores(&on_a_free_unit),
+        Err(SnapshotError::OutOfRange("unit_kin_tag"))
+    );
 }

@@ -1770,13 +1770,6 @@ fn compile_switch_settings(
     Ok(row.writes().then(|| Box::new(row)))
 }
 
-/// A Quartermaster priority's wire value, refused when it is one this build
-/// does not name.
-///
-/// An out-of-range value used to fall back to `0`, which is
-/// `QUARTERMASTER_PRIORITY_UNSPECIFIED` — so a row this build could not read
-/// still paid `set_priority_ms` and reported a commit, for a priority nobody
-/// asked for.
 /// A kin-tag setting's wire value (`gp.v1.KinTagRow.Tagging`): on or off,
 /// and an unset or unknown value refused under `field`.
 fn compile_kin_tag(field: &'static str, tagging: i32) -> Result<bool, PlanError> {
@@ -1791,6 +1784,13 @@ fn compile_kin_tag(field: &'static str, tagging: i32) -> Result<bool, PlanError>
     }
 }
 
+/// A Quartermaster priority's wire value, refused when it is one this build
+/// does not name.
+///
+/// An out-of-range value used to fall back to `0`, which is
+/// `QUARTERMASTER_PRIORITY_UNSPECIFIED` — so a row this build could not read
+/// still paid `set_priority_ms` and reported a commit, for a priority nobody
+/// asked for.
 fn compile_priority(priority: i32) -> Result<u8, PlanError> {
     let unknown = PlanError::UnknownEnum {
         field: "set_priority",

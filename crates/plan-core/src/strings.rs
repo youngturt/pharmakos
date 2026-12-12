@@ -440,6 +440,9 @@ pub const KIN_TAG_OFF: &str = "off";
 /// `KinTagRow.Tagging.TAGGING_UNSPECIFIED`, or a value the schema does not
 /// name.
 pub const KIN_TAG_UNSET: &str = "unset";
+/// A new beacon's initial kin-tag setting, before its chip: "…, with its
+/// kin tag on".
+pub const INITIAL_KIN_TAG: &str = "with its kin tag ";
 
 // --- Conditions -------------------------------------------------------------
 

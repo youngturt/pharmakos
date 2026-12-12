@@ -571,7 +571,7 @@ pub struct KinTagRow {
 pub mod kin_tag_row {
     /// Nested, as `InterfaceRow.QuartermasterPriority` is, so the bare names
     /// stay out of the package scope. Unspecified is no setting, which the
-    /// Ledger refuses on a row (`E0101`) and reads as "leave it off" in
+    /// Ledger refuses on a row (`E0111`) and reads as "leave it off" in
     /// `InitialSettings`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
