@@ -288,6 +288,59 @@ fn slice_threes_network_counts_agree_with_the_matchs_own_lines() {
     assert!(field(easy, "commissioned") >= 2, "{easy:?}");
     assert!(told("1", "stake_joined") >= 2, "{easy:?}");
     assert_eq!(field(easy, "never_joined"), 0, "{easy:?}");
+
+    study_holds_together(&tally, &["1", "2", "3"]);
+}
+
+/// M5's measures (decisions-log item 332) agree with the feed's own counts
+/// in the same tally: every seat listed, in order, and each line count the
+/// `study` member makes is the count of its kind on that seat's feed. A grant
+/// of the Resonance Spire is no alg, so the algs are at most the
+/// `licence_awarded` lines.
+fn study_holds_together(tally: &Json, rounds: &[&str]) {
+    let study = member(tally, "study");
+    assert_eq!(*member(study, "complete"), Json::Bool(true));
+    let Json::Array(seats) = member(study, "seats") else {
+        panic!("`seats` is not a list");
+    };
+    let listed: Vec<String> = seats.iter().map(|line| number(line, "seat")).collect();
+    let all: Vec<String> = (0..listed.len()).map(|seat| seat.to_string()).collect();
+    assert_eq!(listed, all, "every seat, in order");
+    for line in seats {
+        let seat = number(line, "seat");
+        let told = |event: &str| -> u64 {
+            rounds
+                .iter()
+                .filter_map(|round| count(tally, round, Some(&seat), event))
+                .map(|times| times.parse::<u64>().expect("a count"))
+                .sum()
+        };
+        let field = |key: &str| -> u64 { number(line, key).parse().expect("a count") };
+        for (key, event) in [
+            ("books_clean", "book_clean"),
+            ("countersigns", "stake_countersigned"),
+            ("benches_lost", "bench_lost"),
+            ("challenges_passed", "challenge_passed"),
+        ] {
+            assert_eq!(field(key), told(event), "seat {seat}: {key}");
+        }
+        assert_eq!(
+            field("own_fire_shots") + field("own_fire_blasts"),
+            told("own_fire"),
+            "seat {seat}"
+        );
+        assert!(field("challenges_kept") <= field("challenges_passed"));
+        let Json::Array(algs) = member(line, "algs") else {
+            panic!("`algs` is not a list");
+        };
+        let granted = u64::try_from(algs.len()).expect("a count");
+        assert!(granted <= told("licence_awarded"), "seat {seat}");
+        assert_eq!(
+            *member(line, "first_alg_round") == Json::Null,
+            algs.is_empty(),
+            "seat {seat}: a first round exactly when an alg was granted"
+        );
+    }
 }
 
 /// S4's slice 1's measures (decisions-log item 258) in a two-seat tally of

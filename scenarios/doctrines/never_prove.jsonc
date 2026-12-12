@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// never_prove.jsonc: Easy's doctrine with its Proving House card taken out, the AI
+// play harness's arm that measures whether proving pays (study.md, section 7;
+// decisions-log item 332). It never raises a House, so the Ledger grants it no
+// alg, and its guns keep their stood-down rotes once vouched, as Easy's do until
+// it holds arming. Its countersign card stays, as Easy's, and finds no bench to
+// scan. A scenario's built-in seat plays it by this file's path; nothing ships it.
+{
+  "schema_version": {"major": 1},
+  "id": "never_prove",
+  "title": "Easy, never proving",
+  "note": "The play harness arm with no Proving House card.",
+  "cards": [
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "what is worth the time", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
+        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
+        {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }},
+    {"label": "a home Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [
+        {"grade": "UNKEYED", "rote": "sentry.basic"},
+        {"grade": "VOUCHED", "rote": "sentry.kin"}
+      ]
+    }}},
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.stand_down"},
+          {"grade": "VOUCHED", "rote": "core.armed"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.stand_down"},
+          {"grade": "VOUCHED", "rote": "autocannon.armed"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.stand_down"},
+          {"grade": "VOUCHED", "rote": "mortar.armed"}
+        ]}
+      ]
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
+  ]
+}

@@ -39,6 +39,11 @@ const MATCH_UPS: &[&str] = &[
     BASTION,
     RAIDER,
     NETWORK,
+    NEVER_PROVE,
+    PROVE_EARLY,
+    PROVE_EARLY_HOME_VOUCHED,
+    PROVE_EARLY_WARM_START,
+    RAIDER_VS_PROVE_EARLY,
 ];
 
 /// Easy against each rung of the shipped ladder (S4's `ladder1`,
@@ -57,6 +62,14 @@ const NEVER_VOUCH: &str = "scenarios/arena/never-vouch.scenario.jsonc";
 
 /// Easy against its never-commission arm (decisions-log item 271).
 const NEVER_COMMISSION: &str = "scenarios/arena/never-commission.scenario.jsonc";
+
+/// M5's arms (decisions-log item 332): Easy against its never-prove arm, and
+/// the prove-early arm against it under each first-round setting.
+const NEVER_PROVE: &str = "scenarios/arena/never-prove.scenario.jsonc";
+const PROVE_EARLY: &str = "scenarios/arena/prove-early.scenario.jsonc";
+const PROVE_EARLY_HOME_VOUCHED: &str = "scenarios/arena/prove-early-home-vouched.scenario.jsonc";
+const PROVE_EARLY_WARM_START: &str = "scenarios/arena/prove-early-warm-start.scenario.jsonc";
+const RAIDER_VS_PROVE_EARLY: &str = "scenarios/arena/raider-vs-prove-early.scenario.jsonc";
 
 /// A nightly arm, which seats two contestants: Easy and the placeholder
 /// playbook.
@@ -488,24 +501,31 @@ fn arm_doctrine(name: &str) -> scenario::SeatDoctrine {
     }
 }
 
+/// A doctrine file's cards, canonical.
+fn doctrine_cards(path: &str) -> Vec<pharmakos_proto::json::Json> {
+    let read = pharmakos_plan_core::library::doctrine_file(&root().join(path))
+        .unwrap_or_else(|refused| panic!("{path}: {refused:?}"));
+    match read.canonical.get("cards") {
+        Some(pharmakos_proto::json::Json::Array(cards)) => cards.clone(),
+        other => panic!("{path}: cards, not {other:?}"),
+    }
+}
+
 /// Each arm is Easy's own doctrine less one card, by its label, so an arm's
 /// result measures that one card: the never-vouch arm lacks "trust the
-/// core" and the never-commission arm "the network", every other card as
-/// Easy's, in Easy's order.
+/// core", the never-commission arm "the network" and the never-prove arm
+/// "prove after own fire", every other card as Easy's, in Easy's order.
 #[test]
 fn each_arm_is_easys_doctrine_less_one_card() {
-    let cards = |path: &str| {
-        let read = pharmakos_plan_core::library::doctrine_file(&root().join(path))
-            .unwrap_or_else(|refused| panic!("{path}: {refused:?}"));
-        match read.canonical.get("cards") {
-            Some(pharmakos_proto::json::Json::Array(cards)) => cards.clone(),
-            other => panic!("{path}: cards, not {other:?}"),
-        }
-    };
+    let cards = doctrine_cards;
     let easy = cards("library/doctrines/easy.jsonc");
     for (arm, left_out) in [
         ("scenarios/doctrines/never_vouch.jsonc", "trust the core"),
         ("scenarios/doctrines/never_commission.jsonc", "the network"),
+        (
+            "scenarios/doctrines/never_prove.jsonc",
+            "prove after own fire",
+        ),
     ] {
         let less: Vec<_> = easy
             .iter()
@@ -517,6 +537,123 @@ fn each_arm_is_easys_doctrine_less_one_card() {
         assert_eq!(less.len() + 1, easy.len(), "Easy has one card {left_out:?}");
         assert_eq!(cards(arm), less, "{arm}");
     }
+}
+
+/// The prove-early arm is Easy's own doctrine with one card changed: its
+/// Proving House card reads `always` where Easy's waits for its own fire, and
+/// is labelled so (decisions-log item 332). Every other card is Easy's, in
+/// Easy's order.
+#[test]
+fn the_prove_early_arm_is_easys_doctrine_with_its_house_card_played_at_once() {
+    use pharmakos_proto::json::Json;
+    let label = |card: &Json| card.get("label").cloned();
+    let easy = doctrine_cards("library/doctrines/easy.jsonc");
+    let early = doctrine_cards("scenarios/doctrines/prove_early.jsonc");
+    assert_eq!(early.len(), easy.len());
+    let mut changed = 0;
+    for (theirs, ours) in easy.iter().zip(&early) {
+        if label(theirs) == Some(Json::String(String::from("prove after own fire"))) {
+            changed += 1;
+            assert_eq!(
+                label(ours),
+                Some(Json::String(String::from("prove from the start")))
+            );
+            assert_eq!(
+                ours.get("when"),
+                Some(&Json::Object(vec![(
+                    String::from("always"),
+                    Json::Object(Vec::new())
+                )]))
+            );
+            assert_eq!(ours.get("play"), theirs.get("play"), "the same House");
+        } else {
+            assert_eq!(ours, theirs);
+        }
+    }
+    assert_eq!(changed, 1, "Easy has one House card");
+}
+
+/// The prove-early arm raises a House, is granted an alg and counts its
+/// study in the arena's result, and the never-prove arm across the table is
+/// granted none (decisions-log item 332): one seed, each arm on each seat.
+#[test]
+fn the_arenas_result_counts_each_seats_study() {
+    let loaded = scenario::load(&root(), Path::new(PROVE_EARLY)).expect("a valid match-up");
+    let contestants = arena::contestants_of(&loaded).expect("two contestants");
+    let seeds = [Listed {
+        seed: 0x0102_0304_0506_0708,
+        line: 1,
+    }];
+    let result = arena::play_seeds(
+        &root(),
+        &loaded,
+        &contestants,
+        &seeds,
+        Operator::Easy,
+        "one seed",
+    )
+    .expect("the match-up plays");
+    assert_eq!(result.matches.len(), 2, "each arm on each seat");
+    for played in &result.matches {
+        assert!(played.study.complete, "no event dropped");
+        for (seat, contestant) in played.contestant_by_seat.iter().enumerate() {
+            let study = played
+                .study
+                .seats
+                .get(seat)
+                .unwrap_or_else(|| panic!("seat {seat}'s study"));
+            if *contestant == 0 {
+                assert!(study.houses > 0, "the prove-early arm raised a House");
+                assert!(
+                    study.first_alg_round().is_some(),
+                    "the prove-early arm was granted an alg: {study:?}"
+                );
+            } else {
+                assert_eq!(study.houses, 0, "the never-prove arm raised no House");
+                assert_eq!(study.first_alg_round(), None, "and was granted no alg");
+            }
+        }
+    }
+    let json = arena::render_json(&result).expect("the result as JSON");
+    assert!(json.contains("\"first_alg_round\": null"), "{json}");
+}
+
+/// A match-up's `first_round` key reaches the match: under Home vouched the
+/// founding Stake starts with a hand vouch, which Cold start, the rules
+/// table's own, does not give, and under Warm start every Stake is entered
+/// the moment it is driven, so the three matches' chains differ
+/// (decisions-log item 332; `holdfast.md`, section 13).
+#[test]
+fn a_match_ups_first_round_setting_is_the_matchs() {
+    let cold = scenario::load(&root(), Path::new(PROVE_EARLY)).expect("a valid match-up");
+    let warm =
+        scenario::load(&root(), Path::new(PROVE_EARLY_WARM_START)).expect("a valid match-up");
+    let home =
+        scenario::load(&root(), Path::new(PROVE_EARLY_HOME_VOUCHED)).expect("a valid match-up");
+    assert_eq!(cold.first_round, None, "the rules table's own");
+    assert_eq!(
+        warm.first_round,
+        Some(pharmakos_sim::holdfast::FirstRound::WarmStart)
+    );
+    assert_eq!(
+        home.first_round,
+        Some(pharmakos_sim::holdfast::FirstRound::HomeVouched)
+    );
+    let chain = |loaded: &scenario::Scenario| {
+        scenario::run::play(&root(), loaded)
+            .expect("the match-up plays")
+            .chain
+    };
+    assert_ne!(
+        chain(&cold),
+        chain(&home),
+        "the founding Stake's vouch is in the hashed state"
+    );
+    assert_ne!(
+        chain(&home),
+        chain(&warm),
+        "Warm start enters every driven Stake at once, which Home vouched leaves to the settlement"
+    );
 }
 
 /// The never-vouch arm presses no vouch, and Easy across the table does
@@ -581,7 +718,7 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
 
 /// A seat that plays a doctrine is named by it in both of the arena's
 /// writings (S4's plan, section 8.4): the JSON names the file and the
-/// doctrine as it was read (`pharmakos.arena-result.v2`), the text names the
+/// doctrine as it was read (`pharmakos.arena-result.v3`), the text names the
 /// file, and the seat that plays Easy's own names neither.
 #[test]
 fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
@@ -606,7 +743,7 @@ fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
     assert_eq!(
         read.get("format"),
         Some(&pharmakos_proto::json::Json::String(String::from(
-            "pharmakos.arena-result.v2"
+            "pharmakos.arena-result.v3"
         )))
     );
     let listed = match read.get("contestants") {

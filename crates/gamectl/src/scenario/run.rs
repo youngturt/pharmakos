@@ -270,7 +270,8 @@ pub struct Played {
     pub eliminated: Vec<Eliminated>,
     /// Every event the sim's bus reported, whole, with the round it was read
     /// in, for a run that kept them (`replay`'s, which the tally counts
-    /// values from; decisions-log item 258), and empty for every other run.
+    /// values from, decisions-log item 258, and the arena's, item 332), and
+    /// empty for every other run.
     pub kept: Vec<Kept>,
 }
 
@@ -533,9 +534,9 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         eliminated: Vec::new(),
         kept: Vec::new(),
     };
-    // The tally's replay counts what lines' values say, which the feed does
-    // not carry: it keeps the events whole.
-    if let Until::Rounds(..) = until {
+    // The tally's replay and the arena count what lines' values say, which
+    // the feed does not carry: they keep the events whole.
+    if matches!(until, Until::Rounds(..) | Until::MatchEnd(_, ToEnd::Arena)) {
         surface.keep_events();
     }
     let mut seen = 0_usize;
@@ -1029,7 +1030,7 @@ fn open(root: &Path, scenario: &Scenario, rules: RulesTable) -> Result<Surface, 
             match_settings: MatchSettings {
                 segment_lengths_ms: scenario.segment_lengths_ms.clone(),
                 round_limit: scenario.round_limit,
-                first_round: None,
+                first_round: scenario.first_round,
             },
         },
         library,

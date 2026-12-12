@@ -65,6 +65,13 @@ section collects what lands, and the next tag's own pull request renames it to t
   Build list.
 - **A doctrine holds up to 32 cards**, up from 16 (decisions-log item 331), so you can add cards
   to a copy of Easy or Network; a doctrine file may be up to 48 KiB.
+- **Experimental: study counted** (decisions-log item 332). `gamectl match tally`
+  (`pharmakos.match-tally.v5`) and each match of `gamectl arena --format json`
+  (`pharmakos.arena-result.v3`) count each seat's Proving Houses, the algs the Ledger granted and
+  the round of the first, proof and steps by line, clean books, countersigns, benches lost,
+  challenges passed and own fire. A scenario may name the first round's setting
+  (`first_round`), and the play harness's arms `never_prove` and `prove_early` and their
+  match-ups live under `scenarios/`.
 
 ## 0.4.0-m4
 

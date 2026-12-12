@@ -54,7 +54,7 @@
 //! # The result
 //!
 //! `--format text` (the default) is for a person; `--format json` is one
-//! document, `pharmakos.arena-result.v2`, a match per line. Two numberings
+//! document, `pharmakos.arena-result.v3`, a match per line. Two numberings
 //! run through it and each key says which it counts in: `contestant_by_seat`
 //! holds, at each seat's index, the contestant that sat there;
 //! `winning_contestants` and the standings count in contestants; `winners`,
@@ -77,9 +77,11 @@ use crate::scenario::run::{Ending, ToEnd, play_to_end_for};
 use crate::scenario::seeds::{self, Listed};
 use crate::scenario::{Scenario, Seat, SeatKind};
 use crate::strings;
+use crate::tally::study::{self, Study};
 
-/// The value of the result's `format` key. A new shape is a new string.
-pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v2";
+/// The value of the result's `format` key. A new shape is a new string: v3
+/// adds each match's `study` (decisions-log item 332).
+pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v3";
 
 /// What a contestant plays.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -152,6 +154,8 @@ pub struct MatchResult {
     pub launches: Vec<Vec<u32>>,
     /// How many hunts each seat filed and never launched, by seat.
     pub hunts_unlaunched: Vec<usize>,
+    /// What M5 measures, by seat ([`crate::tally::study`]).
+    pub study: Study,
 }
 
 /// One contestant's counts over every match.
@@ -427,6 +431,9 @@ fn play_one(
     };
     let launches = launches_by_seat(&played.events, ending.rounds, seated.len())?;
     let hunts_unlaunched = hunts_by_seat(&played.hunts, seated.len())?;
+    let seats = u32::try_from(seated.len())
+        .map_err(|_| Failure::internal("a match of more seats than a u32 counts"))?;
+    let study = study::study_of(&played.kept, seats, played.dropped)?;
     Ok(One {
         rules_hash: crate::verify::hex(&played.rules_hash.to_be_bytes()),
         fingerprints: played.fingerprints,
@@ -438,6 +445,7 @@ fn play_one(
             winning_contestants,
             launches,
             hunts_unlaunched,
+            study,
         },
     })
 }
@@ -531,10 +539,11 @@ fn match_json(played: &MatchResult) -> Json {
             numbers(&played.hunts_unlaunched),
         ),
         (String::from("audit"), Json::Array(audit)),
+        (String::from("study"), study::render(&played.study)),
     ])
 }
 
-/// The result as one JSON document, `pharmakos.arena-result.v2`: the header
+/// The result as one JSON document, `pharmakos.arena-result.v3`: the header
 /// keys, a contestant per line, a match per line and a standing per line, LF
 /// endings and a trailing newline, so a golden of it diffs match by match.
 ///
@@ -718,10 +727,20 @@ pub fn render_text(result: &ArenaResult) -> String {
                 )
             })
             .collect();
+        let first_algs: Vec<String> = played
+            .study
+            .seats
+            .iter()
+            .map(|seat| match seat.first_alg_round() {
+                Some(round) => format!("seat {} round {round}", seat.seat),
+                None => format!("seat {} none", seat.seat),
+            })
+            .collect();
         let _ = writeln!(
             out,
             "  {}  rotation {}, the seats holding contestants {}: {} after {} round(s), tick {}, \
-             won by {}; launches by round {}; hunts never launched by seat {}; the audit: {}",
+             won by {}; launches by round {}; hunts never launched by seat {}; the audit: {}; \
+             the first alg: {}",
             seeds::spell(played.seed),
             played.rotation,
             listed_of(&played.contestant_by_seat),
@@ -739,7 +758,8 @@ pub fn render_text(result: &ArenaResult) -> String {
                 String::from("no seat")
             } else {
                 audited.join(", ")
-            }
+            },
+            first_algs.join(", ")
         );
     }
     let standings: Vec<String> = result
@@ -803,6 +823,10 @@ mod tests {
             winning_contestants: winners.to_vec(),
             launches: vec![vec![0]; seats.len()],
             hunts_unlaunched: vec![0; seats.len()],
+            study: crate::tally::study::Study {
+                complete: true,
+                seats: Vec::new(),
+            },
         }
     }
 
@@ -944,7 +968,7 @@ mod tests {
         };
         let json = render_json(&result).expect("json");
         assert!(
-            json.contains("\"format\": \"pharmakos.arena-result.v2\""),
+            json.contains("\"format\": \"pharmakos.arena-result.v3\""),
             "{json}"
         );
         assert!(
