@@ -2783,6 +2783,11 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
         "a seat with no row for a line of study has held, entered and banked nothing on it: the sim writes the row with the line's first proof and reads a missing one as nothing (`enter_line`; M5's `study2`)",
     ),
     (
+        "knowledge.rs",
+        "let from = run.unwrap_or(0);",
+        "a Stake with no run row has never been online, and the sim starts its run at 0 the first tick it is (`count_runs`), so the estimate paces it from 0 as the sim would (M5's `study2`)",
+    ),
+    (
         "save.rs",
         "self.config.first_round.map_or(Json::Null, |setting| {",
         "a save writes a config with no first-round setting as `null`, the preset's own, which is what `None` means and what the reader reads back (S4's slice 2)",

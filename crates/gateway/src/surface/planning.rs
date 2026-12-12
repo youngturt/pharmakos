@@ -2578,12 +2578,6 @@ fn diagnostic_json(diagnostic: &pharmakos_proto::gp::api::v1::Diagnostic) -> Jso
     ])
 }
 
-/// A library rote's `gp.api.v1.VocabularyEntry`, with the grades it spares
-/// the seat's own at (`spares`; decisions-log item 299 (12)), rising, in the
-/// wire's spelling; and, for a seat holding the algs `held`, locked behind the
-/// first alg in the line's order that one of its cards names and the seat
-/// lacks, with no skeleton (M5's `study2`): the Ledger refuses the rote at the
-/// seal until the seat holds it (`E0526`).
 /// Vocabulary entries as `gp.api.v1.VocabularyEntry` values.
 fn vocabulary_entries(entries: &[pharmakos_plan_core::vocabulary::Entry]) -> Json {
     Json::Array(entries.iter().map(vocabulary_entry).collect())
@@ -2606,6 +2600,12 @@ fn family_json(family: &pharmakos_plan_core::vocabulary::Family) -> Json {
     Json::Object(fields)
 }
 
+/// A library rote's `gp.api.v1.VocabularyEntry`, with the grades it spares
+/// the seat's own at (`spares`; decisions-log item 299 (12)), rising, in the
+/// wire's spelling; and, for a seat holding the algs `held`, locked behind the
+/// first alg in the line's order that one of its cards names and the seat
+/// lacks, with no skeleton (M5's `study2`): the Ledger refuses the rote at the
+/// seal until the seat holds it (`E0526`).
 fn rote_entry(
     rote: pharmakos_plan_core::library::LibraryRote,
     held: pharmakos_sim::rote::Algs,

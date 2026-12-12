@@ -61,7 +61,7 @@ pub struct PlanContext {
     supply: Kw,
     draw: Kw,
     segment_ms: Option<Ms>,
-    algs: pharmakos_sim::rote::Algs,
+    held: crate::shape::Held,
 }
 
 impl PlanContext {
@@ -107,16 +107,16 @@ impl PlanContext {
             ),
             draw: Kw::new(*snapshot.seat_draw.get(row).ok_or_else(|| ragged("draw"))?),
             segment_ms: segment_length_ms(snapshot),
-            algs: algs_of(snapshot, seat)?,
+            held: held_of(snapshot, seat)?,
         })
     }
 
-    /// The algs the seat holds (M5's `study2`), read from the snapshot's
-    /// licence table, for the chips' alg locks. The seat's own: a seat never
-    /// reads another's.
+    /// What the seat holds that a chip's value may need (M5's `study2`): its
+    /// algs and the kin tag, read from the snapshot's licence table, for the
+    /// chips' locks. The seat's own: a seat never reads another's.
     #[must_use]
-    pub const fn algs(&self) -> pharmakos_sim::rote::Algs {
-        self.algs
+    pub const fn held(&self) -> crate::shape::Held {
+        self.held
     }
 
     /// Which seat this is.
@@ -179,8 +179,8 @@ impl PlanContext {
     }
 }
 
-/// The algs `seat` holds in `snapshot`'s licence table: each row of the
-/// seat's whose licence is an alg.
+/// What `seat` holds in `snapshot`'s licence table: its algs, and whether it
+/// holds the kin tag.
 ///
 /// # Errors
 ///
@@ -188,7 +188,7 @@ impl PlanContext {
 /// the seat's holding a licence value this build does not define: a
 /// snapshot the sim would not write, read as no alg it would be silently
 /// wrong.
-fn algs_of(snapshot: &Snapshot, seat: u8) -> Result<pharmakos_sim::rote::Algs, Error> {
+fn held_of(snapshot: &Snapshot, seat: u8) -> Result<crate::shape::Held, Error> {
     if snapshot.licence_seat.len() != snapshot.licence_kind.len() {
         return Err(Error::at(
             "",
@@ -212,7 +212,7 @@ fn algs_of(snapshot: &Snapshot, seat: u8) -> Result<pharmakos_sim::rote::Algs, E
         })?;
         held.push(licence);
     }
-    Ok(pharmakos_sim::rote::Algs::of_licences(held))
+    Ok(crate::shape::Held::of_licences(held))
 }
 
 #[cfg(test)]

@@ -193,4 +193,193 @@ fn a_finished_line_is_told_as_finished() {
         (0, 0, 0, 0)
     );
     assert_eq!((line.steps_if_online, line.steps_if_witnessed), (0, 0));
+    assert_eq!(
+        line.prose,
+        "The kin line is complete: its one step is held."
+    );
+}
+
+/// Seat 0 holding the judgement line's first `step` steps: the line's row
+/// and the licences the Ledger granted with them, as a restore requires.
+fn judgement_at(snapshot: &mut Snapshot, step: u8, entered: u64) {
+    snapshot.study_line = vec![(0, Line::Judgement.id(), step, 0, entered)];
+    for licence in Line::Judgement.steps().iter().take(usize::from(step)) {
+        snapshot.licence_seat.push(0);
+        snapshot
+            .licence_kind
+            .push(u8::try_from(i32::from(*licence)).expect("a byte"));
+        snapshot.licence_round.push(1);
+    }
+}
+
+/// A seat that already holds a step is told the steps a Push would grant
+/// beyond it, not the step it would stand at.
+#[test]
+fn the_steps_a_push_would_grant_are_counted_beyond_those_held() {
+    let rows = *rules().study();
+    let second = rows.thresholds(Line::Judgement)[1];
+    let mut surface = resumed(|snapshot| {
+        let core = core_id(snapshot);
+        snapshot.study_stake = vec![(0, core, 0, 0)];
+        snapshot.study_bench = vec![(0, core, Line::Judgement.id(), 0, 0)];
+        judgement_at(snapshot, 1, second);
+    });
+    let study = briefing(&mut surface, 0).study;
+    let line = &study[0];
+    assert_eq!(line.steps_held, 1);
+    assert_eq!(line.next, "Clear line");
+    assert_eq!(line.threshold, second);
+    let granted = u32::from(rows.grant(Line::Judgement, 1, line.if_online).step);
+    assert!(granted >= 2, "the entered proof meets the next threshold");
+    assert_eq!(line.steps_if_online, granted - 1);
+}
+
+/// A Stake that has never been online keeps no run row: its bench says no
+/// run, and the estimate paces it from 0, as the sim would the first tick it
+/// is online.
+#[test]
+fn a_stake_never_online_is_paced_from_the_start() {
+    let mut surface = resumed(|snapshot| {
+        let core = core_id(snapshot);
+        snapshot.study_bench = vec![(0, core, Line::Judgement.id(), 0, 0)];
+    });
+    let study = briefing(&mut surface, 0).study;
+    let bench = &study[0].benches[0];
+    assert_eq!(bench.run_ms, None);
+    let ticks = u64::from(Ms::new(SEGMENT_MS).to_ticks_ceil());
+    let push = rules().study().if_online(0, ticks).expect("a Push's proof");
+    assert_eq!(bench.if_online, push.alone);
+    assert!(bench.if_online > 0);
+}
+
+/// In a Push the coming Push is the one being played: the estimate is left
+/// out, of the line and of each bench, and the sentence names the Stakes
+/// with no figure (as `travel_ms`, decisions-log item 170).
+#[test]
+fn the_estimate_is_told_in_a_lull_only() {
+    let mut surface = resumed(|snapshot| {
+        let core = core_id(snapshot);
+        snapshot.study_stake = vec![(0, core, 0, 0)];
+        snapshot.study_bench = vec![(0, core, Line::Judgement.id(), KEPT, 0)];
+        snapshot.study_line = vec![(0, Line::Judgement.id(), 0, 0, ENTERED)];
+    });
+    assert!(briefing(&mut surface, 0).study[0].if_online > 0);
+    assert!(surface.begin_push().expect("the Push opens"));
+    let token = seat_token(&mut surface, 0);
+    let words = result(
+        &call(&mut surface, &token, "get_briefing", "{}"),
+        "get_briefing",
+    );
+    let line = words
+        .get("study")
+        .and_then(|study| match study {
+            pharmakos_proto::json::Json::Array(lines) => lines.first().cloned(),
+            _ => None,
+        })
+        .expect("a line");
+    for key in [
+        "if_online",
+        "if_witnessed",
+        "steps_if_online",
+        "steps_if_witnessed",
+    ] {
+        assert_eq!(line.get(key), None, "{key} in a Push: {line:?}");
+    }
+    let bench = match line.get("benches") {
+        Some(pharmakos_proto::json::Json::Array(benches)) => benches[0].clone(),
+        other => panic!("benches: {other:?}"),
+    };
+    assert_eq!(bench.get("if_online"), None, "{bench:?}");
+    let prose = support::text_of(&line, "prose");
+    assert!(
+        prose.ends_with("Its Proving Houses stand at b_00."),
+        "{prose}"
+    );
+}
+
+/// A chip's shape with each lock's lower-case wire name translated back
+/// (decisions-log item 80), ready to decode as the schema's.
+fn canonical(
+    value: &pharmakos_proto::json::Json,
+    key: Option<&str>,
+) -> pharmakos_proto::json::Json {
+    use pharmakos_proto::json::Json;
+    match (value, key) {
+        (Json::String(wire), Some("lock")) => Json::String(
+            pharmakos_proto::scope::from_wire_name("gp.api.v1.Lock", wire)
+                .unwrap_or_else(|| panic!("`{wire}` is a lock the schema names")),
+        ),
+        (Json::Object(entries), _) => Json::Object(
+            entries
+                .iter()
+                .map(|(name, inner)| (name.clone(), canonical(inner, Some(name))))
+                .collect(),
+        ),
+        (Json::Array(items), _) => {
+            Json::Array(items.iter().map(|item| canonical(item, None)).collect())
+        }
+        (other, _) => other.clone(),
+    }
+}
+
+/// A fire card's check on the wire, as `render_plan` sends its chip: the
+/// values the seat cannot pick yet listed under `locked`, each with the alg
+/// lock, as the schema's `gp.api.v1.ValueShape` decodes it; and open once the
+/// seat holds the alg.
+#[test]
+fn a_locked_choice_reaches_the_wire_as_the_schema_spells_it() {
+    use pharmakos_proto::gp::api::v1::{Lock, ValueShape, value_shape::Shape as Arm};
+    const ROTE: &str = r#"{"declarative": {"route": [{"interface": {"beacon": {"beacon_id": "b_00"}, "rows": [
+  {"install_rote": {"rote": {"id": "mine", "machine": "sentry", "cards": [
+    {"when": {"motion_in_arc": {}}, "act": {"fire": {}}}
+  ]}}}
+]}}]}}"#;
+    let pointer = "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act/fire/check";
+    let locked_values = |surface: &mut Surface| -> Vec<(String, Lock)> {
+        let token = seat_token(surface, 0);
+        let rendered = result(
+            &call(
+                surface,
+                &token,
+                "render_plan",
+                &format!(r#"{{"playbook_jsonc":{}}}"#, support::quote(ROTE)),
+            ),
+            "render_plan",
+        );
+        let chip = support::array_of(&rendered, "rules")
+            .iter()
+            .flat_map(|rule| support::array_of(rule, "chips"))
+            .find(|chip| support::text_of(chip, "pointer") == pointer)
+            .expect("the check's chip");
+        let shape: ValueShape = pharmakos_proto::json::decode_json(&canonical(
+            chip.get("shape").expect("a shape"),
+            None,
+        ))
+        .expect("the shape decodes as the schema's");
+        let Some(Arm::Choice(choice)) = shape.shape else {
+            panic!("the check is a choice: {shape:?}");
+        };
+        for locked in &choice.locked {
+            assert!(choice.values.contains(&locked.value), "{choice:?}");
+            assert!(locked.reason.contains("needs the alg"), "{choice:?}");
+        }
+        choice
+            .locked
+            .iter()
+            .map(|locked| (locked.value.clone(), locked.lock()))
+            .collect()
+    };
+    let mut none = resumed(|_| {});
+    assert_eq!(
+        locked_values(&mut none),
+        vec![
+            (String::from(r#""CLEAR_LINE""#), Lock::Alg),
+            (String::from(r#""CLEAR_BLAST""#), Lock::Alg),
+        ]
+    );
+    let mut two = resumed(|snapshot| judgement_at(snapshot, 2, 0));
+    assert_eq!(
+        locked_values(&mut two),
+        vec![(String::from(r#""CLEAR_BLAST""#), Lock::Alg)]
+    );
 }

@@ -639,3 +639,45 @@ fn an_alg_word_is_offered_locked_until_the_seat_holds_its_alg() {
     assert!(reason.contains("Clear blast"), "{reason}");
     assert!(reason.contains("judgement line"), "{reason}");
 }
+
+/// The kin tag's `ON` is offered locked behind the kin tag's licence, with
+/// the licence lock, until the seat holds it; `OFF` never is (M5's `study2`;
+/// the Ledger's `E0527`).
+#[test]
+fn the_kin_tags_on_is_offered_locked_until_the_seat_holds_the_kin_tag() {
+    let text = r#"{
+  "schema_version": {"major": 1},
+  "meta": {"title": "a kin tag", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {"route": [{"label": "v", "interface": {"beacon": {"beacon_id": "b_01"}, "rows": [
+    {"set_kin_tag": {"tagging": "OFF"}}
+  ]}}]},
+  "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}}
+}
+"#;
+    let pointer = "/declarative/route/0/interface/rows/0/set_kin_tag/tagging";
+    let locks = |context: &PlanContext| -> Vec<(String, Option<Lock>)> {
+        let chip = chips_for(text, context)
+            .into_iter()
+            .find(|chip| chip.pointer == pointer)
+            .expect("the tagging chip");
+        let Shape::Choice { options } = chip.shape else {
+            panic!("tagging is a choice");
+        };
+        options
+            .into_iter()
+            .map(|option| (option.json, option.locked.map(|locked| locked.lock)))
+            .collect()
+    };
+    let without = locks(&holding(&[Licence::Arming]));
+    assert!(
+        without.contains(&(String::from(r#""ON""#), Some(Lock::Licence))),
+        "{without:?}"
+    );
+    assert!(
+        without.contains(&(String::from(r#""OFF""#), None)),
+        "{without:?}"
+    );
+    let with = locks(&holding(&[Licence::KinTag]));
+    assert!(with.iter().all(|(_, lock)| lock.is_none()), "{with:?}");
+}

@@ -226,7 +226,12 @@ impl Surface {
         }
         // M5's `study2`: the seat's own lines of study, left out while it
         // has none.
-        let study = study_lines(world, seat, segment_ms)?;
+        let study = study_lines(
+            world,
+            seat,
+            segment_ms,
+            host.runner().phase() == pharmakos_sim::runner::MatchPhase::Lull,
+        )?;
         if !study.is_empty() {
             entries.push((String::from("study"), Json::Array(study)));
         }
@@ -3375,9 +3380,12 @@ fn cable_names(
 
 /// The briefing's `study` (M5's `study2`; `gp.api.v1.StudyLine`): each line
 /// of the seat's that holds a step, carries or banks proof, or has a bench,
-/// judgement then kin, with its benches ascending by beacon id and the
-/// coming Push's estimate. The seat's OWN rows only; the arithmetic is the
-/// rules table's ([`pharmakos_sim::study::StudyRows::if_online`] and
+/// judgement then kin, with its benches ascending by beacon id and, in a
+/// Lull (`lull`), the coming Push's estimate. In a Push the coming Push is
+/// the one being played, so the estimate is left out, as `get_map_summary`
+/// leaves out a walk's time (decisions-log item 170). The seat's OWN rows
+/// only; the arithmetic is the rules table's
+/// ([`pharmakos_sim::study::StudyRows::if_online`] and
 /// [`pharmakos_sim::study::StudyRows::grant`], the settlement's own grant),
 /// and it steps nothing (AGENTS.md section 3 rule 2).
 ///
@@ -3390,6 +3398,7 @@ fn study_lines(
     world: &pharmakos_sim::world::World,
     seat: SeatId,
     segment_ms: Ms,
+    lull: bool,
 ) -> Result<Vec<Json>, Error> {
     use pharmakos_sim::study::Line;
     let rows = world.rules().study();
@@ -3403,7 +3412,7 @@ fn study_lines(
         // a missing one as nothing (`enter_line`).
         let (step, entered, banked) = row.map_or((0, 0, 0), |r| (r.step, r.entered, r.banked));
         let complete = usize::from(step) >= line.steps().len();
-        let benches = study_benches(world, seat, line, complete, ticks)?;
+        let benches = study_benches(world, seat, line, !complete && lull, ticks)?;
         if row.is_none() && benches.json.is_empty() {
             continue;
         }
@@ -3411,62 +3420,82 @@ fn study_lines(
             .checked_add(banked)
             .and_then(|sum| sum.checked_add(benches.carried))
             .ok_or_else(|| study_past("proof"))?;
-        let (threshold, next, if_online, if_witnessed) = if complete {
-            (0, None, 0, 0)
-        } else {
-            (
-                rows.thresholds(line)
-                    .get(usize::from(step))
-                    .copied()
-                    .ok_or_else(|| study_past("step"))?,
-                Some(
-                    line.steps()
-                        .get(usize::from(step))
-                        .and_then(|licence| {
-                            pharmakos_plan_core::vocabulary::studied_licence_title(*licence)
-                        })
-                        .ok_or_else(|| study_past("step"))?,
-                ),
-                carried
-                    .checked_add(benches.alone)
-                    .ok_or_else(|| study_past("Push"))?,
-                carried
-                    .checked_add(benches.witnessed)
-                    .ok_or_else(|| study_past("Push"))?,
-            )
-        };
-        let gained = |proof: u64| -> Result<u32, Error> {
-            let granted = rows.grant(line, step, proof).step;
-            Ok(u32::from(
-                granted
-                    .checked_sub(step)
-                    .ok_or_else(|| study_past("step"))?,
-            ))
-        };
-        let steps_if_online = gained(if_online)?;
-        let steps_if_witnessed = gained(if_witnessed)?;
         let steps = u32::try_from(line.steps().len()).map_err(|_| study_past("line"))?;
-        let words = strings::StudyLineWords {
+        let mut words = strings::StudyLineWords {
             line,
             steps_held: u32::from(step),
             steps,
-            next,
-            carried: if complete { 0 } else { carried },
-            threshold,
+            next: None,
+            carried: 0,
+            threshold: 0,
             stakes: &benches.names,
-            if_online,
-            if_witnessed,
-            steps_if_online,
-            steps_if_witnessed,
+            estimate: None,
         };
+        if !complete {
+            words.carried = carried;
+            words.threshold = rows
+                .thresholds(line)
+                .get(usize::from(step))
+                .copied()
+                .ok_or_else(|| study_past("step"))?;
+            words.next = Some(
+                line.steps()
+                    .get(usize::from(step))
+                    .and_then(|licence| {
+                        pharmakos_plan_core::vocabulary::studied_licence_title(*licence)
+                    })
+                    .ok_or_else(|| study_past("step"))?,
+            );
+            if lull {
+                words.estimate = Some(study_estimate(rows, line, step, carried, &benches)?);
+            }
+        }
         let entered = if complete { 0 } else { entered };
         lines.push(study_line_json(&words, entered, banked, benches.json));
     }
     Ok(lines)
 }
 
+/// What a whole Push online brings `line` from `step`, with `carried` proof
+/// held now and the benches' own Push figures.
+///
+/// # Errors
+///
+/// As [`study_lines`].
+fn study_estimate(
+    rows: &pharmakos_sim::study::StudyRows,
+    line: pharmakos_sim::study::Line,
+    step: u8,
+    carried: u64,
+    benches: &StudyBenches,
+) -> Result<strings::StudyEstimate, Error> {
+    let if_online = carried
+        .checked_add(benches.alone)
+        .ok_or_else(|| study_past("Push"))?;
+    let if_witnessed = carried
+        .checked_add(benches.witnessed)
+        .ok_or_else(|| study_past("Push"))?;
+    // The steps a figure grants beyond those held: the settlement's own
+    // grant, less the step the line stands at.
+    let gained = |proof: u64| -> Result<u32, Error> {
+        let granted = rows.grant(line, step, proof).step;
+        Ok(u32::from(
+            granted
+                .checked_sub(step)
+                .ok_or_else(|| study_past("step"))?,
+        ))
+    };
+    Ok(strings::StudyEstimate {
+        if_online,
+        if_witnessed,
+        steps_if_online: gained(if_online)?,
+        steps_if_witnessed: gained(if_witnessed)?,
+    })
+}
+
 /// One `gp.api.v1.StudyLine`: `words`, which the prose says too, with the
-/// proof entered and banked and the benches' own values.
+/// proof entered and banked and the benches' own values. The estimate's four
+/// fields are left out when `words` holds none.
 fn study_line_json(
     words: &strings::StudyLineWords<'_>,
     entered: u64,
@@ -3502,21 +3531,25 @@ fn study_line_json(
         (String::from("threshold"), wide(words.threshold)),
         (String::from("banked"), wide(banked)),
         (String::from("benches"), Json::Array(benches)),
-        (String::from("if_online"), wide(words.if_online)),
-        (String::from("if_witnessed"), wide(words.if_witnessed)),
-        (
-            String::from("steps_if_online"),
-            Json::Number(words.steps_if_online.to_string()),
-        ),
-        (
-            String::from("steps_if_witnessed"),
-            Json::Number(words.steps_if_witnessed.to_string()),
-        ),
-        (
-            String::from("prose"),
-            Json::String(strings::study_line(words)),
-        ),
     ]);
+    if let Some(estimate) = words.estimate {
+        fields.extend([
+            (String::from("if_online"), wide(estimate.if_online)),
+            (String::from("if_witnessed"), wide(estimate.if_witnessed)),
+            (
+                String::from("steps_if_online"),
+                Json::Number(estimate.steps_if_online.to_string()),
+            ),
+            (
+                String::from("steps_if_witnessed"),
+                Json::Number(estimate.steps_if_witnessed.to_string()),
+            ),
+        ]);
+    }
+    fields.push((
+        String::from("prose"),
+        Json::String(strings::study_line(words)),
+    ));
     Json::Object(fields)
 }
 
@@ -3538,8 +3571,8 @@ struct StudyBenches {
     json: Vec<Json>,
 }
 
-/// `seat`'s benches on `line`, ascending by beacon id, each with what a whole
-/// Push of `ticks` online adds there (nothing on a finished line).
+/// `seat`'s benches on `line`, ascending by beacon id, each with, where
+/// `estimate`, what a whole Push of `ticks` online adds there.
 ///
 /// # Errors
 ///
@@ -3548,7 +3581,7 @@ fn study_benches(
     world: &pharmakos_sim::world::World,
     seat: SeatId,
     line: pharmakos_sim::study::Line,
-    complete: bool,
+    estimate: bool,
     ticks: u64,
 ) -> Result<StudyBenches, Error> {
     let rows = world.rules().study();
@@ -3570,34 +3603,16 @@ fn study_benches(
     };
     for bench in &benches {
         let name = own_stake_name(world, pharmakos_sim::tables::BeaconId::new(bench.beacon))?;
-        // A Stake with no run row was past the run list's room (counted by
-        // the sim as `StakesFull`): it gains no proof, so a Push adds nothing
-        // there, as the sim would add nothing.
-        let run = study.stake(seat.raw(), bench.beacon).map(|stake| stake.run);
-        let push = match (run, complete) {
-            (Some(run), false) => rows
-                .if_online(run, ticks)
-                .ok_or_else(|| study_past("Push"))?,
-            (None, _) | (_, true) => pharmakos_sim::study::IfOnline {
-                alone: 0,
-                witnessed: 0,
-            },
-        };
         out.carried = out
             .carried
             .checked_add(bench.kept)
             .and_then(|sum| sum.checked_add(bench.loose))
             .ok_or_else(|| study_past("proof"))?;
-        out.alone = out
-            .alone
-            .checked_add(push.alone)
-            .ok_or_else(|| study_past("Push"))?;
-        out.witnessed = out
-            .witnessed
-            .checked_add(push.witnessed)
-            .ok_or_else(|| study_past("Push"))?;
+        // A Stake keeps a run row from the first tick it is online
+        // (`count_runs`): one with none has never been online, and the sim
+        // would start its run at 0.
+        let run = study.stake(seat.raw(), bench.beacon).map(|stake| stake.run);
         let mut fields = vec![(String::from("beacon_id"), Json::String(name.clone()))];
-        // Left out where the Ledger keeps no run for the Stake.
         if let Some(run) = run {
             let run_ms = run
                 .checked_mul(u64::from(
@@ -3610,9 +3625,25 @@ fn study_benches(
         fields.extend([
             (String::from("kept"), wide(bench.kept)),
             (String::from("loose"), wide(bench.loose)),
-            (String::from("if_online"), wide(push.alone)),
-            (String::from("if_witnessed"), wide(push.witnessed)),
         ]);
+        if estimate {
+            let from = run.unwrap_or(0);
+            let push = rows
+                .if_online(from, ticks)
+                .ok_or_else(|| study_past("Push"))?;
+            out.alone = out
+                .alone
+                .checked_add(push.alone)
+                .ok_or_else(|| study_past("Push"))?;
+            out.witnessed = out
+                .witnessed
+                .checked_add(push.witnessed)
+                .ok_or_else(|| study_past("Push"))?;
+            fields.extend([
+                (String::from("if_online"), wide(push.alone)),
+                (String::from("if_witnessed"), wide(push.witnessed)),
+            ]);
+        }
         out.json.push(Json::Object(fields));
         out.names.push(name);
     }

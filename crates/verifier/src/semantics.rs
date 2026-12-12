@@ -269,7 +269,10 @@ impl Semantics<'_> {
     /// Each Proving House a row of a visit to `id` plans, warned where the
     /// Stake is below Vouched (`W0510`, through [`Self::house_below_vouched`]):
     /// an added Build target at a Build Stake (any other mandate is `E0503`'s),
-    /// and a Build mandate's targets set or replaced.
+    /// a Build mandate's targets set (`set_mandate`, which switches the Stake
+    /// to Build), and a Build mandate's targets replaced at a Stake already on
+    /// Build (`set_mandate_settings` edits a mandate's settings without
+    /// switching to it, so at any other Stake it raises nothing this Push).
     fn houses_in_row(
         &mut self,
         id: &str,
@@ -291,7 +294,9 @@ impl Semantics<'_> {
                 return;
             }
             Some(interface_row::Row::SetMandate(settings)) => ("set_mandate", settings),
-            Some(interface_row::Row::SetMandateSettings(settings)) => {
+            Some(interface_row::Row::SetMandateSettings(settings))
+                if mandate == MandateKind::Build =>
+            {
                 ("set_mandate_settings", settings)
             }
             _ => return,
@@ -309,9 +314,10 @@ impl Semantics<'_> {
     /// `W0510` (M5's `study2`; `study.md` sections 3.2 and 4): a Build target
     /// of a visit to `id` that raises a Proving House at a Stake that will be
     /// below Vouched: the frozen snapshot's record holds no hand vouch there,
-    /// the Stake is no ward, and no row of the playbook vouches for it, nor
-    /// any vouch at a beacon the file does not name (a selector), which may
-    /// be this one. A Stake below Vouched is offline (section 3.2), so the
+    /// the Stake is no ward, no row of the playbook vouches for it, nor any
+    /// vouch at a beacon the file does not name (a selector), which may be
+    /// this one, and no underwrite the playbook plans would make it a ward
+    /// (an Unkeyed ward is Vouched in force, `holdfast::grade_in_force`). A Stake below Vouched is offline (section 3.2), so the
     /// House's run waits there and it earns no proof. The Ledger reads the
     /// visit's own rows and the record, never the Push, so a vouch written
     /// anywhere in the playbook quiets it: the House is finished long after
@@ -320,6 +326,10 @@ impl Semantics<'_> {
     fn house_below_vouched(&mut self, id: &str, blueprint: String, row_at: &str, at: &str) {
         let facts = self.scope.holdfast(id);
         if facts.vouched || facts.warded || self.vouches.contains(id) || self.vouch_unnamed {
+            return;
+        }
+        if (facts.entered || self.scope.enters_at_once()) && !self.planned_guarantors(id).is_empty()
+        {
             return;
         }
         let mut diag = Diag::new("W0510", blueprint)
@@ -1078,7 +1088,9 @@ impl Visit for Semantics<'_> {
                 .as_ref()
                 .and_then(|initial| initial.mandate.as_ref())
                 .and_then(|mandate| mandate.mandate.as_ref())
-            && !self.vouch_unnamed
+            // A vouch at a selector may name the new Stake, but holds this
+            // Push only where the Ledger enters a placed Stake at once.
+            && !(self.scope.enters_at_once() && self.vouch_unnamed)
         {
             let targets = pointer::join(
                 at,

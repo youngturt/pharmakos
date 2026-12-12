@@ -142,15 +142,54 @@ impl Choice {
         }
     }
 
-    /// The value locked behind `alg` when `held` lacks it, open otherwise.
-    fn alg_locked(mut self, alg: Option<pharmakos_sim::rote::Alg>, held: Algs) -> Choice {
-        if let Some(alg) = alg
-            && !held.holds(alg)
-        {
-            self.locked = Some(Locked::alg(alg));
-        }
+    /// The value `name` of `full_name`, locked where the seat's `held`
+    /// lacks what it needs ([`word_lock`]), open otherwise.
+    fn held_locked(mut self, full_name: &str, name: &str, held: Held) -> Choice {
+        self.locked = word_lock(full_name, name, held);
         self
     }
+}
+
+/// What a seat holds that a card or row word may need (M5's `study2`): its
+/// algs, and whether it holds the kin tag's licence, read from the frozen
+/// snapshot's licence table ([`crate::PlanContext::held`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Held {
+    /// The algs the seat holds.
+    pub algs: Algs,
+    /// Whether the seat holds the kin tag (`Licence::KinTag`).
+    pub kin_tag: bool,
+}
+
+impl Held {
+    /// What a seat holding `licences` holds.
+    #[must_use]
+    pub fn of_licences(
+        licences: impl IntoIterator<Item = pharmakos_proto::gp::v1::Licence> + Clone,
+    ) -> Held {
+        Held {
+            algs: Algs::of_licences(licences.clone()),
+            kin_tag: licences
+                .into_iter()
+                .any(|licence| licence == pharmakos_proto::gp::v1::Licence::KinTag),
+        }
+    }
+}
+
+/// The lock on the value `name` of `full_name` for a seat holding `held`
+/// (M5's `study2`): the alg lock on a card word that names an alg the seat
+/// lacks ([`pharmakos_sim::rote::word_alg`]; the Ledger's `E0526`), and the
+/// licence lock on the kin tag's `ON` for a seat without the kin tag (the
+/// Ledger's `E0527`). Each is what the Ledger would refuse at the seal for
+/// want of something the seat does not hold.
+#[must_use]
+pub fn word_lock(full_name: &str, name: &str, held: Held) -> Option<Locked> {
+    if full_name == "gp.v1.KinTagRow.Tagging" && name == "ON" && !held.kin_tag {
+        return Some(Locked::new(Lock::Licence, s::KIN_TAG_LOCKED));
+    }
+    pharmakos_sim::rote::word_alg(full_name, name)
+        .filter(|alg| !held.algs.holds(*alg))
+        .map(Locked::alg)
 }
 
 /// What holds a word back from a seat (`gp.api.v1.Lock`; M5's `study2`;
@@ -484,17 +523,9 @@ impl Shape {
         full_name: &'static str,
         oneof: &'static str,
         except: &[&str],
-        held: Algs,
+        held: Held,
     ) -> Result<Shape, UnknownEnum> {
-        let mut shape = Shape::arms_except(full_name, oneof, except)?;
-        if let Shape::Choice { options } = &mut shape {
-            let names = arm_names(full_name, oneof, except)?;
-            for (option, name) in options.iter_mut().zip(names) {
-                *option = core::mem::replace(option, Choice::new("", ""))
-                    .alg_locked(pharmakos_sim::rote::word_alg(full_name, &name), held);
-            }
-        }
-        Ok(shape)
+        arm_choices(full_name, oneof, except, Some(held))
     }
 
     /// [`Shape::choice`] for a seat that holds the algs `held`: a value that
@@ -505,23 +536,8 @@ impl Shape {
     /// # Errors
     ///
     /// As [`Shape::choice`].
-    pub fn choice_held(full_name: &'static str, held: Algs) -> Result<Shape, UnknownEnum> {
-        let declared = schema()
-            .enumeration(full_name)
-            .ok_or(UnknownEnum::Enum(full_name))?;
-        let mut shape = Shape::choice(full_name)?;
-        if let Shape::Choice { options } = &mut shape {
-            let names = declared
-                .values
-                .iter()
-                .filter(|value| value.number != 0 || zero_is_a_word(full_name))
-                .map(|value| value.name.clone());
-            for (option, name) in options.iter_mut().zip(names) {
-                *option = core::mem::replace(option, Choice::new("", ""))
-                    .alg_locked(pharmakos_sim::rote::word_alg(full_name, &name), held);
-            }
-        }
-        Ok(shape)
+    pub fn choice_held(full_name: &'static str, held: Held) -> Result<Shape, UnknownEnum> {
+        enum_choices(full_name, Some(held))
     }
 
     /// [`Shape::arms`] less the arms named in `except`: a rote card's
@@ -536,18 +552,68 @@ impl Shape {
         oneof: &'static str,
         except: &[&str],
     ) -> Result<Shape, UnknownEnum> {
-        let names = arm_names(full_name, oneof, except)?;
-        Ok(Shape::Choice {
-            options: names
-                .into_iter()
-                .map(|name| {
-                    arm_title(full_name, &name)
-                        .map(|title| Choice::new(format!("{{\"{name}\":{{}}}}"), title))
-                        .ok_or(UnknownEnum::Untitled(full_name, name))
-                })
-                .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
-        })
+        arm_choices(full_name, oneof, except, None)
     }
+}
+
+/// The choice of `full_name`'s oneof `oneof`, less the arms in `except`, each
+/// arm built with its lock in one pass: locked behind the alg it names where
+/// `held` is the seat's algs and lacks it (M5's `study2`), unlocked where
+/// `held` is `None` (no seat's algs are read).
+///
+/// # Errors
+///
+/// As [`Shape::arms_except`].
+fn arm_choices(
+    full_name: &'static str,
+    oneof: &'static str,
+    except: &[&str],
+    held: Option<Held>,
+) -> Result<Shape, UnknownEnum> {
+    let names = arm_names(full_name, oneof, except)?;
+    Ok(Shape::Choice {
+        options: names
+            .into_iter()
+            .map(|name| {
+                let title = arm_title(full_name, &name)
+                    .ok_or(UnknownEnum::Untitled(full_name, name.clone()))?;
+                let option = Choice::new(format!("{{\"{name}\":{{}}}}"), title);
+                Ok(match held {
+                    Some(held) => option.held_locked(full_name, &name, held),
+                    None => option,
+                })
+            })
+            .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
+    })
+}
+
+/// The choice of the enum `full_name`'s values (its unspecified zero only
+/// where it is a word), each value built with its lock in one pass, as
+/// [`arm_choices`] builds an arm.
+///
+/// # Errors
+///
+/// As [`Shape::choice`].
+fn enum_choices(full_name: &'static str, held: Option<Held>) -> Result<Shape, UnknownEnum> {
+    let declared = schema()
+        .enumeration(full_name)
+        .ok_or(UnknownEnum::Enum(full_name))?;
+    Ok(Shape::Choice {
+        options: declared
+            .values
+            .iter()
+            .filter(|value| value.number != 0 || zero_is_a_word(full_name))
+            .map(|value| {
+                let title = choice_title(full_name, &value.name)
+                    .ok_or_else(|| UnknownEnum::Untitled(full_name, value.name.clone()))?;
+                let option = Choice::new(format!("\"{}\"", value.name), title);
+                Ok(match held {
+                    Some(held) => option.held_locked(full_name, &value.name, held),
+                    None => option,
+                })
+            })
+            .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
+    })
 }
 
 /// The arms of the schema's oneof `oneof` of message `full_name`, less those
@@ -600,21 +666,7 @@ impl Shape {
     /// [`UnknownEnum`] when the schema declares no such enum, or a value this
     /// module has no words for.
     pub fn choice(full_name: &'static str) -> Result<Shape, UnknownEnum> {
-        let declared = schema()
-            .enumeration(full_name)
-            .ok_or(UnknownEnum::Enum(full_name))?;
-        Ok(Shape::Choice {
-            options: declared
-                .values
-                .iter()
-                .filter(|value| value.number != 0 || zero_is_a_word(full_name))
-                .map(|value| {
-                    choice_title(full_name, &value.name)
-                        .map(|title| Choice::new(format!("\"{}\"", value.name), title))
-                        .ok_or_else(|| UnknownEnum::Untitled(full_name, value.name.clone()))
-                })
-                .collect::<Result<Vec<Choice>, UnknownEnum>>()?,
-        })
+        enum_choices(full_name, None)
     }
 
     /// The unit the value is shown and typed in: [`UNIT_SECONDS`] for a

@@ -377,7 +377,7 @@ pub fn render(
     let kinds = crate::vocabulary::blueprints_by_slot();
     let rules = pending
         .into_iter()
-        .map(|rule| rule.finish(&kinds, context.algs()))
+        .map(|rule| rule.finish(&kinds, context.held()))
         .collect::<Result<Vec<RenderedRule>, Error>>()?;
     Ok(Rendering {
         prose: out.prose,
@@ -839,7 +839,7 @@ impl Pending {
     fn finish(
         self,
         kinds: &[crate::vocabulary::Blueprint],
-        algs: pharmakos_sim::rote::Algs,
+        holding: crate::shape::Held,
     ) -> Result<RenderedRule, Error> {
         let pointer = self.pointer;
         let chips = self
@@ -853,7 +853,7 @@ impl Pending {
                 };
                 let shape = match placed.spec {
                     Spec::Ready(shape) => shape,
-                    Spec::Choice(name) => Shape::choice_held(name, algs).map_err(|error| {
+                    Spec::Choice(name) => Shape::choice_held(name, holding).map_err(|error| {
                         Error::at(
                             placed.pointer.clone(),
                             pharmakos_proto::json::grammar::Said::engine_error(&error),
@@ -873,14 +873,13 @@ impl Pending {
                             Some(machine) => &machine.unread_readings(),
                             None => &[],
                         };
-                        Shape::arms_except_held("gp.v1.Reading", "reading", unread, algs).map_err(
-                            |error| {
+                        Shape::arms_except_held("gp.v1.Reading", "reading", unread, holding)
+                            .map_err(|error| {
                                 Error::at(
                                     placed.pointer.clone(),
                                     pharmakos_proto::json::grammar::Said::engine_error(&error),
                                 )
-                            },
-                        )?
+                            })?
                     }
                     Spec::Blueprint(slot) => slot.shape(kinds),
                 };

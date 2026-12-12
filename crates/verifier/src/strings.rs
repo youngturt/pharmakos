@@ -811,9 +811,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0510",
         message: "this Build target raises a Proving House at `{id}`, which holds no hand vouch \
-                  and no surety, and no row of this playbook vouches for it: a Stake below \
-                  Vouched is offline, so the House's run waits there and it earns no proof \
-                  until `{id}` is vouched by hand or covered by surety.",
+                  and no surety, and no row of this playbook vouches for it or underwrites a \
+                  Stake whose surety would cover it: a Stake below Vouched is offline, so the \
+                  House's run waits there and it earns no proof until `{id}` is vouched by \
+                  hand or covered by surety.",
         beginner: "A Proving House earns proof only at a Stake that is Vouched. Vouch for the \
                    Stake by hand, or cover it by surety, so its House can study.",
     },
@@ -821,10 +822,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         code: "W0511",
         message: "this Build target raises a Proving House at the Stake this step places, which \
                   starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof \
-                  until a visit vouches for the new Stake by hand, which can hold only once the \
-                  Ledger has entered it, at a settlement.",
+                  until a visit vouches for the new Stake by hand, which holds only where the \
+                  Ledger has entered the Stake.",
         beginner: "A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake \
-                   that is Vouched. Plan a visit that vouches for it once the Ledger has \
+                   that is Vouched. Plan a visit that vouches for it where the Ledger has \
                    entered it.",
     },
     // --- E06xx and W06xx: economy, power and messaging -----------------------

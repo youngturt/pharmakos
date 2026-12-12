@@ -28,6 +28,16 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **The kin tag** (decisions-log item 326): once the Ledger grants the kin tag, a visit can turn
   a beacon's kin-tag setting on, and each unit it then makes pays for a tag ($5). A machine at a
   Vouched Stake knows a tagged unit of its own seat at once, with no challenge to answer.
+- **What study tells you** (decisions-log item 327): the briefing gives each of your lines of
+  study its proof and its benches and, in a Lull, what a whole Push online would enter, alone and
+  if the network witnesses it throughout, with the steps each would earn. The gateway's chips
+  offer a card word your seat does not hold yet (a clear-line or clear-blast check, a target
+  chooser, the arming reading) locked behind its alg, and the kin tag's setting locked behind the
+  kin tag, each with what is missing named, and the vocabulary lists a library rote that needs an
+  alg as locked; every lock now says its kind. The editor draws the chips' locks from a later
+  build. The Ledger warns of a Proving House planned at a Stake with no hand vouch and no surety
+  that your playbook does not vouch for or cover by an underwrite (`W0510`, with a Fix that
+  vouches first) or at a new Stake (`W0511`). Reports are verifier `0.1.0-s4.13`.
 
 ## 0.4.0-m4
 

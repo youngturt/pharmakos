@@ -23,8 +23,13 @@ Every rule here carries one of four labels, as in `holdfast.md`:
   answer to a question the owner asked. The owner can veto each one.
 - **Held**: not decided. Section 9 lists every held question.
 
-Nothing here is built. Every duration, price and pace is a rules-table row whose value is set by
-the lane that builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
+Research is partly built. M5's `study0`, `study1`, `study1k` and `study2` (decisions-log items
+324 to 327) built the Proving House and the record, the algs as card words, the kin tag, and what
+the Ledger, the editor and the briefing say of them; where a section says "as built", it records
+how. Not built: Easy's House card and the library's study rotes (`study3`), the client's House
+panel (`study4`), and all of M6: tampering, marks against a Stake, doubt, sleepers and the scan's
+depth. Every duration, price and pace is a rules-table row whose value is set by the lane that
+builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
 balance is paused (item 227, point 35); section 3.9 gives illustrative values only. Words follow
 `terms.md`, whose rows for this design came with item 290. "Research" is the game's prose and
 on-screen word; in code and on the wire it is `study`, never `research`, which is the sim's
@@ -543,12 +548,18 @@ line; B1 and B2 are Commissioned, joined by whole cable and on the network, and 
 on. At 2:00 a raider enters B1's holding (attack: no mark against B1); B1's Sentry challenges it, it
 does not answer, and the Sentry kills it with a drone in its arc untouched: a challenge passed. At
 3:30 seat 1's commander scans B1 on its way past and finds nothing: a countersign, which sweeps the
-600 loose proof of B1's first half-minute onto the kept side and leaves the run alone. With the
-illustrative rows the bench (B1, judgement) holds 21,600 kept proof: 13,200 from the ramp (1,200
-ticks at pace 1, 2,400 at pace 2, 2,400 at pace 3), 5,400 from the network (the 5,400 witnessed
-ticks from 0:30), 1,200 for the challenge, 600 for the countersign and 1,200 for the clean book. The
-settlement grants arming (4,800) and clear line (7,200) and carries 9,600 toward clear blast
-(14,400). Had an enemy commander been seen at work at B1's Sentry at 3:00, B1 would have been in
+599 loose proof of B1's first 599 ticks, before the network witnessed it, onto the kept side and
+leaves the run alone. With the illustrative rows the bench (B1, judgement) holds 21,603 kept proof:
+13,202 from the ramp (1,199 ticks at pace 1, 2,400 at pace 2, 2,401 at pace 3), 5,401 from the
+network (every tick from the 600th, the one on which B2's run reaches 600), 1,200 for the challenge,
+600 for the countersign and 1,200 for the clean book. The settlement grants arming (4,800) and clear
+line (7,200) and carries 9,603 toward clear blast (14,400). *Corrected by M5's `study2`
+(decisions-log item 327):* this example first counted 13,200 from the ramp, 5,400 from the network
+and 600 loose, but pass 1 counts each tick into the run before pass 2 reads the ramp and the
+witness, so the Push's first tick reads a run of 1 and each ramp step, and the network witness,
+begins on the tick the run reaches its row, which the sim's unit test holds
+(`StudyRows::log_proof(0, 6_000) == 13_202`, `crates/sim/src/study.rs`). Had an enemy commander
+been seen at work at B1's Sentry at 3:00, B1 would have been in
 doubt from that tick: its run waiting, its loose proof void, no clean book this Push, its marked
 contacts unconfirmed on the network; the 3:30 scan would have taken longer if it found a sleeper,
 then reported it, ended the doubt and restarted the run.
@@ -581,6 +592,76 @@ seat's arcs (item 280). It refuses: a card that names an alg the seat does not h
 `tamper` row on the seat's own Stake, on anything but a commander, or with a sleeper or seed for
 an alg the seat does not hold; any row other than `tamper` on a visit to a Stake not the seat's
 (3.5); and a `scan` at a Stake not the seat's.
+
+*As built by M5's `study2` (decisions-log item 327; each point decided, the main session's, the
+owner can veto).* What the Ledger, the editor and the briefing say of study before the Push:
+
+- **The House warnings.** `W0510`: a Build target that raises a Proving House at an existing
+  Stake whose record in the frozen snapshot holds no hand vouch and that is no ward, where no row
+  of the playbook vouches for that Stake, no vouch stands in a visit whose beacon the file does
+  not name (a selector, which may reach it), and no underwrite the playbook plans would make the
+  Stake a ward (an Unkeyed ward is Vouched in force; this counts only where the Ledger has entered
+  the Stake). The House's run would wait there, offline, and it would earn no proof. It reads an
+  added Build target at a Build Stake, a Build mandate's targets set by `set_mandate`, which
+  switches the Stake to Build, and a Build mandate's targets replaced by `set_mandate_settings` at
+  a Stake already on Build (settings edit a mandate without switching to it, so at any other
+  Stake that row raises nothing this Push). Its Fix adds the vouch first, in that visit, where a
+  vouch can hold (the Ledger has entered the Stake). `W0511`: a Proving House among a new Stake's
+  initial Build targets, which starts Unkeyed; it has no Fix. The Ledger reads the playbook's own
+  rows and the record, never the Push, so a vouch written anywhere in the playbook quiets `W0510`
+  for the Stake it names. A new Stake has no handle the file can name, so only a vouch at a
+  selector could reach it, and that quiets `W0511` only under Warm start, where the Ledger enters
+  a placed Stake at once: under Cold start and Home vouched a placed Stake is not entered until a
+  settlement, so no vouch for it holds this Push. Their words are in
+  `crates/verifier/src/strings.rs`; the verifier is `0.1.0-s4.13`.
+- **The refusal** of a card naming an alg the seat does not hold is `E0526`, built by `study1`
+  (decisions-log item 325).
+- **Locks on the editor's chips.** A chip shows locked what the Ledger would refuse at the seal
+  for want of something the seat does not hold, and nothing else. A card word that names an alg,
+  a fire card's check (`CLEAR_LINE`, `CLEAR_BLAST`) or chooser (`FURTHEST_FROM_OWN`,
+  `NEAREST_MY_STAKE`, `MARKED_FIRST`) or the reading `stranger_in_holding`, is still offered,
+  locked behind its alg, with a reason naming the alg and the judgement line, until the seat holds
+  it (`E0526`'s alg lock). The kin tag's `ON` is offered locked behind the kin tag for a seat
+  without it, with a reason naming the kin line (`E0527`'s licence lock). What the seat holds is
+  read from the frozen snapshot's licence table, its own rows only (plan-core's `Held`, its algs
+  and the kin tag), and each choice is built with its locks in one pass. A reading the machine's
+  level does not read stays hidden (decisions-log item 299), and the grade lock stays the rote's
+  per-grade prose (3.1; `holdfast.md` section 13). The gateway sends each locked value in
+  `EnumShape.locked`; the client ignores the new lock fields until `study4`, which draws them
+  (`s4-plan.md` section 8.7).
+- **Lock kinds.** Every lock in the vocabulary says its kind beside its reason (`gp.api.v1.Lock`):
+  stage ("from S6"), not here (a slot that never takes the word, the verifier's own sentence),
+  licence (the Resonance Spire's, and on a chip the kin tag's) and alg.
+- **Rotes behind an alg.** `get_vocabulary` lists a library or player rote one of whose cards
+  names an alg the seat does not hold as locked (`lock: alg`, the first such alg in the line's
+  order), with its reason and an empty skeleton, since the Ledger would refuse the row (`E0526`).
+  A rote's algs are read word by word (`pharmakos_sim::rote::named_algs`), so a card the sim's
+  reading refuses for one word still locks the rote behind an alg another of its words names. It
+  opens for good at the settlement that grants the alg.
+- **The briefing's study** (`GetBriefingResponse.study`). For each line on which the seat holds a
+  step, carries or banks proof, or has a bench: the steps held and the line's length, the next
+  step's title (left out once the line is complete), the proof entered, the next threshold, the
+  proof banked, and each bench: its Stake, the Stake's run in game milliseconds, and its kept and
+  loose proof. A Stake that has never been online has no run yet (the sim starts it the first tick
+  the Stake is online), so its bench leaves out the run and the estimate paces it from run 0, as
+  the sim would. **In a Lull only**, the estimate: what a whole Push online adds at each bench,
+  alone and if the network witnesses it throughout, the line's totals on both, and the steps
+  each total would grant beyond those held. In a Push the coming Push is the one being played, so
+  the estimate is left out, as `get_map_summary` leaves out a walk's time (decisions-log item
+  170), and the sentence names the Stakes with no figure ("Its Proving Houses stand at b_00.").
+  The witnessed figure is a ceiling: being witnessed needs another online Stake of the seat's on
+  the network. A complete line is "complete: its one step is held" (the kin line) or "all N of its
+  steps are held". The estimate is arithmetic over the Ledger's own rows and the rules table,
+  through the sim's own functions (`StudyRows::log_proof`, `if_online` and `grant`; the
+  settlement's grant now goes through the same `grant`). It reads no ground, gun or enemy, counts
+  no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A
+  settlement enters kept and loose proof alike; a bench that goes banks its kept proof and loses
+  its loose.
+- **Not built; M6's (tampering):** a mark against a Stake voiding its loose proof, and the doubt
+  and tampering lines above: the warning for a Stake in doubt with its scan Fix, the warning for a
+  Commissioned Stake in doubt whose marked contacts are unconfirmed, the warning for a stood-down
+  Stake's uncovered approaches, the toucher's warning for a `tamper` row in an enemy arc, the
+  refusals of `tamper` and `scan` rows, and the recap's lines for marks, scans and tampering.
 
 **The recap**, the defender's: "A mark against B2 at 3:40: an enemy commander at work at Sentry 3.
 B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 1 held a sleeper." The

@@ -1021,6 +1021,38 @@ pub fn card_of(card: &pharmakos_proto::gp::v1::Card) -> Result<Card, CardFault> 
     Ok(Card { when, act })
 }
 
+/// The algs a wire card's words name, word by word (M5's `study2`): its
+/// reading's, its fire check's and its chooser's, each read on its own, so a
+/// card [`card_of`] refuses for another word still names the alg a word of it
+/// needs. A word this build does not define names no alg; [`card_of`] is what
+/// refuses it.
+#[must_use]
+pub fn named_algs(card: &pharmakos_proto::gp::v1::Card) -> Algs {
+    use pharmakos_proto::gp::v1::card_action::Action as WireAct;
+    let reading = card
+        .when
+        .as_ref()
+        .and_then(|when| when.reading.as_ref())
+        .and_then(|reading| reading_of(*reading).alg());
+    let (check, choose) = match card.act.as_ref().and_then(|act| act.action.as_ref()) {
+        Some(WireAct::Fire(fire)) => (
+            u8::try_from(fire.check)
+                .ok()
+                .and_then(Check::from_id)
+                .and_then(Check::alg),
+            u8::try_from(fire.choose)
+                .ok()
+                .and_then(Chooser::from_id)
+                .and_then(Chooser::alg),
+        ),
+        Some(WireAct::HoldFire(_) | WireAct::Mark(_)) | None => (None, None),
+    };
+    [reading, check, choose]
+        .into_iter()
+        .flatten()
+        .fold(Algs::NONE, Algs::with)
+}
+
 /// One stored card: the beacon and the machine its rote is for, and the
 /// card.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -1773,5 +1805,46 @@ mod tests {
             lock(sentry, marked, Grade::Vouched, all),
             Err(Locked::Grade { .. })
         ));
+    }
+
+    /// A card's words are read for algs one by one, so a card `card_of`
+    /// refuses for one word still names the alg another word needs (M5's
+    /// `study2`); a raw card names none.
+    #[test]
+    fn named_algs_reads_each_word_on_its_own() {
+        use pharmakos_proto::gp::v1 as gp;
+        use pharmakos_proto::gp::v1::card_action::Action as WireAct;
+        use pharmakos_proto::gp::v1::reading::Reading as Wire;
+        let card = |reading: Option<Wire>, check: i32, choose: i32| gp::Card {
+            label: String::new(),
+            when: Some(gp::Reading { reading }),
+            act: Some(gp::CardAction {
+                action: Some(WireAct::Fire(gp::Fire { check, choose })),
+            }),
+        };
+        let clear_blast = i32::from(Check::ClearBlast.id());
+        let unknown = 99;
+        let refused = card(
+            Some(Wire::MotionInArc(gp::MotionInArc {})),
+            clear_blast,
+            unknown,
+        );
+        assert!(card_of(&refused).is_err());
+        assert_eq!(
+            named_algs(&refused).iter().collect::<Vec<_>>(),
+            vec![Alg::ClearBlast]
+        );
+        let stranger = card(
+            Some(Wire::StrangerInHolding(gp::StrangerInHolding {})),
+            0,
+            i32::from(Chooser::MarkedFirst.id()),
+        );
+        assert_eq!(
+            named_algs(&stranger).iter().collect::<Vec<_>>(),
+            vec![Alg::Arming, Alg::TargetChoice]
+        );
+        let raw = card(Some(Wire::MotionInArc(gp::MotionInArc {})), 0, 0);
+        assert_eq!(named_algs(&raw), Algs::NONE);
+        assert_eq!(named_algs(&gp::Card::default()), Algs::NONE);
     }
 }

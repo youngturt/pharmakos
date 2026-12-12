@@ -281,8 +281,9 @@ pub struct LibraryRote {
     pub spares: Vec<pharmakos_sim::holdfast::Grade>,
     /// The algs its cards name, all together ([`pharmakos_sim::rote::Card::algs`];
     /// M5's `study2`), so a seat that lacks one sees the rote locked behind
-    /// the first. A card the sim's reading refuses names none here; the
-    /// Ledger refuses that card where the rote is installed.
+    /// the first. Read word by word ([`pharmakos_sim::rote::named_algs`]),
+    /// so a card the sim's reading refuses for another word still locks the
+    /// rote behind the alg it names.
     pub algs: pharmakos_sim::rote::Algs,
 }
 
@@ -558,11 +559,9 @@ fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
         algs: rote
             .cards
             .iter()
-            .filter_map(|card| pharmakos_sim::rote::card_of(card).ok())
+            .map(pharmakos_sim::rote::named_algs)
             .fold(pharmakos_sim::rote::Algs::NONE, |all, card| {
-                card.algs()
-                    .iter()
-                    .fold(all, pharmakos_sim::rote::Algs::with)
+                card.iter().fold(all, pharmakos_sim::rote::Algs::with)
             }),
     })
 }

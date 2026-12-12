@@ -1686,12 +1686,12 @@ W0509  WARNING  settings and recycle  raised at: semantics
   Surety covers this Stake once its guarantor's underwrite has been pressed. Vouch for it by hand if its cards must work from the start, whatever happens to the guarantor.
 
 W0510  WARNING  settings and recycle  raised at: semantics
-  this Build target raises a Proving House at `{id}`, which holds no hand vouch and no surety, and no row of this playbook vouches for it: a Stake below Vouched is offline, so the House's run waits there and it earns no proof until `{id}` is vouched by hand or covered by surety.
+  this Build target raises a Proving House at `{id}`, which holds no hand vouch and no surety, and no row of this playbook vouches for it or underwrites a Stake whose surety would cover it: a Stake below Vouched is offline, so the House's run waits there and it earns no proof until `{id}` is vouched by hand or covered by surety.
   A Proving House earns proof only at a Stake that is Vouched. Vouch for the Stake by hand, or cover it by surety, so its House can study.
 
 W0511  WARNING  settings and recycle  raised at: semantics
-  this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which can hold only once the Ledger has entered it, at a settlement.
-  A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it once the Ledger has entered it.
+  this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which holds only where the Ledger has entered the Stake.
+  A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it where the Ledger has entered it.
 
 E0601  ERROR  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; set `allow_dormant_beacons` to accept the shortfall instead.

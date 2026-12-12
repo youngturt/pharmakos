@@ -853,8 +853,8 @@ message StudyLine {
   uint32 steps_held = 3;
   uint32 steps = 4;
 
-  // The next step's word in the player's words, "clear blast", or the kin
-  // tag; empty once the line is complete.
+  // The next step's title in the player's words, "Arming", "Clear blast"
+  // or "Kin tag"; left out once the line is complete.
   string next = 5;
 
   // Proof the Ledger carries toward the next step from earlier
@@ -871,27 +871,32 @@ message StudyLine {
   // beacon id: proof held there now, and the coming Push's estimate.
   repeated StudyBench benches = 9;
 
-  // What the next settlement enters if every bench below is online for the
-  // whole coming Push, unwitnessed by the network, and nothing marks it:
+  // In a Lull only, left out in a Push (as `MapSummary`'s `travel_ms`;
+  // decisions-log item 170), and 0 on a complete line: what the next
+  // settlement enters if every bench below is online for the whole coming
+  // Push, unwitnessed by the network, and nothing marks it:
   // `entered` plus `banked` plus each bench's `kept`, `loose` and
   // `if_online`. And the same with each bench witnessed for the whole Push.
   // Ramp arithmetic over the Ledger's own rows and the rules table, never
   // a prediction (AGENTS.md section 3 rule 2): it reads no ground, no gun
   // and no enemy, and counts no challenge passed and no countersign, which
-  // only a Push can earn. 0 on a complete line.
+  // only a Push can earn. The witnessed figure is a ceiling: being witnessed
+  // needs another online Stake of the seat's on the network.
   uint64 if_online = 10;
   uint64 if_witnessed = 11;
 
   // The steps the Ledger would grant at the next settlement on
-  // `if_online`'s and on `if_witnessed`'s figure: each step whose
-  // threshold the figure meets, in order, the surplus carried.
+  // `if_online`'s and on `if_witnessed`'s figure, beyond `steps_held`: each
+  // step whose threshold the figure meets, in order, the surplus carried. In
+  // a Lull only, as `if_online`.
   uint32 steps_if_online = 12;
   uint32 steps_if_witnessed = 13;
 
-  // The line in one sentence, the gateway's: "The judgement line: 2 of 4
-  // steps held; 9,600 of 14,400 proof toward clear blast; a whole Push
-  // online at B1 enters 13,200 more (18,600 witnessed), enough for clear
-  // blast."
+  // The line in one sentence, the gateway's, in this shape: "The judgement
+  // line: 1 of 4 steps held; P of T proof toward Clear line. A whole Push
+  // online at b_01 would bring it to N (enough for one step); if the network
+  // witnesses it throughout, W (enough for one step)." In a Push it names
+  // the Stakes and gives no estimate.
   string prose = 14;
 }
 
@@ -902,9 +907,8 @@ message StudyBench {
 
   // The Stake's run, in game milliseconds: the time it has been online,
   // which an outage pauses and never resets (`study.md` section 3.2). Left
-  // out where the Ledger keeps no run for the Stake (its list of runs was
-  // full, which the sim counts): the Stake then earns nothing, and its
-  // `if_online` and `if_witnessed` are 0.
+  // out where the Stake has never been online: the Ledger starts its run at
+  // 0 the first tick it is, and the estimate paces it from there.
   optional int32 run_ms = 2;
 
   // Proof kept (witnessed by the network or swept up by a countersign) and
@@ -915,7 +919,8 @@ message StudyBench {
   uint64 kept = 3;
   uint64 loose = 4;
 
-  // What the coming Push adds here if the Stake is online for the whole of
+  // In a Lull only, as `StudyLine.if_online`: what the coming Push adds
+  // here if the Stake is online for the whole of
   // it: the log's ramp from `run_ms` over the Push's length, and the clean
   // book at its settlement; and the same plus the network's pace over every
   // tick, as when the Stake is witnessed from the first.
@@ -1962,13 +1967,15 @@ message EnumShape {
   // the lock that holds it and why, in `values`' order (M5's `study2`;
   // `study.md` section 3.1). Every value is still listed in `values` and
   // `titles`, so a menu draws a locked one greyed with its reason and never
-  // hides it; a value not named here is open. Today only the alg lock
-  // reaches a choice: a fire card's check and chooser, and a card's reading,
-  // each where the word names an alg the seat does not hold. A reading the
+  // hides it; a value not named here is open. Two locks reach a choice
+  // today: the alg lock, on a fire card's check and chooser and a card's
+  // reading, each where the word names an alg the seat does not hold; and
+  // the licence lock, on the kin tag's `ON` for a seat without the kin tag.
+  // Each is what the Ledger would refuse at the seal. A reading the
   // machine's sensor does not read (the level) is not offered at all, as
   // decisions-log item 299 decided; the grade lock is the Stake's, which a
-  // rote's words say per grade, not a value's. The calling seat's own algs
-  // only, read from the frozen snapshot.
+  // rote's words say per grade, not a value's. The calling seat's own
+  // licences only, read from the frozen snapshot.
   repeated LockedValue locked = 3;
 }
 
@@ -1980,8 +1987,9 @@ message LockedValue {
   // Which lock holds it.
   Lock lock = 2;
 
-  // Why, in the player's words, naming the lock: "your seat does not hold
-  // the alg clear blast yet: the Ledger grants it on the judgement line".
+  // Why, in the player's words, naming what is missing: "needs the alg
+  // Clear blast, which the Ledger grants on the judgement line at a
+  // settlement, from the proof your Proving Houses earn".
   string reason = 3;
 }
 
