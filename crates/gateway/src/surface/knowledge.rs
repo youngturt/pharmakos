@@ -2417,8 +2417,8 @@ enum DarkTold {
 /// # Errors
 ///
 /// [`crate::error::Code::Internal`] when the difference does not fit, which
-/// two `kW` figures the sim summed exactly never reach: refused, not
-/// saturated.
+/// neither the sim's own figures nor a record the restore accepted reach
+/// (`last_push`'s `check_dark`): refused, not saturated.
 fn dark_told(dark: &crate::surface::DarkAtEnd) -> Result<DarkTold, Error> {
     let shed = dark.shed.raw();
     let Some(headroom) = dark.headroom else {
@@ -4779,7 +4779,7 @@ mod tests {
         );
         assert_eq!(
             prose,
-            " When the segment ended, b_05 was dark, and with every beacon lit draw would \
+            " When the segment ended, b_05 was dark, and with every beacon lit, draw would \
              outrun supply by 2 kW."
         );
         let mut prose = String::new();

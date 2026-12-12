@@ -608,14 +608,15 @@ pub struct DarkLoad {
     /// tap a vent no lit Generator taps.
     pub supply: Kw,
     /// The seat's headroom as the world stands, its dark beacons dark: supply
-    /// less draw, the figure the next settle reads (decisions-log item 333).
+    /// less draw (decisions-log item 333).
     pub headroom: Kw,
 }
 
 impl DarkLoad {
     /// The **shed kW**: what the brownout took off the grid net, the dark load
     /// less the supply that went dark with it. Positive when the brownout
-    /// order shed a beacon, since a shed that relieves nothing is skipped;
+    /// order shed a beacon, since each beacon it sheds relieves the grid
+    /// when it is shed;
     /// but it can fall to zero or below while a beacon stays dark, when its
     /// load leaves it (its units killed, a structure recycled) or the supply
     /// that went dark with it comes to count again (a lit Generator on the
@@ -632,10 +633,10 @@ impl DarkLoad {
     }
 
     /// How far the seat's draw would outrun its supply with every living
-    /// beacon lit: the shed less the headroom. Positive only when the grid is
-    /// short of power with nothing shed, which is the recap's **shortfall**;
-    /// zero or less when the dark beacons are held dark by the revive margin
-    /// alone (decisions-log item 333).
+    /// beacon lit: the shed less the headroom. Positive when the grid is short
+    /// of power, which is the recap's **shortfall**; zero or less when supply
+    /// would cover draw with every beacon lit, so that what keeps the dark
+    /// beacons dark is the revive margin (decisions-log item 333).
     ///
     /// # Errors
     ///

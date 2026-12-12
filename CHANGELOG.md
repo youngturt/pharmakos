@@ -51,8 +51,8 @@ section collects what lands, and the next tag's own pull request renames it to t
   under its holdfast, each witness on its own line, and the map draws the Ledger's book as a
   badge over the Stake in a Push and names each Proving House with its line (decisions-log item
   329).
-  Saves are format version 13; a version-12 save still loads, and its recap says there is no
-  record of your study for that round.
+  This made saves format version 13; a version-12 save still loads, and its recap says there
+  is no record of your study for that round.
 - **The built-in seats study** (decisions-log item 330): a doctrine can read whether the seat
   holds an alg, whether a Proving House of its own stands on a line, and how often its own fire
   hit its own last Push, and can raise a Proving House or scan its benches. Easy raises a House

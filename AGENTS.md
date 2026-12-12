@@ -555,8 +555,8 @@ to full quality once and changed only with the owner's explicit approval.
   that text, never the library's (decisions-log item 294): a built-in seat's Steward plays it, and
   from M4's `draft0` the human seat's own Steward advises by it (decisions-log item 312), and
   the last Push's record lists each ward that lost its cover (decisions-log item 321), and from
-  M5's `study4` each seat's study (decisions-log item 328), and each dark beacon row's
-  headroom (decisions-log item 333); a version-13 save still loads, without the headroom;
+  M5's `study4` each seat's study (decisions-log item 328), and from `darkfix` each dark
+  beacon row's headroom (decisions-log item 333); a version-13 save still loads, without the headroom;
   a version-12 save still loads, without the study list; a version-11 save still loads, without the ward list; a version-10
   save still loads, the human seat
   advised by Easy's own; a version-9 save still loads,

@@ -1960,11 +1960,7 @@ pub fn feed_lost(dropped: u64) -> String {
 /// (spec section 7, "flagged in plain language in the recap").
 #[must_use]
 pub fn shortfall(beacon_ids: &[String], shed_kw: i32) -> String {
-    let (verb, names) = match beacon_ids.split_last() {
-        None => ("was", String::from("none of your beacons")),
-        Some((last, [])) => ("was", last.clone()),
-        Some((last, rest)) => ("were", format!("{} and {last}", rest.join(", "))),
-    };
+    let (verb, _, names) = dark_names(beacon_ids);
     format!(
         "When the segment ended, {names} {verb} dark: draw outran supply, and the brownout shed \
          {shed_kw} kW."
@@ -2002,7 +1998,7 @@ pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
 pub fn short_unrelieved(beacon_ids: &[String], short_by_kw: i32) -> String {
     let (verb, _, names) = dark_names(beacon_ids);
     format!(
-        "When the segment ended, {names} {verb} dark, and with every beacon lit draw would \
+        "When the segment ended, {names} {verb} dark, and with every beacon lit, draw would \
          outrun supply by {short_by_kw} kW."
     )
 }
@@ -3319,7 +3315,7 @@ mod tests {
         );
         assert_eq!(
             short_unrelieved(&[String::from("b_01"), String::from("b_05")], 4),
-            "When the segment ended, b_01 and b_05 were dark, and with every beacon lit draw \
+            "When the segment ended, b_01 and b_05 were dark, and with every beacon lit, draw \
              would outrun supply by 4 kW."
         );
     }

@@ -874,9 +874,11 @@ pub struct GetRecapResponse {
     /// on this surface: another seat's income is on no wire.
     #[prost(message, optional, tag="2")]
     pub settlement: ::core::option::Option<Settlement>,
-    /// The grid's shortfall at segment end. Unset when supply would cover draw
-    /// with every beacon lit, the seat's dark beacons held dark by the revive
-    /// margin alone (decisions-log item 333).
+    /// The grid's shortfall at segment end. Unset when none of the seat's beacons
+    /// was dark, or when supply would cover draw with every beacon lit, so that
+    /// what keeps them dark is the revive margin (decisions-log item 333). A
+    /// recap of a save from before format version 14 tells it wherever the dark
+    /// beacons shed draw, as the build that wrote it did.
     #[prost(message, optional, tag="3")]
     pub shortfall: ::core::option::Option<Shortfall>,
     /// The calling seat's kills and losses, S2's (spec section 3: "The recap

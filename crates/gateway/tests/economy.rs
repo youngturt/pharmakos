@@ -786,6 +786,39 @@ fn a_heavy_expansion() -> (Surface, BeaconId) {
     (surface, expansion)
 }
 
+/// The drones homed to `beacon`, in id order.
+fn homed_to(surface: &Surface, beacon: BeaconId) -> Vec<UnitId> {
+    let units = surface.host().expect("hosted").world().units();
+    units
+        .ids()
+        .iter()
+        .zip(units.homes())
+        .filter(|(_, home)| **home == beacon)
+        .map(|(id, _)| UnitId::new(*id))
+        .collect()
+}
+
+/// Kill each of `units` and play to the segment's end.
+fn kill_and_end_the_segment(surface: &mut Surface, units: &[UnitId]) {
+    for unit in units {
+        surface
+            .host_mut()
+            .expect("hosted")
+            .file_damage(DamageOrder {
+                target: DamageTarget::Unit(*unit),
+                amount: Damage::new(1_000_000).expect("a positive amount"),
+                by: SeatId::new(1),
+                source: None,
+            })
+            .expect("the damage is filed");
+    }
+    while let Some(report) = surface.step().expect("a tick") {
+        if report.segment_ended {
+            break;
+        }
+    }
+}
+
 /// Whether `beacon` is dormant as the world stands.
 fn is_dark(surface: &Surface, beacon: BeaconId) -> bool {
     let world = surface.host().expect("hosted").world();
@@ -796,6 +829,46 @@ fn is_dark(surface: &Surface, beacon: BeaconId) -> bool {
         .position(|id| *id == beacon.raw())
         .and_then(|row| beacons.dormant().get(row).copied())
         .expect("the beacon has a row")
+}
+
+#[test]
+fn a_beacon_held_dark_by_the_margin_with_load_left_on_it_is_no_shortfall() {
+    // Decisions-log item 333 (2): a dark beacon still carrying draw, whose
+    // relighting supply would cover, is held dark by the revive margin and
+    // not by a shortage. The shed's sign alone would tell a shortfall here;
+    // the shed against the headroom tells none.
+    let (mut surface, expansion) = a_heavy_expansion();
+    support::step(&mut surface, 1);
+    assert!(is_dark(&surface, expansion), "forty drones shed the beacon");
+    let homed = homed_to(&surface, expansion);
+    let (kept, killed) = homed.split_at(1);
+    assert_eq!(kept.len(), 1);
+    kill_and_end_the_segment(&mut surface, killed);
+    assert!(is_dark(&surface, expansion), "the margin holds it dark");
+    let load =
+        pharmakos_sim::power::dark_load(surface.host().expect("hosted").world(), SeatId::new(0))
+            .expect("the grid's read");
+    let shed = load.shed().expect("it fits");
+    assert!(shed.raw() > 0, "the drone left on it draws: {load:?}");
+    assert!(
+        load.short_by().expect("it fits").raw() <= 0,
+        "supply would cover its draw lit: {load:?}"
+    );
+
+    let seat = seat_token(&mut surface, 0);
+    let recap = result(&call(&mut surface, &seat, "get_recap", "{}"), "get_recap");
+    assert!(
+        recap.get("shortfall").is_none(),
+        "the grid is short of nothing: {recap:?}"
+    );
+    let prose = text_of(&recap, "prose");
+    assert!(
+        prose.ends_with(
+            "When the segment ended, b_01 was dark, though supply would cover draw with it lit: \
+             a dark beacon relights only once the grid, with it lit, has 60 kW spare."
+        ),
+        "{prose}"
+    );
 }
 
 #[test]
@@ -810,34 +883,9 @@ fn a_beacon_held_dark_after_its_load_has_left_is_told_and_is_no_shortfall() {
         is_dark(&surface, expansion),
         "forty drones' draw sheds the beacon"
     );
-    let homed: Vec<UnitId> = {
-        let units = surface.host().expect("hosted").world().units();
-        units
-            .ids()
-            .iter()
-            .zip(units.homes())
-            .filter(|(_, home)| **home == expansion)
-            .map(|(id, _)| UnitId::new(*id))
-            .collect()
-    };
+    let homed = homed_to(&surface, expansion);
     assert_eq!(homed.len(), 40, "every drone is homed to the laid beacon");
-    for unit in homed {
-        surface
-            .host_mut()
-            .expect("hosted")
-            .file_damage(DamageOrder {
-                target: DamageTarget::Unit(unit),
-                amount: Damage::new(1_000_000).expect("a positive amount"),
-                by: SeatId::new(1),
-                source: None,
-            })
-            .expect("the damage is filed");
-    }
-    while let Some(report) = surface.step().expect("a tick") {
-        if report.segment_ended {
-            break;
-        }
-    }
+    kill_and_end_the_segment(&mut surface, &homed);
     assert!(is_dark(&surface, expansion), "the margin holds it dark");
     let shed =
         pharmakos_sim::power::dark_load(surface.host().expect("hosted").world(), SeatId::new(0))

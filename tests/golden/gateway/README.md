@@ -655,7 +655,9 @@ else: `doctrines` may now hold the human seat's, and this match names none. M4's
 else: the new member is the recap's list of dropped wards, and round 1's files hold no recap.
 M5's `study4a` (decisions-log item 328) made it version 13, moving the stamp's
 `format_version` and nothing else: the new member is the recap's list of each seat's study,
-and round 1's files hold no recap.
+and round 1's files hold no recap. The lane `darkfix` (decisions-log item 333) made it version
+14, moving the stamp's `format_version` and nothing else: the new member is each dark beacon
+row's headroom in the recap's record, and round 1's files hold no recap.
 
 A save file, whole: the stamp, the config line, the boundary, the snapshot and
 each seat's seal with the `plan_fingerprint` stamped beside it. A save is a format

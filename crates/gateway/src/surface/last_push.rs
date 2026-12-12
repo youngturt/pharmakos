@@ -632,19 +632,7 @@ fn check_facts(
             "its recap's lists do not name this match's seats, each once and in order",
         ));
     }
-    for dark in &facts.dark {
-        let ordered = dark
-            .ordinals
-            .windows(2)
-            .all(|pair| matches!(pair, [a, b] if a < b));
-        if !ordered || dark.ordinals.is_empty() || dark.ordinals.len() > beacon_rows {
-            return Err(damaged(said!(
-                "its recap's dark beacons of seat {} are not the beacons a seat can have, each \
-                 once and in order",
-                dark.seat.raw()
-            )));
-        }
-    }
+    check_dark(&facts.dark, beacon_rows)?;
     // The segment's own length, as the feed saw it or, with no feed (a
     // `sealed` save), as the record says it ran.
     let ticks = match elapsed {
@@ -1330,8 +1318,56 @@ const fn lists_ward_drops(format_version: u32) -> bool {
     format_version > crate::save::WARD_DROPS_ABSENT
 }
 
+/// The record's dark beacons against this match (decisions-log item 333):
+/// each seat's a list of at least one ordinal, ascending, each once, no more
+/// than the world's beacon rows; every row keeping a headroom or none
+/// keeping one (a record carried from a version-13 save keeps none, and
+/// every build since writes one on every row); with none, a shed above zero,
+/// since no build that kept none wrote another; and with one, a shed less it
+/// that fits, so the recap can tell it.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`], as damaged, for any other.
+fn check_dark(dark: &[DarkAtEnd], beacon_rows: usize) -> Result<(), Error> {
+    let kept = dark.iter().filter(|row| row.headroom.is_some()).count();
+    if kept != 0 && kept != dark.len() {
+        return Err(damaged(
+            "its recap's dark beacons keep a headroom on some rows and not on others",
+        ));
+    }
+    for row in dark {
+        let ordered = row
+            .ordinals
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a < b));
+        if !ordered || row.ordinals.is_empty() || row.ordinals.len() > beacon_rows {
+            return Err(damaged(said!(
+                "its recap's dark beacons of seat {} are not the beacons a seat can have, each \
+                 once and in order",
+                row.seat.raw()
+            )));
+        }
+        let told = match row.headroom {
+            None => row.shed.raw() > 0,
+            Some(headroom) => row.shed.raw().checked_sub(headroom.raw()).is_some(),
+        };
+        if !told {
+            return Err(damaged(said!(
+                "its recap's dark beacons of seat {} shed {} kW, which no build wrote with that \
+                 headroom",
+                row.seat.raw(),
+                row.shed.raw()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// One seat's dark beacons as the record writes them under
-/// `format_version`, the headroom from version 14.
+/// `format_version`, the headroom from version 14: and below it too when the
+/// record keeps one, which the older version's reader then refuses, since
+/// nothing is ever left out (`render_as`).
 fn render_dark(dark: &DarkAtEnd, format_version: u32) -> Json {
     let mut row = vec![
         ("seat", seat_json(dark.seat)),
@@ -1341,7 +1377,7 @@ fn render_dark(dark: &DarkAtEnd, format_version: u32) -> Json {
         ),
         ("shed_kw", signed(dark.shed.raw())),
     ];
-    if keeps_headroom(format_version) {
+    if keeps_headroom(format_version) || dark.headroom.is_some() {
         row.push((
             "headroom_kw",
             nullable(dark.headroom.as_ref(), |kw| signed(kw.raw())),
