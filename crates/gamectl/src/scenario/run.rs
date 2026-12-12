@@ -49,9 +49,10 @@
 //!
 //! # The match settings a file may name
 //!
-//! Two inputs of a match beyond the triple are the scenario's own keys, each
+//! Three inputs of a match beyond the triple are the scenario's own keys, each
 //! optional: `round_limit` since S1's first contract pull request (the
-//! register's S1-41) and `segment_lengths_ms` since decisions-log item 232.
+//! register's S1-41), `segment_lengths_ms` since decisions-log item 232, and
+//! `first_round` since item 332.
 //! `round_limit`'s sibling `units_per_seat`, the harness walkers, went with
 //! them (S2-16, S2's plan decision 23).
 //!
@@ -66,8 +67,10 @@
 //!   the lengths of the file's own segments; a scenario that replays a match
 //!   played elsewhere states that match's list whole
 //!   (`Scenario::segment_lengths_ms`).
+//! * `first_round` is the first round's match setting, the lobby's third;
+//!   when the file names none it is the rules table's `match.first_round`.
 //!
-//! Absent, both are what every committed chain was produced with, so the keys
+//! Absent, each is what every committed chain was produced with, so the keys
 //! moved no chain. `scenarios/README.md` documents them.
 //!
 //! # A `builtin` seat plays Easy (T18b)

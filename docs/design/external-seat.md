@@ -249,7 +249,7 @@ seat (`seats`), with times in game milliseconds:
 
 `study` is what M5 asks the play harness to measure (`study.md`, section 7; decisions-log item
 332), counted the same way, with the same `complete`, one line a seat (`seats`); `gamectl
-arena`'s result carries the same member for every match. Each line holds:
+arena`'s result carries it, `shots` and `holdfast` for every match. Each line holds:
 
 - `houses`: the Proving Houses the seat stood.
 - `algs`, each with the round whose settlement granted it, in the order granted, and
@@ -259,7 +259,9 @@ arena`'s result carries the same member for every match. Each line holds:
 - `books_clean`, `countersigns`, `benches_lost` and the `loose_lost` proof those benches took
   with them.
 - `challenges_passed` and, of those, `challenges_kept`, whose proof was kept rather than loose.
-  A challenge is passed on a stranger, so this is also how often a raid met an armed machine.
+  The sim tells one only at a Stake with a bench on a line still open, once per machine per
+  stranger per Push, so the count is proof earned and stops once the seat's lines are complete;
+  `holdfast`'s `challenge` counts every challenge read.
 - `own_fire_shots`, `own_fire_blasts` and `own_hit`: the House's own-fire log, a card's shot on
   one of the seat's own or a shell's blast with the seat's own inside, and how many of the
   seat's own they held. A House logs it only at its own Stake, so a seat with no House reports

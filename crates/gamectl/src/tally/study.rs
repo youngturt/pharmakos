@@ -23,16 +23,18 @@
 //!   `loose_lost` the loose proof the lost benches took with them.
 //! * **Challenges passed** (`challenges_passed`, `challenges_kept`): each
 //!   `challenge_passed` line, and of those the ones whose proof was kept (its
-//!   Stake witnessed) rather than loose. A challenge is passed on a stranger,
-//!   so these are also how often a raid's units met a seat's armed machines
-//!   and were fired on as strangers.
+//!   Stake witnessed) rather than loose. The sim tells one only at a Stake
+//!   with a bench on a line still open, once per machine per stranger per
+//!   Push, so the count stops once the seat's lines are complete: it is proof
+//!   earned, not every challenge a raid met. [`super::holdfast`]'s
+//!   `challenge` counts every challenge read and the shots opened on one.
 //! * **Own fire** (`own_fire_shots`, `own_fire_blasts`, `own_hit`): each
 //!   `own_fire` line, a card's shot on one of the seat's own or a shell's
 //!   blast with the seat's own inside, and how many of the seat's own the
-//!   hits held in all. It is logged only at a Stake with a finished House
-//!   (`study.md`, section 3.4), so a seat with no House reports none, whatever
-//!   its guns did; `shots.rs`'s `fired_on_own` and `blast_hit_own` count every
-//!   gun.
+//!   hits held in all. It is logged only for a machine homed to a Stake with
+//!   a finished House (`study.md`, section 3.4), so a seat with no House
+//!   reports none, whatever its guns did; [`super::shots`] counts every gun's
+//!   losses to its own fire.
 //!
 //! What none of these counts is what the sim's bus dropped: `complete` is
 //! false when it dropped any event, since a lost line can move every count.
@@ -211,6 +213,11 @@ fn read(lines: &mut [SeatStudy], seats: u8, kept: &Kept) -> Result<(), Failure> 
             add(&mut line.loose_lost, loose)
         }
         EventKind::ChallengePassed => {
+            // The stranger in bits 0-31 and whether the proof was kept in bit
+            // 32; any bit above is a layout this build does not know.
+            if part(event, 33, i64::MAX >> 33)? != 0 {
+                return Err(unreadable(event));
+            }
             let kept_proof = part(event, 32, 1)? == 1;
             let line = line_of(lines, seats, event)?;
             add(&mut line.challenges_passed, 1)?;
@@ -233,8 +240,13 @@ fn read(lines: &mut [SeatStudy], seats: u8, kept: &Kept) -> Result<(), Failure> 
     }
 }
 
-/// The bits of `event`'s value from `shift`, masked by `mask`.
+/// The bits of `event`'s value from `shift`, masked by `mask`. Every value
+/// this module reads is laid out in bits 0-62, so a negative one (bit 63 set)
+/// is refused rather than read through the mask.
 fn part(event: &Event, shift: u32, mask: i64) -> Result<u64, Failure> {
+    if event.value < 0 {
+        return Err(unreadable(event));
+    }
     event
         .value
         .checked_shr(shift)
@@ -480,6 +492,21 @@ mod tests {
         assert!(study_of(&no_line, 1, 0).is_err());
         let past_the_seats = vec![line(1, EventKind::BookClean, 2, 1)];
         assert!(study_of(&past_the_seats, 2, 0).is_err());
+        let negative = vec![line(1, EventKind::ProofEntered, 0, -1)];
+        assert!(study_of(&negative, 1, 0).is_err(), "bit 63 is no layout");
+        let high_bits = vec![line(1, EventKind::ChallengePassed, 0, 1 << 40)];
+        assert!(study_of(&high_bits, 1, 0).is_err(), "bits above 32");
+        let no_licence = vec![line(1, EventKind::LicenceAwarded, 0, 99)];
+        assert!(
+            study_of(&no_licence, 1, 0).is_err(),
+            "a licence no build names"
+        );
+        let mut no_seat = line(1, EventKind::BookClean, 0, 1);
+        no_seat.event.seat = None;
+        assert!(
+            study_of(&[no_seat], 1, 0).is_err(),
+            "a seat's line names a seat"
+        );
         let dropped = study_of(&[], 1, 3).expect("no line to read");
         assert!(!dropped.complete, "a replay that dropped events says so");
     }

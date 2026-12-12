@@ -643,7 +643,10 @@ vocabulary, `library/**`, `holdfast.md`, `study.md`, the spec.
 **Measured** (`study.md` section 7): time to the first alg under each first-round setting; how
 often own fire hits a seat's own; whether proving pays against a never-prove arm; whether one alg
 dominates; whether a raid's challenges make attacking pointless. Measured at M5's close by the
-play harness's `study` count and five arena match-ups (decisions-log item 332).
+play harness's `study` count and eight arena match-ups over a hundred seeds (decisions-log item
+332): Easy never proves on this map; proving from the start pays a little under Cold start and not
+under Home vouched; no alg dominates, the judgement line granting all four in a fixed order; no gun
+hit its own; and a raid meets an armed machine rarely. Nothing is tuned on them.
 
 ### 8.8 M6: tampering (tag `v0.4.0-m6`)
 

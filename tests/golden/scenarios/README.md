@@ -64,8 +64,9 @@ It holds the contestants (each its number and its kind; a playbook's path and
 (at each seat's index, the contestant that sat there), `winners` (seats, as
 the nightly result's are), `winning_contestants`, the end reason, the end
 tick, the rounds, `launches` and `hunts_unlaunched` by seat as the nightly
-result has them, the audit's lines by seat, and `study`, what M5 measures, by
-seat (decisions-log item 332; every count 0 here, since no contestant of the
+result has them, the audit's lines by seat, and `shots`, `holdfast` and `study`, what S4's
+slices 1 and 2 and M5 measure, counted as `gamectl match tally` counts them
+(decisions-log item 332; every study count 0 here, since no contestant of the
 match-up raises a Proving House in two one-minute rounds); and a standing a contestant,
 whose `win_rate_percent` is `wins x 100 / matches` rounded down and whose
 `wins_by_seat` splits the wins by seat. **It moves** when the format moves (a

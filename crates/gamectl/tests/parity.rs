@@ -167,6 +167,42 @@ fn the_two_scenario_readers_refuse_by_the_same_numbers() {
     );
 }
 
+/// The two readers take the same first-round settings (decisions-log item
+/// 332): xtask's `FIRST_ROUNDS` is every setting the sim names, by the name
+/// `gamectl`'s reader reads. The match below is exhaustive, so a setting the
+/// sim adds fails to compile here until both readers take it.
+#[test]
+fn the_two_scenario_readers_take_the_same_first_round_settings() {
+    use pharmakos_sim::holdfast::FirstRound;
+    let every = |setting: FirstRound| match setting {
+        FirstRound::ColdStart | FirstRound::HomeVouched | FirstRound::WarmStart => setting.name(),
+    };
+    let sims: Vec<&str> = [
+        FirstRound::ColdStart,
+        FirstRound::HomeVouched,
+        FirstRound::WarmStart,
+    ]
+    .into_iter()
+    .map(every)
+    .collect();
+    let source = std::fs::read_to_string(root().join("xtask/src/scenario.rs"))
+        .expect("xtask/src/scenario.rs");
+    let prefix = "const FIRST_ROUNDS: &[&str] = &[";
+    let listed: Vec<&str> = source
+        .lines()
+        .find_map(|line| line.strip_prefix(prefix))
+        .unwrap_or_else(|| panic!("xtask/src/scenario.rs declares no `{prefix}...];`"))
+        .trim_end_matches("];")
+        .split(',')
+        .map(|name| name.trim().trim_matches('"'))
+        .filter(|name| !name.is_empty())
+        .collect();
+    assert_eq!(listed, sims);
+    for name in listed {
+        assert!(FirstRound::of_name(name).is_some(), "{name}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The client path
 // ---------------------------------------------------------------------------
@@ -198,7 +234,7 @@ fn client_path(scenario: &Scenario) -> String {
                     .map(|segment| segment.length_ms)
                     .collect(),
                 round_limit: DEFAULT_ROUND_LIMIT,
-                first_round: None,
+                first_round: scenario.first_round,
             },
         },
         None,

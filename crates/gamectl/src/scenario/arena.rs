@@ -77,10 +77,13 @@ use crate::scenario::run::{Ending, ToEnd, play_to_end_for};
 use crate::scenario::seeds::{self, Listed};
 use crate::scenario::{Scenario, Seat, SeatKind};
 use crate::strings;
+use crate::tally::holdfast::{self, Holdfast};
+use crate::tally::shots::{self, Shots};
 use crate::tally::study::{self, Study};
 
 /// The value of the result's `format` key. A new shape is a new string: v3
-/// adds each match's `study` (decisions-log item 332).
+/// adds each match's `shots`, `holdfast` and `study`, the measures
+/// `gamectl match tally` counts (decisions-log item 332).
 pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v3";
 
 /// What a contestant plays.
@@ -154,6 +157,12 @@ pub struct MatchResult {
     pub launches: Vec<Vec<u32>>,
     /// How many hunts each seat filed and never launched, by seat.
     pub hunts_unlaunched: Vec<usize>,
+    /// What S4's slice 1 measures ([`crate::tally::shots`]): among it every
+    /// gun's losses to its own fire.
+    pub shots: Shots,
+    /// What S4's slice 2 measures ([`crate::tally::holdfast`]): among it
+    /// every challenge read and the shots opened on one.
+    pub holdfast: Holdfast,
     /// What M5 measures, by seat ([`crate::tally::study`]).
     pub study: Study,
 }
@@ -433,6 +442,8 @@ fn play_one(
     let hunts_unlaunched = hunts_by_seat(&played.hunts, seated.len())?;
     let seats = u32::try_from(seated.len())
         .map_err(|_| Failure::internal("a match of more seats than a u32 counts"))?;
+    let shots = shots::shots_of(&played.kept, seats)?;
+    let holdfast = holdfast::holdfast_of(&played.kept, seats, ending.rounds, played.dropped)?;
     let study = study::study_of(&played.kept, seats, played.dropped)?;
     Ok(One {
         rules_hash: crate::verify::hex(&played.rules_hash.to_be_bytes()),
@@ -445,6 +456,8 @@ fn play_one(
             winning_contestants,
             launches,
             hunts_unlaunched,
+            shots,
+            holdfast,
             study,
         },
     })
@@ -539,6 +552,8 @@ fn match_json(played: &MatchResult) -> Json {
             numbers(&played.hunts_unlaunched),
         ),
         (String::from("audit"), Json::Array(audit)),
+        (String::from("shots"), shots::render(&played.shots)),
+        (String::from("holdfast"), holdfast::render(&played.holdfast)),
         (String::from("study"), study::render(&played.study)),
     ])
 }
@@ -823,6 +838,19 @@ mod tests {
             winning_contestants: winners.to_vec(),
             launches: vec![vec![0]; seats.len()],
             hunts_unlaunched: vec![0; seats.len()],
+            shots: crate::tally::shots::Shots {
+                sentries_built: Vec::new(),
+                own_fire: Vec::new(),
+                own_commander_deaths: Vec::new(),
+                first_sentry: Vec::new(),
+                bystander_credit: Vec::new(),
+            },
+            holdfast: crate::tally::holdfast::Holdfast {
+                complete: true,
+                challenge: Vec::new(),
+                vouching: Vec::new(),
+                stakes: Vec::new(),
+            },
             study: crate::tally::study::Study {
                 complete: true,
                 seats: Vec::new(),

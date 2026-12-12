@@ -292,6 +292,78 @@ fn slice_threes_network_counts_agree_with_the_matchs_own_lines() {
     study_holds_together(&tally, &["1", "2", "3"]);
 }
 
+/// A seat that raises a Proving House is counted as studying (decisions-log
+/// item 332): the outside seat seals `a-house-at-the-core`'s two playbooks,
+/// which raise a House at its core, vouch it and scan it, and the tally
+/// counts the House, the clean book, the countersign and the algs the
+/// Ledger grants at round 2's settlement, with the proof entered on the
+/// judgement line; the built-in seat studies nothing.
+#[test]
+fn a_seat_that_raises_a_house_is_counted_studying() {
+    let dir = fresh_dir("house");
+    let at = dir.display().to_string();
+    let started = gamectl(&[
+        "match",
+        "new",
+        "--dir",
+        &at,
+        "--seed",
+        "0x00000000ca5caded",
+        "--rounds",
+        "2",
+    ]);
+    assert_eq!(started.code, Exit::Ok, "{}", started.err);
+    for round in ["1", "2"] {
+        let playbook = root()
+            .join("scenarios/s4/a-house-at-the-core/seat-0")
+            .join(format!("{round}.jsonc"));
+        let sealed = gamectl(&[
+            "match",
+            "submit",
+            &playbook.display().to_string(),
+            "--dir",
+            &at,
+        ]);
+        assert_eq!(sealed.code, Exit::Ok, "{}", sealed.err);
+        let ready = gamectl(&["match", "call", "set_ready", "--dir", &at]);
+        assert_eq!(ready.code, Exit::Ok, "{}", ready.err);
+    }
+    let outcome = tally_of(&dir);
+    assert_eq!(outcome.code, Exit::Ok, "{}", outcome.err);
+    let tally = json::read(&outcome.out).expect("one JSON object");
+    let study = member(&tally, "study");
+    let Json::Array(seats) = member(study, "seats") else {
+        panic!("`seats` is not a list");
+    };
+    let field = |line: &Json, key: &str| -> u64 { number(line, key).parse().expect("a count") };
+    let [outside, easy] = seats.as_slice() else {
+        panic!("two seats: {seats:?}");
+    };
+    assert_eq!(field(outside, "houses"), 1, "{outside:?}");
+    assert_eq!(field(outside, "books_clean"), 1, "{outside:?}");
+    assert_eq!(field(outside, "countersigns"), 1, "{outside:?}");
+    assert_eq!(number(outside, "first_alg_round"), "2", "{outside:?}");
+    let Json::Array(algs) = member(outside, "algs") else {
+        panic!("`algs` is not a list");
+    };
+    assert!(!algs.is_empty(), "{outside:?}");
+    let Json::Array(lines) = member(outside, "lines") else {
+        panic!("`lines` is not a list");
+    };
+    let judgement = lines
+        .iter()
+        .find(|line| *member(line, "line") == Json::String(String::from("judgement")))
+        .expect("the judgement line is listed");
+    assert!(field(judgement, "proof_entered") > 0, "{judgement:?}");
+    assert_eq!(
+        usize::try_from(field(judgement, "steps_granted")).ok(),
+        Some(algs.len()),
+        "every alg granted here is a judgement step"
+    );
+    assert_eq!(field(easy, "houses"), 0, "Easy raises no House");
+    study_holds_together(&tally, &["1", "2"]);
+}
+
 /// M5's measures (decisions-log item 332) agree with the feed's own counts
 /// in the same tally: every seat listed, in order, and each line count the
 /// `study` member makes is the count of its kind on that seat's feed. A grant

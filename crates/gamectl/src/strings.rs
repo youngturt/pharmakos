@@ -1459,7 +1459,8 @@ pub fn sealed_replay_refused(seat: u8, path: &str, round: u32, codes: &str) -> S
          ({codes}). A `sealed` seat replays what a match sealed, through the door a seat's own \
          playbook is sealed through and never the harness's, so this is not the match those \
          files came from: the map seed, the rules, the match's settings (`segment_lengths_ms`, \
-         `round_limit`), the other seats or this build differ from the ones it was played with."
+         `round_limit`, `first_round`), the other seats or this build differ from the ones it \
+         was played with."
     )
 }
 

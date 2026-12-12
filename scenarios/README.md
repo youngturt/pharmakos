@@ -143,9 +143,11 @@ to its end under the file's rules, `segment_lengths_ms`, `round_limit` and
 who won how often and from which seat (`--format json`:
 `pharmakos.arena-result.v3`; v2 named a built-in contestant's doctrine by its
 file and the doctrine as it was read, `{"path", "read"}`, where v1 named an
-arm, and v3 adds each match's `study`, by seat, what M5 asks the play harness
-to measure, counted as `gamectl match tally`'s `study` is, decisions-log item
-332). It is
+arm, and v3 adds each match's `shots`, `holdfast` and `study`, counted as
+`gamectl match tally`'s members of those names are: what S4's slices 1 and 2
+and M5 ask the play harness to measure, decisions-log item 332). The seed
+file `scenarios/arena/hundred.seeds.txt` holds a hundred seeds for a measure
+that twenty cannot resolve (item 332). It is
 development evidence, never proof, and it has no alarm band.
 
 ## The file
@@ -201,7 +203,7 @@ that asserts something the build cannot do teaches the wrong thing twice over.)
 | `segment_lengths_ms` | no | The match's segment length list, 1 to 8 lengths. Defaults to the lengths of `segments` — see below. |
 | `first_round` | no | The first round's match setting: `cold_start`, `home_vouched` or `warm_start`. Defaults to the rules table's `match.first_round` — see below. |
 | `seats[].kind` | yes | `playbook` (seals the named file), `sealed` (seals a folder's `<round>.jsonc`, round by round), `safe` (files the safe playbook), `builtin` (the built-in operator, playing Easy). |
-| `seats[].doctrine` | no | The doctrine a `builtin` seat's Easy plays (S4's plan, section 8.4; decisions-log item 292): a `gp.v1.Doctrine` file, as a path from the repository root, read and checked when the scenario is read, whose `id` is its file's name less `.jsonc`. With none, the seat plays Easy's own, `library/doctrines/easy.jsonc`. The play harness's arms are doctrines under `scenarios/doctrines/` (items 264 and 271): `never_vouch.jsonc`, Easy's less its vouch card, `never_commission.jsonc`, less its network card, and `never_prove.jsonc`, less its Proving House card; and `prove_early.jsonc`, Easy's with its House card played from the start (item 332). An arm is Easy with one card taken out or changed, for the play harness's measures, not another difficulty; a nightly arm's seat names none, and no other kind of seat takes the key. The shipped ladder's rungs, `library/doctrines/{first.watch,bastion,raider,network}.jsonc`, each have a match-up against Easy under `scenarios/arena/` (S4's `ladder1`, decisions-log item 296). |
+| `seats[].doctrine` | no | The doctrine a `builtin` seat's Easy plays (S4's plan, section 8.4; decisions-log item 292): a `gp.v1.Doctrine` file, as a path from the repository root, read and checked when the scenario is read, whose `id` is its file's name less `.jsonc`. With none, the seat plays Easy's own, `library/doctrines/easy.jsonc`. The play harness's arms are doctrines under `scenarios/doctrines/` (items 264 and 271): `never_vouch.jsonc`, Easy's less its vouch card, `never_commission.jsonc`, less its network card, and `never_prove.jsonc`, less its Proving House card; and `prove_early.jsonc`, Easy's with its House card played from the start, and `prove_clear.jsonc` and `prove_choice.jsonc`, `prove_early`'s with the clear-line and clear-blast starters, or the target-choice starter, added last on its gun lists (item 332). An arm is Easy with one card taken out or changed, for the play harness's measures, not another difficulty; a nightly arm's seat names none, and no other kind of seat takes the key. The shipped ladder's rungs, `library/doctrines/{first.watch,bastion,raider,network}.jsonc`, each have a match-up against Easy under `scenarios/arena/` (S4's `ladder1`, decisions-log item 296). |
 | `seats[].playbook` | with `playbook` | Repository-relative path, by the path rule below. |
 | `seats[].sealed` | with `sealed` | Repository-relative path of a folder, by the same rule, holding `<round>.jsonc` for every round the file plays. |
 | `segments` | yes | One or more, `index` counting from 0. |
