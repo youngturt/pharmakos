@@ -675,30 +675,52 @@ fn check_facts(
 }
 
 /// The study rows in the recap's record (M5's `study4`; the module doc's
-/// bounds): each a seat of this match, a Stake's challenges on one row of
-/// its seat at least one passed and no more kept than passed, no more steps
-/// granted than the line has, and no more rows than the segment has lines.
+/// bounds), each as the gateway writes it: a seat of this match a row; one
+/// entry a seat's line, with no more steps than the line has; one clean book
+/// and one countersign a standing Stake, the Ledger's once a settlement and
+/// the commander's once a Push; a Stake's challenges on one row, at least one
+/// passed and no more kept than passed; a Stake's bench on a line on one row,
+/// closed at least once; and no more rows than the segment has lines.
 fn check_study(rows: &[StudyNote], world_seats: &[SeatId], most: u64) -> Result<(), Error> {
-    let mut counted = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeSet::new();
     let shaped = rows.iter().all(|row| {
         world_seats.contains(&row.seat())
             && match *row {
+                StudyNote::Entered {
+                    seat, line, steps, ..
+                } => {
+                    usize::from(steps) <= line.steps().len()
+                        && seen.insert((0, seat.raw(), None, line.id()))
+                }
+                // A Stake that stood when the Ledger told it is named, so a
+                // book or a countersign is once a Stake; an unnamed one is
+                // not counted.
+                StudyNote::CleanBook { seat, stake, .. } => {
+                    stake.is_none() || seen.insert((1, seat.raw(), stake, 0))
+                }
+                StudyNote::Countersigned { seat, stake, .. } => {
+                    stake.is_none() || seen.insert((2, seat.raw(), stake, 0))
+                }
                 StudyNote::Challenges {
                     seat,
                     stake,
                     passed,
                     kept,
-                } => passed >= 1 && kept <= passed && counted.insert((seat.raw(), stake)),
-                StudyNote::Entered { line, steps, .. } => usize::from(steps) <= line.steps().len(),
-                StudyNote::CleanBook { .. }
-                | StudyNote::Countersigned { .. }
-                | StudyNote::BenchLost { .. } => true,
+                } => passed >= 1 && kept <= passed && seen.insert((3, seat.raw(), stake, 0)),
+                StudyNote::BenchLost {
+                    seat,
+                    stake,
+                    line,
+                    times,
+                    ..
+                } => times >= 1 && seen.insert((4, seat.raw(), stake, line.id())),
             }
     });
     if !shaped {
         return Err(damaged(
-            "its recap's study is not a seat of this match a row, each Stake's challenges on one \
-             row with at least one passed and no more kept, and no more steps than a line has",
+            "its recap's study is not a seat of this match a row, each line, Stake and bench \
+             once, each count at least one and no more kept than passed, and no more steps than a \
+             line has",
         ));
     }
     let count = u64::try_from(rows.len())
@@ -1202,12 +1224,14 @@ fn render_study(rows: &[StudyNote]) -> Json {
                     seat,
                     stake,
                     line,
+                    times,
                     loose,
                 } => object(vec![
                     ("kind", text("bench_lost")),
                     ("seat", seat_json(seat)),
                     ("stake", stake_json(stake)),
                     ("line", unsigned(line.id())),
+                    ("times", unsigned(times)),
                     ("loose", unsigned(loose)),
                 ]),
             })
@@ -1547,11 +1571,12 @@ fn parse_study(listed: &[Json]) -> Result<Vec<StudyNote>, Error> {
                 }
             }
             "bench_lost" => {
-                only_keys(row, &["kind", "seat", "stake", "line", "loose"])?;
+                only_keys(row, &["kind", "seat", "stake", "line", "times", "loose"])?;
                 StudyNote::BenchLost {
                     seat: seat()?,
                     stake: stake_at(row)?,
                     line: line_at(row)?,
+                    times: u32_of(member(row, "times")?, "times")?,
                     loose: u64_of(member(row, "loose")?, "loose")?,
                 }
             }
@@ -2216,6 +2241,7 @@ mod tests {
                 seat: SeatId::new(1),
                 stake: None,
                 line: Line::Kin,
+                times: 2,
                 loose: 45,
             },
         ]
@@ -2260,7 +2286,7 @@ mod tests {
                 r#"{"kind":"clean_book","seat":0,"stake":0,"proof":300}"#,
                 r#"{"kind":"challenges","seat":0,"stake":2,"passed":3,"kept":2}"#,
                 r#"{"kind":"countersigned","seat":0,"stake":0,"proof":120}"#,
-                r#"{"kind":"bench_lost","seat":1,"stake":null,"line":2,"loose":45}"#,
+                r#"{"kind":"bench_lost","seat":1,"stake":null,"line":2,"times":2,"loose":45}"#,
             ]
         );
         // A record that holds none writes `null` and reads it back so.
@@ -2325,6 +2351,29 @@ mod tests {
             passed,
             kept,
         };
+        let entered = |line: Line| StudyNote::Entered {
+            seat,
+            line,
+            proof: 1,
+            steps: 0,
+        };
+        let book = |stake: Option<u32>| StudyNote::CleanBook {
+            seat,
+            stake,
+            proof: 1,
+        };
+        let signed = |stake: Option<u32>| StudyNote::Countersigned {
+            seat,
+            stake,
+            proof: 1,
+        };
+        let closed = |stake: Option<u32>, times: u32| StudyNote::BenchLost {
+            seat,
+            stake,
+            line: Line::Kin,
+            times,
+            loose: 1,
+        };
         for (bad, why) in [
             (
                 vec![StudyNote::CleanBook {
@@ -2349,9 +2398,44 @@ mod tests {
                 }],
                 "more steps than the line has",
             ),
+            (
+                vec![entered(Line::Kin), entered(Line::Kin)],
+                "a line entered twice",
+            ),
+            (
+                vec![book(Some(4)), book(Some(4))],
+                "a Stake's clean book twice",
+            ),
+            (
+                vec![signed(Some(4)), signed(Some(4))],
+                "a Stake countersigned twice",
+            ),
+            (
+                vec![closed(Some(4), 1), closed(Some(4), 1)],
+                "a Stake's bench on a line on two rows",
+            ),
+            (vec![closed(None, 0)], "a bench closed no times"),
         ] {
             assert!(check_study(&bad, &seats, 10).is_err(), "{why}");
         }
+        // A fallen Stake is not named, so two of its books or countersigns
+        // are not counted as one Stake's twice.
+        check_study(
+            &[book(None), book(None), signed(None), signed(None)],
+            &seats,
+            10,
+        )
+        .expect("unnamed Stakes");
+        check_study(
+            &[
+                entered(Line::Kin),
+                entered(Line::Judgement),
+                closed(Some(4), 3),
+            ],
+            &seats,
+            10,
+        )
+        .expect("one row each");
         assert!(
             check_study(&rows, &seats, 4).is_err(),
             "more rows than the segment can report"

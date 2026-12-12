@@ -38,6 +38,16 @@ section collects what lands, and the next tag's own pull request renames it to t
   build. The Ledger warns of a Proving House planned at a Stake with no hand vouch and no surety
   that your playbook does not vouch for or cover by an underwrite (`W0510`, with a Fix that
   vouches first) or at a new Stake (`W0511`). Reports are verifier `0.1.0-s4.13`.
+- **Your Stakes' study in the view and the recap** (decisions-log item 328): the gateway tells
+  you, for each of your Stakes that studies, its run, whether it is online and whether the
+  network witnesses it, and in a Push its countersign, its book and the challenges its guns
+  passed, with the kept and loose proof on each bench, and names the line each Proving House
+  studies; no other seat is told any of it. The recap tells you your own study, a sentence a
+  kind: the proof entered and the steps granted, the clean books, the challenges passed, the
+  countersigns and the benches that closed. The editor and the map draw these from a later
+  build.
+  Saves are format version 13; a version-12 save still loads, and its recap says there is no
+  record of your study for that round.
 
 ## 0.4.0-m4
 

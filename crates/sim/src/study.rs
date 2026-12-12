@@ -573,7 +573,7 @@ pub enum StakeStanding {
     /// Online, its network not witnessing it.
     Online,
     /// Online and witnessed by the network: another Stake its network joins
-    /// to it is online with a run of at least `study.witness_after_ticks`.
+    /// to it is online with a run of at least the rules' `witness_after_ms`.
     Witnessed,
 }
 
@@ -589,10 +589,13 @@ impl StakeStanding {
 /// it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StakeBook {
-    /// Not online a tick of this Push: no clean book is due.
+    /// No clean book is due: not online a tick of this Push, or no bench
+    /// at the Stake is on a line its seat has still to complete (the Ledger
+    /// pays a clean book only to such a bench).
     NotYet,
-    /// Online at least one tick of this Push and not marked: the Ledger's
-    /// clean book is due at the settlement.
+    /// Online at least one tick of this Push, a bench at the Stake on an
+    /// open line, and not marked: the Ledger's clean book is due at the
+    /// settlement.
     Due,
     /// Marked this Push (M6 marks a book; never in this build): no clean
     /// book.

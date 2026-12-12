@@ -474,12 +474,20 @@ owner as its own batch:
   offered at all (decisions-log item 299). Every lock in the vocabulary names its kind beside its
   reason (stage, not here, licence or alg), and a library or player rote whose cards name an alg
   the seat does not hold is listed locked, with no skeleton (`study.md` section 4). The client
-  draws the new lock fields from `study4`.
+  draws the new lock fields from `study4b`.
 - **In the briefing** (M5's `study2`, decisions-log item 327): each of the seat's lines of study,
   with its proof, its benches and their Stakes' runs, and, in a Lull only, what a whole Push online
   would enter, alone and if the network witnesses it throughout (a ceiling), with the steps each
   figure would grant. It is the Ledger's arithmetic, never a prediction; in a Push it names the
   Stakes with no figure (`study.md` section 4).
+- **A Stake's study** (M5's `study4a`, decisions-log item 328; decided, the main session's, the
+  owner can veto): the view feed tells a Stake's own seat its run, whether it is online and
+  whether the network witnesses it, each its own fact, and in a Push its countersign, its book and
+  the challenges its machines passed, with the kept and loose proof on each bench (the book due
+  only while a bench there is on an open line); a Proving House
+  is told its line. Another seat is told none of it, as with sureties. The recap tells each seat
+  its own study, a sentence a kind (`study.md` sections 3.3 and 4). The client draws the House
+  panel from `study4b`.
 - **Before the Push,** the Ledger *refuses* only what it is certain can never work: a vouch on a
   Stake it has not entered; a commission on a Stake where no hand vouch can come first; a cable
   whose ends are not both the seat's Stakes, or whose run on the map leaves the holding of the

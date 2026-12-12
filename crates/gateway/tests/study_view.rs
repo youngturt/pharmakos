@@ -86,9 +86,20 @@ fn housed() -> Surface {
 }
 
 /// Every entity the viewer is sent, over every page.
+/// Each page decodes as the schema's `gp.api.v1.GetViewResponse`, so the
+/// new fields' shapes are the wire's.
 fn entities(surface: &mut Surface, seat: u8) -> Vec<Json> {
     let token = seat_token(surface, seat);
-    support::view_pages(surface, &token, "")
+    let pages = support::view_pages(surface, &token, "");
+    for page in &pages {
+        let decoded: Result<pharmakos_proto::gp::api::v1::GetViewResponse, _> =
+            pharmakos_proto::json::decode_json(&support::canonical_answer(
+                "gp.api.v1.GetViewResponse",
+                page,
+            ));
+        assert!(decoded.is_ok(), "not a GetViewResponse: {decoded:?}");
+    }
+    pages
         .iter()
         .flat_map(|page| array_of(page, "entities"))
         .collect()
@@ -179,8 +190,25 @@ fn the_recap_tells_the_seat_what_the_ledger_entered_and_nothing_to_the_other() {
     let ours = seat_token(&mut surface, 0);
     let recap = result(&call(&mut surface, &ours, "get_recap", "{}"), "get_recap");
     let prose = text_of(&recap, "prose");
+    // The sentences exactly, the figures the sim's own: what it entered,
+    // and the clean book every open bench of a Stake online the whole Push
+    // is paid.
+    let line = surface
+        .host()
+        .expect("hosted")
+        .world()
+        .study()
+        .line(0, Line::Judgement)
+        .copied()
+        .expect("the judgement line is entered");
+    let entered =
+        pharmakos_gateway::strings::recap_study_entered(Line::Judgement, line.entered, line.step);
+    let book = rules().study().clean_book_proof();
+    assert!(prose.contains(&entered), "{entered} in {prose}");
     assert!(
-        prose.contains("The Ledger entered") && prose.contains("judgement"),
+        prose.contains(&format!(
+            "The Ledger found a clean book at b_00 ({book} proof on each bench, kept)."
+        )),
         "{prose}"
     );
     let theirs = seat_token(&mut surface, 1);

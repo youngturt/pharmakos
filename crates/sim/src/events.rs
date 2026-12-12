@@ -582,8 +582,8 @@ pub enum EventKind {
     /// bench moved its loose proof to kept and gained
     /// `study.countersign_proof` kept. `seat`, `subject` and `at` as
     /// `book_clean`'s, and `value` the proof moved and gained over every
-    /// bench together, in bits 0-62. A Stake with no bench is countersigned
-    /// with a value of 0. Private to the seat.
+    /// bench together, in bits 0-62. A Stake with no bench on an open line
+    /// is not countersigned, and nothing is told. Private to the seat.
     StakeCountersigned,
     /// The Ledger entered a seat's proof on a line at the settlement (M5;
     /// `study.md`, section 3.3): its banked proof and every bench's kept and

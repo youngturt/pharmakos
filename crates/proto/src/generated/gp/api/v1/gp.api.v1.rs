@@ -671,7 +671,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyLine".into() 
 pub struct StakeStudy {
     /// The Stake's run, in game milliseconds: its time online, which an outage
     /// pauses and never resets (the log's witness; `study.md` section 3.2).
-    /// Left out where the Stake has never been online.
+    /// Left out where the Stake has never been online. An int32, as every
+    /// duration on the wire is, and as the briefing's run is
+    /// (`StudyBench.run_ms`).
     #[prost(int32, optional, tag="1")]
     pub run_ms: ::core::option::Option<i32>,
     /// Online now: its seat holds a finished House, it stands, it is lit and
@@ -680,8 +682,9 @@ pub struct StakeStudy {
     pub online: bool,
     /// Witnessed by the network now: online, and another Stake its network
     /// joins to it by whole cable is online with a run of at least
-    /// `study.witness_after_ms` (the network's witness). False where it is not
-    /// online.
+    /// `study.witness_after_ms` (the network's witness), read with the runs the
+    /// last tick's study pass left and the joins the next tick's reads. False
+    /// where it is not online.
     #[prost(bool, tag="3")]
     pub witnessed: bool,
     /// Its commander's countersign this Push (the commander's witness): a scan
@@ -697,7 +700,8 @@ pub struct StakeStudy {
     /// The challenges its machines passed this Push (`study.md` section 3.3):
     /// each machine homed here, each stranger, once a Push, counted as the
     /// sim's `challenge_passed` events arrived. Told in a Push only, and left
-    /// out in every other phase.
+    /// out in every other phase. A Push whose events the gateway's bus dropped
+    /// (its recap says so) counts only those it took.
     #[prost(uint32, optional, tag="6")]
     pub challenges_passed: ::core::option::Option<u32>,
     /// The proof on each of the Stake's benches, one a line, in the line's
@@ -712,10 +716,11 @@ pub mod stake_study {
     #[repr(i32)]
     pub enum Book {
         Unspecified = 0,
-        /// Not online yet this Push: no clean book is due.
+        /// No clean book is due: not online yet this Push, or no bench here is on
+        /// a line its seat has still to complete.
         NotYet = 1,
-        /// Online this Push and never in doubt: the clean book is due at the
-        /// settlement.
+        /// Online this Push, a bench here on an open line, and never in doubt:
+        /// the clean book is due at the settlement.
         Due = 2,
         /// In doubt this Push: no clean book (M6, tampering; never in this
         /// build).
@@ -4143,12 +4148,14 @@ pub struct ViewEntity {
     /// on one no guarantor covers, and on everything else.
     #[prost(string, repeated, tag="31")]
     pub guarantors: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// On a Stake of the viewer's own seat that holds a bench (M5's `study4`;
-    /// `study.md` section 3.3): its study as the world stood at the last
-    /// tick's end, the facts the House's panel draws, each witness on its own
-    /// line, which a client never computes. Told only to the beacon's own seat,
-    /// and to a spectator with no fog, as `underwritten` is. Unset on a Stake
-    /// with no bench, and on everything else.
+    /// On a Stake of the viewer's own seat that studies (M5's `study4`;
+    /// `study.md` section 3.3): one that holds a bench, or at which a finished
+    /// House of its seat's stands whose bench the next tick's study pass opens.
+    /// Its study as the world stood at the last tick's end, the facts the
+    /// House's panel draws, each witness on its own line, which a client never
+    /// computes. Told only to the beacon's own seat, and to a spectator with no
+    /// fog, as `underwritten` is. Unset on a Stake that studies nothing, and on
+    /// everything else.
     #[prost(message, optional, tag="32")]
     pub study: ::core::option::Option<StakeStudy>,
     /// On a Proving House: the line it studies. Told only to the House's own

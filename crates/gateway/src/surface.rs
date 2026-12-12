@@ -708,7 +708,8 @@ pub(crate) enum StudyNote {
         steps: u8,
     },
     /// `book_clean`: the Ledger's clean book at a Stake; `proof` is what
-    /// its benches gained together.
+    /// each of its benches on an open line gained, kept (the event's value,
+    /// `study.clean_book_proof`).
     CleanBook {
         seat: SeatId,
         stake: Option<u32>,
@@ -729,12 +730,14 @@ pub(crate) enum StudyNote {
         stake: Option<u32>,
         proof: u64,
     },
-    /// `bench_lost`: a bench on `line` at a Stake went with its last House;
-    /// `loose` proof was lost and its kept proof banked.
+    /// `bench_lost`, counted a Stake and line: the bench on `line` there
+    /// closed `times` times (its last House fell or was relined), losing
+    /// `loose` loose proof over them all.
     BenchLost {
         seat: SeatId,
         stake: Option<u32>,
         line: pharmakos_sim::study::Line,
+        times: u32,
         loose: u64,
     },
 }
@@ -3195,12 +3198,18 @@ impl Surface {
                 stake: named(event.subject)?,
                 proof: amount(event.value)?,
             },
-            EventKind::BenchLost => StudyNote::BenchLost {
-                seat,
-                stake: named(event.subject)?,
-                line: line_of(event.value)?,
-                loose: amount(event.value >> 8)?,
-            },
+            EventKind::BenchLost => {
+                let stake = named(event.subject)?;
+                let line = line_of(event.value)?;
+                let loose = amount(event.value >> 8)?;
+                let rows = match self.recap.as_mut() {
+                    Some(facts) if self.recap_tick == Some(event.tick) => {
+                        facts.study.get_or_insert_with(Vec::new)
+                    }
+                    _ => &mut self.segment_study,
+                };
+                return count_bench_closed(rows, seat, stake, line, loose);
+            }
             EventKind::ChallengePassed => {
                 let at = event.at.ok_or_else(|| {
                     Error::internal("a challenge was passed and the sim named no place for it")
@@ -4989,6 +4998,51 @@ fn stake_at(
         .then(|| Some((*beacons.ids().get(row)?, *beacons.ordinals().get(row)?)))
         .flatten()
     })
+}
+
+/// Count one bench closed at `stake` on `line` onto its seat's row in
+/// `rows`, or open the row ([`StudyNote::BenchLost`]): a House rebuilt and
+/// lost again closes the same bench again, so a Push of churn is one row.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a count past its integer.
+fn count_bench_closed(
+    rows: &mut Vec<StudyNote>,
+    seat: SeatId,
+    stake: Option<u32>,
+    line: pharmakos_sim::study::Line,
+    loose: u64,
+) -> Result<(), Error> {
+    for row in rows.iter_mut() {
+        if let StudyNote::BenchLost {
+            seat: held,
+            stake: at,
+            line: on,
+            times,
+            loose: lost,
+        } = row
+            && *held == seat
+            && *at == stake
+            && *on == line
+        {
+            *times = times
+                .checked_add(1)
+                .ok_or_else(|| Error::internal("a bench closed more times than a count holds"))?;
+            *lost = lost
+                .checked_add(loose)
+                .ok_or_else(|| Error::internal("more loose proof lost than a count holds"))?;
+            return Ok(());
+        }
+    }
+    rows.push(StudyNote::BenchLost {
+        seat,
+        stake,
+        line,
+        times: 1,
+        loose,
+    });
+    Ok(())
 }
 
 /// Count one challenge passed at `stake` onto its seat's row in `rows`, or
@@ -9565,6 +9619,138 @@ mod tests {
             !words.as_str().contains("of one code"),
             "{}",
             words.as_str()
+        );
+    }
+
+    /// M5's `study4`: each of the sim's study events, its value's bits as
+    /// the sim writes them, is read into the recap's rows exactly, a Stake
+    /// named by its ordinal and a challenge's Stake found by its place; a
+    /// bench closed twice and a Stake's challenges are each one row; and a
+    /// challenge passed is counted for the view at its Stake.
+    #[test]
+    fn the_study_events_are_read_into_the_recaps_rows_by_their_bits() {
+        use super::StudyNote;
+        use pharmakos_sim::events::{Event, EventKind};
+        use pharmakos_sim::knowledge::{AssetId, Position};
+        use pharmakos_sim::study::Line;
+        use pharmakos_sim::tables::BeaconId;
+        let mut surface = hosted();
+        let world = surface.host().expect("hosted").world();
+        let row = world
+            .beacons()
+            .row_of_ordinal(SeatId::new(0), 0)
+            .expect("seat 0's core");
+        let core = *world.beacons().ids().get(row).expect("the core's id");
+        let place = Position::from_array(
+            *world
+                .beacons()
+                .positions()
+                .get(row)
+                .expect("the core's place"),
+        );
+        let stake = AssetId::of_beacon(BeaconId::new(core)).expect("a beacon's asset");
+        let event = |kind: EventKind, subject: AssetId, at: Option<Position>, value: i64| Event {
+            tick: Tick::new(5),
+            seq: 0,
+            kind,
+            seat: Some(SeatId::new(0)),
+            subject: Some(subject),
+            at,
+            value,
+        };
+        let machine = AssetId::new(0x00F0_0001);
+        for told in [
+            event(
+                EventKind::ProofEntered,
+                stake,
+                None,
+                i64::from(Line::Kin.id()) | (1 << 8) | (1_234 << 16),
+            ),
+            event(EventKind::BookClean, stake, Some(place), 300),
+            event(EventKind::StakeCountersigned, stake, Some(place), 120),
+            event(
+                EventKind::BenchLost,
+                stake,
+                Some(place),
+                i64::from(Line::Judgement.id()) | (45 << 8),
+            ),
+            event(
+                EventKind::ChallengePassed,
+                machine,
+                Some(place),
+                7 | (1 << 32),
+            ),
+            event(
+                EventKind::BenchLost,
+                stake,
+                Some(place),
+                i64::from(Line::Judgement.id()) | (5 << 8),
+            ),
+            event(EventKind::ChallengePassed, machine, Some(place), 8),
+        ] {
+            surface
+                .note_study(&told)
+                .expect("a study event the sim writes");
+        }
+        let seat = SeatId::new(0);
+        assert_eq!(
+            surface.segment_study,
+            vec![
+                StudyNote::Entered {
+                    seat,
+                    line: Line::Kin,
+                    proof: 1_234,
+                    steps: 1,
+                },
+                StudyNote::CleanBook {
+                    seat,
+                    stake: Some(0),
+                    proof: 300,
+                },
+                StudyNote::Countersigned {
+                    seat,
+                    stake: Some(0),
+                    proof: 120,
+                },
+                StudyNote::BenchLost {
+                    seat,
+                    stake: Some(0),
+                    line: Line::Judgement,
+                    times: 2,
+                    loose: 50,
+                },
+                StudyNote::Challenges {
+                    seat,
+                    stake: Some(0),
+                    passed: 2,
+                    kept: 1,
+                },
+            ]
+        );
+        assert_eq!(surface.views.challenges_passed(core), 2);
+    }
+
+    /// A study event naming a line this build does not name is the sim's
+    /// bug, said as one, never read as another line.
+    #[test]
+    fn a_study_event_on_an_unnamed_line_is_refused() {
+        use pharmakos_sim::events::{Event, EventKind};
+        let mut surface = hosted();
+        let unnamed = Event {
+            tick: Tick::new(5),
+            seq: 0,
+            kind: EventKind::ProofEntered,
+            seat: Some(SeatId::new(0)),
+            subject: None,
+            at: None,
+            value: 0x7F,
+        };
+        assert_eq!(
+            surface
+                .note_study(&unnamed)
+                .expect_err("no such line")
+                .code(),
+            Code::Internal
         );
     }
 }

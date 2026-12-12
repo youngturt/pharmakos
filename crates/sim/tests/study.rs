@@ -25,7 +25,7 @@ use pharmakos_sim::rote::{Act, Card, Reading};
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
-use pharmakos_sim::study::{Line, StakeBook, StakeRow, StakeStanding, StudyDrop};
+use pharmakos_sim::study::{Line, StakeBook, StakeRow, StakeStanding, StakeStudy, StudyDrop};
 use pharmakos_sim::tables::{
     BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitId, UnitKind,
 };
@@ -1111,5 +1111,71 @@ fn the_panels_read_of_a_stake_follows_the_study_pass() {
     assert!(
         settled.run > signed.run,
         "the run is not reset at the settlement"
+    );
+}
+
+/// A Stake no hand has vouched, with a finished House: told, and told it
+/// studies offline, with no run and no book due (M5's `study4`).
+#[test]
+fn the_panel_tells_an_offline_stake_with_a_house() {
+    let mut world = world_with(rules(), FirstRound::ColdStart);
+    let home = core(&world, SEAT);
+    let at = beside(&world, home, 5);
+    world
+        .raise_house(SEAT, home, at, Line::Judgement)
+        .expect("a House");
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 3, &mut feed);
+    assert_eq!(
+        runner.world().stake_study(home),
+        Some(StakeStudy {
+            run: None,
+            standing: StakeStanding::Offline,
+            book: StakeBook::NotYet,
+            countersigned: false,
+        })
+    );
+}
+
+/// A Stake whose only bench is on a line its seat has completed is owed no
+/// clean book, so the panel never says one is due: the Ledger pays a clean
+/// book only to a bench on an open line (M5's `study4`).
+#[test]
+fn a_bench_on_a_completed_line_is_owed_no_clean_book() {
+    let mut world = world_with(rules_with(every_step_cheap), FirstRound::WarmStart);
+    let home = core(&world, SEAT);
+    let at = beside(&world, home, 5);
+    world
+        .raise_house(SEAT, home, at, Line::Kin)
+        .expect("a House");
+    let mut runner = pushing(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    assert_eq!(
+        runner.world().stake_study(home).map(|study| study.book),
+        Some(StakeBook::Due),
+        "an open line's bench"
+    );
+    to_the_recap(&mut runner, &mut feed);
+    assert!(
+        runner
+            .world()
+            .study()
+            .line(SEAT.raw(), Line::Kin)
+            .is_some_and(pharmakos_sim::study::LineRow::is_complete),
+        "the one kin step granted"
+    );
+    assert_eq!(runner.end_recap(), Ok(true), "the next Lull");
+    assert_eq!(runner.begin_push(), Ok(true), "the next Push");
+    feed.clear();
+    play(&mut runner, 5, &mut feed);
+    let study = runner.world().stake_study(home).expect("the bench stands");
+    assert_eq!(study.standing, StakeStanding::Online);
+    assert_eq!(study.book, StakeBook::NotYet, "no clean book is owed");
+    to_the_recap(&mut runner, &mut feed);
+    assert!(
+        of_kind(&feed, EventKind::BookClean).is_empty(),
+        "and the Ledger pays none"
     );
 }

@@ -1673,25 +1673,44 @@ pub fn recap_study_entered(line: pharmakos_sim::study::Line, proof: u64, steps: 
     }
 }
 
+/// `listed`, and then `more` of `what` not listed, joined as the recap
+/// writes a list: the recap names at most a page of each kind (M5's
+/// `study4`).
+fn listed_and_more(mut listed: Vec<String>, more: usize, what: (&str, &str)) -> String {
+    match more {
+        0 => {}
+        1 => listed.push(format!("1 more {}", what.0)),
+        many => listed.push(format!("{many} more {}", what.1)),
+    }
+    and_list(&listed)
+}
+
 /// The recap's line for the seat's clean books at the settlement: each
-/// Stake with the proof its benches gained, kept.
+/// Stake with the proof each of its benches on an open line gained, kept
+/// (M5's `study4`), and `more` Stakes not listed.
 #[must_use]
-pub fn recap_clean_books(books: &[(Option<&str>, u64)]) -> String {
+pub fn recap_clean_books(books: &[(Option<&str>, u64)], more: usize) -> String {
     let listed: Vec<String> = books
         .iter()
-        .map(|(stake, proof)| format!("{} ({proof} proof, kept)", stake_said(*stake)))
+        .map(|(stake, proof)| format!("{} ({proof} proof on each bench, kept)", stake_said(*stake)))
         .collect();
-    format!("The Ledger found a clean book at {}.", and_list(&listed))
+    format!(
+        "The Ledger found a clean book at {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
 }
 
 /// The recap's line for the challenges the seat's machines passed in the
-/// Push: each Stake with how many, and how many of them were kept.
+/// Push: each Stake with how many, and how many of them were kept, and
+/// `more` Stakes not listed.
 #[must_use]
-pub fn recap_challenges(rows: &[(Option<&str>, u32, u32)]) -> String {
+pub fn recap_challenges(rows: &[(Option<&str>, u32, u32)], more: usize) -> String {
     let listed: Vec<String> = rows
         .iter()
         .map(|(stake, passed, kept)| {
             let kept = match (*kept, *passed) {
+                (0, 1) => String::from("loose"),
+                (1, 1) => String::from("kept"),
                 (0, _) => String::from("all loose"),
                 (kept, passed) if kept == passed => String::from("all kept"),
                 (kept, _) => format!("{kept} kept"),
@@ -1699,50 +1718,63 @@ pub fn recap_challenges(rows: &[(Option<&str>, u32, u32)]) -> String {
             format!("{passed} at {} ({kept})", stake_said(*stake))
         })
         .collect();
-    format!("Challenges passed: {}.", and_list(&listed))
+    format!(
+        "Challenges passed: {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
 }
 
 /// The recap's line for the commander's countersigns in the Push: each
-/// Stake with the proof made kept and gained there.
+/// Stake with the proof kept over its benches there, its loose proof and
+/// the countersign's own together, and `more` Stakes not listed.
 #[must_use]
-pub fn recap_countersigned(rows: &[(Option<&str>, u64)]) -> String {
+pub fn recap_countersigned(rows: &[(Option<&str>, u64)], more: usize) -> String {
     let listed: Vec<String> = rows
         .iter()
-        .map(|(stake, proof)| format!("{} ({proof} proof made kept)", stake_said(*stake)))
+        .map(|(stake, proof)| format!("{} ({proof} proof kept)", stake_said(*stake)))
         .collect();
-    format!("Your commander countersigned {}.", and_list(&listed))
+    format!(
+        "Your commander countersigned {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
 }
 
-/// The recap's line for the benches that went in the Push with their last
-/// House: each Stake and line with its loose proof, lost; their kept proof
-/// is banked for its line.
+/// The recap's line for the benches that closed in the Push, each because
+/// its last House fell or was relined: each Stake and line, how many times
+/// if more than once, and the loose proof lost; and `more` benches not
+/// listed.
 #[must_use]
-pub fn recap_benches_lost(rows: &[(Option<&str>, pharmakos_sim::study::Line, u64)]) -> String {
-    let at = |(stake, line, _): &(Option<&str>, pharmakos_sim::study::Line, u64)| {
-        format!(
-            "at {} on {}",
-            stake_said(*stake),
-            line_name(i64::from(line.id()))
-        )
-    };
-    match rows {
-        [one] => format!(
-            "A bench went with its last House {}: {} loose proof was lost, and its kept proof is \
-             banked.",
-            at(one),
-            one.2
-        ),
-        many => {
-            let listed: Vec<String> = many
-                .iter()
-                .map(|row| format!("{} ({} loose proof lost)", at(row), row.2))
-                .collect();
+pub fn recap_benches_closed(
+    rows: &[(Option<&str>, pharmakos_sim::study::Line, u32, u64)],
+    more: usize,
+) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, line, times, loose)| {
+            let times = match times {
+                1 => String::new(),
+                2 => String::from(", twice"),
+                many => format!(", {many} times"),
+            };
+            let lost = match loose {
+                0 => String::from("no loose proof lost"),
+                loose => format!("{loose} loose proof lost"),
+            };
             format!(
-                "Benches went with their last Houses {}; their kept proof is banked.",
-                and_list(&listed)
+                "at {} on {}{times} ({lost})",
+                stake_said(*stake),
+                line_name(i64::from(line.id()))
             )
-        }
-    }
+        })
+        .collect();
+    let opening = match (rows, more) {
+        ([(_, _, 1, _)], 0) => "A bench closed",
+        _ => "Benches closed",
+    };
+    format!(
+        "{opening} {}.",
+        listed_and_more(listed, more, ("bench", "benches"))
+    )
 }
 
 /// A part of the round's record that a save an earlier build wrote did not

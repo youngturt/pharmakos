@@ -59,9 +59,12 @@ impl World {
     /// of its seat's is homed there (a House finished since the last study
     /// pass opens its bench at the next): a Stake that studies nothing is
     /// told nothing here, though its run may be counted for its network.
-    /// Read through the study pass's own tests
-    /// (`stake_online`, `witnessed`), so the panel and the pass never
-    /// disagree about the world they read; it steps and writes nothing.
+    /// Read through the study pass's own tests (`stake_online`, `witnessed`,
+    /// the open-bench test the Ledger's clean book uses), never a second copy
+    /// of them; it steps and writes nothing. The runs are as the last tick's
+    /// study pass left them and the joins as the next tick's reads them (the
+    /// cable pass runs after the study pass), so in the tick a cable is cut
+    /// the panel can say "not witnessed" of a tick the pass credited.
     #[must_use]
     pub fn stake_study(&self, beacon: BeaconId) -> Option<StakeStudy> {
         let row = self.beacons.row_of(beacon).ok()?.index();
@@ -88,7 +91,7 @@ impl World {
         };
         let book = if flag(StakeRow::BOOK_MARKED) {
             StakeBook::Marked
-        } else if flag(StakeRow::ONLINE_THIS_PUSH) {
+        } else if flag(StakeRow::ONLINE_THIS_PUSH) && self.has_open_bench(seat, beacon.raw()) {
             StakeBook::Due
         } else {
             StakeBook::NotYet
@@ -365,6 +368,17 @@ impl World {
             .then(|| self.witnessed(row, housed))
     }
 
+    /// Whether a bench of `seat`'s at `beacon` is on a line the seat has
+    /// still to complete: the one test a challenge's credit, a countersign,
+    /// the Ledger's clean book and the panel's book all read.
+    fn has_open_bench(&self, seat: u8, beacon: u32) -> bool {
+        self.study.benches().iter().any(|bench| {
+            bench.seat == seat
+                && bench.beacon == beacon
+                && Line::from_id(bench.line).is_some_and(|line| self.line_is_open(seat, line))
+        })
+    }
+
     /// Whether `seat`'s `line` is still open: the seat does not yet hold its
     /// last step.
     fn line_is_open(&self, seat: u8, line: Line) -> bool {
@@ -476,12 +490,7 @@ impl World {
         else {
             return;
         };
-        let open = self.study.benches().iter().any(|bench| {
-            bench.seat == seat
-                && bench.beacon == beacon
-                && Line::from_id(bench.line).is_some_and(|line| self.line_is_open(seat, line))
-        });
-        if !open || !self.study.credit(credit) {
+        if !self.has_open_bench(seat, beacon) || !self.study.credit(credit) {
             return;
         }
         self.add_to_benches(beacon, proof, witnessed);
@@ -517,12 +526,7 @@ impl World {
         // A Stake with no bench on an open line has nothing to sign for, so
         // the scan leaves it as it was and the countersign stays free for a
         // House that finishes there later in the Push.
-        let open = self.study.benches().iter().any(|bench| {
-            bench.seat == seat
-                && bench.beacon == beacon
-                && Line::from_id(bench.line).is_some_and(|line| self.line_is_open(seat, line))
-        });
-        if !open {
+        if !self.has_open_bench(seat, beacon) {
             return;
         }
         let Some(stake) = self.study.stake_mut(seat, beacon) else {

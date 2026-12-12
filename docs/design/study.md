@@ -23,13 +23,14 @@ Every rule here carries one of four labels, as in `holdfast.md`:
   answer to a question the owner asked. The owner can veto each one.
 - **Held**: not decided. Section 9 lists every held question.
 
-Research is partly built. M5's `study0`, `study1`, `study1k` and `study2` (decisions-log items
-324 to 327) built the Proving House and the record, the algs as card words, the kin tag, and what
-the Ledger, the editor and the briefing say of them; where a section says "as built", it records
-how. Not built: Easy's House card and the library's study rotes (`study3`), the client's House
-panel (`study4`), and all of M6: tampering, marks against a Stake, doubt, sleepers and the scan's
-depth. Every duration, price and pace is a rules-table row whose value is set by the lane that
-builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
+Research is partly built. M5's `study0`, `study1`, `study1k`, `study2` and `study4a`
+(decisions-log items 324 to 328) built the Proving House and the record, the algs as card words,
+the kin tag, what the Ledger, the editor and the briefing say of them, and a Stake's study on the
+view feed and in the recap; where a section says "as built", it records how. Not built: Easy's
+House card and the library's study rotes (`study3`), the client's House panel and the recap's
+study lines drawn (`study4b`), and all of M6: tampering, marks against a Stake, doubt, sleepers
+and the scan's depth. Every duration, price and pace is a rules-table row whose value is set by
+the lane that builds it, marked `PLACEHOLDER` for the owner, and recorded, not tuned, while
 balance is paused (item 227, point 35); section 3.9 gives illustrative values only. Words follow
 `terms.md`, whose rows for this design came with item 290. "Research" is the game's prose and
 on-screen word; in code and on the wire it is `study`, never `research`, which is the sim's
@@ -306,6 +307,23 @@ check): the clean book where earned; then each seat's open line enters its banke
 bench's kept and loose on that line; while the entered proof meets the next step's
 `study.lines.<line>.steps[].threshold`, the Ledger grants that step's alg (or part) and carries the
 surplus. A line whose last step the seat holds is complete and enters nothing more.
+
+**What the House's panel is told.** *As built by M5's `study4a` (decisions-log item 328; decided,
+the main session's, the owner can veto).* The view feed tells a Stake's own seat its study on the
+Stake's entry (`ViewEntity.study`), wherever the Stake has a bench or a finished House of its
+seat is homed there, as the world stood at the last tick's end. The sim reads it through the
+study pass's own tests (`World::stake_study`), never a second copy of them: the run
+in game milliseconds (left out while the Stake has never been online), whether it is online and
+whether the network witnesses it, each its own fact; in a Push only, the commander's countersign
+this Push, the Ledger's book as it stands (not yet due, due, or marked, which is M6's; due only
+while a bench there is on a line its seat has still to complete, since the Ledger pays a clean
+book to no other) and the
+challenges its machines passed this Push; and the kept and loose proof on each of its benches. A
+Proving House is told its line. Another seat is told none of it, fog or no fog; a spectator with
+no fog is told all of it. The sim keeps no count of challenges passed, so the gateway counts them
+from `challenge_passed`, at the seat's Stake standing at each one's place, from the start of each
+Push; the count is not saved, since a sealed save's Push is played again from its start. The
+client draws the panel with `study4b`.
 
 ### 3.4 Marks against a Stake
 
@@ -627,7 +645,7 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   and the kin tag), and each choice is built with its locks in one pass. A reading the machine's
   level does not read stays hidden (decisions-log item 299), and the grade lock stays the rote's
   per-grade prose (3.1; `holdfast.md` section 13). The gateway sends each locked value in
-  `EnumShape.locked`; the client ignores the new lock fields until `study4`, which draws them
+  `EnumShape.locked`; the client ignores the new lock fields until `study4b`, which draws them
   (`s4-plan.md` section 8.7).
 - **Lock kinds.** Every lock in the vocabulary says its kind beside its reason (`gp.api.v1.Lock`):
   stage ("from S6"), not here (a slot that never takes the word, the verifier's own sentence),
@@ -669,6 +687,19 @@ toucher's: "Your commander's work at their B1 was broken at 2:10: hit." Working 
 (section 9): whether the defender's scan line names the sleeper's kind and the seat that planted
 it ("Scan at B2: Sentry 1 held a 'spare' sleeper planted by seat 2"), and the toucher's line for a
 finished sleeper ("Your commander planted a 'spare' sleeper in their Sentry 1 at B2").
+
+*As built by M5's `study4a` (decisions-log item 328; decided, the main session's, the owner can
+veto):* the recap tells each seat its own study of the Push and its settlement, and never another
+seat's, one sentence a kind, in this order: the proof the Ledger entered on each line and the
+steps it granted ("not enough for a step yet" where none); the clean books, each Stake with the
+proof each of its benches gained, kept; the challenges passed at each Stake, with how many were kept
+("Challenges passed: 3 at b_02 (all kept) and 1 at a fallen Stake (loose)."); the commander's
+countersigns, each Stake with the proof kept there; and the benches that closed (their last House
+fell or was relined), each Stake and line once, with how many times and the loose proof lost. A
+Stake that no longer stood when the event was told is said as "a fallen Stake". Each sentence
+names at most a page of Stakes or benches and counts the rest, so one answer stays a page. The record behind it is kept in the save from format version
+13; a round read from an older save says "no record of your study". The recap's marks, scans and
+tampering lines are M6's, above. The client draws the lines with `study4b`.
 
 ## 5. Costs
 
@@ -777,8 +808,9 @@ only when the one before it closes (item 227, point 37).*
 
 ## 7. Where it is built
 
-In `s4-plan.md` section 8: **M5, research** (lanes `study0` to `study4`) and **M6, tampering**
-(lanes `tamp0` to `tamp4`), after M3's guns on cards and M4's Steward, and before M7's sensing and
+In `s4-plan.md` section 8: **M5, research** (lanes `study0` to `study4`, with `study4` split
+into `study4a`, the wire and the gateway, and `study4b`, the client; decisions-log item 328) and
+**M6, tampering** (lanes `tamp0` to `tamp4`), after M3's guns on cards and M4's Steward, and before M7's sensing and
 M8's radio. Tampering as a milestone of its own is **ruled by the owner** (decisions-log item
 309 (2)): strip, plant and seed leave the place point 37 left them (S4's close) and point 63's
 batch (radio), while beacon capture and turning stay placed at S4's close (item 290 (11)). The
