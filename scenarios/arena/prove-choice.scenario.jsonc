@@ -15,7 +15,7 @@
 {
   "format": "pharmakos.scenario.v1",
   "name": "prove-choice",
-  "summary": "The prove_choice arm against the prove-early arm, under the rules table's own 3 / 5 / 8 ladder to the default round limit: what the target-choice starter are worth over arming alone, as M5 asks.",
+  "summary": "The prove_choice arm against the prove-early arm, under the rules table's own 3 / 5 / 8 ladder to the default round limit: what the target-choice starter is worth over arming alone, as M5 asks.",
 
   "map": {
     "seed": "0x00000000ca5caded",

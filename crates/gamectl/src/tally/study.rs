@@ -492,7 +492,13 @@ mod tests {
         assert!(study_of(&no_line, 1, 0).is_err());
         let past_the_seats = vec![line(1, EventKind::BookClean, 2, 1)];
         assert!(study_of(&past_the_seats, 2, 0).is_err());
-        let negative = vec![line(1, EventKind::ProofEntered, 0, -1)];
+        // A line this build reads in the low byte, so only the sign refuses it.
+        let negative = vec![line(
+            1,
+            EventKind::ProofEntered,
+            0,
+            i64::from(Line::Judgement.id()) | i64::MIN,
+        )];
         assert!(study_of(&negative, 1, 0).is_err(), "bit 63 is no layout");
         let high_bits = vec![line(1, EventKind::ChallengePassed, 0, 1 << 40)];
         assert!(study_of(&high_bits, 1, 0).is_err(), "bits above 32");

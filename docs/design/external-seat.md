@@ -264,8 +264,9 @@ arena`'s result carries it, `shots` and `holdfast` for every match. Each line ho
   `holdfast`'s `challenge` counts every challenge read.
 - `own_fire_shots`, `own_fire_blasts` and `own_hit`: the House's own-fire log, a card's shot on
   one of the seat's own or a shell's blast with the seat's own inside, and how many of the
-  seat's own they held. A House logs it only at its own Stake, so a seat with no House reports
-  none; `shots` counts every gun's.
+  seat's own they held. It is logged only for a machine homed to a Stake with a finished
+  House, so a seat with no House reports none; `shots` counts every gun's losses to its own
+  fire.
 
 What a count is:
 

@@ -577,95 +577,73 @@ fn the_prove_early_arm_is_easys_doctrine_with_its_house_card_played_at_once() {
     assert_eq!(changed, 1, "Easy has one House card");
 }
 
+/// Removes every `{grade, rote}` entry naming one of `added` from `json`,
+/// each of which must stand last in its list, and returns the rotes removed
+/// in document order.
+fn strip_added(json: &mut pharmakos_proto::json::Json, added: &[&str]) -> Vec<String> {
+    use pharmakos_proto::json::Json;
+    let names = |entry: &Json| match entry.get("rote") {
+        Some(Json::String(rote)) if added.contains(&rote.as_str()) => Some(rote.clone()),
+        _ => None,
+    };
+    let mut removed = Vec::new();
+    match json {
+        Json::Array(items) => {
+            let found: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(at, item)| names(item).map(|_| at))
+                .collect();
+            if let Some(first) = found.first() {
+                assert_eq!(
+                    found,
+                    (*first..items.len()).collect::<Vec<usize>>(),
+                    "an added starter stands last on its list"
+                );
+                removed.extend(items.drain(*first..).filter_map(|item| names(&item)));
+            }
+            for item in items.iter_mut() {
+                removed.extend(strip_added(item, added));
+            }
+        }
+        Json::Object(members) => {
+            for (_, value) in members.iter_mut() {
+                removed.extend(strip_added(value, added));
+            }
+        }
+        _ => {}
+    }
+    removed
+}
+
 /// The two alg arms are the prove-early arm with starter rotes added last on
 /// their gun lists, so each runs once the Ledger grants its alg and nothing
 /// else changes (decisions-log item 332): `prove_clear` adds `sentry.clear`
 /// to its Sentry and `mortar.clear` to its mortar, `prove_choice` adds
-/// `sentry.choice` to its Sentry.
+/// `sentry.choice` to its Sentry. Take the added entries out and every card
+/// is `prove_early`'s, whole.
 #[test]
 fn each_alg_arm_is_the_prove_early_arm_with_starters_added() {
     use pharmakos_proto::json::Json;
     let early = doctrine_cards("scenarios/doctrines/prove_early.jsonc");
-    // Every rote a card lists, by card label and machine, in order.
-    let rotes = |cards: &[Json]| -> Vec<(String, String)> {
-        let mut out = Vec::new();
-        let text = |json: Option<&Json>| match json {
-            Some(Json::String(text)) => text.clone(),
-            other => panic!("a string, not {other:?}"),
-        };
-        for card in cards {
-            let label = text(card.get("label"));
-            let mut walk = vec![(String::from("sentry"), card.get("play").cloned())];
-            while let Some((machine, json)) = walk.pop() {
-                match json {
-                    Some(Json::Object(members)) => {
-                        let machine = members
-                            .iter()
-                            .find(|(key, _)| key == "machine")
-                            .map_or(machine.clone(), |(_, value)| text(Some(value)));
-                        for (key, value) in members.iter().rev() {
-                            if key == "rote" {
-                                out.push((
-                                    label.clone(),
-                                    format!("{machine} {}", text(Some(value))),
-                                ));
-                            } else {
-                                walk.push((machine.clone(), Some(value.clone())));
-                            }
-                        }
-                    }
-                    Some(Json::Array(items)) => {
-                        for item in items.iter().rev() {
-                            walk.push((machine.clone(), Some(item.clone())));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        out
-    };
-    let before = rotes(&early);
     for (arm, added) in [
         (
             "scenarios/doctrines/prove_clear.jsonc",
-            &["sentry sentry.clear", "mortar mortar.clear"][..],
+            &["sentry.clear", "mortar.clear"][..],
         ),
         (
             "scenarios/doctrines/prove_choice.jsonc",
-            &["sentry sentry.choice"][..],
+            &["sentry.choice"][..],
         ),
     ] {
-        let cards = doctrine_cards(arm);
-        assert_eq!(cards.len(), early.len(), "{arm}");
-        let after = rotes(&cards);
-        let extra: Vec<String> = after
-            .iter()
-            .filter(|entry| !before.contains(entry))
-            .map(|(_, rote)| rote.clone())
-            .collect();
-        assert_eq!(extra, added, "{arm}");
-        let kept: Vec<_> = after
-            .iter()
-            .filter(|entry| before.contains(entry))
-            .collect();
+        let mut cards = Json::Array(doctrine_cards(arm));
+        let removed = strip_added(&mut cards, added);
+        assert_eq!(removed, added, "{arm}: each starter added once");
         assert_eq!(
-            kept.len(),
-            before.len(),
-            "{arm} keeps every rote of prove_early"
+            cards,
+            Json::Array(early.clone()),
+            "{arm}: else prove_early's"
         );
-        for (theirs, ours) in early.iter().zip(&cards) {
-            assert_eq!(
-                theirs.get("when"),
-                ours.get("when"),
-                "{arm}: the same readings"
-            );
-            assert_eq!(
-                theirs.get("label"),
-                ours.get("label"),
-                "{arm}: the same cards"
-            );
-        }
     }
 }
 
@@ -714,12 +692,12 @@ fn the_arenas_result_counts_each_seats_study() {
     assert!(json.contains("\"first_alg_round\": null"), "{json}");
 }
 
-/// A match-up's `first_round` key reaches the match: under Home vouched the
-/// founding Stake starts with a hand vouch, which Cold start, the rules
-/// table's own, does not give; the setting's id is hashed state, so each
-/// setting's chain is its own; and a file that names `cold_start` plays the
-/// match one that names none plays (decisions-log item 332; `holdfast.md`,
-/// section 13).
+/// A match-up's `first_round` key reaches the match: the setting's id is
+/// hashed with the match, so each setting's chain is its own, and a file
+/// that names `cold_start` plays the match one that names none plays
+/// (decisions-log item 332; `holdfast.md`, section 13). What each setting
+/// does in play is the sim's to hold (`crates/sim/tests/holdfast.rs`,
+/// `home_vouched_starts_every_founding_stake_vouched_and_warm_start_enters_at_once`).
 #[test]
 fn a_match_ups_first_round_setting_is_the_matchs() {
     let cold = scenario::load(&root(), Path::new(PROVE_EARLY)).expect("a valid match-up");
@@ -744,7 +722,7 @@ fn a_match_ups_first_round_setting_is_the_matchs() {
     assert_ne!(
         chain(&cold),
         chain(&home),
-        "the founding Stake's vouch is in the hashed state"
+        "the setting's id is hashed with the match, so the two chains part"
     );
     assert_ne!(
         chain(&home),

@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # A hundred seeds for the play harness's arena measures (decisions-log item
-# 332): the nightly's twenty decide too few matches to see an effect smaller
-# than about fifteen points. Made by splitmix64 from 0x5eed000000000332, the
-# first hundred outputs in order. One seed per line, as scenarios/nightly/
+# 332): the seat decides most seeds, so an arm is read from the seeds it
+# does not, and the nightly's twenty leave too few of those. Made by
+# splitmix64 from 0x5eed000000000332, the first hundred outputs in order. One seed per line, as scenarios/nightly/
 # seeds.txt spells them; `#` starts a comment.
 0x1641dd8012cf3111
 0x6bf998d4c092d0ea
