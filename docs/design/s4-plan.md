@@ -421,8 +421,8 @@ M4  draft0 ─► stew0 ─► sur0 (the milestone's three contract pull request
     draft0 ─► draft1 ─► draft2 (the editor opens on the draft)
     stew0 ─► stew1 (the Steward in the rule list, save_doctrine)
     sur0 (with sur1) ─► sur2 ─► sur3 ─► sur4;  ladder2                       ─► tag v0.4.0-m4
-M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ┬► study3 (Easy, library)
-                                 └► study4 (client) ┘                        ─► tag v0.4.0-m5
+M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ──────────────────────┬► study3 (Easy, library)
+                                 └► study4a (gateway) ─► study4b (client) ┘  ─► tag v0.4.0-m5
 M6  tamp0 ─► tamp1 ─┬► tamp2 (Ledger) ┬► tamp3 (Easy, sapper)
     [sleepers revisited] └► tamp4 (client) ┘                                 ─► tag v0.4.0-m6
 M7  [sensing batch] ─► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
@@ -620,9 +620,10 @@ countersign, with its base time; its depth arrives with M6.
 | `study0` the House and the record | built (decisions-log item 324): the wire and the sim together. `structures.proving_house`, the `study` and `scan` rules blocks, the new `gp.v1.Licence` values at the end, `gp.v1.BuildTarget.Line`, a Build target's `line`, the install row's `reline`, the `scan` press as the countersign with `scan.base_ms`; the House on a line, the run (kept for every Stake of a seat with a finished House, so the network can witness), the witnesses, challenges passed with the challenge-credit table, kept, loose and banked proof per Stake per line, the clean book, the settlement's entry and the Ledger's grants; the events `book_clean`, `challenge_passed`, `stake_countersigned`, `proof_entered`, `bench_lost` at the end; `E0524` | two (proto, rules, determinism code, the event vocabulary) |
 | `study1` the algs | built (decisions-log item 325; merged as #371): the alg readings and choosers as card words; the alg lock's real answer (`rote::lock` reads the seat's licences); the seal's refusal of a card naming an alg the seat does not hold; own fire's line | two (the sim, report goldens) |
 | `study1k` the kin tag | built (decisions-log item 326; merged as #372): a beacon's kin-tag setting, `units.kin_tag_cost_dollars`, the tag column and the challenge's answer for a tagged unit | two (proto, rules, determinism code) |
-| `study2` the Ledger and vocabulary | built (decisions-log item 327; its pull request is not yet open): `gp.api.v1`'s fields it needs, declared here: lock reasons that name the lock and the "if online" estimate (ramp arithmetic over the snapshot, never a prediction, AGENTS.md section 3 rule 2); the warnings of `study.md` section 4 for this milestone; `holdfast.md` and the spec (sections 7, 8, 14 and the term table) brought to the words as built. As built: the chips' alg and kin-tag locks, the lock kinds, rotes locked behind an alg, the briefing's study with its estimate in a Lull only, and `W0510` and `W0511`; the spec's notes went where it speaks of these (sections 7, 8, 11, 12 and 13 and the term table); the snapshot already held the licence table, so it was not widened | two (proto, report goldens, the planning snapshot widening); as reviewed, two by risk (proto, the sim) |
+| `study2` the Ledger and vocabulary | built (decisions-log item 327; merged as #373): `gp.api.v1`'s fields it needs, declared here: lock reasons that name the lock and the "if online" estimate (ramp arithmetic over the snapshot, never a prediction, AGENTS.md section 3 rule 2); the warnings of `study.md` section 4 for this milestone; `holdfast.md` and the spec (sections 7, 8, 14 and the term table) brought to the words as built. As built: the chips' alg and kin-tag locks, the lock kinds, rotes locked behind an alg, the briefing's study with its estimate in a Lull only, and `W0510` and `W0511`; the spec's notes went where it speaks of these (sections 7, 8, 11, 12 and 13 and the term table); the snapshot already held the licence table, so it was not widened | two (proto, report goldens, the planning snapshot widening); as reviewed, two by risk (proto, the sim) |
 | `study3` Easy and the library | Easy's House card and its scans; the ladder's study cards; a starter rote per alg (`sentry.clear`, `sentry.armed`) | two (the nightly and arena results re-blessed with Easy's House card) |
-| `study4` the client | the House panel (each witness its own line), the run clock, the book badge, the lock reasons, recap lines | two (a view-feed decoder) |
+| `study4a` the wire and the gateway | built (decisions-log item 328; its pull request is not yet open): `study4` split in two, since the wire, the sim's read and the save format are a contract-class change and the client is its own lane under rule 4. The sim's read of a Stake's study (`World::stake_study`, through the study pass's own tests); `gp.api.v1`'s `ViewEntity.study` (`StakeStudy`: the run, online, witnessed, and in a Push only the countersign, the book and the challenges passed; the proof on each bench) and `ViewEntity.line` on a Proving House, told to the own seat and a spectator with no fog; the view feed's count of challenges passed at each Stake this Push, never saved; the recap's study lines, the seat's own, a sentence a kind; the save's format version 13, which keeps the recap's study record (a version-12 save loads without it) | two (proto, the sim, the save format) |
+| `study4b` the client | the decoders of `study4a`'s fields; the House panel in the editor's beacon panel (each witness its own line), the run clock, the book badge on the vista, the chips' lock reasons (item 327 (2)), the recap's study lines drawn; their entries in rule 4's list | two (a view-feed decoder) |
 
 **Playable and watchable.** A Proving House rises at a vouched Stake; its panel shows the run, the
 witnesses and the challenges passed; a mortar on a clear-blast rote stands beside a work site and
@@ -758,7 +759,7 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M2 | 5 | 6,000–8,500 | none |
 | M3 | 6 | 7,800–10,800 | every chain (point 51) |
 | M4 | 4 to 6 groups | 7,400–10,000 | where a guarantor stands |
-| M5 | 5 | sized by `study0` | where a seat has a House or a tag is fitted |
+| M5 | 7 (`study1k` added, `study4` split) | sized by `study0` | where a seat has a House or a tag is fitted |
 | M6 | 5 | sized by `tamp0` | where a commander tampers or a Stake falls in doubt |
 | M7 | 5 | 6,500–10,600 | every chain (sight) |
 | M8 | 6 | 8,000–12,000 | where radio is used |

@@ -662,6 +662,116 @@ impl ::prost::Name for StudyLine {
 const NAME: &'static str = "StudyLine";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyLine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StudyLine".into() }}
+/// A Stake's study as the view tells it to its own seat (M5's `study4`;
+/// `study.md` section 3.3; `ViewEntity.study`): the four witnesses of its time
+/// online, each its own fact, the challenges its machines passed, and the proof
+/// on each of its benches. Read through the sim's own study pass
+/// (`World::stake_study`), never worked out by the gateway.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StakeStudy {
+    /// The Stake's run, in game milliseconds: its time online, which an outage
+    /// pauses and never resets (the log's witness; `study.md` section 3.2).
+    /// Left out where the Stake has never been online. An int32, as every
+    /// duration on the wire is, and as the briefing's run is
+    /// (`StudyBench.run_ms`).
+    #[prost(int32, optional, tag="1")]
+    pub run_ms: ::core::option::Option<i32>,
+    /// Online now: its seat holds a finished House, it stands, it is lit and
+    /// Vouched or better is in force (`study.md` section 3.2).
+    #[prost(bool, tag="2")]
+    pub online: bool,
+    /// Witnessed by the network now: online, and another Stake its network
+    /// joins to it by whole cable is online with a run of at least
+    /// `study.witness_after_ms` (the network's witness), read with the runs the
+    /// last tick's study pass left and the joins the next tick's reads. False
+    /// where it is not online.
+    #[prost(bool, tag="3")]
+    pub witnessed: bool,
+    /// Its commander's countersign this Push (the commander's witness): a scan
+    /// that found nothing, once per Stake per Push. Told in a Push only, and
+    /// left out in every other phase, since the Ledger clears it at the
+    /// settlement.
+    #[prost(bool, optional, tag="4")]
+    pub countersigned: ::core::option::Option<bool>,
+    /// The Ledger's clean book (the Ledger's witness), as it stands this Push.
+    /// Told in a Push only; BOOK_UNSPECIFIED in every other phase.
+    #[prost(enumeration="stake_study::Book", tag="5")]
+    pub book: i32,
+    /// The challenges its machines passed this Push (`study.md` section 3.3):
+    /// each machine homed here, each stranger, once a Push, counted as the
+    /// sim's `challenge_passed` events arrived. Told in a Push only, and left
+    /// out in every other phase. A Push whose events the gateway's bus dropped
+    /// (its recap says so) counts only those it took.
+    #[prost(uint32, optional, tag="6")]
+    pub challenges_passed: ::core::option::Option<u32>,
+    /// The proof on each of the Stake's benches, one a line, in the line's
+    /// order (judgement, then kin).
+    #[prost(message, repeated, tag="7")]
+    pub proof: ::prost::alloc::vec::Vec<LineProof>,
+}
+/// Nested message and enum types in `StakeStudy`.
+pub mod stake_study {
+    /// The Ledger's clean book for one Push (`study.md` section 3.3).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Book {
+        Unspecified = 0,
+        /// No clean book is due: not online yet this Push, or no bench here is on
+        /// a line its seat has still to complete.
+        NotYet = 1,
+        /// Online this Push, a bench here on an open line, and never in doubt:
+        /// the clean book is due at the settlement.
+        Due = 2,
+        /// In doubt this Push: no clean book (M6, tampering; never in this
+        /// build).
+        Marked = 3,
+    }
+    impl Book {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "BOOK_UNSPECIFIED",
+                Self::NotYet => "NOT_YET",
+                Self::Due => "DUE",
+                Self::Marked => "MARKED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "BOOK_UNSPECIFIED" => Some(Self::Unspecified),
+                "NOT_YET" => Some(Self::NotYet),
+                "DUE" => Some(Self::Due),
+                "MARKED" => Some(Self::Marked),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for StakeStudy {
+const NAME: &'static str = "StakeStudy";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StakeStudy".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StakeStudy".into() }}
+/// The proof on one of a Stake's benches (`StakeStudy.proof`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LineProof {
+    #[prost(enumeration="super::super::v1::build_target::Line", tag="1")]
+    pub line: i32,
+    /// Kept (witnessed by the network or swept up by a countersign) and loose
+    /// (unwitnessed) proof. A settlement enters both; a bench that goes banks
+    /// its kept proof and loses its loose.
+    #[prost(uint64, tag="2")]
+    pub kept: u64,
+    #[prost(uint64, tag="3")]
+    pub loose: u64,
+}
+impl ::prost::Name for LineProof {
+const NAME: &'static str = "LineProof";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.LineProof".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.LineProof".into() }}
 /// One Stake's bench on a line (M5's `study2`; `study.md` section 3.3): the
 /// proof held there while a finished Proving House on the line stands.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -727,6 +837,10 @@ pub struct GetRecapResponse {
     /// opened fire in the segment, where it stands, the card that fired, the
     /// card's reading and how often it opened on the seat's own units and on
     /// other seats'. The seat's OWN Sentries, like every line of a seat's recap.
+    /// From M5's `study4` it groups the seat's own study of the segment (`study.md`
+    /// section 4): the proof the Ledger entered on each line and the steps it
+    /// granted, the clean books, the challenges passed and the countersigns at
+    /// each Stake, and each bench that went.
     #[prost(string, tag="1")]
     pub prose: ::prost::alloc::string::String,
     /// The Ledger's settlement for the calling seat at this recap (spec section
@@ -3827,7 +3941,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ViewChunk".into() 
 /// when that seat's settings do and the voxels seen do not; what a viewer can
 /// still infer is what it sees: a wall crumble, grow or split, and how many
 /// separate walls it sees.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ViewEntity {
     /// OPAQUE, and scoped to the viewer this answer was built for. A seat's own
     /// beacon is `b_NN`, which is already public through list_beacons and is what
@@ -4034,6 +4148,21 @@ pub struct ViewEntity {
     /// on one no guarantor covers, and on everything else.
     #[prost(string, repeated, tag="31")]
     pub guarantors: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// On a Stake of the viewer's own seat that studies (M5's `study4`;
+    /// `study.md` section 3.3): one that holds a bench, or at which a finished
+    /// House of its seat's stands whose bench the next tick's study pass opens.
+    /// Its study as the world stood at the last tick's end, the facts the
+    /// House's panel draws, each witness on its own line, which a client never
+    /// computes. Told only to the beacon's own seat, and to a spectator with no
+    /// fog, as `underwritten` is. Unset on a Stake that studies nothing, and on
+    /// everything else.
+    #[prost(message, optional, tag="32")]
+    pub study: ::core::option::Option<StakeStudy>,
+    /// On a Proving House: the line it studies. Told only to the House's own
+    /// seat, and to a spectator with no fog, as a Stake's `study` is. Unset on
+    /// everything else.
+    #[prost(enumeration="super::super::v1::build_target::Line", tag="33")]
+    pub line: i32,
 }
 /// Nested message and enum types in `ViewEntity`.
 pub mod view_entity {

@@ -217,11 +217,22 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// ([`WARD_DROPS_ABSENT`]) with the list absent, `None`, which the recap
 /// says was not kept.
 ///
+/// **13 is M5's `study4`**: the last Push's record lists each seat's study
+/// (`study`, a row a proof entry, clean book, countersign or bench that went,
+/// and a Stake's challenges passed counted on one row, or `null` for a record
+/// that holds none), required in a version-13 save. It is **additive**: a
+/// version-12 or older save still loads ([`STUDY_ABSENT`]) with the list
+/// absent, `None`, which the recap says was not kept.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 12;
+pub const SAVE_FORMAT_VERSION: u32 = 13;
+
+/// The last format version written before the last Push's record listed
+/// the seats' study: still read, with the list absent.
+pub const STUDY_ABSENT: u32 = 12;
 
 /// The last format version written before the last Push's record listed
 /// the wards that lost their cover: still read, with the list absent.
@@ -1663,8 +1674,8 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 12);
-        for other in [2_u32, 13] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 13);
+        for other in [2_u32, 14] {
             let text = save().render().replace(
                 &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),

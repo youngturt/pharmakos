@@ -398,6 +398,7 @@ impl Surface {
             ward_lines(facts, seat, &mut prose, &mut unkept);
             sentry_lines(facts, seat, &mut prose, &mut unkept);
             blast_lines(facts, seat, &mut prose, &mut unkept);
+            study_recap_lines(facts, seat, &mut prose, &mut unkept);
             if let Some(sentence) = strings::recap_unkept(&unkept) {
                 prose.push(' ');
                 prose.push_str(&sentence);
@@ -2529,6 +2530,124 @@ fn ward_lines(
     }
 }
 
+/// The first page of a kind of the recap's study lines, and how many more
+/// there are ([`study_recap_lines`]).
+fn study_page<T>(mut all: Vec<T>) -> (Vec<T>, usize) {
+    let more = all.len().saturating_sub(RECAP_LINES_OF_A_KIND);
+    all.truncate(RECAP_LINES_OF_A_KIND);
+    (all, more)
+}
+
+/// The calling seat's own study in the segment and at its settlement (M5's
+/// `study4`; `study.md` section 4), for [`Surface::get_recap`], grouped as
+/// the recap tells it: what the Ledger entered on each line, then the clean
+/// books, the challenges passed, the countersigns and the benches that
+/// closed, each one sentence naming at most [`RECAP_LINES_OF_A_KIND`] Stakes
+/// or benches and counting the rest, so that one answer stays a page however
+/// large a record a save holds; or, for a record that holds no list (one
+/// read from a save of format version 12 or earlier),
+/// [`strings::Unkept::Study`] pushed onto `unkept`. A seat's entries are one
+/// a line ([`crate::surface::last_push`]'s check), so they need no bound.
+fn study_recap_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
+    use crate::surface::StudyNote;
+    use pharmakos_sim::study::Line;
+    let Some(rows) = &facts.study else {
+        unkept.push(strings::Unkept::Study);
+        return;
+    };
+    let own: Vec<&StudyNote> = rows.iter().filter(|row| row.seat() == seat).collect();
+    let name = |stake: Option<u32>| stake.map(pharmakos_sim::tables::own_beacon_name);
+    let mut said: Vec<String> = Vec::new();
+    for row in &own {
+        if let StudyNote::Entered {
+            line, proof, steps, ..
+        } = **row
+        {
+            said.push(strings::recap_study_entered(line, proof, steps));
+        }
+    }
+    let (books, more) = study_page(
+        own.iter()
+            .filter_map(|row| match **row {
+                StudyNote::CleanBook { stake, proof, .. } => Some((name(stake), proof)),
+                _ => None,
+            })
+            .collect::<Vec<(Option<String>, u64)>>(),
+    );
+    if !books.is_empty() {
+        let books: Vec<(Option<&str>, u64)> = books
+            .iter()
+            .map(|(stake, proof)| (stake.as_deref(), *proof))
+            .collect();
+        said.push(strings::recap_clean_books(&books, more));
+    }
+    let (challenges, more) = study_page(
+        own.iter()
+            .filter_map(|row| match **row {
+                StudyNote::Challenges {
+                    stake,
+                    passed,
+                    kept,
+                    ..
+                } => Some((name(stake), passed, kept)),
+                _ => None,
+            })
+            .collect::<Vec<(Option<String>, u32, u32)>>(),
+    );
+    if !challenges.is_empty() {
+        let challenges: Vec<(Option<&str>, u32, u32)> = challenges
+            .iter()
+            .map(|(stake, passed, kept)| (stake.as_deref(), *passed, *kept))
+            .collect();
+        said.push(strings::recap_challenges(&challenges, more));
+    }
+    let (countersigns, more) = study_page(
+        own.iter()
+            .filter_map(|row| match **row {
+                StudyNote::Countersigned { stake, proof, .. } => Some((name(stake), proof)),
+                _ => None,
+            })
+            .collect::<Vec<(Option<String>, u64)>>(),
+    );
+    if !countersigns.is_empty() {
+        let countersigns: Vec<(Option<&str>, u64)> = countersigns
+            .iter()
+            .map(|(stake, proof)| (stake.as_deref(), *proof))
+            .collect();
+        said.push(strings::recap_countersigned(&countersigns, more));
+    }
+    let (closed, more) = study_page(
+        own.iter()
+            .filter_map(|row| match **row {
+                StudyNote::BenchLost {
+                    stake,
+                    line,
+                    times,
+                    loose,
+                    ..
+                } => Some((name(stake), line, times, loose)),
+                _ => None,
+            })
+            .collect::<Vec<(Option<String>, Line, u32, u64)>>(),
+    );
+    if !closed.is_empty() {
+        let closed: Vec<(Option<&str>, Line, u32, u64)> = closed
+            .iter()
+            .map(|(stake, line, times, loose)| (stake.as_deref(), *line, *times, *loose))
+            .collect();
+        said.push(strings::recap_benches_closed(&closed, more));
+    }
+    for sentence in said {
+        prose.push(' ');
+        prose.push_str(&sentence);
+    }
+}
+
 /// What the calling seat's own shells' blasts hit of its own in the segment
 /// (M3; decisions-log item 301 (4)), for [`Surface::get_recap`]: one
 /// sentence an armament, in the record's order; or, for a record that holds
@@ -3651,7 +3770,7 @@ fn study_benches(
 }
 
 /// A line's value name in `gp.v1.BuildTarget.Line`.
-const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'static str {
+pub(crate) const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'static str {
     match line {
         pharmakos_sim::study::Line::Judgement => "JUDGEMENT",
         pharmakos_sim::study::Line::Kin => "KIN",
@@ -4390,6 +4509,7 @@ mod tests {
             sentry_fire: Some(Vec::new()),
             blast_own,
             ward_drops: Some(Vec::new()),
+            study: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -4417,6 +4537,196 @@ mod tests {
         assert_eq!(
             lines(&facts(None), 0),
             (String::new(), vec![crate::strings::Unkept::BlastOwn])
+        );
+    }
+
+    /// The recap's study lines (M5's `study4`; `study.md` section 4): the
+    /// calling seat's own, grouped a sentence a kind, every Stake named and a
+    /// fallen one said so; nothing of another seat's; and the one sentence
+    /// that says so for a record that kept none.
+    #[test]
+    fn the_recap_groups_the_seats_own_study() {
+        use crate::surface::StudyNote;
+        use pharmakos_sim::study::Line;
+        use pharmakos_sim::tables::SeatId;
+        let seat = SeatId::new(0);
+        let facts = |study| super::RecapFacts {
+            round: 1,
+            ticks: 6_000,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
+            ward_drops: Some(Vec::new()),
+            study,
+        };
+        let lines = |facts: &super::RecapFacts, seat: u8| {
+            let (mut prose, mut unkept) = (String::new(), Vec::new());
+            super::study_recap_lines(facts, SeatId::new(seat), &mut prose, &mut unkept);
+            (prose, unkept)
+        };
+        let told = facts(Some(vec![
+            StudyNote::Challenges {
+                seat,
+                stake: Some(2),
+                passed: 3,
+                kept: 3,
+            },
+            StudyNote::BenchLost {
+                seat,
+                stake: None,
+                line: Line::Kin,
+                times: 1,
+                loose: 45,
+            },
+            StudyNote::BenchLost {
+                seat,
+                stake: Some(3),
+                line: Line::Judgement,
+                times: 2,
+                loose: 0,
+            },
+            StudyNote::Entered {
+                seat,
+                line: Line::Judgement,
+                proof: 1_200,
+                steps: 1,
+            },
+            StudyNote::CleanBook {
+                seat,
+                stake: Some(0),
+                proof: 300,
+            },
+            StudyNote::Challenges {
+                seat,
+                stake: None,
+                passed: 1,
+                kept: 0,
+            },
+            StudyNote::CleanBook {
+                seat,
+                stake: Some(1),
+                proof: 20,
+            },
+            StudyNote::Countersigned {
+                seat,
+                stake: Some(0),
+                proof: 120,
+            },
+            StudyNote::Entered {
+                seat: SeatId::new(1),
+                line: Line::Kin,
+                proof: 9,
+                steps: 0,
+            },
+        ]));
+        let (prose, unkept) = lines(&told, 0);
+        assert!(unkept.is_empty());
+        let judgement = crate::strings::line_name(i64::from(Line::Judgement.id()));
+        let kin = crate::strings::line_name(i64::from(Line::Kin.id()));
+        assert_eq!(
+            prose,
+            format!(
+                " The Ledger entered 1200 proof on {judgement} and granted one step. The Ledger \
+                 found a clean book at b_00 (300 proof on each bench, kept) and b_01 (20 proof on \
+                 each bench, kept). Challenges passed: 3 at b_02 (all kept) and 1 at a fallen \
+                 Stake (loose). Your commander countersigned b_00 (120 proof kept). Benches \
+                 closed at a fallen Stake on {kin} (45 loose proof lost) and at b_03 on \
+                 {judgement}, twice (no loose proof lost)."
+            )
+        );
+        assert_eq!(
+            lines(&told, 1).0,
+            format!(" The Ledger entered 9 proof on {kin}, not enough for a step yet."),
+            "seat 1's own, and none of seat 0's"
+        );
+    }
+
+    /// The recap's study lines name a page of each kind and count the rest,
+    /// so one answer stays a page however large a record a save holds; and a
+    /// bench closed once is told as one (M5's `study4`).
+    #[test]
+    fn the_recap_names_a_page_of_each_kind_of_study() {
+        use crate::surface::StudyNote;
+        use pharmakos_sim::study::Line;
+        use pharmakos_sim::tables::SeatId;
+        let seat = SeatId::new(0);
+        let facts = |study| super::RecapFacts {
+            round: 1,
+            ticks: 6_000,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
+            ward_drops: Some(Vec::new()),
+            study,
+        };
+        let lines = |facts: &super::RecapFacts, seat: SeatId| {
+            let (mut prose, mut unkept) = (String::new(), Vec::new());
+            super::study_recap_lines(facts, seat, &mut prose, &mut unkept);
+            (prose, unkept)
+        };
+        let kin = crate::strings::line_name(i64::from(Line::Kin.id()));
+        assert_eq!(
+            lines(&facts(Some(Vec::new())), seat),
+            (String::new(), Vec::new())
+        );
+        assert_eq!(
+            lines(&facts(None), seat),
+            (String::new(), vec![crate::strings::Unkept::Study]),
+            "a record a save of version 12 or earlier read keeps none"
+        );
+        // A page of each kind, and the rest counted: a record a damaged save
+        // holds can be large, and one answer stays a page.
+        let many = |count: u32| {
+            (0..count)
+                .map(|stake| StudyNote::CleanBook {
+                    seat,
+                    stake: Some(stake),
+                    proof: 1,
+                })
+                .collect::<Vec<StudyNote>>()
+        };
+        let (paged, _) = lines(
+            &facts(Some(many(
+                u32::try_from(super::RECAP_LINES_OF_A_KIND).expect("a page") + 2,
+            ))),
+            seat,
+        );
+        assert!(
+            paged.ends_with("b_31 (1 proof on each bench, kept) and 2 more Stakes."),
+            "{paged}"
+        );
+        assert!(!paged.contains("b_32"), "{paged}");
+        let (one_more, _) = lines(
+            &facts(Some(many(
+                u32::try_from(super::RECAP_LINES_OF_A_KIND).expect("a page") + 1,
+            ))),
+            seat,
+        );
+        assert!(one_more.ends_with("and 1 more Stake."), "{one_more}");
+        // One bench closed once.
+        let (one, _) = lines(
+            &facts(Some(vec![StudyNote::BenchLost {
+                seat,
+                stake: Some(0),
+                line: Line::Kin,
+                times: 1,
+                loose: 7,
+            }])),
+            seat,
+        );
+        assert_eq!(
+            one,
+            format!(" A bench closed at b_00 on {kin} (7 loose proof lost).")
         );
     }
 
@@ -4448,6 +4758,7 @@ mod tests {
             sentry_fire: Some(Vec::new()),
             blast_own: Some(Vec::new()),
             ward_drops,
+            study: Some(Vec::new()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -4599,6 +4910,7 @@ mod tests {
             sentry_fire: Some(Vec::new()),
             blast_own: Some(Vec::new()),
             ward_drops: Some(Vec::new()),
+            study: Some(Vec::new()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![

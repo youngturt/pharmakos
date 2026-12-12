@@ -1642,6 +1642,141 @@ pub fn recap_ward_drops_unlisted(listed: usize, more: core::num::NonZeroUsize) -
     format!("Those are the first {listed} of your wards' lines; {more} more are not listed here.")
 }
 
+/// A Stake as a study line of the recap names it: its own name, or "a
+/// fallen Stake" where it no longer stood when the Ledger told it.
+fn stake_said(stake: Option<&str>) -> String {
+    match stake {
+        Some(name) => String::from(name),
+        None => String::from("a fallen Stake"),
+    }
+}
+
+/// `items` joined as the recap writes a list: "a", "a and b", "a, b and c".
+fn and_list(items: &[String]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The recap's line for what the Ledger entered on one of the seat's lines
+/// at the settlement (M5's `study4`; `study.md` section 4): the proof and the
+/// steps it granted, each step also told by its licence.
+#[must_use]
+pub fn recap_study_entered(line: pharmakos_sim::study::Line, proof: u64, steps: u8) -> String {
+    let line = line_name(i64::from(line.id()));
+    match steps {
+        0 => format!("The Ledger entered {proof} proof on {line}, not enough for a step yet."),
+        1 => format!("The Ledger entered {proof} proof on {line} and granted one step."),
+        many => format!("The Ledger entered {proof} proof on {line} and granted {many} steps."),
+    }
+}
+
+/// `listed`, and then `more` of `what` not listed, joined as the recap
+/// writes a list: the recap names at most a page of each kind (M5's
+/// `study4`).
+fn listed_and_more(mut listed: Vec<String>, more: usize, what: (&str, &str)) -> String {
+    match more {
+        0 => {}
+        1 => listed.push(format!("1 more {}", what.0)),
+        many => listed.push(format!("{many} more {}", what.1)),
+    }
+    and_list(&listed)
+}
+
+/// The recap's line for the seat's clean books at the settlement: each
+/// Stake with the proof each of its benches on an open line gained, kept
+/// (M5's `study4`), and `more` Stakes not listed.
+#[must_use]
+pub fn recap_clean_books(books: &[(Option<&str>, u64)], more: usize) -> String {
+    let listed: Vec<String> = books
+        .iter()
+        .map(|(stake, proof)| format!("{} ({proof} proof on each bench, kept)", stake_said(*stake)))
+        .collect();
+    format!(
+        "The Ledger found a clean book at {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
+}
+
+/// The recap's line for the challenges the seat's machines passed in the
+/// Push: each Stake with how many, and how many of them were kept, and
+/// `more` Stakes not listed.
+#[must_use]
+pub fn recap_challenges(rows: &[(Option<&str>, u32, u32)], more: usize) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, passed, kept)| {
+            let kept = match (*kept, *passed) {
+                (0, 1) => String::from("loose"),
+                (1, 1) => String::from("kept"),
+                (0, _) => String::from("all loose"),
+                (kept, passed) if kept == passed => String::from("all kept"),
+                (kept, _) => format!("{kept} kept"),
+            };
+            format!("{passed} at {} ({kept})", stake_said(*stake))
+        })
+        .collect();
+    format!(
+        "Challenges passed: {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
+}
+
+/// The recap's line for the commander's countersigns in the Push: each
+/// Stake with the proof kept over its benches there, its loose proof and
+/// the countersign's own together, and `more` Stakes not listed.
+#[must_use]
+pub fn recap_countersigned(rows: &[(Option<&str>, u64)], more: usize) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, proof)| format!("{} ({proof} proof kept)", stake_said(*stake)))
+        .collect();
+    format!(
+        "Your commander countersigned {}.",
+        listed_and_more(listed, more, ("Stake", "Stakes"))
+    )
+}
+
+/// The recap's line for the benches that closed in the Push, each because
+/// its last House fell or was relined: each Stake and line, how many times
+/// if more than once, and the loose proof lost; and `more` benches not
+/// listed.
+#[must_use]
+pub fn recap_benches_closed(
+    rows: &[(Option<&str>, pharmakos_sim::study::Line, u32, u64)],
+    more: usize,
+) -> String {
+    let listed: Vec<String> = rows
+        .iter()
+        .map(|(stake, line, times, loose)| {
+            let times = match times {
+                1 => String::new(),
+                2 => String::from(", twice"),
+                many => format!(", {many} times"),
+            };
+            let lost = match loose {
+                0 => String::from("no loose proof lost"),
+                loose => format!("{loose} loose proof lost"),
+            };
+            format!(
+                "at {} on {}{times} ({lost})",
+                stake_said(*stake),
+                line_name(i64::from(line.id()))
+            )
+        })
+        .collect();
+    let opening = match (rows, more) {
+        ([(_, _, 1, _)], 0) => "A bench closed",
+        _ => "Benches closed",
+    };
+    format!(
+        "{opening} {}.",
+        listed_and_more(listed, more, ("bench", "benches"))
+    )
+}
+
 /// A part of the round's record that a save an earlier build wrote did not
 /// keep, said by [`recap_unkept`] in place of that part's lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1655,6 +1790,9 @@ pub enum Unkept {
     /// The blasts that hit the seat's own: a save of format version 9 or
     /// earlier (`crate::save::GUN_FIRE_ABSENT`).
     BlastOwn,
+    /// The seat's study: a save of format version 12 or earlier
+    /// (`crate::save::STUDY_ABSENT`).
+    Study,
 }
 
 impl Unkept {
@@ -1664,6 +1802,7 @@ impl Unkept {
             Self::WardDrops => "no record of the wards that lost their cover",
             Self::SentryFire => "no count of Sentry fire",
             Self::BlastOwn => "no count of the blasts that hit your own",
+            Self::Study => "no record of your study",
         }
     }
 }
@@ -2439,6 +2578,10 @@ mod tests {
                 )
                 .as_str()
             )
+        );
+        assert_eq!(
+            recap_unkept(&[Unkept::Study]).as_deref(),
+            Some(format!("{opening} no record of your study for this round.").as_str())
         );
     }
 
