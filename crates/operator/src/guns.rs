@@ -205,6 +205,10 @@ pub enum Unarmed {
     /// `get_beacon`, or `MALFORMED` for a list that did not read. The guns
     /// its targets raise were left out; the core's own gun was not.
     ListUnread(Refused),
+    /// Every rote the card lists for the kind at or below the grade in force
+    /// names an alg the seat does not hold yet (M5's `study3`): its guns
+    /// keep the rote they run.
+    Locked(Gun),
 }
 
 /// The step composed for this round, before it is checked.
@@ -373,17 +377,23 @@ pub(crate) fn guns(
         reads.locked(wire).map_err(GunsRound::Refused)?
     };
     let may = |rote: &str| !locked.iter().any(|held| held == rote);
-    let armed: Vec<Kind<'_>> = wanted
-        .into_iter()
-        .filter_map(|(gun, card)| {
-            pharmakos_proto::doctrine::rote_at(card, grade, may).map(|rote| Kind {
+    let mut armed: Vec<Kind<'_>> = Vec::new();
+    for (gun, card) in wanted {
+        match pharmakos_proto::doctrine::rote_at(card, grade, may) {
+            Some(rote) => armed.push(Kind {
                 gun: *gun,
                 rote,
                 card,
                 grade,
-            })
-        })
-        .collect();
+            }),
+            // A kind the card lists nothing for at the grade stands as it
+            // is; one whose every rote there is locked is said.
+            None if pharmakos_proto::doctrine::rote_at(card, grade, |_| true).is_some() => {
+                unarmed.push(Unarmed::Locked(*gun));
+            }
+            None => {}
+        }
+    }
     let ways =
         crate::sentry::ways(situation, sites).ok_or_else(|| GunsRound::Refused(arithmetic()))?;
     let mut arming = Arming::default();
@@ -566,20 +576,12 @@ fn may_ever_fire(
 }
 
 /// Every rote the card may have installed at `grade`, whichever algs the
-/// seat held when it did: the rotes listed at the highest grade listed at or
-/// below it, one or several (a grade listed again waits on an alg, M5's
-/// `study3`), so a card that lists each grade once reads as it did before.
+/// seat held when it did: every rote listed at or below it, since a rote
+/// listed at a higher grade that waits on an alg passes the grade down to
+/// the one before it (a grade listed again waits on an alg, M5's `study3`).
 fn installable_at(card: &[(Grade, String)], grade: Grade) -> Vec<&str> {
-    let Some(top) = card
-        .iter()
-        .map(|(listed, _)| *listed)
-        .filter(|listed| *listed <= grade)
-        .max()
-    else {
-        return Vec::new();
-    };
     card.iter()
-        .filter(|(listed, _)| *listed == top)
+        .filter(|(listed, _)| *listed <= grade)
         .map(|(_, rote)| rote.as_str())
         .collect()
 }

@@ -244,9 +244,9 @@ message SituationReading {
 
   // The last Push's own fire, compared with a whole number.
   message OwnFire {
-    // Required: the count, shots opened on the seat's own units and assets
-    // of its own its blasts held, added.
-    IntCompare hits = 1;
+    // Required: the count, the times the seat's guns opened fire on its own
+    // units and the assets of its own its blasts held, added.
+    IntCompare count = 1;
   }
 }
 

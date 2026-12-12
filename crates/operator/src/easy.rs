@@ -67,7 +67,7 @@
 //! | one instantiate per template | [`EASY_TEMPLATES`] `instantiate_template`, each with its own values, to read what it declares |
 //! | the core's list ([`CORE_LIST_CALLS`]) | one `get_beacon` of the core, read at most once a round and shared ([`crate::reads`]) by the Sentry, for the Sentry targets a destroyed Sentry left on its list, the guns, for the autocannons and mortars it raises, and the network, for its mandate and its cables; a built-in seat's only |
 //! | the Sentry ([`SENTRY_CALLS`]) | when one is to be raised ([`crate::sentry`]), one `compose_build_target` (to recycle one hemmed in, none); one `get_vocabulary`, the library's rotes, read at most once a round and shared with the guns ([`KIN_CALLS`]), for the kin-mark rote's install row when the view says the core may be vouched or is; then either, when the qualifying plan carries an arc warning on its row or its report does not read, one `patch_plan` taking the warning's Fix, one `verify_plan` of the turned plan and one `patch_plan` taking the step out, or, when the plan with its step does not qualify, one `patch_plan` and one `verify_plan` of the plan composed again without it (its repairs are the verifies' own); a built-in seat's only |
-//! | the House ([`HOUSE_CALLS`]) | when a true `raise_house` card's House may be written ([`crate::house`]), one `compose_build_target`: at most one House a round, so one call; a built-in seat's only |
+//! | the House ([`HOUSE_CALLS`]) | when a true `raise_house` card's House may be written ([`crate::house`]), one `compose_build_target`: at most one House a round, so one call; its offer is the last steps' own or the second seal, which the commit's unspent submits pay for; a built-in seat's only |
 //! | the last steps ([`NETWORK_CALLS`]) | when the guns have a rote to install ([`crate::guns`]) or the core's record holds a vouch and a partner Stake is found ([`crate::network`]), or the pledge has a step ([`crate::surety`]), one `patch_plan` appending the guns' step, the network's and the pledge's ([`crate::surety`]) to the qualifying plan, and one `submit_plan` of the plan with them, which the seal verifies at FULL depth; turned down, the plan without them is then the commit's own submission; sealed, and its report carries the Ledger's arc warning on a gun the guns' step left on a rote that may fire on the seat's own units, one `patch_plan` and one `submit_plan` of the plan with that gun's kind stood down ([`crate::site`]), which spend the commit's two `submit_plan`s' place, since a sealed plan leaves the commit only its `set_ready`; a built-in seat's only |
 //! | the composition | [`COMPOSE_CALLS`]: one `patch_plan` filling the chosen template and inserting its goals |
 //! | the verifies | 1 `verify_plan`, then [`EASY_REPAIRS`] repairs of one `patch_plan` and one `verify_plan` each |
@@ -436,7 +436,10 @@ pub const KIN_CALLS: u32 = 1;
 
 /// The round's Proving House (M5's `study3`; [`crate::house`]): one
 /// `compose_build_target`, since the round composes one House at most. Its
-/// step rides the last steps' `patch_plan` and offer ([`NETWORK_CALLS`]). A
+/// step is offered alone at the last steps' `patch_plan` and offer when the
+/// round has no other last step, and otherwise at a second seal once they
+/// have sealed, which costs the budget nothing, as the Ledger's last word's
+/// does ([`NETWORK_CALLS`]): the round makes one second seal at most. A
 /// built-in seat's only: the advisor raises none.
 pub const HOUSE_CALLS: u32 = 1;
 
@@ -467,10 +470,13 @@ pub const ARC_CALLS: u32 = 3;
 /// a gun the guns' step left on a rote that may fire on the seat's own units,
 /// the plan is sealed again with that gun's kind stood down: one more
 /// `patch_plan` and `submit_plan` (M3's `site`, decisions-log item 308; "The
-/// Ledger has the last word" in [`crate::site`]). They cost the budget
-/// nothing: a plan sealed here leaves the commit only its `set_ready`, so the
-/// two `submit_plan`s [`COMMIT_CALLS`] holds go unspent whenever these two
-/// are made, and the round's worst case stays [`EASY_CALL_BUDGET`].
+/// Ledger has the last word" in [`crate::site`]). Otherwise, when the round
+/// has a House ([`HOUSE_CALLS`]), the plan is sealed again with it: the same
+/// two calls, a second seal the round makes one of at most, the last word
+/// first. They cost the budget nothing: a plan sealed here leaves the commit
+/// only its `set_ready`, so the two `submit_plan`s [`COMMIT_CALLS`] holds go
+/// unspent whenever these two are made, and the round's worst case stays
+/// [`EASY_CALL_BUDGET`].
 pub const NETWORK_CALLS: u32 = 2;
 
 /// The composition: one `patch_plan`.
@@ -643,8 +649,8 @@ pub struct Played {
     /// What became of the round's scans (M5's `study3`).
     pub scan: crate::ScanRound,
     /// A card of the doctrine reads the last Push's own fire, and the
-    /// briefing did not tell it (the record was incomplete): the card read
-    /// false.
+    /// briefing did not tell it (the record dropped lines, or was read from
+    /// a save of format version 9 or earlier): the card read false.
     pub own_fire_untold: bool,
 }
 
@@ -1664,7 +1670,20 @@ fn seal_with_the_rest(
         Some(site) => crate::house::scans(situation, site),
         None => Err(crate::ScanRound::NotWanted),
     };
-    let ops = last_ops(&guns, &house, &network, &surety, &scans);
+    let rest = last_ops(&guns, &network, &surety, &scans);
+    // The House is offered at a second seal, once the rest has sealed, so a
+    // House the Ledger turns down never costs the round the rest: the guns'
+    // stand-down above all (M5's `study3`, the review's finding). With no
+    // rest it is offered alone, at the first.
+    let house_alone = rest.is_empty();
+    let ops = if house_alone {
+        house
+            .iter()
+            .flat_map(|house| house_ops(house, false))
+            .collect()
+    } else {
+        rest
+    };
     // Nothing to offer when none has a step: the plan goes alone.
     let (mut sealed_with, turned) = if ops.is_empty() {
         (None, None)
@@ -1680,6 +1699,8 @@ fn seal_with_the_rest(
     // first seal stands when the second is turned.
     let mut guns = guns;
     let mut last_word = crate::LastWord::Clear;
+    // Whether the round's second seal was made for the Ledger's last word.
+    let mut resealed = false;
     let warned = match (&sealed_with, &guns) {
         (Some((_, report)), Ok(armed)) => {
             let firing = armed.firing_at();
@@ -1697,7 +1718,8 @@ fn seal_with_the_rest(
             (None, no_stand_down) => last_word = crate::LastWord::NoStandDown(no_stand_down),
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
-                let ops = last_ops(&again, &house, &network, &surety, &scans);
+                resealed = true;
+                let ops = last_ops(&again, &network, &surety, &scans);
                 last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
@@ -1712,6 +1734,8 @@ fn seal_with_the_rest(
         },
         _ => {}
     }
+    // Where the House at the core goes behind the guns' step (`house_ops`).
+    let guns_first = matches!(&guns, Ok(guns) if guns.first);
     round.guns = match (guns, &turned) {
         (Err(why), _) => why,
         (Ok(_), Some(turned)) => turned.guns(),
@@ -1722,21 +1746,14 @@ fn seal_with_the_rest(
             last_word,
         },
     };
-    round.network = match (network, &turned) {
-        (Err(why), _) => why,
-        (Ok(network), Some(turned)) => turned.network(network.partner),
-        (Ok(network), None) => crate::NetworkRound::Written {
-            partner: network.partner,
-        },
-    };
-    round.surety = match (surety, &turned) {
-        (Err(why), _) => why,
-        (Ok(surety), Some(turned)) => turned.surety(surety.wards),
-        (Ok(surety), None) => crate::SuretyRound::Written {
-            wards: surety.wards,
-        },
-    };
-    told_study(round, house, scans, turned.as_ref());
+    told_rest(round, (network, surety, scans), turned.as_ref());
+    round.house = house_sealed(
+        wire,
+        door,
+        house,
+        (house_alone, resealed, guns_first),
+        (&mut sealed_with, turned.as_ref()),
+    );
     match sealed_with {
         Some((with, _)) => {
             *text = with;
@@ -1746,20 +1763,29 @@ fn seal_with_the_rest(
     }
 }
 
-/// What became of the round's House and its scans, once its last steps were
-/// offered: written, or turned with the rest, or why they had no step.
-fn told_study(
+/// What became of the round's network, pledge and scans, once the last steps
+/// were offered: written, or turned with the rest, or why they had no step.
+fn told_rest(
     round: &mut Played,
-    house: Result<crate::house::House, crate::HouseRound>,
-    scans: Result<crate::house::Scans, crate::ScanRound>,
+    (network, surety, scans): (
+        Result<crate::network::Network, crate::NetworkRound>,
+        Result<crate::surety::Surety, crate::SuretyRound>,
+        Result<crate::house::Scans, crate::ScanRound>,
+    ),
     turned: Option<&Turned>,
 ) {
-    round.house = match (house, turned) {
+    round.network = match (network, turned) {
         (Err(why), _) => why,
-        (Ok(house), Some(turned)) => turned.house(house.stake, house.line),
-        (Ok(house), None) => crate::HouseRound::Written {
-            stake: house.stake,
-            line: house.line,
+        (Ok(network), Some(turned)) => turned.network(network.partner),
+        (Ok(network), None) => crate::NetworkRound::Written {
+            partner: network.partner,
+        },
+    };
+    round.surety = match (surety, turned) {
+        (Err(why), _) => why,
+        (Ok(surety), Some(turned)) => turned.surety(surety.wards),
+        (Ok(surety), None) => crate::SuretyRound::Written {
+            wards: surety.wards,
         },
     };
     round.scan = match (scans, turned) {
@@ -1769,6 +1795,48 @@ fn told_study(
             stakes: scans.stakes,
         },
     };
+}
+
+/// A plan the seal took, and its report.
+type Sealed = (String, Result<Json, Refused>);
+
+/// What became of the round's House, once the other last steps were offered
+/// ([`crate::house`], "Funded in its card's place"): offered alone with them
+/// when it had no company (`alone`), and otherwise at a second seal, made
+/// only when they sealed and the Ledger's last word took no second seal
+/// (`resealed`), its step behind the guns' when those stand first
+/// (`guns_first`). A House taken there is the round's seal (`sealed_with`).
+fn house_sealed(
+    wire: &mut Wire<'_, '_>,
+    door: Door,
+    house: Result<crate::house::House, crate::HouseRound>,
+    (alone, resealed, guns_first): (bool, bool, bool),
+    (sealed_with, turned): (&mut Option<Sealed>, Option<&Turned>),
+) -> crate::HouseRound {
+    let house = match house {
+        Err(why) => return why,
+        Ok(house) => house,
+    };
+    let (stake, line) = (house.stake.clone(), house.line);
+    if alone {
+        return match turned {
+            Some(turned) => turned.house(stake, line),
+            None => crate::HouseRound::Written { stake, line },
+        };
+    }
+    let sealed = match (sealed_with.as_ref(), resealed) {
+        (None, _) => return crate::HouseRound::NotOffered { stake, line },
+        (Some(_), true) => return crate::HouseRound::LastWordFirst { stake, line },
+        (Some((sealed, _)), false) => sealed.clone(),
+    };
+    let ops = house_ops(&house, guns_first);
+    match offered_with(wire, door, &sealed, ops) {
+        Ok(with) => {
+            *sealed_with = Some(with);
+            crate::HouseRound::Written { stake, line }
+        }
+        Err(turned) => turned.house(stake, line),
+    }
 }
 
 /// The round's pledge, when its card asks for one ([`crate::surety`]). The
@@ -1952,29 +2020,19 @@ fn offer_read(wire: &mut Wire<'_, '_>, door: Door, text: &str) -> Result<Offered
     }
 }
 
-/// The operations adding the round's last steps to the qualifying plan: a
-/// House at the core at the route's start, where the commander's walk opens
-/// (M5's `study3`); the guns' step at the route's start when it stands a
-/// kind down, so the gun holds its fire from the commander's first visit
-/// (ahead of the House's), and otherwise at its end; a House at another
-/// Stake at the end; then the network's steps, then the underwrite's, then
-/// the scans'. A side that has no step (its `Err`, which says why, is the
-/// caller's to keep) adds none.
-fn last_ops<G, H, N, S, C>(
+/// The operations adding the round's last steps but the House to the
+/// qualifying plan: the guns' step at the route's start when it stands a
+/// kind down, so the gun holds its fire from the commander's first visit,
+/// and otherwise at its end; then the network's steps, then the
+/// underwrite's, then the scans'. A side that has no step (its `Err`, which
+/// says why, is the caller's to keep) adds none.
+fn last_ops<G, N, S, C>(
     guns: &Result<crate::guns::Guns, G>,
-    house: &Result<crate::house::House, H>,
     network: &Result<crate::network::Network, N>,
     surety: &Result<crate::surety::Surety, S>,
     scans: &Result<crate::house::Scans, C>,
 ) -> Vec<Json> {
     let mut ops = Vec::new();
-    if let Some(house) = house.iter().find(|house| house.at_core) {
-        ops.push(crate::playbook::op(
-            "add",
-            "/declarative/route/0",
-            Some(house.step.clone()),
-        ));
-    }
     if let Ok(guns) = guns {
         let at = if guns.first {
             "/declarative/route/0"
@@ -1983,11 +2041,9 @@ fn last_ops<G, H, N, S, C>(
         };
         ops.push(crate::playbook::op("add", at, Some(guns.step.clone())));
     }
-    let steps = house
+    let steps = network
         .iter()
-        .filter(|house| !house.at_core)
-        .map(|house| &house.step)
-        .chain(network.iter().flat_map(|network| network.steps.iter()))
+        .flat_map(|network| network.steps.iter())
         .chain(surety.iter().map(|surety| &surety.step))
         .chain(scans.iter().flat_map(|scans| scans.steps.iter()));
     for step in steps {
@@ -1998,6 +2054,19 @@ fn last_ops<G, H, N, S, C>(
         ));
     }
     ops
+}
+
+/// The operation adding the round's House (M5's `study3`): at the core, at
+/// the route's start, where the commander's walk opens, behind the guns'
+/// step when that stands first (`guns_first`), so the gun holds its fire
+/// from the commander's first visit; at another Stake, at the route's end.
+fn house_ops(house: &crate::house::House, guns_first: bool) -> Vec<Json> {
+    let at = match (house.at_core, guns_first) {
+        (true, false) => "/declarative/route/0",
+        (true, true) => "/declarative/route/1",
+        (false, _) => "/declarative/route/-",
+    };
+    vec![crate::playbook::op("add", at, Some(house.step.clone()))]
 }
 
 /// The Ledger's arc warnings in a sealed plan's report that name a gun

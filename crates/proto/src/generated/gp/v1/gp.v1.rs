@@ -3887,10 +3887,10 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.House
     /// The last Push's own fire, compared with a whole number.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct OwnFire {
-        /// Required: the count, shots opened on the seat's own units and assets
-        /// of its own its blasts held, added.
+        /// Required: the count, the times the seat's guns opened fire on its own
+        /// units and the assets of its own its blasts held, added.
         #[prost(message, optional, tag="1")]
-        pub hits: ::core::option::Option<super::IntCompare>,
+        pub count: ::core::option::Option<super::IntCompare>,
     }
 impl ::prost::Name for OwnFire {
 const NAME: &'static str = "OwnFire";

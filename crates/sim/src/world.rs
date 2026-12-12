@@ -4234,6 +4234,30 @@ impl World {
         Ok(())
     }
 
+    /// Add one Proving House Build target studying `line` to a beacon, at
+    /// the fixed voxel `at`, as a committed `add_build_target` row naming the
+    /// line writes it (M5's `study3`).
+    ///
+    /// Fixture API; see the block comment above.
+    ///
+    /// # Errors
+    ///
+    /// [`TargetsFull`] when the table has no room.
+    pub fn add_house_target_directly(
+        &mut self,
+        beacon: BeaconId,
+        at: [Fx; 3],
+        line: crate::study::Line,
+    ) -> Result<(), TargetsFull> {
+        let blueprint = crate::tables::StructureKind::ProvingHouse.id();
+        let row = self.targets.add(beacon, blueprint, at)?;
+        if let Some(slot) = self.targets.lines_mut().get_mut(row) {
+            *slot = line.id();
+        }
+        let _ = self.adopt_paused(beacon, (row, at), blueprint);
+        Ok(())
+    }
+
     /// Give `beacon` Build settings directly (S2's `site`).
     ///
     /// Fixture API; see the block comment above.

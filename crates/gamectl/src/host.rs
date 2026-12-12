@@ -569,6 +569,9 @@ fn study_said(played: &Played) -> Vec<String> {
             | pharmakos_operator::HouseRound::Unfunded { .. }
             | pharmakos_operator::HouseRound::NotSealed
             | pharmakos_operator::HouseRound::Withdrawn { .. }
+            | pharmakos_operator::HouseRound::NotOffered { .. }
+            | pharmakos_operator::HouseRound::NotComposed
+            | pharmakos_operator::HouseRound::LastWordFirst { .. }
             | pharmakos_operator::HouseRound::Written { .. } => None,
         };
     let scan =
@@ -621,6 +624,7 @@ fn guns_said(played: &Played) -> Vec<String> {
         pharmakos_operator::Unarmed::ListUnread(refused) => {
             strings::operator_gun_list_unread(&refused.method, &refused.code, &refused.message)
         }
+        pharmakos_operator::Unarmed::Locked(gun) => strings::operator_gun_locked(gun_word(*gun)),
     });
     said.extend(unarmed);
     said

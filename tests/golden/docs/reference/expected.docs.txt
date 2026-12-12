@@ -848,7 +848,7 @@ gp.v1.SituationReading.LicenceHeld
   licence                      1   gp.v1.Licence
 
 gp.v1.SituationReading.OwnFire
-  hits                         1   gp.v1.IntCompare
+  count                        1   gp.v1.IntCompare
 
 gp.v1.SituationReading.RoundNumber
   round                        1   gp.v1.IntCompare

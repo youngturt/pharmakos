@@ -274,8 +274,9 @@ pub enum Reading {
     /// A Proving House of the seat's on this line stands or is going up
     /// (M5's `study3`).
     HouseStands(Line),
-    /// The last Push's own fire: shots opened on the seat's own units and
-    /// assets of its own its blasts held, added (M5's `study3`).
+    /// The last Push's own fire: the times the seat's guns opened fire on
+    /// its own units and the assets of its own its blasts held, added (M5's
+    /// `study3`).
     OwnFire(Compare),
 }
 
@@ -1104,8 +1105,10 @@ impl Seen {
             return Err(DoctrineError::VouchReadsApart(vouch));
         }
         // Every rote counted as one the seat may install: the vouch rides
-        // with the rote the list holds at the vouched grade before any alg
-        // waits on it, and an alg the seat holds only moves it up the list.
+        // the Sentry's visit at the vouched grade, with the rote installed
+        // there; where that rote names an alg the seat does not hold yet,
+        // the operator makes the vouch alone (its `Kin::Vouch`), so a list
+        // whose vouched grade names any rote but the basic one carries it.
         match rote_at(&sentry.rotes, Grade::Vouched, |_| true) {
             Some(rote) if rote != BASIC_SENTRY_ROTE => Ok(()),
             Some(_) | None => Err(DoctrineError::VouchUncarried(vouch)),
@@ -1170,7 +1173,7 @@ fn reading_of(
             .map(Reading::HouseStands)
             .ok_or(refused),
         Some(situation_reading::Reading::OwnFire(fire)) => {
-            Ok(Reading::OwnFire(compare(fire.hits.as_ref())?))
+            Ok(Reading::OwnFire(compare(fire.count.as_ref())?))
         }
     }
 }

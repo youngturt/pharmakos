@@ -3549,7 +3549,7 @@ fn an_underwrite_card_pledges_once_and_the_sim_makes_wards() {
 fn easy_raising_a_house_always() -> pharmakos_operator::doctrine::Steward {
     let text = std::fs::read_to_string(root().join("library/doctrines/easy.jsonc"))
         .expect("Easy's doctrine reads");
-    let after_own_fire = r#"{"own_fire": {"hits": {"op": "GE", "value": 1}}}"#;
+    let after_own_fire = r#"{"own_fire": {"count": {"op": "GE", "value": 1}}}"#;
     assert_eq!(text.matches(after_own_fire).count(), 1, "Easy's House card");
     let text: Vec<&str> = text
         .lines()
@@ -3627,11 +3627,12 @@ fn steward_match(
 
 /// **The House play through the real gateway, Ledger and sim** (M5's
 /// `study3`): on Probation's seed, Easy with a House card read always writes
-/// one Proving House on the judgement line, at a Stake of its own, its
-/// target carrying the line; the seal takes it; and no later round writes a
-/// second, each saying the House stands or waits on a Stake's Build list.
-/// A scan is written only at a Stake the round's plan names, and only once
-/// a bench stands.
+/// one Proving House on the judgement line, at its vouched core, the
+/// quietest Stake, its target carrying the line; the seal takes it at the
+/// round's second seal; no later round writes a second, each saying the
+/// House stands or waits on a Stake's Build list, and the House is seen
+/// standing before the match ends. Scans are written once a bench stands,
+/// each only at a Stake the round's plan names.
 #[test]
 fn a_house_card_raises_one_house_and_never_a_second() {
     let rounds = 6;
@@ -3653,6 +3654,7 @@ fn a_house_card_raises_one_house_and_never_a_second() {
         unreachable!("filtered above");
     };
     assert_eq!(*line, pharmakos_proto::doctrine::Line::Judgement);
+    assert_eq!(stake, "b_00", "the quietest Stake is the vouched core");
     // The sealed text with its whitespace taken out, so a step reads the
     // same however the patch that added it was laid out.
     let compact = |text: &str| text.split_whitespace().collect::<String>();
@@ -3676,6 +3678,21 @@ fn a_house_card_raises_one_house_and_never_a_second() {
             round.house
         );
     }
+    assert!(
+        played
+            .iter()
+            .skip(raised_in + 1)
+            .any(|round| matches!(round.house, pharmakos_operator::HouseRound::Stands { .. })),
+        "the House stands before the match ends: {:?}",
+        played.iter().map(|round| &round.house).collect::<Vec<_>>()
+    );
+    assert!(
+        played
+            .iter()
+            .any(|round| matches!(round.scan, pharmakos_operator::ScanRound::Written { .. })),
+        "a round scans once a bench stands: {:?}",
+        played.iter().map(|round| &round.scan).collect::<Vec<_>>()
+    );
     for round in &played {
         if let pharmakos_operator::ScanRound::Written { stakes } = &round.scan {
             let sealed = compact(round.playbook_jsonc.as_deref().expect("a sealed plan"));

@@ -9,8 +9,9 @@
 // autocannon challenged that has not answered, standing anywhere in the holding,
 // moving or not, and in the autocannon's reach. Card 2 holds the fire while one
 // of your own units that has answered its challenge is in its reach. With no
-// stranger in the holding no card fires, so the autocannon stands down and draws
-// its idle draw, and it arms itself again the moment one comes in.
+// stranger in the holding no card fires, so the autocannon holds its fire, and
+// it fires again the moment one comes in. It runs off the core's bore and
+// draws nothing of its own either way.
 //
 // Card 1 names the arming alg: the Ledger refuses this rote at the seal
 // until your seat holds it, and says so. Both cards need Vouched in force at

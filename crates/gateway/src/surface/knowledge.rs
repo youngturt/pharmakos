@@ -2661,7 +2661,7 @@ fn study_recap_lines(
 }
 
 /// `get_briefing`'s `own_fire` (M5's `study3`): what the seat's own fire hit
-/// of its own in the last Push, from the record the recap reads. `shots` is
+/// of its own in the last Push, from the record the recap reads. `fire_opened` is
 /// every time one of its guns opened fire on a unit of its own (its rows of
 /// the record's gun fire, [`crate::surface::SentryFire::own`]), and `blast_hits` every asset
 /// of its own a blast of its shells held ([`crate::surface::BlastOwn::hits`]). `None`, left
@@ -2685,7 +2685,7 @@ fn own_fire(facts: Option<&RecapFacts>, seat: SeatId) -> Result<Option<Json>, Er
         return Ok(None);
     }
     let past = || Error::internal("the seat's own fire counts past a uint32");
-    let shots = fire
+    let fire_opened = fire
         .iter()
         .filter(|row| row.seat == seat)
         .try_fold(0_u32, |sum, row| sum.checked_add(row.own))
@@ -2696,7 +2696,10 @@ fn own_fire(facts: Option<&RecapFacts>, seat: SeatId) -> Result<Option<Json>, Er
         .try_fold(0_u32, |sum, row| sum.checked_add(row.hits))
         .ok_or_else(past)?;
     Ok(Some(Json::Object(vec![
-        (String::from("shots"), Json::Number(shots.to_string())),
+        (
+            String::from("fire_opened"),
+            Json::Number(fire_opened.to_string()),
+        ),
         (
             String::from("blast_hits"),
             Json::Number(blast_hits.to_string()),
@@ -4674,9 +4677,12 @@ mod tests {
             Some(vec![blast(0, 4), blast(1, 6)]),
             0,
         );
-        let told = |shots: u32, blast_hits: u32| {
+        let told = |fire_opened: u32, blast_hits: u32| {
             Some(Json::Object(vec![
-                (String::from("shots"), Json::Number(shots.to_string())),
+                (
+                    String::from("fire_opened"),
+                    Json::Number(fire_opened.to_string()),
+                ),
                 (
                     String::from("blast_hits"),
                     Json::Number(blast_hits.to_string()),

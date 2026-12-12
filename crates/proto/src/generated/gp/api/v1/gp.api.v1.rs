@@ -607,7 +607,7 @@ pub struct OwnFire {
     /// seat: the gun turning to a new target, as the recap counts it, never
     /// each shot.
     #[prost(uint32, tag="1")]
-    pub shots: u32,
+    pub fire_opened: u32,
     /// How many of the seat's own units, structures and beacons the blasts of
     /// its shells held, an asset counted once a blast.
     #[prost(uint32, tag="2")]

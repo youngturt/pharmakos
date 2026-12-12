@@ -56,7 +56,7 @@
         ]}
       ]
     }}},
-    {"label": "prove after own fire", "when": {"own_fire": {"hits": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
+    {"label": "prove after own fire", "when": {"own_fire": {"count": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
       "site": {"kind": "QUIETEST_VOUCHED"},
       "line": "JUDGEMENT"
     }}},

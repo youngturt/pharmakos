@@ -192,6 +192,11 @@ pub(crate) enum Kin {
     Install,
     /// A vouch by hand, then the install.
     VouchAndInstall,
+    /// A vouch by hand alone: the rote the list holds at the vouched grade
+    /// names an alg the seat does not hold yet (M5's `study3`), so the
+    /// Sentry keeps the rote it runs, and the vouch is made all the same,
+    /// since the alg is earned at a vouched Stake.
+    Vouch,
 }
 
 /// The kin-mark rows, first in the Sentry's step, which they are and the
@@ -511,11 +516,22 @@ fn kin_rows(
     } else {
         Vec::new()
     };
-    let rote = pharmakos_proto::doctrine::rote_at(rotes, grade, |rote| {
+    let may = pharmakos_proto::doctrine::rote_at(rotes, grade, |rote| {
         !locked.iter().any(|held| held == rote)
     })
-    .filter(|rote| *rote != BASIC_ROTE)?
-    .to_owned();
+    .filter(|rote| *rote != BASIC_ROTE);
+    let Some(rote) = may.map(str::to_owned) else {
+        // The vouched grade's rote waits on an alg: a doctrine that vouches
+        // still vouches, by hand alone, rather than never (the alg is earned
+        // only at a vouched Stake). The rote named is the one that waits.
+        let waiting = pharmakos_proto::doctrine::rote_at(rotes, grade, |_| true)
+            .filter(|rote| *rote != BASIC_ROTE)?;
+        return (kin == Kin::VouchAndInstall).then(|| KinRows {
+            rows: vec![vouch_row()],
+            kin: Kin::Vouch,
+            rote: waiting.to_owned(),
+        });
+    };
     let install = match notes.reads.rote_row(wire, &rote, SENTRY_BLUEPRINT) {
         Ok(Some(row)) => row,
         Ok(None) => {
@@ -529,13 +545,15 @@ fn kin_rows(
     };
     let mut rows = Vec::new();
     if kin == Kin::VouchAndInstall {
-        rows.push(object(vec![(
-            "press",
-            object(vec![("kind", string("VOUCH"))]),
-        )]));
+        rows.push(vouch_row());
     }
     rows.push(install);
     Some(KinRows { rows, kin, rote })
+}
+
+/// A vouch by hand, as an interface row.
+fn vouch_row() -> Json {
+    object(vec![("press", object(vec![("kind", string("VOUCH"))]))])
 }
 
 /// The turn of the Sentry that stands, by Easy's rule from where it stands
@@ -984,19 +1002,27 @@ pub(crate) fn sentry_why(sentry: &Sentry) -> String {
 /// The rows' sentence: the kin-mark rote's own (decisions-log item 261), or
 /// another rote's install.
 fn kin_why(core: &str, kin: Kin, rote: &str) -> String {
+    if kin == Kin::Vouch {
+        return format!(
+            "Vouch for the core {core} by hand; its Sentry keeps the rote it runs until the \
+             seat holds the alg {rote} names."
+        );
+    }
     if rote != KIN_ROTE {
         return match kin {
             Kin::VouchAndInstall => {
                 format!("Vouch for the core {core} by hand and install {rote} there.")
             }
-            Kin::Install => format!("Install {rote} at the core {core}."),
+            Kin::Install | Kin::Vouch => format!("Install {rote} at the core {core}."),
         };
     }
     let first = match kin {
         Kin::VouchAndInstall => {
             format!("Vouch for the core {core} by hand and install {KIN_ROTE} there")
         }
-        Kin::Install => format!("Install {KIN_ROTE} at the core {core}, which is vouched"),
+        Kin::Install | Kin::Vouch => {
+            format!("Install {KIN_ROTE} at the core {core}, which is vouched")
+        }
     };
     format!(
         "{first}, so the Sentry fires on what moves in its arc and has not answered its \

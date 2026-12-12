@@ -44,19 +44,26 @@
 //! on a diagonal, the first of the four, from the one pointing away from the
 //! middle of the map and on clockwise, that lies on the map, off every way
 //! the seat's own units walk that Easy can name ([`crate::sentry::ways`])
-//! and clear of every structure of the seat's the view shows: so the House
-//! never stands where the Sentry is raised, on the four columns straight out
-//! from the core. The gateway's `compose_build_target` names the ground, as
+//! and more than one column, on either axis, from every structure of the
+//! seat's the view shows: so the House never stands where the Sentry is
+//! raised, on the four columns straight out from the core. The gateway's `compose_build_target` names the ground, as
 //! it does the Sentry's (decisions-log item 243), and the target is written
 //! with its line.
 //!
 //! **Funded in its card's place**, from the round's one purse: its price and
 //! its draw come out of the budget where its card stands
 //! ([`crate::doctrine::Claim::House`]), its time out of nothing, since its
-//! step comes with the round's last steps ([`crate::easy`]'s `last_ops`): at
-//! the core, right after the core's own first step; at another Stake, at the
-//! route's end, after the guns' step. The plan with it is offered to the
-//! seal with the other last steps, and falls with them.
+//! step comes after the round's last steps ([`crate::easy`]'s `house_ops`):
+//! at the core, at the route's start, behind the guns' step when that
+//! stands first; at another Stake, at the route's end, after the scans.
+//! **It is offered at a second seal**, once the other last steps have
+//! sealed, so a House the Ledger turns down (its column taken by a target
+//! the round placed, say) costs the round nothing but itself: the seal
+//! before it stands ([`HouseRound::Withdrawn`]). The other last steps not
+//! sealed, it is not offered ([`HouseRound::NotOffered`]); the second seal
+//! taken by the Ledger's last word on a gun, it waits a round
+//! ([`HouseRound::LastWordFirst`]); with no other last step, it is offered
+//! alone, at the first.
 //!
 //! # The scans
 //!
@@ -145,6 +152,9 @@ pub enum HouseRound {
         /// The Stake's `b_NN`.
         stake: String,
     },
+    /// Easy's own arithmetic did not fit (a column, a threat sum or the
+    /// grid's headroom past an integer), which no map holds.
+    NotComposed,
     /// The gateway refused composing its target, or answered malformed.
     Refused(Refused),
     /// Composed, and the round's budget, after the claims before it, could
@@ -155,12 +165,28 @@ pub enum HouseRound {
         /// The line.
         line: Line,
     },
-    /// The plan with the round's last steps qualified and the seal refused
-    /// it at a door after the verifier: the plan without them was offered.
+    /// The plan with the House qualified and the seal refused it at a door
+    /// after the verifier: the seal before it stands.
     NotSealed,
-    /// The plan with the round's last steps did not qualify: the plan
-    /// without them was offered.
+    /// The plan with the House did not qualify: the seal before it stands.
     Withdrawn {
+        /// The Stake's `b_NN`.
+        stake: String,
+        /// The line.
+        line: Line,
+    },
+    /// The round's other last steps were not sealed, so the House, offered
+    /// only after them, was not offered: it waits for a round whose last
+    /// steps seal.
+    NotOffered {
+        /// The Stake's `b_NN`.
+        stake: String,
+        /// The line.
+        line: Line,
+    },
+    /// The round's second seal went to the Ledger's last word, a gun stood
+    /// down, which comes first: the House waits a round.
+    LastWordFirst {
         /// The Stake's `b_NN`.
         stake: String,
         /// The line.
@@ -195,7 +221,8 @@ pub(crate) struct House {
 /// What became of a round's scans.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ScanRound {
-    /// None was asked for: no true `scan` card.
+    /// None was asked for: no true `scan` card, or the seat is shown no
+    /// complete view, so no Stake's grade is told.
     NotWanted,
     /// No Stake at the card's site holds a bench and is online.
     NoBench,
@@ -307,36 +334,48 @@ fn stake_for<'s>(
             .filter(|core| may_raise(situation, core))
             .ok_or(HouseRound::NoStake { line })?,
         HouseSite::QuietestVouched => {
-            quietest(situation, tuning).ok_or(HouseRound::NoStake { line })?
+            quietest(situation, tuning)?.ok_or(HouseRound::NoStake { line })?
         }
     };
     let headroom = situation
         .economy
         .supply_kw
-        .checked_sub(situation.economy.draw_kw);
-    if situation.economy.treasury < tuning.house_cost_dollars
-        || headroom.is_none_or(|headroom| headroom < tuning.house_draw_kw)
-    {
+        .checked_sub(situation.economy.draw_kw)
+        .ok_or(HouseRound::NotComposed)?;
+    if situation.economy.treasury < tuning.house_cost_dollars || headroom < tuning.house_draw_kw {
         return Err(HouseRound::Poor { line });
     }
     Ok(stake)
 }
 
 /// The quietest Stake a House may be raised at (module docs): the least
-/// threat in its sphere, ties to the core, then to the lowest handle. A
-/// Stake whose threat does not fit the arithmetic, or whose sphere the seat
-/// is not told, is passed over.
-fn quietest<'s>(situation: &'s Situation, tuning: &Tuning) -> Option<&'s Beacon> {
-    situation
+/// threat in its sphere, ties to the core, then to the lowest handle; `None`
+/// when no Stake may raise one.
+///
+/// # Errors
+///
+/// [`HouseRound::NotComposed`] for a Stake whose sphere the seat is not told
+/// or whose threat does not fit the arithmetic, which no map holds: never a
+/// Stake passed over unsaid.
+fn quietest<'s>(
+    situation: &'s Situation,
+    tuning: &Tuning,
+) -> Result<Option<&'s Beacon>, HouseRound> {
+    let mut weighed = Vec::new();
+    for beacon in situation
         .own_beacons()
         .filter(|beacon| may_raise(situation, beacon))
-        .filter_map(|beacon| {
-            crate::candidates::threat_at(situation, tuning, beacon).map(|threat| (threat, beacon))
-        })
+    {
+        let threat = crate::candidates::threat_at(situation, tuning, beacon)
+            .ok_or(HouseRound::NotComposed)?;
+        weighed.push((threat, beacon));
+    }
+    Ok(weighed
+        .into_iter()
         .min_by(|(a, x), (b, y)| {
             (a, !x.core, x.id.len(), &x.id).cmp(&(b, !y.core, y.id.len(), &y.id))
         })
-        .map(|(_, beacon)| beacon)
+        .map(|(_, beacon)| beacon))
 }
 
 /// The House's target composed at its Stake and its step.
@@ -347,15 +386,9 @@ fn compose(
     (stake, at_core, line): (&Beacon, bool, Line),
     sites: &[[i32; 2]],
 ) -> Result<House, HouseRound> {
-    let arithmetic = || {
-        HouseRound::Refused(malformed(
-            "compose_build_target",
-            "a column past the arithmetic",
-        ))
-    };
-    let ways = crate::sentry::ways(situation, sites).ok_or_else(arithmetic)?;
+    let ways = crate::sentry::ways(situation, sites).ok_or(HouseRound::NotComposed)?;
     let [x, y] = column_for(situation, stake, &ways).map_err(|miss| match miss {
-        Miss::Arithmetic => arithmetic(),
+        Miss::Arithmetic => HouseRound::NotComposed,
         Miss::Hemmed => HouseRound::NoColumn {
             stake: stake.id.clone(),
         },
@@ -482,8 +515,12 @@ pub(crate) fn unsealed(house: Result<House, HouseRound>) -> HouseRound {
 ///
 /// # Errors
 ///
-/// [`ScanRound::NoBench`] when no Stake qualifies.
+/// [`ScanRound::NotWanted`] when the seat is shown no complete view, so no
+/// Stake's grade is told; [`ScanRound::NoBench`] when no Stake qualifies.
 pub(crate) fn scans(situation: &Situation, site: ScanSite) -> Result<Scans, ScanRound> {
+    if !situation.view_complete() {
+        return Err(ScanRound::NotWanted);
+    }
     let core = situation.core().map(|core| core.id.as_str());
     let stakes: Vec<String> = situation
         .benches()

@@ -468,6 +468,28 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             DoctrineError::HouseLine(at(9, None)),
         ),
         (
+            "a House reading on no line",
+            |d| {
+                card(d, 0).when = Some(pharmakos_proto::gp::v1::SituationReading {
+                    reading: Some(situation_reading::Reading::HouseStands(
+                        situation_reading::HouseStands { line: 0 },
+                    )),
+                });
+            },
+            DoctrineError::Reading(at(1, None)),
+        ),
+        (
+            "an own-fire reading with no count",
+            |d| {
+                card(d, 0).when = Some(pharmakos_proto::gp::v1::SituationReading {
+                    reading: Some(situation_reading::Reading::OwnFire(
+                        situation_reading::OwnFire { count: None },
+                    )),
+                });
+            },
+            DoctrineError::Reading(at(1, None)),
+        ),
+        (
             "a House at the benches",
             |d| {
                 d.cards
@@ -719,7 +741,7 @@ fn a_house_a_scan_and_their_readings_are_taken() {
     house.when = Some(pharmakos_proto::gp::v1::SituationReading {
         reading: Some(situation_reading::Reading::OwnFire(
             situation_reading::OwnFire {
-                hits: Some(pharmakos_proto::gp::v1::IntCompare {
+                count: Some(pharmakos_proto::gp::v1::IntCompare {
                     op: pharmakos_proto::gp::v1::int_compare::Op::Ge.into(),
                     value: 1,
                 }),
@@ -770,6 +792,29 @@ fn a_house_a_scan_and_their_readings_are_taken() {
         )
     );
     assert_eq!(plays[2], (Reading::Always, Play::Scan(ScanSite::Benches)));
+}
+
+/// A Sentry's list holds exactly [`MAX_GRADE_ROTES`] rotes and is taken;
+/// one more is refused (`more rotes than the list holds`, above).
+#[test]
+fn a_sentry_list_of_exactly_the_most_rotes_is_taken() {
+    let mut doctrine = good();
+    let one = sentry(&mut doctrine).rotes[1].clone();
+    let mut n = 0;
+    while sentry(&mut doctrine).rotes.len() < pharmakos_proto::doctrine::MAX_GRADE_ROTES {
+        let mut more = one.clone();
+        more.rote = format!("sentry.more{n}");
+        sentry(&mut doctrine).rotes.push(more);
+        n += 1;
+    }
+    assert!(check(&doctrine).is_ok(), "{:?}", check(&doctrine));
+    let mut more = one;
+    more.rote = String::from("sentry.past");
+    sentry(&mut doctrine).rotes.push(more);
+    assert_eq!(
+        check(&doctrine).map(|_| ()),
+        Err(DoctrineError::SentryRotes(at(5, None)))
+    );
 }
 
 #[test]

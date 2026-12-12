@@ -63,7 +63,12 @@ fn housed() -> Surface {
     world
         .raise_house(SeatId::new(0), core, spot, Line::Judgement)
         .expect("a House");
-    let bytes = Snapshot::capture(&world)
+    hosted(&world)
+}
+
+/// A casual match resumed at its first Lull from `world`.
+fn hosted(world: &World) -> Surface {
+    let bytes = Snapshot::capture(world)
         .expect("a world between ticks")
         .to_bytes()
         .expect("it encodes");
@@ -83,6 +88,56 @@ fn housed() -> Surface {
         .expect("a custom match takes a countdown");
     surface.open_lull().expect("the Lull");
     surface
+}
+
+/// `BeaconSummary.house_lines` and `mandate` (M5's `study3`): an own
+/// beacon on the Build mandate with a House target on its list tells its
+/// seat the line, once however many targets study it, and the writ; the
+/// other seat, which sees the beacon in a casual match, is told neither.
+#[test]
+fn a_build_lists_house_lines_are_told_to_its_own_seat_alone() {
+    let mut world = World::new(&config()).expect("a world");
+    let row = world
+        .beacons()
+        .row_of_ordinal(SeatId::new(0), 0)
+        .expect("seat 0's core");
+    let core = BeaconId::new(u32::try_from(row).expect("a row"));
+    world.switch_mandate_directly(row, pharmakos_sim::seams::MandateKind::Build);
+    let at = world.beacons().positions()[row];
+    for dx in [5, 9] {
+        let spot = world.standing_point([at[0].floor_voxels() + dx, at[1].floor_voxels(), 0]);
+        world
+            .add_house_target_directly(core, spot, Line::Judgement)
+            .expect("room for a target");
+    }
+    let mut surface = hosted(&world);
+    let listed = |surface: &mut Surface, viewer: u8| {
+        let token = seat_token(surface, viewer);
+        array_of(
+            &result(&call(surface, &token, "list_beacons", "{}"), "list_beacons"),
+            "beacons",
+        )
+    };
+    let own = listed(&mut surface, 0)
+        .into_iter()
+        .find(|beacon| beacon.get("core") == Some(&Json::Bool(true)))
+        .expect("seat 0's core is listed");
+    assert_eq!(
+        own.get("mandate"),
+        Some(&Json::String(String::from("build"))),
+        "{own:?}"
+    );
+    assert_eq!(
+        own.get("house_lines"),
+        Some(&Json::Array(vec![Json::String(String::from("judgement"))])),
+        "{own:?}"
+    );
+    let theirs = listed(&mut surface, 1)
+        .into_iter()
+        .find(|beacon| text_of(beacon, "owner") == "seat.0" && beacon.get("at") == own.get("at"))
+        .expect("seat 1 sees seat 0's core");
+    assert_eq!(theirs.get("mandate"), None, "{theirs:?}");
+    assert_eq!(theirs.get("house_lines"), None, "{theirs:?}");
 }
 
 /// Every entity the viewer is sent, over every page.

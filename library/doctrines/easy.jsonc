@@ -30,10 +30,11 @@
 // Proving House on the judgement line at its quietest vouched Stake once its
 // own fire has hit its own in the last Push. Card 9 scans every Stake where
 // a bench of its stands, to countersign the book there. A card's place
-// orders only what the round funds: the guns', the House's, the network's,
-// the pledge's and the scans' steps always come last, in that order (a House
-// at the core first of all), and the pledge is written only in a round after
-// the vouch is on the core's record.
+// orders only what the round funds: the guns', the network's, the pledge's
+// and the scans' steps always come last, in that order, and the House's
+// after them, at a second seal once they have sealed (a House at the core
+// at the route's start, behind the guns' step when that stands first); the
+// pledge is written only in a round after the vouch is on the core's record.
 //
 // How many places Easy weighs and how much of the segment its route fills are
 // the mind's, not the doctrine's: the same cards played by a harder mind look
@@ -90,7 +91,7 @@
         ]}
       ]
     }}},
-    {"label": "prove after own fire", "when": {"own_fire": {"hits": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
+    {"label": "prove after own fire", "when": {"own_fire": {"count": {"op": "GE", "value": 1}}}, "play": {"raise_house": {
       "site": {"kind": "QUIETEST_VOUCHED"},
       "line": "JUDGEMENT"
     }}},

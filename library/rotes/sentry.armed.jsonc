@@ -7,7 +7,7 @@
 //
 // Card 1 fires on a stranger inside the Sentry's Stake's holding: a contact the
 // Sentry challenged that has not answered, standing anywhere in the holding,
-// moving or not, and in the Sentry's reach. Card 2 holds the fire while one
+// moving or not, and in the Sentry's arc. Card 2 holds the fire while one
 // of your own units that has answered its challenge is in its arc. With no
 // stranger in the holding no card fires, so the Sentry stands down and draws
 // its idle draw, and it arms itself again the moment one comes in.

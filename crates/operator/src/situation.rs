@@ -131,9 +131,12 @@ impl Works {
                     "a House line that is no line the schema names",
                 )
             })?;
-            if !house_lines.contains(&line) {
-                house_lines.push(line);
+            // The gateway tells each line once, as the briefing tells each
+            // line of study once: one told twice is refused, never merged.
+            if house_lines.contains(&line) {
+                return Err(malformed("list_beacons", "a House line told twice"));
             }
+            house_lines.push(line);
         }
         Ok(Works {
             building,
@@ -781,24 +784,30 @@ fn read_licences(briefing: &Json) -> Result<Vec<Licence>, Refused> {
 }
 
 /// The last Push's own fire as the briefing tells it (`own_fire`, M5's
-/// `study3`): its shots and blast hits added. 0 in the first round, which
-/// follows no Push; `None` where the briefing leaves it out after one, since
-/// the record does not hold it whole.
+/// `study3`): the times its guns opened fire on its own and the assets of
+/// its own its blasts held, added. 0 in the first round, which follows no
+/// Push; `None` where the briefing leaves it out after one, since the record
+/// does not hold it whole (it dropped lines, or was read from a save of
+/// format version 9 or earlier).
 ///
 /// # Errors
 ///
-/// `MALFORMED` for a member, or a count in it, that does not read.
+/// `MALFORMED` for a member that is not an object, or a count in it that
+/// does not read or is below zero.
 fn read_own_fire(briefing: &Json, round: u32) -> Result<Option<i64>, Refused> {
     let misread = |misread: Misread| misread.refused("get_briefing");
     let Some(fire) = briefing.get("own_fire") else {
         return Ok((round <= 1).then_some(0));
     };
-    let shots = int_of(fire, "shots").map_err(misread)?;
+    if !matches!(fire, Json::Object(_)) {
+        return Err(malformed("get_briefing", "an own fire that is no object"));
+    }
+    let opened = int_of(fire, "fire_opened").map_err(misread)?;
     let blast_hits = int_of(fire, "blast_hits").map_err(misread)?;
-    if shots < 0 || blast_hits < 0 {
+    if opened < 0 || blast_hits < 0 {
         return Err(malformed("get_briefing", "an own-fire count below zero"));
     }
-    shots
+    opened
         .checked_add(blast_hits)
         .map(Some)
         .ok_or_else(|| malformed("get_briefing", "own-fire counts past the arithmetic"))
@@ -809,8 +818,9 @@ fn read_own_fire(briefing: &Json, round: u32) -> Result<Option<i64>, Refused> {
 ///
 /// # Errors
 ///
-/// `MALFORMED` for a line the schema does not name, a line told twice, or a
-/// row or bench that does not read.
+/// `MALFORMED` for a line the schema does not name, a line told twice, a
+/// row or bench that does not read, a line of no steps, or steps held below
+/// zero or past the line's length.
 fn read_study(briefing: &Json) -> Result<Vec<Study>, Refused> {
     let misread = |misread: Misread| misread.refused("get_briefing");
     let mut lines: Vec<Study> = Vec::new();
@@ -826,6 +836,15 @@ fn read_study(briefing: &Json) -> Result<Vec<Study>, Refused> {
         }
         let held = int_of(row, "steps_held").map_err(misread)?;
         let steps = int_of(row, "steps").map_err(misread)?;
+        if steps < 1 {
+            return Err(malformed("get_briefing", "a line of study with no steps"));
+        }
+        if !(0..=steps).contains(&held) {
+            return Err(malformed(
+                "get_briefing",
+                "a line of study holding steps below zero or past its length",
+            ));
+        }
         let mut benches = Vec::new();
         for bench in array_of(row, "benches").map_err(misread)? {
             benches.push(text_of(bench, "beacon_id").map_err(misread)?.to_owned());
@@ -1516,6 +1535,66 @@ fn read_templates(wire: &mut Wire<'_, '_>) -> Result<Vec<String>, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **Own fire is read whole or refused** (M5's `study3`): the two counts
+    /// added; 0 in the first round when the briefing leaves it out, and
+    /// untold after; a member that is no object, or a count below zero, is
+    /// refused, never read as 0.
+    #[test]
+    fn own_fire_is_read_whole_or_refused() {
+        let read = |member: &str, round: u32| {
+            read_own_fire(
+                &pharmakos_proto::json::read(&format!("{{{member}}}")).expect("a briefing"),
+                round,
+            )
+            .map_err(|error| error.code)
+        };
+        assert_eq!(read("", 1), Ok(Some(0)));
+        assert_eq!(read("", 2), Ok(None));
+        assert_eq!(
+            read(r#""own_fire":{"fire_opened":2,"blast_hits":3}"#, 2),
+            Ok(Some(5))
+        );
+        assert_eq!(read(r#""own_fire":{}"#, 2), Ok(Some(0)));
+        for refused in [
+            r#""own_fire":7"#,
+            r#""own_fire":[]"#,
+            r#""own_fire":{"fire_opened":-1}"#,
+            r#""own_fire":{"blast_hits":"many"}"#,
+        ] {
+            assert_eq!(
+                read(refused, 2),
+                Err(String::from("MALFORMED")),
+                "{refused}"
+            );
+        }
+    }
+
+    /// **A line of study is read whole or refused** (M5's `study2`): open
+    /// while it holds fewer steps than its length; a line of no steps, or
+    /// steps held below zero or past its length, is refused.
+    #[test]
+    fn a_line_of_study_is_read_whole_or_refused() {
+        let read = |held: i64, steps: i64| {
+            read_study(
+                &pharmakos_proto::json::read(&format!(
+                    r#"{{"study":[{{"line":"judgement","steps_held":{held},"steps":{steps},"benches":[{{"beacon_id":"b_03"}}]}}]}}"#
+                ))
+                .expect("a briefing"),
+            )
+            .map(|lines| lines.into_iter().map(|line| (line.open, line.benches)).collect::<Vec<_>>())
+            .map_err(|error| error.code)
+        };
+        assert_eq!(read(1, 4), Ok(vec![(true, vec![String::from("b_03")])]));
+        assert_eq!(read(4, 4), Ok(vec![(false, vec![String::from("b_03")])]));
+        for (held, steps) in [(0, 0), (-1, 4), (5, 4)] {
+            assert_eq!(
+                read(held, steps),
+                Err(String::from("MALFORMED")),
+                "{held} of {steps}"
+            );
+        }
+    }
 
     /// M5: the view's `proving_house` is a structure the operator reads,
     /// never an answer it refuses as malformed.

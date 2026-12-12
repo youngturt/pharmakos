@@ -852,7 +852,7 @@ message OwnFire {
   // How many times one of the seat's guns opened fire on a unit of its own
   // seat: the gun turning to a new target, as the recap counts it, never
   // each shot.
-  uint32 shots = 1;
+  uint32 fire_opened = 1;
 
   // How many of the seat's own units, structures and beacons the blasts of
   // its shells held, an asset counted once a blast.
