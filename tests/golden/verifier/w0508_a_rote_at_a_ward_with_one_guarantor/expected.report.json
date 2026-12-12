@@ -27,10 +27,10 @@
       "beginner": "This Stake is Vouched only because one guarantor's surety covers it. Vouch for it by hand, or underwrite a second Stake whose holding covers it, so one loss does not drop its challenge cards."
     }
   ],
-  "report_hash": "0KB/UsJLSNU=",
+  "report_hash": "J1AirTYMiko=",
   "rules_hash": "RMXHL8y7ndM=",
   "plan_fingerprint": "UN4nEmBxvQE=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_units": 3,
   "size_budget": 128
 }

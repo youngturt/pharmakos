@@ -18,8 +18,10 @@
 use std::path::{Path, PathBuf};
 
 use pharmakos_plan_core::edit::{NewRuleError, SetValueError, new_rule, set_value_text};
-use pharmakos_plan_core::shape::{Choice, Shape, Typed};
+use pharmakos_plan_core::shape::{Choice, Lock, Locked, Shape, Typed};
 use pharmakos_plan_core::{Chip, PickOp, PlanContext, decode_jsonc, patch_text, render};
+use pharmakos_proto::gp::v1::Licence;
+use pharmakos_sim::rote::Alg;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::Snapshot;
 
@@ -64,8 +66,13 @@ const ONE_RULE: &str = r#"{
 "#;
 
 fn chips(text: &str) -> Vec<Chip> {
+    chips_for(text, &context())
+}
+
+/// The chips of `text` rendered for the seat `context` reads.
+fn chips_for(text: &str, context: &PlanContext) -> Vec<Chip> {
     let canonical = decode_jsonc(text).expect("a canonical form");
-    render(canonical.decoded().message(), &context(), &rules())
+    render(canonical.decoded().message(), context, &rules())
         .expect("a rendering")
         .rules
         .into_iter()
@@ -139,10 +146,15 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
                     r#"{"marked_in_range":{}}"#,
                     "a contact the network marked is within its reach, in any direction"
                 ),
-                Choice::new(
-                    r#"{"stranger_in_holding":{}}"#,
-                    "a contact that has not answered its challenge stands in its Stake's holding"
-                ),
+                // Seat 0 holds no alg, so arming's reading is offered locked
+                // (M5's `study2`).
+                Choice {
+                    locked: Some(Locked::alg(Alg::Arming)),
+                    ..Choice::new(
+                        r#"{"stranger_in_holding":{}}"#,
+                        "a contact that has not answered its challenge stands in its Stake's holding"
+                    )
+                },
             ]
         }
     );
@@ -551,4 +563,121 @@ fn a_new_rule_is_written_in_the_files_own_style() {
         let (undone, _) = patch_text(patched, &made.inverse_json_patch).expect("the undo");
         assert_eq!(undone, text, "{case}: the undo gives the file back");
     }
+}
+
+/// A seat's own algs, as the frozen snapshot's licence table holds them.
+fn holding(licences: &[Licence]) -> PlanContext {
+    let snapshot = Snapshot {
+        seat_id: vec![0, 1],
+        seat_treasury: vec![200, 200],
+        seat_supply: vec![10, 10],
+        seat_draw: vec![2, 2],
+        licence_seat: licences.iter().map(|_| 0).chain([1]).collect(),
+        licence_kind: licences
+            .iter()
+            .map(|licence| u8::try_from(i32::from(*licence)).expect("a licence fits a byte"))
+            .chain([u8::try_from(i32::from(Licence::ClearBlast)).expect("fits")])
+            .collect(),
+        licence_round: licences.iter().map(|_| 1).chain([1]).collect(),
+        ..Snapshot::default()
+    };
+    PlanContext::from_snapshot(&snapshot, 0).expect("seat 0")
+}
+
+/// A card word that names an alg is offered locked behind it, with the
+/// alg lock and a reason that names the alg, until the seat holds the alg;
+/// then it is open (M5's `study2`; `study.md` section 3.1). Another seat's
+/// algs open nothing: seat 1 holds clear blast here and seat 0 does not.
+#[test]
+fn an_alg_word_is_offered_locked_until_the_seat_holds_its_alg() {
+    let cards = "/declarative/route/0/interface/rows/0/install_rote/rote/cards";
+    let locks = |context: &PlanContext, field: &str| -> Vec<(String, Option<Lock>)> {
+        let chip = chips_for(A_ROTE, context)
+            .into_iter()
+            .find(|chip| chip.pointer == format!("{cards}/0/{field}"))
+            .unwrap_or_else(|| panic!("a chip at {field}"));
+        let Shape::Choice { options } = chip.shape else {
+            panic!("{field} is a choice");
+        };
+        options
+            .into_iter()
+            .map(|option| (option.json, option.locked.map(|locked| locked.lock)))
+            .collect()
+    };
+    let none = holding(&[]);
+    assert_eq!(
+        locks(&none, "act/fire/check"),
+        vec![
+            (String::from(r#""CHECK_UNSPECIFIED""#), None),
+            (String::from(r#""CLEAR_LINE""#), Some(Lock::Alg)),
+            (String::from(r#""CLEAR_BLAST""#), Some(Lock::Alg)),
+        ]
+    );
+    assert_eq!(
+        locks(&none, "act/fire/choose"),
+        vec![
+            (String::from(r#""CHOOSER_UNSPECIFIED""#), None),
+            (String::from(r#""FURTHEST_FROM_OWN""#), Some(Lock::Alg)),
+            (String::from(r#""NEAREST_MY_STAKE""#), Some(Lock::Alg)),
+            (String::from(r#""MARKED_FIRST""#), Some(Lock::Alg)),
+        ]
+    );
+    let some = holding(&[Licence::Arming, Licence::ClearLine]);
+    assert_eq!(
+        locks(&some, "act/fire/check"),
+        vec![
+            (String::from(r#""CHECK_UNSPECIFIED""#), None),
+            (String::from(r#""CLEAR_LINE""#), None),
+            (String::from(r#""CLEAR_BLAST""#), Some(Lock::Alg)),
+        ]
+    );
+    assert!(
+        locks(&some, "when").iter().all(|(_, lock)| lock.is_none()),
+        "arming opens the stranger reading"
+    );
+    let reason = Locked::alg(Alg::ClearBlast).reason;
+    assert!(reason.contains("Clear blast"), "{reason}");
+    assert!(reason.contains("judgement line"), "{reason}");
+}
+
+/// The kin tag's `ON` is offered locked behind the kin tag's licence, with
+/// the licence lock, until the seat holds it; `OFF` never is (M5's `study2`;
+/// the Ledger's `E0527`).
+#[test]
+fn the_kin_tags_on_is_offered_locked_until_the_seat_holds_the_kin_tag() {
+    let text = r#"{
+  "schema_version": {"major": 1},
+  "meta": {"title": "a kin tag", "author_kind": "HUMAN"},
+  "kind": "PLAYBOOK",
+  "declarative": {"route": [{"label": "v", "interface": {"beacon": {"beacon_id": "b_01"}, "rows": [
+    {"set_kin_tag": {"tagging": "OFF"}}
+  ]}}]},
+  "fallback": {"hold": {"at": {"beacon_anchor": {"safest": {}}}}}
+}
+"#;
+    let pointer = "/declarative/route/0/interface/rows/0/set_kin_tag/tagging";
+    let locks = |context: &PlanContext| -> Vec<(String, Option<Lock>)> {
+        let chip = chips_for(text, context)
+            .into_iter()
+            .find(|chip| chip.pointer == pointer)
+            .expect("the tagging chip");
+        let Shape::Choice { options } = chip.shape else {
+            panic!("tagging is a choice");
+        };
+        options
+            .into_iter()
+            .map(|option| (option.json, option.locked.map(|locked| locked.lock)))
+            .collect()
+    };
+    let without = locks(&holding(&[Licence::Arming]));
+    assert!(
+        without.contains(&(String::from(r#""ON""#), Some(Lock::Licence))),
+        "{without:?}"
+    );
+    assert!(
+        without.contains(&(String::from(r#""OFF""#), None)),
+        "{without:?}"
+    );
+    let with = locks(&holding(&[Licence::KinTag]));
+    assert!(with.iter().all(|(_, lock)| lock.is_none()), "{with:?}");
 }

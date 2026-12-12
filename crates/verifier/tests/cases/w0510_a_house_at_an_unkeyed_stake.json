@@ -1,0 +1,81 @@
+{
+  "schema_version": {
+    "major": 1
+  },
+  "meta": {
+    "title": "case",
+    "author_kind": "HUMAN"
+  },
+  "kind": "PLAYBOOK",
+  "declarative": {
+    "route": [
+      {
+        "label": "unkeyed",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_01"
+          },
+          "rows": [
+            {
+              "set_mandate": {
+                "build": {
+                  "targets": [
+                    {
+                      "blueprint_id": "proving_house",
+                      "anchor": {
+                        "voxel": {
+                          "x": 82,
+                          "y": 11,
+                          "z": 55
+                        }
+                      },
+                      "line": "JUDGEMENT"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "label": "vouched",
+        "interface": {
+          "beacon": {
+            "beacon_id": "b_02"
+          },
+          "rows": [
+            {
+              "set_mandate": {
+                "build": {
+                  "targets": [
+                    {
+                      "blueprint_id": "proving_house",
+                      "anchor": {
+                        "voxel": {
+                          "x": 102,
+                          "y": 20,
+                          "z": 58
+                        }
+                      },
+                      "line": "JUDGEMENT"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "fallback": {
+    "hold": {
+      "at": {
+        "beacon_anchor": {
+          "safest": {}
+        }
+      }
+    }
+  }
+}

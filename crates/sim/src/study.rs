@@ -395,6 +395,113 @@ impl StudyRows {
     pub const fn scan_ms(&self) -> i32 {
         self.scan_ms
     }
+
+    /// The log's proof over `ticks` online ticks of a Stake whose run is
+    /// `run` now: each tick's pace at the run that tick reaches, summed
+    /// (section 3.9: pass 1 counts the tick into the run before pass 2 reads
+    /// the ramp), so the runs `run + 1` to `run + ticks`. `None` where the
+    /// run or the sum passes a `u64`, never a capped figure.
+    #[must_use]
+    pub fn log_proof(&self, run: u64, ticks: u64) -> Option<u64> {
+        if ticks == 0 {
+            return Some(0);
+        }
+        let low = run.checked_add(1)?;
+        let high = run.checked_add(ticks)?;
+        let [first, later @ ..] = &self.ramp;
+        let later = later.get(..self.later_steps)?;
+        let mut total: u64 = 0;
+        // Each step holds from its own time to the tick before the next
+        // step's; the last holds for good.
+        let mut steps = core::iter::once(first).chain(later).peekable();
+        while let Some(step) = steps.next() {
+            let ends = match steps.peek() {
+                Some(next) => next.after_ticks.checked_sub(1),
+                None => Some(u64::MAX),
+            };
+            let (Some(ends), from) = (ends, step.after_ticks.max(low)) else {
+                // The next step starts at 0, so this one holds for no run.
+                continue;
+            };
+            let to = ends.min(high);
+            if from > to {
+                continue;
+            }
+            let count = to.checked_sub(from)?.checked_add(1)?;
+            total = total.checked_add(step.pace.checked_mul(count)?)?;
+        }
+        Some(total)
+    }
+
+    /// What one Push of `ticks` adds to a bench at a Stake whose run is
+    /// `run` now, if the Stake is online every tick of it and nothing marks
+    /// it: the log's ramp ([`StudyRows::log_proof`]) and the clean book at
+    /// its settlement; and the same witnessed by the network every tick.
+    /// Arithmetic over the rules table alone, which steps nothing and reads
+    /// no world (AGENTS.md section 3 rule 2): a challenge passed and a
+    /// countersign are a Push's to earn and are not counted. `None` past a
+    /// `u64`.
+    #[must_use]
+    pub fn if_online(&self, run: u64, ticks: u64) -> Option<IfOnline> {
+        if ticks == 0 {
+            return Some(IfOnline {
+                alone: 0,
+                witnessed: 0,
+            });
+        }
+        let alone = self
+            .log_proof(run, ticks)?
+            .checked_add(self.clean_book_proof)?;
+        let witnessed = alone.checked_add(self.witness_pace.checked_mul(ticks)?)?;
+        Some(IfOnline { alone, witnessed })
+    }
+
+    /// The Ledger's grant of a settlement on `line` to a seat that holds
+    /// `step` of its steps with `entered` proof toward the next (section
+    /// 3.3): each next step whose threshold the proof meets is granted in
+    /// turn, its threshold paid out of the proof, until a threshold is not
+    /// met or the line is complete, when the proof left is 0. The sim's
+    /// settlement and the briefing's estimate both read it.
+    #[must_use]
+    pub fn grant(&self, line: Line, step: u8, entered: u64) -> Grant {
+        let thresholds = self.thresholds(line);
+        let mut grant = Grant { step, entered };
+        while let (Some(threshold), Some(_)) = (
+            thresholds.get(usize::from(grant.step)).copied(),
+            line.steps().get(usize::from(grant.step)),
+        ) {
+            let (Some(rest), Some(next)) = (
+                grant.entered.checked_sub(threshold),
+                grant.step.checked_add(1),
+            ) else {
+                break;
+            };
+            grant.entered = rest;
+            grant.step = next;
+        }
+        if usize::from(grant.step) >= line.steps().len() {
+            grant.entered = 0;
+        }
+        grant
+    }
+}
+
+/// What one Push online adds to a bench ([`StudyRows::if_online`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct IfOnline {
+    /// Unwitnessed by the network.
+    pub alone: u64,
+    /// Witnessed every tick.
+    pub witnessed: u64,
+}
+
+/// Where a line stands after a settlement's grant ([`StudyRows::grant`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Grant {
+    /// The steps held.
+    pub step: u8,
+    /// The proof carried toward the next step; 0 on a complete line.
+    pub entered: u64,
 }
 
 /// A Proving House and its line.
@@ -1489,5 +1596,84 @@ mod tests {
             Ok(())
         );
         assert_eq!(table.house_line(1), Some(Line::Judgement));
+    }
+
+    /// The log's proof over a Push is the sum of each tick's pace at the run
+    /// that tick reaches, as the sim's two passes add it, across every
+    /// step's edge (M5's `study2`).
+    #[test]
+    fn the_log_proof_sums_the_pace_of_each_run_the_push_reaches() {
+        let rows = StudyRows::read(&committed()).unwrap_or_else(|error| panic!("{error:?}"));
+        let by_tick =
+            |run: u64, ticks: u64| -> u64 { (1..=ticks).map(|tick| rows.pace(run + tick)).sum() };
+        for run in [0, 1, 598, 1_198, 1_199, 1_200, 3_599, 9_599, 9_600, 50_000] {
+            for ticks in [0, 1, 2, 600, 1_201, 6_000] {
+                assert_eq!(
+                    rows.log_proof(run, ticks),
+                    Some(by_tick(run, ticks)),
+                    "run {run}, ticks {ticks}"
+                );
+            }
+        }
+        // A five-minute Push from a fresh run: 1,199 ticks at pace 1, 2,400
+        // at 2 and 2,401 at 3.
+        assert_eq!(rows.log_proof(0, 6_000), Some(13_202));
+        assert_eq!(rows.log_proof(u64::MAX, 1), None, "a run past a u64");
+        assert_eq!(rows.log_proof(u64::MAX, 0), Some(0));
+        assert_eq!(rows.log_proof(0, u64::MAX), None, "a sum past a u64");
+    }
+
+    /// A Push online adds the log and the clean book, and witnessed the
+    /// network's pace on every tick; an empty Push adds nothing.
+    #[test]
+    fn a_push_online_adds_the_log_and_the_clean_book() {
+        let rows = StudyRows::read(&committed()).unwrap_or_else(|error| panic!("{error:?}"));
+        let push = rows
+            .if_online(0, 6_000)
+            .unwrap_or_else(|| panic!("a five-minute Push is in range"));
+        assert_eq!(push.alone, 13_202 + rows.clean_book_proof());
+        assert_eq!(push.witnessed, push.alone + 6_000 * rows.witness_pace());
+        assert_eq!(
+            rows.if_online(0, 0),
+            Some(IfOnline {
+                alone: 0,
+                witnessed: 0
+            })
+        );
+    }
+
+    /// The grant pays each met threshold in turn and carries the surplus,
+    /// and a complete line carries nothing.
+    #[test]
+    fn the_grant_pays_each_met_threshold_and_carries_the_rest() {
+        let rows = StudyRows::read(&committed()).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(
+            rows.grant(Line::Judgement, 0, 21_600),
+            Grant {
+                step: 2,
+                entered: 9_600
+            }
+        );
+        assert_eq!(
+            rows.grant(Line::Judgement, 0, 4_799),
+            Grant {
+                step: 0,
+                entered: 4_799
+            }
+        );
+        assert_eq!(
+            rows.grant(Line::Judgement, 3, 30_000),
+            Grant {
+                step: 4,
+                entered: 0
+            }
+        );
+        assert_eq!(
+            rows.grant(Line::Kin, 1, 99),
+            Grant {
+                step: 1,
+                entered: 0
+            }
+        );
     }
 }

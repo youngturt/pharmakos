@@ -592,7 +592,7 @@ impl World {
         if amount == 0 {
             return;
         }
-        let thresholds = self.rules.study().thresholds(line);
+        let rows = *self.rules.study();
         let Some(row) = self.study.line_mut(seat, line) else {
             return;
         };
@@ -604,26 +604,14 @@ impl World {
             self.study.drop(StudyDrop::EnteredOverflow);
             return;
         };
-        row.entered = entered;
         // Each step whose threshold the entered proof meets is granted in
-        // turn, the threshold paid out of it; the steps run out with the
-        // line, so `step` stays at most the line's length.
+        // turn, the threshold paid out of it (`StudyRows::grant`, which the
+        // briefing's estimate reads too); the steps run out with the line,
+        // so `step` stays at most the line's length.
         let first = row.step;
-        while let (Some(threshold), Some(_)) = (
-            thresholds.get(usize::from(row.step)).copied(),
-            line.steps().get(usize::from(row.step)),
-        ) {
-            let (Some(rest), Some(next)) =
-                (row.entered.checked_sub(threshold), row.step.checked_add(1))
-            else {
-                break;
-            };
-            row.entered = rest;
-            row.step = next;
-        }
-        if row.is_complete() {
-            row.entered = 0;
-        }
+        let grant = rows.grant(line, row.step, entered);
+        row.entered = grant.entered;
+        row.step = grant.step;
         let last = row.step;
         // The loop above only walks forward through the line's steps, so the
         // range is inside them and the count fits a `u8`.

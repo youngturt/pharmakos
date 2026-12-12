@@ -464,7 +464,22 @@ owner as its own batch:
   It does not see cables, sureties or holdfast events: those are private to their owner.
 - **In the editor,** a rote is shown as it runs at each grade: "At Vouched: cards 1, 2, 3. At
   Unkeyed: card 3 only." A card above the Stake's grade is marked, with a Fix that adds the vouch
-  to a visit the route already makes.
+  to a visit the route already makes. *As built by M5's `study2` (decisions-log item 327; decided,
+  the main session's, the owner can veto):* the grade lock stays that per-grade prose, since it
+  is the Stake's and not the word's. A chip shows locked what the Ledger would refuse at the seal
+  for want of something the seat does not hold: a card word that names an alg the seat lacks (a
+  fire card's check or chooser, or the reading `stranger_in_holding`) is offered locked behind the
+  alg, and the kin tag's `ON` behind the kin tag, each with a reason naming it, until the seat
+  holds it, read from the frozen snapshot; a reading the machine's level does not read is not
+  offered at all (decisions-log item 299). Every lock in the vocabulary names its kind beside its
+  reason (stage, not here, licence or alg), and a library or player rote whose cards name an alg
+  the seat does not hold is listed locked, with no skeleton (`study.md` section 4). The client
+  draws the new lock fields from `study4`.
+- **In the briefing** (M5's `study2`, decisions-log item 327): each of the seat's lines of study,
+  with its proof, its benches and their Stakes' runs, and, in a Lull only, what a whole Push online
+  would enter, alone and if the network witnesses it throughout (a ceiling), with the steps each
+  figure would grant. It is the Ledger's arithmetic, never a prediction; in a Push it names the
+  Stakes with no figure (`study.md` section 4).
 - **Before the Push,** the Ledger *refuses* only what it is certain can never work: a vouch on a
   Stake it has not entered; a commission on a Stake where no hand vouch can come first; a cable
   whose ends are not both the seat's Stakes, or whose run on the map leaves the holding of the
@@ -478,7 +493,11 @@ owner as its own batch:
   These are map geometry: the Ledger never works out a real path, reads the ground, steps the sim
   or predicts what will walk where (AGENTS.md section 3, rule 2). What it cannot know (a visit
   aimed by a description such as "the nearest"; a run that dips out of the holding where the
-  ground falls away) succeeds or fails in the Push with a recorded reason.
+  ground falls away) succeeds or fails in the Push with a recorded reason. From M5's `study2`
+  (decisions-log item 327) it also warns of a Proving House planned at a Stake with no hand vouch
+  and no surety that no row vouches for and no planned underwrite would cover (`W0510`, with the
+  vouch Fix where a vouch can hold) or at a new Stake (`W0511`, which only a vouch at a selector
+  under Warm start quiets), since a Stake below Vouched is offline and its House earns no proof.
 - **During the Push and in the recap:** "B1 was vouched by hand." "Guarantor B1 fell at 4:12: B3
   and B4 dropped to Unkeyed." "The cable B1 to B3 was cut at 4:12: B3 is off the network." And
   for the tower that did nothing, on the tower and in the recap: "Sentry 4 at B3 saw a Raider at
@@ -721,7 +740,9 @@ milestone, M6, is the owner's ruling (decisions-log item 309 (2)).*
   the kin tag at a **Proving House** on a vouched Stake, by **proof**: time online, witnessed, and
   challenges passed. Two keys, never mixed: a card needs both the grade in force and the alg, and
   a card naming an alg its seat does not hold is refused at the seal (decisions-log item 290
-  (12)).
+  (12)). As built (decisions-log items 324 to 327), the editor offers such a word locked behind
+  its alg, and the briefing tells each line's proof and, in a Lull, what a whole Push online would
+  enter (section 13).
 - **In doubt.** An enemy commander's hand seen at a Stake, or its House's log catching a machine
   acting against its installed rote, is an unexplained **mark against** the Stake, and leaves it
   **in doubt**: its marked contacts become **unconfirmed** (shown, never fired on alone), as

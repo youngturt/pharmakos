@@ -423,9 +423,8 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
             }
             ("integer", Json::Object(entries))
         }
-        Shape::Choice { options } => (
-            "choice",
-            Json::Object(vec![
+        Shape::Choice { options } => {
+            let mut entries = vec![
                 (
                     String::from("values"),
                     Json::Array(
@@ -444,8 +443,27 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
                             .collect(),
                     ),
                 ),
-            ]),
-        ),
+            ];
+            // M5's `study2`: each value the seat cannot pick yet, with its
+            // lock and why, in `values`' order; left out, as proto3 leaves
+            // an empty list, when every value is open.
+            let locked: Vec<Json> = options
+                .iter()
+                .filter_map(|option| {
+                    option.locked.as_ref().map(|locked| {
+                        Json::Object(vec![
+                            (String::from("value"), Json::String(option.json.clone())),
+                            (String::from("lock"), lock_json(locked.lock)),
+                            (String::from("reason"), Json::String(locked.reason.clone())),
+                        ])
+                    })
+                })
+                .collect();
+            if !locked.is_empty() {
+                entries.push((String::from("locked"), Json::Array(locked)));
+            }
+            ("choice", Json::Object(entries))
+        }
         Shape::Reference { kind, arms } => (
             "reference",
             Json::Object(vec![
@@ -471,6 +489,29 @@ pub fn value_shape(shape: &pharmakos_plan_core::shape::Shape) -> pharmakos_proto
         Shape::Text => ("text", Json::Object(Vec::new())),
     };
     Json::Object(vec![(String::from(arm), body)])
+}
+
+/// A `gp.api.v1.Lock` as the wire spells it, lower case (decisions-log item
+/// 80): `stage`, `not_here`, `licence`, `alg` (M5's `study2`).
+pub(crate) fn lock_json(lock: pharmakos_plan_core::shape::Lock) -> pharmakos_proto::json::Json {
+    pharmakos_proto::json::Json::String(pharmakos_proto::scope::wire_name(
+        "gp.api.v1.Lock",
+        lock.proto_name(),
+    ))
+}
+
+/// A lock's two fields on a vocabulary entry, a family or a rote: `locked`,
+/// the reason, then `lock`, its kind (M5's `study2`).
+pub(crate) fn lock_fields(
+    locked: &pharmakos_plan_core::shape::Locked,
+) -> [(String, pharmakos_proto::json::Json); 2] {
+    [
+        (
+            String::from("locked"),
+            pharmakos_proto::json::Json::String(locked.reason.clone()),
+        ),
+        (String::from("lock"), lock_json(locked.lock)),
+    ]
 }
 
 #[cfg(test)]

@@ -1153,6 +1153,18 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    Entry {
+        code: "W0510",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    Entry {
+        code: "W0511",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Entry {
         code: "E0601",

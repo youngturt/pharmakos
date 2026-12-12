@@ -531,6 +531,7 @@ pub const CABLE_CASES: &[&str] = &[
     "e0523_an_underwrite_with_no_vouch",
     "w0507_an_underwrite_before_its_vouch",
     "w0509_a_rote_resting_on_a_planned_underwrite",
+    "w0510_a_house_at_an_unkeyed_stake",
 ];
 
 /// [`cable_scope`] with surety (M4's `sur2`), as

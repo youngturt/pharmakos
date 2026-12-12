@@ -641,10 +641,12 @@ fn each_blueprint_is_offered_where_the_verifier_takes_it() {
             .find(|entry| entry.name == id)
             .map_or_else(|| panic!("{id} is listed"), |entry| entry.locked.clone())
     };
+    let survey_post = locked("survey_post").expect("the survey post is locked");
     assert_eq!(
-        locked("survey_post").as_deref(),
+        Some(survey_post.reason.as_str()),
         pharmakos_verifier::strings::text("E0010").map(|text| text.beginner)
     );
+    assert_eq!(survey_post.lock, pharmakos_plan_core::shape::Lock::NotHere);
     assert!(locked("resonance_spire").is_some());
     assert_eq!(locked("generator"), None);
 }

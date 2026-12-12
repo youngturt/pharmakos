@@ -346,8 +346,9 @@ pub fn render(
     })?;
 
     let mut out = Out::default();
-    // `context` is the frozen snapshot's half of the rendering. Nothing in the
-    // prose reads it yet. The one fact the prose would take from it, the
+    // `context` is the frozen snapshot's half of the rendering. The chips
+    // read the seat's algs from it, to lock a card word the seat does not
+    // hold (M5's `study2`); nothing in the prose reads it yet. The one fact the prose would take from it, the
     // coming segment's length, has been in the snapshot since T10
     // (`crate::context::segment_length_ms`); whether the route fits it is the
     // verifier's estimate stage's to say (S1's `proj`), so the prose does not
@@ -376,7 +377,7 @@ pub fn render(
     let kinds = crate::vocabulary::blueprints_by_slot();
     let rules = pending
         .into_iter()
-        .map(|rule| rule.finish(&kinds))
+        .map(|rule| rule.finish(&kinds, context.held()))
         .collect::<Result<Vec<RenderedRule>, Error>>()?;
     Ok(Rendering {
         prose: out.prose,
@@ -835,7 +836,11 @@ impl Pending {
         self
     }
 
-    fn finish(self, kinds: &[crate::vocabulary::Blueprint]) -> Result<RenderedRule, Error> {
+    fn finish(
+        self,
+        kinds: &[crate::vocabulary::Blueprint],
+        holding: crate::shape::Held,
+    ) -> Result<RenderedRule, Error> {
         let pointer = self.pointer;
         let chips = self
             .marks
@@ -848,7 +853,7 @@ impl Pending {
                 };
                 let shape = match placed.spec {
                     Spec::Ready(shape) => shape,
-                    Spec::Choice(name) => Shape::choice(name).map_err(|error| {
+                    Spec::Choice(name) => Shape::choice_held(name, holding).map_err(|error| {
                         Error::at(
                             placed.pointer.clone(),
                             pharmakos_proto::json::grammar::Said::engine_error(&error),
@@ -868,12 +873,13 @@ impl Pending {
                             Some(machine) => &machine.unread_readings(),
                             None => &[],
                         };
-                        Shape::arms_except("gp.v1.Reading", "reading", unread).map_err(|error| {
-                            Error::at(
-                                placed.pointer.clone(),
-                                pharmakos_proto::json::grammar::Said::engine_error(&error),
-                            )
-                        })?
+                        Shape::arms_except_held("gp.v1.Reading", "reading", unread, holding)
+                            .map_err(|error| {
+                                Error::at(
+                                    placed.pointer.clone(),
+                                    pharmakos_proto::json::grammar::Said::engine_error(&error),
+                                )
+                            })?
                     }
                     Spec::Blueprint(slot) => slot.shape(kinds),
                 };

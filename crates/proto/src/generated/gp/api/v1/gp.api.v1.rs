@@ -560,7 +560,7 @@ impl ::prost::Name for GetBriefingRequest {
 const NAME: &'static str = "GetBriefingRequest";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingRequest".into() }}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetBriefingResponse {
     /// The notebook, at the top, as spec section 12 asks.
     #[prost(string, tag="1")]
@@ -580,11 +580,123 @@ pub struct GetBriefingResponse {
     /// Empty until a licence is earned. Filled from S3's `gwr`.
     #[prost(enumeration="super::super::v1::Licence", repeated, tag="5")]
     pub licences_held: ::prost::alloc::vec::Vec<i32>,
+    /// The seat's lines of study, judgement then kin, each with its proof and
+    /// its benches (M5's `study2`; `study.md` sections 3.3 and 3.9). The seat's
+    /// OWN: no seat reads another seat's proof here. Left out while the seat
+    /// has never raised a Proving House, entered proof or held a step.
+    #[prost(message, repeated, tag="16")]
+    pub study: ::prost::alloc::vec::Vec<StudyLine>,
 }
 impl ::prost::Name for GetBriefingResponse {
 const NAME: &'static str = "GetBriefingResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingResponse".into() }}
+/// One line of study, as the Ledger holds it for the calling seat between
+/// settlements (M5's `study2`). Proof is in the Ledger's units, which the
+/// line's thresholds are written in. A STRING on the wire, as proto3's JSON
+/// writes a uint64.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StudyLine {
+    /// Which line. On the JSON-RPC wire lower case: "judgement", "kin".
+    #[prost(enumeration="super::super::v1::build_target::Line", tag="1")]
+    pub line: i32,
+    /// Its name in the player's words: "the judgement line".
+    #[prost(string, tag="2")]
+    pub title: ::prost::alloc::string::String,
+    /// The steps the Ledger has granted, and the line's length: 2 of 4.
+    #[prost(uint32, tag="3")]
+    pub steps_held: u32,
+    #[prost(uint32, tag="4")]
+    pub steps: u32,
+    /// The next step's title in the player's words, "Arming", "Clear blast"
+    /// or "Kin tag"; left out once the line is complete.
+    #[prost(string, tag="5")]
+    pub next: ::prost::alloc::string::String,
+    /// Proof the Ledger carries toward the next step from earlier
+    /// settlements, and the next step's threshold. Both 0 once the line is
+    /// complete.
+    #[prost(uint64, tag="6")]
+    pub entered: u64,
+    #[prost(uint64, tag="7")]
+    pub threshold: u64,
+    /// Proof banked for this line from benches that fell, entered at the next
+    /// settlement.
+    #[prost(uint64, tag="8")]
+    pub banked: u64,
+    /// Each of the seat's Stakes with a bench on this line, ascending by
+    /// beacon id: proof held there now, and the coming Push's estimate.
+    #[prost(message, repeated, tag="9")]
+    pub benches: ::prost::alloc::vec::Vec<StudyBench>,
+    /// In a Lull only, left out in a Push (as `MapSummary`'s `travel_ms`;
+    /// decisions-log item 170), and 0 on a complete line: what the next
+    /// settlement enters if every bench below is online for the whole coming
+    /// Push, unwitnessed by the network, and nothing marks it:
+    /// `entered` plus `banked` plus each bench's `kept`, `loose` and
+    /// `if_online`. And the same with each bench witnessed for the whole Push.
+    /// Ramp arithmetic over the Ledger's own rows and the rules table, never
+    /// a prediction (AGENTS.md section 3 rule 2): it reads no ground, no gun
+    /// and no enemy, and counts no challenge passed and no countersign, which
+    /// only a Push can earn. The witnessed figure is a ceiling: being witnessed
+    /// needs another online Stake of the seat's on the network.
+    #[prost(uint64, tag="10")]
+    pub if_online: u64,
+    #[prost(uint64, tag="11")]
+    pub if_witnessed: u64,
+    /// The steps the Ledger would grant at the next settlement on
+    /// `if_online`'s and on `if_witnessed`'s figure, beyond `steps_held`: each
+    /// step whose threshold the figure meets, in order, the surplus carried. In
+    /// a Lull only, as `if_online`.
+    #[prost(uint32, tag="12")]
+    pub steps_if_online: u32,
+    #[prost(uint32, tag="13")]
+    pub steps_if_witnessed: u32,
+    /// The line in one sentence, the gateway's, in this shape: "The judgement
+    /// line: 1 of 4 steps held; P of T proof toward Clear line. A whole Push
+    /// online at b_01 would bring it to N (enough for one step); if the network
+    /// witnesses it throughout, W (enough for one step)." In a Push it names
+    /// the Stakes and gives no estimate.
+    #[prost(string, tag="14")]
+    pub prose: ::prost::alloc::string::String,
+}
+impl ::prost::Name for StudyLine {
+const NAME: &'static str = "StudyLine";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyLine".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StudyLine".into() }}
+/// One Stake's bench on a line (M5's `study2`; `study.md` section 3.3): the
+/// proof held there while a finished Proving House on the line stands.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StudyBench {
+    #[prost(string, tag="1")]
+    pub beacon_id: ::prost::alloc::string::String,
+    /// The Stake's run, in game milliseconds: the time it has been online,
+    /// which an outage pauses and never resets (`study.md` section 3.2). Left
+    /// out where the Stake has never been online: the Ledger starts its run at
+    /// 0 the first tick it is, and the estimate paces it from there.
+    #[prost(int32, optional, tag="2")]
+    pub run_ms: ::core::option::Option<i32>,
+    /// Proof kept (witnessed by the network or swept up by a countersign) and
+    /// loose (unwitnessed). A settlement enters both; a bench that goes banks
+    /// its kept proof and loses its loose (`study.md` section 3.2). A mark
+    /// against the Stake will void loose proof once tampering arrives (M6);
+    /// nothing voids it in this build.
+    #[prost(uint64, tag="3")]
+    pub kept: u64,
+    #[prost(uint64, tag="4")]
+    pub loose: u64,
+    /// In a Lull only, as `StudyLine.if_online`: what the coming Push adds
+    /// here if the Stake is online for the whole of
+    /// it: the log's ramp from `run_ms` over the Push's length, and the clean
+    /// book at its settlement; and the same plus the network's pace over every
+    /// tick, as when the Stake is witnessed from the first.
+    #[prost(uint64, tag="5")]
+    pub if_online: u64,
+    #[prost(uint64, tag="6")]
+    pub if_witnessed: u64,
+}
+impl ::prost::Name for StudyBench {
+const NAME: &'static str = "StudyBench";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyBench".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.StudyBench".into() }}
 /// The seat's own place on the displayed standing (the full audit score of
 /// spec section 3), not the BMI band.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1049,7 +1161,7 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.BeaconListRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.BeaconListRow".into() }}
 /// One setting of a beacon's mandate, as sent to be drawn and edited: the client
 /// composes a `set_mandate_settings` row from it and decides nothing.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BeaconSettingRow {
     /// RFC 6901 JSON Pointer of the setting inside gp.v1.MandateSettings:
     /// "/build/rebuild_destroyed".
@@ -1695,6 +1807,10 @@ pub struct VocabularyFamily {
     /// the schema still reserves. Unset when it can be picked.
     #[prost(string, optional, tag="4")]
     pub locked: ::core::option::Option<::prost::alloc::string::String>,
+    /// Which lock `locked` names (M5's `study2`): set exactly when `locked` is,
+    /// LOCK_UNSPECIFIED, left out, when the family can be picked.
+    #[prost(enumeration="Lock", tag="5")]
+    pub lock: i32,
 }
 impl ::prost::Name for VocabularyFamily {
 const NAME: &'static str = "VocabularyFamily";
@@ -1715,8 +1831,9 @@ pub struct VocabularyEntry {
     /// starting value. Empty on a locked entry.
     #[prost(string, tag="4")]
     pub skeleton_json: ::prost::alloc::string::String,
-    /// Why this seat cannot use the entry yet: a licence it does not hold, or
-    /// "from S6". Unset when it can.
+    /// Why this seat cannot use the entry yet: a licence it does not hold, an
+    /// alg it does not hold, a slot that never takes it, or "from S6". Unset
+    /// when it can.
     #[prost(string, optional, tag="5")]
     pub locked: ::core::option::Option<::prost::alloc::string::String>,
     /// On an entry of GetVocabularyResponse.blueprints, how a Build target of that
@@ -1759,6 +1876,16 @@ pub struct VocabularyEntry {
     /// basic rote). Unset on every other entry.
     #[prost(enumeration="view_entity::Grade", repeated, tag="10")]
     pub spares: ::prost::alloc::vec::Vec<i32>,
+    /// Which lock `locked` names (M5's `study2`; `study.md` section 3.1): set
+    /// exactly when `locked` is, LOCK_UNSPECIFIED, left out, when the entry is
+    /// open. A library rote one of whose cards names an alg the calling seat
+    /// does not hold is LOCK_ALG, its `locked` naming the first such alg in the
+    /// line's order, and its `skeleton_json` empty, as every locked entry's is:
+    /// the Ledger refuses the rote at the seal (`E0526`) until the seat holds
+    /// it, and a seat never loses an alg in a match, so the entry opens for good
+    /// at the settlement that grants it.
+    #[prost(enumeration="Lock", tag="11")]
+    pub lock: i32,
 }
 /// Nested message and enum types in `VocabularyEntry`.
 pub mod vocabulary_entry {
@@ -1802,7 +1929,7 @@ impl ::prost::Name for VocabularyEntry {
 const NAME: &'static str = "VocabularyEntry";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.VocabularyEntry".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.VocabularyEntry".into() }}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct VocabularyParameter {
     /// RFC 6901 JSON Pointer of the parameter inside the entry's own object:
     /// "/freshness/known_within_ms".
@@ -1821,14 +1948,14 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.VocabularyParameter".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.VocabularyParameter".into() }}
 /// What an editable value may hold: the one description a chip, a picker's
 /// parameter and a beacon's setting share, so a client has one editor per shape.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ValueShape {
     #[prost(oneof="value_shape::Shape", tags="1, 2, 3, 4")]
     pub shape: ::core::option::Option<value_shape::Shape>,
 }
 /// Nested message and enum types in `ValueShape`.
 pub mod value_shape {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Shape {
         #[prost(message, tag="1")]
         Integer(super::IntegerShape),
@@ -1901,7 +2028,7 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.IntegerShape".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.IntegerShape".into() }}
 /// A closed list. Each value is the JSON text to write: `"LE"` with its quotes,
 /// `true` without, so a client composes the patch without knowing the type.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EnumShape {
     #[prost(string, repeated, tag="1")]
     pub values: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
@@ -1912,11 +2039,45 @@ pub struct EnumShape {
     /// table, the same for every seat.
     #[prost(string, repeated, tag="2")]
     pub titles: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The values of `values` the calling seat cannot pick here yet, each with
+    /// the lock that holds it and why, in `values`' order (M5's `study2`;
+    /// `study.md` section 3.1). Every value is still listed in `values` and
+    /// `titles`, so a menu draws a locked one greyed with its reason and never
+    /// hides it; a value not named here is open. Two locks reach a choice
+    /// today: the alg lock, on a fire card's check and chooser and a card's
+    /// reading, each where the word names an alg the seat does not hold; and
+    /// the licence lock, on the kin tag's `ON` for a seat without the kin tag.
+    /// Each is what the Ledger would refuse at the seal. A reading the
+    /// machine's sensor does not read (the level) is not offered at all, as
+    /// decisions-log item 299 decided; the grade lock is the Stake's, which a
+    /// rote's words say per grade, not a value's. The calling seat's own
+    /// licences only, read from the frozen snapshot.
+    #[prost(message, repeated, tag="3")]
+    pub locked: ::prost::alloc::vec::Vec<LockedValue>,
 }
 impl ::prost::Name for EnumShape {
 const NAME: &'static str = "EnumShape";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.EnumShape".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.EnumShape".into() }}
+/// One value of a choice the calling seat cannot pick yet (M5's `study2`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LockedValue {
+    /// The value, as `EnumShape.values` spells it.
+    #[prost(string, tag="1")]
+    pub value: ::prost::alloc::string::String,
+    /// Which lock holds it.
+    #[prost(enumeration="Lock", tag="2")]
+    pub lock: i32,
+    /// Why, in the player's words, naming what is missing: "needs the alg
+    /// Clear blast, which the Ledger grants on the judgement line at a
+    /// settlement, from the proof your Proving Houses earn".
+    #[prost(string, tag="3")]
+    pub reason: ::prost::alloc::string::String,
+}
+impl ::prost::Name for LockedValue {
+const NAME: &'static str = "LockedValue";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.LockedValue".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.LockedValue".into() }}
 /// A value picked from the world or the playbook rather than typed.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReferenceShape {
@@ -2580,7 +2741,7 @@ const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.ConditionSlot".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.ConditionSlot".into() }}
 /// One editable value in a rendered sentence. The gateway places it, so a client
 /// draws the span and parses no sentence.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Chip {
     /// RFC 6901 JSON Pointer of the value in the playbook: the path of the patch
     /// operation `pick_op` names.
@@ -4615,6 +4776,55 @@ impl Preset {
             "PRESET_UNSPECIFIED" => Some(Self::Unspecified),
             "CUSTOM" => Some(Self::Custom),
             "PROBATION" => Some(Self::Probation),
+            _ => None,
+        }
+    }
+}
+/// What holds a word back from the calling seat (M5's `study2`; decisions-log
+/// item 290 (1): every card word sits behind three locks, the level, the
+/// grade in force and whether the seat holds it; `study.md` section 3.1):
+/// the kind beside every `locked` sentence, so a client greys an entry or a
+/// value with its reason and tells the locks apart without reading the
+/// sentence. On the JSON-RPC wire lower case (decisions-log item 80):
+/// "stage", "not_here", "licence", "alg".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Lock {
+    /// Open: left out.
+    Unspecified = 0,
+    /// The schema does not hold the word yet: "from S6".
+    Stage = 1,
+    /// The slot never takes the word: the verifier's own sentence for the code
+    /// that refuses it there (`E0009`, `E0010`, `E0028`).
+    NotHere = 2,
+    /// A Ledger licence the seat does not hold: the Resonance Spire's.
+    Licence = 3,
+    /// An alg the seat does not hold: the Ledger grants it on a line of study,
+    /// at a settlement, and never takes it back in a match.
+    Alg = 4,
+}
+impl Lock {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "LOCK_UNSPECIFIED",
+            Self::Stage => "LOCK_STAGE",
+            Self::NotHere => "LOCK_NOT_HERE",
+            Self::Licence => "LOCK_LICENCE",
+            Self::Alg => "LOCK_ALG",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "LOCK_UNSPECIFIED" => Some(Self::Unspecified),
+            "LOCK_STAGE" => Some(Self::Stage),
+            "LOCK_NOT_HERE" => Some(Self::NotHere),
+            "LOCK_LICENCE" => Some(Self::Licence),
+            "LOCK_ALG" => Some(Self::Alg),
             _ => None,
         }
     }

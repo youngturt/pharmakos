@@ -279,6 +279,12 @@ pub struct LibraryRote {
     /// seat's own units, by the verifier's one definition
     /// ([`pharmakos_verifier::rote_spares`]; `VocabularyEntry.spares`).
     pub spares: Vec<pharmakos_sim::holdfast::Grade>,
+    /// The algs its cards name, all together ([`pharmakos_sim::rote::Card::algs`];
+    /// M5's `study2`), so a seat that lacks one sees the rote locked behind
+    /// the first. Read word by word ([`pharmakos_sim::rote::named_algs`]),
+    /// so a card the sim's reading refuses for another word still locks the
+    /// rote behind the alg it names.
+    pub algs: pharmakos_sim::rote::Algs,
 }
 
 /// The library's rotes and the files it refused, by name and reason
@@ -550,6 +556,13 @@ fn library_rote(id: &str, text: &str) -> Result<LibraryRote, Refusal> {
         machine: rote.machine.clone(),
         row_json: compact(&row),
         spares: pharmakos_verifier::rote_spares(&rote),
+        algs: rote
+            .cards
+            .iter()
+            .map(pharmakos_sim::rote::named_algs)
+            .fold(pharmakos_sim::rote::Algs::NONE, |all, card| {
+                card.iter().fold(all, pharmakos_sim::rote::Algs::with)
+            }),
     })
 }
 

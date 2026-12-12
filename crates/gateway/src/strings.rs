@@ -709,7 +709,7 @@ fn facing_name(value: i64) -> String {
 /// A study line's name (M5), by the sim's id: an id it does not name is said
 /// as the code it is, in the words every other unknown value of the feed
 /// takes ("this build does not name (code N)").
-fn line_name(id: i64) -> String {
+pub(crate) fn line_name(id: i64) -> String {
     match u8::try_from(id)
         .ok()
         .and_then(pharmakos_sim::study::Line::from_id)
@@ -2144,6 +2144,91 @@ const fn cut_cause(cause: pharmakos_sim::events::CutCause) -> &'static str {
         CutCause::Collapse => "the ground falling away under it",
         CutCause::NoSeat => "a change to the ground that is no seat's",
     }
+}
+
+/// One line of study in the briefing (M5's `study2`; `gp.api.v1.StudyLine`'s
+/// `prose`): where the line stands and, in a Lull, what a whole Push online
+/// would enter, as the Ledger's own arithmetic says it, never a prediction.
+#[must_use]
+pub fn study_line(line: &StudyLineWords<'_>) -> String {
+    let name = capitalise(&line_name(i64::from(line.line.id())));
+    let Some(next) = line.next else {
+        return if line.steps == 1 {
+            format!("{name} is complete: its one step is held.")
+        } else {
+            format!(
+                "{name} is complete: all {} of its steps are held.",
+                line.steps
+            )
+        };
+    };
+    let stands = format!(
+        "{name}: {} of {} steps held; {} of {} proof toward {next}",
+        line.steps_held, line.steps, line.carried, line.threshold
+    );
+    if line.stakes.is_empty() {
+        return format!(
+            "{stands}. No Proving House on it stands at a Stake, so the next settlement enters \
+             only what is banked."
+        );
+    }
+    let Some(estimate) = line.estimate else {
+        return format!(
+            "{stands}. Its Proving Houses stand at {}.",
+            line.stakes.join(", ")
+        );
+    };
+    let steps = |count: u32| match count {
+        0 => String::from("not yet enough for a step"),
+        1 => String::from("enough for one step"),
+        more => format!("enough for {more} steps"),
+    };
+    format!(
+        "{stands}. A whole Push online at {} would bring it to {} ({}); if the network \
+         witnesses it throughout, {} ({}).",
+        line.stakes.join(", "),
+        estimate.if_online,
+        steps(estimate.steps_if_online),
+        estimate.if_witnessed,
+        steps(estimate.steps_if_witnessed)
+    )
+}
+
+/// What [`study_line`] says.
+#[derive(Clone, Copy, Debug)]
+pub struct StudyLineWords<'a> {
+    /// The line.
+    pub line: pharmakos_sim::study::Line,
+    /// The steps held.
+    pub steps_held: u32,
+    /// The line's length.
+    pub steps: u32,
+    /// The next step's name; `None` once the line is complete.
+    pub next: Option<&'static str>,
+    /// Proof the Ledger holds toward the next step now: entered, banked
+    /// and on the benches.
+    pub carried: u64,
+    /// The next step's threshold.
+    pub threshold: u64,
+    /// The Stakes with a bench on the line, by name.
+    pub stakes: &'a [String],
+    /// What the coming Push would bring, told in a Lull only.
+    pub estimate: Option<StudyEstimate>,
+}
+
+/// What a whole Push online would bring a line (M5's `study2`): the proof
+/// after it, alone and if the network witnesses it throughout, and the steps
+/// each figure would grant.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StudyEstimate {
+    /// The proof after a whole Push online.
+    pub if_online: u64,
+    /// As `if_online`, witnessed every tick.
+    pub if_witnessed: u64,
+    /// The steps `if_online` would grant.
+    pub steps_if_online: u32,
+    /// The steps `if_witnessed` would grant.
+    pub steps_if_witnessed: u32,
 }
 
 #[cfg(test)]

@@ -257,6 +257,9 @@ impl Surface {
                 .collect::<Result<Vec<_>, Error>>()?,
             None => Vec::new(),
         };
+        // The seat's algs, for the alg lock on a library rote (M5's `study2`);
+        // none for a token with no seat.
+        let algs = pharmakos_sim::rote::Algs::of_licences(held.iter().copied());
         let words = pharmakos_plan_core::vocabulary::vocabulary(&held).map_err(|error| {
             Error::internal(said!(
                 "the vocabulary: {}",
@@ -268,9 +271,7 @@ impl Surface {
             .map(std::path::Path::to_path_buf);
         let (rotes, rotes_refused) = self.library_rotes(player.as_deref())?;
         let (doctrines, doctrines_refused) = self.library_doctrines(player.as_deref())?;
-        let entries = |entries: &[pharmakos_plan_core::vocabulary::Entry]| {
-            Json::Array(entries.iter().map(vocabulary_entry).collect())
-        };
+        let entries = vocabulary_entries;
         // A Sentry's reach on its blueprint entry, so the editor draws a
         // planned Sentry's arc (decisions-log item 256).
         let reach = crate::view::sentry_reach(self.host()?.rules())?;
@@ -281,23 +282,7 @@ impl Surface {
         Ok(Json::Object(vec![
             (
                 String::from("families"),
-                Json::Array(
-                    words
-                        .families
-                        .iter()
-                        .map(|family| {
-                            let mut fields = vec![
-                                (String::from("family"), Json::String(family.id.to_owned())),
-                                (String::from("title"), Json::String(family.title.to_owned())),
-                                (String::from("predicates"), entries(&family.predicates)),
-                            ];
-                            if let Some(locked) = &family.locked {
-                                fields.push((String::from("locked"), Json::String(locked.clone())));
-                            }
-                            Json::Object(fields)
-                        })
-                        .collect(),
-                ),
+                Json::Array(words.families.iter().map(family_json).collect()),
             ),
             (String::from("mandates"), entries(&words.mandates)),
             (String::from("steps"), entries(&words.steps)),
@@ -309,7 +294,12 @@ impl Surface {
             (String::from("groups"), entries(&words.groups)),
             (
                 String::from("rotes"),
-                Json::Array(rotes.into_iter().map(rote_entry).collect()),
+                Json::Array(
+                    rotes
+                        .into_iter()
+                        .map(|rote| rote_entry(rote, algs))
+                        .collect(),
+                ),
             ),
             (String::from("rotes_refused"), Json::Array(rotes_refused)),
             (
@@ -2588,30 +2578,70 @@ fn diagnostic_json(diagnostic: &pharmakos_proto::gp::api::v1::Diagnostic) -> Jso
     ])
 }
 
+/// Vocabulary entries as `gp.api.v1.VocabularyEntry` values.
+fn vocabulary_entries(entries: &[pharmakos_plan_core::vocabulary::Entry]) -> Json {
+    Json::Array(entries.iter().map(vocabulary_entry).collect())
+}
+
+/// A predicate family's `gp.api.v1.VocabularyFamily`, with its lock and the
+/// lock's kind where it has one (M5's `study2`).
+fn family_json(family: &pharmakos_plan_core::vocabulary::Family) -> Json {
+    let mut fields = vec![
+        (String::from("family"), Json::String(family.id.to_owned())),
+        (String::from("title"), Json::String(family.title.to_owned())),
+        (
+            String::from("predicates"),
+            vocabulary_entries(&family.predicates),
+        ),
+    ];
+    if let Some(locked) = &family.locked {
+        fields.extend(crate::view::lock_fields(locked));
+    }
+    Json::Object(fields)
+}
+
 /// A library rote's `gp.api.v1.VocabularyEntry`, with the grades it spares
 /// the seat's own at (`spares`; decisions-log item 299 (12)), rising, in the
-/// wire's spelling.
-fn rote_entry(rote: pharmakos_plan_core::library::LibraryRote) -> Json {
-    Json::Object(vec![
+/// wire's spelling; and, for a seat holding the algs `held`, locked behind the
+/// first alg in the line's order that one of its cards names and the seat
+/// lacks, with no skeleton (M5's `study2`): the Ledger refuses the rote at the
+/// seal until the seat holds it (`E0526`).
+fn rote_entry(
+    rote: pharmakos_plan_core::library::LibraryRote,
+    held: pharmakos_sim::rote::Algs,
+) -> Json {
+    let locked = held
+        .first_missing(rote.algs)
+        .map(pharmakos_plan_core::shape::Locked::alg);
+    let skeleton = if locked.is_some() {
+        String::new()
+    } else {
+        rote.row_json
+    };
+    let mut fields = vec![
         (String::from("name"), Json::String(rote.id)),
         (String::from("title"), Json::String(rote.title)),
         (String::from("parameters"), Json::Array(Vec::new())),
-        (String::from("skeleton_json"), Json::String(rote.row_json)),
-        (
-            String::from("spares"),
-            Json::Array(
-                rote.spares
-                    .into_iter()
-                    .map(|grade| {
-                        Json::String(pharmakos_proto::scope::wire_name(
-                            super::watch::GRADE_ENUM,
-                            super::watch::grade_proto_name(grade),
-                        ))
-                    })
-                    .collect(),
-            ),
+        (String::from("skeleton_json"), Json::String(skeleton)),
+    ];
+    if let Some(locked) = &locked {
+        fields.extend(crate::view::lock_fields(locked));
+    }
+    fields.push((
+        String::from("spares"),
+        Json::Array(
+            rote.spares
+                .into_iter()
+                .map(|grade| {
+                    Json::String(pharmakos_proto::scope::wire_name(
+                        super::watch::GRADE_ENUM,
+                        super::watch::grade_proto_name(grade),
+                    ))
+                })
+                .collect(),
         ),
-    ])
+    ));
+    Json::Object(fields)
 }
 
 /// A blueprint's `gp.api.v1.VocabularyEntry`, with `arc_reach_voxels`
@@ -2694,8 +2724,10 @@ fn vocabulary_fields(entry: &pharmakos_plan_core::vocabulary::Entry) -> Vec<(Str
             Json::String(entry.skeleton_json.clone()),
         ),
     ];
+    // `locked` and the lock that holds it, written exactly together (M5's
+    // `study2`).
     if let Some(locked) = &entry.locked {
-        fields.push((String::from("locked"), Json::String(locked.clone())));
+        fields.extend(crate::view::lock_fields(locked));
     }
     // Only on a Build target's blueprint entry, lower case (decisions-log item
     // 80); proto3 leaves the unspecified zero out everywhere else.

@@ -1247,3 +1247,209 @@ fn a_second_guarantor_pledged_in_the_playbook_silences_w0508() {
     let report = check(&again, &one, &empty_snapshot(), Depth::Quick);
     assert_eq!(found(&report, "W0508").len(), 1, "{:?}", report.diagnostics);
 }
+
+/// A Proving House's Build target at `b_01`, as each row writes one.
+const HOUSE_TARGET: &str = r#"{"blueprint_id":"proving_house","anchor":{"voxel":{"x":122,"y":11,"z":55}},"line":"JUDGEMENT"}"#;
+
+fn set_house() -> String {
+    format!(r#"{{"set_mandate":{{"build":{{"targets":[{HOUSE_TARGET}]}}}}}}"#)
+}
+
+fn add_house() -> String {
+    format!(r#"{{"add_build_target":{{"target":{HOUSE_TARGET}}}}}"#)
+}
+
+fn settings_house() -> String {
+    format!(r#"{{"set_mandate_settings":{{"build":{{"targets":[{HOUSE_TARGET}]}}}}}}"#)
+}
+
+/// `W0510` (M5's `study2`): a House planned at a Stake below Vouched is
+/// warned at the target's blueprint, by each row that plans one, with a Fix
+/// that vouches first in the visit where a vouch can hold; the Fix, applied,
+/// leaves no warning and no refusal; and a vouch the record or the playbook
+/// holds anywhere quiets it.
+#[test]
+fn a_proving_house_at_a_stake_below_vouched_is_warned_with_a_vouch_first_where_one_can_come() {
+    let rows_at = "/declarative/route/0/interface/rows";
+    let house_at = format!("{rows_at}/0/set_mandate/build/targets/0/blueprint_id");
+    // Not entered: warned, and no Fix, since no vouch can hold this Push.
+    let alone = playbook(&visit("v", "b_01", &set_house()));
+    let report = check(&alone, &scope(), &empty_snapshot(), Depth::Quick);
+    assert_eq!(found(&report, "W0510"), vec![(house_at.clone(), None)]);
+    assert!(report.qualifies, "a warning");
+    // Entered: warned, with the vouch first, in this visit.
+    let entered_scope = scope().with_holdfast("b_01", entered()).expect("own");
+    let report = check(&alone, &entered_scope, &empty_snapshot(), Depth::Quick);
+    let vouch_first = format!(r#"[{{"op":"add","path":"{rows_at}/0","value":{VOUCH}}}]"#);
+    assert_eq!(
+        found(&report, "W0510"),
+        vec![(house_at.clone(), Some(vouch_first))]
+    );
+    // The Fix, applied by hand: the vouch, then the House.
+    let fixed = playbook(&visit("v", "b_01", &format!("{VOUCH},{}", set_house())));
+    let report = check(&fixed, &entered_scope, &empty_snapshot(), Depth::Quick);
+    assert!(
+        found(&report, "W0510").is_empty(),
+        "{:?}",
+        report.diagnostics
+    );
+    assert!(
+        found(&report, "E0517").is_empty(),
+        "{:?}",
+        report.diagnostics
+    );
+    assert!(report.qualifies);
+    // Under Warm start every Stake is entered at once, so the Fix comes too.
+    let warm = scope().with_enters_at_once(true);
+    let report = check(&alone, &warm, &empty_snapshot(), Depth::Quick);
+    assert!(
+        found(&report, "W0510")
+            .first()
+            .is_some_and(|(_, fix)| fix.is_some())
+    );
+
+    // Each row that plans a House at a Build Stake is read.
+    let add = playbook(&visit("v", "b_01", &add_house()));
+    assert_eq!(
+        found(
+            &check(&add, &scope(), &empty_snapshot(), Depth::Quick),
+            "W0510"
+        ),
+        vec![(
+            format!("{rows_at}/0/add_build_target/target/blueprint_id"),
+            None
+        )]
+    );
+    let settings = playbook(&visit("v", "b_01", &settings_house()));
+    assert_eq!(
+        found(
+            &check(&settings, &scope(), &empty_snapshot(), Depth::Quick),
+            "W0510"
+        ),
+        vec![(
+            format!("{rows_at}/0/set_mandate_settings/build/targets/0/blueprint_id"),
+            None
+        )]
+    );
+    // Settings only edit a mandate the Stake is not on: at a Mine Stake the
+    // House is raised by nothing this Push, so nothing is warned.
+    let mine = bare()
+        .with_beacon(own("b_00", (80, 11, 55), true))
+        .with_beacon(KnownBeacon {
+            mandate: MandateKind::Mine,
+            ..own("b_01", (120, 11, 55), false)
+        });
+    assert!(
+        found(
+            &check(&settings, &mine, &empty_snapshot(), Depth::Quick),
+            "W0510"
+        )
+        .is_empty()
+    );
+}
+
+/// `W0510` is quieted by a vouch the playbook writes anywhere that can name
+/// the Stake (later in the visit, an earlier visit, a selector), by the
+/// record's vouch, by a ward, and by an underwrite the playbook plans that
+/// would make the Stake a ward (M5's `study2`).
+#[test]
+fn a_proving_house_is_not_warned_where_a_vouch_or_surety_will_hold() {
+    let alone = playbook(&visit("v", "b_01", &set_house()));
+    let entered_scope = scope().with_holdfast("b_01", entered()).expect("own");
+    assert_eq!(
+        found(
+            &check(&alone, &entered_scope, &empty_snapshot(), Depth::Quick),
+            "W0510"
+        )
+        .len(),
+        1
+    );
+    // A vouch quiets it wherever the playbook writes one, and the record's.
+    for quiet in [
+        playbook(&visit("v", "b_01", &format!("{},{VOUCH}", set_house()))),
+        playbook(&format!(
+            "{},{}",
+            visit("a", "b_01", VOUCH),
+            visit("b", "b_01", &set_house())
+        )),
+        playbook(&format!(
+            r#"{{"label":"a","interface":{{"beacon":{{"safest":{{}}}},"rows":[{VOUCH}]}}}},{}"#,
+            visit("b", "b_01", &set_house())
+        )),
+    ] {
+        let report = check(&quiet, &entered_scope, &empty_snapshot(), Depth::Quick);
+        assert!(found(&report, "W0510").is_empty(), "{quiet}");
+    }
+    let vouched = scope()
+        .with_holdfast(
+            "b_01",
+            StakeHoldfast {
+                vouched: true,
+                entered: true,
+                ..StakeHoldfast::default()
+            },
+        )
+        .expect("own");
+    let report = check(&alone, &vouched, &empty_snapshot(), Depth::Quick);
+    assert!(found(&report, "W0510").is_empty());
+
+    // A ward is Vouched in force, so its House studies: quiet. And a Stake an
+    // underwrite this playbook plans would make a ward (`b_02`, inside the
+    // vouched core's holding): quiet too, and warned without the underwrite.
+    let at_b02 = playbook(&visit("v", "b_02", &set_house()));
+    let warded = surety_scope()
+        .with_holdfast("b_02", ward())
+        .and_then(|scope| scope.with_guarantors("b_02", vec!["b_00".to_owned()]))
+        .expect("own");
+    let report = check(&at_b02, &warded, &empty_snapshot(), Depth::Quick);
+    assert!(
+        found(&report, "W0510").is_empty(),
+        "{:?}",
+        report.diagnostics
+    );
+    let report = check(&at_b02, &surety_scope(), &empty_snapshot(), Depth::Quick);
+    assert_eq!(found(&report, "W0510").len(), 1, "{:?}", report.diagnostics);
+    let pledged = playbook(&format!(
+        "{},{}",
+        visit("u", "b_00", UNDERWRITE),
+        visit("v", "b_02", &set_house())
+    ));
+    let report = check(&pledged, &surety_scope(), &empty_snapshot(), Depth::Quick);
+    assert!(
+        found(&report, "W0510").is_empty(),
+        "{:?}",
+        report.diagnostics
+    );
+}
+
+/// `W0511` (M5's `study2`): a House in a new Stake's first Build targets is
+/// warned, with no Fix, since the new Stake has no name a row can vouch by.
+/// A vouch at a selector may name it, but holds only where the Ledger enters
+/// a placed Stake at once (Warm start): only there does it quiet the warning.
+#[test]
+fn a_proving_house_at_a_new_stake_is_warned_unless_a_vouch_can_reach_it() {
+    let placed = format!(
+        r#"{{"label":"p","place_beacon":{{"at":{{"voxel":{{"x":120,"y":11,"z":60}}}},"initial":{{"mandate":{{"build":{{"targets":[{HOUSE_TARGET}]}}}}}}}}}}"#
+    );
+    let house_at = "/declarative/route/0/place_beacon/initial/mandate/build/targets/0/blueprint_id";
+    let selector_vouch =
+        format!(r#"{{"label":"s","interface":{{"beacon":{{"safest":{{}}}},"rows":[{VOUCH}]}}}}"#);
+    let alone = playbook(&placed);
+    let with_selector = playbook(&format!("{placed},{selector_vouch}"));
+    let cold = scope();
+    let warm = scope().with_enters_at_once(true);
+    for (text, scope, warned) in [
+        (&alone, &cold, true),
+        (&with_selector, &cold, true),
+        (&alone, &warm, true),
+        (&with_selector, &warm, false),
+    ] {
+        let report = check(text, scope, &empty_snapshot(), Depth::Quick);
+        let expected = if warned {
+            vec![(String::from(house_at), None)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(found(&report, "W0511"), expected, "{text}");
+    }
+}

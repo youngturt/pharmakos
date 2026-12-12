@@ -24,10 +24,10 @@
       "beginner": "Nothing can be dug or laid under a building. Run the cable between two Stakes whose straight line passes no building of yours."
     }
   ],
-  "report_hash": "62zlpqmv8B4=",
+  "report_hash": "RR9AT3xKVRk=",
   "rules_hash": "RMXHL8y7ndM=",
   "plan_fingerprint": "sUtw4ANjpjA=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_units": 2,
   "size_budget": 128
 }

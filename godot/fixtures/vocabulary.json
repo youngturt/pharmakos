@@ -53,7 +53,8 @@
             "title": "The rest of the clock",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -130,7 +131,8 @@
             "title": "Commander's position",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -449,7 +451,8 @@
             "title": "A beacon's reports since",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -457,7 +460,8 @@
         "family": "aggregates",
         "title": "Aggregates",
         "predicates": [],
-        "locked": "from S6"
+        "locked": "from S6",
+        "lock": "stage"
       },
       {
         "family": "enemy_knowledge",
@@ -683,7 +687,8 @@
             "title": "The rest of enemy knowledge",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -860,7 +865,8 @@
             "title": "Income forecast",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       },
@@ -868,13 +874,15 @@
         "family": "capability",
         "title": "Capability licence and structure state",
         "predicates": [],
-        "locked": "from S4"
+        "locked": "from S4",
+        "lock": "stage"
       },
       {
         "family": "mast_coverage",
         "title": "Mast coverage",
         "predicates": [],
-        "locked": "from S4"
+        "locked": "from S4",
+        "lock": "stage"
       },
       {
         "family": "playbook_state",
@@ -919,7 +927,8 @@
             "title": "Posture",
             "parameters": [],
             "skeleton_json": "",
-            "locked": "from S6"
+            "locked": "from S6",
+            "lock": "stage"
           }
         ]
       }
@@ -1372,7 +1381,8 @@
         "title": "Broadcast",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "from S4"
+        "locked": "from S4",
+        "lock": "stage"
       }
     ],
     "blueprints": [
@@ -1406,6 +1416,7 @@
         "parameters": [],
         "skeleton_json": "",
         "locked": "This building cannot be made by a Build beacon in this build.",
+        "lock": "not_here",
         "anchor_shape": "point"
       },
       {
@@ -1414,6 +1425,7 @@
         "parameters": [],
         "skeleton_json": "",
         "locked": "This building cannot be made by a Build beacon in this build.",
+        "lock": "not_here",
         "anchor_shape": "point"
       },
       {
@@ -1452,63 +1464,72 @@
         "title": "Generator",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "autocannon",
         "title": "Autocannon",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "mortar",
         "title": "Mortar",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "survey_post",
         "title": "Survey post",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "resonance_spire",
         "title": "Resonance Spire",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "needs the Resonance Spire licence, which the Ledger awards at a settlement where your Generators run on two vents"
+        "locked": "needs the Resonance Spire licence, which the Ledger awards at a settlement where your Generators run on two vents",
+        "lock": "licence"
       },
       {
         "name": "wall",
         "title": "Wall",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "sentry",
         "title": "Sentry",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "cable",
         "title": "Cable",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       },
       {
         "name": "proving_house",
         "title": "Proving House",
         "parameters": [],
         "skeleton_json": "",
-        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself."
+        "locked": "Only the Resonance Spire can be queued so far; the other capability buildings come later in the game. Nothing you wrote is dropped: take the row out yourself.",
+        "lock": "not_here"
       }
     ],
     "groups": [

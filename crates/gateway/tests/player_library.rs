@@ -419,3 +419,47 @@ fn the_advisor_sees_the_shipped_rotes_alone_and_saves_nothing() {
     let (mine, _) = rote_names(&mut surface, 0);
     assert_eq!(mine, shipped_then(&["my.kin"]), "the client's own");
 }
+
+/// A rote whose card names an alg the seat does not hold is listed locked:
+/// the alg lock, a reason that names the alg, and no skeleton to insert,
+/// since the Ledger would refuse the row (`E0526`; M5's `study2`). A rote
+/// that names no alg is listed open.
+#[test]
+fn a_player_rote_that_needs_an_alg_is_listed_locked() {
+    let folder = library("alg");
+    let mut surface = hosted(Some(folder));
+    let needs = TEXT.replacen(
+        r#""act": {"fire": {}}"#,
+        r#""act": {"fire": {"check": "CLEAR_BLAST"}}"#,
+        1,
+    );
+    assert_ne!(needs, TEXT);
+    for (text, id) in [(needs.as_str(), "my.blast"), (TEXT, "my.kin")] {
+        let saved = result(&save(&mut surface, 0, text, POINTER, id), "save_rote");
+        assert_eq!(text_of(&saved, "rote_id"), id);
+    }
+    let token = seat_token(&mut surface, 0);
+    let words = result(
+        &call(&mut surface, &token, "get_vocabulary", "{}"),
+        "get_vocabulary",
+    );
+    let rotes = array_of(&words, "rotes");
+    let entry = |name: &str| {
+        rotes
+            .iter()
+            .find(|entry| text_of(entry, "name") == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .clone()
+    };
+    let blast = entry("my.blast");
+    assert_eq!(text_of(&blast, "lock"), "alg", "{blast:?}");
+    assert!(
+        text_of(&blast, "locked").contains("Clear blast"),
+        "{blast:?}"
+    );
+    assert_eq!(text_of(&blast, "skeleton_json"), "", "{blast:?}");
+    let open = entry("my.kin");
+    assert_eq!(open.get("locked"), None, "{open:?}");
+    assert_eq!(open.get("lock"), None, "{open:?}");
+    assert_ne!(text_of(&open, "skeleton_json"), "");
+}

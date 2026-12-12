@@ -107,6 +107,7 @@ use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::beacon_filter::{MandateKind, Side};
 use pharmakos_proto::gp::v1::feature_ref;
 use pharmakos_proto::gp::v1::handler::Resume;
+use pharmakos_proto::gp::v1::mandate_settings::Mandate as MandateArm;
 use pharmakos_proto::gp::v1::move_step::Pace;
 use pharmakos_proto::gp::v1::on_fail::Action;
 use pharmakos_proto::gp::v1::{
@@ -259,6 +260,85 @@ impl Semantics<'_> {
             diag = diag.fix(
                 "Vouch for the Stake first, in this visit",
                 patch_add(&row_at, &vouch_row()),
+                Applicability::MaybeIncorrect,
+            );
+        }
+        self.out.emit(diag);
+    }
+
+    /// Each Proving House a row of a visit to `id` plans, warned where the
+    /// Stake is below Vouched (`W0510`, through [`Self::house_below_vouched`]):
+    /// an added Build target at a Build Stake (any other mandate is `E0503`'s),
+    /// a Build mandate's targets set (`set_mandate`, which switches the Stake
+    /// to Build), and a Build mandate's targets replaced at a Stake already on
+    /// Build (`set_mandate_settings` edits a mandate's settings without
+    /// switching to it, so at any other Stake it raises nothing this Push).
+    fn houses_in_row(
+        &mut self,
+        id: &str,
+        row: &pharmakos_proto::gp::v1::InterfaceRow,
+        row_at: &str,
+        at: &str,
+        mandate: MandateKind,
+    ) {
+        let (arm, settings) = match row.row.as_ref() {
+            Some(interface_row::Row::AddBuildTarget(add)) => {
+                if mandate == MandateKind::Build
+                    && let Some(target) = add.target.as_ref()
+                    && is_house(target)
+                {
+                    let blueprint =
+                        pointer::join(row_at, &["add_build_target", "target", "blueprint_id"]);
+                    self.house_below_vouched(id, blueprint, row_at, at);
+                }
+                return;
+            }
+            Some(interface_row::Row::SetMandate(settings)) => ("set_mandate", settings),
+            Some(interface_row::Row::SetMandateSettings(settings))
+                if mandate == MandateKind::Build =>
+            {
+                ("set_mandate_settings", settings)
+            }
+            _ => return,
+        };
+        let Some(MandateArm::Build(build)) = settings.mandate.as_ref() else {
+            return;
+        };
+        let targets = pointer::join(row_at, &[arm, "build", "targets"]);
+        for index in houses(&build.targets) {
+            let blueprint = pointer::child(&pointer::at(&targets, index), "blueprint_id");
+            self.house_below_vouched(id, blueprint, row_at, at);
+        }
+    }
+
+    /// `W0510` (M5's `study2`; `study.md` sections 3.2 and 4): a Build target
+    /// of a visit to `id` that raises a Proving House at a Stake that will be
+    /// below Vouched: the frozen snapshot's record holds no hand vouch there,
+    /// the Stake is no ward, no row of the playbook vouches for it, nor any
+    /// vouch at a beacon the file does not name (a selector), which may be
+    /// this one, and no underwrite the playbook plans would make it a ward
+    /// (an Unkeyed ward is Vouched in force, `holdfast::grade_in_force`). A Stake below Vouched is offline (section 3.2), so the
+    /// House's run waits there and it earns no proof. The Ledger reads the
+    /// visit's own rows and the record, never the Push, so a vouch written
+    /// anywhere in the playbook quiets it: the House is finished long after
+    /// the visit's rows commit. The Fix vouches first, in this visit, where a
+    /// vouch can hold (the Ledger has entered the Stake).
+    fn house_below_vouched(&mut self, id: &str, blueprint: String, row_at: &str, at: &str) {
+        let facts = self.scope.holdfast(id);
+        if facts.vouched || facts.warded || self.vouches.contains(id) || self.vouch_unnamed {
+            return;
+        }
+        if (facts.entered || self.scope.enters_at_once()) && !self.planned_guarantors(id).is_empty()
+        {
+            return;
+        }
+        let mut diag = Diag::new("W0510", blueprint)
+            .arg_text("id", id)
+            .related(pointer::child(&pointer::child(at, "beacon"), "beacon_id"));
+        if facts.entered || self.scope.enters_at_once() {
+            diag = diag.fix(
+                "Vouch for the Stake first, in this visit",
+                patch_add(row_at, &vouch_row()),
                 Applicability::MaybeIncorrect,
             );
         }
@@ -662,6 +742,23 @@ struct Skipped<'a> {
     row_at: String,
 }
 
+/// The blueprint of a Proving House (M5's `study0`).
+const PROVING_HOUSE: &str = "proving_house";
+
+/// Whether a Build target raises a Proving House.
+fn is_house(target: &pharmakos_proto::gp::v1::BuildTarget) -> bool {
+    target.blueprint_id == PROVING_HOUSE
+}
+
+/// The indices of the Build targets in `targets` that raise a Proving House.
+fn houses(targets: &[pharmakos_proto::gp::v1::BuildTarget]) -> impl Iterator<Item = usize> + '_ {
+    targets
+        .iter()
+        .enumerate()
+        .filter(|(_, target)| is_house(target))
+        .map(|(index, _)| index)
+}
+
 /// The press row a Fix adds: a vouch.
 fn vouch_row() -> pharmakos_proto::json::Json {
     use pharmakos_proto::json::Json;
@@ -985,6 +1082,27 @@ impl Visit for Semantics<'_> {
             let tag_at = pointer::join(at, &["place_beacon", "initial", "kin_tag"]);
             self.kin_tag_held(tag_at.clone(), patch_remove(&tag_at));
         }
+        if let Some(step::Kind::PlaceBeacon(place)) = entry.kind.as_ref()
+            && let Some(MandateArm::Build(build)) = place
+                .initial
+                .as_ref()
+                .and_then(|initial| initial.mandate.as_ref())
+                .and_then(|mandate| mandate.mandate.as_ref())
+            // A vouch at a selector may name the new Stake, but holds this
+            // Push only where the Ledger enters a placed Stake at once.
+            && !(self.scope.enters_at_once() && self.vouch_unnamed)
+        {
+            let targets = pointer::join(
+                at,
+                &["place_beacon", "initial", "mandate", "build", "targets"],
+            );
+            for index in houses(&build.targets) {
+                self.out.emit(Diag::new(
+                    "W0511",
+                    pointer::child(&pointer::at(&targets, index), "blueprint_id"),
+                ));
+            }
+        }
     }
 
     fn interface(&mut self, at: &str, interface: &InterfaceStep) {
@@ -1090,6 +1208,7 @@ impl Visit for Semantics<'_> {
                 }
                 _ => {}
             }
+            self.houses_in_row(id, row, &row_at, at, known.mandate);
         }
     }
 

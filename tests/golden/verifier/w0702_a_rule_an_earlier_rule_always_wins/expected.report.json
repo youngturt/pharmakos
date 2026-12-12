@@ -69,10 +69,10 @@
       "beginner": "An earlier rule wins every time both are true, so this one mostly never gets a turn. Move it above the other rule, or narrow the other rule."
     }
   ],
-  "report_hash": "Hm1xBwx8bkU=",
+  "report_hash": "I3WctnBfwbw=",
   "rules_hash": "RMXHL8y7ndM=",
   "plan_fingerprint": "N/6OAXy8R0M=",
-  "verifier_version": "0.1.0-s4.12",
+  "verifier_version": "0.1.0-s4.13",
   "size_units": 5,
   "size_budget": 128
 }
