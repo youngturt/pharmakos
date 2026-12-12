@@ -1012,6 +1012,20 @@ fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Da
                         (String::from("seat"), number(0)),
                         (String::from("ordinals"), Json::Array(ordinals)),
                         (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), number(0)),
+                    ])]);
+            }),
+        ),
+        (
+            "M23 a seat listed dark with no dark beacon (decisions-log item 333)",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(Vec::new())),
+                        (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), number(0)),
                     ])]);
             }),
         ),
