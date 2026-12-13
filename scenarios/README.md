@@ -66,7 +66,7 @@ first time), and **the harness door is never taken for it**: a refusal fails
 the run (exit 3), naming the seat, the file and the round. A file the match
 sealed and the replay's door refuses means the replay is not that match
 (another seed, other rules, other match settings, which are
-`segment_lengths_ms` and `round_limit`, another seat's orders, or a build
+`segment_lengths_ms`, `round_limit` and `first_round`, another seat's orders, or a build
 whose verifier reads the file differently), and a replay that sealed it anyway
 would pin a chain for a match nobody played. A round with no file is an
 invalid scenario (exit 2), and both readers name the first one missing; a
@@ -81,7 +81,8 @@ To keep a match as a scenario:
 
 * copy each seat's `sealed/` folder into the tree;
 * name the match's settings from `match.json` in its folder: the seed, the
-  round limit and the segment length list (`segment_lengths_ms`, below).
+  round limit, the segment length list (`segment_lengths_ms`, below) and the
+  first round's setting where the match named one (`first_round`, below).
   `match.json` holds the list the match was given, and an empty list there
   means the rules table's `match.segment_lengths_ms`, which the scenario
   writes out whole;
@@ -137,11 +138,16 @@ nightly arm included. Every seed of the seed file replaces `map.seed`, and
 each seed is played once per rotation of the contestants over the seats
 (rotation `r` seats contestant `i`, its place in `seats`, on seat `(i + r) mod
 n`), so every contestant plays every seat on every seed. Each match is played
-to its end under the file's rules, `segment_lengths_ms` and `round_limit`; the
-file's assertions and golden are not read. The result says who won how often
-and from which seat (`--format json`: `pharmakos.arena-result.v2`; v2 names a
-built-in contestant's doctrine by its file and the doctrine as it was read,
-`{"path", "read"}`, where v1 named an arm). It is
+to its end under the file's rules, `segment_lengths_ms`, `round_limit` and
+`first_round`; the file's assertions and golden are not read. The result says
+who won how often and from which seat (`--format json`:
+`pharmakos.arena-result.v3`; v2 named a built-in contestant's doctrine by its
+file and the doctrine as it was read, `{"path", "read"}`, where v1 named an
+arm, and v3 adds each match's `shots`, `holdfast` and `study`, counted as
+`gamectl match tally`'s members of those names are: what S4's slices 1 and 2
+and M5 ask the play harness to measure, decisions-log item 332). The seed
+file `scenarios/arena/hundred.seeds.txt` holds a hundred seeds for a measure
+that twenty cannot resolve (item 332). It is
 development evidence, never proof, and it has no alarm band.
 
 ## The file
@@ -195,8 +201,9 @@ that asserts something the build cannot do teaches the wrong thing twice over.)
 | `round_limit` | no | The round the match ends on, an integer of 1 or more and never fewer than `segments`. Defaults to the sim's `DEFAULT_ROUND_LIMIT` (6, spec §3) — see below. |
 | `seats` | yes | One to three seats (spec §3), `seat` counting from 0 in array order. |
 | `segment_lengths_ms` | no | The match's segment length list, 1 to 8 lengths. Defaults to the lengths of `segments` — see below. |
+| `first_round` | no | The first round's match setting: `cold_start`, `home_vouched` or `warm_start`. Defaults to the rules table's `match.first_round` — see below. |
 | `seats[].kind` | yes | `playbook` (seals the named file), `sealed` (seals a folder's `<round>.jsonc`, round by round), `safe` (files the safe playbook), `builtin` (the built-in operator, playing Easy). |
-| `seats[].doctrine` | no | The doctrine a `builtin` seat's Easy plays (S4's plan, section 8.4; decisions-log item 292): a `gp.v1.Doctrine` file, as a path from the repository root, read and checked when the scenario is read, whose `id` is its file's name less `.jsonc`. With none, the seat plays Easy's own, `library/doctrines/easy.jsonc`. The play harness's arms are doctrines under `scenarios/doctrines/` (items 264 and 271): `never_vouch.jsonc`, Easy's less its vouch card, and `never_commission.jsonc`, less its network card. An arm is Easy with one card taken out, for the play harness's measures, not another difficulty; a nightly arm's seat names none, and no other kind of seat takes the key. The shipped ladder's rungs, `library/doctrines/{first.watch,bastion,raider,network}.jsonc`, each have a match-up against Easy under `scenarios/arena/` (S4's `ladder1`, decisions-log item 296). |
+| `seats[].doctrine` | no | The doctrine a `builtin` seat's Easy plays (S4's plan, section 8.4; decisions-log item 292): a `gp.v1.Doctrine` file, as a path from the repository root, read and checked when the scenario is read, whose `id` is its file's name less `.jsonc`. With none, the seat plays Easy's own, `library/doctrines/easy.jsonc`. The play harness's arms are doctrines under `scenarios/doctrines/` (items 264 and 271): `never_vouch.jsonc`, Easy's less its vouch card, `never_commission.jsonc`, less its network card, and `never_prove.jsonc`, less its Proving House card; and `prove_early.jsonc`, Easy's with its House card played from the start, and `prove_clear.jsonc` and `prove_choice.jsonc`, `prove_early`'s with the clear-line and clear-blast starters, or the target-choice starter, added last on its gun lists (item 332). An arm is Easy with one card taken out or changed, for the play harness's measures, not another difficulty; a nightly arm's seat names none, and no other kind of seat takes the key. The shipped ladder's rungs, `library/doctrines/{first.watch,bastion,raider,network}.jsonc`, each have a match-up against Easy under `scenarios/arena/` (S4's `ladder1`, decisions-log item 296). |
 | `seats[].playbook` | with `playbook` | Repository-relative path, by the path rule below. |
 | `seats[].sealed` | with `sealed` | Repository-relative path of a folder, by the same rule, holding `<round>.jsonc` for every round the file plays. |
 | `segments` | yes | One or more, `index` counting from 0. |
@@ -242,10 +249,10 @@ crate's tests run its copy over the same cases,
 
 ### The match settings
 
-Two keys name a match's settings beyond the triple, each added additively
+Three keys name a match's settings beyond the triple, each added additively
 under the same format string: `round_limit` in S1's first contract pull request
-(the register's S1-41), and `segment_lengths_ms` with the `sealed` seat
-(decisions-log item 232). `round_limit`'s sibling `units_per_seat`, the harness walkers each seat fielded,
+(the register's S1-41), `segment_lengths_ms` with the `sealed` seat
+(decisions-log item 232), and `first_round` for M5's measures (item 332). `round_limit`'s sibling `units_per_seat`, the harness walkers each seat fielded,
 left the format with the walkers (the register's S2-16; S2's plan, decision
 23): G3′-real measures its load from E30's layout, never from them, so a file
 that still names the key is refused as an unknown key, and a load test lays
@@ -267,9 +274,15 @@ out its beacons and units through `Host::seed_layout` instead.
   file plays fewer rounds than the list has lengths: a lobby or `gamectl match`
   match that named none took the rules table's `match.segment_lengths_ms`.
   Both readers hold every segment to the length its round has in the list.
+* **`first_round`** — the first round's match setting, the lobby's third
+  (`holdfast.md`, section 13): `cold_start`, `home_vouched` or `warm_start`,
+  as the config line and `match.json` spell them. Absent, it is the rules
+  table's `match.first_round`. The play harness measures the time to the
+  first alg under each setting with it (`study.md`, section 7), and both
+  readers refuse any other value.
 
-Absent, both are what every chain committed before them was produced with, so
-adding the keys moved no chain; a scenario that names either is a claim about
+Absent, each is what every chain committed before it was produced with, so
+adding the keys moved no chain; a scenario that names one is a claim about
 that setting as well as about the triple.
 
 **A segment is at most 480 000 ms**, spec §3's "the world then runs for up to

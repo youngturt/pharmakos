@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// prove_clear.jsonc: the `prove_early` arm with the starter rotes of two algs
+// added last on its lists, so each takes over once the Ledger grants its alg:
+// its Sentry runs `sentry.clear` (fire on a stranger only on a clear line) and
+// its mortar `mortar.clear` (fire only with a clear blast). The AI play
+// harness's arm that measures what those algs are worth over arming alone
+// (study.md, section 7, "whether one alg dominates"; decisions-log item 332).
+// A scenario's built-in seat plays it by this file's path; nothing ships it.
+{
+  "schema_version": {"major": 1},
+  "id": "prove_clear",
+  "title": "Easy, proving and holding to a clear shot",
+  "note": "The play harness arm that proves from the start and runs the clear-line and clear-blast starters once held.",
+  "cards": [
+    {"label": "the Spire", "when": {"always": {}}, "play": {"raise_spire": {}}},
+    {"label": "what is worth the time", "when": {"always": {}}, "pool": {
+      "order": "BEST_WORTH_FOR_TIME",
+      "cards": [
+        {"label": "guard the core", "when": {"always": {}}, "play": {"guard_core": {}}},
+        {"label": "look again", "when": {"always": {}}, "play": {"survey_post": {}}},
+        {"label": "raid", "when": {"always": {}}, "play": {"raid": {"target": "FRESH_OR_LAST_SEEN"}}},
+        {"label": "cover seams", "when": {"always": {}}, "play": {"cover_seam": {}}},
+        {"label": "cover vents", "when": {"always": {}}, "play": {"cover_vent": {}}},
+        {"label": "tap vents", "when": {"always": {}}, "play": {"tap_vent": {}}},
+        {"label": "step out", "when": {"always": {}}, "play": {"stepping_stone": {}}}
+      ]
+    }},
+    {"label": "a home Sentry", "when": {"always": {}}, "play": {"raise_sentry": {
+      "site": {"kind": "CORE"},
+      "rotes": [
+        {"grade": "UNKEYED", "rote": "sentry.basic"},
+        {"grade": "VOUCHED", "rote": "sentry.kin"},
+        {"grade": "VOUCHED", "rote": "sentry.clear"}
+      ]
+    }}},
+    {"label": "trust the core", "when": {"always": {}}, "play": {"vouch": {"site": {"kind": "CORE"}}}},
+    {"label": "pledge the core", "when": {"always": {}}, "play": {"underwrite": {"site": {"kind": "CORE"}}}},
+    {"label": "the network", "when": {"always": {}}, "play": {"network": {}}},
+    {"label": "arm the guns", "when": {"always": {}}, "play": {"arm_guns": {
+      "site": {"kind": "CORE"},
+      "guns": [
+        {"machine": "core", "rotes": [
+          {"grade": "UNKEYED", "rote": "core.basic"},
+          {"grade": "VOUCHED", "rote": "core.stand_down"},
+          {"grade": "VOUCHED", "rote": "core.armed"}
+        ]},
+        {"machine": "autocannon", "rotes": [
+          {"grade": "UNKEYED", "rote": "autocannon.basic"},
+          {"grade": "VOUCHED", "rote": "autocannon.stand_down"},
+          {"grade": "VOUCHED", "rote": "autocannon.armed"}
+        ]},
+        {"machine": "mortar", "rotes": [
+          {"grade": "UNKEYED", "rote": "mortar.basic"},
+          {"grade": "VOUCHED", "rote": "mortar.stand_down"},
+          {"grade": "VOUCHED", "rote": "mortar.armed"},
+          {"grade": "VOUCHED", "rote": "mortar.clear"}
+        ]}
+      ]
+    }}},
+    {"label": "prove from the start", "when": {"always": {}}, "play": {"raise_house": {
+      "site": {"kind": "QUIETEST_VOUCHED"},
+      "line": "JUDGEMENT"
+    }}},
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
+  ]
+}
