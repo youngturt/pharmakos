@@ -1789,13 +1789,32 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
     let dark = i32::try_from(dark).unwrap_or_else(|error| panic!("the value fits: {error}"));
     assert!(dark > 0, "the fixture sheds something");
     let load = dark_load(world, seat).unwrap_or_else(|error| panic!("{error}"));
+    let row = usize::from(seat.raw());
+    let column = |values: &[Kw]| {
+        values
+            .get(row)
+            .copied()
+            .unwrap_or_else(|| panic!("the seat has a column row"))
+            .raw()
+    };
+    let headroom = column(world.seats().supplies()) - column(world.seats().draws());
     assert_eq!(
         load,
         DarkLoad {
             draw: Kw::new(grid.mortar.strict_mul(dark)),
             supply: Kw::ZERO,
+            headroom: Kw::new(headroom),
         },
-        "the dark load is the shed beacons' Mortars"
+        "the dark load is the shed beacons' Mortars, and the headroom the meter's"
+    );
+    assert!(
+        headroom >= 0,
+        "the brownout brought draw within supply: {headroom}"
+    );
+    assert_eq!(
+        load.short_by(),
+        Ok(Kw::new(grid.mortar.strict_mul(dark) - headroom)),
+        "short by the shed less the headroom"
     );
     assert_eq!(
         load.shed(),
@@ -1803,8 +1822,8 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
         "and the shed kW is the same, with no supply gone dark"
     );
     assert_eq!(
-        dark_load(world, SeatId::new(1)),
-        Ok(DarkLoad::default()),
+        dark_load(world, SeatId::new(1)).map(|load| (load.draw, load.supply)),
+        Ok((Kw::ZERO, Kw::ZERO)),
         "a seat with nothing dark holds nothing off its grid"
     );
     assert_eq!(
@@ -1812,8 +1831,14 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
         Err(PowerError::NoSuchSeat(SeatId::new(7))),
         "and a seat that is not seated is a typed refusal, not a zero"
     );
+}
 
-    // A dark core takes its surplus off the grid with it: the supply half.
+#[test]
+fn a_dark_core_holds_its_surplus_off_the_grid() {
+    // The supply half of item 134 (2) (c)'s read: a dark core takes its
+    // surplus off the grid with it.
+    let grid = Grid::of(&rules());
+    let seat = SeatId::new(0);
     let mut runner = Runner::new(world_with(
         rules_with_core_surplus(
             u32::try_from(grid.starting_load().strict_add(grid.margin).strict_sub(1))
@@ -1834,9 +1859,17 @@ fn the_dark_load_is_what_the_brownout_took_off_the_grid() {
         Ok(DarkLoad {
             draw: Kw::new(grid.starting_load()),
             supply: Kw::new(surplus),
+            headroom: Kw::ZERO,
         }),
-        "a dark core holds its homed load and its surplus off the grid"
+        "a dark core holds its homed load and its surplus off the grid, and with it dark \
+         the seat has nothing lit to supply or draw"
     );
+    // Its shed is below zero, a legal grid (decisions-log item 333): lit, the
+    // core would leave margin - 1 kW spare, short of the margin, so it stays
+    // dark though the grid is short of nothing.
+    let load = dark_load(world, seat).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(load.shed(), Ok(Kw::new(1 - grid.margin)));
+    assert_eq!(load.short_by(), Ok(Kw::new(1 - grid.margin)));
 }
 
 #[test]
