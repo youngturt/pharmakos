@@ -671,6 +671,7 @@ act makes anything answer to the toucher's seat (item 290 (11)). No Lapsed key-c
 | `tamp2` the Ledger | the refusals and warnings of `study.md` section 4 for both sides (a `tamper` row on anything but a commander, on the seat's own Stake, or for an alg not held; any other row on a visit to an enemy Stake; a scan at another seat's Stake; the toucher's warning for a commander inside the arc or danger area of an enemy gun the seat has seen, never read from the enemy's rote, as W0712 is for a Keybearer's legs) | two (report goldens) |
 | `tamp3` Easy and the ladder | Easy scans a Stake in doubt when its route passes and never tampers; the `sapper` rung | two (`library/**`; nightly and arena results) |
 | `tamp4` the client | the commander's stand drawn with its clock, the doubt badge, unconfirmed contacts drawn apart, the scan's findings | two |
+| `relight` the grid | a dark beacon whose relighting would cost the grid nothing, or would add supply, relights at once rather than waiting for the revive margin (the owner's answer, decisions-log item 335 (1)); spec section 5's margin sentence brought in step for it; the chains it moves named | two (the sim, the chains) |
 
 **Before it.** The owner's revisit of a sleeper's effects, what wakes it and what each side is
 told of it (item 290 (13); `study.md` section 9): `tamp0` brings the working draft back to the
