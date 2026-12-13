@@ -13,76 +13,109 @@ milestone build inside stage N, `1.0.0` is v1, and between tags `main` carries t
 built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` share the
 `0.1.0-dev+skeleton` section.
 
-## 0.4.0-dev
+## 0.4.0-m5
 
-S4, Signals, in progress: builds from `main` between the `v0.4.0-m4` tag and S4's next tag. This
-section collects what lands, and the next tag's own pull request renames it to that tag's version.
+S4's fifth milestone build, research (decisions-log items 324 to 334). **Your Stakes can study**:
+raise a Proving House at a Stake on the judgement or kin line, and while that Stake is online it
+earns proof, which the Ledger enters at each settlement. The judgement line grants four **algs**
+your cards can then use (arming, clear line, clear blast and target choice); the kin line grants
+the kin tag. The beacon panel, the map and the recap show your study, and the editor shows each
+locked card word and what unlocks it. Bastion and Network now raise Proving Houses; Easy does
+not, and stands its home guns down once its core is vouched. Unsigned zips for Windows x86_64
+and Linux x86_64, published as a prerelease. It holds everything `0.4.0-m4` holds; S4 closes at
+`0.4.0`.
 
-- **Research begins** (decisions-log item 324): raise a Proving House at a Stake on the judgement
-  or kin line, and the time that Stake spends online, the challenges its guns pass and a scan's
-  countersign earn proof; at each settlement the proof is entered and the Ledger grants each
-  step it meets.
-- **The algs on cards** (decisions-log item 325): a card may read a stranger in its Stake's
-  holding (arming), hold its shot to a clear line or a clear blast, and choose its target, once
-  the Ledger has granted the seat that alg; a House logs own fire.
-- **The kin tag** (decisions-log item 326): once the Ledger grants the kin tag, a visit can turn
-  a beacon's kin-tag setting on, and each unit it then makes pays for a tag ($5). A machine at a
-  Vouched Stake knows a tagged unit of its own seat at once, with no challenge to answer.
-- **What study tells you** (decisions-log item 327): the briefing gives each of your lines of
-  study its proof and its benches and, in a Lull, what a whole Push online would enter, alone and
-  if the network witnesses it throughout, with the steps each would earn. The gateway's chips
-  offer a card word your seat does not hold yet (a clear-line or clear-blast check, a target
-  chooser, the arming reading) locked behind its alg, and the kin tag's setting locked behind the
-  kin tag, each with what is missing named, and the vocabulary lists a library rote that needs an
-  alg as locked; every lock now says its kind. The editor draws the chips' locks from a later
-  build. The Ledger warns of a Proving House planned at a Stake with no hand vouch and no surety
+### Saves and replays
+
+A match saved by `0.4.0-m4` or earlier does not load in this build, and its private replay does
+not play back: the rules table changed (revisions 16 to 18 add the Proving House, its proof
+figures, the scan's time, the clear line's width and the kin tag's price and time), and the save
+is refused by its stamp. Finish or abandon an older match before upgrading. Within this build,
+saves are at format version 14.
+
+### Research
+
+- **Proving Houses and proof** (decisions-log item 324): a Proving House ($300, 2 kW) studies one
+  line at its Stake, and you add it from the editor as a build target with its line. While that
+  Stake is online (standing, lit, and Vouched or better) it earns proof for its time online, more
+  while another online Stake on its network witnesses it; for each challenge its guns pass
+  (firing on a stranger that did not answer); for a clean book at each settlement; and for a
+  scan's countersign. Proof sits on the Stake's bench, loose until it is kept; at each
+  settlement the kept proof is entered and the Ledger grants each step it meets. A scan is not
+  offered in the editor yet: a playbook written by hand, or a Steward's doctrine, can scan.
+- **What you see of it** (decisions-log items 328 and 329): the beacon panel shows a Stake's study
+  under its holdfast, its line, whether it is online and witnessed, and the kept and loose proof
+  on its bench; in a Push the map shows the Ledger's book as a badge over the Stake and names each
+  Proving House with its line, and the feed tells you of a clean book and a countersign. The
+  recap tells you your own study, a sentence a kind: the
+  proof entered and the steps granted, the clean books, the challenges passed, the countersigns
+  and the benches that closed. No other seat is told any of it.
+- **The algs on cards** (decisions-log item 325): once the Ledger has granted your seat an alg, a
+  card may read a stranger in its Stake's holding (arming), hold its shot to a clear line (for a
+  direct-fire gun) or a clear blast (for the mortar), and choose its target: furthest from your
+  own, nearest its Stake, or a marked contact first. A card on an alg needs Vouched in force at
+  its Stake (a marked contact first needs Commissioned); below that it is skipped, and you are
+  told. The library ships an armed rote for every gun and starters for the other algs
+  (`sentry.clear`, `mortar.clear`, `sentry.choice`), listed locked in the rote list until your
+  seat holds the alg. The feed tells you when a gun at a Stake with a Proving House fires on your
+  own, or its blast catches them.
+- **Locks and warnings** (decisions-log items 327 and 329): a card word your seat does not hold
+  yet is offered locked, with what is missing named, and hovering any locked word or value says
+  which lock holds it (a later stage, not in this place, a licence or an alg); a value you cannot
+  pick yet is drawn greyed, never hidden. The Ledger refuses a card naming an alg your seat does
+  not hold (`E0526`), a check its gun cannot use (`E0525`) and a Proving House with no line
+  (`E0524`), and warns of a Proving House planned at a Stake with no hand vouch and no surety
   that your playbook does not vouch for or cover by an underwrite (`W0510`, with a Fix that
-  vouches first) or at a new Stake (`W0511`). Reports are verifier `0.1.0-s4.13`.
-- **Locks say their kind** (decisions-log item 329): hovering a locked word or value says which
-  lock holds it (a later stage, not in this place, a licence or an alg) under its reason, and a
-  choice greys a value you cannot pick yet, with its reason, rather than offering it.
-- **Your Stakes' study in the view and the recap** (decisions-log item 328): the gateway tells
-  you, for each of your Stakes that studies, its run, whether it is online and whether the
-  network witnesses it, and in a Push its countersign, its book and the challenges its guns
-  passed, with the kept and loose proof on each bench, and names the line each Proving House
-  studies; no other seat is told any of it. The recap tells you your own study, a sentence a
-  kind: the proof entered and the steps granted, the clean books, the challenges passed, the
-  countersigns and the benches that closed. The editor's beacon panel draws a Stake's study
-  under its holdfast, each witness on its own line, and the map draws the Ledger's book as a
-  badge over the Stake in a Push and names each Proving House with its line (decisions-log item
-  329).
-  This made saves format version 13; a version-12 save still loads, and its recap says there
-  is no record of your study for that round.
-- **The built-in seats study** (decisions-log item 330): a doctrine can read whether the seat
-  holds an alg, whether a Proving House of its own stands on a line, and how often its own fire
-  hit its own last Push, and can raise a Proving House or scan its benches. Easy raises a House
-  on the judgement line once its own fire has hit its own, countersigns every bench, and stands
-  its home guns down once vouched until it holds Arming, then arms them; Bastion proves the kin
-  line at its core, and Network proves the judgement line there and scans. The library ships an
-  armed rote for every machine and starters for the other algs (`sentry.clear`, `mortar.clear`,
-  `sentry.choice`). The briefing tells your seat how often its own fire hit its own last Push,
-  and the beacon list each of your beacons' writ and the lines of the Proving Houses on its
-  Build list.
-- **A doctrine holds up to 32 cards**, up from 16 (decisions-log item 331), so you can add cards
-  to a copy of Easy or Network; a doctrine file may be up to 48 KiB.
-- **Experimental: study counted** (decisions-log item 332). `gamectl match tally`
-  (`pharmakos.match-tally.v5`) and each match of `gamectl arena --format json`
-  (`pharmakos.arena-result.v3`) count each seat's Proving Houses, the algs the Ledger granted and
-  the round of the first, proof and steps by line, clean books, countersigns, benches lost,
-  challenges passed and own fire; each arena match also carries the tally's `shots` and
-  `holdfast`. A scenario may name the first round's setting (`first_round`), and the play
-  harness's arms `never_prove`, `prove_early`, `prove_clear` and `prove_choice`, their match-ups
-  and a hundred-seed file live under `scenarios/`.
-- **Fixed: a match stopped at a round's end over a dark beacon that carried no load**
+  vouches first), or at a new Stake (`W0511`). Reports are verifier `0.1.0-s4.13`.
+- **The kin tag** (decisions-log item 326): once the Ledger grants your seat the kin tag, a
+  beacon's kin-tag setting can be turned on at a visit, and each unit it then makes pays for a tag
+  ($5). A machine at a Vouched Stake knows a tagged unit of your own seat at once, with no
+  challenge to answer. The setting is not offered in the editor yet: a playbook written by hand,
+  or a Steward's doctrine, can set it (`E0527` refuses it without the kin tag).
+- **The built-in seats** (decisions-log items 330 and 332): Bastion now vouches its core and raises
+  a Proving House there on the kin line, and its Sentry takes the kin-mark rote once vouched;
+  Network raises one at its core on the judgement line and scans. Neither yet uses what it earns:
+  no doctrine turns the kin tag on, and Network's guns keep their kin-mark rotes. Easy's doctrine
+  raises a House only after its own fire has hit its own, and in 1,600 test matches that never
+  happened, so Easy does not study; once its core is vouched, it stands down its core gun,
+  autocannons and mortars (they hold their fire) until it holds Arming, which it never earns, and
+  its Sentry keeps the kin-mark rote.
+- **A Steward holds up to 32 cards**, up from 16 (decisions-log item 331), so your own Steward's
+  doctrine has room for more cards; a doctrine file may be up to 48 KiB.
+
+### Fixed
+
+- **A match no longer stops at a round's end over a dark beacon that carries no load**
   (decisions-log item 333). A beacon that went dark in a brownout can lose its load while dark
-  (its units killed) and stay dark until the grid has a little power spare; the match stopped
-  as that round ended. The recap now tells a power shortfall only when draw would outrun supply
-  with every beacon lit, and otherwise says which beacons are dark and how much spare power
-  relights them. Saves are format version 14; a version-13 save still loads.
-- **The performance alarms read every gun on algs** (decisions-log item 334): the 8-minute tick
-  alarm plays the raids against Sentries with every seat holding every alg and every gun on alg
-  cards, and fails unless those guns fire on the raiders; the verifier's time alarm adds an
-  at-budget case of alg cards.
+  (its units killed) and stay dark until the grid has a little power spare; the match stopped as
+  that round ended. The recap now tells a power shortfall only when draw would outrun supply with
+  every beacon lit, and otherwise says which beacons are dark and how much spare power relights
+  them.
+- **The beacon panel in a Push no longer keeps another beacon's sentence from the last Lull**
+  (decisions-log item 329): it shows the beacon's own heading and sentence, redrawn live.
+
+### For programs and testing
+
+- **What the gateway tells a program of study** (decisions-log items 327, 328 and 330): the
+  briefing gives each line of study its proof and its benches and, in a Lull, what a whole Push
+  online would enter, alone and witnessed throughout, with the steps each would earn, and how
+  often the seat's own fire hit its own last Push; the beacon list gives each beacon's writ and
+  the lines of the Proving Houses on its Build list; and the view gives each studying Stake's run,
+  witness, countersign, book and challenges. A doctrine can read whether the seat holds an alg,
+  whether a Proving House of its own stands on a line and how often its own fire hit its own, and
+  can raise a House or scan.
+- **Study counted** (experimental; decisions-log item 332): `gamectl match tally`
+  (`pharmakos.match-tally.v5`), which now replays under the match's own first-round setting, and
+  each match of `gamectl arena --format json` (`pharmakos.arena-result.v3`) count each seat's
+  Proving Houses, the algs the Ledger granted and the round of the first, proof and steps by
+  line, clean books, countersigns, benches lost, challenges passed and own fire; each arena match
+  also carries the tally's `shots` and `holdfast`. A scenario may name the first round's setting
+  (`first_round`), and the test opponents `never_prove`, `prove_early`, `prove_clear` and
+  `prove_choice`, their match-ups and a hundred-seed file live under `scenarios/`.
+- **The performance alarms read every gun on algs** (decisions-log item 334): the tick-time alarm
+  plays the raids against Sentries with every seat holding every alg and every gun on alg cards,
+  and fails unless those guns fire on the raiders; the verifier's time alarm adds a case of alg
+  cards at the size budget.
 
 ## 0.4.0-m4
 
