@@ -607,13 +607,21 @@ pub struct DarkLoad {
     /// deep-bore surplus, and every Generator homed to a dark beacon that would
     /// tap a vent no lit Generator taps.
     pub supply: Kw,
+    /// The seat's headroom as the world stands, its dark beacons dark: supply
+    /// less draw (decisions-log item 333).
+    pub headroom: Kw,
 }
 
 impl DarkLoad {
     /// The **shed kW**: what the brownout took off the grid net, the dark load
-    /// less the supply that went dark with it. Positive while the dark beacons
-    /// relieve the grid, which is every beacon the brownout order sheds
-    /// (a shed that relieves nothing is skipped).
+    /// less the supply that went dark with it. Positive when the brownout
+    /// order shed a beacon, since each beacon it sheds relieves the grid
+    /// when it is shed;
+    /// but it can fall to zero or below while a beacon stays dark, when its
+    /// load leaves it (its units killed, a structure recycled) or the supply
+    /// that went dark with it comes to count again (a lit Generator on the
+    /// same vent destroyed), and the revive margin still holds it dark
+    /// (decisions-log item 333).
     ///
     /// # Errors
     ///
@@ -621,6 +629,21 @@ impl DarkLoad {
     pub fn shed(self) -> Result<Kw, PowerError> {
         self.draw
             .checked_sub(self.supply)
+            .ok_or(PowerError::Overflow)
+    }
+
+    /// How far the seat's draw would outrun its supply with every living
+    /// beacon lit: the shed less the headroom. Positive when the grid is short
+    /// of power, which is the recap's **shortfall**; zero or less when supply
+    /// would cover draw with every beacon lit, so that what keeps the dark
+    /// beacons dark is the revive margin (decisions-log item 333).
+    ///
+    /// # Errors
+    ///
+    /// [`PowerError::Overflow`] when a difference does not fit.
+    pub fn short_by(self) -> Result<Kw, PowerError> {
+        self.shed()?
+            .checked_sub(self.headroom)
             .ok_or(PowerError::Overflow)
     }
 }
@@ -647,6 +670,11 @@ pub fn dark_load(world: &World, seat: SeatId) -> Result<DarkLoad, PowerError> {
         supply: Kw::new(
             supply_lit
                 .checked_sub(supply_now)
+                .ok_or(PowerError::Overflow)?,
+        ),
+        headroom: Kw::new(
+            supply_now
+                .checked_sub(draw_now)
                 .ok_or(PowerError::Overflow)?,
         ),
     })

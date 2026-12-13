@@ -276,10 +276,15 @@ impl Surface {
     ///   segment end whose own `segment_ended` was dropped has no record, and
     ///   the recap refuses as `INTERNAL`, naming the loss, rather than tell
     ///   the round before it.
-    /// * **The shortfall**, only when one of the seat's own beacons was dark
-    ///   as the segment ended: `beacon_ids` names them, `b_NN`, ascending, and
-    ///   `kw` is the grid's own shed read at that segment end
-    ///   (`power::dark_load`'s `shed`; the same item).
+    /// * **The shortfall**, only when some of the seat's own beacons were
+    ///   dark as the segment ended and its grid was short of power, draw
+    ///   outrunning supply with every beacon lit (the shed past the seat's
+    ///   headroom; decisions-log item 333): `beacon_ids` names them, `b_NN`,
+    ///   ascending, and `kw` is the grid's own shed read at that segment end
+    ///   (`power::dark_load`'s `shed`; the same item). Where the revive margin
+    ///   alone holds them dark, the grid is short of nothing: no `shortfall`
+    ///   is told, and the prose names the beacons and the margin instead
+    ///   ([`strings::held_dark`]).
     /// * **Why a step found nothing**: one sentence per distinct `step_failed`
     ///   the seat's playbook met in the segment, with how often, in the order
     ///   each first happened ([`strings::recap_step_failed`]): "3 matched,
@@ -377,26 +382,10 @@ impl Surface {
                 String::from("tally"),
                 own_tally(facts, seat, ended, &mut prose)?,
             ));
-            if let Some(dark) = facts.dark.iter().find(|dark| dark.seat == seat) {
-                let names: Vec<String> = dark
-                    .ordinals
-                    .iter()
-                    .copied()
-                    .map(pharmakos_sim::tables::own_beacon_name)
-                    .collect();
-                let kw = dark.shed.raw();
-                prose.push(' ');
-                prose.push_str(&strings::shortfall(&names, kw));
-                entries.push((
-                    String::from("shortfall"),
-                    Json::Object(vec![
-                        (String::from("kw"), Json::Number(kw.to_string())),
-                        (
-                            String::from("beacon_ids"),
-                            Json::Array(names.into_iter().map(Json::String).collect()),
-                        ),
-                    ]),
-                ));
+            let margin = pharmakos_sim::power::PowerRules::of(host.world().rules()).revive_margin;
+            let dark = facts.dark.iter().find(|dark| dark.seat == seat);
+            if let Some(shortfall) = dark_lines(dark, margin, &mut prose)? {
+                entries.push((String::from("shortfall"), shortfall));
             }
             failure_lines(facts, seat, &mut prose)?;
             let mut unkept = Vec::new();
@@ -2404,6 +2393,104 @@ fn settlement_of(
         return Ok(Some(Json::Object(settlement)));
     }
     Ok(None)
+}
+
+/// How a seat's dark beacons are told ([`dark_lines`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DarkTold {
+    /// Short of power, the dark beacons shedding draw: the shortfall line.
+    Shed,
+    /// Short of power by this many kW with every beacon lit, though the dark
+    /// beacons shed nothing: lighting them would not close it.
+    Unrelieved(i32),
+    /// Short of nothing: supply would cover draw with every beacon lit, and
+    /// the revive margin alone holds them dark.
+    Held,
+}
+
+/// How `dark` is told: by its shed against its seat's headroom where the
+/// record kept one (draw would outrun supply with every beacon lit exactly
+/// when the shed passes the headroom), and by the shed's sign where it kept
+/// none (a save of format version 13 or older), as the build that wrote it
+/// told it (decisions-log item 333).
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] when the difference does not fit, which
+/// neither the sim's own figures nor a record the restore accepted reach
+/// (`last_push`'s `check_dark`): refused, not saturated.
+fn dark_told(dark: &crate::surface::DarkAtEnd) -> Result<DarkTold, Error> {
+    let shed = dark.shed.raw();
+    let Some(headroom) = dark.headroom else {
+        return Ok(if shed > 0 {
+            DarkTold::Shed
+        } else {
+            DarkTold::Held
+        });
+    };
+    let short_by = shed.checked_sub(headroom.raw()).ok_or_else(|| {
+        Error::internal(said!(
+            "seat {}'s shed of {} kW less its headroom of {} kW does not fit",
+            dark.seat.raw(),
+            shed,
+            headroom.raw()
+        ))
+    })?;
+    Ok(if short_by <= 0 {
+        DarkTold::Held
+    } else if shed > 0 {
+        DarkTold::Shed
+    } else {
+        DarkTold::Unrelieved(short_by)
+    })
+}
+
+/// The calling seat's beacons dark at the segment's end, for
+/// [`Surface::get_recap`]: a sentence pushed onto `prose`, and the
+/// `shortfall` entry when its grid is short of power, which is when draw
+/// would outrun supply with every beacon lit ([`dark_told`]). The entry's
+/// `kw` is the shed, as `gp.api.v1.Shortfall` says. A seat whose dark beacons
+/// the revive margin `margin_kw` alone holds dark is short of nothing: no
+/// shortfall is told, and the sentence names the margin
+/// ([`strings::held_dark`]; decisions-log item 333). `None` for a seat with
+/// no dark beacon.
+///
+/// # Errors
+///
+/// As [`dark_told`].
+fn dark_lines(
+    dark: Option<&crate::surface::DarkAtEnd>,
+    margin_kw: i32,
+    prose: &mut String,
+) -> Result<Option<Json>, Error> {
+    let Some(dark) = dark else {
+        return Ok(None);
+    };
+    let names: Vec<String> = dark
+        .ordinals
+        .iter()
+        .copied()
+        .map(pharmakos_sim::tables::own_beacon_name)
+        .collect();
+    let kw = dark.shed.raw();
+    prose.push(' ');
+    match dark_told(dark)? {
+        DarkTold::Held => {
+            prose.push_str(&strings::held_dark(&names, margin_kw));
+            return Ok(None);
+        }
+        DarkTold::Shed => prose.push_str(&strings::shortfall(&names, kw)),
+        DarkTold::Unrelieved(short_by) => {
+            prose.push_str(&strings::short_unrelieved(&names, short_by));
+        }
+    }
+    Ok(Some(Json::Object(vec![
+        (String::from("kw"), Json::Number(kw.to_string())),
+        (
+            String::from("beacon_ids"),
+            Json::Array(names.into_iter().map(Json::String).collect()),
+        ),
+    ])))
 }
 
 /// Why `seat`'s steps found nothing in the segment, pushed onto `prose`: each
@@ -4633,6 +4720,72 @@ fn read_voxel(value: &Json, at: &str) -> Result<Voxel, Error> {
 #[cfg(test)]
 mod tests {
     use super::displayed_place;
+
+    /// Decisions-log item 333: a seat's dark beacons are a shortfall exactly
+    /// when draw would outrun supply with every beacon lit (the shed past
+    /// the headroom); held dark by the margin alone otherwise, whatever the
+    /// shed's sign; and a record that kept no headroom is told by the
+    /// shed's sign, as the build that wrote it told it.
+    #[test]
+    fn a_shortfall_is_told_where_draw_would_outrun_supply_with_every_beacon_lit() {
+        use super::{DarkTold, dark_lines, dark_told};
+        use crate::surface::DarkAtEnd;
+        use pharmakos_sim::math::quantity::Kw;
+        use pharmakos_sim::tables::SeatId;
+        let dark = |shed: i32, headroom: Option<i32>| DarkAtEnd {
+            seat: SeatId::new(0),
+            ordinals: vec![5],
+            shed: Kw::new(shed),
+            headroom: headroom.map(Kw::new),
+        };
+        for (shed, headroom, told) in [
+            (3, Some(0), DarkTold::Shed),
+            (3, Some(2), DarkTold::Shed),
+            (3, Some(3), DarkTold::Held),
+            (3, Some(6), DarkTold::Held),
+            (0, Some(0), DarkTold::Held),
+            (-1, Some(0), DarkTold::Held),
+            (-1, Some(-3), DarkTold::Unrelieved(2)),
+            (0, Some(-1), DarkTold::Unrelieved(1)),
+            (3, None, DarkTold::Shed),
+            (0, None, DarkTold::Held),
+            (-2, None, DarkTold::Held),
+        ] {
+            assert_eq!(
+                dark_told(&dark(shed, headroom)).expect("it fits"),
+                told,
+                "shed {shed}, headroom {headroom:?}"
+            );
+        }
+        assert!(
+            dark_told(&dark(i32::MIN, Some(1))).is_err(),
+            "refused, not saturated"
+        );
+
+        let mut prose = String::new();
+        let entry = dark_lines(Some(&dark(3, Some(6))), 2, &mut prose).expect("told");
+        assert!(entry.is_none(), "held dark is no shortfall");
+        assert_eq!(
+            prose,
+            " When the segment ended, b_05 was dark, though supply would cover draw with it \
+             lit: a dark beacon relights only once the grid, with it lit, has 2 kW spare."
+        );
+        let mut prose = String::new();
+        let entry = dark_lines(Some(&dark(-1, Some(-3))), 2, &mut prose).expect("told");
+        assert_eq!(
+            entry.as_ref().and_then(|entry| entry.get("kw")),
+            Some(&pharmakos_proto::json::Json::Number(String::from("-1"))),
+            "short of power: the shortfall is told, its kW the shed"
+        );
+        assert_eq!(
+            prose,
+            " When the segment ended, b_05 was dark, and with every beacon lit, draw would \
+             outrun supply by 2 kW."
+        );
+        let mut prose = String::new();
+        assert_eq!(dark_lines(None, 2, &mut prose).expect("told"), None);
+        assert!(prose.is_empty());
+    }
 
     /// `get_briefing`'s `own_fire` (M5's `study3`): the seat's own rows of
     /// the record summed, its gun fire's `own` and its blasts' `hits`, and

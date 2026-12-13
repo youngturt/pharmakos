@@ -51,8 +51,8 @@ section collects what lands, and the next tag's own pull request renames it to t
   under its holdfast, each witness on its own line, and the map draws the Ledger's book as a
   badge over the Stake in a Push and names each Proving House with its line (decisions-log item
   329).
-  Saves are format version 13; a version-12 save still loads, and its recap says there is no
-  record of your study for that round.
+  This made saves format version 13; a version-12 save still loads, and its recap says there
+  is no record of your study for that round.
 - **The built-in seats study** (decisions-log item 330): a doctrine can read whether the seat
   holds an alg, whether a Proving House of its own stands on a line, and how often its own fire
   hit its own last Push, and can raise a Proving House or scan its benches. Easy raises a House
@@ -65,6 +65,20 @@ section collects what lands, and the next tag's own pull request renames it to t
   Build list.
 - **A doctrine holds up to 32 cards**, up from 16 (decisions-log item 331), so you can add cards
   to a copy of Easy or Network; a doctrine file may be up to 48 KiB.
+- **Experimental: study counted** (decisions-log item 332). `gamectl match tally`
+  (`pharmakos.match-tally.v5`) and each match of `gamectl arena --format json`
+  (`pharmakos.arena-result.v3`) count each seat's Proving Houses, the algs the Ledger granted and
+  the round of the first, proof and steps by line, clean books, countersigns, benches lost,
+  challenges passed and own fire; each arena match also carries the tally's `shots` and
+  `holdfast`. A scenario may name the first round's setting (`first_round`), and the play
+  harness's arms `never_prove`, `prove_early`, `prove_clear` and `prove_choice`, their match-ups
+  and a hundred-seed file live under `scenarios/`.
+- **Fixed: a match stopped at a round's end over a dark beacon that carried no load**
+  (decisions-log item 333). A beacon that went dark in a brownout can lose its load while dark
+  (its units killed) and stay dark until the grid has a little power spare; the match stopped
+  as that round ended. The recap now tells a power shortfall only when draw would outrun supply
+  with every beacon lit, and otherwise says which beacons are dark and how much spare power
+  relights them. Saves are format version 14; a version-13 save still loads.
 - **The performance alarms read every gun on algs** (decisions-log item 334): the 8-minute tick
   alarm plays the raids against Sentries with every seat holding every alg and every gun on alg
   cards, and fails unless those guns fire on the raiders; the verifier's time alarm adds an

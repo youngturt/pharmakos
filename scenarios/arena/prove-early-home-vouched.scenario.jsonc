@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// An arena match-up (decisions-log item 332; scenarios/README.md): study.md,
+// section 7, asks the play harness for the time to the first alg under each
+// first-round setting, and whether proving pays against a never-prove arm,
+// before M5 closes. Seat 0 is the `prove_early` arm,
+// scenarios/doctrines/prove_early.jsonc: Easy's own with its House card played
+// from the start rather than after its own fire; seat 1 is the `never_prove`
+// arm, Easy's own less that card. The match is played under Home vouched.
+// `gamectl arena` plays them over a seed file, each seed with each arm on each
+// seat; the result is development evidence, never proof, and nothing is tuned
+// on it (item 227, point 35).
+//
+// What a result depends on: Easy (crates/operator), the template library
+// (library/), the rules table and the seed file.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "prove-early-home-vouched",
+  "summary": "The prove-early arm against the never-prove arm under Home vouched, the rules table's own 3 / 5 / 8 ladder and the default round limit: the time to the first alg, and whether proving pays, as M5 asks.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+
+  "first_round": "home_vouched",
+
+  "seats": [
+    { "seat": 0, "kind": "builtin", "doctrine": "scenarios/doctrines/prove_early.jsonc" },
+    { "seat": 1, "kind": "builtin", "doctrine": "scenarios/doctrines/never_prove.jsonc" }
+  ],
+
+  // The rules table's own 3 / 5 / 8 ladder: rounds past the third play the
+  // last length, and the match ends at the default round limit of six. A run
+  // on the file's own seed plays the three rounds listed.
+  "segments": [
+    { "index": 0, "length_ms": 180000, "note": "Round 1: 3 600 ticks." },
+    { "index": 1, "length_ms": 300000, "note": "Round 2: 6 000 ticks." },
+    { "index": 2, "length_ms": 480000, "note": "Round 3 and every round after it: 9 600 ticks." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "plan_sealed", "seat": 1, "by_tick": 1,
+      "note": "The arm sealed its own playbook." },
+    { "assert": "event_fired", "event": "structure_completed", "seat": 0, "by_tick": 19200,
+      "note": "Seat 0 stood a structure: its Sentry, and its House once it may raise one." }
+  ]
+}

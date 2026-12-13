@@ -49,9 +49,10 @@
 //!
 //! # The match settings a file may name
 //!
-//! Two inputs of a match beyond the triple are the scenario's own keys, each
+//! Three inputs of a match beyond the triple are the scenario's own keys, each
 //! optional: `round_limit` since S1's first contract pull request (the
-//! register's S1-41) and `segment_lengths_ms` since decisions-log item 232.
+//! register's S1-41), `segment_lengths_ms` since decisions-log item 232, and
+//! `first_round` since item 332.
 //! `round_limit`'s sibling `units_per_seat`, the harness walkers, went with
 //! them (S2-16, S2's plan decision 23).
 //!
@@ -66,8 +67,10 @@
 //!   the lengths of the file's own segments; a scenario that replays a match
 //!   played elsewhere states that match's list whole
 //!   (`Scenario::segment_lengths_ms`).
+//! * `first_round` is the first round's match setting, the lobby's third;
+//!   when the file names none it is the rules table's `match.first_round`.
 //!
-//! Absent, both are what every committed chain was produced with, so the keys
+//! Absent, each is what every committed chain was produced with, so the keys
 //! moved no chain. `scenarios/README.md` documents them.
 //!
 //! # A `builtin` seat plays Easy (T18b)
@@ -270,7 +273,8 @@ pub struct Played {
     pub eliminated: Vec<Eliminated>,
     /// Every event the sim's bus reported, whole, with the round it was read
     /// in, for a run that kept them (`replay`'s, which the tally counts
-    /// values from; decisions-log item 258), and empty for every other run.
+    /// values from, decisions-log item 258, and the arena's, item 332), and
+    /// empty for every other run.
     pub kept: Vec<Kept>,
 }
 
@@ -533,9 +537,9 @@ fn play_until(root: &Path, scenario: &Scenario, mut until: Until<'_>) -> Result<
         eliminated: Vec::new(),
         kept: Vec::new(),
     };
-    // The tally's replay counts what lines' values say, which the feed does
-    // not carry: it keeps the events whole.
-    if let Until::Rounds(..) = until {
+    // The tally's replay and the arena count what lines' values say, which
+    // the feed does not carry: they keep the events whole.
+    if matches!(until, Until::Rounds(..) | Until::MatchEnd(_, ToEnd::Arena)) {
         surface.keep_events();
     }
     let mut seen = 0_usize;
@@ -1029,7 +1033,7 @@ fn open(root: &Path, scenario: &Scenario, rules: RulesTable) -> Result<Surface, 
             match_settings: MatchSettings {
                 segment_lengths_ms: scenario.segment_lengths_ms.clone(),
                 round_limit: scenario.round_limit,
-                first_round: None,
+                first_round: scenario.first_round,
             },
         },
         library,

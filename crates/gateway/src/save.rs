@@ -224,11 +224,25 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// version-12 or older save still loads ([`STUDY_ABSENT`]) with the list
 /// absent, `None`, which the recap says was not kept.
 ///
+/// **14 is `darkfix`** (decisions-log item 333): each row of the last Push's
+/// dark beacons carries its seat's headroom as the segment ended
+/// (`headroom_kw`), required in a version-14 save, so the recap tells a
+/// shortfall only where draw would outrun supply with every beacon lit. It
+/// is **additive**: a version-13 or older save still loads
+/// ([`HEADROOM_ABSENT`]) with the headroom absent, `None`, and its recap
+/// tells a shortfall wherever the dark beacons shed draw, as the build that
+/// wrote it did.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 13;
+pub const SAVE_FORMAT_VERSION: u32 = 14;
+
+/// The last format version written before each dark-beacon row of the last
+/// Push's record carried its seat's headroom: still read, with the headroom
+/// absent.
+pub const HEADROOM_ABSENT: u32 = 13;
 
 /// The last format version written before the last Push's record listed
 /// the seats' study: still read, with the list absent.
@@ -1674,8 +1688,8 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 13);
-        for other in [2_u32, 14] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 14);
+        for other in [2_u32, 15] {
             let text = save().render().replace(
                 &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),

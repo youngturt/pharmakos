@@ -866,7 +866,8 @@ fn restore_damages(
     anchor: i128,
     now: i128,
 ) -> Vec<(&'static str, &'static str, Damage)> {
-    let mut damages = record_damages(rows, now);
+    let mut damages = record_damages(now);
+    damages.extend(dark_damages(rows));
     damages.extend(place_damages());
     damages.extend(feed_damages(anchor, now));
     damages
@@ -946,7 +947,7 @@ fn place_damages() -> Vec<(&'static str, &'static str, Damage)> {
 }
 
 /// The lines' and the record's damages of [`restore_damages`].
-fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Damage)> {
+fn record_damages(now: i128) -> Vec<(&'static str, &'static str, Damage)> {
     vec![
         (
             "M16 the recap telling the Lull's own round, with a feed of that round",
@@ -1000,6 +1001,13 @@ fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Da
                 );
             }),
         ),
+    ]
+}
+
+/// The record's dark-beacon damages of [`restore_damages`] (decisions-log
+/// item 333).
+fn dark_damages(rows: usize) -> Vec<(&'static str, &'static str, Damage)> {
+    vec![
         (
             "M22 more dark beacons than the world has rows",
             "dark beacons",
@@ -1012,6 +1020,46 @@ fn record_damages(rows: usize, now: i128) -> Vec<(&'static str, &'static str, Da
                         (String::from("seat"), number(0)),
                         (String::from("ordinals"), Json::Array(ordinals)),
                         (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), number(0)),
+                    ])]);
+            }),
+        ),
+        (
+            "M23 a seat listed dark with no dark beacon (decisions-log item 333)",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(Vec::new())),
+                        (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), number(0)),
+                    ])]);
+            }),
+        ),
+        (
+            "M24 a shed less its headroom that does not fit (decisions-log item 333)",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(vec![number(1)])),
+                        (String::from("shed_kw"), number(i128::from(i32::MAX))),
+                        (String::from("headroom_kw"), number(-1)),
+                    ])]);
+            }),
+        ),
+        (
+            "M25 no headroom kept and a shed of nothing, which no build wrote",
+            "dark beacons",
+            Box::new(|member| {
+                *at_path(member, &["recap", "facts", "dark"]) =
+                    Json::Array(vec![Json::Object(vec![
+                        (String::from("seat"), number(0)),
+                        (String::from("ordinals"), Json::Array(vec![number(1)])),
+                        (String::from("shed_kw"), number(0)),
+                        (String::from("headroom_kw"), Json::Null),
                     ])]);
             }),
         ),
