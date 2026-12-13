@@ -198,8 +198,10 @@ fn grant_licences(
 /// Check every licence of `machines` against a match of `seats` seats before
 /// anything is placed: a seat it has, a licence this build awards
 /// ([`crate::licence::AWARDED`], the rows the licence table has room for),
-/// and none granted twice. A lobby world holds no licence yet, so a licence
-/// new to the list is new to its seat.
+/// and none granted twice. A lobby world holds no licence
+/// ([`crate::world::World::is_laid_out`] reads the licence table, so a world
+/// that holds one is refused as not in the lobby before this runs), so a
+/// licence new to the list is new to its seat.
 ///
 /// # Errors
 ///
@@ -373,6 +375,15 @@ fn check_layout_rotes(
         }
         if rote.cards.is_empty() || rote.cards.len() > crate::rote::MAX_ROTE_CARDS {
             return Err(refused(LayoutMachine::CardCount));
+        }
+        // The check `World::install_rote` makes, made here before anything
+        // is placed, so an install never refuses after the beacons are.
+        let unfit = rote.cards.iter().any(|card| match card.act {
+            crate::rote::Act::Fire(shot) => !shot.fits(rote.machine, view.rules()),
+            crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+        });
+        if unfit {
+            return Err(refused(LayoutMachine::CheckOffTheGun));
         }
         if machines
             .rotes

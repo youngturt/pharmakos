@@ -299,6 +299,34 @@ fn a_layout_of_machines_alone_is_placed_once() {
     );
 }
 
+/// A layout of licences alone is a layout: placed once, and refused as not
+/// in the lobby after, so no second grant can meet a licence the seat holds
+/// (decisions-log item 334).
+#[test]
+fn a_layout_of_licences_alone_is_placed_once() {
+    let mut lobby = runner();
+    let machines = LayoutMachines {
+        licences: vec![grant(0, Licence::Arming)],
+        ..LayoutMachines::default()
+    };
+    let empty = Layout::default();
+    assert!(!lobby.world().is_laid_out());
+    lobby
+        .seed_layout_with_machines(&empty, &[], &machines)
+        .unwrap_or_else(|refused| panic!("{refused}"));
+    assert!(lobby.world().is_laid_out());
+    let again = LayoutMachines {
+        licences: vec![grant(0, Licence::ClearLine), grant(0, Licence::Arming)],
+        ..LayoutMachines::default()
+    };
+    let before = state(&lobby);
+    assert_eq!(
+        lobby.seed_layout_with_machines(&empty, &[], &again),
+        Err(LayoutRefused::NotInTheLobby)
+    );
+    assert_eq!(state(&lobby), before, "nothing is granted the second time");
+}
+
 #[test]
 fn an_empty_list_places_the_world_the_layout_always_did() {
     let mut plain = runner();
@@ -461,6 +489,27 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
             LayoutRefused::Rote {
                 index: 1,
                 why: LayoutMachine::RoteTwice,
+            },
+        ),
+        (
+            "a Sentry's shot held to a clear blast, which its gun does not fit",
+            LayoutMachines {
+                licences: vec![],
+                structures: vec![],
+                rotes: vec![LayoutRote {
+                    cards: vec![Card {
+                        when: Reading::MotionInArc,
+                        act: Act::Fire(pharmakos_sim::rote::Shot {
+                            check: pharmakos_sim::rote::Check::ClearBlast,
+                            choose: pharmakos_sim::rote::Chooser::Nearest,
+                        }),
+                    }],
+                    ..rote(1)
+                }],
+            },
+            LayoutRefused::Rote {
+                index: 0,
+                why: LayoutMachine::CheckOffTheGun,
             },
         ),
     ]

@@ -66,8 +66,9 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **A doctrine holds up to 32 cards**, up from 16 (decisions-log item 331), so you can add cards
   to a copy of Easy or Network; a doctrine file may be up to 48 KiB.
 - **The performance alarms read every gun on algs** (decisions-log item 334): the 8-minute tick
-  alarm plays its load with every seat holding every alg and every gun on alg cards, and the
-  verifier's time alarm adds an at-budget case of alg cards.
+  alarm plays the raids against Sentries with every seat holding every alg and every gun on alg
+  cards, and fails unless those guns fire on the raiders; the verifier's time alarm adds an
+  at-budget case of alg cards.
 
 ## 0.4.0-m4
 

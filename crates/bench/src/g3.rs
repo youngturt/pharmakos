@@ -47,12 +47,12 @@
 //! slice 1, [`segment::GateLoad::S2_SENTRIES`] and
 //! [`segment::GateLoad::RAIDS_SENTRIES`] stand 24 Sentries round every core
 //! with their rotes installed (S4's plan, step 2; decisions-log item 257),
-//! and from M5's close [`segment::GateLoad::S2_SENTRIES_ALGS`] and
-//! [`segment::GateLoad::RAIDS_SENTRIES_ALGS`] put every gun on algs
-//! (`study.md` section 7; decisions-log item 334): the alarm plays the
-//! first on algs, and the certifying runs re-run the raids, the raids at the
-//! size budget, the raids with Sentries and the raids with Sentries on algs
-//! on the owner's machine beside S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
+//! and from M5's close [`segment::GateLoad::RAIDS_SENTRIES_ALGS`] puts every
+//! gun on algs (`study.md` section 7; decisions-log item 334): the alarm
+//! plays it, so the raiders bring strangers into the holdings and the guns'
+//! clear-line shots are timed, and the certifying runs re-run the raids, the
+//! raids at the size budget, the raids with Sentries and the raids with
+//! Sentries on algs on the owner's machine beside S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
 //! force's walk adds to Pathing, and the footing query, which Build's
 //! structures lengthen, is also measured over full tables on a world of the
 //! bench's own ([`support::footing_at_room`]). Every notice names the seed,

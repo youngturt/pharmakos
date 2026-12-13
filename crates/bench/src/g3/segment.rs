@@ -117,13 +117,6 @@ impl GateLoad {
         ..GateLoad::S2
     };
 
-    /// [`GateLoad::S2_SENTRIES`] with every gun on algs: what G3′-real's
-    /// alarm plays from M5's close (decisions-log item 334).
-    pub const S2_SENTRIES_ALGS: GateLoad = GateLoad {
-        algs: true,
-        ..GateLoad::S2_SENTRIES
-    };
-
     /// The load with raids (E13), `budget_128` sealed: what `cert3` re-runs
     /// beside S2's certified figure.
     pub const RAIDS: GateLoad = GateLoad {
@@ -142,8 +135,11 @@ impl GateLoad {
 
     /// [`GateLoad::RAIDS_SENTRIES`] with every gun on algs: the raiders walk
     /// into holdings whose guns read `stranger_in_holding` and hold every
-    /// shot to a clear line, the heaviest of the alg cards' reads
-    /// (decisions-log item 334).
+    /// shot to a clear line, the heaviest of the alg cards' reads. What
+    /// G3′-real's alarm plays from M5's close (decisions-log item 334): with
+    /// no raid no stranger enters a holding, so the guns would read their
+    /// cards and fire nothing, and the clear line's test, made per shot,
+    /// would go untimed.
     pub const RAIDS_SENTRIES_ALGS: GateLoad = GateLoad {
         algs: true,
         ..GateLoad::RAIDS_SENTRIES
