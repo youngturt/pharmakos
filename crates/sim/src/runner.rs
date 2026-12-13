@@ -1242,8 +1242,9 @@ impl Runner {
     /// # Errors
     ///
     /// As [`Runner::seed_layout_with_settings`], and the world's refusals of a
-    /// machine or a rote ([`LayoutRefused::Structure`],
-    /// [`LayoutRefused::Rote`]), which leave the world as it was.
+    /// machine, a rote or a licence ([`LayoutRefused::Structure`],
+    /// [`LayoutRefused::Rote`], [`LayoutRefused::Licence`]), which leave the
+    /// world as it was.
     pub fn seed_layout_with_machines(
         &mut self,
         layout: &Layout,
@@ -1409,24 +1410,65 @@ pub struct LayoutSettings {
     pub settings: LayoutMandateSettings,
 }
 
-/// The finished machines a lobby layout raises beside its beacons, and the
+/// The finished machines a lobby layout raises beside its beacons, the
 /// rotes it installs at them (S4's plan, step 2: G3′-real's alarm "with
-/// Sentries standing"). Like [`LayoutSettings`], it sits beside a [`Layout`]
-/// rather than in it, so every layout already written places exactly the
-/// world it always did, and an empty one places nothing.
+/// Sentries standing"), and the licences its seats hold from the start
+/// (M5's close: the alarm "with every gun on algs", `study.md` section 7;
+/// decisions-log item 334). Like [`LayoutSettings`], it sits beside a
+/// [`Layout`] rather than in it, so every layout already written places
+/// exactly the world it always did, and an empty one places nothing.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LayoutMachines {
     /// The structures, raised finished, in this order.
     pub structures: Vec<LayoutStructure>,
     /// The rotes, installed in this order.
     pub rotes: Vec<LayoutRote>,
+    /// The licences granted, in this order, each as held from round 1: the
+    /// layout is the match host's, so no Ledger is asked, as it is not of
+    /// the layout's machines.
+    pub licences: Vec<LayoutLicence>,
 }
 
 impl LayoutMachines {
-    /// Whether it raises and installs nothing.
+    /// Whether it raises, installs and grants nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.structures.is_empty() && self.rotes.is_empty()
+        self.structures.is_empty() && self.rotes.is_empty() && self.licences.is_empty()
+    }
+}
+
+/// One licence of a [`LayoutMachines`]: `licence`, held by `seat` from the
+/// match's first round.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LayoutLicence {
+    /// The seat that holds it.
+    pub seat: SeatId,
+    /// The licence: one this build awards ([`crate::licence::AWARDED`]).
+    pub licence: pharmakos_proto::gp::v1::Licence,
+}
+
+/// Why a world refused a [`LayoutLicence`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LayoutLicenceRefused {
+    /// It names a seat this match has not got.
+    NoSuchSeat,
+    /// It names a licence this build never awards: the unspecified zero, or
+    /// one past [`crate::licence::AWARDED`], which the licence table has no
+    /// room for.
+    NotAwarded,
+    /// An earlier row grants the seat the same licence.
+    Twice,
+}
+
+impl LayoutLicenceRefused {
+    /// The refusal in words.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            LayoutLicenceRefused::NoSuchSeat => "it names a seat this match has not got",
+            LayoutLicenceRefused::NotAwarded => "it names a licence this build never awards",
+            LayoutLicenceRefused::Twice => "an earlier row grants the seat the same licence",
+        }
     }
 }
 
@@ -1631,6 +1673,13 @@ pub enum LayoutRefused {
         /// Why.
         why: LayoutMachine,
     },
+    /// A licence of the layout's machines cannot be granted.
+    Licence {
+        /// Its index in [`LayoutMachines::licences`].
+        index: usize,
+        /// Why.
+        why: LayoutLicenceRefused,
+    },
     /// A cluster of the pathing graph is waiting for its repair, so the
     /// match's frozen snapshot cannot be taken (lane `settle`): no lobby
     /// holds one, since only a tick's terrain phase marks a cluster and it
@@ -1695,6 +1744,9 @@ impl core::fmt::Display for LayoutRefused {
             }
             LayoutRefused::Rote { index, why } => {
                 write!(f, "rote {index} cannot be installed: {}", why.words())
+            }
+            LayoutRefused::Licence { index, why } => {
+                write!(f, "licence {index} cannot be granted: {}", why.words())
             }
             LayoutRefused::Unsettled => write!(
                 f,

@@ -81,6 +81,19 @@ pub fn seat_ids(seats: u32) -> Result<Vec<SeatId>, Error> {
 ///
 /// [`Error::Gateway`] when the host refuses the match.
 pub fn open_host(opening: &Opening<'_>) -> Result<Host, Error> {
+    open_host_with(opening, None)
+}
+
+/// [`open_host`], under the first round's match setting `first_round`
+/// (`holdfast.md`, section 10): the rules table's own when `None`.
+///
+/// # Errors
+///
+/// As [`open_host`].
+pub fn open_host_with(
+    opening: &Opening<'_>,
+    first_round: Option<pharmakos_sim::holdfast::FirstRound>,
+) -> Result<Host, Error> {
     Host::open(
         &WorldConfig {
             match_seed: opening.seed,
@@ -89,7 +102,7 @@ pub fn open_host(opening: &Opening<'_>) -> Result<Host, Error> {
             match_settings: MatchSettings {
                 segment_lengths_ms: vec![opening.segment_ms],
                 round_limit: 1,
-                first_round: None,
+                first_round,
             },
         },
         None,

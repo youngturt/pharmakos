@@ -97,9 +97,19 @@ pub const BUDGET_GUN_CARDS_CASE: &str = "budget_128_gun_cards";
 /// [`BUDGET_CASE`], and in the pool.
 pub const BUDGET_GUNS_CASE: &str = "budget_128_guns";
 
+/// M5's alg card-heavy case: [`BUDGET_GUN_CARDS_CASE`] with every card an
+/// alg card, `stranger_in_holding` and `unanswered_in_reach` by turns, each
+/// shot held to its gun's check and taken furthest from the seat's own, read
+/// against [`alg_scope`], where the seat holds every alg (`study.md` section
+/// 7: "the card-heavy P1 case must hold with every gun on algs";
+/// decisions-log item 334). Published on its own beside [`BUDGET_CASE`], and
+/// in the pool.
+pub const BUDGET_ALG_CARDS_CASE: &str = "budget_128_alg_cards";
+
 /// The committed cases that sit exactly on the size budget beside
 /// [`BUDGET_CASE`], in the order every notice names them.
-pub const BESIDE_BUDGET_CASES: [&str; 4] = [
+pub const BESIDE_BUDGET_CASES: [&str; 5] = [
+    BUDGET_ALG_CARDS_CASE,
     BUDGET_CARDS_CASE,
     BUDGET_GUN_CARDS_CASE,
     BUDGET_GUNS_CASE,
@@ -109,8 +119,9 @@ pub const BESIDE_BUDGET_CASES: [&str; 4] = [
 /// Every committed case that sits exactly on the size budget: [`BUDGET_CASE`],
 /// then [`BESIDE_BUDGET_CASES`]. The budget line measures each with the
 /// shapes.
-pub const AT_BUDGET_CASES: [&str; 5] = [
+pub const AT_BUDGET_CASES: [&str; 6] = [
     BUDGET_CASE,
+    BUDGET_ALG_CARDS_CASE,
     BUDGET_CARDS_CASE,
     BUDGET_GUN_CARDS_CASE,
     BUDGET_GUNS_CASE,
@@ -515,6 +526,30 @@ pub fn cable_scope() -> Result<Scope, Error> {
         .map_err(|error| Error::Drift(format!("the cable fixture's holdfast: {error}")))
 }
 
+/// [`map_scope`] with every alg held, as `crates/verifier/tests/verifier.rs`
+/// writes it in `alg_scope` (decisions-log item 334).
+///
+/// # Errors
+///
+/// [`Error::Drift`] when a licence does not join the view.
+pub fn alg_scope() -> Result<Scope, Error> {
+    use pharmakos_proto::gp::v1::Licence;
+    [
+        Licence::Arming,
+        Licence::ClearLine,
+        Licence::ClearBlast,
+        Licence::TargetChoice,
+        Licence::KinTag,
+    ]
+    .into_iter()
+    .try_fold(map_scope(), Scope::with_licence)
+    .map_err(|error| Error::Drift(format!("the alg fixture's licences: {error}")))
+}
+
+/// The cases checked against [`alg_scope`], as
+/// `crates/verifier/tests/verifier.rs` lists them in `ALG_CASES`.
+pub const ALG_CASES: &[&str] = &["budget_128_alg_cards"];
+
 /// The cases checked against [`cable_scope`], as
 /// `crates/verifier/tests/verifier.rs` lists them in `CABLE_CASES`.
 pub const CABLE_CASES: &[&str] = &[
@@ -695,6 +730,7 @@ pub struct Fixture {
     rules: RulesTable,
     scope: Scope,
     map_scope: Scope,
+    alg_scope: Scope,
     short_scope: Scope,
     sight_scope: Scope,
     cable_scope: Scope,
@@ -708,13 +744,14 @@ pub struct Fixture {
 
 impl Fixture {
     /// The committed rules table, [`fixture_scope`], [`map_scope`],
-    /// [`short_scope`], [`sight_scope`], [`cable_scope`], [`net_scope`],
+    /// [`alg_scope`], [`short_scope`], [`sight_scope`], [`cable_scope`], [`net_scope`],
     /// [`surety_scope`], [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
     /// [`stake_snapshot`].
     ///
     /// # Errors
     ///
-    /// As [`committed_rules`], [`cable_scope`], [`net_scope`], [`surety_scope`],
+    /// As [`committed_rules`], [`alg_scope`], [`cable_scope`], [`net_scope`],
+    /// [`surety_scope`],
     /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
     /// [`stake_snapshot`].
     pub fn committed(root: &Path) -> Result<Fixture, Error> {
@@ -722,6 +759,7 @@ impl Fixture {
             rules: committed_rules(root)?,
             scope: fixture_scope(),
             map_scope: map_scope(),
+            alg_scope: alg_scope()?,
             short_scope: short_scope(),
             sight_scope: sight_scope(),
             cable_scope: cable_scope()?,
@@ -735,7 +773,8 @@ impl Fixture {
     }
 
     /// The view a case is checked against: [`map_scope`] for the cases
-    /// [`MAP_CASES`] names, [`net_scope`] for [`NET_CASES`], [`sight_scope`]
+    /// [`MAP_CASES`] names, [`alg_scope`] for [`ALG_CASES`], [`net_scope`]
+    /// for [`NET_CASES`], [`sight_scope`]
     /// for [`SIGHT_CASES`], [`surety_scope`] for [`SURETY_CASES`],
     /// [`cable_scope`] for [`CABLE_CASES`],
     /// [`short_scope`] for [`SHORT_CASES`], [`fixture_scope`] for every other.
@@ -743,6 +782,8 @@ impl Fixture {
     pub fn scope_for(&self, case: &Case) -> &Scope {
         if MAP_CASES.contains(&case.name.as_str()) {
             &self.map_scope
+        } else if ALG_CASES.contains(&case.name.as_str()) {
+            &self.alg_scope
         } else if NET_CASES.contains(&case.name.as_str()) {
             &self.net_scope
         } else if SIGHT_CASES.contains(&case.name.as_str()) {

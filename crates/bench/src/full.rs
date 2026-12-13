@@ -104,7 +104,7 @@ pub const BUDGET_PLAN: QuickPlan = QuickPlan {
 };
 
 /// The budget line's inputs: every shape of [`Shape::ALL`] at the committed
-/// budget, and the five committed cases of [`AT_BUDGET_CASES`] that sit on it
+/// budget, and the six committed cases of [`AT_BUDGET_CASES`] that sit on it
 /// (decisions-log items 254 and 310). The line prints it as `planned_inputs`.
 pub const BUDGET_INPUTS: usize = Shape::ALL.len() + AT_BUDGET_CASES.len();
 
@@ -1292,7 +1292,7 @@ mod tests {
         };
         assert_eq!(
             budget_report_line(&figures),
-            "p1-budget-report v2 budget_units=128 inputs=2 planned_inputs=11 e2e_inputs=1 \
+            "p1-budget-report v2 budget_units=128 inputs=2 planned_inputs=12 e2e_inputs=1 \
              planned_e2e_inputs=6 calls=500 planned_calls=500 quick_p99_ns=4000000 \
              full_p99_ns=12000000 e2e_p99_ns=31000000 quick_bar_ns=5000000 \
              full_bar_ns=50000000 e2e_bar_ns=50000000"
@@ -1301,7 +1301,7 @@ mod tests {
         assert!(
             notice.contains(
                 "over 2 inputs (every generated shape and the at-budget cases budget_128, \
-                 budget_128_cards, budget_128_gun_cards, budget_128_guns, \
+                 budget_128_alg_cards, budget_128_cards, budget_128_gun_cards, budget_128_guns, \
                  budget_128_sentries) x 500 calls each"
             ),
             "{notice}"

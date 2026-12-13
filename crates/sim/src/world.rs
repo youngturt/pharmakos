@@ -3806,16 +3806,19 @@ impl World {
     }
 
     /// Whether a lobby layout was placed: a beacon or a unit past what the
-    /// generator placed, or a structure or an installed rote, of which the
-    /// generator places none. Nothing but [`crate::layout::place`] adds any
-    /// of them at round 1 tick 0 (S2's plan, E30; S4's plan, step 2), so a
-    /// layout of machines alone, homed to the cores, is read as laid out too.
+    /// generator placed, or a structure, an installed rote or a licence, of
+    /// which the generator places none. Nothing but [`crate::layout::place`]
+    /// adds any of them at round 1 tick 0 (S2's plan, E30; S4's plan, step 2;
+    /// decisions-log item 334), so a layout of machines alone, homed to the
+    /// cores, or of licences alone, is read as laid out too, and a lobby
+    /// world holds no licence.
     #[must_use]
     pub fn is_laid_out(&self) -> bool {
         self.units.len() > self.unit_start
             || self.beacons.len() > self.beacon_start
             || !self.structures.is_empty()
             || !self.rotes.is_empty()
+            || !self.licences.is_empty()
     }
 
     /// Put a **finished** structure in the world directly, at full hit points.

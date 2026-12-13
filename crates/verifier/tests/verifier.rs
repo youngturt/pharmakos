@@ -620,10 +620,32 @@ const NET_CASES: &[&str] = &[
     "a_commission_at_a_selector_turns_the_roll_warnings_off",
 ];
 
+/// [`map_scope`] with every alg held (decisions-log item 334): the at-budget
+/// case whose gun rotes are all alg cards is checked against it, so the
+/// Ledger reads every card's words in full rather than stopping at `E0526`.
+/// `crates/bench/src/quick.rs` restates it.
+fn alg_scope() -> Scope {
+    [
+        Licence::Arming,
+        Licence::ClearLine,
+        Licence::ClearBlast,
+        Licence::TargetChoice,
+        Licence::KinTag,
+    ]
+    .into_iter()
+    .try_fold(map_scope(), Scope::with_licence)
+    .unwrap_or_else(|error| panic!("the alg fixture builds: {error:?}"))
+}
+
+/// The cases checked against [`alg_scope`].
+const ALG_CASES: &[&str] = &["budget_128_alg_cards"];
+
 /// The view a case is checked against.
 fn scope_for(case: &str) -> Scope {
     if MAP_CASES.contains(&case) {
         map_scope()
+    } else if ALG_CASES.contains(&case) {
+        alg_scope()
     } else if NET_CASES.contains(&case) {
         net_scope()
     } else if SURETY_CASES.contains(&case) {

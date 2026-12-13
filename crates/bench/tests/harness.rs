@@ -303,7 +303,7 @@ fn the_p1_budget_line_covers_every_input() {
     // `a_cut_run_is_no_verdict`).
     assert!(
         line.contains(
-            " inputs=11 planned_inputs=11 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
+            " inputs=12 planned_inputs=12 e2e_inputs=6 planned_e2e_inputs=6 calls=1 \
              planned_calls=500 "
         ),
         "{line}"
@@ -341,11 +341,11 @@ fn the_decision_curve_seals_each_size_and_counts_its_work() {
     );
 }
 
-/// The alarm's load with Sentries standing (S4's plan, step 2; decisions-log
-/// item 257): 24 Sentries a seat stand round the cores with an eight-card rote
-/// at every core, and on the hosted segment their cards fire. Without this,
-/// a sim change that left them dark or unread would let the alarm measure
-/// S2's load again and stay green.
+/// The load with Sentries standing (S4's plan, step 2; decisions-log item
+/// 257), the alarm's from S4's slice 1 to M5's close: 24 Sentries a seat
+/// stand round the cores with an eight-card rote at every core, and on the
+/// hosted segment their cards fire. Without this, a sim change that left
+/// them dark or unread would let the runs on it measure S2's load again.
 #[test]
 fn the_alarms_sentries_stand_and_fire() {
     use pharmakos_bench::g3::layout::{Quarters, SENTRIES_PER_SEAT};
@@ -394,6 +394,52 @@ fn the_alarms_sentries_stand_and_fire() {
     let provenance = pharmakos_bench::g3::provenance_notice(&report, "linux");
     assert!(
         provenance.contains("72 Sentries stand round the cores (machines "),
+        "{provenance}"
+    );
+}
+
+/// The alarm's load from M5's close (decisions-log item 334): the raids with
+/// Sentries standing and every gun on algs. Every seat holds every alg, every
+/// core and Sentry runs the alg cards, and the verdict names the load. The
+/// alarm itself refuses a verdict unless alg shots opened on an enemy over
+/// its eight minutes, which a short segment here does not reach.
+#[test]
+fn the_alarms_load_holds_every_alg() {
+    use pharmakos_bench::g3::layout::{Quarters, SENTRIES_PER_SEAT};
+    use pharmakos_bench::g3::segment::{self, GateLoad, SegmentPlan};
+    let root = workspace_root();
+    let report = segment::measure(
+        &root,
+        SegmentPlan {
+            seed: BENCH_SEED,
+            segment_ms: 2_000,
+            craters_per_second: 20,
+            probe_sight: false,
+            share: Quarters::FULL,
+            load: GateLoad::RAIDS_SENTRIES_ALGS,
+        },
+        None,
+    )
+    .expect("a measurement");
+    let p = &report.provenance;
+    let seats = usize::try_from(BENCH_SEATS).expect("seats");
+    let per_seat = usize::try_from(SENTRIES_PER_SEAT).expect("Sentries");
+    assert_eq!(p.licences, 5 * seats, "every seat holds every alg: {p:?}");
+    assert_eq!(p.sentries, per_seat * seats, "{p:?}");
+    assert_eq!(p.armed_cores, seats, "every core's gun is armed: {p:?}");
+    assert_eq!(p.settings_rows, 6, "the raids are aimed: {p:?}");
+    assert_eq!(
+        report.cards_fired_on_own, 0,
+        "an alg shot never opens on the seat's own"
+    );
+    let verdict = pharmakos_bench::g3::tick_verdict(&report, u128::MAX, u128::MAX, "linux");
+    assert!(
+        verdict.contains(", the raids launching, Sentries standing, every gun on algs: tick p99 "),
+        "{verdict}"
+    );
+    let provenance = pharmakos_bench::g3::provenance_notice(&report, "linux");
+    assert!(
+        provenance.contains("every gun on algs: every seat holds every alg (15 licences in all)"),
         "{provenance}"
     );
 }

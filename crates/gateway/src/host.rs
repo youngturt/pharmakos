@@ -688,7 +688,8 @@ impl Host {
                 | LayoutRefused::SettingsTwice { .. }
                 | LayoutRefused::BadSetting { .. }
                 | LayoutRefused::Structure { .. }
-                | LayoutRefused::Rote { .. } => Error::invalid(said!(
+                | LayoutRefused::Rote { .. }
+                | LayoutRefused::Licence { .. } => Error::invalid(said!(
                     "this match would not take the layout: {}",
                     crate::error::engine(&refused)
                 )),

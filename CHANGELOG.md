@@ -79,6 +79,10 @@ section collects what lands, and the next tag's own pull request renames it to t
   as that round ended. The recap now tells a power shortfall only when draw would outrun supply
   with every beacon lit, and otherwise says which beacons are dark and how much spare power
   relights them. Saves are format version 14; a version-13 save still loads.
+- **The performance alarms read every gun on algs** (decisions-log item 334): the 8-minute tick
+  alarm plays the raids against Sentries with every seat holding every alg and every gun on alg
+  cards, and fails unless those guns fire on the raiders; the verifier's time alarm adds an
+  at-budget case of alg cards.
 
 ## 0.4.0-m4
 

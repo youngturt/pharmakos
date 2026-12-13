@@ -15,8 +15,8 @@ pub(crate) use placement::Placement;
 
 use crate::math::fixed::Fx;
 use crate::runner::{
-    Layout, LayoutHome, LayoutMachine, LayoutMachines, LayoutMandateSettings, LayoutRefused,
-    LayoutSetting, LayoutSettings,
+    Layout, LayoutHome, LayoutLicenceRefused, LayoutMachine, LayoutMachines, LayoutMandateSettings,
+    LayoutRefused, LayoutSetting, LayoutSettings,
 };
 use crate::seams::MandateKind;
 use crate::tables::{BeaconId, SeatId, StructureKind, UnitKind};
@@ -36,8 +36,9 @@ use crate::tables::{BeaconId, SeatId, StructureKind, UnitKind};
 ///
 /// [`LayoutRefused`]'s world refusals: a seat this match has not got, a
 /// column with no ground to stand on, a share that cannot hold it, a
-/// settings row it cannot take ([`check_layout_settings`]), and a machine or a
-/// rote it cannot take ([`check_layout_machines`]).
+/// settings row it cannot take ([`check_layout_settings`]), a machine or a
+/// rote it cannot take ([`check_layout_machines`]), and a licence it cannot
+/// grant ([`check_layout_licences`]).
 pub(crate) fn place(
     mut view: Placement<'_>,
     layout: &Layout,
@@ -106,6 +107,7 @@ pub(crate) fn place(
     }
     let cores = cores_of(&view);
     let raised = check_layout_machines(&view, layout, machines, &cores)?;
+    check_layout_licences(seats, machines)?;
     let mut ids: Vec<BeaconId> = Vec::with_capacity(layout.beacons.len());
     for (index, (beacon, site)) in layout.beacons.iter().zip(sites).enumerate() {
         let id = view
@@ -125,20 +127,39 @@ pub(crate) fn place(
             }
         }
     }
+    place_machines(&mut view, layout, &ids, &cores, raised, machines)
+}
+
+/// Raise the layout's machines, install its rotes and grant its licences,
+/// every one checked against the world and the layout before the first row
+/// was written ([`check_layout_machines`], [`check_layout_licences`]).
+///
+/// # Errors
+///
+/// [`LayoutRefused::Structure`], [`LayoutRefused::Rote`] and
+/// [`LayoutRefused::Licence`], each a check that missed a case.
+fn place_machines(
+    view: &mut Placement<'_>,
+    layout: &Layout,
+    ids: &[BeaconId],
+    cores: &[(SeatId, BeaconId)],
+    raised: Vec<[Fx; 3]>,
+    machines: &LayoutMachines,
+) -> Result<(), LayoutRefused> {
     // The machines, every one checked above against the world and the
     // layout, so neither can refuse here: a refusal would be a check that
     // missed a case, said as the machine's own refusal.
     for (index, (structure, site)) in machines.structures.iter().zip(raised).enumerate() {
         let refused = |why| LayoutRefused::Structure { index, why };
-        let (seat, home) = resolve(layout, &ids, &cores, structure.home)
+        let (seat, home) = resolve(layout, ids, cores, structure.home)
             .ok_or(refused(LayoutMachine::NoSuchHome))?;
         view.raise_structure(seat, home, structure.kind, site, structure.facing)
             .ok_or(refused(LayoutMachine::NoRoom))?;
     }
     for (index, rote) in machines.rotes.iter().enumerate() {
         let refused = |why| LayoutRefused::Rote { index, why };
-        let (_, beacon) = resolve(layout, &ids, &cores, rote.at)
-            .ok_or(refused(LayoutMachine::NoSuchRoteBeacon))?;
+        let (_, beacon) =
+            resolve(layout, ids, cores, rote.at).ok_or(refused(LayoutMachine::NoSuchRoteBeacon))?;
         view.install_rote(beacon, rote.machine, &rote.cards)
             .map_err(|refusal| {
                 refused(match refusal {
@@ -147,6 +168,61 @@ pub(crate) fn place(
                     crate::rote::RoteRefusal::CheckOffTheGun => LayoutMachine::CheckOffTheGun,
                 })
             })?;
+    }
+    grant_licences(view, machines)
+}
+
+/// Grant every licence of `machines`, each checked by
+/// [`check_layout_licences`] before anything was placed: new to its seat, so
+/// none can refuse here, and a refusal would be a check that missed a case,
+/// said as the licence's own refusal.
+///
+/// # Errors
+///
+/// [`LayoutRefused::Licence`].
+fn grant_licences(
+    view: &mut Placement<'_>,
+    machines: &LayoutMachines,
+) -> Result<(), LayoutRefused> {
+    for (index, grant) in machines.licences.iter().enumerate() {
+        if !view.grant_licence(grant.seat, grant.licence) {
+            return Err(LayoutRefused::Licence {
+                index,
+                why: LayoutLicenceRefused::Twice,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Check every licence of `machines` against a match of `seats` seats before
+/// anything is placed: a seat it has, a licence this build awards
+/// ([`crate::licence::AWARDED`], the rows the licence table has room for),
+/// and none granted twice. A lobby world holds no licence
+/// ([`crate::world::World::is_laid_out`] reads the licence table, so a world
+/// that holds one is refused as not in the lobby before this runs), so a
+/// licence new to the list is new to its seat.
+///
+/// # Errors
+///
+/// [`LayoutRefused::Licence`].
+fn check_layout_licences(seats: u32, machines: &LayoutMachines) -> Result<(), LayoutRefused> {
+    for (index, grant) in machines.licences.iter().enumerate() {
+        let refused = |why| LayoutRefused::Licence { index, why };
+        if u32::from(grant.seat.raw()) >= seats {
+            return Err(refused(LayoutLicenceRefused::NoSuchSeat));
+        }
+        if !crate::licence::AWARDED.contains(&grant.licence) {
+            return Err(refused(LayoutLicenceRefused::NotAwarded));
+        }
+        if machines
+            .licences
+            .iter()
+            .take(index)
+            .any(|other| other == grant)
+        {
+            return Err(refused(LayoutLicenceRefused::Twice));
+        }
     }
     Ok(())
 }
@@ -299,6 +375,15 @@ fn check_layout_rotes(
         }
         if rote.cards.is_empty() || rote.cards.len() > crate::rote::MAX_ROTE_CARDS {
             return Err(refused(LayoutMachine::CardCount));
+        }
+        // The check `World::install_rote` makes, made here before anything
+        // is placed, so an install never refuses after the beacons are.
+        let unfit = rote.cards.iter().any(|card| match card.act {
+            crate::rote::Act::Fire(shot) => !shot.fits(rote.machine, view.rules()),
+            crate::rote::Act::HoldFire | crate::rote::Act::Mark => false,
+        });
+        if unfit {
+            return Err(refused(LayoutMachine::CheckOffTheGun));
         }
         if machines
             .rotes
