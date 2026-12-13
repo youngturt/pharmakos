@@ -22,14 +22,17 @@
 //! * `g3_budget_segment`, the segment alone and the one report line
 //!   `cargo xtask g3-budget` reads (S2's plan, E18): the CI alarm, which from
 //!   S4's slice 1 plays S2's load with Sentries standing round every core
-//!   (`GateLoad::S2_SENTRIES`; S4's plan, step 2);
+//!   (`GateLoad::S2_SENTRIES`; S4's plan, step 2), and from M5's close with
+//!   every gun on algs (`GateLoad::S2_SENTRIES_ALGS`; `study.md` section 7,
+//!   decisions-log item 334);
 //! * `g3_power_sweep`, the power sweep for `tune2`'s power rows (items 65 and
 //!   91), six more segments: run by hand with the certifying runs, never in CI;
 //! * `g3_raids_segments`, S3's two loads (S3's plan, E13 and E24's test (c))
 //!   and S4's: the gate's layout with its Attack beacons launching, then the
 //!   same with every seat's playbook at the size budget, then the raids with
-//!   Sentries standing (S4's plan, step 2), three more segments: run by hand
-//!   with the certifying runs beside S2's certified figure, never in CI.
+//!   Sentries standing (S4's plan, step 2), then those with every gun on algs
+//!   (decisions-log item 334), four more segments: run by hand with the
+//!   certifying runs beside S2's certified figure, never in CI.
 //!
 //! ```sh
 //! cargo test --release -p pharmakos-bench --test g3_real -- --ignored --nocapture \
@@ -232,7 +235,7 @@ fn g3_budget_segment() {
     let root = workspace_root();
     let os = std::env::consts::OS;
     println!();
-    match gate_segment(&root, GateLoad::S2_SENTRIES) {
+    match gate_segment(&root, GateLoad::S2_SENTRIES_ALGS) {
         Ok(report) => {
             println!("{}", g3::provenance_notice(&report, os));
             match g3::tick_notice(&report, provenance::Role::Alarm, os) {
@@ -338,11 +341,12 @@ fn g3_raids_segments() {
         Ok(certify) => certify,
         Err(error) => panic!("{error}"),
     };
-    let mut reports = Vec::with_capacity(3);
+    let mut reports = Vec::with_capacity(4);
     for load in [
         GateLoad::RAIDS,
         GateLoad::RAIDS_AT_B,
         GateLoad::RAIDS_SENTRIES,
+        GateLoad::RAIDS_SENTRIES_ALGS,
     ] {
         match segment::measure(
             &root,

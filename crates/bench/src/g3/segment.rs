@@ -91,6 +91,13 @@ pub struct GateLoad {
     /// Whether [`layout::sentry_machines`]' Sentries stand round every core
     /// with their rotes installed (S4's plan, step 2).
     pub sentries: bool,
+    /// Whether every gun runs on algs (M5's close, `study.md` section 7:
+    /// "G3′-real's alarm ... must hold with every gun on algs"; decisions-log
+    /// item 334): every seat holds every alg from the start
+    /// ([`layout::every_alg`]), its core is vouched by the Home vouched
+    /// setting so the alg cards' grade is in force at it, and every
+    /// Sentry's rote and every core gun's is [`layout::alg_cards`].
+    pub algs: bool,
 }
 
 impl GateLoad {
@@ -100,6 +107,7 @@ impl GateLoad {
         raids: false,
         sealed: Sealed::BudgetCase,
         sentries: false,
+        algs: false,
     };
 
     /// S2's load with Sentries standing round every core (S4's plan, step 2):
@@ -109,12 +117,20 @@ impl GateLoad {
         ..GateLoad::S2
     };
 
+    /// [`GateLoad::S2_SENTRIES`] with every gun on algs: what G3′-real's
+    /// alarm plays from M5's close (decisions-log item 334).
+    pub const S2_SENTRIES_ALGS: GateLoad = GateLoad {
+        algs: true,
+        ..GateLoad::S2_SENTRIES
+    };
+
     /// The load with raids (E13), `budget_128` sealed: what `cert3` re-runs
     /// beside S2's certified figure.
     pub const RAIDS: GateLoad = GateLoad {
         raids: true,
         sealed: Sealed::BudgetCase,
         sentries: false,
+        algs: false,
     };
 
     /// The load with raids and Sentries standing: the raiders launch into the
@@ -124,6 +140,15 @@ impl GateLoad {
         ..GateLoad::RAIDS
     };
 
+    /// [`GateLoad::RAIDS_SENTRIES`] with every gun on algs: the raiders walk
+    /// into holdings whose guns read `stranger_in_holding` and hold every
+    /// shot to a clear line, the heaviest of the alg cards' reads
+    /// (decisions-log item 334).
+    pub const RAIDS_SENTRIES_ALGS: GateLoad = GateLoad {
+        algs: true,
+        ..GateLoad::RAIDS_SENTRIES
+    };
+
     /// The load with raids and every seat's playbook at the size budget,
     /// E24's test (c): [`Shape::FullEval`], whose handlers a decision
     /// evaluates in full and whose route steps walk the commander.
@@ -131,6 +156,7 @@ impl GateLoad {
         raids: true,
         sealed: Sealed::Shape(Shape::FullEval),
         sentries: false,
+        algs: false,
     };
 }
 
@@ -188,9 +214,13 @@ pub struct Provenance {
     /// The cards those rotes hold, all together.
     pub rote_cards: usize,
     /// The cores whose gun the load armed with the basic rote
-    /// ([`layout::armed_cores`]): every seat's, in every load. The machines'
-    /// fingerprint covers their rotes too.
+    /// ([`layout::armed_cores`]), or with [`layout::alg_cards`] under a load
+    /// on algs: every seat's, in every load. The machines' fingerprint covers
+    /// their rotes too.
     pub armed_cores: usize,
+    /// The licences the layout granted ([`layout::every_alg`]): none but
+    /// under a load on algs. The machines' fingerprint covers them.
+    pub licences: usize,
 }
 
 /// One phase's sample over the segment.
@@ -759,7 +789,12 @@ pub fn open_gate(
         rules: &bench.rules,
         playbook: &playbook,
     };
-    let host = hosted::open_host(&opening)?;
+    let first_round = if gate.algs {
+        Some(pharmakos_sim::holdfast::FirstRound::HomeVouched)
+    } else {
+        None
+    };
+    let host = hosted::open_host_with(&opening, first_round)?;
     let layout = layout::layout_at(host.world(), share)?;
     let stream = CraterStream::new(seed, craters_per_second, &layout, host.world())?;
     let settings = if gate.raids {
@@ -768,14 +803,26 @@ pub fn open_gate(
         Vec::new()
     };
     let sentries = if gate.sentries {
-        layout::sentry_machines(host.world(), &layout)?
+        let standing = layout::sentry_machines(host.world(), &layout)?;
+        if gate.algs {
+            layout::on_algs(standing)
+        } else {
+            standing
+        }
     } else {
         LayoutMachines::default()
     };
-    let armed = layout::armed_cores(host.world())?;
+    let armed = if gate.algs {
+        layout::cores_on_algs(host.world())?
+    } else {
+        layout::armed_cores(host.world())?
+    };
     let armed_cores = armed.len();
     let mut machines = sentries.clone();
     machines.rotes.extend(armed);
+    if gate.algs {
+        machines.licences = layout::every_alg(host.world())?;
+    }
     let Opened {
         surface,
         units_per_seat,
@@ -810,6 +857,7 @@ pub fn open_gate(
             machines_digest: layout::machines_digest(&machines)?,
             rote_cards: sentries.rotes.iter().map(|rote| rote.cards.len()).sum(),
             armed_cores,
+            licences: machines.licences.len(),
         },
         repath_cap: bench.rules.repath_cap_per_tick(),
     })

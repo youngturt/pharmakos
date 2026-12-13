@@ -46,10 +46,13 @@
 //! adds every seat's playbook at the size budget (E24's test (c)). From S4's
 //! slice 1, [`segment::GateLoad::S2_SENTRIES`] and
 //! [`segment::GateLoad::RAIDS_SENTRIES`] stand 24 Sentries round every core
-//! with their rotes installed (S4's plan, step 2; decisions-log item 257): the
-//! alarm plays the first, and the certifying runs re-run the raids, the raids at
-//! the size budget and the raids with Sentries on the owner's machine beside
-//! S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
+//! with their rotes installed (S4's plan, step 2; decisions-log item 257),
+//! and from M5's close [`segment::GateLoad::S2_SENTRIES_ALGS`] and
+//! [`segment::GateLoad::RAIDS_SENTRIES_ALGS`] put every gun on algs
+//! (`study.md` section 7; decisions-log item 334): the alarm plays the
+//! first on algs, and the certifying runs re-run the raids, the raids at the
+//! size budget, the raids with Sentries and the raids with Sentries on algs
+//! on the owner's machine beside S2's certified figure. Build still builds nothing in any of them. The repath cap bounds what a launched
 //! force's walk adds to Pathing, and the footing query, which Build's
 //! structures lengthen, is also measured over full tables on a world of the
 //! bench's own ([`support::footing_at_room`]). Every notice names the seed,
@@ -158,9 +161,22 @@ pub fn provenance_notice(report: &SegmentReport, os: &str) -> String {
     )
 }
 
-/// What the provenance says of the Sentries (S4's plan, step 2).
+/// What the provenance says of the Sentries (S4's plan, step 2), and of the
+/// algs, under a load on them (decisions-log item 334).
 fn sentries(report: &SegmentReport) -> String {
     let p = &report.provenance;
+    let algs = if p.load.algs {
+        format!(
+            "; every gun on algs: every seat holds every alg ({} licences in all), its core \
+             vouched by the Home vouched setting, and every Sentry's rote and every core gun's \
+             is {} cards reading `stranger_in_holding` and the unanswered reading by turns, each \
+             shot held to a clear line and taken furthest from the seat's own",
+            p.licences,
+            layout::alg_cards(true).len(),
+        )
+    } else {
+        String::new()
+    };
     if p.load.sentries {
         format!(
             "{} Sentries stand round the cores (machines {}), each facing away from its own, with \
@@ -176,9 +192,9 @@ fn sentries(report: &SegmentReport) -> String {
             report.cards_fired_on_own,
             report.cards_fired_on_enemy,
             report.sentries_at_end,
-        )
+        ) + &algs
     } else {
-        "no Sentry stands".to_owned()
+        format!("no Sentry stands{algs}")
     }
 }
 
@@ -249,12 +265,17 @@ pub fn tick_verdict(
         report.provenance.load.sealed.name(),
         match (
             report.provenance.load.raids,
-            report.provenance.load.sentries
+            report.provenance.load.sentries,
+            report.provenance.load.algs
         ) {
-            (true, true) => ", the raids launching, Sentries standing",
-            (true, false) => ", the raids launching",
-            (false, true) => ", Sentries standing",
-            (false, false) => "",
+            (true, true, true) => ", the raids launching, Sentries standing, every gun on algs",
+            (true, true, false) => ", the raids launching, Sentries standing",
+            (true, false, true) => ", the raids launching, every gun on algs",
+            (true, false, false) => ", the raids launching",
+            (false, true, true) => ", Sentries standing, every gun on algs",
+            (false, true, false) => ", Sentries standing",
+            (false, false, true) => ", every gun on algs",
+            (false, false, false) => "",
         },
         ms(report.tick.p99_ns),
         ms(p99_bar_ns),

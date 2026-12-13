@@ -15,10 +15,11 @@
     reason = "clippy.toml sets allow-expect-in-tests and allow-unwrap-in-tests, but that configuration only recognises #[test] functions and #[cfg(test)] modules — not an integration test's helper functions. A panic is this file's failure report."
 )]
 
+use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::rote::{Act, Card, MAX_ROTE_CARDS, Reading};
 use pharmakos_sim::runner::{
-    Layout, LayoutBeacon, LayoutHome, LayoutMachine, LayoutMachines, LayoutRefused, LayoutRote,
-    LayoutStructure,
+    Layout, LayoutBeacon, LayoutHome, LayoutLicence, LayoutLicenceRefused, LayoutMachine,
+    LayoutMachines, LayoutRefused, LayoutRote, LayoutStructure,
 };
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::tables::{BeaconId, QuarterTurns, SeatId, StructureKind, UnitKind};
@@ -93,6 +94,14 @@ fn sentry(layout: &Layout, dx: i32, dy: i32, facing: u32) -> LayoutStructure {
     }
 }
 
+/// Machines that raise `structures` and install and grant nothing.
+fn raising(structures: Vec<LayoutStructure>) -> LayoutMachines {
+    LayoutMachines {
+        structures,
+        ..LayoutMachines::default()
+    }
+}
+
 /// A full rote of the basic card, at the layout's beacon.
 fn rote(cards: usize) -> LayoutRote {
     LayoutRote {
@@ -139,6 +148,7 @@ fn the_machines_stand_finished_facing_as_asked_with_their_rote() {
     let mut runner = runner();
     let layout = layout(runner.world());
     let machines = LayoutMachines {
+        licences: vec![],
         structures: vec![sentry(&layout, 2, 0, 1), sentry(&layout, 0, 2, 2)],
         rotes: vec![rote(MAX_ROTE_CARDS)],
     };
@@ -200,6 +210,7 @@ fn a_machine_and_a_rote_go_home_to_a_seats_core() {
         BeaconId::new(beacons.ids()[row])
     };
     let machines = LayoutMachines {
+        licences: vec![],
         structures: vec![LayoutStructure {
             home: LayoutHome::Core(SeatId::new(1)),
             kind: StructureKind::Sentry,
@@ -233,13 +244,10 @@ fn a_machine_and_a_rote_go_home_to_a_seats_core() {
     let mut other = runner();
     for (machines, refusal) in [
         (
-            LayoutMachines {
-                structures: vec![LayoutStructure {
-                    home: LayoutHome::Core(SeatId::new(5)),
-                    ..machines.structures[0]
-                }],
-                rotes: vec![],
-            },
+            raising(vec![LayoutStructure {
+                home: LayoutHome::Core(SeatId::new(5)),
+                ..machines.structures[0]
+            }]),
             LayoutRefused::Structure {
                 index: 0,
                 why: LayoutMachine::NoSuchHome,
@@ -247,6 +255,7 @@ fn a_machine_and_a_rote_go_home_to_a_seats_core() {
         ),
         (
             LayoutMachines {
+                licences: vec![],
                 structures: vec![],
                 rotes: vec![LayoutRote {
                     at: LayoutHome::Core(SeatId::new(5)),
@@ -272,15 +281,12 @@ fn a_machine_and_a_rote_go_home_to_a_seats_core() {
 fn a_layout_of_machines_alone_is_placed_once() {
     let mut lobby = runner();
     let [x, y] = core(lobby.world(), 0);
-    let machines = LayoutMachines {
-        structures: vec![LayoutStructure {
-            home: LayoutHome::Core(SeatId::new(0)),
-            kind: StructureKind::Sentry,
-            column: [x + 3, y],
-            facing: QuarterTurns::new(0).expect("north"),
-        }],
-        rotes: vec![],
-    };
+    let machines = raising(vec![LayoutStructure {
+        home: LayoutHome::Core(SeatId::new(0)),
+        kind: StructureKind::Sentry,
+        column: [x + 3, y],
+        facing: QuarterTurns::new(0).expect("north"),
+    }]);
     let empty = Layout::default();
     assert!(!lobby.world().is_laid_out());
     lobby
@@ -317,10 +323,7 @@ fn refusal_cases(
     let structure = |edit: &dyn Fn(&mut LayoutStructure)| {
         let mut one = sentry(layout, 2, 0, 0);
         edit(&mut one);
-        LayoutMachines {
-            structures: vec![one],
-            rotes: vec![],
-        }
+        raising(vec![one])
     };
     let crowd: Vec<LayoutStructure> = (-4..=4)
         .flat_map(|dy| (-4..=4).map(move |dx| (dx, dy)))
@@ -371,10 +374,7 @@ fn refusal_cases(
         ),
         (
             "an earlier machine's column",
-            LayoutMachines {
-                structures: vec![sentry(layout, 2, 0, 0), sentry(layout, 2, 0, 1)],
-                rotes: vec![],
-            },
+            raising(vec![sentry(layout, 2, 0, 0), sentry(layout, 2, 0, 1)]),
             LayoutRefused::Structure {
                 index: 1,
                 why: LayoutMachine::ColumnTaken,
@@ -382,10 +382,7 @@ fn refusal_cases(
         ),
         (
             "a seat's share of the structures overrun",
-            LayoutMachines {
-                structures: crowd,
-                rotes: vec![],
-            },
+            raising(crowd),
             LayoutRefused::Structure {
                 index: STRUCTURE_SHARE - runner_structures_of_seat_0(world),
                 why: LayoutMachine::NoRoom,
@@ -393,19 +390,16 @@ fn refusal_cases(
         ),
         (
             "a second Spire at one home",
-            LayoutMachines {
-                structures: vec![
-                    LayoutStructure {
-                        kind: StructureKind::ResonanceSpire,
-                        ..sentry(layout, 2, 0, 0)
-                    },
-                    LayoutStructure {
-                        kind: StructureKind::ResonanceSpire,
-                        ..sentry(layout, 0, 2, 0)
-                    },
-                ],
-                rotes: vec![],
-            },
+            raising(vec![
+                LayoutStructure {
+                    kind: StructureKind::ResonanceSpire,
+                    ..sentry(layout, 2, 0, 0)
+                },
+                LayoutStructure {
+                    kind: StructureKind::ResonanceSpire,
+                    ..sentry(layout, 0, 2, 0)
+                },
+            ]),
             LayoutRefused::Structure {
                 index: 1,
                 why: LayoutMachine::SpireTwice,
@@ -421,6 +415,7 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
         (
             "a rote at a beacon the layout has not got",
             LayoutMachines {
+                licences: vec![],
                 structures: vec![],
                 rotes: vec![LayoutRote {
                     at: LayoutHome::Laid(1),
@@ -435,6 +430,7 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
         (
             "a rote of no card",
             LayoutMachines {
+                licences: vec![],
                 structures: vec![],
                 rotes: vec![rote(0)],
             },
@@ -446,6 +442,7 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
         (
             "a rote past the most cards",
             LayoutMachines {
+                licences: vec![],
                 structures: vec![],
                 rotes: vec![rote(MAX_ROTE_CARDS + 1)],
             },
@@ -457,6 +454,7 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
         (
             "two rotes for one beacon and kind",
             LayoutMachines {
+                licences: vec![],
                 structures: vec![],
                 rotes: vec![rote(1), rote(2)],
             },
@@ -468,12 +466,115 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
     ]
 }
 
+/// A licence row of `seat`'s.
+fn grant(seat: u8, licence: Licence) -> LayoutLicence {
+    LayoutLicence {
+        seat: SeatId::new(seat),
+        licence,
+    }
+}
+
+/// The licences of the layout's machines the world refuses (decisions-log
+/// item 334), each before anything is placed.
+fn licence_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
+    let only = |licences: Vec<LayoutLicence>| LayoutMachines {
+        licences,
+        ..LayoutMachines::default()
+    };
+    vec![
+        (
+            "a licence of a seat the match has not got",
+            only(vec![grant(0, Licence::Arming), grant(5, Licence::Arming)]),
+            LayoutRefused::Licence {
+                index: 1,
+                why: LayoutLicenceRefused::NoSuchSeat,
+            },
+        ),
+        (
+            "the unspecified licence",
+            only(vec![grant(0, Licence::Unspecified)]),
+            LayoutRefused::Licence {
+                index: 0,
+                why: LayoutLicenceRefused::NotAwarded,
+            },
+        ),
+        (
+            "one licence granted twice",
+            only(vec![
+                grant(0, Licence::ClearLine),
+                grant(1, Licence::ClearLine),
+                grant(0, Licence::ClearLine),
+            ]),
+            LayoutRefused::Licence {
+                index: 2,
+                why: LayoutLicenceRefused::Twice,
+            },
+        ),
+    ]
+}
+
+/// A layout's licences are held from round 1, by the seats they name and no
+/// other, and the alg lock reads them as it reads a Ledger's grant: a card
+/// naming an alg the seat now holds may run at a Stake whose grade allows it
+/// (decisions-log item 334, the G3′ alarm "with every gun on algs").
+#[test]
+fn a_layouts_licences_are_held_from_the_first_round() {
+    use pharmakos_sim::holdfast::Grade;
+    use pharmakos_sim::rote::{Algs, Check, Chooser, Locked, Machine, Shot, lock};
+    let mut runner = runner();
+    let layout = layout(runner.world());
+    let before = runner.world().state_hash();
+    let machines = LayoutMachines {
+        licences: vec![
+            grant(0, Licence::Arming),
+            grant(0, Licence::ClearLine),
+            grant(0, Licence::TargetChoice),
+        ],
+        ..LayoutMachines::default()
+    };
+    runner
+        .seed_layout_with_machines(&layout, &[], &machines)
+        .unwrap_or_else(|refused| panic!("{refused}"));
+    let world = runner.world();
+    let rows = world.licences().rows();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(
+        rows.iter().all(|row| row.seat == 0 && row.round == 1),
+        "{rows:?}"
+    );
+    assert!(world.licences().holds(SeatId::new(0), Licence::ClearLine));
+    assert!(!world.licences().holds(SeatId::new(1), Licence::ClearLine));
+    assert_ne!(
+        world.state_hash(),
+        before,
+        "the licence table is hashed state"
+    );
+    let card = Card {
+        when: Reading::StrangerInHolding,
+        act: Act::Fire(Shot {
+            check: Check::ClearLine,
+            choose: Chooser::FurthestFromOwn,
+        }),
+    };
+    let held = |seat: u8| Algs::of_licences(world.licences().held_by(SeatId::new(seat)));
+    let sentry = Machine::Structure(StructureKind::Sentry);
+    assert_eq!(lock(sentry, card, Grade::Vouched, held(0)), Ok(()));
+    assert!(
+        matches!(
+            lock(sentry, card, Grade::Vouched, held(1)),
+            Err(Locked::Alg(_))
+        ),
+        "seat 1 holds no alg"
+    );
+}
+
 #[test]
 fn a_machine_or_rote_the_world_cannot_take_is_refused_and_places_nothing() {
     let world = runner();
     let layout = layout(world.world());
     let mut cases = refusal_cases(&world, &layout);
     cases.extend(rote_refusal_cases());
+    cases.extend(licence_refusal_cases());
     for (what, machines, refusal) in cases {
         let mut runner = runner();
         let before = state(&runner);

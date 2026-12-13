@@ -148,6 +148,16 @@ impl<'w> Placement<'w> {
         self.world.install_rote(beacon, machine, cards)
     }
 
+    /// Grant `seat` `licence` as held from round 1, the lobby's round: `false`
+    /// when the seat holds it already or the table names no such licence.
+    pub(crate) fn grant_licence(
+        &mut self,
+        seat: SeatId,
+        licence: pharmakos_proto::gp::v1::Licence,
+    ) -> bool {
+        self.world.licences_mut().award(seat, licence, 1)
+    }
+
     /// Fabricate a unit at a beacon, as a factory does.
     pub(crate) fn fabricate(
         &mut self,

@@ -135,6 +135,18 @@ listed here is meant to be refused:
   Sentries case it carries one `E0422` warning (a target on the beacon's own
   column waits) and `W0602`/`W0603` for the draw, and lists the first four of
   `W0710`, `W0711` and `W0713`, the rest counted in `left_out`.
+* `budget_128_alg_cards` — M5's card-heavy case on the algs (decisions-log
+  item 334; `docs/design/study.md`, section 7's "P1 with every gun on algs"):
+  `budget_128_gun_cards`' fourteen visits on the size budget's 128 units, each
+  rote `<machine>.algs`, with every card on an alg: the cards alternate the
+  arming reading (`stranger_in_holding`) and an unanswered contact in the
+  gun's reach, and each fires held to a clear line (the autocannon's) or a
+  clear blast (the mortar's) at the contact furthest from the seat's own.
+  Verified with every alg held (`alg_scope` in `crates/verifier/tests/verifier.rs`),
+  so no card is refused for an alg the seat lacks. A card on an alg needs a
+  Vouched Stake and `b_01` is not vouched, so every install warns `W0504`.
+  Against the map: `W0710`, `W0711` and two `W0713`, and the `I0003` and
+  `W0504` lines past four counted in `left_out`.
 * `budget_128_gun_cards` — M3's card-heavy case for guns, the gun twin of
   `budget_128_cards`: fourteen visits to `b_01`, all on the size budget's 128
   units. The first adds an autocannon at 62, 1, 55 and a mortar at 64, 1, 55
