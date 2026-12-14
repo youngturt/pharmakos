@@ -319,10 +319,10 @@ interview before S4's second half was planned, and the owner answered it on 2026
 grammar at three clocks, the shipped ladder at built-in seats now and the player's own doctrine
 there from S5 (decisions-log item 290 (1) to (3)). Section 8 plans it.
 
-**In S4's second half** the owner is asked: a sleeper's effects, what wakes it and what each
-side is told of it, before `tamp0`'s sleeper vocabulary merges (item 290 (13)); the sensing batch,
-before M7; the radio batch, with its two proposals, before M8; and each milestone's tag (section
-8.2). Answered:
+**In S4's second half** the owner is asked: what the screen shows during a Push, before `sense4`, and
+what M7's design note finds is theirs, before `sense0` (item 337); the radio batch, with its two
+proposals, before M8; and each milestone's tag (section 8.2). Answered: the rest of the sensing
+batch (item 337); sleepers and seeding wait for S5, with the questions on them (item 336);
 tampering as a milestone of its own, M6, apart from radio (decisions-log item 309 (2)); the
 mortar's check against a splash that holds an own asset (item 301); a guarantor may be
 commissioned (item 309 (3)); whether a built-in seat's sealed orders may be read after a match is
@@ -379,8 +379,8 @@ matches. **M4** gives the player their own Steward: it drafts the round's orders
 naming the card behind each part, the editor opens on the draft, the player edits the Steward in
 the rule list and seals; surety lands beside it. **M5** is research (`study`): the Proving House,
 proof and the two lines of algs. **M6** is tampering, a milestone of its own (item 309 (2); section
-8.8): a commander's hand strips, plants a sleeper or seeds, a Stake falls in doubt, and its own
-commander scans it. **M7** makes each machine sense for itself (line of sight, fog, rule A, the
+8.8): a commander's hand strips a machine or a whole Stake, the Stake falls in doubt, and its own
+commander scans it; sleepers and seeding wait for S5 (item 336). **M7** makes each machine sense for itself (line of sight, fog, rule A, the
 scouts' routing), and **M8** brings radio and the trust phase, closing S4. The award fund and the symmetric three-way generator move to S5 (item 290
 (3)).
 
@@ -401,9 +401,9 @@ is the carry-in, which has no tag of its own.
 | Every gun on cards (`gun1`) | the player's draft (`draft1`) | Until every gun runs cards, holdfast governs only the Sentry (section 9, weak point 1); a draft that teaches vouching before vouching matters teaches the wrong lesson. |
 | The Ledger's danger areas (`gun2`) | Easy's traffic rule (`site`) | One definition of "may fire on its own" (`may_fire_on_its_own` and `spares` in `crates/verifier/src/arc.rs`, item 280), served through the vocabulary. Easy read every arc warning as a Sentry's (`arc_warning` and `arc_checked` in `crates/operator/src/easy.rs`) until `site`, which reads a warning as the Sentry's only on the Sentry's own step, and each other warning's gun by its map reference, the gun's voxel (decisions-log items 305 (9) and 308 (4)). |
 | Every gun on cards (`gun1`), the lock function's alg arm | research (M5) | Clear blast is a mortar's alg and clear line a direct-fire gun's; the alg lock has nothing to unlock until guns read cards (`study.md` section 3.1). |
-| M4's plays and M5's House and algs | tampering (M6) | A sleeper needs an alg held; a log anomaly needs a House; the scan and the tamper row are plays the Steward drafts; the attack is measured against a defence already built (item 290 (10)). Tampering is a milestone of its own, as the owner ruled (item 309 (2); section 8.8). |
-| The owner's revisit of a sleeper's effects, what wakes it and what each side is told (item 290 (13)) | the sleeper vocabulary's merge in `tamp0` | Held for the owner (`study.md` section 9). |
-| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. |
+| M4's plays and M5's House | tampering (M6) | A log anomaly needs a House; the scan and the tamper row are plays the Steward drafts; the attack is measured against a defence already built (item 290 (10)). Tampering is a milestone of its own, as the owner ruled (item 309 (2); section 8.8). |
+| The owner's revisit of a sleeper's effects, what wakes it and what each side is told (item 290 (13)) | sleepers and seeding, in S5 | The owner moved both acts to S5 (item 336); M6 waits on neither (`study.md` section 9). |
+| The sensing design batch | M7's contract (`sense0`) | What a seat knows against what a machine knows, and what the player's map shows, are owner-facing rules. Answered but for the Push view (item 337); the design note it asks for comes before `sense0`. |
 | Local sensing (M7) and the kin tag (M5) | radio (M8) | Radio carries marked contacts, which mean something only when machines sense for themselves (`holdfast.md` section 18); a kin tag is an emission an enemy listener could hear. |
 | Surety (`sur1`) | radio (M8) | Surety's price on radio stands until the radio batch rules (`holdfast.md` section 7). |
 | The radio batch (`holdfast.md` section 20, item 3) | M8's contract (`radio0`) | Lapsed, Outcast, false reports, static and casting out one's own Stake are the owner's. |
@@ -423,9 +423,10 @@ M4  draft0 ─► stew0 ─► sur0 (the milestone's three contract pull request
     sur0 (with sur1) ─► sur2 ─► sur3 ─► sur4;  ladder2                       ─► tag v0.4.0-m4
 M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ──────────────────────┬► study3 (Easy, library)
                                  └► study4a (gateway) ─► study4b (client) ┘  ─► tag v0.4.0-m5
-M6  tamp0 ─► tamp1 ─┬► tamp2 (Ledger) ┬► tamp3 (Easy, sapper)
-    [sleepers revisited] └► tamp4 (client) ┘                                 ─► tag v0.4.0-m6
-M7  [sensing batch] ─► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
+M6  tamp0 ─► tamp1 ─► tamp1m ─┬► tamp2 (Ledger) ─► tamp3 (Easy, sapper) ──┐
+                              └► tamp4a (gateway) ─► tamp4b (client) ─────┴─► tag v0.4.0-m6
+    relight (the grid; on its own)
+M7  [design note] ───► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
                                          └► sense4 (client)  ┘               ─► tag v0.4.0-m7
 M8  [radio batch] ─► radio0 ─► radio1 ─┬► radio2 (Ledger) ┬► radio3 (Easy)
                                        ├► p7 (bench)      └► radio4 (client)
@@ -449,7 +450,7 @@ library, the client), because every proto change regenerates the one generated t
 request, never in a later lane: `doc2`'s fields are in `doc0`. M4's three merge in the order
 `draft0`, `stew0`, `sur0`. M5 is sliced by item 313 (1)'s rule instead (decisions-log item
 324 (1)): each of its lanes declares on the wire what it builds, so `study0` carries the
-House's wire and `study1k` and `study2` their own.
+House's wire and `study1k` and `study2` their own. M6 is sliced the same way (section 8.8).
 
 **Each milestone ends playable and is tagged on the owner's word** (AGENTS.md section 9,
 "Versions and tags"), with a version pull request (two reviews, `xtask/**`) and a `-dev` pull
@@ -653,30 +654,36 @@ match in eight, so attacking is not made pointless. Nothing is tuned on them.
 
 **Ruled by the owner** (decisions-log item 309 (2)): tampering is built as a milestone of its
 own, M6, apart from the radio batch, with its own harness measurement (section 7). Strip, plant
-and seed leave the place point 37 left them (S4's close) and point 63's batch (radio); beacon
+and seed left the place point 37 left them (S4's close) and point 63's batch (radio); beacon
 capture and turning stay placed at S4's close (item 290 (11)). The main session proposed it in
-item 290 (10), and (16) held it for the owner. The sleeper's draft
-still comes back to the owner before `tamp0`'s sleeper vocabulary merges (item 290 (13)).
+item 290 (10), and (16) held it for the owner. **Sleepers and seeding wait for S5** (the owner's
+answer, item 336), and with them every row, event, refusal and reading that names one: M6 adds no
+`tamper.sleeper_ms`, `tamper.seed_ms`, `scan.per_sleeper_ms` or `scan.purge_ms`, and no `sleeper`
+or `seed` column.
 
-**Goal.** `study.md` sections 3.4 to 3.8 and 4 built: the `tamper` row, performed by a commander
-only, and its acts (strip a machine, plant a sleeper, strip the Stake, seed); the work clock, its
-length fixed at the act's first tick; the log anomaly and a hand seen at work as marks against a
-Stake; doubt, with its marked contacts unconfirmed; the scan's depth (item 290 (10) to (13)). No
-act makes anything answer to the toucher's seat (item 290 (11)). No Lapsed key-core is needed.
+**Sliced by item 313 (1)'s rule**, as M5 was: each lane declares on the wire what it builds and
+carries the seal's refusals of what it declares, so no word loads before the sim serves it.
+
+**Goal.** `study.md` sections 3.4, 3.5, 3.7, 3.8 and 4 built, less what they say of sleepers and
+seeding: the `tamper` row, performed by a commander only, and its two acts (strip a machine, strip
+the Stake); the work clock, its length fixed at the act's first tick; the log anomaly and a hand
+seen at work as marks against a Stake; doubt, with its marked contacts unconfirmed; the scan's
+depth (item 290 (10) to (12)). No act makes anything answer to the toucher's seat (item 290 (11)).
+No Lapsed key-core is needed.
 
 | Lane | What and where | Reviews |
 |---|---|---|
-| `tamp0` the contract | the `tamper` row and its acts, carried on an interface step at an enemy Stake whose walk ends within reach of the named column or key-core (a visit may name an enemy beacon only to carry `tamper` rows, `study.md` section 3.5); the sleeper vocabulary; the scan's depth rows (`scan.per_sleeper_ms`, `scan.per_stripped_ms`, `scan.purge_ms`) and the tamper rows (`tamper.*`), each loaded only as a positive whole number of ticks; the events `marked_against` (its causes: a hand seen, a log anomaly), `tamper_done`, `tamper_broken`, `stake_in_doubt`, `stake_scanned` at the end | two (proto, rules, the event vocabulary) |
-| `tamp1` the sim | the work clock, strip, sleeper, seed, the log anomaly, doubt, unconfirmed marked contacts (`crates/sim/src/marks.rs`), the scan's depth | two (determinism code, the save format) |
-| `tamp2` the Ledger | the refusals and warnings of `study.md` section 4 for both sides (a `tamper` row on anything but a commander, on the seat's own Stake, or for an alg not held; any other row on a visit to an enemy Stake; a scan at another seat's Stake; the toucher's warning for a commander inside the arc or danger area of an enemy gun the seat has seen, never read from the enemy's rote, as W0712 is for a Keybearer's legs) | two (report goldens) |
-| `tamp3` Easy and the ladder | Easy scans a Stake in doubt when its route passes and never tampers; the `sapper` rung | two (`library/**`; nightly and arena results) |
-| `tamp4` the client | the commander's stand drawn with its clock, the doubt badge, unconfirmed contacts drawn apart, the scan's findings | two |
+| `tamp0` the strips | wire, rules, sim and seal together, as `study0` was: the `tamper` row and its two acts, carried on an interface step at an enemy Stake whose walk ends within reach of the named column or key-core (a visit may name an enemy beacon only to carry `tamper` rows, `study.md` section 3.5; whether one step may carry several is settled here and said in the proto); `tamper.strip_machine_ms`, and `tamper.strip_core_ms` as three values by grade (Unkeyed, Vouched, Commissioned), each loaded only as a positive whole number of ticks; the work clock, whose length is fixed when the act starts, where a press's is fixed today when the playbook is compiled (the lane says whether the visit's hashed end tick in `PlanState` holds it or a new column must); the events `tamper_done` and `tamper_broken`; the refusals (a `tamper` row on anything but a commander, or on the seat's own Stake; any other row on a visit to an enemy Stake; a scan at another seat's Stake); the comment on `Press.SCAN` (`proto/gp/v1/playbook.proto`) corrected, since it says a sleeper and a seeded key-core arrive with tampering | two (proto, rules, determinism code, the save format, the event vocabulary) |
+| `tamp1` doubt and the scan | a hand seen at work, the log anomaly (a stripped machine, once: `study.md` section 3.4) and doubt; `scan.per_stripped_ms` and the scan's run-time length; the events `marked_against` (its two causes), `stake_in_doubt` and `stake_scanned`, at the end | two (rules, determinism code, the save format, the event vocabulary) |
+| `tamp1m` unconfirmed contacts | a contact posted only by Stakes in doubt is unconfirmed (`crates/sim/src/marks.rs`), and the card reading "an unconfirmed contact", a new arm of `Reading` | two (proto, determinism code) |
+| `tamp2` the Ledger's warnings | the warnings of `study.md` section 4 for both sides, with doubt on the planning snapshot they read; the toucher's warning for a commander inside the arc or danger area of an enemy gun the seat has seen is never read from the enemy's rote, as W0712 is for a Keybearer's legs. A strip of a Stake is priced by the grade the seat's snapshot shows it now and otherwise by the longest of the three, and the Ledger says which | two (report goldens) |
+| `tamp3` Easy and the ladder | the doctrine's reading "a Stake of yours is in doubt" and its tamper play, on the wire here; Easy scans a Stake in doubt when its route passes and never tampers; the `sapper` rung; the harness's counts (below) | two (proto, `library/**`; nightly and arena results) |
+| `tamp4a` the wire and the gateway | on the view feed: a Stake in doubt, an own machine stripped, an unconfirmed contact, a commander's stand and its clock; the recap's lines for both sides; what the editor needs to offer a `tamper` row at an enemy Stake | two (proto, the fog filter) |
+| `tamp4b` the client | the editor's `tamper` row, beside the visit's other rows; the commander's stand drawn with its clock, and the Director's framing of it (item 281); the doubt badge; unconfirmed contacts drawn apart; the scan's findings | two (a view-feed decoder) |
 | `relight` the grid | a dark beacon whose relighting would cost the grid nothing, or would add supply, relights at once rather than waiting for the revive margin (the owner's answer, decisions-log item 335 (1)); spec section 5's margin sentence brought in step for it; the chains it moves named | two (the sim, the chains) |
 
-**Before it.** The owner's revisit of a sleeper's effects, what wakes it and what each side is
-told of it (item 290 (13); `study.md` section 9): `tamp0` brings the working draft back to the
-owner before the sleeper vocabulary merges; strip, the log anomaly, doubt and the scan do not wait
-on it, while sleepers and seeding (a seed carries a sleeper) do.
+**Before it.** Nothing: the owner's revisit of the sleepers (item 290 (13); `study.md` section 9)
+moved to S5 with them (item 336), and strip, the log anomaly, doubt and the scan never waited on it.
 
 **Playable and watchable.** A commander walks into an enemy holding, stands at a Sentry and strips
 it; the defender's recap says a hand was seen at work and the Stake is in doubt, its marked contacts
@@ -686,15 +693,14 @@ Director frames it (item 281).
 
 **Chains and goldens.** The rules hash (every verifier report golden); chains wherever a commander
 tampers or a Stake falls in doubt, and the nightly and arena results where Easy scans or the
-`sapper` rung plays; the snapshot and save (per machine `stripped` and `sleeper`, per Stake `seed`
-and `in_doubt`, per commander at work the act, its `length` and `spent`). Hashed as blocks after
-their rows, so a match with no tamper row and no doubt keeps its chain.
+`sapper` rung plays; the snapshot and save (per machine `stripped`, per Stake `in_doubt`, per
+commander at work the act, its `length` and `spent`). Hashed as blocks after their rows, so a match with no tamper row and no doubt keeps its chain; `relight` is apart, and names its own.
 
-**Contract paths.** `proto/**`, `rules/**`, determinism code, the save container, the event
-vocabulary, `library/**`.
+**Contract paths.** `proto/**`, `rules/**`, determinism code, the save container (AGENTS.md section
+5's version), the event vocabulary, `library/**`, `holdfast.md`, `study.md`, the spec.
 
 **Measured** (`study.md` section 7): how often tampering pays and how often the commander dies doing
-it; whether a House catches sleepers soon enough; the share of route time spent scanning.
+it; how often a Stake falls in doubt, by cause; the share of route time spent scanning.
 
 ### 8.9 M7: each machine senses for itself (tag `v0.4.0-m7`)
 
@@ -709,9 +715,35 @@ network (`study.md` section 3.1). Marked contacts start carrying news a gun did 
 (`holdfast.md` section 18). `sense1` re-points M5's and M6's "seen" (a hand seen, a challenge) at
 the new sensing in the pull request that moves every chain, and says so.
 
-**Before it.** A sensing design batch of four to eight questions: what a seat knows and what a
-machine knows; what the player's map shows; the line-of-sight model's shape and its cost; the fog
-price's value.
+**Before it.** The sensing design batch, answered in decisions-log item 337 but for one part:
+
+- **A seat knows what its connected sensors report.** Until radio (M8) the connection is buried
+  cable: a Stake joined to the seat's core by whole cable reports, whatever its grade, and what one
+  reports whose trust is below Vouched is unconfirmed, so no gun fires on it. A cut leaves that
+  part of the map stale. A unit in the field acts on its own eyes and
+  reports what it saw when it reaches a connected Stake, with the sighting's age; one that falls
+  first reports nothing.
+- **A gun senses for itself, with line of sight.** Only the mortar may fire at what it cannot see,
+  on a marked contact in its range.
+- **Ground and walls block sight**, read over the top of each column; units and other structures do
+  not.
+- **The map keeps generated ground and vents known**, dims ground never seen, and shows craters,
+  walls and lost contacts as last known, a contact with its age.
+- **A unit plans its walk over the ground its seat knows** and plans again when it meets what it did not
+  expect. The fallback, if the tick budget (G3′-real) or P3 breaks: it walks the true ground, as
+  today.
+- **Held: what the screen shows during a Push** of what the seat has not been told. `sense4` does
+  not start before the owner answers, and neither does the part of `sense0` and `sense2` that sends
+  a seat, in a Push, anything it has not been told: the view feed answers the external seat as it
+  answers the client. The sim does not wait, since either view is drawn from the same two facts,
+  what a unit saw and what the seat was told.
+
+The main session writes the design note the answers ask for (where a seat's picture is kept when
+its core has fallen, what a unit carries, what Easy does without a map that fills itself) before
+`sense0`, and puts to the owner what in it is theirs. The lanes below and their size were planned
+before the answers and are provisional until that note: no lane yet owns what a unit carries and
+reports, reporting by cable, walking by a seat's knowledge, or the recap and briefing told from
+reports.
 
 | Lane | What and where | Reviews |
 |---|---|---|
@@ -766,8 +798,8 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M3 | 6 | 7,800–10,800 | every chain (point 51) |
 | M4 | 4 to 6 groups | 7,400–10,000 | where a guarantor stands |
 | M5 | 7 (`study1k` added, `study4` split) | sized by `study0` | where a seat has a House or a tag is fitted |
-| M6 | 5 | sized by `tamp0` | where a commander tampers or a Stake falls in doubt |
-| M7 | 5 | 6,500–10,600 | every chain (sight) |
+| M6 | 8 (`tamp1` and `tamp4` split; `relight`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
+| M7 | 5, provisional (item 337) | more than the 6,500–10,600 first planned; sized by the design note | every chain (sight) |
 | M8 | 6 | 8,000–12,000 | where radio is used |
 
 ### 8.12 Where the carried inputs land
@@ -788,8 +820,8 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | Re-dating the "owner, at S3's demo" and "the v0.1 gate" markers (items 227 (6), 228 (6)); every marker dated "owner, at the three towers' close", found by `git grep` in the committed tree at `089498a7`: `crates/sim/src/rote.rs:48` (`MAX_ROTE_CARDS`), `crates/sim/src/cable.rs:40`, `crates/sim/src/holdfast.rs:336`, `crates/sim/src/marks.rs:32`, `rules/README.md`'s rows at lines 340, 341, 343 and 344, and eleven comments in `proto/gp/v1/rules.proto` (lines 299, 310, 316, 321, 932, 934, 963, 970, 977, 984 and 1138) with their copies in the generated tree | the next pull request touching each file (a proto comment is a contract change, AGENTS.md section 5) | Told items (point 33): re-dated to S4's stage demo. |
 
 **Moved to S5 or later.** Ruled (item 290 (1)): the player's own doctrine at a built-in seat
-(S5). The main session's placements (decided; the owner can veto; item 290 (1) records none of
-them): Normal and Hard as minds over the same engine (S5); Sworn's Stake rotes (S5); the generic
+(S5). Ruled (item 336): sleepers and seeding, with the owner's revisit of them (S5). The main
+session's placements (decided; the owner can veto; item 290 (1) records none of them): Normal and Hard as minds over the same engine (S5); Sworn's Stake rotes (S5); the generic
 fill that lets a player's template become a play (S6). Held for the owner: units on cards; and
 reading a built-in seat's sealed orders after a match, which the owner left to be decided when S7
 is detailed (decisions-log item 309 (4)): a policy question, since AGENTS.md section 7 keeps every
@@ -801,11 +833,11 @@ global release rules (point 26); the decision tick's kinds' disagreement; item 2
 and its two screenshot observations; the lane limit's wording in spec section 15; `vcap`'s two
 questions and PR #183's wire gaps; item 162 (8)'s stage-forecast proposal; the release branch (item
 228 (9) (g)); and the questions item 229 (12) adds that item 290 has not answered. Held by item
-290: a sleeper's effects, what wakes it and what each side is told (the working draft, including
-whether the toucher is told that a machine runs no alg it holds, which reveals something of another
-seat's sealed rote); whether an enemy hand wipes a pressed grade; turning and capture; carry-over
+290, and brought back when S5 is detailed (item 336): a sleeper's effects, what wakes it and what
+each side is told, apart from the scan's report (the working draft, including whether the toucher is told that a machine runs no alg it
+holds, which reveals something of another seat's sealed rote). Held by item 290: whether an enemy hand wipes a pressed grade; turning and capture; carry-over
 between matches (`study.md` section 9). Held by item 290 (16): the radio batch's two proposals
-(section 8.10) and the sleeper draft (above). Of the rest of that batch, tampering as a milestone
+(section 8.10); the sleeper draft is S5's (above). Of the rest of that batch, tampering as a milestone
 of its own is ruled (decisions-log item 309 (2)), the mortar's check against a splash that holds
 an own asset is answered (item 301), and reading a built-in seat's sealed orders after a match
 waits for S7 (item 309 (4)).
@@ -823,7 +855,7 @@ taking one is the owner's, at the milestone's review.
   question (the core's gun resting until a rote is installed; the core's gun sparing the seat's
   own); no cap is added (AGENTS.md section 12).
 - **The hottest path.** Every gun reading its rote each beat, then clear line and clear blast, then
-  sleepers and the anomaly test, then line of sight. **F6:** if G3′-real's alarm or P1 breaks, the
+  the anomaly test, then line of sight. **F6:** if G3′-real's alarm or P1 breaks, the
   lane does not merge, and brings the figures with the cost model's options (as F3).
 - **"Never vouch" still wins after M3.** Measured at M3's close: in the harness's arena it won 11
   of 40 against Easy (item 310). The arm stays in the arenas; if it wins again it is recorded and
@@ -831,15 +863,14 @@ taking one is the owner's, at the milestone's review.
 - **The game plays itself.** **F7:** if Playtest mode shows most drafts sealed unchanged, the
   figures come to the owner with the draft question's other options (a button; drafts in Probation
   only).
-- **A design batch is late.** **F8:** if the sensing batch is not answered when M6 closes, the merge
+- **A design batch is late.** **F8:** if what M7's design note puts to the owner is not answered when M6 closes, the merge
   queue, the docs passes and S5's design notes fill the time, and nothing is built ahead of a
   design. **F1′:** if radio cannot be playable by S4's close, S4 may close on M2 to M7 with radio at
   S5's head; that moves an owner ruling (points 61 to 63), so it is the owner's.
-- **The sleepers wait on the owner.** **F9:** if the owner's revisit of the sleepers has not come
-  when `tamp1` is ready, M6 merges strip, the log anomaly, doubt and the scan, and sleepers and
-  seeding follow in a pull request of their own once ruled; M6's tag waits for the owner's word, as
-  every tag does.
-- **Tampering or the walk dominates; algs make proving a trap; raids feed the defender;
+- **The sleepers waited on the owner.** **F9** is closed: the owner moved sleepers and seeding to S5
+  (item 336), so M6 builds strip, the log anomaly, doubt and the scan; M6's tag waits for the
+  owner's word, as every tag does.
+- **Tampering or the walk dominates; algs make proving a trap (from S5, item 336); raids feed the defender;
   unconfirmed contacts confuse.** `study.md` section 10; each measured by the harness and recorded,
   not tuned.
 - **Contract churn.** Nine contract pull requests, several save-format moves and two every-chain

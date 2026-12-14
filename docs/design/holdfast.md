@@ -309,7 +309,9 @@ continuous check that sets a failing Stake apart automatically; inherited trust 
 named lists in cards; a stricter, separate admission for radio when it is designed.*
 
 - **The network is silent to a Stake not on the roll.** Being cabled is not enough, and laying cable admits
-  nobody: a cable to a Stake that is not on the roll carries nothing.
+  nobody: a cable to a Stake that is not on the roll carries nothing. From M7 that is true of marked
+  contacts and trust; what its seat is told is another matter, and any Stake cabled to the core
+  reports what it sees, unconfirmed while it is below Vouched (item 337).
 - **Admission is by hand, Stake by Stake.** The commission press is the admission: the Keybearer,
   on site, at a Stake it has vouched by hand, has the Ledger put that Stake on the seat's
   **roll**. Inherited trust never admits: a ward, vouched only on a neighbour's surety, cannot be
@@ -763,11 +765,11 @@ milestone, M6, is the owner's ruling (decisions-log item 309 (2)).*
 - **Tampering, by commanders only.** An enemy commander standing in reach can strip a machine to
   its factory rote, plant a hidden card (**a sleeper**) in a machine running an alg its own seat
   holds, or **seed** a key-core, so that machines raised at the Stake afterwards carry a sleeper
-  (the sleepers are a working draft, held). No unit, drone or machine can, and no Lapsed
+  (sleepers and seeding are S5's, item 336). No unit, drone or machine can, and no Lapsed
   key-core is needed (section 11, changed there). No act makes a machine or a Stake answer to
   the toucher's seat in S4; that waits for beacon capture's placing at S4's close (item 227, point
   37). The birthright still holds below every card (section 9).
 - **Held** (`study.md` section 9): a sleeper's effects, what wakes it and what each side is
-  told of it; whether an enemy hand should ever wipe a pressed grade (built: the grade stays,
+  told of it apart from the scan's report, all S5's (item 336); whether an enemy hand should ever wipe a pressed grade (built: the grade stays,
   keeping point 57's rule 2); the radio batch's proposals; turning and capture; carry-over between
   matches.
