@@ -1879,9 +1879,9 @@ fn a_dark_core_holds_its_surplus_off_the_grid() {
 fn a_dark_beacon_that_costs_the_grid_nothing_relights_at_once() {
     // Decisions-log item 335 (1), the owner's "Relight at once": a dark beacon
     // whose relighting would cost the grid nothing, or would add supply,
-    // relights at the next settle, whatever the margin, because it cannot
-    // cause the flicker the margin is there to stop: lit, it adds no load
-    // the brownout could shed it for (item 127 (8)). A dark core whose deep
+    // relights at the next settle, whatever the margin, because lit it
+    // adds no load the brownout could shed it for (item 127 (8)); one whose
+    // guns arm themselves is `algs.rs`'s case. A dark core whose deep
     // bore covers its homed load exactly costs nothing; one whose surplus is
     // margin - 1 kW past it adds supply. Before the ruling both waited for
     // the margin: the first for ever, the second until other supply came.

@@ -5944,7 +5944,7 @@ mod tests {
     /// figure) or less, its load gone in the phases after the last settle. The
     /// record takes it as the grid stands instead of refusing the step, and
     /// the recap tells it. The next settle relights such a beacon (item 335
-    /// (1)), so no hosted match holds one past that tick and this test sets
+    /// (1)) unless a gun there arms itself (item 338 (1)), so this test sets
     /// it.
     #[test]
     fn a_dark_beacon_that_sheds_nothing_or_less_is_recorded_and_told() {

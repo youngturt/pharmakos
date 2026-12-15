@@ -1982,8 +1982,9 @@ fn dark_names(beacon_ids: &[String]) -> (&'static str, &'static str, String) {
 /// no shortfall is told (decisions-log item 333). It states the whole rule,
 /// because the record does not say which half holds: `margin_kw` is
 /// `power.revive_margin_kw`, which holds a beacon that would cost the grid
-/// power, and one that would not is dark only because no settle has run since
-/// its load left (items 335 (1) and 338 (4)).
+/// power with its guns armed, and one that would not is dark only because no
+/// settle has run since its load left (items 335 (1) and 338 (4)). A priority
+/// raise relights a beacon past this rule (item 127 (7)).
 #[must_use]
 pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
     let (verb, pronoun, names) = dark_names(beacon_ids);

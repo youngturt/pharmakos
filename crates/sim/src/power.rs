@@ -629,7 +629,9 @@ impl DarkLoad {
     /// with it comes to count again (a lit Generator on the same vent
     /// destroyed), and it reads so until the next settle, which relights such
     /// a beacon whatever the margin (decisions-log items 333 and 335 (1)): the
-    /// phases after the power phase can change a load that tick.
+    /// phases after the power phase can change a load that tick. A beacon
+    /// whose guns would cost the grid something armed is the exception: the
+    /// margin holds it dark at a shed of zero or less (item 338 (1)).
     ///
     /// # Errors
     ///
@@ -1425,10 +1427,9 @@ fn shed_order(world: &World, seat: SeatId, order: &mut Vec<u32>, base: usize) {
 /// or less revives with no margin at all (decisions-log item 335 (1)):
 /// relighting it leaves the headroom where it was or raises it, so its shed
 /// would relieve nothing and the brownout order skips it (item 127 (8)). Any
-/// other waits for the margin, or for what its guns would draw armed where
-/// that is more: the load it is weighed with must be the load it can come to,
-/// or a gun that arms itself sheds its own beacon and the beacon relights as
-/// the gun stands down (item 338 (1)).
+/// other waits for the margin. Weighed at its idle guns alone, a beacon whose
+/// gun arms itself would relight at no cost, be shed as the gun armed and
+/// relight as it stood down (item 338 (1)).
 fn revive(
     world: &mut World,
     seat: SeatId,
@@ -1456,7 +1457,7 @@ fn revive(
             let working = cost.checked_add(arming).ok_or(PowerError::Overflow)?;
             // item 335 (1): a beacon that costs the grid nothing, or adds
             // supply, needs no margin; its guns are weighed armed (item 338).
-            if working > 0 && after < rules.revive_margin.max(arming) {
+            if working > 0 && after < rules.revive_margin {
                 continue;
             }
             set_dark(world, beacon, false);
