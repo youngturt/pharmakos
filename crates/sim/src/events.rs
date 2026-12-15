@@ -188,8 +188,9 @@ pub enum EventKind {
     /// The route ended and the fallback posture took over. `value` carries
     /// [`crate::interpreter::Posture::id`].
     FallbackEngaged,
-    /// A beacon went dormant: draw outran supply and the brownout order
-    /// reached it. Everything homed to it powers down and parks (item 10).
+    /// A beacon went dormant: the brownout order shed it, because draw outran
+    /// supply or to make room for a dark beacon of a higher rank, its guns
+    /// armed (item 340). Everything homed to it powers down and parks (item 10).
     /// `value` is unused.
     BeaconBrownedOut,
     /// A dormant beacon came back: supply exceeded draw by

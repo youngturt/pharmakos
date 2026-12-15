@@ -425,7 +425,7 @@ M5  study0 ─► study1 ─► study1k ─┬► study2 (Ledger) ────�
                                  └► study4a (gateway) ─► study4b (client) ┘  ─► tag v0.4.0-m5
 M6  tamp0 ─► tamp1 ─► tamp1m ─┬► tamp2 (Ledger) ─► tamp3 (Easy, sapper) ──┐
                               └► tamp4a (gateway) ─► tamp4b (client) ─────┴─► tag v0.4.0-m6
-    relight (the grid; on its own)
+    relight ─► flick (the grid; on their own)
 M7  [design note] ───► sense0 ─► sense1 ─┬► sense2 (gateway) ┬► sense3 (Easy)
                                          └► sense4 (client)  ┘               ─► tag v0.4.0-m7
 M8  [radio batch] ─► radio0 ─► radio1 ─┬► radio2 (Ledger) ┬► radio3 (Easy)
@@ -674,13 +674,14 @@ No Lapsed key-core is needed.
 | Lane | What and where | Reviews |
 |---|---|---|
 | `tamp0` the strips | wire, rules, sim and seal together, as `study0` was: the `tamper` row and its two acts, carried on an interface step at an enemy Stake whose walk ends within reach of the named column or key-core (a visit may name an enemy beacon only to carry `tamper` rows, `study.md` section 3.5; whether one step may carry several is settled here and said in the proto); `tamper.strip_machine_ms`, and `tamper.strip_core_ms` as three values by grade (Unkeyed, Vouched, Commissioned), each loaded only as a positive whole number of ticks; the work clock, whose length is fixed when the act starts, where a press's is fixed today when the playbook is compiled (the lane says whether the visit's hashed end tick in `PlanState` holds it or a new column must); the events `tamper_done` and `tamper_broken`; the refusals (a `tamper` row on anything but a commander, or on the seat's own Stake; any other row on a visit to an enemy Stake; a scan at another seat's Stake); the comment on `Press.SCAN` (`proto/gp/v1/playbook.proto`) corrected, since it says a sleeper and a seeded key-core arrive with tampering | two (proto, rules, determinism code, the save format, the event vocabulary) |
-| `tamp1` doubt and the scan | a hand seen at work, the log anomaly (a stripped machine, once: `study.md` section 3.4) and doubt; `scan.per_stripped_ms` and the scan's run-time length; the events `marked_against` (its two causes), `stake_in_doubt` and `stake_scanned`, at the end | two (rules, determinism code, the save format, the event vocabulary) |
+| `tamp1` doubt and the scan | a hand seen at work, the log anomaly (a stripped machine, once: `study.md` section 3.4) and doubt; `scan.per_stripped_ms` and the scan's run-time length; the events `marked_against` (its two causes), `stake_in_doubt` and `stake_scanned`, at the end; the rules table's `note` gains item 340's words | two (rules, determinism code, the save format, the event vocabulary) |
 | `tamp1m` unconfirmed contacts | a contact posted only by Stakes in doubt is unconfirmed (`crates/sim/src/marks.rs`), and the card reading "an unconfirmed contact", a new arm of `Reading` | two (proto, determinism code) |
 | `tamp2` the Ledger's warnings | the warnings of `study.md` section 4 for both sides, with doubt on the planning snapshot they read; the toucher's warning for a commander inside the arc or danger area of an enemy gun the seat has seen is never read from the enemy's rote, as W0712 is for a Keybearer's legs. A strip of a Stake is priced by the grade the seat's snapshot shows it now and otherwise by the longest of the three, and the Ledger says which | two (report goldens) |
 | `tamp3` Easy and the ladder | the doctrine's reading "a Stake of yours is in doubt" and its tamper play, on the wire here; Easy scans a Stake in doubt when its route passes and never tampers; the `sapper` rung; the harness's counts (below) | two (proto, `library/**`; nightly and arena results) |
 | `tamp4a` the wire and the gateway | on the view feed: a Stake in doubt, an own machine stripped, an unconfirmed contact, a commander's stand and its clock; the recap's lines for both sides; what the editor needs to offer a `tamper` row at an enemy Stake | two (proto, the fog filter) |
 | `tamp4b` the client | the editor's `tamper` row, beside the visit's other rows; the commander's stand drawn with its clock, and the Director's framing of it (item 281); the doubt badge; unconfirmed contacts drawn apart; the scan's findings | two (a view-feed decoder) |
 | `relight` the grid | a dark beacon whose relighting would cost the grid nothing, or would add supply, relights at once rather than waiting for the revive margin (the owner's answer, decisions-log item 335 (1)); spec section 5's margin sentence brought in step for it; the chains it moves named | two (the sim, the chains) |
+| `flick` the grid | the revive margin and the priority swap weigh a dark beacon with its guns armed (decisions-log item 340) | two (the sim) |
 
 **Before it.** Nothing: the owner's revisit of the sleepers (item 290 (13); `study.md` section 9)
 moved to S5 with them (item 336), and strip, the log anomaly, doubt and the scan never waited on it.
@@ -798,7 +799,7 @@ point 37; item 290 (11)) and says whether the delegation runs into S5 (item 228,
 | M3 | 6 | 7,800–10,800 | every chain (point 51) |
 | M4 | 4 to 6 groups | 7,400–10,000 | where a guarantor stands |
 | M5 | 7 (`study1k` added, `study4` split) | sized by `study0` | where a seat has a House or a tag is fitted |
-| M6 | 8 (`tamp1` and `tamp4` split; `relight`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
+| M6 | 9 (`tamp1` and `tamp4` split; `relight`, `flick`) | sized by `tamp0` | where a commander tampers or a Stake falls in doubt; `relight`'s own |
 | M7 | 5, provisional (item 337) | more than the 6,500–10,600 first planned; sized by the design note | every chain (sight) |
 | M8 | 6 | 8,000–12,000 | where radio is used |
 

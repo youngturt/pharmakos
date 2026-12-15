@@ -26,8 +26,8 @@
 //! Since `grid` #91 (decisions-log items 127 (7) and 135 (2) (a); the
 //! register's S1-22) a priority raise re-applies the brownout order: in every
 //! settle the sim's `swap_in` relights a dark beacon at once when shedding the
-//! lit beacons that rank below it covers its load, with draw no higher than
-//! supply after the swap, and in that rank the **core outranks every knob**,
+//! lit beacons that rank below it covers its load, its guns counted as armed
+//! (item 340), with draw no higher than supply after the swap, and in that rank the **core outranks every knob**,
 //! so a dark core may shed a lit HIGH expansion. A raise is therefore not
 //! only an order for the next revival and the next shed: it moves where the
 //! raised beacon stands in the one order the grid keeps. The safe playbook

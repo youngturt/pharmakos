@@ -62,8 +62,8 @@
 //! neither is shed. Idle expansions stay lit in a deficit.
 //!
 //! A dormant beacon revives only once supply exceeds draw by
-//! `power.revive_margin_kw` **with that beacon's own load added back**, so a
-//! grid on the edge does not oscillate and domes do not flicker. **A dormant
+//! `power.revive_margin_kw` **with that beacon's own load added back, its guns
+//! armed** (item 340), so a grid on the edge does not oscillate and domes do not flicker. **A dormant
 //! beacon whose relighting would cost the grid nothing, or would add supply,
 //! revives at once, whatever the margin** (decisions-log item 335 (1), the
 //! owner's answer to item 333 (5)): the brownout order skips a beacon whose
@@ -87,20 +87,21 @@
 //! ([`swap_in`]), and holds no state of its own: a dark beacon swaps with the
 //! lit beacons that rank below it in the brownout order's first two terms (the
 //! core above every other beacon, then the knob), shedding them in the
-//! brownout order, skipping any whose shed relieves nothing, until its load
-//! fits. Dark beacons are tried highest rank first and, within a rank, lowest
+//! brownout order, skipping any whose shed relieves nothing, until its load,
+//! its guns armed (item 340), fits. Dark beacons are tried highest rank first and, within a rank, lowest
 //! id first, so of two seats the lower is settled first and of two equal
 //! beacons the lower id swaps first, wherever they stand (S1's plan, `grid`:
 //! "ties to the lowest seat and then the lowest beacon id").
 //!
 //! The swap asks for draw no higher than supply, **not** for the revival
 //! margin: a beacon whose load fits only once a lower beacon is shed relights
-//! at a headroom below the margin, down to 0 kW, because the ruling's bar is
-//! "draw no higher than supply after the swap". A beacon whose load fits
-//! without shedding anything is held by the revival margin alone, which the
+//! at a headroom below the margin, down to what its guns add as they arm,
+//! because the ruling's bar is "draw no higher than supply after the swap". A
+//! beacon whose load, its guns armed, fits without shedding anything is held by the revival margin alone, which the
 //! swap does not override. So a revival earlier in the same settle can be
 //! undone by the swap (a lower beacon revived on the margin, then shed for a
-//! higher one); the feed reports each seat's **net** change once per settle,
+//! higher one), and a swap that frees more than it needed is followed by a
+//! second revival; the feed reports each seat's **net** change once per settle,
 //! so a beacon lit and shed in one settle reports nothing ([`settle`]).
 //!
 //! Nothing in this module reads a clock and nothing in it divides: every figure
@@ -739,7 +740,8 @@ pub(crate) fn settle(world: &mut World, order: &mut Vec<u32>) {
 }
 
 /// One seat's settle: for a seat still in the match, the brownout, the
-/// revival and the swap, with the net change reported; then the seat's supply
+/// revival and the swap, then a second revival where a swap was made, with the
+/// net change reported; then the seat's supply
 /// and draw as the columns will hold them.
 fn settle_seat(
     world: &mut World,
@@ -754,7 +756,12 @@ fn settle_seat(
         let base = order.len();
         brown_out(world, seat, rules, order, base)?;
         revive(world, seat, rules, order, base)?;
-        swap_in(world, seat, rules, order, base)?;
+        if swap_in(world, seat, rules, order, base)? {
+            // A swap can leave more spare than it needed, and the next settle
+            // would relight a beacon on it; done here, that beacon is never
+            // dark for one tick (item 340 (4)).
+            revive(world, seat, rules, order, base)?;
+        }
         report_changes(world, seat, order, base);
     }
     Ok((supply_of(world, seat, rules)?, draw_of(world, seat, rules)?))
@@ -1636,16 +1643,17 @@ fn swap_rank(world: &World, core: Option<BeaconId>, id: u32) -> Option<(bool, u8
 ///
 /// No state is kept: the check reads the priorities and dormancy the tables
 /// already hold, every settle, so a raise committed on site is seen at the next
-/// settle and nothing else is.
+/// settle and nothing else is. `true` when a swap was made.
 fn swap_in(
     world: &mut World,
     seat: SeatId,
     rules: PowerRules,
     order: &mut Vec<u32>,
     base: usize,
-) -> Result<(), PowerError> {
+) -> Result<bool, PowerError> {
     let core = core_of(world, seat);
     let core_at = core_site(world, core);
+    let mut swapped = false;
     order.truncate(base);
     {
         let beacons = world.beacons();
@@ -1695,10 +1703,10 @@ fn swap_in(
             // total.
             lower.sort_unstable_by_key(|id| shed_key(world, core, core_at, *id));
         }
-        relight(world, seat, rules, beacon, order, end)?;
+        swapped |= relight(world, seat, rules, beacon, order, end)?;
     }
     order.truncate(base);
-    Ok(())
+    Ok(swapped)
 }
 
 /// Try one swap: light `beacon`, then shed the lit beacons at `order[from..]`
@@ -1716,7 +1724,7 @@ fn swap_in(
 /// A beacon whose load fits without shedding anything is not relit here: what
 /// holds it dark is the revival margin, which the swap does not override. A
 /// committed swap asks for draw no higher than supply and not for the margin,
-/// so it can leave the seat's headroom anywhere from 0 kW up.
+/// so it can leave the seat's headroom anywhere from what those guns add up.
 ///
 /// An error puts every flag back as it was, as a refused swap does, before it
 /// is returned.
