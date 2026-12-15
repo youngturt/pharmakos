@@ -34,6 +34,7 @@ use pharmakos_sim::tables::{
     BeaconId, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitKind,
 };
 use pharmakos_sim::tamper::Stripped;
+use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
 use std::path::PathBuf;
@@ -927,6 +928,42 @@ fn a_stake_that_fell_is_walked_to_and_found_gone() {
         play(&mut runner, 600, &mut feed);
         assert_eq!(failures(&feed), vec![StepFailure::BeaconGone]);
     }
+}
+
+/// Reach is a straight line: a commander whose route passes the machine on the
+/// far side of a wall, in reach, and runs on round the wall's end stays where it
+/// came in reach.
+#[test]
+fn a_route_round_a_wall_stops_where_it_comes_in_reach() {
+    let mut fixture = fixture();
+    let (stake, sentry, sentry_at) = (fixture.stake, fixture.sentry, fixture.sentry_at);
+    let start = ground(&fixture.world, sentry_at, 3, -12);
+    stand(&mut fixture.world, start);
+    let wall: Vec<[i32; 3]> = (-25..10)
+        .flat_map(|dy| {
+            let [x, y, z] = ground(&fixture.world, sentry_at, 2, dy).map(Fx::floor_voxels);
+            (0..3).map(move |up| [x, y, z + up])
+        })
+        .collect();
+    let route = format!(
+        r#"{{"label":"wait","hold":{{"ms":2000}},"on_fail":{{"action":"SKIP"}}}},{}"#,
+        fixture.strip_the_sentry()
+    );
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    for at in wall {
+        runner
+            .world_mut()
+            .request_voxel_edit(VoxelEdit::Set {
+                at,
+                material: Material::STONE,
+                by: None,
+            })
+            .expect("filed");
+    }
+    let mut feed = Vec::new();
+    play(&mut runner, 800, &mut feed);
+    assert!(failures(&feed).is_empty(), "{:?}", failures(&feed));
+    assert!(stripped(runner.world(), sentry));
 }
 
 /// An unfogged match names a Stake its seat never sighted: it is walked to

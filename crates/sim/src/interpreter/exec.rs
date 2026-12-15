@@ -714,6 +714,7 @@ fn start_step(
                 bind_rows(world, seat, state, rows, site, None, units)?;
                 if within(commander, site, world.interface_range()) {
                     begin_deploy(world, seat, state, site, times, units)?;
+                    stay_in_reach(world, seat, site);
                 } else {
                     walk_in(world, seat, commander, site)?;
                 }
@@ -1190,8 +1191,8 @@ fn run_visit(
 /// is, so the step's start says nothing of which it is.
 ///
 /// A Stake standing that the seat holds no sighting of is walked to where it
-/// stands. Only an unfogged match names one, since a seat under fog is given a
-/// handle by a sighting and forgets none of a Stake that stands.
+/// stands. In practice only an unfogged match names one: under fog a seat is
+/// given a handle by a sighting, and a full table alone makes it forget one.
 fn stake_place(world: &World, seat: SeatId, beacon: BeaconId) -> Option<[Fx; 3]> {
     let asset = AssetId::of_beacon(beacon).ok()?;
     crate::attack::sighting_of(world, seat, asset.raw())
@@ -1260,6 +1261,9 @@ fn run_tamper(
         Err(failure) => return lost(failure),
     };
     if state.stage == VisitState::Running {
+        // Reach is a straight line and the route is not: one that runs on
+        // round a wall would carry the commander out of reach again.
+        park_commander(world, seat);
         begin_visit(world, state, times);
         state.stage = VisitState::TamperHandshake;
         return Outcome::Running;
@@ -2465,6 +2469,13 @@ fn stay_in_reach(world: &mut World, seat: SeatId, target: [Fx; 3]) {
         .get(row.index())
         .is_some_and(|to| !within(*to, target, world.interface_range()));
     if leaves {
+        world.park_unit(row.raw());
+    }
+}
+
+/// Stop the seat's commander where it stands.
+fn park_commander(world: &mut World, seat: SeatId) {
+    if let Some(row) = commander_row(world, seat) {
         world.park_unit(row.raw());
     }
 }

@@ -194,6 +194,27 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
         "plant_charge_directly",
         "a charge is planted by its carrier",
     ),
+    (
+        "strip_directly",
+        "a machine is stripped by a commander's work",
+    ),
+    (
+        "set_unit_hp_directly",
+        "hit points move by damage and repair alone",
+    ),
+    ("lay_cable_directly", "cable is laid by drones"),
+    (
+        "add_cable_target_directly",
+        "a cable target is written on site, by a visit",
+    ),
+    (
+        "add_house_target_directly",
+        "a Build target is written on site, by a visit",
+    ),
+    ("post_mark_directly", "a mark is passed over a live link"),
+    ("press_directly", "a Stake is pressed on site, by a visit"),
+    ("scan_directly", "a Stake is scanned on site, by a visit"),
+    ("set_kin_tag_directly", "a machine's mark is its beacon's"),
 ];
 
 /// Wildcard addresses: the half of "localhost only" a type cannot enforce.
