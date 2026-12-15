@@ -343,11 +343,14 @@ authoritative one in each, because that is where the rule lives:
   priority relights it at once when shedding lit beacons of lower rank covers
   it (draw no higher than supply after the swap), and the core outranks every
   priority, so a dark core may shed a lit HIGH expansion (item 127 (7) and
-  item 135 (2) (a), register S1-22).
+  item 135 (2) (a), register S1-22). The dark beacon's guns are counted as
+  armed (item 340); the `note` gains those words with `tamp1`.
 
 - **A dark beacon that costs the grid nothing relights at once**, its guns
   counted as armed, whatever `power.revive_margin_kw` says (decisions-log
-  items 335 (1) and 338; in the `note` from revision 19).
+  items 335 (1) and 338; in the `note` from revision 19). Any other waits for
+  that margin, its guns counted as armed there too (item 340; the `note`
+  gains this with `tamp1` as well).
 
 Nothing in the schema makes a pair move together, and the two halves are often
 re-derived at different stages (item 90 moves the drone speed at S1 and the

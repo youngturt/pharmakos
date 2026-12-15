@@ -4794,8 +4794,9 @@ mod tests {
             prose,
             " When the segment ended, b_05 was dark, though supply would cover draw with it \
              lit: during a Push a dark beacon relights at once if lighting it, with its guns \
-             armed, costs the grid nothing, and otherwise waits until the grid, with it lit, has \
-             at least 2 kW spare."
+             armed, costs the grid nothing, and otherwise waits until the grid, with it lit and \
+             its guns armed, has at least 2 kW spare. Raising its priority can relight it sooner, \
+             where beacons that then rank below it can go dark instead."
         );
         let mut prose = String::new();
         let entry = dark_lines(Some(&dark(-1, Some(-3))), 2, &mut prose).expect("told");

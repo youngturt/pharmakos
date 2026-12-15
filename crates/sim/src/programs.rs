@@ -118,7 +118,8 @@ pub struct RepairProgram;
 /// **A raise pays off at once** (item 127 (7), the register's S1-22): raising
 /// a dark beacon's priority re-applies the brownout order, so the beacon
 /// relights at the next settle when shedding lit beacons of lower priority
-/// covers its load, with draw no higher than supply after the swap, and those
+/// covers its load, its guns counted as armed (item 340), with draw no higher
+/// than supply after the swap, and those
 /// beacons go dark in its place (see [`crate::power`], "A priority raise
 /// re-applies the order"). When no such shed covers it, the raise moves the
 /// beacon later in the brownout order and earlier in the revival order, and

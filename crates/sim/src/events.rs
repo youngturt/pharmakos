@@ -188,14 +188,16 @@ pub enum EventKind {
     /// The route ended and the fallback posture took over. `value` carries
     /// [`crate::interpreter::Posture::id`].
     FallbackEngaged,
-    /// A beacon went dormant: draw outran supply and the brownout order
-    /// reached it. Everything homed to it powers down and parks (item 10).
+    /// A beacon went dormant: the brownout order shed it, because draw outran
+    /// supply or to make room for a dark beacon of a higher rank, its guns
+    /// armed (item 340). Everything homed to it powers down and parks (item 10).
     /// `value` is unused.
     BeaconBrownedOut,
     /// A dormant beacon came back: supply exceeded draw by
-    /// `power.revive_margin_kw` with this beacon's own load added back, or
-    /// relighting it, its guns armed, cost the grid nothing (decisions-log
-    /// items 335 (1) and 338 (1)).
+    /// `power.revive_margin_kw` with this beacon's own load added back, its
+    /// guns armed; or relighting it so cost the grid nothing; or shedding lit
+    /// beacons of a lower rank covered it (decisions-log items 127 (7), 335
+    /// (1), 338 (1) and 340).
     BeaconRevived,
     /// A beacon's fabricator produced a unit. `value` carries
     /// [`crate::tables::UnitKind::id`] in bits 0-7 and, from M5's `study1k`,

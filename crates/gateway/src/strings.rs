@@ -119,7 +119,9 @@ pub fn event_text(event: &Event) -> String {
         EventKind::BeaconPlaced => format!("A beacon of {seat} was deployed."),
         // T14's economy lines. Every figure a line carries is named in words
         // as well as in the number, because a feed is read rather than parsed.
-        EventKind::BeaconBrownedOut => format!("A beacon of {seat} went dark: draw outran supply."),
+        EventKind::BeaconBrownedOut => {
+            format!("A beacon of {seat} went dark: the brownout order shed it.")
+        }
         EventKind::BeaconRevived => format!("A beacon of {seat} came back on."),
         // M5's `study1k`: a unit made with the kin tag says so.
         EventKind::UnitFabricated => {
@@ -2022,8 +2024,9 @@ pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
     format!(
         "When the segment ended, {names} {verb} dark, though supply would cover draw with \
          {pronoun} lit: during a Push a dark beacon relights at once if lighting it, with its guns \
-         armed, costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
-         least {margin_kw} kW spare."
+         armed, costs the grid nothing, and otherwise waits until the grid, with it lit and its \
+         guns armed, has at least {margin_kw} kW spare. Raising its priority can relight it sooner, \
+         where beacons that then rank below it can go dark instead."
     )
 }
 
@@ -3363,8 +3366,9 @@ mod tests {
             held_dark(&[String::from("b_05")], 2),
             "When the segment ended, b_05 was dark, though supply would cover draw with it lit: \
              during a Push a dark beacon relights at once if lighting it, with its guns armed, \
-             costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
-             least 2 kW spare."
+             costs the grid nothing, and otherwise waits until the grid, with it lit and its guns \
+             armed, has at least 2 kW spare. Raising its priority can relight it sooner, \
+             where beacons that then rank below it can go dark instead."
         );
         assert_eq!(
             held_dark(
@@ -3378,7 +3382,8 @@ mod tests {
             "When the segment ended, b_01, b_02 and b_05 were dark, though supply would cover \
              draw with them lit: during a Push a dark beacon relights at once if lighting it, \
              with its guns armed, costs the grid nothing, and otherwise waits until the grid, \
-             with it lit, has at least 2 kW spare."
+             with it lit and its guns armed, has at least 2 kW spare. Raising its priority can relight it sooner, \
+             where beacons that then rank below it can go dark instead."
         );
         assert_eq!(
             short_unrelieved(&[String::from("b_01"), String::from("b_05")], 4),

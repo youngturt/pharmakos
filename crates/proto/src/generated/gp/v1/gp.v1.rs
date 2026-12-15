@@ -5245,9 +5245,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Economy".in
         #[prost(uint32, tag="5")]
         pub map_ceiling_kw: u32,
         /// Headroom a dormant asset needs before it may revive, so a grid on the
-        /// edge does not oscillate. A beacon whose relighting, its guns armed,
-        /// would cost the grid nothing needs none (decisions-log items 335 (1) and
-        /// 338).
+        /// edge does not oscillate, weighed with the beacon lit and its guns armed.
+        /// A beacon whose relighting, its guns armed, would cost the grid nothing
+        /// needs none (decisions-log items 335 (1), 338 and 340).
         ///
         /// PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
         ///

@@ -19,6 +19,7 @@
 use pharmakos_proto::gp::v1::Licence;
 use pharmakos_sim::events::{Event, EventKind, OwnFire};
 use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
+use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Hp;
 use pharmakos_sim::power::dark_load;
@@ -28,7 +29,8 @@ use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::Snapshot;
 use pharmakos_sim::study::Line;
 use pharmakos_sim::tables::{
-    BeaconId, Common, PRIORITY_NORMAL, SeatId, StructureKind, UnitId, UnitKind,
+    BeaconId, Common, PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_NORMAL, SeatId, StructureKind, UnitId,
+    UnitKind,
 };
 use pharmakos_sim::world::CombatDrop;
 use pharmakos_sim::{RulesTable, World, WorldConfig};
@@ -351,6 +353,10 @@ fn arming_reads_a_stranger_in_the_holding_once_it_stands_still() {
 /// at once, be shed as its Sentry armed, and so on for as long as the stranger
 /// kept moving. It is weighed with its guns armed, so it goes dark once and
 /// waits; with the armed draw spare as well it never goes dark.
+///
+/// The revive margin is weighed the same way (item 340): a Sentry whose armed
+/// draw is more than the margin, at a core whose surplus leaves the margin
+/// spare with it stood down, would clear the margin dark and be shed armed.
 #[test]
 fn a_beacon_whose_gun_arms_does_not_flicker() {
     let arming = [fire(
@@ -373,9 +379,21 @@ fn a_beacon_whose_gun_arms_does_not_flicker() {
             - i32::try_from(row.idle_draw_kw.expect("an idle draw")).expect("a draw")
     };
     assert!(armed > 0, "a Sentry draws more armed than stood down");
+    let margin = revive_margin();
 
-    for (spare, sheds) in [(0, 1), (armed, 0)] {
+    for (heavier, spare, sheds) in [
+        (0, 0, 1),
+        (0, armed, 0),
+        (margin, margin, 1),
+        (margin, armed + margin, 0),
+    ] {
         let mut message = rules().message().clone();
+        message
+            .structures
+            .as_mut()
+            .and_then(|block| block.sentry.as_mut())
+            .expect("the Sentry's row")
+            .draw_kw += u32::try_from(heavier).expect("a draw");
         message
             .power
             .as_mut()
@@ -415,6 +433,160 @@ fn a_beacon_whose_gun_arms_does_not_flicker() {
         let row = end.beacons().row_of(home).expect("the core").index();
         assert_eq!(end.beacons().dormant()[row], sheds > 0);
     }
+}
+
+fn revive_margin() -> i32 {
+    let power = rules().message().power.expect("the power block");
+    i32::try_from(power.revive_margin_kw).expect("a margin")
+}
+
+/// Seat 0's core, a HIGH beacon east of it whose Sentry arms itself on a
+/// stranger in the holding, and a LOW beacon west of it with one Survey Post,
+/// under a core surplus that covers every stood-down load and `spare` kW more.
+/// The world, the two beacons and the Sentry's place.
+///
+/// The Sentry draws `heavier` kW more than the rules say once armed.
+fn raised_and_lower(heavier: i32, spare: i32) -> (World, BeaconId, BeaconId, [Fx; 3]) {
+    let arming = [fire(
+        Reading::StrangerInHolding,
+        Check::None,
+        Chooser::Nearest,
+    )];
+    let build = |table: RulesTable| {
+        let mut world = world_of(table);
+        let home = core(&world, SEAT);
+        hold(&mut world, home);
+        let centre = beacon_at(&world, home);
+        let [east, west] = [16, -16].map(|dx| ground(&world, centre, dx, 0));
+        let mut place = |at, priority| {
+            let id = world
+                .place_beacon_directly(SEAT, at, MandateKind::Build, priority)
+                .expect("a beacon");
+            hold(&mut world, id);
+            id
+        };
+        let raised = place(east, PRIORITY_HIGH);
+        let lower = place(west, PRIORITY_LOW);
+        let here = ground(&world, east, 6, 0);
+        let house = ground(&world, east, -5, 0);
+        let post = ground(&world, west, -4, 0);
+        world
+            .raise_house(SEAT, raised, house, Line::Judgement)
+            .expect("a House");
+        for (beacon, kind, at) in [
+            (raised, StructureKind::Sentry, here),
+            (lower, StructureKind::SurveyPost, post),
+        ] {
+            world
+                .raise_structure(SEAT, beacon, kind, at)
+                .expect("a structure");
+        }
+        world
+            .install_rote(raised, Machine::Structure(StructureKind::Sentry), &arming)
+            .expect("the rote installs");
+        assert!(world.press_directly(raised, Press::Vouch));
+        assert!(world.award_licence_directly(SEAT, Licence::Arming, 0));
+        (world, raised, lower, here)
+    };
+    let (mut world, raised, lower, _) = build(rules());
+    for beacon in [core(&world, SEAT), raised, lower] {
+        world.set_dormant(beacon, true);
+    }
+    let load = dark_load(&world, SEAT).expect("the grid's read").draw.raw();
+    let mut message = rules().message().clone();
+    message
+        .power
+        .as_mut()
+        .expect("the power block")
+        .core_surplus_kw = u32::try_from(load + spare).expect("a surplus");
+    message
+        .structures
+        .as_mut()
+        .and_then(|block| block.sentry.as_mut())
+        .expect("the Sentry's row")
+        .draw_kw += u32::try_from(heavier).expect("a draw");
+    build(RulesTable::from_message(&message).expect("the edited table loads"))
+}
+
+/// The swap's bar reads a dark beacon's guns armed (decisions-log item 340).
+/// One kilowatt short of every load, the raised beacon is shed as its Sentry
+/// arms and the lower one relights. Weighed stood down, the raised one's load
+/// fits once the lower is shed, so the two would trade places for as long as
+/// the stranger kept moving. A kilowatt more carries the Sentry armed, and the
+/// raised beacon never goes dark.
+#[test]
+fn a_raised_beacon_whose_gun_arms_does_not_trade_places() {
+    for (spare, sheds) in [(-1, 1), (0, 0)] {
+        let (mut world, raised, lower, here) = raised_and_lower(0, spare);
+        let theirs = enemy_beacon(&mut world, here);
+        let spots = [ground(&world, here, -1, 9), ground(&world, here, 1, 9)];
+        let raider = world
+            .field_unit(ENEMY, theirs, UnitKind::Raider, spots[0])
+            .expect("a raider");
+        let (feed, end) = push(world, 300, &mut |world, tick| {
+            if tick % 20 == 0 && world.units().row_of(raider).is_ok() {
+                let side = usize::from(tick % 40 < 20);
+                world.send_unit_directly(raider.raw(), spots[side]);
+            }
+        });
+        assert!(
+            !of_kind(&feed, EventKind::FiredOnCard).is_empty(),
+            "{spare} kW: the Sentry armed"
+        );
+        assert_eq!(
+            (
+                told_of(&feed, EventKind::BeaconBrownedOut, raised),
+                told_of(&feed, EventKind::BeaconRevived, raised)
+            ),
+            (sheds, 0),
+            "{spare} kW: the raised beacon goes dark {sheds} time(s) and stays"
+        );
+        assert_eq!(is_dark(&end, raised), sheds > 0);
+        assert_eq!(is_dark(&end, lower), sheds == 0, "the other is lit instead");
+    }
+}
+
+/// A dark beacon whose load fits only while its guns stand down is one the
+/// swap sheds for: the raised beacon relights, with its Sentry's armed draw
+/// covered, and the lower one goes dark in its place.
+#[test]
+fn a_raise_sheds_a_lower_beacon_for_the_guns_it_would_arm() {
+    let (mut world, raised, lower, _) = raised_and_lower(0, 0);
+    world.set_dormant(raised, true);
+    let (feed, end) = push(world, 20, &mut |_, _| {});
+    assert!(!is_dark(&end, raised), "the raised beacon relights");
+    assert!(is_dark(&end, lower), "and the lower one is shed for it");
+    assert_eq!(told_of(&feed, EventKind::BeaconRevived, raised), 1);
+    assert_eq!(told_of(&feed, EventKind::BeaconBrownedOut, lower), 1);
+    assert_eq!(told_of(&feed, EventKind::BeaconRevived, lower), 0);
+}
+
+/// A swap that frees more than the raised beacon needed relights the lower one
+/// in the same settle: with the margin spare beside both of them stood down,
+/// nothing is told of the lower beacon, which is never dark for a tick.
+#[test]
+fn a_raise_never_darkens_a_lower_beacon_for_one_tick() {
+    let margin = revive_margin();
+    let (mut world, raised, lower, _) = raised_and_lower(margin, margin);
+    world.set_dormant(raised, true);
+    let (feed, end) = push(world, 20, &mut |_, _| {});
+    assert!(!is_dark(&end, raised), "the raised beacon relights");
+    assert!(!is_dark(&end, lower), "and the lower one is lit as well");
+    assert_eq!(told_of(&feed, EventKind::BeaconRevived, raised), 1);
+    assert_eq!(told_of(&feed, EventKind::BeaconBrownedOut, lower), 0);
+    assert_eq!(told_of(&feed, EventKind::BeaconRevived, lower), 0);
+}
+
+fn told_of(feed: &[Event], kind: EventKind, beacon: BeaconId) -> usize {
+    of_kind(feed, kind)
+        .iter()
+        .filter(|event| event.subject == AssetId::of_beacon(beacon).ok())
+        .count()
+}
+
+fn is_dark(world: &World, beacon: BeaconId) -> bool {
+    let row = world.beacons().row_of(beacon).expect("a beacon");
+    world.beacons().dormant()[row.index()]
 }
 
 // --- Clear blast and own fire. ---------------------------------------------
