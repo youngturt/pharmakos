@@ -377,6 +377,9 @@ pub(super) struct Mount {
     pub(super) home: BeaconId,
     /// Which machine it is.
     pub(super) machine: crate::rote::Machine,
+    /// Which rote it runs: the installed one, or its basic one while it is
+    /// stripped (M6's `tamp0`).
+    pub(super) runs: crate::rote::Runs,
     /// The way its arc faces, quarter turns clockwise from north, for a
     /// machine with an arc; `None` for a gun that senses its whole reach.
     pub(super) facing: Option<crate::tables::QuarterTurns>,
@@ -758,6 +761,7 @@ impl World {
                 machine = Some(Mount {
                     home,
                     machine: rote_machine,
+                    runs: self.structure_runs(index),
                     facing,
                 });
                 (
@@ -775,6 +779,7 @@ impl World {
                 machine = Some(Mount {
                     home: BeaconId::new(firer.id),
                     machine: crate::rote::Machine::Core,
+                    runs: self.core_runs(index),
                     facing: None,
                 });
                 (
@@ -893,7 +898,10 @@ impl World {
         let mut any_skipped = false;
         // Each card with its place in the list, from 1, as the recap says it.
         for (index, place) in (0..crate::rote::MAX_ROTE_CARDS).zip(1_u8..) {
-            let Some(card) = self.rotes.card(machine.home, machine.machine, index) else {
+            let Some(card) = self
+                .rotes
+                .card(machine.home, machine.machine, machine.runs, index)
+            else {
                 break;
             };
             let locked = crate::rote::lock(machine.machine, card, in_force, held);
@@ -1157,7 +1165,10 @@ impl World {
         };
         let held = self.algs_of(gun.seat);
         for index in 0..crate::rote::MAX_ROTE_CARDS {
-            let Some(card) = self.rotes.card(machine.home, machine.machine, index) else {
+            let Some(card) = self
+                .rotes
+                .card(machine.home, machine.machine, machine.runs, index)
+            else {
                 break;
             };
             if !card.act.signals()
@@ -1567,7 +1578,10 @@ impl World {
         held: crate::rote::Algs,
     ) -> bool {
         (0..crate::rote::MAX_ROTE_CARDS)
-            .map_while(|index| self.rotes.card(machine.home, machine.machine, index))
+            .map_while(|index| {
+                self.rotes
+                    .card(machine.home, machine.machine, machine.runs, index)
+            })
             .any(|card| match card.act {
                 crate::rote::Act::Fire(shot) => {
                     // A grade-locked card is still read, for the skip it

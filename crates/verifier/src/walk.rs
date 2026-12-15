@@ -22,13 +22,30 @@
 
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
-    FeatureRef, InterfaceStep, Location, MandateSettings, NearPlace, Playbook, Step, attack_target,
-    beacon_ref, broadcast_step, condition, fallback, interface_row, location, mandate_settings,
-    near_place, protected_asset, step,
+    FeatureRef, InterfaceStep, Location, MandateSettings, NearPlace, Playbook, Step, Voxel,
+    attack_target, beacon_ref, broadcast_step, condition, fallback, interface_row, location,
+    mandate_settings, near_place, protected_asset, step, tamper_row,
 };
 
 use crate::pointer::{self, Here};
 use crate::strings;
+
+/// The machine a visit strips, which is where that visit walks (M6's `tamp0`):
+/// `None` for a visit that walks to its beacon, and for a strip that names no
+/// machine, which `E0101` refuses.
+pub(crate) fn stripped_machine(visit: &InterfaceStep) -> Option<Voxel> {
+    match visit.rows.as_slice() {
+        [row] => match row.row.as_ref() {
+            Some(interface_row::Row::Tamper(tamper))
+                if tamper.act == i32::from(tamper_row::Act::StripMachine) =>
+            {
+                tamper.machine
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 /// Which list a step belongs to: the route, or one handler's body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,7 +101,8 @@ pub(crate) enum Slot<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BeaconSlot {
     /// An `interface` step's beacon, which `E0405` already answers for an
-    /// enemy one.
+    /// enemy one, but for a lone `tamper` row's, which is an enemy's
+    /// (`E0529`).
     Interface,
     /// A Defend beacon's protect list, which `E0414` already answers.
     Protect,
@@ -398,9 +416,11 @@ fn walk_row(
         }
         // An install row holds no location and no reference: its tower is a
         // plain voxel, and its cards name nothing in the seat's view. A
-        // structure's recycle names a plain voxel too.
+        // structure's recycle and a `tamper` row's machine name a plain voxel
+        // too.
         Some(
             interface_row::Row::InstallRote(_)
+            | interface_row::Row::Tamper(_)
             | interface_row::Row::RecycleStructure(_)
             | interface_row::Row::Press(_)
             | interface_row::Row::SetPriority(_)

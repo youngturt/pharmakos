@@ -618,6 +618,20 @@ pub enum EventKind {
     /// ([`machine_bits`]) at bit 40 ([`OWN_FIRE_MACHINE_SHIFT`]). Private to
     /// the seat.
     OwnFire,
+    /// A commander finished its work at another seat's machine or key-core
+    /// (M6's `tamp0`; `study.md`, section 3.5; [`crate::tamper`]). `seat` is
+    /// the commander's, `subject` the machine or the Stake's beacon, `at` its
+    /// place and `value` a [`crate::tamper::Stripped`]. It says what was
+    /// stripped and never whether a rote was installed there. Private to the
+    /// commander's seat: the Stake's own seat is told nothing.
+    TamperDone,
+    /// A commander's work at another seat's machine or key-core broke before
+    /// it was done (M6's `tamp0`): it was hit, left reach, withdrew, or the
+    /// target fell, or the Push ended. Nothing is applied. `seat` is the
+    /// commander's, `subject` the Stake's beacon, `at` the target's place and
+    /// `value` how many ticks of the work were left. Private to the
+    /// commander's seat.
+    TamperBroken,
 }
 
 /// Where an `own_fire` value writes its machine ([`machine_bits`]).
@@ -703,7 +717,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 86] = [
+    pub const ALL: [EventKind; 88] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -790,6 +804,8 @@ impl EventKind {
         EventKind::ProofEntered,
         EventKind::BenchLost,
         EventKind::OwnFire,
+        EventKind::TamperDone,
+        EventKind::TamperBroken,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -884,6 +900,8 @@ impl EventKind {
             EventKind::ProofEntered => 85,
             EventKind::BenchLost => 86,
             EventKind::OwnFire => 87,
+            EventKind::TamperDone => 88,
+            EventKind::TamperBroken => 89,
         }
     }
 
@@ -977,6 +995,8 @@ impl EventKind {
             85 => Some(EventKind::ProofEntered),
             86 => Some(EventKind::BenchLost),
             87 => Some(EventKind::OwnFire),
+            88 => Some(EventKind::TamperDone),
+            89 => Some(EventKind::TamperBroken),
             _ => None,
         }
     }
@@ -1073,6 +1093,8 @@ impl EventKind {
             EventKind::ProofEntered => "proof_entered",
             EventKind::BenchLost => "bench_lost",
             EventKind::OwnFire => "own_fire",
+            EventKind::TamperDone => "tamper_done",
+            EventKind::TamperBroken => "tamper_broken",
         }
     }
 

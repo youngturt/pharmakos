@@ -3631,7 +3631,12 @@ impl Surface {
             | EventKind::OwnFire
             // M3: a blast that hit the seat's own is its seat's alone, as its
             // friendly fire is (decisions-log item 301 (4)).
-            | EventKind::BlastHitOwn => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::BlastHitOwn
+            // M6: a commander's work at an enemy's machine is told to its own
+            // seat alone, never to the Stake's, whose own seat is told of it
+            // by no line yet (decisions-log item 339 (5) and (8)).
+            | EventKind::TamperDone
+            | EventKind::TamperBroken => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -6604,9 +6609,12 @@ mod tests {
         //
         // Plus M5's `own_fire` (decisions-log item 325): what a seat's own
         // House logged of its own machines.
+        //
+        // Plus M6's two, `tamper_done` and `tamper_broken` (decisions-log
+        // item 339): a seat's own commander's work at an enemy's machines.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
@@ -6996,6 +7004,42 @@ mod tests {
             ],
             "a seat's own beacon carries its hit points and its sphere too"
         );
+    }
+
+    /// M6's `tamp0`: a visit that tampers walks to another seat's beacon, so
+    /// the route's estimate answers an `e_NN` where the seat last saw it, and
+    /// one the seat was never shown as it answers an absent one.
+    #[test]
+    fn a_route_to_a_remembered_enemy_beacon_ends_where_it_was_seen() {
+        let (mut surface, core_at, _) = remembering();
+        let token = seat_token(&mut surface, 0);
+        let ask = |surface: &mut Surface, name: &str| {
+            let from = core_at;
+            surface.call(
+                Some(&token),
+                &request(
+                    "estimate_route",
+                    &format!(
+                        r#"{{"waypoints":[{{"voxel":{{"x":{},"y":{},"z":{}}}}},{{"beacon_anchor":{{"beacon_id":"{name}"}}}}]}}"#,
+                        from[0], from[1], from[2]
+                    ),
+                ),
+                &Blind,
+            )
+        };
+        let answer = result(&ask(&mut surface, "e_01"));
+        let Some(Json::Array(legs)) = answer.get("legs") else {
+            panic!("legs: {answer:?}");
+        };
+        let to = legs
+            .first()
+            .and_then(|leg| leg.get("to"))
+            .and_then(|to| to.get("voxel"))
+            .expect("a leg ends at a voxel");
+        for (axis, value) in ["x", "y", "z"].iter().zip(core_at) {
+            assert_eq!(to.get(axis), Some(&Json::Number(value.to_string())));
+        }
+        assert_eq!(code(&ask(&mut surface, "e_02")), "NOT_FOUND");
     }
 
     /// E9: `get_beacon`'s prose says what the summary says. Another seat's
@@ -7619,6 +7663,7 @@ mod tests {
             snapshot.structure_rotation.push(0);
             snapshot.structure_ruined_at.push(ruined_at);
             snapshot.structure_free.push(0);
+            snapshot.structure_stripped.push(0);
             // S2's `fire` (snapshot version 11): the combat memory, ready and
             // attacked by nobody.
             snapshot.structure_ready_at.push(0);

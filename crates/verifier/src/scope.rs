@@ -153,7 +153,8 @@ pub enum Ownership {
     /// placement sphere.
     Own = 1,
     /// An enemy beacon the seat has seen. Seen is not readable: the seat may
-    /// name it in a filter, and may not walk up and change it.
+    /// name it in a filter, and may change nothing there but by a `tamper`
+    /// row (M6).
     EnemyKnown = 2,
 }
 

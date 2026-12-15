@@ -171,6 +171,14 @@ impl Visit for Enums<'_> {
                     press.kind,
                 );
             }
+            if let Some(interface_row::Row::Tamper(tamper)) = row.row.as_ref() {
+                self.raw::<pharmakos_proto::gp::v1::tamper_row::Act>(
+                    &pointer::at(&pointer::child(at, "rows"), index),
+                    &["tamper", "act"],
+                    "act",
+                    tamper.act,
+                );
+            }
             // M5's `study1`: a fire card's check and chooser.
             if let Some(interface_row::Row::InstallRote(install)) = row.row.as_ref()
                 && let Some(rote) = install.rote.as_ref()

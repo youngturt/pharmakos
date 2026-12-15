@@ -269,6 +269,17 @@ priced as the other one-setting rows. Each is a PLACEHOLDER, the owner's at
 S4's stage demo. The rows move `rules_hash`; no chain moves until a seat holds
 the kin tag and sets it on.
 
+Revision 19 (M6, tampering; S4's plan, section 8.8, `tamp0`;
+`docs/design/study.md`, sections 3.5 and 3.9; decisions-log item 339) adds the
+`tamper` block and moves no other value: `tamper.strip_machine_ms` 8 000, a
+commander's work to strip one enemy machine; and `tamper.strip_core_ms`,
+20 000 Unkeyed, 30 000 Vouched and 40 000 Commissioned, its work to strip a
+whole Stake by the grade in force there when the work starts. Each loads only
+as a positive whole number of ticks, and each is a PLACEHOLDER, the owner's at
+S4's stage demo. The `note` also gains the third grid rule no row holds
+(below; item 338). The rows move `rules_hash`; no chain moves until a
+commander tampers.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -321,7 +332,7 @@ authoritative one in each, because that is where the rule lives:
   `commander.cost_per_second` repeats the same unit because the commander is
   not a unit kind.
 
-**Two grid rules no row holds** are stated in the table's `note`, because
+**Three grid rules no row holds** are stated in the table's `note`, because
 `rules.v1.json` is the rules text every client pins:
 
 - **The commander walks through a blackout.** It keeps walking and draws
@@ -334,11 +345,9 @@ authoritative one in each, because that is where the rule lives:
   priority, so a dark core may shed a lit HIGH expansion (item 127 (7) and
   item 135 (2) (a), register S1-22).
 
-A third is stated here and joins the `note` with the table's next revision
-(M6's `tamp0`), since a change to the note alone moves the rules hash and
-every golden that holds it: **a dark beacon whose relighting would cost the
-grid nothing, its guns armed, relights at once**, whatever
-`power.revive_margin_kw` says (decisions-log items 335 (1) and 338).
+- **A dark beacon that costs the grid nothing relights at once**, its guns
+  counted as armed, whatever `power.revive_margin_kw` says (decisions-log
+  items 335 (1) and 338; in the `note` from revision 19).
 
 Nothing in the schema makes a pair move together, and the two halves are often
 re-derived at different stages (item 90 moves the drone speed at S1 and the
@@ -419,6 +428,8 @@ so it is the first place the omission is visible.
 | `interface_times.press_strike_ms` 3000 | `holdfast.md` §§8 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a strike press (`press` with `kind: STRIKE`) |
 | `interface_times.press_underwrite_ms` 3000 | `holdfast.md` §7, item 314 (revision 15) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of an underwrite press (`press` with `kind: UNDERWRITE`), priced as the vouch is |
 | `interface_times.set_kin_tag_ms` 1500 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a `set_kin_tag` row, which turns a beacon's kin-tag setting on or off, priced as the other one-setting rows |
+| `tamper.strip_machine_ms` 8000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip one enemy machine to its basic rote |
+| `tamper.strip_core_ms` 20000 / 30000 / 40000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip a whole Stake, by the grade in force when the work starts: Unkeyed, Vouched, Commissioned |
 | `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |
 | `interface_times.recycle_structure_ms` 2500 | decisions-log item 249, the owner's answer of 2026-11-29 | Ruled, not a placeholder: the owner's 2.5 s. The time of `recycle_structure`, which recycles one of the visited beacon's structures by its column, as long as removing a Build target |
 | `structures.sentry` 50 / 400 / 2, sight 16, gun 16 / 12 / 250 | `holdfast.md` §12, S4's plan step 2 | **PLACEHOLDER** — tuning, and the Sentry's gun, owner, at S4's stage demo. The autocannon's gun at a shorter reach, on a cheaper, weaker tower whose arc is a quarter-circle out to its range. Nothing reads it until slice 1's sim lane |

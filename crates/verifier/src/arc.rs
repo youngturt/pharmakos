@@ -1598,7 +1598,10 @@ fn legs(playbook: &Playbook, scope: &Scope, limits: &Limits) -> Vec<(usize, Leg)
         let target = match entry.kind.as_ref() {
             Some(step::Kind::Move(walk_to)) => place(walk_to.to.as_ref(), scope),
             Some(step::Kind::PlaceBeacon(deploy)) => place(deploy.at.as_ref(), scope),
-            Some(step::Kind::Interface(visit)) => beacon(visit.beacon.as_ref(), scope),
+            Some(step::Kind::Interface(visit)) => match walk::stripped_machine(visit) {
+                Some(machine) => Some((machine.x, machine.y)),
+                None => beacon(visit.beacon.as_ref(), scope),
+            },
             // None of these moves the commander.
             Some(step::Kind::Hold(_) | step::Kind::WaitUntil(_) | step::Kind::Broadcast(_))
             | None => continue,

@@ -443,8 +443,10 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0405",
-        message: "`{id}` is a beacon this seat does not own.",
-        beginner: "A commander interfaces with your own beacons.",
+        message: "`{id}` is a beacon this seat does not own, and the one row that works there \
+                  is `tamper`.",
+        beginner: "Your commander gives orders at your own beacons. At an enemy's it can only \
+                   tamper, in a step of its own.",
     },
     Text {
         code: "E0406",
@@ -728,6 +730,26 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "A beacon can fit the kin tag to the units it makes only once the Ledger has \
                    granted the tag to your seat, for proof a Proving House on the kin line \
                    entered at a settlement. Leave it off until then.",
+    },
+    Text {
+        code: "E0528",
+        message: "a `tamper` row stands beside another row; it is alone in its step, because the \
+                  commander walks to that row's own target.",
+        beginner: "Tampering is a trip of its own: your commander walks up to one machine, or \
+                   one Stake's key-core, and works there. Give each its own step.",
+    },
+    Text {
+        code: "E0529",
+        message: "a `tamper` row works at an enemy's beacon, named by its `e_` handle, and {why}.",
+        beginner: "Your commander tampers with an enemy's machines, never your own. Pick a \
+                   beacon of an enemy's that your side has seen.",
+    },
+    Text {
+        code: "E0530",
+        message: "this `tamper` row strips the whole Stake, at its key-core, and names one \
+                  machine as well, which is never read.",
+        beginner: "Strip the whole Stake, or one machine of it. To strip one machine, pick \
+                   that act instead.",
     },
     Text {
         code: "W0501",
@@ -1570,6 +1592,15 @@ pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun
 
 /// `E0527`'s Fix: leave the beacon's kin tag off (M5's `study1k`).
 pub const FIX_LEAVE_THE_KIN_TAG_OFF: &str = "Leave the kin tag off";
+
+/// `E0529`'s `why` at one of the seat's own beacons (M6's `tamp0`).
+pub const TAMPER_AT_YOUR_OWN: &str = "this one is the seat's own";
+
+/// `E0529`'s `why` at a selector, which ranks the seat's own beacons.
+pub const TAMPER_AT_A_SELECTOR: &str = "a description picks one of the seat's own";
+
+/// `E0530`'s Fix: leave the machine out, for the whole Stake.
+pub const FIX_DROP_THE_MACHINE: &str = "Strip the whole Stake";
 
 /// `E0525`'s and `E0526`'s Fix: leave the check out, for the raw shot.
 pub const FIX_DROP_THE_CHECK: &str = "Fire without a check";

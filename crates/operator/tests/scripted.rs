@@ -605,8 +605,9 @@ impl Script {
             .and_then(|anchor| anchor.get("beacon_id"))
             .and_then(text)
             .ok_or("INVALID_ARGUMENT")?;
-        // An anchor names only the seat's own beacons, as the gateway's does:
-        // another seat's `e_NN` is `NOT_FOUND` there, so it is here.
+        // An anchor names only the seat's own beacons here. The real gateway
+        // answers another seat's `e_NN` too since M6's `tamp0` (decisions-log
+        // item 339 (1)); Easy names none, so one here is `NOT_FOUND`.
         self.beacons
             .iter()
             .find(|beacon| beacon.id == id && beacon.owner == self.seat)

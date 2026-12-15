@@ -1192,6 +1192,9 @@ impl Surface {
     /// `NOT_FOUND`, as it would be a step failure at run time. Nothing is
     /// stepped: a selector ranks what the snapshot already holds.
     ///
+    /// An `e_NN`, another seat's beacon, is where this seat last saw it
+    /// ([`Surface::remembered_stake`]).
+    ///
     /// `from` is the waypoint before this one, already resolved: a `nearest`
     /// leg ranks from there, because at run time the selector resolves when
     /// its step starts, with the commander at the end of the leg before. The
@@ -1261,6 +1264,9 @@ impl Surface {
             )));
         };
         let snapshot = host.runner().frozen().snapshot();
+        if let BeaconSpec::Foreign(handle) = spec {
+            return self.remembered_stake(seat, handle, &at);
+        }
         let origin = match from {
             Some(voxel) => Some(fx_point(voxel, &at)?),
             None => None,
@@ -1273,13 +1279,6 @@ impl Surface {
                     shown,
                     pharmakos_proto::json::grammar::quoted(
                         &pharmakos_sim::tables::own_beacon_name(ordinal)
-                    )
-                ),
-                BeaconSpec::Foreign(handle) => said!(
-                    "{} names `{}`, which is not this seat's to walk to by name",
-                    shown,
-                    pharmakos_proto::json::grammar::quoted(
-                        &pharmakos_sim::tables::foreign_beacon_name(handle)
                     )
                 ),
                 _ => said!(
@@ -1318,6 +1317,31 @@ impl Surface {
                 pharmakos_proto::json::grammar::quoted_pointer(&at)
             ))),
         }
+    }
+
+    /// Another seat's beacon as a waypoint, where this seat last saw it: the
+    /// walk of a visit that tampers there (M6's `tamp0`).
+    ///
+    /// Read off the sightings the Ledger checks the playbook against
+    /// ([`Surface::verifier_sightings`]) and never off the beacon's row, so a
+    /// beacon that has fallen out of the seat's sight answers as one still
+    /// standing does. A handle this seat was never shown, and one it holds no
+    /// sighting of, are one answer.
+    fn remembered_stake(&self, seat: SeatId, handle: u32, at: &str) -> Result<Voxel, Error> {
+        let name = pharmakos_sim::tables::foreign_beacon_name(handle);
+        self.verifier_sightings(seat)?
+            .into_iter()
+            .find(|(sighting, _)| {
+                matches!(&sighting.what, pharmakos_verifier::Sighted::Beacon(held) if *held == name)
+            })
+            .map(|(sighting, _)| sighting.at)
+            .ok_or_else(|| {
+                Error::not_found(said!(
+                    "{} names `{}`, which this seat has not seen",
+                    pharmakos_proto::json::grammar::quoted_pointer(at),
+                    pharmakos_proto::json::grammar::quoted(&name)
+                ))
+            })
     }
 
     /// A `covering` waypoint's site: where the beacon would stand, as the sim

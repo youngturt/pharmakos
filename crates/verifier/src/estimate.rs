@@ -90,7 +90,7 @@
 
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::{
-    BeaconRef, Declarative, Location, Playbook, Voxel, beacon_ref, location, step,
+    BeaconRef, Declarative, InterfaceStep, Location, Playbook, Voxel, beacon_ref, location, step,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::math::quantity::Ms;
@@ -103,6 +103,7 @@ use crate::projection::{self, Tally};
 use crate::report::{Builder, Diag, patch_add};
 use crate::scope::Scope;
 use crate::strings;
+use crate::walk::stripped_machine;
 use pharmakos_proto::json::grammar::Said;
 
 /// Where the route's steps are, as a JSON Pointer.
@@ -376,8 +377,8 @@ fn schedule(
                 interface::place_beacon_ms(deploy, rates).total,
             ),
             Some(step::Kind::Interface(visit)) => (
-                Some((beacon(visit.beacon.as_ref(), scope), walk.interface_range())),
-                interface::interface_ms(visit, rates).total,
+                Some((visited(visit, scope), walk.interface_range())),
+                interface::least_interface_ms(visit, rates),
             ),
             // A hold is exactly its duration; a negative one is `E0109`'s and
             // counts nothing here.
@@ -471,6 +472,15 @@ fn place(at: Option<&Location>, scope: &Scope) -> Option<Voxel> {
         | location::Place::On(_)
         | location::Place::Covering(_)
         | location::Place::Toward(_) => None,
+    }
+}
+
+/// Where an `interface` step's commander works: at the beacon, or at the
+/// machine it strips ([`stripped_machine`]).
+fn visited(visit: &InterfaceStep, scope: &Scope) -> Option<Voxel> {
+    match stripped_machine(visit) {
+        Some(machine) => Some(machine),
+        None => beacon(visit.beacon.as_ref(), scope),
     }
 }
 

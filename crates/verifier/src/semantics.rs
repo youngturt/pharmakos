@@ -1112,12 +1112,17 @@ impl Visit for Semantics<'_> {
         self.kin_tags(at, interface);
         self.turns(at, interface);
         self.recycles(at, interface);
+        self.tampered_machines(at, interface);
         let Some(target) = interface.beacon.as_ref() else {
             return;
         };
         let Some(beacon_ref::Ref::BeaconId(id)) = target.r#ref.as_ref() else {
             // A selector is late-bound: what it picks is not known until the
-            // step starts, so nothing here can judge it (spec section 10).
+            // step starts, so nothing here can judge it (spec section 10),
+            // but that it picks one of the seat's own.
+            if target.r#ref.is_some() {
+                self.tampers_at_its_own(at, interface, strings::TAMPER_AT_A_SELECTOR);
+            }
             return;
         };
         let Some(known) = self.scope.beacon(id) else {
@@ -1126,15 +1131,10 @@ impl Visit for Semantics<'_> {
             return;
         };
         if known.side == Ownership::EnemyKnown {
-            self.out.emit(
-                Diag::new(
-                    "E0405",
-                    pointer::child(&pointer::child(at, "beacon"), "beacon_id"),
-                )
-                .arg_text("id", id),
-            );
+            self.visits_an_enemy(at, interface, id);
             return;
         }
+        self.tampers_at_its_own(at, interface, strings::TAMPER_AT_YOUR_OWN);
         self.one_spire(at, interface, known);
         let rows_base = pointer::child(at, "rows");
         for (index, row) in interface.rows.iter().enumerate() {
@@ -2294,12 +2294,68 @@ impl Semantics<'_> {
         }
     }
 
+    /// `E0405`: a visit to an enemy's beacon `id`, which takes no row but a
+    /// `tamper` row (M6's `tamp0`); one beside another row is `E0528`'s.
+    fn visits_an_enemy(&mut self, at: &str, interface: &InterfaceStep, id: &str) {
+        if tamper_rows(interface).next().is_some() {
+            return;
+        }
+        self.out.emit(
+            Diag::new(
+                "E0405",
+                pointer::child(&pointer::child(at, "beacon"), "beacon_id"),
+            )
+            .arg_text("id", id),
+        );
+    }
+
+    /// `E0529` on each `tamper` row of a visit to one of the seat's own
+    /// beacons, `why` saying how the visit names one (M6's `tamp0`).
+    fn tampers_at_its_own(&mut self, at: &str, interface: &InterfaceStep, why: &'static str) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, _) in tamper_rows(interface) {
+            let row_at = pointer::at(&rows_base, index);
+            self.out.emit(
+                Diag::new("E0529", pointer::child(&row_at, "tamper"))
+                    .arg_word("why", why)
+                    .related(pointer::child(at, "beacon")),
+            );
+        }
+    }
+
+    /// A `tamper` row's machine off the map is `E0402`, as the sim's compile
+    /// refuses it (M6's `tamp0`). Whether a machine stands there is the
+    /// Push's to say (`no_such_machine`), read when the commander arrives.
+    fn tampered_machines(&mut self, at: &str, interface: &InterfaceStep) {
+        let rows_base = pointer::child(at, "rows");
+        for (index, tamper) in tamper_rows(interface) {
+            if let Some(machine) = tamper.machine.as_ref() {
+                let row_at = pointer::at(&rows_base, index);
+                self.voxel(&pointer::join(&row_at, &["tamper", "machine"]), machine);
+            }
+        }
+    }
+
     /// Whether a voxel is a place on this map at all.
     fn in_bounds(&self, voxel: &Voxel) -> bool {
         let [sx, sy, sz] = self.limits.map_size();
         let within = |value: i32, extent: i32| value >= 0 && value < extent;
         within(voxel.x, sx) && within(voxel.y, sy) && within(voxel.z, sz)
     }
+}
+
+/// A visit's `tamper` rows, each with its place in the rows.
+fn tamper_rows(
+    interface: &InterfaceStep,
+) -> impl Iterator<Item = (usize, &pharmakos_proto::gp::v1::TamperRow)> {
+    interface
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| match row.row.as_ref() {
+            Some(interface_row::Row::Tamper(tamper)) => Some((index, tamper)),
+            _ => None,
+        })
 }
 
 /// The pointer to the step at `index` of the list `list` names.

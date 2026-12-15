@@ -215,6 +215,43 @@ fn a_priority_with_no_mandate_keeps_its_comma() {
     assert!(!said.contains(';'), "{said:?}");
 }
 
+/// A `tamper` row says what it strips, and a Stake's strip the longest it can
+/// take, since the grade in force when the work starts decides (M6's `tamp0`).
+#[test]
+fn a_tamper_row_says_what_it_strips_and_how_long_at_most() {
+    let machine = prose(&visit(
+        r#"[{"tamper":{"act":"STRIP_MACHINE","machine":{"x":12,"y":40,"z":1}}}]"#,
+    ));
+    assert!(
+        machine.contains(&format!("{} 12, 40 (9.5 s on site)", s::ROW_STRIP_MACHINE)),
+        "{machine:?}"
+    );
+    assert!(
+        !machine.contains(s::UP_TO),
+        "its time is known: {machine:?}"
+    );
+    let stake = prose(&visit(r#"[{"tamper":{"act":"STRIP_STAKE"}}]"#));
+    assert!(
+        stake.contains(&format!(
+            "{} ({}41.5 s on site)",
+            s::ROW_STRIP_STAKE,
+            s::UP_TO
+        )),
+        "{stake:?}"
+    );
+    assert!(
+        stake.contains(&format!("{}41.5 s standing at a beacon", s::UP_TO)),
+        "the route's total says the same: {stake:?}"
+    );
+    for (row, words) in [
+        (r#"{"act":"STRIP_MACHINE"}"#, s::ROW_STRIP_NO_MACHINE),
+        ("{}", s::ROW_TAMPER_NOTHING),
+    ] {
+        let said = prose(&visit(&format!(r#"[{{"tamper":{row}}}]"#)));
+        assert!(said.contains(words), "{said:?}");
+    }
+}
+
 /// A kin-tag row and a new beacon's kin-tag setting render, each as its word
 /// in a chip, on and off alike (M5's `study1k`; the review of its pull
 /// request: a choice with no words refused the whole rendering).

@@ -497,7 +497,7 @@ impl World {
     pub(super) fn challenger(&self, machine: AssetId) -> Option<Challenger> {
         let row = machine.row().ok()?;
         let index = row.index();
-        let (home, rote_machine, seat, at, reach, facing) = match machine.tag() {
+        let (home, rote_machine, runs, seat, at, reach, facing) = match machine.tag() {
             AssetId::TAG_STRUCTURE => {
                 if *self.structures.ids().get(index)? != machine.index() {
                     return None;
@@ -523,6 +523,7 @@ impl World {
                 (
                     home,
                     rote_machine,
+                    self.structure_runs(index),
                     *self.structures.seats().get(index)?,
                     *self.structures.positions().get(index)?,
                     self.rules.structure(kind)?.weapon?.range(),
@@ -543,6 +544,7 @@ impl World {
                 (
                     beacon,
                     crate::rote::Machine::Core,
+                    self.core_runs(index),
                     seat,
                     *self.beacons.positions().get(index)?,
                     self.rules.core_weapon().range(),
@@ -555,7 +557,7 @@ impl World {
             return None;
         }
         let challenges = (0..crate::rote::MAX_ROTE_CARDS)
-            .map_while(|place| self.rotes.card(home, rote_machine, place))
+            .map_while(|place| self.rotes.card(home, rote_machine, runs, place))
             .any(|card| card.when.challenges());
         if !challenges {
             return None;

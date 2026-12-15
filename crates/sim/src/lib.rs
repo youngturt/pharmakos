@@ -111,6 +111,7 @@ pub mod spire;
 pub mod study;
 pub mod survey;
 pub mod tables;
+pub mod tamper;
 pub mod targeting;
 pub mod terrain;
 pub mod voxels;

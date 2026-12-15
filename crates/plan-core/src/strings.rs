@@ -138,6 +138,19 @@ pub const ROW_PRESS_SCAN: &str =
     "scan it by hand, so its benches keep their loose proof and gain a countersign";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
+/// `tamper` with `act: STRIP_MACHINE` (M6; study.md, section 3.5), before the
+/// machine's column.
+pub const ROW_STRIP_MACHINE: &str = "strip its machine on column";
+/// `tamper` with `act: STRIP_MACHINE` and no machine, which the verifier
+/// refuses.
+pub const ROW_STRIP_NO_MACHINE: &str = "strip a machine the row does not name";
+/// `tamper` with `act: STRIP_STAKE` (M6).
+pub const ROW_STRIP_STAKE: &str = "strip the whole Stake at its key-core";
+/// A `tamper` row of no act, which the verifier refuses.
+pub const ROW_TAMPER_NOTHING: &str = "tamper with it by no act the row names";
+/// Before a visit's time where what the commander finds there decides it: the
+/// longest it can take.
+pub const UP_TO: &str = "up to ";
 /// `add_build_target`.
 pub const ROW_ADD_TARGET: &str = "add a build target:";
 /// A `wall` target's box, before its first corner (`BuildTarget.wall_box`).

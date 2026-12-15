@@ -561,9 +561,10 @@ fn structure_draw_at(world: &World, rules: PowerRules, row: usize, kind: Structu
     let stood_down = crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
         structures.building().get(row) == Some(&false)
             && structures.homes().get(row).is_some_and(|home| {
-                world.rotes().stands_down(*home, machine)
+                let runs = world.structure_runs(row);
+                world.rotes().stands_down(*home, machine, runs)
                     && !(shells && crate::attack::holds_a_standing_breach(world, *home))
-                    && !(world.rotes().arms(*home, machine)
+                    && !(world.rotes().arms(*home, machine, runs)
                         && (world.holds_a_stranger(row, *home) || engaged(structures, row)))
             })
     });
@@ -1587,8 +1588,11 @@ fn arming_draw(
                 .get(row)
                 .copied()
                 .and_then(StructureKind::from_id)
-            && crate::rote::Machine::of_kind(kind)
-                .is_some_and(|machine| world.rotes().arms(beacon, machine))
+            && crate::rote::Machine::of_kind(kind).is_some_and(|machine| {
+                world
+                    .rotes()
+                    .arms(beacon, machine, world.structure_runs(row))
+            })
         {
             let more = rules
                 .structure_draw(kind)

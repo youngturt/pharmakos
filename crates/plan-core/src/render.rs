@@ -122,7 +122,7 @@ use pharmakos_proto::gp::v1::{
     beacon_filter, beacon_ref, beacon_units_by_role, build_settings, cmdr_hp_pct, condition,
     defend_settings, enemy_structure_near, fallback, freshness, handler, int_compare,
     interface_row, kin_tag_row, location, mandate_settings, meta, mine_settings, near_place,
-    on_fail, playbook, protected_asset, step,
+    on_fail, playbook, protected_asset, step, tamper_row,
 };
 use pharmakos_proto::json::grammar::escaped;
 
@@ -1109,6 +1109,9 @@ fn step_body(entry: &Step, here: &str, ctx: &Ctx<'_>) -> Text {
                 .map(|(index, row)| row_item(row, &at(&rows_at, index)))
                 .collect();
             let spent = interface::interface_ms(visit, ctx.rates).total;
+            // An enemy Stake's strip takes longer the higher its grade, which
+            // is read when the work starts (M6's `tamp0`).
+            let sure = interface::least_interface_ms(visit, ctx.rates) == spent;
             let what = if rows.is_empty() {
                 Text::default()
             } else {
@@ -1120,6 +1123,7 @@ fn step_body(entry: &Step, here: &str, ctx: &Ctx<'_>) -> Text {
                 beacon_chip(visit.beacon.as_ref(), at(&visit_at, "beacon"), &BEACON_ARMS),
                 what,
                 " (",
+                if sure { "" } else { s::UP_TO },
                 wide_duration(spent),
                 " on site)"
             )
@@ -1392,6 +1396,23 @@ fn row_sentence(row: &InterfaceRow, here: &str) -> Text {
                 Ok(pharmakos_proto::gp::v1::press_row::Kind::Unspecified) | Err(_) => {
                     cat!(s::ROW_PRESS_NOTHING)
                 }
+            }
+        }
+        // An enemy's machine is named by its column, as a structure's recycle
+        // names one (M6's `tamp0`).
+        Some(interface_row::Row::Tamper(tamper)) => {
+            match (
+                tamper_row::Act::try_from(tamper.act),
+                tamper.machine.as_ref(),
+            ) {
+                (Ok(tamper_row::Act::StripMachine), Some(voxel)) => cat!(
+                    s::ROW_STRIP_MACHINE,
+                    " ",
+                    format!("{}, {}", voxel.x, voxel.y)
+                ),
+                (Ok(tamper_row::Act::StripMachine), None) => cat!(s::ROW_STRIP_NO_MACHINE),
+                (Ok(tamper_row::Act::StripStake), _) => cat!(s::ROW_STRIP_STAKE),
+                (Ok(tamper_row::Act::Unspecified) | Err(_), _) => cat!(s::ROW_TAMPER_NOTHING),
             }
         }
         // A structure is named by its column; the height is not read
@@ -3561,11 +3582,15 @@ fn budget(book: &Playbook, rates: &Rates, size_budget: u32, out: &mut Out) {
         cat!(format!("{} of {size_budget} size units.", size_units(book))),
         out,
     );
+    let longest = interface::route_ms(book, rates);
+    // As a strip's own line says it: what the commander finds decides.
+    let sure = interface::least_route_ms(book, rates) == longest;
     line(
         1,
         cat!(format!(
-            "{} standing at a beacon along the route.",
-            wide_duration(interface::route_ms(book, rates))
+            "{}{} standing at a beacon along the route.",
+            if sure { "" } else { s::UP_TO },
+            wide_duration(longest)
         )),
         out,
     );

@@ -27,7 +27,8 @@
 //! # Which rote a machine runs
 //!
 //! The one last installed at its beacon for its machine, otherwise its
-//! machine's basic rote ([`basic`]). "Its beacon" is the beacon whose Build
+//! machine's basic rote ([`basic`]); and the basic one, whatever is installed,
+//! while the machine is stripped ([`Runs`]; M6). "Its beacon" is the beacon whose Build
 //! target raised it, the structure's home, however another beacon's sphere
 //! grows over it; a core's beacon is its own.
 //!
@@ -1089,6 +1090,29 @@ pub struct RoteTable {
     room: usize,
 }
 
+/// Which rote a machine runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Runs {
+    /// The one installed at its beacon for it, or its kind's basic one while
+    /// none is.
+    Installed,
+    /// Its kind's basic one, whatever is installed: the machine is stripped
+    /// (M6's `tamp0`; [`crate::tamper`]).
+    Basic,
+}
+
+impl Runs {
+    /// What a machine runs, by whether it is stripped.
+    #[must_use]
+    pub const fn of(stripped: bool) -> Runs {
+        if stripped {
+            Runs::Basic
+        } else {
+            Runs::Installed
+        }
+    }
+}
+
 impl RoteTable {
     /// An empty table with room for one rote of each machine ([`MACHINES`])
     /// at each of `beacons` beacons.
@@ -1130,11 +1154,19 @@ impl RoteTable {
     }
 
     /// The card at `index` (from 0) of the rote `machine` homed to `beacon`
-    /// runs: the installed one's, otherwise its machine's basic rote's.
+    /// runs: the installed one's, otherwise its machine's basic rote's, and
+    /// the basic rote's whatever is installed for a machine that is stripped
+    /// (`runs`).
     #[must_use]
-    pub fn card(&self, beacon: BeaconId, machine: Machine, index: usize) -> Option<Card> {
+    pub fn card(
+        &self,
+        beacon: BeaconId,
+        machine: Machine,
+        runs: Runs,
+        index: usize,
+    ) -> Option<Card> {
         let mut installed = self.installed(beacon, machine).peekable();
-        if installed.peek().is_some() {
+        if runs == Runs::Installed && installed.peek().is_some() {
             installed.nth(index)
         } else {
             machine.basic().get(index).copied()
@@ -1148,9 +1180,9 @@ impl RoteTable {
     /// Read whatever the grade in force, so a gun whose firing cards are all
     /// locked still draws its whole draw: it would fire once its Stake rose.
     #[must_use]
-    pub fn stands_down(&self, beacon: BeaconId, machine: Machine) -> bool {
+    pub fn stands_down(&self, beacon: BeaconId, machine: Machine, runs: Runs) -> bool {
         (0..MAX_ROTE_CARDS)
-            .map_while(|index| self.card(beacon, machine, index))
+            .map_while(|index| self.card(beacon, machine, runs, index))
             .all(|card| !card.act.fires() || card.when == Reading::StrangerInHolding)
     }
 
@@ -1158,9 +1190,9 @@ impl RoteTable {
     /// fires on a stranger in its holding: a stood-down gun that arms itself
     /// (the arming alg; `study.md` section 3.1).
     #[must_use]
-    pub fn arms(&self, beacon: BeaconId, machine: Machine) -> bool {
+    pub fn arms(&self, beacon: BeaconId, machine: Machine, runs: Runs) -> bool {
         (0..MAX_ROTE_CARDS)
-            .map_while(|index| self.card(beacon, machine, index))
+            .map_while(|index| self.card(beacon, machine, runs, index))
             .any(|card| card.act.fires() && card.when == Reading::StrangerInHolding)
     }
 
@@ -1563,18 +1595,42 @@ mod tests {
         table
             .install(beacon, sentry, &[arming, SENTRY_STAND_DOWN[0]])
             .unwrap_or_else(|error| panic!("{error:?}"));
-        assert!(table.stands_down(beacon, sentry));
-        assert!(table.arms(beacon, sentry));
+        assert!(table.stands_down(beacon, sentry, Runs::Installed));
+        assert!(table.arms(beacon, sentry, Runs::Installed));
         table
             .install(beacon, sentry, &[arming, SENTRY_BASIC[0]])
             .unwrap_or_else(|error| panic!("{error:?}"));
-        assert!(!table.stands_down(beacon, sentry));
-        assert!(table.arms(beacon, sentry));
+        assert!(!table.stands_down(beacon, sentry, Runs::Installed));
+        assert!(table.arms(beacon, sentry, Runs::Installed));
         table
             .install(beacon, sentry, &SENTRY_STAND_DOWN)
             .unwrap_or_else(|error| panic!("{error:?}"));
-        assert!(table.stands_down(beacon, sentry));
-        assert!(!table.arms(beacon, sentry));
+        assert!(table.stands_down(beacon, sentry, Runs::Installed));
+        assert!(!table.arms(beacon, sentry, Runs::Installed));
+    }
+
+    /// A stripped machine reads its kind's basic rote whatever its Stake
+    /// holds for the kind, and its neighbours at that Stake read theirs.
+    #[test]
+    fn a_stripped_machine_reads_the_basic_rote_under_any_install() {
+        let beacon = BeaconId::new(1);
+        for kind in [
+            StructureKind::Sentry,
+            StructureKind::Autocannon,
+            StructureKind::Mortar,
+        ] {
+            let machine = Machine::Structure(kind);
+            let mut table = RoteTable::with_room(8);
+            let before = table.card(beacon, machine, Runs::Basic, 0);
+            assert!(before.is_some(), "{kind:?}");
+            table
+                .install(beacon, machine, machine.stand_down())
+                .unwrap_or_else(|error| panic!("{error:?}"));
+            assert!(table.stands_down(beacon, machine, Runs::of(false)));
+            assert!(!table.stands_down(beacon, machine, Runs::of(true)));
+            assert_eq!(table.card(beacon, machine, Runs::Basic, 0), before);
+            assert_ne!(table.card(beacon, machine, Runs::Installed, 0), before);
+        }
     }
 
     fn at(x: i16, y: i16) -> [Fx; 3] {
@@ -1648,36 +1704,46 @@ mod tests {
     fn a_machine_runs_the_installed_rote_or_its_kinds_basic_one() {
         let mut table = RoteTable::with_room(4);
         let sentry = Machine::Structure(StructureKind::Sentry);
-        assert_eq!(table.card(beacon(1), sentry, 0), Some(SENTRY_BASIC[0]));
-        assert_eq!(table.card(beacon(1), sentry, 1), None);
         assert_eq!(
-            table.card(beacon(1), Machine::Core, 0),
+            table.card(beacon(1), sentry, Runs::Installed, 0),
+            Some(SENTRY_BASIC[0])
+        );
+        assert_eq!(table.card(beacon(1), sentry, Runs::Installed, 1), None);
+        assert_eq!(
+            table.card(beacon(1), Machine::Core, Runs::Installed, 0),
             Some(REACH_STAND_DOWN[0])
         );
         // The core's gun starts stood down (decisions-log item 303), and a
         // raised gun starts raw.
-        assert!(table.stands_down(beacon(1), Machine::Core));
-        assert!(!table.stands_down(beacon(1), sentry));
-        assert!(!table.stands_down(beacon(1), Machine::Structure(StructureKind::Autocannon)));
+        assert!(table.stands_down(beacon(1), Machine::Core, Runs::Installed));
+        assert!(!table.stands_down(beacon(1), sentry, Runs::Installed));
+        assert!(!table.stands_down(
+            beacon(1),
+            Machine::Structure(StructureKind::Autocannon),
+            Runs::Installed
+        ));
         let two = [SENTRY_BASIC[0], SENTRY_BASIC[0]];
         table
             .install(beacon(1), sentry, &two)
             .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
-        assert_eq!(table.card(beacon(1), sentry, 1), Some(two[1]));
-        assert_eq!(table.card(beacon(1), sentry, 2), None);
+        assert_eq!(
+            table.card(beacon(1), sentry, Runs::Installed, 1),
+            Some(two[1])
+        );
+        assert_eq!(table.card(beacon(1), sentry, Runs::Installed, 2), None);
         // Another beacon's machines still run the basic rote.
-        assert_eq!(table.card(beacon(2), sentry, 1), None);
+        assert_eq!(table.card(beacon(2), sentry, Runs::Installed, 1), None);
         // A rote that holds a firing card arms the core; its stand-down rote
         // stands it down again.
         table
             .install(beacon(1), Machine::Core, &REACH_BASIC)
             .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
-        assert!(!table.stands_down(beacon(1), Machine::Core));
+        assert!(!table.stands_down(beacon(1), Machine::Core, Runs::Installed));
         table
             .install(beacon(1), Machine::Core, Machine::Core.stand_down())
             .unwrap_or_else(|refusal| panic!("the table has room: {refusal:?}"));
-        assert!(table.stands_down(beacon(1), Machine::Core));
-        assert!(!table.stands_down(beacon(1), sentry));
+        assert!(table.stands_down(beacon(1), Machine::Core, Runs::Installed));
+        assert!(!table.stands_down(beacon(1), sentry, Runs::Installed));
     }
 
     /// Each machine of a beacon holds a rote of its own: the room is one rote

@@ -1574,19 +1574,20 @@ fn a_suggested_raid_qualifies_through_the_real_verifier() {
     }
 }
 
-/// Decisions-log item 297 (2): the gateway answers a `beacon_anchor` only for
-/// the seat's own beacons, so a raid's estimate that walked to an enemy
-/// beacon by its `e_NN` was `NOT_FOUND`, and every raid on a beacon was
-/// dropped before it was weighed. Easy walks its estimate to the place it
-/// knows the beacon at, a `voxel`, which the real gateway answers; the
-/// operator's scripted gateway (`crates/operator/tests/scripted.rs`) refuses
-/// an enemy beacon by name the same way, and this pins the real one to it.
+/// Decisions-log item 297 (2): Easy walks its estimate to the place it knows an
+/// enemy beacon at, a `voxel`, and never to the beacon by its `e_NN`, which the
+/// gateway then answered `NOT_FOUND`, so that every raid on a beacon was
+/// dropped before it was weighed. From M6's `tamp0` (item 339 (1)) the gateway
+/// answers an `e_NN` too, since a visit that tampers walks to one, with the
+/// same walk as to the beacon's place, which this holds; the operator's
+/// scripted gateway (`crates/operator/tests/scripted.rs`) still refuses one, so
+/// that an Easy that names one fails there.
 /// Then Easy itself, advising seat 0 through the real gateway, prices a raid
 /// on that beacon by walking to its place, and the gateway answers: before
 /// the fix the advisor named the beacon by its id, and the estimate was
 /// refused before the raid was weighed.
 #[test]
-fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
+fn easy_walks_to_an_enemy_beacon_by_its_place_and_never_by_its_name() {
     let rules = rules_json();
     let mut surface = open_under(
         &match_id("raid-place"),
@@ -1640,15 +1641,6 @@ fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
         )
     };
     let by_name = estimate(&mut surface, anchor(&id));
-    let code = by_name
-        .get("error")
-        .and_then(|error| error.get("data"))
-        .and_then(|data| data.get("code"));
-    assert_eq!(
-        code,
-        Some(&Json::String(String::from("NOT_FOUND"))),
-        "an enemy beacon by name is no waypoint: {by_name:?}"
-    );
     let by_place = estimate(
         &mut surface,
         Json::Object(vec![(String::from("voxel"), at.clone())]),
@@ -1658,6 +1650,11 @@ fn an_enemy_beacon_is_walked_to_by_its_place_and_never_by_its_name() {
         answered.get("reachable"),
         Some(&Json::Bool(true)),
         "{answered:?}"
+    );
+    assert_eq!(
+        result(&by_name, "an estimate to the enemy beacon by name").get("legs"),
+        answered.get("legs"),
+        "one walk, by name or by place"
     );
     let (by_name_calls, answered_at_place) =
         easys_estimates_to(&mut surface, &token, &rules, &id, &at);

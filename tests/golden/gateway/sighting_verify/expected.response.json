@@ -85,8 +85,8 @@
           "severity": "error",
           "path": "/declarative/route/1/interface/beacon/beacon_id",
           "related_paths": [],
-          "message": "`e_01` is a beacon this seat does not own.",
-          "beginner": "A commander interfaces with your own beacons.",
+          "message": "`e_01` is a beacon this seat does not own, and the one row that works there is `tamper`.",
+          "beginner": "Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own.",
           "suggestions": [],
           "map_refs": []
         },
@@ -121,10 +121,10 @@
           "map_refs": []
         }
       ],
-      "report_hash": "hD7OR2JXnrU=",
-      "rules_hash": "RMXHL8y7ndM=",
+      "report_hash": "6fhlX8gwkmk=",
+      "rules_hash": "J4pxBvGh4/0=",
       "plan_fingerprint": "s/Nmt34GUnc=",
-      "verifier_version": "0.1.0-s4.13",
+      "verifier_version": "0.1.0-s4.14",
       "size_units": 4,
       "size_budget": 128,
       "left_out": [

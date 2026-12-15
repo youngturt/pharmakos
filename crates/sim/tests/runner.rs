@@ -620,6 +620,8 @@ fn a_beacon_death_ruins_the_structures_homed_to_it() {
         .structure_ruined_at
         .push(pharmakos_sim::tables::NOT_RUINED);
     saved.structure_free.push(0);
+    // M6's `tamp0`: not stripped.
+    saved.structure_stripped.push(0);
     // S2's `fire`: the combat memory, ready and attacked by nobody.
     saved.structure_ready_at.push(0);
     saved
