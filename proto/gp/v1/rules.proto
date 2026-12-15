@@ -519,7 +519,9 @@ message RulesTable {
     uint32 map_ceiling_kw = 5;                     // item 91: 190
 
     // Headroom a dormant asset needs before it may revive, so a grid on the
-    // edge does not oscillate.
+    // edge does not oscillate. A beacon whose relighting, its guns armed,
+    // would cost the grid nothing needs none (decisions-log items 335 (1) and
+    // 338).
     //
     // PLACEHOLDER: tuning — owner, at S3's demo, kept by `tune3` with no balance re-run under item 213's answer 22 (item 152 (1) 1).
     uint32 revive_margin_kw = 6;                   // item 90: 2

@@ -865,18 +865,22 @@ fn a_beacon_held_dark_by_the_margin_with_load_left_on_it_is_no_shortfall() {
     assert!(
         prose.ends_with(
             "When the segment ended, b_01 was dark, though supply would cover draw with it lit: \
-             a dark beacon relights only once the grid, with it lit, has 60 kW spare."
+             during a Push a dark beacon relights at once if lighting it, with its guns armed, \
+             costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
+             least 60 kW spare."
         ),
         "{prose}"
     );
 }
 
 #[test]
-fn a_beacon_held_dark_after_its_load_has_left_is_told_and_is_no_shortfall() {
+fn a_dark_beacon_whose_load_has_left_relights_at_once_and_is_not_told_dark() {
     // The 100-seed arena's finding (decisions-log item 333): a beacon the
-    // brownout shed can lose its load while it is dark (its units killed),
-    // and the revive margin still holds it dark. The recap refused as
-    // INTERNAL over it, saying the grid had shed 0 kW, and stopped the host.
+    // brownout shed can lose its load while it is dark (its units killed).
+    // The revive margin then held it dark, and the recap refused as INTERNAL
+    // over a shed of 0 kW and stopped the host. The owner's answer to that
+    // item's (5), "Relight at once" (item 335 (1)): lit, it costs the grid
+    // nothing, so it relights at the next settle, sixty kW of margin or not.
     let (mut surface, expansion) = a_heavy_expansion();
     support::step(&mut surface, 1);
     assert!(
@@ -886,25 +890,27 @@ fn a_beacon_held_dark_after_its_load_has_left_is_told_and_is_no_shortfall() {
     let homed = homed_to(&surface, expansion);
     assert_eq!(homed.len(), 40, "every drone is homed to the laid beacon");
     kill_and_end_the_segment(&mut surface, &homed);
-    assert!(is_dark(&surface, expansion), "the margin holds it dark");
-    let shed =
+    assert!(
+        !is_dark(&surface, expansion),
+        "it costs the grid nothing, so the margin does not hold it dark"
+    );
+    let load =
         pharmakos_sim::power::dark_load(surface.host().expect("hosted").world(), SeatId::new(0))
-            .and_then(pharmakos_sim::power::DarkLoad::shed)
             .expect("the grid's read");
-    assert_eq!(shed.raw(), 0, "nothing homed to the dark beacon draws");
+    assert!(
+        load.headroom.raw() < 60,
+        "and the margin was not met: {load:?}"
+    );
 
     let seat = seat_token(&mut surface, 0);
     let recap = result(&call(&mut surface, &seat, "get_recap", "{}"), "get_recap");
     assert!(
         recap.get("shortfall").is_none(),
-        "the brownout sheds no draw, so the grid is short of nothing: {recap:?}"
+        "the grid is short of nothing: {recap:?}"
     );
     let prose = text_of(&recap, "prose");
     assert!(
-        prose.ends_with(
-            "When the segment ended, b_01 was dark, though supply would cover draw with it lit: \
-             a dark beacon relights only once the grid, with it lit, has 60 kW spare."
-        ),
-        "{prose}"
+        !prose.contains("When the segment ended"),
+        "no beacon was dark at the segment's end: {prose}"
     );
 }

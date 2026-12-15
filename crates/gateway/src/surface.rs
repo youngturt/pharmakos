@@ -866,9 +866,10 @@ pub(crate) struct DarkAtEnd {
     /// The **shed kW**: the draw the brownout order took off the seat's grid
     /// net of the supply that went dark with it, the sim's own read
     /// ([`pharmakos_sim::power::dark_load`], [`pharmakos_sim::power::DarkLoad::shed`]).
-    /// Zero or less when the load has left the dark beacons since they were
-    /// shed, or the supply that went dark with them counts again, and the
-    /// revive margin still holds them dark.
+    /// Zero or less when the load has left the dark beacons since the last
+    /// settle, or the supply that went dark with them counts again: at least
+    /// one of them relights at the next settle unless a gun there arms itself
+    /// (decisions-log items 335 (1) and 338 (1)), and the segment ended first.
     pub(crate) shed: Kw,
     /// The seat's headroom as the segment ended, its dark beacons dark
     /// ([`pharmakos_sim::power::DarkLoad::headroom`]): the shed past it is
@@ -5121,9 +5122,8 @@ fn name_guarantors(
 
 /// Every seat's own living beacons that are dark as the world stands, by
 /// per-seat ordinal, with the kW their going dark sheds now (zero or less
-/// once their load has left them or the supply that went dark with them
-/// counts again, while the revive margin still holds them dark) and the
-/// seat's headroom: the seats in
+/// where their load left them, or the supply that went dark with them came to
+/// count again, after the tick's settle) and the seat's headroom: the seats in
 /// ascending id and each seat's ordinals ascending, which is
 /// `gp.api.v1.Shortfall.beacon_ids`' order. A seat with no dark beacon is
 /// left out. A beacon that has died is not dark: it is gone, and the recap's
@@ -5192,8 +5192,9 @@ fn dark_beacons(world: &pharmakos_sim::world::World) -> Result<Vec<DarkAtEnd>, E
             let load = pharmakos_sim::power::dark_load(world, seat).map_err(refused)?;
             // A shed of nothing or less is the grid as the sim keeps it, not a
             // disagreement: the brownout sheds a beacon only while that
-            // relieves the grid, but the load can leave a dark beacon after,
-            // and the revive margin still holds it dark. The recap tells a
+            // relieves the grid, but the load can leave a dark beacon in the
+            // phases after the segment's last settle, before another settle
+            // relights it (decisions-log item 335 (1)). The recap tells a
             // shortfall from the shed and the headroom together
             // (`surface::knowledge`'s `dark_lines`).
             Ok(DarkAtEnd {
@@ -5936,6 +5937,109 @@ mod tests {
             .join("rules")
             .join("rules.v1.json");
         RulesTable::load(&path).expect("the shipped rules table")
+    }
+
+    /// Decisions-log item 333's stop, from the segment's end to the recap: a
+    /// segment can end on a dark beacon that sheds nothing (the arena's own
+    /// figure) or less, its load gone in the phases after the last settle. The
+    /// record takes it as the grid stands instead of refusing the step, and
+    /// the recap tells it. The next settle relights such a beacon (item 335
+    /// (1)) unless a gun there arms itself (item 338 (1)), so this test sets
+    /// it.
+    #[test]
+    fn a_dark_beacon_that_sheds_nothing_or_less_is_recorded_and_told() {
+        use pharmakos_sim::events::{Event as SimEvent, EventKind};
+        use pharmakos_sim::runner::Runner;
+        use pharmakos_sim::snapshot::Snapshot;
+        use pharmakos_sim::tables::BeaconId;
+
+        let seat = SeatId::new(0);
+        // The opening Lull of a match whose core's surplus is `less` kW under
+        // the committed table's, resumed from a save that holds the core dark.
+        let hosted_dark = |less: u32| {
+            let mut message = rules().message().clone();
+            let power = message.power.as_mut().expect("the power block");
+            power.core_surplus_kw = power.core_surplus_kw.strict_sub(less);
+            let config = pharmakos_sim::world::WorldConfig {
+                rules: RulesTable::from_message(&message).expect("the edited table loads"),
+                ..short_config()
+            };
+            let mut runner =
+                Runner::new(pharmakos_sim::world::World::new(&config).expect("a world"))
+                    .expect("a runner");
+            let core = runner
+                .world()
+                .beacons()
+                .ids()
+                .first()
+                .copied()
+                .expect("a core beacon");
+            runner.world_mut().set_dormant(BeaconId::new(core), true);
+            let saved = Snapshot::capture(runner.world())
+                .expect("between ticks")
+                .to_bytes()
+                .expect("it encodes");
+            let mut host = crate::host::Host::open(&config, None).expect("a match");
+            host.resume(&saved).expect("it resumes");
+            let mut surface = Surface::new(
+                "m-0001",
+                config.match_seed,
+                config.rules.clone(),
+                FogPolicy::fogged(),
+                &[SeatId::new(0), SeatId::new(1)],
+            )
+            .expect("a match id");
+            surface.attach(host).expect("attached");
+            surface.open_lull().expect("the opening Lull");
+            surface
+        };
+        let shed_of = |surface: &Surface| {
+            pharmakos_sim::power::dark_load(surface.host().expect("hosted").world(), seat)
+                .and_then(pharmakos_sim::power::DarkLoad::shed)
+                .expect("the grid's read")
+                .raw()
+        };
+        // What the committed core's surplus has over its starting load: with
+        // that much less surplus the dark core sheds exactly nothing.
+        let over = shed_of(&hosted_dark(0)).strict_neg();
+        let less = u32::try_from(over).expect("the surplus outruns the load");
+        assert!(less > 0, "the surplus outruns the load");
+
+        for (less, shed) in [(0, over.strict_neg()), (less, 0)] {
+            let mut surface = hosted_dark(less);
+            assert_eq!(shed_of(&surface), shed);
+            surface
+                .note_for_the_recap(&SimEvent {
+                    seq: 0,
+                    tick: Tick::new(20),
+                    kind: EventKind::SegmentEnded,
+                    seat: None,
+                    subject: None,
+                    at: None,
+                    value: 20,
+                })
+                .expect("the segment's end is recorded");
+            let recap = surface.recap.as_ref().expect("a record");
+            let [row] = recap.dark.as_slice() else {
+                panic!("one seat has a dark beacon: {:?}", recap.dark);
+            };
+            assert_eq!((row.ordinals.len(), row.shed.raw()), (1, shed));
+            let token = seat_token(&mut surface, 0);
+            let told = result(&surface.call(Some(&token), &request("get_recap", "{}"), &Blind));
+            assert!(told.get("shortfall").is_none(), "{told:?}");
+            let Some(Json::String(prose)) = told.get("prose") else {
+                panic!("a recap has prose: {told:?}");
+            };
+            assert!(
+                prose.contains(
+                    "When the segment ended, b_00 was dark, though supply would cover draw with \
+                     it lit: during a Push a dark beacon relights at once if lighting it, with \
+                     its guns armed, costs the grid nothing, and otherwise waits until the grid, \
+                     with it lit, has at least 2 kW spare."
+                ),
+                "a shed of {shed} kW: {prose}"
+            );
+        }
     }
 
     /// A two-seat settlement record: both seats in the match, held at

@@ -193,7 +193,9 @@ pub enum EventKind {
     /// `value` is unused.
     BeaconBrownedOut,
     /// A dormant beacon came back: supply exceeded draw by
-    /// `power.revive_margin_kw` with this beacon's own load added back.
+    /// `power.revive_margin_kw` with this beacon's own load added back, or
+    /// relighting it, its guns armed, cost the grid nothing (decisions-log
+    /// items 335 (1) and 338 (1)).
     BeaconRevived,
     /// A beacon's fabricator produced a unit. `value` carries
     /// [`crate::tables::UnitKind::id`] in bits 0-7 and, from M5's `study1k`,

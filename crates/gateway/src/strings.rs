@@ -1977,17 +1977,22 @@ fn dark_names(beacon_ids: &[String]) -> (&'static str, &'static str, String) {
     }
 }
 
-/// The recap's line for a seat's beacons held dark by the revive margin
-/// alone: dark at the segment's end, though supply would cover draw with
-/// them lit, so the grid is short of nothing and no shortfall is told
-/// (decisions-log item 333). `margin_kw` is `power.revive_margin_kw`.
+/// The recap's line for a seat's beacons dark at the segment's end though
+/// supply would cover draw with them lit, so the grid is short of nothing and
+/// no shortfall is told (decisions-log item 333). It states the whole rule,
+/// because the record does not say which half holds: `margin_kw` is
+/// `power.revive_margin_kw`, which holds a beacon that would cost the grid
+/// power with its guns armed, and one that would not is dark only because no
+/// settle has run since its load left (items 335 (1) and 338 (4)). A priority
+/// raise relights a beacon past this rule (item 127 (7)).
 #[must_use]
 pub fn held_dark(beacon_ids: &[String], margin_kw: i32) -> String {
     let (verb, pronoun, names) = dark_names(beacon_ids);
     format!(
         "When the segment ended, {names} {verb} dark, though supply would cover draw with \
-         {pronoun} lit: a dark beacon relights only once the grid, with it lit, has {margin_kw} \
-         kW spare."
+         {pronoun} lit: during a Push a dark beacon relights at once if lighting it, with its guns \
+         armed, costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
+         least {margin_kw} kW spare."
     )
 }
 
@@ -3298,7 +3303,9 @@ mod tests {
         assert_eq!(
             held_dark(&[String::from("b_05")], 2),
             "When the segment ended, b_05 was dark, though supply would cover draw with it lit: \
-             a dark beacon relights only once the grid, with it lit, has 2 kW spare."
+             during a Push a dark beacon relights at once if lighting it, with its guns armed, \
+             costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
+             least 2 kW spare."
         );
         assert_eq!(
             held_dark(
@@ -3310,8 +3317,9 @@ mod tests {
                 2
             ),
             "When the segment ended, b_01, b_02 and b_05 were dark, though supply would cover \
-             draw with them lit: a dark beacon relights only once the grid, with it lit, has 2 \
-             kW spare."
+             draw with them lit: during a Push a dark beacon relights at once if lighting it, \
+             with its guns armed, costs the grid nothing, and otherwise waits until the grid, \
+             with it lit, has at least 2 kW spare."
         );
         assert_eq!(
             short_unrelieved(&[String::from("b_01"), String::from("b_05")], 4),
