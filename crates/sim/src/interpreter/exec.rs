@@ -112,11 +112,17 @@ pub(crate) fn decide(
     // **handlers do not fire during a deploy or a commit**, and a placement
     // cleared by death or the reflex after its deploy is still that deploy's
     // commit, resumed (`docs/design/targeting.md`, "Companion changes").
+    // Nor while the commander works at another seat's machine (M6's `tamp0`):
+    // its handshake and its work are a visit's, and stop for what a visit does.
     if state.rule == NO_INDEX
         && state.restart_beacon == NO_INDEX
         && !matches!(
             state.stage,
-            VisitState::Handshake | VisitState::Committing | VisitState::Deploying
+            VisitState::Handshake
+                | VisitState::Committing
+                | VisitState::Deploying
+                | VisitState::TamperHandshake
+                | VisitState::Tampering
         )
     {
         try_fire(world, seat, seat_index, state, plan, units);
@@ -591,6 +597,27 @@ fn start_step(
             }
             where_at = Some(at);
         }
+        Action::Tamper { stake, act } => {
+            // Whether the Stake or the machine still stands is read on
+            // arrival ([`run_tamper`]) and never here, so a step tells its
+            // seat nothing about a place its commander has not reached.
+            let beacon = stake.pinned.ok_or(StepFailure::NoTarget)?;
+            let commander = commander_at(world, seat).ok_or(StepFailure::CommanderDead)?;
+            let at = match act {
+                crate::tamper::Act::StripMachine { at } => {
+                    ground_point(world, *at).ok_or(StepFailure::NoPath)?
+                }
+                crate::tamper::Act::StripStake => stake.at.ok_or(StepFailure::NoTarget)?,
+            };
+            state.pinned = true;
+            state.pinned_beacon = beacon.raw();
+            state.pinned_at = voxels_of(at);
+            state.visit_beacon = beacon.raw();
+            if !within(commander, at, world.interface_range()) {
+                walk_in(world, seat, commander, at)?;
+            }
+            where_at = Some(at);
+        }
         Action::PlaceBeacon { at, rows, .. } => {
             let commander = commander_at(world, seat).ok_or(StepFailure::CommanderDead)?;
             if resuming {
@@ -838,7 +865,7 @@ fn begin_visit(world: &World, state: &mut PlanState, times: &InterfaceTimes) {
 /// (decision 7 of S1's plan, id 12). From here until the beacon is in the
 /// ground the stage is `Deploying`, and that stage is the only record of the
 /// charge: every way out of it that is not the placement refunds it in full
-/// ([`drop_step`], and [`abandon_deploys`] at segment end).
+/// ([`drop_step`], and [`abandon_steps`] at segment end).
 fn begin_deploy(
     world: &mut World,
     seat: SeatId,
@@ -946,6 +973,7 @@ fn look(
             }
             run_visit(world, seat, state, rows, durations, index, units)
         }
+        Action::Tamper { act, .. } => run_tamper(world, seat, state, *act, index, times, units),
         Action::PlaceBeacon {
             mandate,
             rows,
@@ -1146,6 +1174,107 @@ fn run_visit(
         Some(at),
         i64::from(state.visit_row),
     );
+    complete(world, seat, index);
+    Outcome::Complete
+}
+
+/// One decision's worth of tampering (M6's `tamp0`; [`crate::tamper`]): the
+/// walk to the target, the visit handshake, then the work, whose end is fixed
+/// as it starts.
+///
+/// The target is read on arrival and at every decision after it. What ends
+/// the handshake fails the step by its own name; what ends the work before it
+/// is done fails it `tamper_broken`, whatever it was, and so does a hit on the
+/// commander. [`drop_step`] tells the seat the work broke.
+fn run_tamper(
+    world: &mut World,
+    seat: SeatId,
+    state: &mut PlanState,
+    act: crate::tamper::Act,
+    index: u32,
+    times: &InterfaceTimes,
+    units: &dyn crate::seams::Meter,
+) -> Outcome {
+    let tick = world.tick();
+    let beacon = BeaconId::new(state.visit_beacon);
+    let working = state.stage == VisitState::Tampering;
+    let lost = |failure: StepFailure| {
+        Outcome::Failed(if working {
+            StepFailure::TamperBroken
+        } else {
+            failure
+        })
+    };
+    // The place came off a point the step resolved, so it stands on one.
+    let Some(at) = pinned_point(state.pinned_at) else {
+        return lost(StepFailure::NoTarget);
+    };
+    let Some(commander) = commander_at(world, seat) else {
+        return Outcome::Failed(StepFailure::CommanderDead);
+    };
+    let near = within(commander, at, world.interface_range());
+    if state.stage == VisitState::Running && !near {
+        return if sealed_in(world, seat) {
+            Outcome::Failed(StepFailure::NoPath)
+        } else {
+            Outcome::Running
+        };
+    }
+    if !near {
+        return lost(StepFailure::OutOfRange);
+    }
+    let found = match world.tamper_target(seat, beacon, act, units) {
+        Ok(found) => found,
+        Err(failure) => return lost(failure),
+    };
+    if state.stage == VisitState::Running {
+        begin_visit(world, state, times);
+        state.stage = VisitState::TamperHandshake;
+        return Outcome::Running;
+    }
+    // [`decide`] marks this tick when the commander lost hit points since the
+    // decision before: during the work, a hit since it started.
+    if working && state.last_damage == tick.raw() {
+        return lost(StepFailure::TamperBroken);
+    }
+    if tick.raw() < state.visit_due {
+        return Outcome::Running;
+    }
+    if !working {
+        let Some(grade) = world.grade_in_force(beacon) else {
+            return lost(StepFailure::BeaconGone);
+        };
+        let work = times.tamper().work(act, grade);
+        state.stage = VisitState::Tampering;
+        state.visit_due = tick.raw().saturating_add(work.ticks().get());
+        return Outcome::Running;
+    }
+    world.strip(beacon, found, units);
+    // The work is done, so what follows is no broken work ([`drop_step`]).
+    state.stage = VisitState::Running;
+    let (subject, stripped) = match found {
+        crate::tamper::Found::Machine { row, kind } => (
+            world
+                .structures()
+                .ids()
+                .get(row)
+                .copied()
+                .map(|id| AssetId::of_structure(crate::tables::StructureId::new(id))),
+            crate::tamper::Stripped::Machine(kind),
+        ),
+        crate::tamper::Found::Stake => (
+            Some(AssetId::of_beacon(beacon)),
+            crate::tamper::Stripped::Stake,
+        ),
+    };
+    let mut emission = Emission::of(EventKind::TamperDone)
+        .seat(seat)
+        .at(Position::from_array(at))
+        .value(stripped.encode());
+    if let Some(subject) = subject {
+        emission = emission.subject_of(subject);
+    }
+    world.emit(tick, emission);
     complete(world, seat, index);
     Outcome::Complete
 }
@@ -2069,9 +2198,32 @@ fn enter_fallback(world: &mut World, seat: SeatId, state: &mut PlanState, plan: 
 /// [`VisitState::Deploying`] means "charged at deploy start and not yet
 /// placed", because [`start_step`] charges on the way in and [`run_deploy`]
 /// leaves the stage the moment the beacon is placed. Nothing new is hashed.
+///
+/// And it tells the seat that work at another seat's machine broke (M6's
+/// `tamp0`), for the same reason: [`VisitState::Tampering`] means "working,
+/// and not done", because [`run_tamper`] leaves the stage the moment the work
+/// is.
 fn drop_step(world: &mut World, seat: SeatId, state: &mut PlanState) {
-    if state.stage == VisitState::Deploying {
-        world.refund_deploy(seat);
+    match state.stage {
+        VisitState::Deploying => world.refund_deploy(seat),
+        VisitState::Tampering => {
+            let tick = world.tick();
+            let left = state.visit_due.saturating_sub(tick.raw());
+            emit(
+                world,
+                tick,
+                EventKind::TamperBroken,
+                seat,
+                state.pinned_beacon(),
+                pinned_point(state.pinned_at),
+                i64::from(left),
+            );
+        }
+        VisitState::NotStarted
+        | VisitState::Running
+        | VisitState::Handshake
+        | VisitState::Committing
+        | VisitState::TamperHandshake => {}
     }
     state.clear_step();
 }
@@ -2113,8 +2265,9 @@ pub(crate) fn abort_for_death(
     state.reflex_active = false;
 }
 
-/// Refund every deploy still running as the segment closes, and forget that
-/// step. Every other seat's state is left exactly as it was.
+/// Refund every deploy still running as the segment closes, break every work
+/// at another seat's machine still going (M6's `tamp0`), and forget that step.
+/// Every other seat's state is left exactly as it was.
 ///
 /// The playbook stops at segment end (spec section 10), so a deploy that has
 /// not placed its beacon by the segment's last tick never will: the commander
@@ -2122,7 +2275,7 @@ pub(crate) fn abort_for_death(
 /// refunds an aborted deploy in full. Done inside the tick that closes the
 /// segment and before the Ledger settles, so the settlement, the frozen
 /// snapshot and the final audit all read the refunded treasury.
-pub(crate) fn abandon_deploys(
+pub(crate) fn abandon_steps(
     world: &mut World,
     interpreter: &mut crate::interpreter::state::Interpreter,
 ) {
@@ -2131,7 +2284,10 @@ pub(crate) fn abandon_deploys(
     while index < seats {
         let seat = world.seats().seats().get(index).copied().map(SeatId::new);
         if let (Some(seat), Some(state)) = (seat, interpreter.state_mut(index))
-            && state.stage == VisitState::Deploying
+            && matches!(
+                state.stage,
+                VisitState::Deploying | VisitState::TamperHandshake | VisitState::Tampering
+            )
         {
             drop_step(world, seat, state);
         }

@@ -491,7 +491,11 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// below Vouched, which no row of the playbook vouches for, is warned
 /// (`W0510`, with a Fix that vouches first, or `W0511` at a Stake the
 /// playbook places). Its reports are not comparable with `0.1.0-s4.12`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.13";
+/// `0.1.0-s4.14` reads tampering (M6's `tamp0`; decisions-log item 339): a
+/// `tamper` row out of its place is refused (`E0528` to `E0530`), a visit to
+/// an enemy's beacon that holds one is no longer `E0405`, and that code's
+/// words name the row. Its reports are not comparable with `0.1.0-s4.13`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.14";
 
 /// Everything one verification is a function of, apart from the depth.
 ///

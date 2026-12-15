@@ -524,8 +524,8 @@
     "family": "references and placement",
     "severity": "ERROR",
     "emitter": "semantics",
-    "message": "`{id}` is a beacon this seat does not own.",
-    "beginner": "A commander interfaces with your own beacons."
+    "message": "`{id}` is a beacon this seat does not own, and the one row that works there is `tamper`.",
+    "beginner": "Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own."
   },
   {
     "code": "E0406",
@@ -878,6 +878,30 @@
     "emitter": "semantics",
     "message": "this sets the kin tag on, a part your seat does not hold yet.",
     "beginner": "A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then."
+  },
+  {
+    "code": "E0528",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a `tamper` row stands beside another row; it is alone in its step, because the commander walks to that row's own target.",
+    "beginner": "Tampering is a trip of its own: your commander walks up to one machine, or one Stake's key-core, and works there. Give each its own step."
+  },
+  {
+    "code": "E0529",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "semantics",
+    "message": "a `tamper` row works at an enemy's beacon, named by its `e_` handle, and {why}.",
+    "beginner": "Your commander tampers with an enemy's machines, never your own. Pick a beacon of an enemy's that your side has seen."
+  },
+  {
+    "code": "E0530",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "this `tamper` row strips the whole Stake, at its key-core, and names one machine as well, which is never read.",
+    "beginner": "Strip the whole Stake, or one machine of it. To strip one machine, pick that act instead."
   },
   {
     "code": "W0501",

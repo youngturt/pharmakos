@@ -1075,6 +1075,33 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // M6's `tamp0` (`study.md` section 3.5): a `tamper` row beside another
+    // row (`PlanError::TamperNotAlone`). The commander walks to the row's own
+    // target, so it is alone in its step. A question about the file alone.
+    Entry {
+        code: "E0528",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
+    // M6's `tamp0`: a `tamper` row at a beacon that is no enemy's, named by
+    // its handle (`PlanError::TamperNotEnemy`). A question about whose the
+    // beacon is, which the frozen view answers.
+    Entry {
+        code: "E0529",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Semantics),
+    },
+    // M6's `tamp0`: a `tamper` row that strips the whole Stake and names one
+    // machine as well (`PlanError::TamperMachineUnread`). A question about
+    // the file alone.
+    Entry {
+        code: "E0530",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Error,
+        emitter: Emitter::Stage(Stage::Structure),
+    },
     // A warning in the settings family, spelt with the `W` the spec gives a
     // family's warnings, as `W06xx` beside `E06xx`. Decisions-log item 127 (9)
     // and S1's plan's decision 6: `seam_choice: SAFEST` read as NEAREST until

@@ -84,7 +84,8 @@ pub(crate) enum Slot<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BeaconSlot {
     /// An `interface` step's beacon, which `E0405` already answers for an
-    /// enemy one.
+    /// enemy one, but for a lone `tamper` row's, which is an enemy's
+    /// (`E0529`).
     Interface,
     /// A Defend beacon's protect list, which `E0414` already answers.
     Protect,
@@ -398,9 +399,11 @@ fn walk_row(
         }
         // An install row holds no location and no reference: its tower is a
         // plain voxel, and its cards name nothing in the seat's view. A
-        // structure's recycle names a plain voxel too.
+        // structure's recycle and a `tamper` row's machine name a plain voxel
+        // too.
         Some(
             interface_row::Row::InstallRote(_)
+            | interface_row::Row::Tamper(_)
             | interface_row::Row::RecycleStructure(_)
             | interface_row::Row::Press(_)
             | interface_row::Row::SetPriority(_)

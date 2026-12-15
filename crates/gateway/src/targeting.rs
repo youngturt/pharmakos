@@ -993,6 +993,7 @@ fn bindings_of(plan: &Plan) -> (usize, usize) {
             Action::Move { .. }
             | Action::WaitUntil(_)
             | Action::Hold { .. }
+            | Action::Tamper { .. }
             | Action::Broadcast => (coverings, anchors),
         })
 }
@@ -1080,8 +1081,8 @@ fn row_anchors<'a>(row: &'a InterfaceRow, at: &str) -> Vec<(String, &'a FeatureR
             )],
             None => Vec::new(),
         },
-        // An install row names a tower by a voxel, and a structure's recycle
-        // its structure, never by a feature.
+        // An install row names a tower by a voxel, a structure's recycle its
+        // structure and a `tamper` row its machine, never by a feature.
         Some(
             Row::SetPriority(_)
             | Row::SetKinTag(_)
@@ -1089,6 +1090,7 @@ fn row_anchors<'a>(row: &'a InterfaceRow, at: &str) -> Vec<(String, &'a FeatureR
             | Row::QueueStructure(_)
             | Row::InstallRote(_)
             | Row::RecycleStructure(_)
+            | Row::Tamper(_)
             // A press names nothing but the visited beacon.
             | Row::Press(_),
         )

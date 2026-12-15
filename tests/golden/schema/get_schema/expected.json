@@ -2964,6 +2964,9 @@
         },
         "set_kin_tag": {
           "$ref": "#/$defs/KinTagRow"
+        },
+        "tamper": {
+          "$ref": "#/$defs/TamperRow"
         }
       },
       "allOf": [
@@ -3050,6 +3053,14 @@
         {
           "not": {
             "required": [
+              "set_mandate",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_mandate_settings",
               "set_priority"
             ]
@@ -3122,6 +3133,14 @@
         {
           "not": {
             "required": [
+              "set_mandate_settings",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "set_priority",
               "recycle"
             ]
@@ -3186,6 +3205,14 @@
         {
           "not": {
             "required": [
+              "set_priority",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle",
               "add_build_target"
             ]
@@ -3242,6 +3269,14 @@
         {
           "not": {
             "required": [
+              "recycle",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "add_build_target",
               "remove_build_target"
             ]
@@ -3290,6 +3325,14 @@
         {
           "not": {
             "required": [
+              "add_build_target",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "remove_build_target",
               "queue_structure"
             ]
@@ -3330,6 +3373,14 @@
         {
           "not": {
             "required": [
+              "remove_build_target",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "queue_structure",
               "install_rote"
             ]
@@ -3362,6 +3413,14 @@
         {
           "not": {
             "required": [
+              "queue_structure",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "install_rote",
               "press"
             ]
@@ -3386,6 +3445,14 @@
         {
           "not": {
             "required": [
+              "install_rote",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "press",
               "recycle_structure"
             ]
@@ -3402,8 +3469,32 @@
         {
           "not": {
             "required": [
+              "press",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "recycle_structure",
               "set_kin_tag"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "recycle_structure",
+              "tamper"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "set_kin_tag",
+              "tamper"
             ]
           }
         }
@@ -4593,6 +4684,28 @@
           "type": "boolean"
         }
       }
+    },
+    "TamperRow": {
+      "type": "object",
+      "description": "gp.v1.TamperRow",
+      "additionalProperties": false,
+      "properties": {
+        "act": {
+          "$ref": "#/$defs/TamperRow.Act"
+        },
+        "machine": {
+          "$ref": "#/$defs/Voxel"
+        }
+      }
+    },
+    "TamperRow.Act": {
+      "type": "string",
+      "description": "`gp.v1.TamperRow.Act`. A playbook on disk carries the value name verbatim.",
+      "enum": [
+        "ACT_UNSPECIFIED",
+        "STRIP_MACHINE",
+        "STRIP_STAKE"
+      ]
     },
     "TemplateParameter": {
       "type": "object",

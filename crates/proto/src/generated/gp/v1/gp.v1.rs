@@ -403,6 +403,9 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 ///    recycle_structure     recycle one of the        recycle_structure_ms, 2.5 s
 ///                          beacon's structures
 ///    set_kin_tag           the kin-tag setting       set_kin_tag_ms, 1.5 s
+///    tamper                strip an enemy machine    tamper.strip_machine_ms 8 s,
+///                          or a whole enemy Stake    or tamper.strip_core_ms 20,
+///                                                    30 or 40 s by its grade
 ///
 /// The visit handshake (visit_handshake_ms, 1.5 s, once per visit) is charged
 /// by the engine and is not an authored row; a deploy pays no separate
@@ -411,13 +414,23 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MoveStep".into() }fn t
 /// rows stay, and a resumed visit is a new visit that pays the handshake
 /// again. A row that names a target reads it when the step starts and never
 /// commits a lost one (docs/design/targeting.md, "Three reading rules").
+///
+/// A visit to another seat's beacon (M6's `tamp0`; docs/design/study.md,
+/// section 3.5). A step may name an enemy beacon, by its `e_NN`, for one thing
+/// only: exactly one `tamper` row, alone in the step. The walk then ends at
+/// that row's target, within `commander.interface_range_voxels` of the named
+/// machine's column or of the key-core, and not at the beacon's own interface
+/// point; a second target is a second step. Every other row is for the seat's
+/// own beacons, and a `tamper` row is never for one of them.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceStep {
     /// Which beacon to visit. Fixed id or selector. The commander walks to it
-    /// first (walk-in, Step.interface).
+    /// first (walk-in, Step.interface). An enemy beacon's `e_NN` only with a
+    /// `tamper` row (above).
     #[prost(message, optional, tag="1")]
     pub beacon: ::core::option::Option<BeaconRef>,
-    /// Applied in order. Each commits on its own.
+    /// Applied in order. Each commits on its own. One row, and no other, when
+    /// it is a `tamper` row.
     #[prost(message, repeated, tag="2")]
     pub rows: ::prost::alloc::vec::Vec<InterfaceRow>,
 }
@@ -440,7 +453,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.InterfaceStep".into() 
 /// press row and so took the number after the one held.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InterfaceRow {
-    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
+    #[prost(oneof="interface_row::Row", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
     pub row: ::core::option::Option<interface_row::Row>,
 }
 /// Nested message and enum types in `InterfaceRow`.
@@ -535,6 +548,11 @@ pub mod interface_row {
         /// its priority is: it survives a mandate switch.
         #[prost(message, tag="11")]
         SetKinTag(super::KinTagRow),
+        /// Tamper with another seat's Stake by hand: strip one machine, or the
+        /// whole Stake (M6's `tamp0`; docs/design/study.md, section 3.5). Alone in
+        /// its step, at an enemy beacon (InterfaceStep above).
+        #[prost(message, tag="12")]
+        Tamper(super::TamperRow),
     }
 }
 impl ::prost::Name for InterfaceRow {
@@ -609,6 +627,80 @@ impl ::prost::Name for KinTagRow {
 const NAME: &'static str = "KinTagRow";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.KinTagRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.KinTagRow".into() }}
+/// The commander works by hand at another seat's machine or key-core (M6's
+/// `tamp0`; docs/design/study.md, section 3.5). Only a commander tampers: no
+/// unit, drone or machine carries this row.
+///
+/// The commander walks to the target, spends the visit handshake, then works
+/// for the act's own time, which is fixed when the work starts and never moves
+/// after. The work is broken, with nothing applied and the time lost, when the
+/// commander is hit, leaves reach of the target, or the target falls: the step
+/// then fails `tamper_broken`. Everything about the target is read when the
+/// commander arrives, never before, so a step that names a machine or a Stake
+/// that is not there any more walks there to find out.
+///
+/// A stripped machine ignores the rote its Stake installed and runs its kind's
+/// basic rote, until its own seat's commander installs a rote for its kind
+/// there again. Stripping a machine that runs its basic rote already, or that
+/// is stripped already, takes the same time and is told in the same words, so
+/// the act tells nobody what another seat installed. No act changes a Stake's
+/// grade, its record or its orders.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TamperRow {
+    /// Which act. Required.
+    #[prost(enumeration="tamper_row::Act", tag="1")]
+    pub act: i32,
+    /// The machine to strip, named by a voxel of its column at any height, as
+    /// `InstallRoteRow.Turn.tower` names a Sentry: a finished Sentry,
+    /// autocannon or mortar homed to the visited beacon. Required for
+    /// STRIP_MACHINE and refused on STRIP_STAKE, whose target is the key-core.
+    /// When no such machine stands there on arrival, the step fails
+    /// `no_such_machine`. A core's own gun stands on no column of its own and is
+    /// stripped with its Stake.
+    #[prost(message, optional, tag="2")]
+    pub machine: ::core::option::Option<Voxel>,
+}
+/// Nested message and enum types in `TamperRow`.
+pub mod tamper_row {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Act {
+        Unspecified = 0,
+        /// Strip one machine: `tamper.strip_machine_ms`.
+        StripMachine = 1,
+        /// Strip the Stake, at its key-core: every finished machine homed to it,
+        /// the core's own gun among them at a core.
+        /// `tamper.strip_core_ms`, by the grade in force at the Stake when the
+        /// work starts.
+        StripStake = 2,
+    }
+    impl Act {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "ACT_UNSPECIFIED",
+                Self::StripMachine => "STRIP_MACHINE",
+                Self::StripStake => "STRIP_STAKE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ACT_UNSPECIFIED" => Some(Self::Unspecified),
+                "STRIP_MACHINE" => Some(Self::StripMachine),
+                "STRIP_STAKE" => Some(Self::StripStake),
+                _ => None,
+            }
+        }
+    }
+}
+impl ::prost::Name for TamperRow {
+const NAME: &'static str = "TamperRow";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.TamperRow".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.TamperRow".into() }}
 /// Recycles one structure of the visited beacon's: refunds
 /// `economy.recycle_refund_percent` of its remaining value (its build cost
 /// scaled by its hit points), books whatever damage anybody had done to it
@@ -866,8 +958,9 @@ pub mod press_row {
         /// Stake moves its loose proof to kept and gains `study.countersign_proof`
         /// kept. Anywhere else, or a second time in one Push, it commits and
         /// changes nothing. It never changes the grade, and it never restarts the
-        /// run. What a scan finds and mends (a sleeper, a stripped machine, a
-        /// seeded key-core) arrives with tampering, which also gives it its depth.
+        /// run. Finding and mending a stripped machine arrives with M6's scan,
+        /// whose time then grows with what it finds; a sleeper and a seeded
+        /// key-core are the next stage's (decisions-log item 336).
         Scan = 5,
     }
     impl Kind {
@@ -4605,6 +4698,9 @@ pub struct RulesTable {
     pub study: ::core::option::Option<rules_table::Study>,
     #[prost(message, optional, tag="30")]
     pub scan: ::core::option::Option<rules_table::Scan>,
+    /// M6's block (tampering; docs/design/study.md, sections 3.5 and 3.9).
+    #[prost(message, optional, tag="31")]
+    pub tamper: ::core::option::Option<rules_table::Tamper>,
 }
 /// Nested message and enum types in `RulesTable`.
 pub mod rules_table {
@@ -6242,6 +6338,52 @@ impl ::prost::Name for Scan {
 const NAME: &'static str = "Scan";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Scan".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Scan".into() }}
+    /// The commander's work at another seat's machine or key-core (M6's `tamp0`;
+    /// docs/design/study.md, section 3.5). The sim reads each time at load,
+    /// refused unless it is a positive whole number of ticks.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Tamper {
+        /// Stripping one machine.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 8000
+        #[prost(uint32, tag="1")]
+        pub strip_machine_ms: u32,
+        /// Stripping a whole Stake at its key-core, by the grade in force there
+        /// when the work starts.
+        #[prost(message, optional, tag="2")]
+        pub strip_core_ms: ::core::option::Option<tamper::StripCore>,
+    }
+    /// Nested message and enum types in `Tamper`.
+    pub mod tamper {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+        pub struct StripCore {
+            /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+            ///
+            /// 20000
+            #[prost(uint32, tag="1")]
+            pub unkeyed: u32,
+            /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+            ///
+            /// 30000
+            #[prost(uint32, tag="2")]
+            pub vouched: u32,
+            /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+            ///
+            /// 40000
+            #[prost(uint32, tag="3")]
+            pub commissioned: u32,
+        }
+impl ::prost::Name for StripCore {
+const NAME: &'static str = "StripCore";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper.StripCore".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Tamper.StripCore".into() }}
+    }
+impl ::prost::Name for Tamper {
+const NAME: &'static str = "Tamper";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Tamper".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Tamper".into() }}
 }
 impl ::prost::Name for RulesTable {
 const NAME: &'static str = "RulesTable";

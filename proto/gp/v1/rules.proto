@@ -123,6 +123,9 @@ message RulesTable {
   Study study = 29;
   Scan scan = 30;
 
+  // M6's block (tampering; docs/design/study.md, sections 3.5 and 3.9).
+  Tamper tamper = 31;
+
   // Match structure (spec section 3; item 68).
   message Match {
     // The per-round length list, in game milliseconds, in the order the
@@ -1320,5 +1323,30 @@ message RulesTable {
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 base_ms = 1;                       // 3000
+  }
+
+  // The commander's work at another seat's machine or key-core (M6's `tamp0`;
+  // docs/design/study.md, section 3.5). The sim reads each time at load,
+  // refused unless it is a positive whole number of ticks.
+  message Tamper {
+    // Stripping one machine.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 strip_machine_ms = 1;              // 8000
+
+    // Stripping a whole Stake at its key-core, by the grade in force there
+    // when the work starts.
+    StripCore strip_core_ms = 2;
+
+    message StripCore {
+      // PLACEHOLDER: tuning — owner, at S4's stage demo.
+      uint32 unkeyed = 1;                     // 20000
+
+      // PLACEHOLDER: tuning — owner, at S4's stage demo.
+      uint32 vouched = 2;                     // 30000
+
+      // PLACEHOLDER: tuning — owner, at S4's stage demo.
+      uint32 commissioned = 3;                // 40000
+    }
   }
 }

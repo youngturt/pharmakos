@@ -2582,6 +2582,77 @@ fn an_unset_kin_tag_row_is_refused() {
     );
 }
 
+/// Where a `tamper` row may stand (M6's `tamp0`): alone in a visit to an
+/// enemy's beacon the seat has seen. Every other row there is `E0405`'s, the
+/// scan among them, and each mistake is told once.
+#[test]
+fn a_tamper_row_stands_alone_at_an_enemys_beacon() {
+    const STAKE: &str = r#"{"tamper":{"act":"STRIP_STAKE"}}"#;
+    const MACHINE: &str =
+        r#"{"tamper":{"act":"STRIP_MACHINE","machine":{"x":290,"y":300,"z":40}}}"#;
+    let codes = |beacon: &str, rows: &str| {
+        let found = found_in(&one_visit(beacon, rows), &fixture_scope());
+        let mut codes: Vec<(String, String)> = found
+            .iter()
+            // The frame writes no fallback, which is its own error.
+            .filter(|(code, at)| code.starts_with('E') && at != "/fallback")
+            .cloned()
+            .collect();
+        codes.sort();
+        codes
+    };
+    let row = |code: &str, rest: &str| {
+        (
+            code.to_owned(),
+            format!("/declarative/route/0/interface/{rest}"),
+        )
+    };
+    for fine in [STAKE, MACHINE] {
+        assert_eq!(codes("e_01", fine), []);
+    }
+    for beside in [
+        format!("{STAKE},{MACHINE}"),
+        format!(r#"{{"press":{{"kind":"VOUCH"}}}},{MACHINE}"#),
+    ] {
+        let found = codes("e_01", &beside);
+        assert!(!found.is_empty());
+        assert!(
+            found
+                .iter()
+                .all(|(code, at)| code == "E0528" && at.ends_with("/tamper")),
+            "{found:?}"
+        );
+    }
+    for other in [
+        r#"{"press":{"kind":"SCAN"}}"#,
+        r#"{"press":{"kind":"VOUCH"}}"#,
+        r#"{"recycle":{}}"#,
+    ] {
+        assert_eq!(
+            codes("e_01", other),
+            [row("E0405", "beacon/beacon_id")],
+            "{other}"
+        );
+    }
+    assert_eq!(codes("b_01", STAKE), [row("E0529", "rows/0/tamper")]);
+    assert_eq!(codes("e_07", STAKE), [row("E0401", "beacon/beacon_id")]);
+    assert_eq!(
+        codes("e_01", r#"{"tamper":{}}"#),
+        [row("E0111", "rows/0/tamper")]
+    );
+    assert_eq!(
+        codes("e_01", r#"{"tamper":{"act":9}}"#),
+        [row("E0018", "rows/0/tamper/act")]
+    );
+    assert_eq!(
+        codes(
+            "e_01",
+            r#"{"tamper":{"act":"STRIP_MACHINE","machine":{"x":290,"y":900,"z":40}}}"#
+        ),
+        [row("E0402", "rows/0/tamper/machine")]
+    );
+}
+
 /// `E0525` for each gun: clear line on a gun whose shell bursts is refused
 /// as clear blast on a Sentry is, and each gun's own check is not.
 #[test]
@@ -3619,6 +3690,9 @@ const CARRIES: &[(&str, Carries)] = &[
     ("E0526", Carries::Engine),
     // The message names nothing the player wrote.
     ("E0527", Carries::Engine),
+    ("E0528", Carries::Engine),
+    ("E0529", Carries::Engine),
+    ("E0530", Carries::Engine),
     ("W0501", Carries::Engine),
     (
         "W0502",

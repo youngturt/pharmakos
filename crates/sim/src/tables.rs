@@ -3611,6 +3611,8 @@ pub struct BeaconColumns {
     pub priority: Vec<u8>,
     /// The kin-tag setting ([`BeaconTable::kin_tags`]; M5).
     pub kin_tag: Vec<bool>,
+    /// Whether the core's own gun is stripped ([`BeaconTable::stripped`]; M6).
+    pub stripped: Vec<bool>,
     /// The Survey mandate's scout count.
     pub scouts: Vec<u8>,
     /// Each beacon's per-seat ordinal ([`BeaconTable::ordinals`]).
@@ -3666,6 +3668,8 @@ pub struct StructureColumns {
     pub arms: Vec<Arms>,
     /// Whether each row is free (S2's plan, E1).
     pub free: Vec<bool>,
+    /// Whether each gun is stripped ([`StructureTable::stripped`]; M6).
+    pub stripped: Vec<bool>,
 }
 
 /// Beacons, structure-of-arrays.
@@ -3688,6 +3692,7 @@ pub struct BeaconTable {
     dormant: Reserved<bool>,
     priority: Reserved<u8>,
     kin_tag: Reserved<bool>,
+    stripped: Reserved<bool>,
     scouts: Reserved<u8>,
     ordinal: Reserved<u32>,
     dig_depth: Reserved<u32>,
@@ -3730,6 +3735,7 @@ impl BeaconTable {
             dormant: Reserved::with_capacity(n),
             priority: Reserved::with_capacity(n),
             kin_tag: Reserved::with_capacity(n),
+            stripped: Reserved::with_capacity(n),
             scouts: Reserved::with_capacity(n),
             ordinal: Reserved::with_capacity(n),
             dig_depth: Reserved::with_capacity(n),
@@ -3852,6 +3858,7 @@ impl BeaconTable {
         put(&mut self.dormant, row, start.dormant);
         put(&mut self.priority, row, PRIORITY_NORMAL);
         put(&mut self.kin_tag, row, false);
+        put(&mut self.stripped, row, false);
         put(&mut self.scouts, row, 0);
         put(&mut self.ordinal, row, start.ordinal);
         put(&mut self.dig_depth, row, mine.dig_max_depth);
@@ -3903,6 +3910,9 @@ impl BeaconTable {
             *slot = PRIORITY_NORMAL;
         }
         if let Some(slot) = self.kin_tag.get_mut(index) {
+            *slot = false;
+        }
+        if let Some(slot) = self.stripped.get_mut(index) {
             *slot = false;
         }
         if let Some(slot) = self.scouts.get_mut(index) {
@@ -4033,6 +4043,7 @@ impl BeaconTable {
         self.dormant.reserve(n);
         self.priority.reserve(n);
         self.kin_tag.reserve(n);
+        self.stripped.reserve(n);
         self.scouts.reserve(n);
         self.ordinal.reserve(n);
         self.dig_depth.reserve(n);
@@ -4138,6 +4149,22 @@ impl BeaconTable {
     #[must_use]
     pub fn priorities(&self) -> &[u8] {
         &self.priority
+    }
+
+    /// The stripped column (M6's `tamp0`; [`crate::tamper`]): whether a
+    /// core's own gun ignores the rote its Stake installed and runs the
+    /// core's basic one. Only a core has a gun of its own, so only a core's
+    /// row is ever set; a beacon starts unstripped, and a freed row is
+    /// cleared.
+    #[must_use]
+    pub fn stripped(&self) -> &[bool] {
+        &self.stripped
+    }
+
+    /// Mutable stripped column: a commander's strip and the mend an install
+    /// makes (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn stripped_mut(&mut self) -> &mut [bool] {
+        &mut self.stripped
     }
 
     /// The kin-tag setting column (M5's `study1k`; `gp.v1.KinTagRow`): on, the
@@ -4364,6 +4391,7 @@ impl BeaconTable {
             || columns.dormant.len() != n
             || columns.priority.len() != n
             || columns.kin_tag.len() != n
+            || columns.stripped.len() != n
             || columns.scouts.len() != n
             || columns.ordinal.len() != n
             || columns.dig_depth.len() != n
@@ -4430,6 +4458,7 @@ impl BeaconTable {
         self.dormant = columns.dormant.into();
         self.priority = columns.priority.into();
         self.kin_tag = columns.kin_tag.into();
+        self.stripped = columns.stripped.into();
         self.scouts = columns.scouts.into();
         self.ordinal = columns.ordinal.into();
         self.dig_depth = columns.dig_depth.into();
@@ -4494,6 +4523,7 @@ pub struct StructureTable {
     ruined_at: Reserved<u32>,
     arms: Reserved<Arms>,
     free: Reserved<bool>,
+    stripped: Reserved<bool>,
 }
 
 /// "This structure is not a ruin" — the value [`StructureTable::ruined_at`]
@@ -4519,6 +4549,7 @@ impl StructureTable {
             ruined_at: Reserved::with_capacity(n),
             arms: Reserved::with_capacity(n),
             free: Reserved::with_capacity(n),
+            stripped: Reserved::with_capacity(n),
         }
     }
 
@@ -4537,6 +4568,7 @@ impl StructureTable {
         self.ruined_at.reserve(n);
         self.arms.reserve(n);
         self.free.reserve(n);
+        self.stripped.reserve(n);
     }
 
     /// Where the next structure goes ([`vacancy_in`]), within `room` rows.
@@ -4635,6 +4667,7 @@ impl StructureTable {
         put(&mut self.ruined_at, row, NOT_RUINED);
         put(&mut self.arms, row, Arms::ready_at(ready_at));
         put(&mut self.free, row, false);
+        put(&mut self.stripped, row, false);
         if !at.reused {
             // An appended row is the table's last, at most `Row::MAX`.
             self.count = row.raw().saturating_add(1);
@@ -4668,6 +4701,9 @@ impl StructureTable {
         }
         if let Some(slot) = self.ruined_at.get_mut(index) {
             *slot = NOT_RUINED;
+        }
+        if let Some(slot) = self.stripped.get_mut(index) {
+            *slot = false;
         }
         if let Some(slot) = self.arms.get_mut(index) {
             *slot = Arms::NONE;
@@ -4838,6 +4874,21 @@ impl StructureTable {
         &mut self.arms
     }
 
+    /// The stripped column (M6's `tamp0`; [`crate::tamper`]): whether each
+    /// gun ignores the rote its Stake installed and runs its kind's basic
+    /// one. A row starts unstripped, and a freed row is cleared, so a reused
+    /// row never inherits a strip.
+    #[must_use]
+    pub fn stripped(&self) -> &[bool] {
+        &self.stripped
+    }
+
+    /// Mutable stripped column: a commander's strip and the mend an install
+    /// makes (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn stripped_mut(&mut self) -> &mut [bool] {
+        &mut self.stripped
+    }
+
     /// Replace the whole table from a restored snapshot. Same contract as
     /// [`UnitTable::restore`].
     pub fn restore(&mut self, columns: StructureColumns) -> bool {
@@ -4852,6 +4903,7 @@ impl StructureTable {
             || columns.ruined_at.len() != n
             || columns.arms.len() != n
             || columns.free.len() != n
+            || columns.stripped.len() != n
             || !ids_name_their_rows(&columns.id)
         {
             return false;
@@ -4878,6 +4930,7 @@ impl StructureTable {
         self.ruined_at = columns.ruined_at.into();
         self.arms = columns.arms.into();
         self.free = columns.free.into();
+        self.stripped = columns.stripped.into();
         true
     }
 }

@@ -307,7 +307,14 @@ use serde::{Deserialize, Serialize};
 /// kin-tag setting (`beacon_kin_tag`) and each unit's tag (`unit_kin_tag`),
 /// one flag a row, after `study_pending`. A version-24 file is refused
 /// rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 25;
+///
+/// **Version 26 is the strip** (M6's `tamp0`). It adds whether each
+/// structure's gun is stripped (`structure_stripped`) and whether each core's
+/// own gun is (`beacon_stripped`), one flag a row, after `unit_kin_tag`, and
+/// two stages a step in progress may be in, the handshake and the work of a
+/// tampering step ([`crate::interpreter::VisitState`] 5 and 6). A version-25
+/// file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 26;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -814,6 +821,11 @@ pub struct Snapshot {
     pub beacon_kin_tag: Vec<u8>,
     /// Whether each unit carries its seat's kin tag, one flag a row.
     pub unit_kin_tag: Vec<u8>,
+    /// Whether each structure's gun is stripped, one flag a row (M6's
+    /// `tamp0`).
+    pub structure_stripped: Vec<u8>,
+    /// Whether each core's own gun is stripped, one flag a beacon row.
+    pub beacon_stripped: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1043,6 +1055,8 @@ impl Default for Snapshot {
             study_pending: Vec::new(),
             beacon_kin_tag: Vec::new(),
             unit_kin_tag: Vec::new(),
+            structure_stripped: Vec::new(),
+            beacon_stripped: Vec::new(),
         }
     }
 }
@@ -1880,6 +1894,8 @@ impl Snapshot {
                 .collect(),
             beacon_kin_tag: beacons.kin_tags().iter().map(|f| u8::from(*f)).collect(),
             unit_kin_tag: units.kin_tags().iter().map(|f| u8::from(*f)).collect(),
+            structure_stripped: structures.stripped().iter().map(|f| u8::from(*f)).collect(),
+            beacon_stripped: beacons.stripped().iter().map(|f| u8::from(*f)).collect(),
         }
     }
 
@@ -2020,6 +2036,7 @@ impl Snapshot {
         let match_state = self.restore_match()?;
         self.check_codes()?;
         self.check_kin_tags()?;
+        self.check_stripped()?;
         self.check_rows()?;
 
         // E7: rule: a capacity only; the unit table's restore checks the columns it is handed
@@ -2084,6 +2101,7 @@ impl Snapshot {
             dormant: flags(&self.beacon_dormant, "beacon_dormant")?,
             priority: self.beacon_priority.clone(),
             kin_tag: flags(&self.beacon_kin_tag, "beacon_kin_tag")?,
+            stripped: flags(&self.beacon_stripped, "beacon_stripped")?,
             scouts: self.beacon_scouts.clone(),
             ordinal: self.beacon_ordinal.clone(),
             dig_depth: self.beacon_dig_depth.clone(),
@@ -2173,6 +2191,7 @@ impl Snapshot {
                 "structure_ready_at",
             )?,
             free: flags(&self.structure_free, "structure_free")?,
+            stripped: flags(&self.structure_stripped, "structure_stripped")?,
         }) {
             return Err(SnapshotError::Ragged("structure"));
         }
@@ -2497,6 +2516,53 @@ impl Snapshot {
             .all(|(tag, free)| *tag == 0 || *free == 0);
         if !beacons {
             return Err(SnapshotError::OutOfRange("beacon_kin_tag"));
+        }
+        Ok(())
+    }
+
+    /// A strip stands only where a run could have put one (M6's `tamp0`): on
+    /// a live structure row holding a finished gun that runs a rote, and, of
+    /// the beacons, on a seat's core alone, whose gun is its own. The lengths
+    /// are the tables' own check, and each byte `0` or `1` is `flags`'.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`], naming the column.
+    fn check_stripped(&self) -> Result<(), SnapshotError> {
+        let guns = self
+            .structure_stripped
+            .iter()
+            .zip(self.structure_free.iter().zip(&self.structure_building))
+            .zip(self.structure_kind.iter().zip(&self.structure_seat))
+            .all(|((stripped, (free, building)), (kind, seat))| {
+                *stripped == 0
+                    || (*free == 0
+                        && SeatId::new(*seat).is_some()
+                        && *building == 0
+                        && crate::tables::StructureKind::from_id(*kind)
+                            .and_then(crate::rote::Machine::of_kind)
+                            .is_some())
+            });
+        if !guns {
+            return Err(SnapshotError::OutOfRange("structure_stripped"));
+        }
+        // A seat's core is its lowest beacon id (`crate::power::core_of`).
+        let is_core = |seat: u8, id: u32| {
+            self.beacon_seat
+                .iter()
+                .zip(&self.beacon_id)
+                .all(|(other, other_id)| *other != seat || *other_id >= id)
+        };
+        let cores = self
+            .beacon_stripped
+            .iter()
+            .zip(&self.beacon_free)
+            .zip(self.beacon_seat.iter().zip(&self.beacon_id))
+            .all(|((stripped, free), (seat, id))| {
+                *stripped == 0 || (*free == 0 && is_core(*seat, *id))
+            });
+        if !cores {
+            return Err(SnapshotError::OutOfRange("beacon_stripped"));
         }
         Ok(())
     }

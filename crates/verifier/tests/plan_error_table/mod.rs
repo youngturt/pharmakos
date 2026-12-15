@@ -86,6 +86,9 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::CableToOffACable { .. } => ("CableToOffACable", Row::Refused(&["E0518"])),
         PlanError::CableEnds(_) => ("CableEnds", Row::Refused(&["E0519", "E0101"])),
         PlanError::HouseLine(_) => ("HouseLine", Row::Refused(&["E0524"])),
+        PlanError::TamperNotAlone => ("TamperNotAlone", Row::Refused(&["E0528"])),
+        PlanError::TamperNotEnemy => ("TamperNotEnemy", Row::Refused(&["E0529"])),
+        PlanError::TamperMachineUnread => ("TamperMachineUnread", Row::Refused(&["E0530"])),
         PlanError::CheckOffTheGun { .. } => ("CheckOffTheGun", Row::Refused(&["E0525"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
@@ -130,7 +133,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 49;
+pub(crate) const VARIANTS: usize = 52;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -220,6 +223,10 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0524_a_line_on_a_target_that_is_no_house",
         "e0524_a_reline_with_no_line",
         "e0525_clear_blast_on_a_sentry",
+        "e0528_a_strip_beside_another_row",
+        "e0529_a_strip_at_a_description",
+        "e0530_a_whole_strip_naming_a_machine",
+        "e0101_a_strip_without_its_machine",
         "e0018_a_study_line_this_build_does_not_name",
     ]
     .into_iter()
@@ -309,6 +316,9 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
         },
         PlanError::CableEnds(""),
         PlanError::HouseLine(""),
+        PlanError::TamperNotAlone,
+        PlanError::TamperNotEnemy,
+        PlanError::TamperMachineUnread,
         PlanError::CheckOffTheGun {
             machine: String::new(),
             check: "x",
@@ -393,6 +403,9 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::CableToOffACable { .. }
         | PlanError::CableEnds(_)
         | PlanError::HouseLine(_)
+        | PlanError::TamperNotAlone
+        | PlanError::TamperNotEnemy
+        | PlanError::TamperMachineUnread
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

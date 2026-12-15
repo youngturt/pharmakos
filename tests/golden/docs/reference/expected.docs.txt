@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-170 messages. A field's name is the one the canonical form writes, which is
+173 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -384,6 +384,7 @@ gp.v1.InterfaceRow
   press                        9   gp.v1.PressRow
   recycle_structure            10  gp.v1.RecycleStructureRow
   set_kin_tag                  11  gp.v1.KinTagRow
+  tamper                       12  gp.v1.TamperRow
 
 gp.v1.InterfaceStep
   beacon                       1   gp.v1.BeaconRef
@@ -577,6 +578,7 @@ gp.v1.RulesTable
   licences                     28  gp.v1.RulesTable.Licences
   study                        29  gp.v1.RulesTable.Study
   scan                         30  gp.v1.RulesTable.Scan
+  tamper                       31  gp.v1.RulesTable.Tamper
 
 gp.v1.RulesTable.Beacon
   sphere_radius_voxels         1   uint32
@@ -767,6 +769,15 @@ gp.v1.RulesTable.Study
   judgement_thresholds         8   repeated uint32
   kin_thresholds               9   repeated uint32
   clear_line_voxels            10  uint32
+
+gp.v1.RulesTable.Tamper
+  strip_machine_ms             1   uint32
+  strip_core_ms                2   gp.v1.RulesTable.Tamper.StripCore
+
+gp.v1.RulesTable.Tamper.StripCore
+  unkeyed                      1   uint32
+  vouched                      2   uint32
+  commissioned                 3   uint32
 
 gp.v1.RulesTable.UnitKind
   cost_dollars                 1   uint32
@@ -980,6 +991,10 @@ gp.v1.SurveySettings
   reserved 3
   reserved probe_directions
 
+gp.v1.TamperRow
+  act                          1   gp.v1.TamperRow.Act
+  machine                      2   gp.v1.Voxel
+
 gp.v1.TemplateParameter
   pointer                      1   string
   label                        2   string
@@ -1017,7 +1032,7 @@ gp.v1.Weakest
 
 ## The enumerations (gp.v1)
 
-33 of them. JSON spells an enum by value name.
+34 of them. JSON spells an enum by value name.
 
 
 gp.v1.AttackSettings.AfterAction
@@ -1220,10 +1235,15 @@ gp.v1.StewardPool.Order
   ORDER_UNSPECIFIED                0
   BEST_WORTH_FOR_TIME              1
 
+gp.v1.TamperRow.Act
+  ACT_UNSPECIFIED                  0
+  STRIP_MACHINE                    1
+  STRIP_STAKE                      2
+
 
 ## Diagnostics
 
-154 codes. A code is language-neutral, append-only and never
+157 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1489,8 +1509,8 @@ E0404  WARNING  references and placement  raised at: semantics
   Nothing can match both of these at once, so this selector never finds anything.
 
 E0405  ERROR  references and placement  raised at: semantics
-  `{id}` is a beacon this seat does not own.
-  A commander interfaces with your own beacons.
+  `{id}` is a beacon this seat does not own, and the one row that works there is `tamper`.
+  Your commander gives orders at your own beacons. At an enemy's it can only tamper, in a step of its own.
 
 E0406  ERROR  references and placement  raised at: semantics
   the area is inside out: min ({minx}, {miny}, {minz}) is not at or below max ({maxx}, {maxy}, {maxz}) on every axis.
@@ -1667,6 +1687,18 @@ E0526  ERROR  settings and recycle  raised at: semantics
 E0527  ERROR  settings and recycle  raised at: semantics
   this sets the kin tag on, a part your seat does not hold yet.
   A beacon can fit the kin tag to the units it makes only once the Ledger has granted the tag to your seat, for proof a Proving House on the kin line entered at a settlement. Leave it off until then.
+
+E0528  ERROR  settings and recycle  raised at: structure
+  a `tamper` row stands beside another row; it is alone in its step, because the commander walks to that row's own target.
+  Tampering is a trip of its own: your commander walks up to one machine, or one Stake's key-core, and works there. Give each its own step.
+
+E0529  ERROR  settings and recycle  raised at: semantics
+  a `tamper` row works at an enemy's beacon, named by its `e_` handle, and {why}.
+  Your commander tampers with an enemy's machines, never your own. Pick a beacon of an enemy's that your side has seen.
+
+E0530  ERROR  settings and recycle  raised at: structure
+  this `tamper` row strips the whole Stake, at its key-core, and names one machine as well, which is never read.
+  Strip the whole Stake, or one machine of it. To strip one machine, pick that act instead.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

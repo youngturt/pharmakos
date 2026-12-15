@@ -90,7 +90,8 @@
 
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::{
-    BeaconRef, Declarative, Location, Playbook, Voxel, beacon_ref, location, step,
+    BeaconRef, Declarative, InterfaceStep, Location, Playbook, Voxel, beacon_ref, interface_row,
+    location, step, tamper_row,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::math::quantity::Ms;
@@ -376,8 +377,8 @@ fn schedule(
                 interface::place_beacon_ms(deploy, rates).total,
             ),
             Some(step::Kind::Interface(visit)) => (
-                Some((beacon(visit.beacon.as_ref(), scope), walk.interface_range())),
-                interface::interface_ms(visit, rates).total,
+                Some((visited(visit, scope), walk.interface_range())),
+                interface::least_interface_ms(visit, rates),
             ),
             // A hold is exactly its duration; a negative one is `E0109`'s and
             // counts nothing here.
@@ -472,6 +473,19 @@ fn place(at: Option<&Location>, scope: &Scope) -> Option<Voxel> {
         | location::Place::Covering(_)
         | location::Place::Toward(_) => None,
     }
+}
+
+/// Where an `interface` step's commander works: at the beacon, or at the
+/// machine a lone `tamper` row strips, which is where that step walks (M6's
+/// `tamp0`).
+fn visited(visit: &InterfaceStep, scope: &Scope) -> Option<Voxel> {
+    if let [row] = visit.rows.as_slice()
+        && let Some(interface_row::Row::Tamper(tamper)) = row.row.as_ref()
+        && tamper.act == i32::from(tamper_row::Act::StripMachine)
+    {
+        return tamper.machine;
+    }
+    beacon(visit.beacon.as_ref(), scope)
 }
 
 /// Where a beacon is, when it is named by an id the view knows.

@@ -874,8 +874,10 @@ fn orders(
                         // is not projected, as a beacon's is not
                         // (decisions-log item 249).
                         | interface_row::Row::RecycleStructure(_)
-                        // A press buys nothing: it is the Keybearer's hand.
-                        | interface_row::Row::Press(_),
+                        // A press buys nothing: it is the Keybearer's hand,
+                        // and so is the work at an enemy's machine.
+                        | interface_row::Row::Press(_)
+                        | interface_row::Row::Tamper(_),
                     )
                     | None => {}
                 }

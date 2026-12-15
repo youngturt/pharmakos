@@ -44,6 +44,8 @@
 //! | Press a strike | `interface_times.press_strike_ms` |
 //! | Press an underwrite | `interface_times.press_underwrite_ms` |
 //! | Press a scan (M5) | `scan.base_ms` |
+//! | Strip one enemy machine (M6) | `tamper.strip_machine_ms` |
+//! | Strip an enemy's whole Stake (M6) | `tamper.strip_core_ms`, the longest of its three: the grade in force when the work starts decides, and the playbook cannot know it. [`least_interface_ms`] takes the shortest |
 //! | Switch mandate type | `interface_times.switch_mandate_ms` |
 //! | Recycle beacon | `interface_times.recycle_ms` |
 //! | `place_beacon` deploy | `interface_times.place_beacon_deploy_ms` |
@@ -90,10 +92,12 @@
 use pharmakos_proto::gp::v1::{
     AttackLaunch, AttackRetreat, AttackSettings, BuildSettings, DefendSettings, InitialSettings,
     InterfaceRow, InterfaceStep, MandateSettings, MineSettings, PlaceBeaconStep, Playbook, Step,
-    SurveySettings, interface_row, mandate_settings, step,
+    SurveySettings, interface_row, mandate_settings, step, tamper_row,
 };
+use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::math::quantity::Ms;
 use pharmakos_sim::rules::RulesTable;
+use pharmakos_sim::tamper::Act;
 
 use crate::limits::RulesGap;
 
@@ -175,6 +179,9 @@ pub struct Rates {
     press_strike: Ms,
     press_underwrite: Ms,
     press_scan: Ms,
+    strip_machine: Ms,
+    strip_stake_most: Ms,
+    strip_stake_least: Ms,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -196,6 +203,12 @@ impl Rates {
             .interface_times
             .as_ref()
             .ok_or(RulesGap::MissingBlock("interface_times"))?;
+        // The rules door has read the `tamper` block already, as positive
+        // whole ticks (`pharmakos_sim::tamper::TamperRows`).
+        let tamper = rules.tamper();
+        let strip_stake = |grade: Grade| Ms::new(tamper.work(Act::StripStake, grade).ms());
+        let by_grade = [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned].map(strip_stake);
+        let [unkeyed, vouched, commissioned] = by_grade;
         Ok(Rates {
             visit_handshake: rate(
                 "interface_times.visit_handshake_ms",
@@ -234,6 +247,13 @@ impl Rates {
             // The rules door has read `scan.base_ms` already, as positive
             // whole ticks (`pharmakos_sim::study::StudyRows`).
             press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
+            strip_machine: Ms::new(
+                tamper
+                    .work(Act::StripMachine { at: [0; 3] }, Grade::Unkeyed)
+                    .ms(),
+            ),
+            strip_stake_most: unkeyed.max(vouched).max(commissioned),
+            strip_stake_least: unkeyed.min(vouched).min(commissioned),
             recycle_structure: rate(
                 "interface_times.recycle_structure_ms",
                 times.recycle_structure_ms,
@@ -346,6 +366,14 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         // One rate, whether the row installs, turns or both.
         Some(interface_row::Row::InstallRote(_)) => WideMs::of(rates.install_rote),
         Some(interface_row::Row::RecycleStructure(_)) => WideMs::of(rates.recycle_structure),
+        // An act of no kind is `E0111`'s and an unknown one `E0018`'s; each is
+        // priced as the longer act, so a price is never short of the work.
+        Some(interface_row::Row::Tamper(tamper)) => match tamper_row::Act::try_from(tamper.act) {
+            Ok(tamper_row::Act::StripMachine) => WideMs::of(rates.strip_machine),
+            Ok(tamper_row::Act::StripStake | tamper_row::Act::Unspecified) | Err(_) => {
+                WideMs::of(rates.strip_stake_most)
+            }
+        },
         // A press, at its kind's rate, as the sim prices it (S4's slices 2
         // and 3, and M4's surety). A press of no kind is refused by the structure stage
         // (`E0111`) and an unknown one by the enum check (`E0018`), so a kind
@@ -381,6 +409,27 @@ pub fn interface_ms(visit: &InterfaceStep, rates: &Rates) -> Visit {
         rates.visit_handshake,
         visit.rows.iter().map(|row| row_ms(row, rates)),
     )
+}
+
+/// The least a visit can take: [`interface_ms`]'s total, with an enemy
+/// Stake's strip at the shortest of its three times (M6's `tamp0`). The grade
+/// in force when the work starts decides which it is, and that is the future;
+/// a claim that the route needs *at least* so long (`W0701`) reads this.
+#[must_use]
+pub fn least_interface_ms(visit: &InterfaceStep, rates: &Rates) -> WideMs {
+    visit
+        .rows
+        .iter()
+        .fold(WideMs::of(rates.visit_handshake), |total, row| {
+            total.plus(match row.row.as_ref() {
+                Some(interface_row::Row::Tamper(tamper))
+                    if tamper.act == i32::from(tamper_row::Act::StripStake) =>
+                {
+                    WideMs::of(rates.strip_stake_least)
+                }
+                _ => row_ms(row, rates),
+            })
+        })
 }
 
 /// What a `place_beacon` costs: the deploy, then the initial settings.
@@ -681,11 +730,15 @@ pub fn route_ms(playbook: &Playbook, rates: &Rates) -> WideMs {
 
 #[cfg(test)]
 mod tests {
-    use super::{Counted, Rates, WideMs, count, place_beacon_ms, route_ms, row_ms};
+    use super::{
+        Counted, Rates, WideMs, count, interface_ms, least_interface_ms, place_beacon_ms, route_ms,
+        row_ms,
+    };
     use crate::limits::RulesGap;
     use pharmakos_proto::gp::v1::{
-        Area, BuildSettings, BuildTarget, InitialSettings, InterfaceRow, MandateSettings,
-        MineSettings, PlaceBeaconStep, SurveySettings, Voxel, interface_row, mandate_settings,
+        Area, BuildSettings, BuildTarget, InitialSettings, InterfaceRow, InterfaceStep,
+        MandateSettings, MineSettings, PlaceBeaconStep, SurveySettings, TamperRow, Voxel,
+        interface_row, mandate_settings, tamper_row::Act,
     };
     use pharmakos_sim::math::quantity::Ms;
     use pharmakos_sim::rules::RulesTable;
@@ -697,6 +750,30 @@ mod tests {
 
     fn rates() -> Rates {
         Rates::from_rules(&rules()).expect("the rules table carries interface_times")
+    }
+
+    /// A visit that strips one machine takes its one time, and one that strips
+    /// a whole Stake is priced at the longest of the three by grade and takes
+    /// at least the shortest (M6's `tamp0`).
+    #[test]
+    fn a_strip_is_priced_by_its_act_and_a_stakes_at_the_longest() {
+        let visit = |act: Act| InterfaceStep {
+            rows: vec![InterfaceRow {
+                row: Some(interface_row::Row::Tamper(TamperRow {
+                    act: act.into(),
+                    machine: None,
+                })),
+            }],
+            ..InterfaceStep::default()
+        };
+        let rates = rates();
+        let ms = |ms: i32| WideMs::of(Ms::new(ms));
+        let machine = visit(Act::StripMachine);
+        assert_eq!(interface_ms(&machine, &rates).total, ms(1_500 + 8_000));
+        assert_eq!(least_interface_ms(&machine, &rates), ms(1_500 + 8_000));
+        let stake = visit(Act::StripStake);
+        assert_eq!(interface_ms(&stake, &rates).total, ms(1_500 + 40_000));
+        assert_eq!(least_interface_ms(&stake, &rates), ms(1_500 + 20_000));
     }
 
     fn area() -> Area {

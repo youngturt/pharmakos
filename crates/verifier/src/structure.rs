@@ -95,6 +95,7 @@ use pharmakos_proto::gp::v1::mandate_settings::Roe;
 use pharmakos_proto::gp::v1::mine_settings::SeamChoice;
 use pharmakos_proto::gp::v1::move_step::Pace;
 use pharmakos_proto::gp::v1::on_fail::Action;
+use pharmakos_proto::gp::v1::tamper_row::Act;
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
     FeatureRef, Freshness, Handler, IntCompare, Location, MandateSettings, NearPlace, Playbook,
@@ -521,6 +522,10 @@ fn check_interface(
                     );
                 }
             }
+            Some(interface_row::Row::Tamper(tamper)) => {
+                let alone = interface.rows.len() == 1;
+                tamper_row(&pointer::child(&row_at, "tamper"), tamper, alone, out);
+            }
             Some(
                 interface_row::Row::SetMandate(_)
                 | interface_row::Row::SetMandateSettings(_)
@@ -528,6 +533,37 @@ fn check_interface(
                 | interface_row::Row::Recycle(_),
             ) => {}
         }
+    }
+}
+
+/// A `tamper` row's shape (M6's `tamp0`; `gp.v1.TamperRow`), as the sim's
+/// compile refuses it: alone in its step (`E0528`), its act named (`E0111`),
+/// and the machine named where the act strips one (`E0101`) and not where it
+/// strips the whole Stake (`E0530`). An act this build does not name is the
+/// enum check's (`E0018`).
+fn tamper_row(
+    at: &str,
+    tamper: &pharmakos_proto::gp::v1::TamperRow,
+    alone: bool,
+    out: &mut Builder,
+) {
+    if !alone {
+        out.emit(Diag::new("E0528", at));
+    }
+    match Act::try_from(tamper.act) {
+        Ok(Act::Unspecified) => out.emit(Diag::new("E0111", at).arg("field", "act")),
+        Ok(Act::StripMachine) if tamper.machine.is_none() => {
+            out.emit(Diag::new("E0101", pointer::child(at, "machine")).arg("what", "`machine`"));
+        }
+        Ok(Act::StripStake) if tamper.machine.is_some() => {
+            let machine_at = pointer::child(at, "machine");
+            out.emit(Diag::new("E0530", machine_at.clone()).fix(
+                strings::FIX_DROP_THE_MACHINE,
+                patch_remove(&machine_at),
+                Applicability::MaybeIncorrect,
+            ));
+        }
+        Ok(Act::StripMachine | Act::StripStake) | Err(_) => {}
     }
 }
 

@@ -379,6 +379,8 @@ pub struct InterfaceTimes {
     /// A scan's base time, `scan.base_ms` (M5): what a scan that finds
     /// nothing takes, and all a scan takes until tampering gives it depth.
     press_scan: i32,
+    /// What tampering takes, `tamper.*` (M6's `tamp0`).
+    tamper: crate::tamper::TamperRows,
 }
 
 impl InterfaceTimes {
@@ -450,7 +452,14 @@ impl InterfaceTimes {
             )?,
             set_kin_tag: rate("interface_times.set_kin_tag_ms", times.set_kin_tag_ms)?,
             press_scan: rate("scan.base_ms", rules.study().scan_ms())?,
+            tamper: *rules.tamper(),
         })
+    }
+
+    /// What tampering takes (`tamper.*`; M6's `tamp0`).
+    #[must_use]
+    pub const fn tamper(&self) -> &crate::tamper::TamperRows {
+        &self.tamper
     }
 
     /// The visit handshake, paid once per visit to a beacon that is already
@@ -832,6 +841,17 @@ pub enum Action {
         /// priced at the seal ([`Row::duration_ms`]); one per row.
         durations: Vec<i32>,
     },
+    /// Work by hand at another seat's machine or key-core (M6's `tamp0`;
+    /// [`crate::tamper`]): an `interface` step whose one row is a `tamper`
+    /// row, at an enemy beacon. Its own action rather than a visit, because
+    /// it walks to the act's target and not to the beacon's interface point,
+    /// and nothing of it commits before its work is done.
+    Tamper {
+        /// The enemy Stake the target belongs to.
+        stake: crate::tamper::Target,
+        /// What is done there.
+        act: crate::tamper::Act,
+    },
     /// Place a beacon: `interface_times.place_beacon_deploy_ms` of deploy, then
     /// the initial settings at interface rates.
     PlaceBeacon {
@@ -1063,8 +1083,8 @@ impl Plan {
         &self.handlers
     }
 
-    /// **Pin every Attack target named by an enemy beacon's `e_NN` handle**
-    /// to the beacon `resolve` says the handle names now (S2's `atk`;
+    /// **Pin every Attack target and every Stake to tamper with that is named
+    /// by an enemy beacon's `e_NN` handle** to the beacon `resolve` says the handle names now (S2's `atk`;
     /// decisions-log item 13: "the target is pinned at the seal and launch
     /// never re-tests it"). The handles are the gateway's, minted per viewer
     /// where a Lull opens (decisions-log item 148 (3) (a)), so the host that
@@ -1082,6 +1102,10 @@ impl Plan {
         for step in steps {
             let rows = match &mut step.action {
                 Action::Interface { rows, .. } | Action::PlaceBeacon { rows, .. } => rows,
+                Action::Tamper { stake, .. } => {
+                    stake.pinned = resolve(stake.handle);
+                    continue;
+                }
                 Action::Move { .. }
                 | Action::WaitUntil(_)
                 | Action::Hold { .. }
@@ -1109,6 +1133,26 @@ impl Plan {
         }
     }
 
+    /// Write where each Stake to tamper with stands, by `place_of`, as the
+    /// world seals the plan ([`crate::world::World::seal_playbook`]). One
+    /// whose beacon stands nowhere stays unplaced, and its step fails
+    /// `no_target`.
+    pub(crate) fn place_tamper_targets(
+        &mut self,
+        place_of: impl Fn(crate::tables::BeaconId) -> Option<[crate::math::fixed::Fx; 3]>,
+    ) {
+        let steps = self.route.iter_mut().chain(
+            self.handlers
+                .iter_mut()
+                .flat_map(|rule| rule.body.iter_mut()),
+        );
+        for step in steps {
+            if let Action::Tamper { stake, .. } = &mut step.action {
+                stake.at = stake.pinned.and_then(&place_of);
+            }
+        }
+    }
+
     /// Every seat an Attack target's `enemy_commander.seat` names, in plan
     /// order: what the seal checks against the sealing seat and the match's
     /// seats ([`crate::runner::SealRefused::CommanderSeat`]).
@@ -1120,7 +1164,8 @@ impl Plan {
                 Action::Interface { rows, .. } | Action::PlaceBeacon { rows, .. } => {
                     rows.as_slice()
                 }
-                Action::Move { .. }
+                Action::Tamper { .. }
+                | Action::Move { .. }
                 | Action::WaitUntil(_)
                 | Action::Hold { .. }
                 | Action::Broadcast => &[],
@@ -1243,7 +1288,8 @@ impl Plan {
                 Action::Interface { rows, .. } | Action::PlaceBeacon { rows, .. } => {
                     binding_slots(rows)
                 }
-                Action::Move { .. }
+                Action::Tamper { .. }
+                | Action::Move { .. }
                 | Action::WaitUntil(_)
                 | Action::Hold { .. }
                 | Action::Broadcast => 0,
@@ -1465,6 +1511,11 @@ fn compile_action(step: &gp::v1::Step, names: &Names<'_>) -> Result<Action, Plan
         }
         gp::v1::step::Kind::Interface(interface) => {
             let beacon = compile_beacon_ref(interface.beacon.as_ref(), names)?;
+            if let [only] = interface.rows.as_slice()
+                && let Some(gp::v1::interface_row::Row::Tamper(tamper)) = only.row.as_ref()
+            {
+                return compile_tamper(beacon, tamper, names);
+            }
             let mut rows: Vec<Row> = Vec::with_capacity(interface.rows.len());
             for row in &interface.rows {
                 rows.push(compile_row(row, names, false)?);
@@ -1539,6 +1590,53 @@ fn compile_action(step: &gp::v1::Step, names: &Names<'_>) -> Result<Action, Plan
     }
 }
 
+/// A step whose one row is a `tamper` row, at `beacon` (M6's `tamp0`;
+/// `gp.v1.TamperRow`): the act and its target.
+///
+/// Refused, each with its own error: a beacon that is not an enemy's `e_NN`;
+/// an act unset or unknown; a machine to strip that is not named, or is named
+/// off the map; and a machine named beside `STRIP_STAKE`, which would not be
+/// read.
+fn compile_tamper(
+    beacon: BeaconSpec,
+    tamper: &gp::v1::TamperRow,
+    names: &Names<'_>,
+) -> Result<Action, PlanError> {
+    let BeaconSpec::Foreign(handle) = beacon else {
+        return Err(PlanError::TamperNotEnemy);
+    };
+    let act =
+        gp::v1::tamper_row::Act::try_from(tamper.act).map_err(|_| PlanError::UnknownEnum {
+            field: "tamper.act",
+            value: tamper.act,
+        })?;
+    let act = match (act, tamper.machine.as_ref()) {
+        (gp::v1::tamper_row::Act::Unspecified, _) => {
+            return Err(PlanError::UnsetEnum("tamper.act"));
+        }
+        (gp::v1::tamper_row::Act::StripMachine, Some(machine)) => {
+            crate::tamper::Act::StripMachine {
+                at: names.voxel(machine)?,
+            }
+        }
+        (gp::v1::tamper_row::Act::StripMachine, None) => {
+            return Err(PlanError::MissingBlock("tamper.machine"));
+        }
+        (gp::v1::tamper_row::Act::StripStake, None) => crate::tamper::Act::StripStake,
+        (gp::v1::tamper_row::Act::StripStake, Some(_)) => {
+            return Err(PlanError::TamperMachineUnread);
+        }
+    };
+    Ok(Action::Tamper {
+        stake: crate::tamper::Target {
+            handle,
+            pinned: None,
+            at: None,
+        },
+        act,
+    })
+}
+
 fn compile_row(
     row: &gp::v1::InterfaceRow,
     names: &Names<'_>,
@@ -1583,6 +1681,8 @@ fn compile_row(
             Ok(Row::QueueStructure { kind })
         }
         gp::v1::interface_row::Row::InstallRote(install) => compile_install(install, names),
+        // Alone in its step it is a step of its own ([`compile_action`]).
+        gp::v1::interface_row::Row::Tamper(_) => Err(PlanError::TamperNotAlone),
         gp::v1::interface_row::Row::Press(press) => {
             let press = match gp::v1::press_row::Kind::try_from(press.kind) {
                 Ok(gp::v1::press_row::Kind::Vouch) => crate::holdfast::Press::Vouch,
@@ -3371,6 +3471,17 @@ pub enum PlanError {
     /// seat's own beacons. The verifier refuses it as E0414 or E0415 at the
     /// seal.
     AttackTargetNotEnemy,
+    /// A `tamper` row beside another row: the commander walks to that row's
+    /// own target, so it is alone in its step (M6's `tamp0`). The verifier
+    /// refuses it as E0528 at the seal.
+    TamperNotAlone,
+    /// A `tamper` row at a beacon that is not an enemy's `e_NN` handle (M6's
+    /// `tamp0`). The verifier refuses it as E0529 at the seal.
+    TamperNotEnemy,
+    /// A `tamper` row that strips the whole Stake and names one machine as
+    /// well, which would not be read (M6's `tamp0`). The verifier refuses it
+    /// as E0530 at the seal.
+    TamperMachineUnread,
     /// An Attack target's `enemy_commander.seat` past any seat a match can
     /// hold, a byte (S2's `atk`; the owner's answer of 2026-10-26), which the
     /// verifier refuses as E0419 at the seal.
@@ -3771,6 +3882,20 @@ impl core::fmt::Display for PlanError {
                 f,
                 "an Attack target names no enemy beacon: it is an enemy beacon's `e_NN`, a voxel, \
                  the enemy commander or the nearest known enemy beacon"
+            ),
+            PlanError::TamperNotAlone => write!(
+                f,
+                "a `tamper` row stands beside another row; it is alone in its step, because the \
+                 commander walks to that row's own target"
+            ),
+            PlanError::TamperNotEnemy => write!(
+                f,
+                "a `tamper` row is at a beacon that is not an enemy beacon's `e_NN`"
+            ),
+            PlanError::TamperMachineUnread => write!(
+                f,
+                "a `tamper` row strips the whole Stake and names one machine, which would not be \
+                 read"
             ),
             PlanError::CommanderSeatOutOfRange { found } => write!(
                 f,

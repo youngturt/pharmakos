@@ -378,8 +378,9 @@ act. The Ledger inspects it at the toucher's seal like any row.
 does (`InterfaceStep`, `proto/gp/v1/playbook.proto`), at the enemy Stake that the machine is homed
 to or whose key-core it names. The step's walk ends within `commander.interface_range_voxels` of
 the named column or key-core, not at the Stake's own interface point. A visit may name an enemy
-beacon only to carry `tamper` rows; the Ledger refuses any other row on a visit to a Stake not the
-seat's own (decided). `tamp0` writes this into the step's contract.
+beacon only to carry a `tamper` row, one a step and alone in it, so a second target is a second
+step; the Ledger refuses any other row on a visit to a Stake not the seat's own (decided; built by
+`tamp0`, decisions-log item 339).
 
 **Only a commander.** The row is performed by the toucher's commander within
 `commander.interface_range_voxels` of the target. No unit, drone or machine can carry or perform
@@ -397,7 +398,8 @@ batch (held, section 6.3): whether a Lapsed key-core shortens the work.
 - **The work clock.** At the act's first tick its length in ticks is fixed from its row (and, for
   Strip the Stake, from the grade in force then) and stored with `spent`; each tick the commander
   stays in reach, `spent` counts up, and the act is applied once `spent >= length`. A change of
-  grade during the act never moves its end. The work is **broken**, with nothing
+  grade during the act never moves its end. Built (item 339 (2)): the visit's own hashed end tick
+  holds it, so no column was added. The work is **broken**, with nothing
   applied and the time lost, if the commander is hit, leaves reach, or the target falls. A broken
   act is said in the toucher's recap.
 - **Mending a stripped machine** (decided, one rule): a scan of its Stake (3.8), or a new install

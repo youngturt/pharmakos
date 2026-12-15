@@ -31,7 +31,7 @@
 use pharmakos_proto::gp::v1::{
     AttackLaunch, AttackRetreat, AttackSettings, BuildSettings, DefendSettings, InitialSettings,
     InterfaceRow, MandateSettings, MineSettings, Step, SurveySettings, interface_row,
-    mandate_settings, step,
+    mandate_settings, step, tamper_row,
 };
 use pharmakos_proto::json::Json;
 
@@ -90,6 +90,15 @@ fn row_ms(row: &InterfaceRow, tuning: &Tuning) -> Option<i64> {
         // structure stage refusing a press of no kind (E0111) and its enum
         // check an unknown one (E0018).
         Some(interface_row::Row::Press(_)) => Some(tuning.times.press_vouch),
+        // Easy composes no tampering row (M6's `tamp0`); the price is the
+        // verifier's, a Stake's strip at the longest of its three times.
+        Some(interface_row::Row::Tamper(tamper)) => {
+            if tamper.act == i32::from(tamper_row::Act::StripMachine) {
+                Some(tuning.times.strip_machine)
+            } else {
+                Some(tuning.times.strip_stake)
+            }
+        }
         None => Some(0),
     }
 }

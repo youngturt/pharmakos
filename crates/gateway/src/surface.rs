@@ -3631,7 +3631,12 @@ impl Surface {
             | EventKind::OwnFire
             // M3: a blast that hit the seat's own is its seat's alone, as its
             // friendly fire is (decisions-log item 301 (4)).
-            | EventKind::BlastHitOwn => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::BlastHitOwn
+            // M6: a commander's work at an enemy's machine is told to its own
+            // seat alone: the Stake's seat learns of it on site and from the
+            // recap's words, never from this line (`study.md`, section 3.5).
+            | EventKind::TamperDone
+            | EventKind::TamperBroken => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
@@ -6604,9 +6609,12 @@ mod tests {
         //
         // Plus M5's `own_fire` (decisions-log item 325): what a seat's own
         // House logged of its own machines.
+        //
+        // Plus M6's two, `tamper_done` and `tamper_broken` (decisions-log
+        // item 339): a seat's own commander's work at an enemy's machines.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),
@@ -7619,6 +7627,7 @@ mod tests {
             snapshot.structure_rotation.push(0);
             snapshot.structure_ruined_at.push(ruined_at);
             snapshot.structure_free.push(0);
+            snapshot.structure_stripped.push(0);
             // S2's `fire` (snapshot version 11): the combat memory, ready and
             // attacked by nobody.
             snapshot.structure_ready_at.push(0);

@@ -45,6 +45,7 @@ mod cable;
 mod combat;
 mod holdfast;
 mod study;
+mod tamper;
 
 /// An install row's turn: a voxel of the Sentry's column and its facing.
 pub(crate) type Turn = ([Fx; 3], QuarterTurns);
@@ -2399,11 +2400,18 @@ impl World {
     /// un-kill a commander.
     ///
     /// `false` when `seat` is not a seat of this match.
-    pub fn seal_playbook(&mut self, seat: SeatId, plan: Plan) -> bool {
+    pub fn seal_playbook(&mut self, seat: SeatId, mut plan: Plan) -> bool {
         let index = usize::from(seat.raw());
         if index >= self.interpreter.len() {
             return false;
         }
+        // A Stake an act of tampering names is walked to where it stands now:
+        // a beacon never moves, and its row may be freed before the commander
+        // arrives (M6's `tamp0`).
+        plan.place_tamper_targets(|beacon| {
+            let row = self.beacons.row_of(beacon).ok()?;
+            self.beacons.positions().get(row.index()).copied()
+        });
         // E7: rule: an event's value is derived output, never hashed, and saturates
         let steps = i64::try_from(plan.route().len()).unwrap_or(i64::MAX);
         let hp = self.commander_hp_of(seat);
@@ -5851,7 +5859,9 @@ impl World {
         if unfit {
             return Err(crate::rote::RoteRefusal::CheckOffTheGun);
         }
-        self.rotes.install(beacon, machine, cards)
+        self.rotes.install(beacon, machine, cards)?;
+        self.mend(beacon, machine, &());
+        Ok(())
     }
 
     /// Turn a standing structure directly: `false` when `id` names none.
@@ -5959,6 +5969,9 @@ impl World {
             self.rotes
                 .install(beacon, machine, cards)
                 .map_err(|_| StepFailure::RoteUnwritten)?;
+            // The commander's own hand puts the rote in, so a gun of its
+            // kind that was stripped here runs it again (M6's `tamp0`).
+            self.mend(beacon, machine, meter);
             let mut emission = Emission::of(EventKind::RoteInstalled)
                 .seat(seat)
                 .value(count | (i64::from(machine.id()) << 8));
@@ -6460,12 +6473,13 @@ impl World {
         }
     }
 
-    /// Refund every deploy still running as the segment closes (spec
+    /// Refund every deploy still running, and break every work at another
+    /// seat's machine still going (M6's `tamp0`), as the segment closes (spec
     /// section 5: an aborted deploy refunds in full; section 10: the playbook
-    /// stops at segment end). See [`crate::interpreter::exec::abandon_deploys`].
-    fn abandon_deploys(&mut self) {
+    /// stops at segment end). See [`crate::interpreter::exec::abandon_steps`].
+    fn abandon_steps(&mut self) {
         let mut interpreter = core::mem::take(&mut self.interpreter);
-        crate::interpreter::exec::abandon_deploys(self, &mut interpreter);
+        crate::interpreter::exec::abandon_steps(self, &mut interpreter);
         self.interpreter = interpreter;
     }
 
@@ -7260,6 +7274,10 @@ impl World {
                 if let Some(slot) = self.structures.ruined_at_mut().get_mut(index) {
                     *slot = tick.raw();
                 }
+                // A ruin runs no rote, so it holds no strip (M6's `tamp0`).
+                if let Some(slot) = self.structures.stripped_mut().get_mut(index) {
+                    *slot = false;
+                }
                 let mut emission = Emission::of(EventKind::StructureRuined)
                     .subject_of(AssetId::of_structure(StructureId::new(id)));
                 if let Some(point) = at {
@@ -7520,7 +7538,7 @@ impl World {
         if remaining >= 2 {
             return false;
         }
-        self.abandon_deploys();
+        self.abandon_steps();
         let tick = self.tick;
         let ran = tick.since(self.match_state.segment_started());
         self.emit(
@@ -7564,7 +7582,7 @@ impl World {
         if ran < ticks {
             return;
         }
-        self.abandon_deploys();
+        self.abandon_steps();
         let tick = self.tick;
         self.emit(
             tick,
@@ -8029,6 +8047,9 @@ impl World {
         // tagged units, writing nothing while neither holds one (item 136's
         // block rule).
         self.encode_kin(enc);
+        // M6's `tamp0`: the stripped guns, writing nothing while none is
+        // (item 136's block rule).
+        self.encode_stripped(enc);
     }
 
     /// The kin-tag block (M5's `study1k`): **nothing while no beacon's
@@ -11062,7 +11083,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "44c5c72fccbb9dd3",
+            "278a7106f1a1e3fd",
             "the committed table's rules hash is the one every golden names"
         );
     }

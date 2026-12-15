@@ -335,6 +335,11 @@ pub fn event_text(event: &Event) -> String {
             )
         }
         EventKind::OwnFire => own_fire_line(event, &seat),
+        EventKind::TamperDone => tamper_done_line(event, &seat),
+        EventKind::TamperBroken => format!(
+            "The commander of {seat} was working at an enemy's machines when the work broke: \
+             nothing was stripped, and the time is lost."
+        ),
         EventKind::BenchLost => format!(
             "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
             line_name(event.value & 0xFF),
@@ -355,6 +360,29 @@ pub fn event_text(event: &Event) -> String {
                 ),
             }
         }
+    }
+}
+
+/// A `tamper_done` line (M6's `tamp0`): what was stripped and what it means.
+/// It is the same line whether or not a rote was installed there, which is
+/// another seat's to know (`study.md`, section 3.5).
+fn tamper_done_line(event: &Event, seat: &str) -> String {
+    use pharmakos_plan_core::vocabulary::blueprint_title;
+    use pharmakos_sim::tamper::Stripped;
+    match Stripped::of_value(event.value) {
+        Some(Stripped::Machine(kind)) => format!(
+            "The commander of {seat} stripped an enemy {}: it runs its basic rote until its own \
+             commander installs one there by hand.",
+            blueprint_title(kind)
+        ),
+        Some(Stripped::Stake) => format!(
+            "The commander of {seat} stripped an enemy Stake: every machine there runs its basic \
+             rote until its own commander installs one by hand."
+        ),
+        None => format!(
+            "The commander of {seat} stripped something this build does not name (code {}).",
+            event.value
+        ),
     }
 }
 
@@ -1226,13 +1254,16 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
         StepFailure::NotLicensed => "the seat does not hold the licence that structure needs",
         StepFailure::NoStructureRoom => "the seat has no room for another structure",
         StepFailure::NoSuchMachine => {
-            "no Sentry of that beacon's stands where the row said to turn one, so nothing was \
-             installed"
+            "no machine of that beacon's that the row could work on stands where it said, so \
+             nothing was done"
         }
         StepFailure::RoteUnwritten => "the rote could not be stored, so nothing was installed",
         StepFailure::NoStructureThere => {
             "no structure of that beacon's stands on the column the row named, so nothing was \
              recycled"
+        }
+        StepFailure::TamperBroken => {
+            "the work at an enemy's machines was broken, so nothing was done and the time is lost"
         }
     }
 }
@@ -2450,6 +2481,34 @@ mod tests {
         assert_eq!(
             said(i64::from(UnitKind::Scout.id())),
             "A fabricator of seat 0 produced a unit."
+        );
+    }
+
+    /// M6's two lines: a strip says what it stripped and never whether a rote
+    /// was installed, and broken work says nothing came of it.
+    #[test]
+    fn a_strip_is_said_by_what_it_stripped() {
+        use pharmakos_sim::tables::StructureKind;
+        use pharmakos_sim::tamper::Stripped;
+        let said = |kind, value| event_text(&event(kind, Some(0), value));
+        assert_eq!(
+            said(
+                EventKind::TamperDone,
+                Stripped::Machine(StructureKind::Sentry).encode()
+            ),
+            "The commander of seat 0 stripped an enemy Sentry: it runs its basic rote until its \
+             own commander installs one there by hand."
+        );
+        assert_eq!(
+            said(EventKind::TamperDone, Stripped::Stake.encode()),
+            "The commander of seat 0 stripped an enemy Stake: every machine there runs its basic \
+             rote until its own commander installs one by hand."
+        );
+        assert!(said(EventKind::TamperDone, -1).contains("(code -1)"));
+        assert_eq!(
+            said(EventKind::TamperBroken, 40),
+            "The commander of seat 0 was working at an enemy's machines when the work broke: \
+             nothing was stripped, and the time is lost."
         );
     }
 

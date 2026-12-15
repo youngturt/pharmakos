@@ -156,6 +156,15 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             quoted(blueprint)
         ),
         E::CableEnds(why) | E::HouseLine(why) => said!("{}", *why),
+        E::TamperNotAlone => {
+            "a `tamper` row stands beside another row; it is alone in its step".into()
+        }
+        E::TamperNotEnemy => {
+            "a `tamper` row works at an enemy's beacon, named by its `e_NN` handle".into()
+        }
+        E::TamperMachineUnread => {
+            "a `tamper` row strips the whole Stake and names one machine as well".into()
+        }
         E::AreaInsideOut => "an area's `min` exceeds its `max` in x or y".into(),
         E::RepairThresholdOutOfRange { found } => said!(
             "a `repair_threshold_pct` of {} is past 100 percent of a structure's hit points",

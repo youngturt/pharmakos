@@ -61,6 +61,13 @@ pub enum VisitState {
     /// Deploying a beacon (`interface_times.place_beacon_deploy_ms`), during
     /// which the commander must stay.
     Deploying,
+    /// Paying the visit handshake at another seat's machine or key-core (M6's
+    /// `tamp0`; [`crate::tamper`]).
+    TamperHandshake,
+    /// Working there. The work's end is fixed as it starts
+    /// ([`PlanState::visit_due`]), and every way out of this stage but the
+    /// work done is the work broken.
+    Tampering,
 }
 
 impl VisitState {
@@ -73,6 +80,8 @@ impl VisitState {
             VisitState::Handshake => 2,
             VisitState::Committing => 3,
             VisitState::Deploying => 4,
+            VisitState::TamperHandshake => 5,
+            VisitState::Tampering => 6,
         }
     }
 
@@ -85,12 +94,15 @@ impl VisitState {
             2 => Some(VisitState::Handshake),
             3 => Some(VisitState::Committing),
             4 => Some(VisitState::Deploying),
+            5 => Some(VisitState::TamperHandshake),
+            6 => Some(VisitState::Tampering),
             _ => None,
         }
     }
 
     /// Whether this state is inside a visit — the thing the reflex aborts and a
-    /// resumed visit pays the handshake for again (item 24).
+    /// resumed visit pays the handshake for again (item 24). Work at another
+    /// seat's machine is no visit: it has no rows, and its own two events.
     #[must_use]
     pub const fn is_visiting(self) -> bool {
         matches!(self, VisitState::Handshake | VisitState::Committing)
@@ -979,6 +991,10 @@ pub enum StepFailure {
     /// slice 3; `docs/design/holdfast.md`, section 8: only a Stake vouched by
     /// hand may be put on the roll). The row presses nothing.
     NotVouchedByHand,
+    /// Work at another seat's machine or key-core broken before it was done
+    /// (M6's `tamp0`; [`crate::tamper`]): the commander was hit, left reach,
+    /// or the target fell. Nothing is applied and the time is lost.
+    TamperBroken,
 }
 
 impl StepFailure {
@@ -987,7 +1003,7 @@ impl StepFailure {
     /// `tests/interpreter.rs`'s `every_step_failure_has_a_unique_id` walks it,
     /// which is what makes the ordering claim checked rather than asserted —
     /// the array was out of order when it was only a doc comment.
-    pub const ALL: [StepFailure; 23] = [
+    pub const ALL: [StepFailure; 24] = [
         StepFailure::Timeout,
         StepFailure::NoTarget,
         StepFailure::NoPath,
@@ -1011,6 +1027,7 @@ impl StepFailure {
         StepFailure::NoStructureThere,
         StepFailure::NotEntered,
         StepFailure::NotVouchedByHand,
+        StepFailure::TamperBroken,
     ];
 
     /// The id `not_own` carried until S1: **retired, never reused**. It told a
@@ -1046,6 +1063,7 @@ impl StepFailure {
             StepFailure::NoStructureThere => 22,
             StepFailure::NotEntered => 23,
             StepFailure::NotVouchedByHand => 24,
+            StepFailure::TamperBroken => 25,
         }
     }
 
@@ -1076,6 +1094,7 @@ impl StepFailure {
             StepFailure::NoStructureThere => "no_structure_there",
             StepFailure::NotEntered => "not_entered",
             StepFailure::NotVouchedByHand => "not_vouched_by_hand",
+            StepFailure::TamperBroken => "tamper_broken",
         }
     }
 

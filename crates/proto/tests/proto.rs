@@ -1233,8 +1233,20 @@ fn the_rules_table_carries_s2s_new_blocks() {
 fn the_rules_table_carries_s3s_rows() {
     let table = committed_rules_table();
     assert_eq!(
-        table.revision, 18,
-        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, and revision 18 the kin tag's price and time"
+        table.revision, 19,
+        "rules.proto: `revision` is bumped whenever a value changes; revision 7 added S3's rows, revision 8 the Spire's build time (and moved the scout's vision), revision 9 S4's slice 1 rows, revision 10 the structure recycle's time, revision 11 S4's slice 2 rows, revision 12 S4's slice 3 rows, revision 13 the mark's time, revision 14 the stood-down guns' draw, revision 15 the underwrite's time, revision 16 M5's study rows, revision 17 the clear line's width, revision 18 the kin tag's price and time, and revision 19 the strips' times"
+    );
+    // Revision 19 (M6's `tamp0`; decisions-log item 339): how long a
+    // commander works to strip an enemy's machine, and its whole Stake by
+    // grade.
+    let tamper = table.tamper.as_ref().expect("the tamper block");
+    assert_eq!(tamper.strip_machine_ms, 8_000);
+    assert_eq!(
+        tamper
+            .strip_core_ms
+            .as_ref()
+            .map(|core| (core.unkeyed, core.vouched, core.commissioned)),
+        Some((20_000, 30_000, 40_000))
     );
     // Revision 18 (M5's `study1k`; decisions-log item 326): the kin tag's
     // part price and its row's time.

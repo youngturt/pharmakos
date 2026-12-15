@@ -366,6 +366,10 @@ pub(crate) struct Times {
     pub(crate) press_vouch: i64,
     /// `set_kin_tag_ms` (M5's `study1k`).
     pub(crate) set_kin_tag: i64,
+    /// `tamper.strip_machine_ms` (M6's `tamp0`).
+    pub(crate) strip_machine: i64,
+    /// The longest of `tamper.strip_core_ms`'s three (M6's `tamp0`).
+    pub(crate) strip_stake: i64,
     /// `switch_mandate_ms`.
     pub(crate) switch_mandate: i64,
     /// `recycle_ms`.
@@ -380,7 +384,21 @@ impl Times {
     /// [`RulesError`] for a rate refused as the type's docs say.
     fn read(
         times: &pharmakos_proto::gp::v1::rules_table::InterfaceTimes,
+        tamper: Option<&pharmakos_proto::gp::v1::rules_table::Tamper>,
     ) -> Result<Times, RulesError> {
+        let missing = |row: &str| RulesError(format!("the rules text has no `{row}` row"));
+        let tamper = tamper.ok_or_else(|| missing("tamper"))?;
+        let core = tamper
+            .strip_core_ms
+            .as_ref()
+            .ok_or_else(|| missing("tamper.strip_core_ms"))?;
+        let strip = |row: &str, value: u32| {
+            if value > 0 {
+                Ok(i64::from(value))
+            } else {
+                Err(missing(row))
+            }
+        };
         let rate = |name: &str, value: i32, positive: bool| {
             let value = i64::from(value);
             if value > 0 || (!positive && value == 0) {
@@ -409,6 +427,12 @@ impl Times {
             press_vouch: rate("press_vouch_ms", times.press_vouch_ms, true)?,
             // Easy writes no such row, and the sim loads a zero one.
             set_kin_tag: rate("set_kin_tag_ms", times.set_kin_tag_ms, false)?,
+            // Easy writes no such row either; the sim refuses a zero one.
+            strip_machine: strip("tamper.strip_machine_ms", tamper.strip_machine_ms)?,
+            strip_stake: strip(
+                "tamper.strip_core_ms",
+                core.unkeyed.max(core.vouched).max(core.commissioned),
+            )?,
             switch_mandate: rate("switch_mandate_ms", times.switch_mandate_ms, false)?,
             recycle: rate("recycle_ms", times.recycle_ms, false)?,
             place_beacon_deploy: rate(
@@ -530,7 +554,7 @@ impl Tuning {
         let house_row = structures
             .proving_house
             .ok_or_else(|| missing("structures.proving_house"))?;
-        let rates = Times::read(&times)?;
+        let rates = Times::read(&times, table.tamper.as_ref())?;
         // Zero (or, for a time, below it) where zero means nothing: refused.
         for (row, value) in [
             (

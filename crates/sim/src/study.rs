@@ -150,7 +150,7 @@ pub struct StudyRows {
 }
 
 /// `ms` as whole ticks, or the refusal naming `field`.
-fn whole_ticks(field: &str, ms: u32) -> Result<u64, RulesError> {
+pub(crate) fn whole_ticks(field: &str, ms: u32) -> Result<u64, RulesError> {
     let tick_ms = crate::math::quantity::MS_PER_TICK.unsigned_abs();
     if ms.checked_rem(tick_ms) != Some(0) {
         return Err(RulesError::OutOfRange {

@@ -267,6 +267,8 @@ pub struct RulesTable {
     cable: crate::cable::CableRows,
     /// Research's rows and the scan's time (M5; [`crate::study::StudyRows`]).
     study: crate::study::StudyRows,
+    /// What tampering takes (M6; [`crate::tamper::TamperRows`]).
+    tamper: crate::tamper::TamperRows,
     /// The Attack mandate's rows, typed at load ([`crate::attack::AttackRows`];
     /// S2's `atk`).
     attack: crate::attack::AttackRows,
@@ -987,6 +989,12 @@ impl RulesTable {
         &self.study
     }
 
+    /// What tampering takes (M6; `tamper.*`).
+    #[must_use]
+    pub const fn tamper(&self) -> &crate::tamper::TamperRows {
+        &self.tamper
+    }
+
     /// The Attack mandate's rows: the route surcharge, the charge's cut,
     /// fuse and price, and the reach window (S2's `atk`).
     #[must_use]
@@ -1188,6 +1196,7 @@ impl RulesTable {
         let site = crate::site::SiteRows::read(message)?;
         let cable = crate::cable::CableRows::read(message)?;
         let study = crate::study::StudyRows::read(message)?;
+        let tamper = crate::tamper::TamperRows::read(message)?;
         let attack = crate::attack::AttackRows::read(message)?;
         let grown_sphere_radius_voxels = grown_sphere_radius_of(message, sphere_radius_voxels)?;
         let picket_radius_voxels = picket_radius_of(message, grown_sphere_radius_voxels)?;
@@ -1280,6 +1289,7 @@ impl RulesTable {
             site,
             cable,
             study,
+            tamper,
             attack,
             picket_radius_voxels,
             resonance_vents,
