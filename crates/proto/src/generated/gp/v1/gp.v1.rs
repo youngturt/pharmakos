@@ -955,15 +955,19 @@ pub mod press_row {
         /// The scan (M5, research; docs/design/study.md, sections 1.6 and 3.8):
         /// the seat's commander looks into its own Stake's key-core and machines.
         /// Only the beacon's own seat scans it. It takes the rules table's
-        /// `scan.base_ms`. At a Stake that is online (standing, lit, Vouched or
+        /// `scan.base_ms`, and `scan.per_stripped_ms` more for each machine it has
+        /// to mend, fixed at its first tick; the Ledger prices the base, since it
+        /// cannot see what the scan will find. Every stripped machine there runs
+        /// its Stake's install again, a doubt ends, and the seat is told what was
+        /// found (M6's `tamp1`). A scan that found something or ended a doubt
+        /// restarts the Stake's run. One that did neither leaves the run alone,
+        /// and at a Stake that is online (standing, lit, Vouched or
         /// better in force) and has not been countersigned this Push, the scan is
         /// the commander's countersign on the Stake's book: every bench at the
         /// Stake moves its loose proof to kept and gains `study.countersign_proof`
         /// kept. Anywhere else, or a second time in one Push, it commits and
-        /// changes nothing. It never changes the grade, and it never restarts the
-        /// run. Finding and mending a stripped machine arrives with M6's scan,
-        /// whose time then grows with what it finds; a sleeper and a seeded
-        /// key-core are the next stage's (decisions-log item 336).
+        /// changes nothing. It never changes the grade. Finding a sleeper and
+        /// purging a seeded key-core are the next stage's (decisions-log item 336).
         Scan = 5,
     }
     impl Kind {
@@ -6325,9 +6329,10 @@ impl ::prost::Name for Study {
 const NAME: &'static str = "Study";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Study".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.RulesTable.Study".into() }}
-    /// The commander's scan (M5; docs/design/study.md, section 3.8). M5 builds
-    /// the countersign only; what a scan finds, and the time each find adds,
-    /// arrives with tampering.
+    /// The commander's scan of its seat's own Stake (M5 and M6's `tamp1`;
+    /// docs/design/study.md, section 3.8). Its length is fixed at its first tick:
+    /// `base_ms`, and `per_stripped_ms` for each machine stripped there. The sim
+    /// refuses at load a table whose longest scan passes its tick counter.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Scan {
         /// A scan's time, the commander's stand at the key-core. The sim reads
@@ -6338,6 +6343,15 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.RulesTable.Study".into
         /// 3000
         #[prost(uint32, tag="1")]
         pub base_ms: u32,
+        /// What each stripped machine the scan finds adds to it (M6's `tamp1`).
+        /// The sim reads it at load, refused unless it is a positive whole number
+        /// of ticks.
+        ///
+        /// PLACEHOLDER: tuning — owner, at S4's stage demo.
+        ///
+        /// 2000
+        #[prost(uint32, tag="2")]
+        pub per_stripped_ms: u32,
     }
 impl ::prost::Name for Scan {
 const NAME: &'static str = "Scan";

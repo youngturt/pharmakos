@@ -3498,16 +3498,7 @@ impl Surface {
             // S2's `atk`: a charge planted and a charge going off are things
             // in the world an opponent with eyes on the place sees.
             | EventKind::ChargePlanted
-            | EventKind::ChargeDetonated => Ok(Audience::World {
-                owner: event.seat,
-                // A world event the sim placed nowhere would be filtered at
-                // the origin, where a seat that sees the origin would be told
-                // of it: refused, never placed at (0, 0, 0).
-                at: event.at.map(crate::view::voxel_of_position).ok_or_else(|| {
-                    Error::internal(said!("the sim emitted `{}` with no place, and a world event is fogged by \
-                         its place", event.kind.name()))
-                })?,
-            }),
+            | EventKind::ChargeDetonated => Self::world_audience(event),
             EventKind::PlanSealed
             | EventKind::StepStarted
             | EventKind::StepCompleted
@@ -3633,13 +3624,36 @@ impl Surface {
             // friendly fire is (decisions-log item 301 (4)).
             | EventKind::BlastHitOwn
             // M6: a commander's work at an enemy's machine is told to its own
-            // seat alone, never to the Stake's, whose own seat is told of it
-            // by no line yet (decisions-log item 339 (5) and (8)).
+            // seat alone. The Stake's own seat learns of it by its sensors or
+            // its House's log, in lines of its own (decisions-log items 339
+            // (5) and 341).
             | EventKind::TamperDone
-            | EventKind::TamperBroken => event.seat.map(Audience::Private).ok_or_else(|| {
+            | EventKind::TamperBroken
+            | EventKind::MarkedAgainst
+            | EventKind::StakeScanned => event.seat.map(Audience::Private).ok_or_else(|| {
                 Error::internal(said!("the sim emitted `{}` for no seat, and a seat's orders have no other audience", event.kind.name()))
             }),
         }
+    }
+
+    /// The audience of a thing in the world: its owner's, and fog's where it
+    /// happened.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when the sim placed it nowhere: it
+    /// would be filtered at the origin, where a seat that sees the origin would
+    /// be told of it, so it is refused and never placed at (0, 0, 0).
+    fn world_audience(event: &pharmakos_sim::events::Event) -> Result<Audience, Error> {
+        Ok(Audience::World {
+            owner: event.seat,
+            at: event.at.map(crate::view::voxel_of_position).ok_or_else(|| {
+                Error::internal(said!(
+                    "the sim emitted `{}` with no place, and a world event is fogged by its place",
+                    event.kind.name()
+                ))
+            })?,
+        })
     }
 
     /// File the safe playbook for every seat that sealed nothing.
@@ -6612,10 +6626,12 @@ mod tests {
         // House logged of its own machines.
         //
         // Plus M6's two, `tamper_done` and `tamper_broken` (decisions-log
-        // item 339): a seat's own commander's work at an enemy's machines.
+        // item 339): a seat's own commander's work at an enemy's machines; and
+        // its two for the other side, `marked_against` and `stake_scanned`
+        // (item 341): what a seat learns of its own Stakes.
         assert_eq!(
             private,
-            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2
+            13 + 9 + 2 + 1 + 3 + 3 + 2 + 3 + 1 + 1 + 3 + 1 + 4 + 1 + 3 + 1 + 3 + 5 + 1 + 2 + 2
         );
         assert!(matches!(
             Surface::audience_of(&sim_event(EventKind::BeaconPlaced, Some(1))),

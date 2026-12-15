@@ -365,12 +365,11 @@ impl World {
         if self.beacons.seats().get(index) != Some(&seat.raw()) {
             return Err(StepFailure::BeaconGone);
         }
-        // A scan writes nothing to the record: it is filed for this tick's
-        // study pass, which countersigns the Stake's book when the Stake is
-        // online and not yet countersigned this Push, and does nothing
-        // otherwise (M5; `study.md` section 3.8).
+        // A scan writes nothing to the record: it mends what it finds, ends a
+        // doubt, and where it finds nothing is the countersign (`study.md`
+        // section 3.8; [`World::scan`]).
         if press == Press::Scan {
-            self.study.file_countersign(beacon.raw());
+            self.scan(beacon, meter);
             return Ok(());
         }
         // A press the record already holds commits and changes nothing,

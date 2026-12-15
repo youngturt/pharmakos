@@ -1314,15 +1314,23 @@ message RulesTable {
     uint32 clear_line_voxels = 10;            // 2
   }
 
-  // The commander's scan (M5; docs/design/study.md, section 3.8). M5 builds
-  // the countersign only; what a scan finds, and the time each find adds,
-  // arrives with tampering.
+  // The commander's scan of its seat's own Stake (M5 and M6's `tamp1`;
+  // docs/design/study.md, section 3.8). Its length is fixed at its first tick:
+  // `base_ms`, and `per_stripped_ms` for each machine stripped there. The sim
+  // refuses at load a table whose longest scan passes its tick counter.
   message Scan {
     // A scan's time, the commander's stand at the key-core. The sim reads
     // it at load, refused unless it is a positive whole number of ticks.
     //
     // PLACEHOLDER: tuning — owner, at S4's stage demo.
     uint32 base_ms = 1;                       // 3000
+
+    // What each stripped machine the scan finds adds to it (M6's `tamp1`).
+    // The sim reads it at load, refused unless it is a positive whole number
+    // of ticks.
+    //
+    // PLACEHOLDER: tuning — owner, at S4's stage demo.
+    uint32 per_stripped_ms = 2;               // 2000
   }
 
   // The commander's work at another seat's machine or key-core (M6's `tamp0`;

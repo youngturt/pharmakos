@@ -1122,7 +1122,7 @@ fn run_visit(
     }
     if state.stage == VisitState::Handshake {
         state.stage = VisitState::Committing;
-        let Some((_, _, first_ms)) = row_at(rows, durations, state.visit_row) else {
+        let Some((_, first, first_ms)) = row_at(rows, durations, state.visit_row) else {
             emit(
                 world,
                 tick,
@@ -1135,7 +1135,9 @@ fn run_visit(
             complete(world, seat, index);
             return Outcome::Complete;
         };
-        state.visit_due = tick.raw().saturating_add(ticks_of(first_ms));
+        state.visit_due = tick
+            .raw()
+            .saturating_add(row_length(world, beacon, first, first_ms, units));
         return Outcome::Running;
     }
     let Some((done, row, _)) = row_at(rows, durations, state.visit_row) else {
@@ -1168,8 +1170,10 @@ fn run_visit(
     if state.resumed {
         state.restart_row = state.visit_row;
     }
-    if let Some((_, _, next_ms)) = row_at(rows, durations, state.visit_row) {
-        state.visit_due = tick.raw().saturating_add(ticks_of(next_ms));
+    if let Some((_, next, next_ms)) = row_at(rows, durations, state.visit_row) {
+        state.visit_due = tick
+            .raw()
+            .saturating_add(row_length(world, beacon, next, next_ms, units));
         return Outcome::Running;
     }
     emit(
@@ -2572,6 +2576,24 @@ fn row_at<'a>(rows: &'a [Row], durations: &[i32], index: u32) -> Option<(&'a [Ro
     Some((done, rest.first()?, durations.get(at).copied()?))
 }
 
+/// How many ticks `row` takes at the Stake `beacon`, read at its first tick:
+/// the price it was compiled at, but for a scan, whose length is what it has to
+/// mend as the world stands then (M6's `tamp1`; `study.md`, section 3.8).
+fn row_length(
+    world: &World,
+    beacon: BeaconId,
+    row: &Row,
+    ms: i32,
+    units: &dyn crate::seams::Meter,
+) -> u32 {
+    match row {
+        Row::Press {
+            press: crate::holdfast::Press::Scan,
+        } => world.scan_length(beacon, units),
+        _ => ticks_of(ms),
+    }
+}
+
 /// How many of a step's rows are left once `done` have committed: none once
 /// `done` reaches the end, which a resumed placement's restart row can.
 ///
@@ -2627,7 +2649,7 @@ fn point_of(voxel: [i16; 3]) -> [Fx; 3] {
 /// from positions, so every one the run wrote converts; a restored state
 /// that holds another is answered by the step's own failure, never by a
 /// position at the origin.
-fn pinned_point(voxel: [i32; 3]) -> Option<[Fx; 3]> {
+pub(crate) fn pinned_point(voxel: [i32; 3]) -> Option<[Fx; 3]> {
     let [x, y, z] = voxel;
     Some(point_of([
         i16::try_from(x).ok()?,

@@ -625,7 +625,8 @@ pub enum EventKind {
     /// the commander's, `subject` the machine or the Stake's beacon, `at` its
     /// place and `value` a [`crate::tamper::Stripped`]. It says what was
     /// stripped and never whether a rote was installed there. Private to the
-    /// commander's seat: the Stake's own seat is told nothing.
+    /// commander's seat: the Stake's own seat learns of a hand by seeing it, or
+    /// from its House's log ([`EventKind::MarkedAgainst`]).
     TamperDone,
     /// A commander's work at another seat's machine or key-core broke before
     /// it was done (M6's `tamp0`): it was hit, left reach, withdrew, or the
@@ -634,6 +635,21 @@ pub enum EventKind {
     /// `value` how many ticks of the work were left. Private to the
     /// commander's seat.
     TamperBroken,
+    /// A mark was made against a Stake, which puts it in doubt (M6's `tamp1`;
+    /// `study.md`, section 3.4): an enemy commander seen by the seat's sensors
+    /// at work on a tampering act there, or its House's log finding a machine
+    /// that runs other than the rote installed for it. Made only against a
+    /// Stake not already in doubt, so this one line is also the line that says
+    /// it fell in doubt. `seat` is the Stake's, `subject` the Stake's beacon,
+    /// `at` the machine's or the key-core's place and `value` a
+    /// [`crate::tamper::Mark`]. Private to the Stake's seat.
+    MarkedAgainst,
+    /// A seat's commander scanned its own Stake (M6's `tamp1`; `study.md`,
+    /// section 3.8): what it found, which it mended, and whether it ended a
+    /// doubt. Told of every scan, one that found nothing among them. `seat` is
+    /// the Stake's, `subject` its beacon, `at` its place and `value` a
+    /// [`crate::tamper::ScanFound`]. Private to the seat.
+    StakeScanned,
 }
 
 /// Where an `own_fire` value writes its machine ([`machine_bits`]).
@@ -719,7 +735,7 @@ pub fn machine_at(value: i64, shift: u32) -> Option<crate::rote::Machine> {
 
 impl EventKind {
     /// Every kind, in ascending [`EventKind::id`] order.
-    pub const ALL: [EventKind; 88] = [
+    pub const ALL: [EventKind; 90] = [
         EventKind::MatchStarted,
         EventKind::LullOpened,
         EventKind::PushStarted,
@@ -808,6 +824,8 @@ impl EventKind {
         EventKind::OwnFire,
         EventKind::TamperDone,
         EventKind::TamperBroken,
+        EventKind::MarkedAgainst,
+        EventKind::StakeScanned,
     ];
 
     /// The wire id. Additive only: never reuse, never renumber.
@@ -904,6 +922,8 @@ impl EventKind {
             EventKind::OwnFire => 87,
             EventKind::TamperDone => 88,
             EventKind::TamperBroken => 89,
+            EventKind::MarkedAgainst => 90,
+            EventKind::StakeScanned => 91,
         }
     }
 
@@ -999,6 +1019,8 @@ impl EventKind {
             87 => Some(EventKind::OwnFire),
             88 => Some(EventKind::TamperDone),
             89 => Some(EventKind::TamperBroken),
+            90 => Some(EventKind::MarkedAgainst),
+            91 => Some(EventKind::StakeScanned),
             _ => None,
         }
     }
@@ -1097,6 +1119,8 @@ impl EventKind {
             EventKind::OwnFire => "own_fire",
             EventKind::TamperDone => "tamper_done",
             EventKind::TamperBroken => "tamper_broken",
+            EventKind::MarkedAgainst => "marked_against",
+            EventKind::StakeScanned => "stake_scanned",
         }
     }
 

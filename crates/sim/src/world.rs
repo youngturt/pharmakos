@@ -8078,6 +8078,9 @@ impl World {
         // M6's `tamp0`: the stripped guns, writing nothing while none is
         // (item 136's block rule).
         self.encode_stripped(enc);
+        // M6's `tamp1`: the Stakes in doubt, writing nothing while none is
+        // (item 136's block rule).
+        self.encode_doubt(enc);
     }
 
     /// The kin-tag block (M5's `study1k`): **nothing while no beacon's
@@ -11111,7 +11114,7 @@ mod ids_tests {
         assert_eq!(reloaded.rules_hash(), committed.rules_hash());
         assert_eq!(
             format!("{:016x}", committed.rules_hash()),
-            "278a7106f1a1e3fd",
+            "ac8ee40efd09648c",
             "the committed table's rules hash is the one every golden names"
         );
     }

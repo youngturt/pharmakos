@@ -342,6 +342,8 @@ pub fn event_text(event: &Event) -> String {
             "The commander of {seat} was working at an enemy's machines when the work broke: \
              nothing was stripped, and the time is lost."
         ),
+        EventKind::MarkedAgainst => marked_against_line(event, &seat),
+        EventKind::StakeScanned => stake_scanned_line(event, &seat),
         EventKind::BenchLost => format!(
             "A bench of {seat} on {} went with its last House: {} loose proof was lost, and its kept proof is banked.",
             line_name(event.value & 0xFF),
@@ -384,6 +386,93 @@ fn tamper_done_line(event: &Event, seat: &str) -> String {
         None => format!(
             "The commander of {seat} stripped something this build does not name (code {}).",
             event.value
+        ),
+    }
+}
+
+/// A machine's title with its article: "a Sentry", "an Autocannon".
+fn a_machine(title: &str) -> String {
+    let article = if title.starts_with(['A', 'E', 'I', 'O', 'U']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{article} {title}")
+}
+
+/// A `marked_against` line (M6's `tamp1`): what the mark is, and that the Stake
+/// is in doubt until it is scanned (`study.md`, sections 3.4 and 3.8).
+fn marked_against_line(event: &Event, seat: &str) -> String {
+    use pharmakos_plan_core::vocabulary::blueprint_title;
+    use pharmakos_sim::tamper::Mark;
+    let doubt = "The Stake is in doubt: it studies nothing until its own commander scans it.";
+    match Mark::of_value(event.value) {
+        Some(Mark::HandSeen { by, machine }) => {
+            let place = match machine {
+                Some(kind) => format!("{} at a Stake", a_machine(blueprint_title(kind))),
+                None => String::from("the key-core of a Stake"),
+            };
+            format!(
+                "The commander of seat {} was seen at work at {place} of {seat}. {doubt}",
+                by.raw()
+            )
+        }
+        Some(Mark::LogAnomaly { machine }) => {
+            let what = match machine {
+                Some(kind) => a_machine(blueprint_title(kind)),
+                None => String::from("the core's own gun"),
+            };
+            format!(
+                "A Proving House of {seat} logged {what} at its Stake that runs other than the \
+                 rote installed for it. {doubt}"
+            )
+        }
+        None => format!(
+            "A Stake of {seat} was marked for a cause this build does not name (code {}). {doubt}",
+            event.value
+        ),
+    }
+}
+
+/// A `stake_scanned` line (M6's `tamp1`): what the scan found, which it
+/// mended, and whether it ended a doubt (`study.md`, section 3.8).
+fn stake_scanned_line(event: &Event, seat: &str) -> String {
+    use pharmakos_sim::tamper::ScanFound;
+    let Some(found) = ScanFound::of_value(event.value) else {
+        return format!(
+            "The commander of {seat} scanned a Stake and found something this build does not \
+             name (code {}).",
+            event.value
+        );
+    };
+    let mut guns: Vec<String> = [
+        ("Sentry", "Sentries", found.sentries),
+        ("Autocannon", "Autocannons", found.autocannons),
+        ("Mortar", "Mortars", found.mortars),
+    ]
+    .into_iter()
+    .filter(|(_, _, count)| *count > 0)
+    .map(|(one, many, count)| format!("{count} {}", if count == 1 { one } else { many }))
+    .collect();
+    if found.core {
+        guns.push(String::from("the core's own gun"));
+    }
+    let opening = format!("The commander of {seat} scanned a Stake");
+    match (guns.is_empty(), found.doubt) {
+        (true, false) => format!("{opening} and found nothing."),
+        (true, true) => format!(
+            "{opening} and found no machine stripped. It is no longer in doubt, and its run \
+             starts again."
+        ),
+        (false, doubt) => format!(
+            "{opening} and found stripped: {}. Each runs what its Stake installed for it again{}, \
+             and the Stake's run starts again.",
+            guns.join(", "),
+            if doubt {
+                ", the Stake is no longer in doubt"
+            } else {
+                ""
+            }
         ),
     }
 }
@@ -2485,6 +2574,82 @@ mod tests {
             said(i64::from(UnitKind::Scout.id())),
             "A fabricator of seat 0 produced a unit."
         );
+    }
+
+    /// The defender's two lines: a mark says whose hand was seen and where, or
+    /// what the log found; a scan says what it found and mended.
+    #[test]
+    fn a_mark_and_a_scan_say_what_was_found() {
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        use pharmakos_sim::tamper::{Mark, ScanFound};
+        let marked =
+            |mark: Mark| event_text(&event(EventKind::MarkedAgainst, Some(0), mark.encode()));
+        let doubt = "The Stake is in doubt: it studies nothing until its own commander scans it.";
+        let by = SeatId::new(1);
+        assert_eq!(
+            marked(Mark::HandSeen {
+                by,
+                machine: Some(StructureKind::Sentry)
+            }),
+            format!(
+                "The commander of seat 1 was seen at work at a Sentry at a Stake of seat 0. {doubt}"
+            )
+        );
+        assert_eq!(
+            marked(Mark::HandSeen {
+                by,
+                machine: Some(StructureKind::Autocannon)
+            }),
+            format!(
+                "The commander of seat 1 was seen at work at an Autocannon at a Stake of seat 0. \
+                 {doubt}"
+            )
+        );
+        assert_eq!(
+            marked(Mark::HandSeen { by, machine: None }),
+            format!(
+                "The commander of seat 1 was seen at work at the key-core of a Stake of seat 0. \
+                 {doubt}"
+            )
+        );
+        assert_eq!(
+            marked(Mark::LogAnomaly {
+                machine: Some(StructureKind::Mortar)
+            }),
+            format!(
+                "A Proving House of seat 0 logged a Mortar at its Stake that runs other than the \
+                 rote installed for it. {doubt}"
+            )
+        );
+        let scanned =
+            |found: ScanFound| event_text(&event(EventKind::StakeScanned, Some(0), found.encode()));
+        let quiet = ScanFound::default();
+        assert_eq!(
+            scanned(quiet),
+            "The commander of seat 0 scanned a Stake and found nothing."
+        );
+        assert_eq!(
+            scanned(ScanFound {
+                doubt: true,
+                ..quiet
+            }),
+            "The commander of seat 0 scanned a Stake and found no machine stripped. It is no \
+             longer in doubt, and its run starts again."
+        );
+        assert_eq!(
+            scanned(ScanFound {
+                sentries: 2,
+                core: true,
+                doubt: true,
+                ..quiet
+            }),
+            "The commander of seat 0 scanned a Stake and found stripped: 2 Sentries, the core's own \
+             gun. Each runs what its Stake installed for it again, the Stake is no longer in \
+             doubt, and the Stake's run starts again."
+        );
+        for kind in [EventKind::MarkedAgainst, EventKind::StakeScanned] {
+            assert!(event_text(&event(kind, Some(0), -1)).contains("(code -1)"));
+        }
     }
 
     /// M6's two lines: a strip says what it stripped and never whether a rote

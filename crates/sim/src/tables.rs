@@ -3613,6 +3613,8 @@ pub struct BeaconColumns {
     pub kin_tag: Vec<bool>,
     /// Whether the core's own gun is stripped ([`BeaconTable::stripped`]; M6).
     pub stripped: Vec<bool>,
+    /// Whether the Stake is in doubt ([`BeaconTable::in_doubt`]; M6).
+    pub in_doubt: Vec<bool>,
     /// The Survey mandate's scout count.
     pub scouts: Vec<u8>,
     /// Each beacon's per-seat ordinal ([`BeaconTable::ordinals`]).
@@ -3693,6 +3695,7 @@ pub struct BeaconTable {
     priority: Reserved<u8>,
     kin_tag: Reserved<bool>,
     stripped: Reserved<bool>,
+    in_doubt: Reserved<bool>,
     scouts: Reserved<u8>,
     ordinal: Reserved<u32>,
     dig_depth: Reserved<u32>,
@@ -3736,6 +3739,7 @@ impl BeaconTable {
             priority: Reserved::with_capacity(n),
             kin_tag: Reserved::with_capacity(n),
             stripped: Reserved::with_capacity(n),
+            in_doubt: Reserved::with_capacity(n),
             scouts: Reserved::with_capacity(n),
             ordinal: Reserved::with_capacity(n),
             dig_depth: Reserved::with_capacity(n),
@@ -3859,6 +3863,7 @@ impl BeaconTable {
         put(&mut self.priority, row, PRIORITY_NORMAL);
         put(&mut self.kin_tag, row, false);
         put(&mut self.stripped, row, false);
+        put(&mut self.in_doubt, row, false);
         put(&mut self.scouts, row, 0);
         put(&mut self.ordinal, row, start.ordinal);
         put(&mut self.dig_depth, row, mine.dig_max_depth);
@@ -3913,6 +3918,9 @@ impl BeaconTable {
             *slot = false;
         }
         if let Some(slot) = self.stripped.get_mut(index) {
+            *slot = false;
+        }
+        if let Some(slot) = self.in_doubt.get_mut(index) {
             *slot = false;
         }
         if let Some(slot) = self.scouts.get_mut(index) {
@@ -4044,6 +4052,7 @@ impl BeaconTable {
         self.priority.reserve(n);
         self.kin_tag.reserve(n);
         self.stripped.reserve(n);
+        self.in_doubt.reserve(n);
         self.scouts.reserve(n);
         self.ordinal.reserve(n);
         self.dig_depth.reserve(n);
@@ -4165,6 +4174,21 @@ impl BeaconTable {
     /// makes (`crates/sim/src/world/tamper.rs`).
     pub(crate) fn stripped_mut(&mut self) -> &mut [bool] {
         &mut self.stripped
+    }
+
+    /// The doubt column (M6's `tamp1`; `study.md`, section 3.4): whether a
+    /// mark was made against the Stake and no scan of its own seat's has
+    /// cleared it since. A beacon starts out of doubt, and a freed row is
+    /// cleared, so a reused row never inherits one.
+    #[must_use]
+    pub fn in_doubt(&self) -> &[bool] {
+        &self.in_doubt
+    }
+
+    /// Mutable doubt column: a mark and the scan that answers it
+    /// (`crates/sim/src/world/tamper.rs`).
+    pub(crate) fn in_doubt_mut(&mut self) -> &mut [bool] {
+        &mut self.in_doubt
     }
 
     /// The kin-tag setting column (M5's `study1k`; `gp.v1.KinTagRow`): on, the
@@ -4392,6 +4416,7 @@ impl BeaconTable {
             || columns.priority.len() != n
             || columns.kin_tag.len() != n
             || columns.stripped.len() != n
+            || columns.in_doubt.len() != n
             || columns.scouts.len() != n
             || columns.ordinal.len() != n
             || columns.dig_depth.len() != n
@@ -4459,6 +4484,7 @@ impl BeaconTable {
         self.priority = columns.priority.into();
         self.kin_tag = columns.kin_tag.into();
         self.stripped = columns.stripped.into();
+        self.in_doubt = columns.in_doubt.into();
         self.scouts = columns.scouts.into();
         self.ordinal = columns.ordinal.into();
         self.dig_depth = columns.dig_depth.into();

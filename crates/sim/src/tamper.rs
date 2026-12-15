@@ -7,8 +7,15 @@
 //!
 //! **A stripped machine** ignores the rote its Stake installed and runs its
 //! kind's basic rote ([`crate::rote::Runs`]), until its own seat's commander
-//! installs a rote for its kind there again. A strip changes nothing else: no
-//! grade, no record, no order.
+//! installs a rote for its kind there again or scans the Stake. A strip changes
+//! nothing else: no grade, no record, no order.
+//!
+//! **Doubt** (M6's `tamp1`; `study.md`, sections 3.4 and 3.8). A hand its
+//! seat's sensors see at work at a Stake, and a stripped machine its Proving
+//! House's log finds, are each a mark against the Stake ([`Mark`]), and
+//! nothing else is. A marked Stake is **in doubt** until its own seat's
+//! commander scans it ([`ScanFound`]): it keeps its grade and its joins, and
+//! studies nothing.
 //!
 //! **The work.** The commander walks to the target, spends the visit
 //! handshake, then works for the act's own time ([`TamperRows::work`]), which
@@ -30,7 +37,7 @@ use core::num::NonZeroU32;
 use crate::holdfast::Grade;
 use crate::rote::Machine;
 use crate::rules::RulesError;
-use crate::tables::{BeaconId, StructureKind};
+use crate::tables::{BeaconId, SeatId, StructureKind};
 use pharmakos_proto::gp;
 
 /// What one act's work takes: a positive whole number of ticks.
@@ -199,11 +206,140 @@ impl Stripped {
     }
 }
 
+/// Why a Stake was marked, as a `marked_against` line's value holds it
+/// ([`crate::events::EventKind::MarkedAgainst`]): the cause's id in bits 0-7
+/// (1 a hand seen, 2 a log anomaly); the machine's [`StructureKind::id`] in
+/// bits 8-15, 0 for the key-core and a core's own gun; and, for a hand seen,
+/// the commander's seat plus one in bits 16-23, which are zero for a log
+/// anomaly, whose log cannot know. Bits 24-63 are zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    /// The Stake's seat saw an enemy commander at work on a tampering act.
+    HandSeen {
+        /// Whose commander.
+        by: SeatId,
+        /// The machine it worked at, or `None` for the key-core.
+        machine: Option<StructureKind>,
+    },
+    /// The House's log found a machine that runs other than the rote its
+    /// Stake installed for it.
+    LogAnomaly {
+        /// The machine, or `None` for a core's own gun.
+        machine: Option<StructureKind>,
+    },
+}
+
+impl Mark {
+    const HAND_SEEN: i64 = 1;
+    const LOG_ANOMALY: i64 = 2;
+
+    /// The line's value.
+    #[must_use]
+    pub fn encode(self) -> i64 {
+        let kind = |machine: Option<StructureKind>| {
+            machine.map_or(0, |machine| i64::from(machine.id()) << 8)
+        };
+        match self {
+            Mark::HandSeen { by, machine } => {
+                Self::HAND_SEEN | kind(machine) | ((i64::from(by.raw()) + 1) << 16)
+            }
+            Mark::LogAnomaly { machine } => Self::LOG_ANOMALY | kind(machine),
+        }
+    }
+
+    /// The value a line carries, read back; `None` when it names no cause, no
+    /// seat for a hand, a kind that runs no rote, or holds bits the layout
+    /// does not use.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<Mark> {
+        let [cause, kind, seat, rest @ ..] = value.to_le_bytes();
+        if rest.iter().any(|byte| *byte != 0) {
+            return None;
+        }
+        let machine = match kind {
+            0 => None,
+            id => {
+                let kind = StructureKind::from_id(id)?;
+                Some(Machine::of_kind(kind).map(|_| kind)?)
+            }
+        };
+        match i64::from(cause) {
+            Self::HAND_SEEN => {
+                let by = SeatId::new(seat.checked_sub(1)?);
+                by.is_some().then_some(Mark::HandSeen { by, machine })
+            }
+            Self::LOG_ANOMALY if seat == 0 => Some(Mark::LogAnomaly { machine }),
+            _ => None,
+        }
+    }
+}
+
+/// What a scan found, as a `stake_scanned` line's value holds it
+/// ([`crate::events::EventKind::StakeScanned`]): how many of the Stake's
+/// Sentries were stripped in bits 0-15, its autocannons in bits 16-31 and its
+/// mortars in bits 32-47; whether a core's own gun was in bit 48; and whether
+/// the scan ended a doubt in bit 49. Bits 50-63 are zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ScanFound {
+    /// Stripped Sentries.
+    pub sentries: u16,
+    /// Stripped autocannons.
+    pub autocannons: u16,
+    /// Stripped mortars.
+    pub mortars: u16,
+    /// Whether the core's own gun was stripped.
+    pub core: bool,
+    /// Whether the Stake was in doubt.
+    pub doubt: bool,
+}
+
+impl ScanFound {
+    /// How many machines were stripped: what the scan's time grows with.
+    #[must_use]
+    pub fn stripped(self) -> u32 {
+        u32::from(self.sentries)
+            .saturating_add(u32::from(self.autocannons))
+            .saturating_add(u32::from(self.mortars))
+            .saturating_add(u32::from(self.core))
+    }
+
+    /// Whether the scan found nothing to mend and no doubt to end: then it is
+    /// the countersign, and the Stake's run stands.
+    #[must_use]
+    pub fn is_clean(self) -> bool {
+        self == ScanFound::default()
+    }
+
+    /// The line's value.
+    #[must_use]
+    pub fn encode(self) -> i64 {
+        i64::from(self.sentries)
+            | (i64::from(self.autocannons) << 16)
+            | (i64::from(self.mortars) << 32)
+            | (i64::from(self.core) << 48)
+            | (i64::from(self.doubt) << 49)
+    }
+
+    /// The value a line carries, read back; `None` when it holds bits the
+    /// layout does not use.
+    #[must_use]
+    pub fn of_value(value: i64) -> Option<ScanFound> {
+        let [s0, s1, a0, a1, m0, m1, flags, rest] = value.to_le_bytes();
+        (flags <= 3 && rest == 0).then_some(ScanFound {
+            sentries: u16::from_le_bytes([s0, s1]),
+            autocannons: u16::from_le_bytes([a0, a1]),
+            mortars: u16::from_le_bytes([m0, m1]),
+            core: flags & 1 != 0,
+            doubt: flags & 2 != 0,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Act, Stripped, TamperRows};
+    use super::{Act, Mark, ScanFound, Stripped, TamperRows};
     use crate::holdfast::Grade;
-    use crate::tables::StructureKind;
+    use crate::tables::{SeatId, StructureKind};
     use pharmakos_proto::gp::v1::rules_table::tamper::StripCore;
     use pharmakos_proto::gp::v1::{RulesTable, rules_table::Tamper, tamper_row};
 
@@ -270,6 +406,69 @@ mod tests {
         for value in [0, 1, 3, generator, -1, i64::MIN, i64::MAX] {
             assert_eq!(Stripped::of_value(value), None, "{value}");
         }
+    }
+
+    #[test]
+    fn a_marks_value_reads_back_and_nothing_else_does() {
+        let by = SeatId::new(2);
+        for machine in [
+            None,
+            Some(StructureKind::Sentry),
+            Some(StructureKind::Autocannon),
+            Some(StructureKind::Mortar),
+        ] {
+            for mark in [
+                Mark::HandSeen { by, machine },
+                Mark::HandSeen {
+                    by: SeatId::new(0),
+                    machine,
+                },
+                Mark::LogAnomaly { machine },
+            ] {
+                assert_eq!(Mark::of_value(mark.encode()), Some(mark));
+                assert_eq!(Mark::of_value(mark.encode() | (1 << 24)), None);
+            }
+        }
+        let generator = i64::from(StructureKind::Generator.id()) << 8;
+        let log = Mark::LogAnomaly { machine: None }.encode();
+        // No cause, a hand of no seat, a cause past the last, a log that names
+        // a seat, and a Generator.
+        for value in [0, 1, 3, log | (1 << 16), log | generator] {
+            assert_eq!(Mark::of_value(value), None, "{value}");
+        }
+        assert_eq!(Mark::of_value(i64::MIN), None);
+        assert_eq!(Mark::of_value(-1), None);
+    }
+
+    #[test]
+    fn a_scans_value_reads_back_and_nothing_else_does() {
+        let full = ScanFound {
+            sentries: u16::MAX,
+            autocannons: 2,
+            mortars: u16::MAX,
+            core: true,
+            doubt: true,
+        };
+        let quiet = ScanFound::default();
+        let doubt = ScanFound {
+            doubt: true,
+            ..quiet
+        };
+        for found in [
+            full,
+            quiet,
+            doubt,
+            ScanFound {
+                core: true,
+                ..quiet
+            },
+        ] {
+            assert_eq!(ScanFound::of_value(found.encode()), Some(found));
+            assert_eq!(ScanFound::of_value(found.encode() | (1 << 50)), None);
+        }
+        assert_eq!(ScanFound::of_value(-1), None);
+        assert!(quiet.is_clean() && !doubt.is_clean());
+        assert_eq!((doubt.stripped(), full.stripped()), (0, 131_073));
     }
 
     #[test]
