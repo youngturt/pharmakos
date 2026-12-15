@@ -1428,9 +1428,10 @@ fn shed_order(world: &World, seat: SeatId, order: &mut Vec<u32>, base: usize) {
 /// or less revives with no margin at all (decisions-log item 335 (1)):
 /// relighting it leaves the headroom where it was or raises it, so its shed
 /// would relieve nothing and the brownout order skips it (item 127 (8)). Any
-/// other waits for the margin. Weighed at its idle guns alone, a beacon whose
-/// gun arms itself would relight at no cost, be shed as the gun armed and
-/// relight as it stood down (item 338 (1)).
+/// other waits for the margin, weighed with its guns armed as well (item 340).
+/// Weighed at its idle guns alone, a beacon whose guns arm themselves would
+/// relight, be shed as they armed and relight as they stood down (item 338
+/// (1)).
 fn revive(
     world: &mut World,
     seat: SeatId,
@@ -1451,13 +1452,14 @@ fn revive(
             };
             at = at.saturating_add(1);
             let cost = revive_cost(world, seat, rules, BeaconId::new(beacon))?;
-            let after = headroom(world, seat, rules)?
-                .checked_sub(cost)
-                .ok_or(PowerError::Overflow)?;
             let arming = arming_draw(world, seat, rules, BeaconId::new(beacon))?;
             let working = cost.checked_add(arming).ok_or(PowerError::Overflow)?;
+            let after = headroom(world, seat, rules)?
+                .checked_sub(working)
+                .ok_or(PowerError::Overflow)?;
             // item 335 (1): a beacon that costs the grid nothing, or adds
-            // supply, needs no margin; its guns are weighed armed (item 338).
+            // supply, needs no margin. Both bars weigh its guns armed (items
+            // 338 and 340).
             if working > 0 && after < rules.revive_margin {
                 continue;
             }
@@ -1622,7 +1624,7 @@ fn swap_rank(world: &World, core: Option<BeaconId>, id: u32) -> Option<(bool, u8
 
 /// Re-apply the brownout order after a priority change (item 127 (7), the
 /// register's S1-22): relight a dark beacon at once when shedding lit beacons
-/// of a lower rank covers its load.
+/// of a lower rank covers its load, its guns armed (item 340).
 ///
 /// The seat's dark beacons are tried highest [`swap_rank`] first and, within
 /// a rank, **lowest id first**, so the seat walk in [`settle`] and this order
@@ -1700,11 +1702,16 @@ fn swap_in(
 }
 
 /// Try one swap: light `beacon`, then shed the lit beacons at `order[from..]`
-/// in that order, skipping any whose shed relieves nothing, until draw is no
-/// higher than supply. Committed only when at least one beacon was shed and
-/// the load then fits; otherwise every flag is put back as it was. `true` when
-/// the swap was committed. It reports nothing: [`settle`] reports the net
-/// change once the seat is settled.
+/// in that order, skipping any whose shed relieves nothing, until draw, with
+/// `beacon`'s guns armed ([`arming_draw`]), is no higher than supply. Committed
+/// only when at least one beacon was shed and the load then fits; otherwise
+/// every flag is put back as it was. `true` when the swap was committed. It
+/// reports nothing: [`settle`] reports the net change once the seat is settled.
+///
+/// The guns are weighed armed because a raised beacon that fitted only while
+/// they stood down would be shed as they armed, the one it took the place of
+/// would relight, and the two would trade places for as long as a stranger
+/// moved there (decisions-log item 340).
 ///
 /// A beacon whose load fits without shedding anything is not relit here: what
 /// holds it dark is the revival margin, which the swap does not override. A
@@ -1724,10 +1731,14 @@ fn relight(
     let Some(lower) = order.get(from..) else {
         return Ok(false);
     };
-    if lower.is_empty() || !set_dark(world, beacon, false) {
+    if lower.is_empty() {
         return Ok(false);
     }
-    let attempt = try_swap(world, seat, rules, lower);
+    let arming = arming_draw(world, seat, rules, BeaconId::new(beacon))?;
+    if !set_dark(world, beacon, false) {
+        return Ok(false);
+    }
+    let attempt = try_swap(world, seat, rules, lower, arming);
     if let Ok(true) = attempt {
         return Ok(true);
     }
@@ -1743,25 +1754,28 @@ fn relight(
 }
 
 /// [`relight`]'s attempt, with `beacon` already lit: `true` when shedding
-/// from `lower` made the load fit and shed at least one beacon. A load that
-/// fits with nothing shed is not a swap (the revival margin holds it).
+/// from `lower` made the load fit and shed at least one beacon. The load fits
+/// when the seat's headroom is at least `arming`, what `beacon`'s guns add as
+/// they arm. One that fits with nothing shed is not a swap (the revival margin
+/// holds it).
 fn try_swap(
     world: &mut World,
     seat: SeatId,
     rules: PowerRules,
     lower: &[u32],
+    arming: i32,
 ) -> Result<bool, PowerError> {
-    if headroom(world, seat, rules)? >= 0 {
+    if headroom(world, seat, rules)? >= arming {
         return Ok(false);
     }
     let mut shed_any = false;
     for candidate in lower {
-        if headroom(world, seat, rules)? >= 0 {
+        if headroom(world, seat, rules)? >= arming {
             break;
         }
         shed_any |= shed_if_it_relieves(world, seat, rules, *candidate)?;
     }
-    Ok(shed_any && headroom(world, seat, rules)? >= 0)
+    Ok(shed_any && headroom(world, seat, rules)? >= arming)
 }
 
 #[cfg(test)]

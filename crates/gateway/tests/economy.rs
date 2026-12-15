@@ -866,8 +866,8 @@ fn a_beacon_held_dark_by_the_margin_with_load_left_on_it_is_no_shortfall() {
         prose.ends_with(
             "When the segment ended, b_01 was dark, though supply would cover draw with it lit: \
              during a Push a dark beacon relights at once if lighting it, with its guns armed, \
-             costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
-             least 60 kW spare."
+             costs the grid nothing, and otherwise waits until the grid, with it lit and its guns \
+             armed, has at least 60 kW spare."
         ),
         "{prose}"
     );

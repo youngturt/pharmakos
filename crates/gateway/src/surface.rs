@@ -6040,7 +6040,7 @@ mod tests {
                     "When the segment ended, b_00 was dark, though supply would cover draw with \
                      it lit: during a Push a dark beacon relights at once if lighting it, with \
                      its guns armed, costs the grid nothing, and otherwise waits until the grid, \
-                     with it lit, has at least 2 kW spare."
+                     with it lit and its guns armed, has at least 2 kW spare."
                 ),
                 "a shed of {shed} kW: {prose}"
             );
