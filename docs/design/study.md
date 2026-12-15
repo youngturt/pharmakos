@@ -400,12 +400,15 @@ batch (held, section 6.3): whether a Lapsed key-core shortens the work.
   stays in reach, `spent` counts up, and the act is applied once `spent >= length`. A change of
   grade during the act never moves its end. Built (item 339 (2)): the visit's own hashed end tick
   holds it, so no column was added. The work is **broken**, with nothing
-  applied and the time lost, if the commander is hit, leaves reach, or the target falls. A broken
-  act is said in the toucher's recap.
+  applied and the time lost, if the commander is hit, leaves reach, or the target falls. A hit the
+  commander's drones heal at once is a hit. A hit that makes it withdraw breaks the work too, and
+  the step starts again once it is home, as a visit does. A broken act is said in the toucher's
+  feed (built) and in its recap (`tamp4a`'s).
 - **Mending a stripped machine** (decided, one rule): a scan of its Stake (3.8), or a new install
   row for its kind on a visit by the seat's own commander. Either re-installs the machine from the
   Stake's install and clears `stripped`.
-- **What the toucher learns of a strip** (decided): the recap says the act was finished, in one
+- **What the toucher learns of a strip** (decided): the feed (built) and the recap (`tamp4a`'s)
+  say the act was finished, in one
   line that is the same whether or not a rote was installed, since "nothing to strip" would tell
   the toucher something of another seat's sealed rote.
 - **What the toucher learns of a sleeper** (S5). Working draft, held (section 9): a finished sleeper or seed act

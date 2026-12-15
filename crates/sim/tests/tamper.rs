@@ -24,8 +24,9 @@ use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
 use pharmakos_sim::interpreter::{Plan, PlanError, StepFailed, StepFailure, VisitState};
 use pharmakos_sim::knowledge::AssetId;
 use pharmakos_sim::math::fixed::Fx;
-use pharmakos_sim::math::quantity::Damage;
-use pharmakos_sim::rote::Machine;
+use pharmakos_sim::math::quantity::{Damage, Hp};
+use pharmakos_sim::power::dark_load;
+use pharmakos_sim::rote::{Machine, REACH_BASIC};
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
 use pharmakos_sim::snapshot::{Snapshot, SnapshotError};
@@ -48,11 +49,16 @@ const MACHINE: u32 = 160;
 const UNKEYED: u32 = 400;
 /// Stripping a Vouched Stake, 30 000 ms, in ticks.
 const VOUCHED: u32 = 600;
+/// Stripping a Commissioned Stake, 40 000 ms, in ticks.
+const COMMISSIONED: u32 = 800;
 /// The segment every fixture runs.
 const SEGMENT_MS: i32 = 120_000;
 
 const SENTRY: Machine = Machine::Structure(StructureKind::Sentry);
 const CANNON: Machine = Machine::Structure(StructureKind::Autocannon);
+
+/// A route that stands still.
+const STAND: &str = r#"{"label":"stand","hold":{"ms":60000},"on_fail":{"action":"SKIP"}}"#;
 
 fn rules() -> RulesTable {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -63,9 +69,13 @@ fn rules() -> RulesTable {
 }
 
 fn world_of(segment_ms: i32) -> World {
+    world_with(2, segment_ms)
+}
+
+fn world_with(seats: u32, segment_ms: i32) -> World {
     World::new(&WorldConfig {
         match_seed: SEED,
-        seats: 2,
+        seats,
         rules: rules(),
         match_settings: MatchSettings {
             segment_lengths_ms: vec![segment_ms],
@@ -122,7 +132,11 @@ fn fixture() -> Fixture {
 }
 
 fn fixture_in(segment_ms: i32) -> Fixture {
-    let mut world = world_of(segment_ms);
+    fixture_of(2, segment_ms)
+}
+
+fn fixture_of(seats: u32, segment_ms: i32) -> Fixture {
+    let mut world = world_with(seats, segment_ms);
     let here = field(&world);
     let stake = world
         .place_beacon_directly(ENEMY, here, MandateKind::None, PRIORITY_NORMAL)
@@ -435,20 +449,42 @@ fn a_committed_install_mends_and_a_turn_alone_does_not() {
     }
 }
 
+/// Put `stake`, vouched already, on the roll and join it by cable to a second
+/// Stake on the roll, so that it is Commissioned in force.
+fn join_to_a_second_stake(world: &mut World, stake: BeaconId) {
+    let beside = ground(world, beacon_at(world, stake), 0, -14);
+    let other = world
+        .place_beacon_directly(ENEMY, beside, MandateKind::None, PRIORITY_NORMAL)
+        .expect("a second beacon for seat 1");
+    assert!(world.press_directly(other, Press::Vouch));
+    for beacon in [stake, other] {
+        assert!(world.press_directly(beacon, Press::Commission));
+    }
+    assert!(world.lay_cable_directly(ENEMY, stake, other));
+}
+
 #[test]
 fn stripping_a_stake_strips_every_gun_homed_to_it_by_its_grade_when_the_work_starts() {
-    for (vouched, takes) in [(false, UNKEYED), (true, VOUCHED)] {
+    for (grade, takes) in [
+        (Grade::Unkeyed, UNKEYED),
+        (Grade::Vouched, VOUCHED),
+        (Grade::Commissioned, COMMISSIONED),
+    ] {
         let mut fixture = fixture();
         let here = field(&fixture.world);
         let beside = ground(&fixture.world, here, 2, 0);
         stand(&mut fixture.world, beside);
-        if vouched {
+        if grade != Grade::Unkeyed {
             assert!(fixture.world.press_directly(fixture.stake, Press::Vouch));
+        }
+        if grade == Grade::Commissioned {
+            join_to_a_second_stake(&mut fixture.world, fixture.stake);
         }
         let (stake, sentry, cannon) = (fixture.stake, fixture.sentry, fixture.cannon);
         let mut runner = push(fixture.world, plan(&strip_stake(), Some(stake)));
         let mut feed = Vec::new();
         until_working(&mut runner, &mut feed);
+        assert_eq!(runner.world().grade_in_force(stake), Some(grade));
         // A vouch that lands after the work started moves nothing.
         assert!(runner.world_mut().press_directly(stake, Press::Vouch));
         play(&mut runner, takes + 20, &mut feed);
@@ -468,9 +504,62 @@ fn stripping_a_stake_strips_every_gun_homed_to_it_by_its_grade_when_the_work_sta
         );
         assert_eq!(
             world.grade_in_force(stake),
-            Some(Grade::Vouched),
+            Some(grade.max(Grade::Vouched)),
             "a strip takes no grade"
         );
+    }
+}
+
+/// The grid reads the rote a gun runs: a stood-down Sentry draws its idle draw
+/// and a stripped one, whose basic rote fires, its whole draw.
+#[test]
+fn a_stripped_gun_draws_for_the_rote_it_runs() {
+    let mut fixture = fixture();
+    let row = rules()
+        .message()
+        .structures
+        .and_then(|block| block.sentry)
+        .expect("the Sentry's row");
+    let armed = i32::try_from(row.draw_kw - row.idle_draw_kw.expect("an idle draw"))
+        .expect("a draw in range");
+    assert!(armed > 0);
+    let load = |world: &World| dark_load(world, ENEMY).expect("the grid's read").draw.raw();
+    fixture.world.set_dormant(fixture.stake, true);
+    let before = load(&fixture.world);
+    assert!(fixture.world.strip_directly(fixture.stake));
+    assert_eq!(load(&fixture.world), before + armed);
+}
+
+/// A core's gun fires by the rote its seat installed there; stripped, it runs
+/// its basic rote, which stands down.
+#[test]
+fn a_stripped_cores_gun_is_silent() {
+    for strip in [false, true] {
+        let mut world = world_of(SEGMENT_MS);
+        let keep = core(&world, ENEMY);
+        world
+            .install_rote(keep, Machine::Core, &REACH_BASIC)
+            .expect("installs");
+        if strip {
+            assert!(world.strip_directly(keep));
+        }
+        let at = beacon_at(&world, keep);
+        let away = ground(&world, at, 0, 60);
+        let home = world
+            .place_beacon_directly(SEAT, away, MandateKind::None, PRIORITY_NORMAL)
+            .expect("a beacon for seat 0");
+        let from = ground(&world, at, -8, 9);
+        let scout = world
+            .field_unit(SEAT, home, UnitKind::Scout, from)
+            .expect("a scout");
+        let row = world.units().row_of(scout).expect("a scout's row");
+        let to = ground(&world, at, 8, 9);
+        let mut runner = push(world, plan(STAND, None));
+        runner.world_mut().send_unit_directly(row.raw(), to);
+        let mut feed = Vec::new();
+        play(&mut runner, 60, &mut feed);
+        let fired = of_kind(&feed, EventKind::FiredOnCard);
+        assert_eq!(fired.is_empty(), strip, "stripped: {strip}");
     }
 }
 
@@ -546,6 +635,113 @@ fn a_hit_on_the_commander_breaks_the_work_and_one_in_the_handshake_does_not() {
     assert_broken(&runner, &feed, stake);
     play(&mut runner, 300, &mut feed);
     assert!(nothing_stripped(runner.world()), "nothing lands later");
+}
+
+/// A hit its own drones heal before the next decision is a hit all the same.
+#[test]
+fn a_hit_healed_at_once_still_breaks_the_work() {
+    let fixture = fixture();
+    let stake = fixture.stake;
+    let route = fixture.strip_the_sentry();
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    until_working(&mut runner, &mut feed);
+    let before = commander_hp(runner.world());
+    let commander = runner.world().commander_of(SEAT).expect("a commander");
+    let enemy = runner.world().commander_of(ENEMY).expect("an enemy");
+    runner
+        .world_mut()
+        .request_damage(DamageOrder {
+            target: DamageTarget::Unit(commander),
+            amount: Damage::new(8).expect("an amount"),
+            source: AssetId::of_unit(enemy).ok(),
+            by: ENEMY,
+        })
+        .expect("the damage queue has room");
+    play(&mut runner, 1, &mut feed);
+    assert!(commander_hp(runner.world()) < before);
+    assert_eq!(stage(&runner), VisitState::Tampering, "between decisions");
+    assert!(
+        runner
+            .world_mut()
+            .set_unit_hp_directly(commander, Hp::new(before))
+    );
+    assert_eq!(commander_hp(runner.world()), before);
+    play(&mut runner, 5, &mut feed);
+    assert_broken(&runner, &feed, stake);
+}
+
+/// Damage lands before the interpreter decides, so a hit on the tick the work
+/// would end breaks it.
+#[test]
+fn a_hit_on_the_last_tick_breaks_the_work() {
+    let fixture = fixture();
+    let stake = fixture.stake;
+    let route = fixture.strip_the_sentry();
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    until_working(&mut runner, &mut feed);
+    let due = runner
+        .world()
+        .interpreter()
+        .state(0)
+        .expect("seat 0")
+        .visit_due;
+    let left = due - runner.world().tick().raw();
+    play(&mut runner, left - 1, &mut feed);
+    hit_the_commander(&mut runner, 1);
+    play(&mut runner, 1, &mut feed);
+    assert_eq!(runner.world().tick().raw(), due);
+    assert_eq!(failures(&feed), vec![StepFailure::TamperBroken]);
+    assert!(of_kind(&feed, EventKind::TamperDone).is_empty());
+    assert!(nothing_stripped(runner.world()));
+}
+
+/// A rule that fires during a walk and works at a machine in reach stops the
+/// walk: the commander stays for all of it.
+#[test]
+fn a_rule_that_starts_in_reach_stops_the_walk_under_way() {
+    let fixture = fixture();
+    let (stake, sentry) = (fixture.stake, fixture.sentry);
+    let far = column(ground(&fixture.world, fixture.sentry_at, 40, 0));
+    let route = format!(
+        r#"{{"label":"leave","move":{{"to":{{"voxel":{{"x":{},"y":{},"z":1}}}}}},"on_fail":{{"action":"SKIP"}}}}"#,
+        far[0], far[1]
+    );
+    let rule = format!(
+        concat!(
+            r#"{{"id":"now","when":{{"segment_elapsed":{{"ms":{{"op":"GE","value":250}}}}}},"#,
+            r#""body":[{}],"resume":"END_ROUTE","cooldown_ms":60000,"max_fires":1}}"#
+        ),
+        fixture.strip_the_sentry()
+    );
+    let mut plan =
+        Plan::compile(&playbook(&route, &rule), &rules()).unwrap_or_else(|error| panic!("{error}"));
+    plan.pin_foreign(|_| Some(stake));
+    let mut runner = push(fixture.world, plan);
+    let mut feed = Vec::new();
+    play(&mut runner, 300, &mut feed);
+    assert!(failures(&feed).is_empty(), "{:?}", failures(&feed));
+    assert!(stripped(runner.world(), sentry));
+}
+
+/// A seat whose last Stake falls is eliminated with its commander at work: the
+/// work breaks on that tick, not when the Push ends.
+#[test]
+fn an_eliminated_seats_work_breaks_when_it_is_eliminated() {
+    let fixture = fixture_of(3, SEGMENT_MS);
+    let stake = fixture.stake;
+    let route = fixture.strip_the_sentry();
+    let keep = core(&fixture.world, SEAT);
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    until_working(&mut runner, &mut feed);
+    feed.clear();
+    hurt(&mut runner, DamageTarget::Beacon(keep), 1_000_000, ENEMY);
+    play(&mut runner, 3, &mut feed);
+    assert_eq!(of_kind(&feed, EventKind::SeatEliminated).len(), 1);
+    assert_told_broken(&runner, &feed, stake);
+    assert_eq!(stage(&runner), VisitState::NotStarted);
 }
 
 #[test]
@@ -675,24 +871,77 @@ fn a_machine_that_is_not_there_is_learnt_on_arrival_and_never_before() {
     assert!(nothing_stripped(runner.world()));
 }
 
-#[test]
-fn a_stake_that_fell_is_walked_to_and_found_gone() {
+/// Seat 0 has seen the Stake and its commander now stands out of sight of it,
+/// with `STRIP_STAKE` sealed after `before` was done to the world.
+fn seen_then_left(before: impl Fn(&mut Runner, BeaconId)) -> (Runner, BeaconId) {
     let mut fixture = fixture();
     let here = field(&fixture.world);
-    let away = ground(&fixture.world, here, 18, 0);
-    stand(&mut fixture.world, away);
+    let near = ground(&fixture.world, here, 6, 0);
+    stand(&mut fixture.world, near);
     let stake = fixture.stake;
-    let mut runner = push(fixture.world, plan(&strip_stake(), Some(stake)));
-    hurt(&mut runner, DamageTarget::Beacon(stake), 1_000_000, SEAT);
-    let mut feed = Vec::new();
-    play(&mut runner, 20, &mut feed);
+    let mut runner = push(fixture.world, plan(STAND, None));
+    play(&mut runner, 10, &mut Vec::new());
+    let away = ground(runner.world(), here, 18, 0);
+    stand(runner.world_mut(), away);
+    play(&mut runner, 5, &mut Vec::new());
+    before(&mut runner, stake);
+    let sealed = plan(&strip_stake(), Some(stake));
+    assert!(runner.world_mut().seal_playbook(SEAT, sealed));
+    runner.clear_events();
+    (runner, stake)
+}
+
+fn fells_the_stake(runner: &mut Runner, stake: BeaconId) {
+    hurt(runner, DamageTarget::Beacon(stake), 1_000_000, SEAT);
+    play(runner, 5, &mut Vec::new());
     assert!(
         runner.world().beacons().row_of(stake).is_err(),
-        "its row is freed before the commander arrives"
+        "its row is freed"
     );
-    assert!(failures(&feed).is_empty(), "nothing is said from afar");
-    play(&mut runner, 600, &mut feed);
-    assert_eq!(failures(&feed), vec![StepFailure::BeaconGone]);
+}
+
+/// A Stake that fell out of its enemy's sight is walked to and found gone,
+/// whether it fell before the plan was sealed or after: the step says nothing
+/// from afar that it would not say of one still standing.
+#[test]
+fn a_stake_that_fell_is_walked_to_and_found_gone() {
+    for before_the_seal in [true, false] {
+        let (mut runner, stake) = seen_then_left(|runner, stake| {
+            if before_the_seal {
+                fells_the_stake(runner, stake);
+            }
+        });
+        let here = field(runner.world());
+        if !before_the_seal {
+            hurt(&mut runner, DamageTarget::Beacon(stake), 1_000_000, SEAT);
+        }
+        let mut feed = Vec::new();
+        play(&mut runner, 20, &mut feed);
+        assert!(runner.world().beacons().row_of(stake).is_err());
+        assert!(
+            failures(&feed).is_empty(),
+            "said from afar: {:?}",
+            failures(&feed)
+        );
+        assert_eq!(goes_to(&feed), column(here));
+        play(&mut runner, 600, &mut feed);
+        assert_eq!(failures(&feed), vec![StepFailure::BeaconGone]);
+    }
+}
+
+/// An unfogged match names a Stake its seat never sighted: it is walked to
+/// where it stands.
+#[test]
+fn a_standing_stake_its_seat_never_sighted_is_walked_to() {
+    let mut fixture = fixture();
+    let here = field(&fixture.world);
+    let away = ground(&fixture.world, here, 40, 0);
+    stand(&mut fixture.world, away);
+    let sealed = plan(&strip_stake(), Some(fixture.stake));
+    let mut runner = push(fixture.world, sealed);
+    let mut feed = Vec::new();
+    play(&mut runner, 10, &mut feed);
+    assert!(failures(&feed).is_empty(), "{:?}", failures(&feed));
     assert_eq!(goes_to(&feed), column(here));
 }
 

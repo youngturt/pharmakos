@@ -22,13 +22,30 @@
 
 use pharmakos_proto::gp::v1::{
     Area, AttackSettings, BeaconFilter, BeaconRef, BuildTarget, Condition, DefendSettings,
-    FeatureRef, InterfaceStep, Location, MandateSettings, NearPlace, Playbook, Step, attack_target,
-    beacon_ref, broadcast_step, condition, fallback, interface_row, location, mandate_settings,
-    near_place, protected_asset, step,
+    FeatureRef, InterfaceStep, Location, MandateSettings, NearPlace, Playbook, Step, Voxel,
+    attack_target, beacon_ref, broadcast_step, condition, fallback, interface_row, location,
+    mandate_settings, near_place, protected_asset, step, tamper_row,
 };
 
 use crate::pointer::{self, Here};
 use crate::strings;
+
+/// The machine a visit strips, which is where that visit walks (M6's `tamp0`):
+/// `None` for a visit that walks to its beacon, and for a strip that names no
+/// machine, which `E0101` refuses.
+pub(crate) fn stripped_machine(visit: &InterfaceStep) -> Option<Voxel> {
+    match visit.rows.as_slice() {
+        [row] => match row.row.as_ref() {
+            Some(interface_row::Row::Tamper(tamper))
+                if tamper.act == i32::from(tamper_row::Act::StripMachine) =>
+            {
+                tamper.machine
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 /// Which list a step belongs to: the route, or one handler's body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

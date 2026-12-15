@@ -7295,8 +7295,20 @@ pub fn route_len(text: &str) -> Option<usize> {
     route_steps(text).map(|steps| steps.len())
 }
 
+/// The machine a visit's `tamper` row names, which is where that visit walks (M6's
+/// `tamp0`): a visit that strips a whole Stake names none and walks to its beacon.
+fn stripped_machine(visit: &Json) -> Option<&Json> {
+    match visit.get("rows") {
+        Some(Json::Array(rows)) => rows
+            .first()
+            .and_then(|row| row.get("tamper"))
+            .and_then(|tamper| tamper.get("machine")),
+        _ => None,
+    }
+}
+
 /// Where each step of the route sends the commander, as `gp.v1.Location`s in route order:
-/// a move's `to`, a visit's beacon, a placement's `at`. Steps that go nowhere (a hold, a
+/// a move's `to`, a visit's beacon or the machine it strips, a placement's `at`. Steps that go nowhere (a hold, a
 /// wait, a broadcast) and steps this lax walk cannot read are left out. `None` when the
 /// text is not JSON once its comments are gone.
 #[must_use]
@@ -7309,8 +7321,13 @@ pub fn route_waypoints(text: &str) -> Option<Vec<Json>> {
                 if let Some(to) = step.get("move").and_then(|value| value.get("to")) {
                     return Some(to.clone());
                 }
-                if let Some(beacon) = step.get("interface").and_then(|value| value.get("beacon")) {
-                    return Some(object(vec![("beacon_anchor", beacon.clone())]));
+                if let Some(visit) = step.get("interface") {
+                    if let Some(machine) = stripped_machine(visit) {
+                        return Some(object(vec![("voxel", machine.clone())]));
+                    }
+                    if let Some(beacon) = visit.get("beacon") {
+                        return Some(object(vec![("beacon_anchor", beacon.clone())]));
+                    }
                 }
                 step.get("place_beacon")
                     .and_then(|value| value.get("at"))
@@ -7596,6 +7613,34 @@ mod tests {
         assert!(last.contains("b_01"), "{last}");
         assert_eq!(route_len(EXPAND_EAST), Some(3));
         assert_eq!(route_waypoints("not json"), None);
+    }
+
+    /// M6's `tamp0`: a visit that strips one machine walks to the machine, and one that
+    /// strips the whole Stake walks to the beacon.
+    #[test]
+    fn a_visit_that_strips_a_machine_goes_to_the_machine() {
+        let visit = |tamper: &str| {
+            format!(
+                r#"{{"interface":{{"beacon":{{"beacon_id":"e_01"}},"rows":[{{"tamper":{tamper}}}]}}}}"#
+            )
+        };
+        let text = format!(
+            r#"{{"declarative":{{"route":[{},{}]}}}}"#,
+            visit(r#"{"act":"STRIP_MACHINE","machine":{"x":7,"y":8,"z":9}}"#),
+            visit(r#"{"act":"STRIP_STAKE"}"#)
+        );
+        let waypoints: Vec<String> = route_waypoints(&text)
+            .expect("reads")
+            .iter()
+            .map(compact)
+            .collect();
+        assert_eq!(
+            waypoints,
+            [
+                r#"{"voxel":{"x":7,"y":8,"z":9}}"#,
+                r#"{"beacon_anchor":{"beacon_id":"e_01"}}"#
+            ]
+        );
     }
 
     #[test]

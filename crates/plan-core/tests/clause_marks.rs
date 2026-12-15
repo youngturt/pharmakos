@@ -226,6 +226,10 @@ fn a_tamper_row_says_what_it_strips_and_how_long_at_most() {
         machine.contains(&format!("{} 12, 40 (9.5 s on site)", s::ROW_STRIP_MACHINE)),
         "{machine:?}"
     );
+    assert!(
+        !machine.contains(s::UP_TO),
+        "its time is known: {machine:?}"
+    );
     let stake = prose(&visit(r#"[{"tamper":{"act":"STRIP_STAKE"}}]"#));
     assert!(
         stake.contains(&format!(
@@ -234,6 +238,10 @@ fn a_tamper_row_says_what_it_strips_and_how_long_at_most() {
             s::UP_TO
         )),
         "{stake:?}"
+    );
+    assert!(
+        stake.contains(&format!("{}41.5 s standing at a beacon", s::UP_TO)),
+        "the route's total says the same: {stake:?}"
     );
     for (row, words) in [
         (r#"{"act":"STRIP_MACHINE"}"#, s::ROW_STRIP_NO_MACHINE),

@@ -1335,7 +1335,7 @@ fn launch_target(world: &World, row: &AttackRow, post: &Post) -> Option<(u32, [F
 
 /// The seat's sighting of `asset`: where it last saw it and the tick it saw it
 /// on.
-fn sighting_of(world: &World, seat: SeatId, asset: u32) -> Option<([Fx; 3], u32)> {
+pub(crate) fn sighting_of(world: &World, seat: SeatId, asset: u32) -> Option<([Fx; 3], u32)> {
     let table = world.sightings();
     let rows = table
         .seats()

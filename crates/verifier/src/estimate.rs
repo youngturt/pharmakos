@@ -90,8 +90,7 @@
 
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::v1::{
-    BeaconRef, Declarative, InterfaceStep, Location, Playbook, Voxel, beacon_ref, interface_row,
-    location, step, tamper_row,
+    BeaconRef, Declarative, InterfaceStep, Location, Playbook, Voxel, beacon_ref, location, step,
 };
 use pharmakos_proto::json::Json;
 use pharmakos_sim::math::quantity::Ms;
@@ -104,6 +103,7 @@ use crate::projection::{self, Tally};
 use crate::report::{Builder, Diag, patch_add};
 use crate::scope::Scope;
 use crate::strings;
+use crate::walk::stripped_machine;
 use pharmakos_proto::json::grammar::Said;
 
 /// Where the route's steps are, as a JSON Pointer.
@@ -476,16 +476,12 @@ fn place(at: Option<&Location>, scope: &Scope) -> Option<Voxel> {
 }
 
 /// Where an `interface` step's commander works: at the beacon, or at the
-/// machine a lone `tamper` row strips, which is where that step walks (M6's
-/// `tamp0`).
+/// machine it strips ([`stripped_machine`]).
 fn visited(visit: &InterfaceStep, scope: &Scope) -> Option<Voxel> {
-    if let [row] = visit.rows.as_slice()
-        && let Some(interface_row::Row::Tamper(tamper)) = row.row.as_ref()
-        && tamper.act == i32::from(tamper_row::Act::StripMachine)
-    {
-        return tamper.machine;
+    match stripped_machine(visit) {
+        Some(machine) => Some(machine),
+        None => beacon(visit.beacon.as_ref(), scope),
     }
-    beacon(visit.beacon.as_ref(), scope)
 }
 
 /// Where a beacon is, when it is named by an id the view knows.

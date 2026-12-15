@@ -721,10 +721,25 @@ pub fn step_ms(entry: &Step, rates: &Rates) -> WideMs {
 /// place for it.
 #[must_use]
 pub fn route_ms(playbook: &Playbook, rates: &Rates) -> WideMs {
+    route_total(playbook, |entry| step_ms(entry, rates))
+}
+
+/// The least the route can spend standing at a beacon, each visit at
+/// [`least_interface_ms`]: [`route_ms`] wherever nothing the commander finds
+/// decides a time.
+#[must_use]
+pub fn least_route_ms(playbook: &Playbook, rates: &Rates) -> WideMs {
+    route_total(playbook, |entry| match entry.kind.as_ref() {
+        Some(step::Kind::Interface(visit)) => least_interface_ms(visit, rates),
+        _ => step_ms(entry, rates),
+    })
+}
+
+fn route_total(playbook: &Playbook, of: impl Fn(&Step) -> WideMs) -> WideMs {
     playbook.declarative.as_ref().map_or(WideMs::ZERO, |body| {
-        body.route.iter().fold(WideMs::ZERO, |total, entry| {
-            total.plus(step_ms(entry, rates))
-        })
+        body.route
+            .iter()
+            .fold(WideMs::ZERO, |total, entry| total.plus(of(entry)))
     })
 }
 

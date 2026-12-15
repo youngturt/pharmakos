@@ -590,6 +590,7 @@ fn start_step(
             state.pinned_at = voxels_of(at);
             state.visit_beacon = resolved.raw();
             if within(commander, at, world.interface_range()) {
+                stay_in_reach(world, seat, at);
                 begin_visit(world, state, times);
                 visit = Some((resolved, at, rows.len()));
             } else {
@@ -607,13 +608,17 @@ fn start_step(
                 crate::tamper::Act::StripMachine { at } => {
                     ground_point(world, *at).ok_or(StepFailure::NoPath)?
                 }
-                crate::tamper::Act::StripStake => stake.at.ok_or(StepFailure::NoTarget)?,
+                crate::tamper::Act::StripStake => {
+                    stake_place(world, seat, beacon).ok_or(StepFailure::NoTarget)?
+                }
             };
             state.pinned = true;
             state.pinned_beacon = beacon.raw();
             state.pinned_at = voxels_of(at);
             state.visit_beacon = beacon.raw();
-            if !within(commander, at, world.interface_range()) {
+            if within(commander, at, world.interface_range()) {
+                stay_in_reach(world, seat, at);
+            } else {
                 walk_in(world, seat, commander, at)?;
             }
             where_at = Some(at);
@@ -644,6 +649,7 @@ fn start_step(
                 state.visit_beacon = placed.raw();
                 state.visit_row = state.restart_row;
                 if within(commander, site, world.interface_range()) {
+                    stay_in_reach(world, seat, site);
                     begin_visit(world, state, times);
                     visit = Some((placed, site, rows_left(rows, state.restart_row)));
                 } else {
@@ -1178,6 +1184,32 @@ fn run_visit(
     Outcome::Complete
 }
 
+/// Where the seat walks to strip the Stake `beacon`: where it last saw it, its
+/// own memory, as an Attack's pinned target is sought. A beacon never moves,
+/// and one that fell out of the seat's sight is walked to as one still standing
+/// is, so the step's start says nothing of which it is.
+///
+/// A Stake standing that the seat holds no sighting of is walked to where it
+/// stands. Only an unfogged match names one, since a seat under fog is given a
+/// handle by a sighting and forgets none of a Stake that stands.
+fn stake_place(world: &World, seat: SeatId, beacon: BeaconId) -> Option<[Fx; 3]> {
+    let asset = AssetId::of_beacon(beacon).ok()?;
+    crate::attack::sighting_of(world, seat, asset.raw())
+        .map(|(place, _)| place)
+        .or_else(|| beacon_at(world, beacon))
+}
+
+/// Whether an enemy's damage landed on the seat's commander since the decision
+/// before this one, whatever its hit points read now.
+fn attacked_since_last(world: &World, seat: SeatId) -> bool {
+    commander_row(world, seat)
+        .and_then(|row| world.units().arms().get(row.index()))
+        .is_some_and(|arms| {
+            arms.attacked_at != crate::tables::NEVER_ATTACKED
+                && world.tick().raw().saturating_sub(arms.attacked_at) < world.decision_ticks()
+        })
+}
+
 /// One decision's worth of tampering (M6's `tamp0`; [`crate::tamper`]): the
 /// walk to the target, the visit handshake, then the work, whose end is fixed
 /// as it starts.
@@ -1233,8 +1265,9 @@ fn run_tamper(
         return Outcome::Running;
     }
     // [`decide`] marks this tick when the commander lost hit points since the
-    // decision before: during the work, a hit since it started.
-    if working && state.last_damage == tick.raw() {
+    // decision before: during the work, a hit since it started. One that was
+    // healed before this decision is a hit all the same.
+    if working && (state.last_damage == tick.raw() || attacked_since_last(world, seat)) {
         return lost(StepFailure::TamperBroken);
     }
     if tick.raw() < state.visit_due {
@@ -2282,16 +2315,32 @@ pub(crate) fn abandon_steps(
     let seats = interpreter.len();
     let mut index: usize = 0;
     while index < seats {
-        let seat = world.seats().seats().get(index).copied().map(SeatId::new);
-        if let (Some(seat), Some(state)) = (seat, interpreter.state_mut(index))
-            && matches!(
-                state.stage,
-                VisitState::Deploying | VisitState::TamperHandshake | VisitState::Tampering
-            )
-        {
-            drop_step(world, seat, state);
-        }
+        abandon_step(world, interpreter, index);
         index = index.saturating_add(1);
+    }
+}
+
+/// [`abandon_steps`] for one seat: as the segment closes, and on the tick a
+/// seat with no Stake left is eliminated, whose playbook decides nothing
+/// again, so its refund and its broken work are told when they happen.
+pub(crate) fn abandon_step(
+    world: &mut World,
+    interpreter: &mut crate::interpreter::state::Interpreter,
+    seat_index: usize,
+) {
+    let seat = world
+        .seats()
+        .seats()
+        .get(seat_index)
+        .copied()
+        .map(SeatId::new);
+    if let (Some(seat), Some(state)) = (seat, interpreter.state_mut(seat_index))
+        && matches!(
+            state.stage,
+            VisitState::Deploying | VisitState::TamperHandshake | VisitState::Tampering
+        )
+    {
+        drop_step(world, seat, state);
     }
 }
 
@@ -2399,6 +2448,24 @@ fn site_is_legal(
 fn walk_commander(world: &mut World, seat: SeatId, to: [Fx; 3]) {
     if let Some(row) = commander_row(world, seat) {
         world.set_unit_destination(row.raw(), to);
+    }
+}
+
+/// Stop the commander where it is when the walk under way ends out of reach of
+/// `target`, as a step whose target is already in reach starts: a rule that
+/// fired during a walk leaves that walk under way, and it would carry the
+/// commander off what the rule works at. A walk that ends in reach is let end.
+fn stay_in_reach(world: &mut World, seat: SeatId, target: [Fx; 3]) {
+    let Some(row) = commander_row(world, seat) else {
+        return;
+    };
+    let leaves = world
+        .units()
+        .destinations()
+        .get(row.index())
+        .is_some_and(|to| !within(*to, target, world.interface_range()));
+    if leaves {
+        world.park_unit(row.raw());
     }
 }
 

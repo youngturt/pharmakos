@@ -565,9 +565,12 @@ message KinTagRow {
 // for the act's own time, which is fixed when the work starts and never moves
 // after. The work is broken, with nothing applied and the time lost, when the
 // commander is hit, leaves reach of the target, or the target falls: the step
-// then fails `tamper_broken`. Everything about the target is read when the
-// commander arrives, never before, so a step that names a machine or a Stake
-// that is not there any more walks there to find out.
+// then fails `tamper_broken`. A hit that brings the commander low enough to
+// withdraw breaks the work too, and then the step starts again once it is
+// home, as a visit does, in place of failing. Everything about the target is
+// read when the commander arrives, never before, so a step that names a
+// machine or a Stake that is not there any more walks there to find out; a
+// Stake is walked to where its seat last saw it.
 //
 // A stripped machine ignores the rote its Stake installed and runs its kind's
 // basic rote, until its own seat's commander installs a rote for its kind
@@ -2086,7 +2089,9 @@ message BeaconRef {
     // first-sighting order; a seat never sees another seat's `b_NN`. A name
     // that is hidden, absent or someone else's fails its step `no_target`,
     // one answer for all (docs/design/targeting.md, "Names"; decisions-log
-    // item 127 (13), from S1's targeting determinism pull request).
+    // item 127 (13), from S1's targeting determinism pull request). The one
+    // visit an `e_NN` may be given is a `tamper` row's, which walks to where
+    // its seat last saw that beacon.
     //
     // Names are bound per match: a saved playbook is bound to seat, round,
     // beacon ids and voxels, so cross-match reuse needs a rebind step

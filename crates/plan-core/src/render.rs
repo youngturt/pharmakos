@@ -3582,11 +3582,15 @@ fn budget(book: &Playbook, rates: &Rates, size_budget: u32, out: &mut Out) {
         cat!(format!("{} of {size_budget} size units.", size_units(book))),
         out,
     );
+    let longest = interface::route_ms(book, rates);
+    // As a strip's own line says it: what the commander finds decides.
+    let sure = interface::least_route_ms(book, rates) == longest;
     line(
         1,
         cat!(format!(
-            "{} standing at a beacon along the route.",
-            wide_duration(interface::route_ms(book, rates))
+            "{}{} standing at a beacon along the route.",
+            if sure { "" } else { s::UP_TO },
+            wide_duration(longest)
         )),
         out,
     );

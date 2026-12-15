@@ -2400,18 +2400,11 @@ impl World {
     /// un-kill a commander.
     ///
     /// `false` when `seat` is not a seat of this match.
-    pub fn seal_playbook(&mut self, seat: SeatId, mut plan: Plan) -> bool {
+    pub fn seal_playbook(&mut self, seat: SeatId, plan: Plan) -> bool {
         let index = usize::from(seat.raw());
         if index >= self.interpreter.len() {
             return false;
         }
-        // A Stake an act of tampering names is walked to where it stands now:
-        // a beacon never moves, and its row may be freed before the commander
-        // arrives (M6's `tamp0`).
-        plan.place_tamper_targets(|beacon| {
-            let row = self.beacons.row_of(beacon).ok()?;
-            self.beacons.positions().get(row.index()).copied()
-        });
         // E7: rule: an event's value is derived output, never hashed, and saturates
         let steps = i64::try_from(plan.route().len()).unwrap_or(i64::MAX);
         let hp = self.commander_hp_of(seat);
@@ -4059,6 +4052,36 @@ impl World {
         }
         self.router.clear(row.raw());
         true
+    }
+
+    /// Write a living unit's hit points directly, as a repair drone's work
+    /// raises them: at least one and at most its kind's whole.
+    ///
+    /// Fixture API; see the block comment above. `false`, and nothing written,
+    /// for a unit the table does not hold or a figure outside that range.
+    pub fn set_unit_hp_directly(&mut self, unit: UnitId, hp: Hp) -> bool {
+        let Ok(row) = self.units.row_of(unit) else {
+            return false;
+        };
+        let Some(kind) = self
+            .units
+            .kinds()
+            .get(row.index())
+            .copied()
+            .and_then(UnitKind::from_id)
+        else {
+            return false;
+        };
+        if !hp.is_alive() || hp > self.unit_max_hp(kind) {
+            return false;
+        }
+        match self.units.hit_points_mut().get_mut(row.index()) {
+            Some(slot) => {
+                *slot = hp;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Mark a cell explored for a seat directly, on the world's current tick
@@ -7417,6 +7440,11 @@ impl World {
                 if let Some(slot) = self.seats.match_columns().eliminated_at.get_mut(index) {
                     *slot = tick.raw();
                 }
+                // What its commander had under way ends here: the seat decides
+                // nothing again (M6's `tamp0`).
+                let mut interpreter = core::mem::take(&mut self.interpreter);
+                crate::interpreter::exec::abandon_step(self, &mut interpreter, index);
+                self.interpreter = interpreter;
                 self.disband_units(SeatId::new(raw));
                 self.ruin_structures(None, Some(SeatId::new(raw)));
                 // Item 17: an eliminated seat's accrued kill credit is

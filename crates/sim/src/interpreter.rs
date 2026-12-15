@@ -1084,8 +1084,8 @@ impl Plan {
     }
 
     /// **Pin every Attack target and every Stake to tamper with that is named
-    /// by an enemy beacon's `e_NN` handle** to the beacon `resolve` says the handle names now (S2's `atk`;
-    /// decisions-log item 13: "the target is pinned at the seal and launch
+    /// by an enemy beacon's `e_NN` handle** to the beacon `resolve` says the
+    /// handle names now (S2's `atk`; M6's `tamp0`; decisions-log item 13: "the target is pinned at the seal and launch
     /// never re-tests it"). The handles are the gateway's, minted per viewer
     /// where a Lull opens (decisions-log item 148 (3) (a)), so the host that
     /// seals the plan resolves them for the sealing seat, against the names
@@ -1129,26 +1129,6 @@ impl Plan {
                 {
                     *pinned = resolve(*handle);
                 }
-            }
-        }
-    }
-
-    /// Write where each Stake to tamper with stands, by `place_of`, as the
-    /// world seals the plan ([`crate::world::World::seal_playbook`]). One
-    /// whose beacon stands nowhere stays unplaced, and its step fails
-    /// `no_target`.
-    pub(crate) fn place_tamper_targets(
-        &mut self,
-        place_of: impl Fn(crate::tables::BeaconId) -> Option<[crate::math::fixed::Fx; 3]>,
-    ) {
-        let steps = self.route.iter_mut().chain(
-            self.handlers
-                .iter_mut()
-                .flat_map(|rule| rule.body.iter_mut()),
-        );
-        for step in steps {
-            if let Action::Tamper { stake, .. } = &mut step.action {
-                stake.at = stake.pinned.and_then(&place_of);
             }
         }
     }
@@ -1631,7 +1611,6 @@ fn compile_tamper(
         stake: crate::tamper::Target {
             handle,
             pinned: None,
-            at: None,
         },
         act,
     })

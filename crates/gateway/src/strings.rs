@@ -1225,7 +1225,7 @@ const fn failure_reason(failure: pharmakos_sim::interpreter::StepFailure) -> &'s
              roll"
         }
         StepFailure::NoPath => "the commander could not reach its target",
-        StepFailure::OutOfRange => "the commander left the beacon's range mid-visit",
+        StepFailure::OutOfRange => "the commander left reach of its target mid-visit",
         StepFailure::BeaconGone => "the beacon it was visiting is gone",
         StepFailure::IllegalSite => {
             "it found no legal site: what it matched had no site the seat may place on within \

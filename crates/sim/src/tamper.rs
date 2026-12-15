@@ -13,19 +13,21 @@
 //! **The work.** The commander walks to the target, spends the visit
 //! handshake, then works for the act's own time ([`TamperRows::work`]), which
 //! is fixed when the work starts. The work is broken, with nothing applied,
-//! when the commander is hit, leaves reach, or the target falls. "Hit" is the
-//! interpreter's own damage marker
-//! ([`crate::interpreter::PlanState::last_damage`]), the one the reflex reads.
+//! when the commander is hit, leaves reach, or the target falls. "Hit" is an
+//! enemy's damage landing on it ([`crate::tables::Arms::attacked_at`]), healed
+//! since or not, or the interpreter's own damage marker
+//! ([`crate::interpreter::PlanState::last_damage`]), which reads its hit points
+//! falling whatever took them, a fall among them.
 //!
 //! **Nothing is read from afar.** What the act finds -- whether the Stake
 //! stands, whether a machine stands on the named column -- is read on arrival
 //! and never as the step starts, so a step answers nothing about a place its
-//! commander has not walked to.
+//! commander has not walked to. A Stake is walked to where the commander's own
+//! seat last saw it.
 
 use core::num::NonZeroU32;
 
 use crate::holdfast::Grade;
-use crate::math::fixed::Fx;
 use crate::rote::Machine;
 use crate::rules::RulesError;
 use crate::tables::{BeaconId, StructureKind};
@@ -138,11 +140,6 @@ pub struct Target {
     /// The beacon the handle names for the sealing seat, or `None` while the
     /// plan is not sealed, or for a handle that names nothing.
     pub pinned: Option<BeaconId>,
-    /// Where that beacon stands, written by the seal
-    /// ([`crate::world::World::seal_playbook`]): a beacon never moves, and one
-    /// that falls before the commander arrives may have left its row, so the
-    /// place it walks to is kept here.
-    pub at: Option<[Fx; 3]>,
 }
 
 /// What a strip found at its target on arrival.
