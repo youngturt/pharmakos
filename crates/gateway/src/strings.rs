@@ -3303,8 +3303,9 @@ mod tests {
         assert_eq!(
             held_dark(&[String::from("b_05")], 2),
             "When the segment ended, b_05 was dark, though supply would cover draw with it lit: \
-             a dark beacon that would add to draw relights only once the grid, with it lit, has \
-             2 kW spare."
+             during a Push a dark beacon relights at once if lighting it, with its guns armed, \
+             costs the grid nothing, and otherwise waits until the grid, with it lit, has at \
+             least 2 kW spare."
         );
         assert_eq!(
             held_dark(
@@ -3316,8 +3317,9 @@ mod tests {
                 2
             ),
             "When the segment ended, b_01, b_02 and b_05 were dark, though supply would cover \
-             draw with them lit: a dark beacon that would add to draw relights only once the \
-             grid, with it lit, has 2 kW spare."
+             draw with them lit: during a Push a dark beacon relights at once if lighting it, \
+             with its guns armed, costs the grid nothing, and otherwise waits until the grid, \
+             with it lit, has at least 2 kW spare."
         );
         assert_eq!(
             short_unrelieved(&[String::from("b_01"), String::from("b_05")], 4),

@@ -4769,8 +4769,9 @@ mod tests {
         assert_eq!(
             prose,
             " When the segment ended, b_05 was dark, though supply would cover draw with it \
-             lit: a dark beacon that would add to draw relights only once the grid, with it \
-             lit, has 2 kW spare."
+             lit: during a Push a dark beacon relights at once if lighting it, with its guns \
+             armed, costs the grid nothing, and otherwise waits until the grid, with it lit, has \
+             at least 2 kW spare."
         );
         let mut prose = String::new();
         let entry = dark_lines(Some(&dark(-1, Some(-3))), 2, &mut prose).expect("told");
