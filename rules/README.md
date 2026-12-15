@@ -334,6 +334,12 @@ authoritative one in each, because that is where the rule lives:
   priority, so a dark core may shed a lit HIGH expansion (item 127 (7) and
   item 135 (2) (a), register S1-22).
 
+A third is stated here and joins the `note` with the table's next revision
+(M6's `tamp0`), since a change to the note alone moves the rules hash and
+every golden that holds it: **a dark beacon whose relighting would cost the
+grid nothing, its guns armed, relights at once**, whatever
+`power.revive_margin_kw` says (decisions-log items 335 (1) and 338).
+
 Nothing in the schema makes a pair move together, and the two halves are often
 re-derived at different stages (item 90 moves the drone speed at S1 and the
 raider's at S2; item 91 moves `kw_per_unit` at S2's exit). `crates/proto`'s

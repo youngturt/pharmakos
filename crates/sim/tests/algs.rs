@@ -21,6 +21,7 @@ use pharmakos_sim::events::{Event, EventKind, OwnFire};
 use pharmakos_sim::holdfast::{FirstRound, Grade, Press};
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::Hp;
+use pharmakos_sim::power::dark_load;
 use pharmakos_sim::rote::{Act, Card, Check, Chooser, Machine, Reading, RoteRefusal, Shot};
 use pharmakos_sim::runner::{MatchSettings, Runner};
 use pharmakos_sim::seams::MandateKind;
@@ -48,10 +49,14 @@ fn rules() -> RulesTable {
 }
 
 fn world() -> World {
+    world_of(rules())
+}
+
+fn world_of(rules: RulesTable) -> World {
     World::new(&WorldConfig {
         match_seed: SEED,
         seats: 2,
-        rules: rules(),
+        rules,
         match_settings: MatchSettings {
             segment_lengths_ms: vec![60_000],
             round_limit: 3,
@@ -121,7 +126,11 @@ fn hp(world: &World, unit: UnitId) -> Option<Hp> {
 /// and a judgement House at the core; seat 1's beacon far off. The world,
 /// the core and the Sentry's place.
 fn sentry(cards: &[Card], algs: &[Licence]) -> (World, BeaconId, [Fx; 3]) {
-    let mut world = world();
+    sentry_in(world(), cards, algs)
+}
+
+/// [`sentry`] in a world of the caller's.
+fn sentry_in(mut world: World, cards: &[Card], algs: &[Licence]) -> (World, BeaconId, [Fx; 3]) {
     let home = core(&world, SEAT);
     hold(&mut world, home);
     let centre = beacon_at(&world, home);
@@ -333,6 +342,79 @@ fn arming_reads_a_stranger_in_the_holding_once_it_stands_still() {
         fired_after(&feed, stood) > 0,
         "a stranger in the holding is read standing still"
     );
+}
+
+/// The power side of arming (decisions-log item 338 (1)): a stood-down gun
+/// draws its idle draw while its beacon is dark, and its whole draw once the
+/// beacon is lit and it holds a stranger. Weighed at its idle draw alone, a
+/// core whose surplus covers its load exactly would cost nothing dark, relight
+/// at once, be shed as its Sentry armed, and so on for as long as the stranger
+/// kept moving. It is weighed with its guns armed, so it goes dark once and
+/// waits; with the armed draw spare as well it never goes dark.
+#[test]
+fn a_beacon_whose_gun_arms_does_not_flicker() {
+    let arming = [fire(
+        Reading::StrangerInHolding,
+        Check::None,
+        Chooser::Nearest,
+    )];
+    let algs = [Licence::Arming];
+    // The core's homed load with its Sentry stood down, read from the grid.
+    let (mut world, home, _) = sentry(&arming, &algs);
+    world.set_dormant(home, true);
+    let load = dark_load(&world, SEAT).expect("the grid's read").draw.raw();
+    let armed = {
+        let row = rules()
+            .message()
+            .structures
+            .and_then(|block| block.sentry)
+            .expect("the Sentry's row");
+        i32::try_from(row.draw_kw).expect("a draw")
+            - i32::try_from(row.idle_draw_kw.expect("an idle draw")).expect("a draw")
+    };
+    assert!(armed > 0, "a Sentry draws more armed than stood down");
+
+    for (spare, sheds) in [(0, 1), (armed, 0)] {
+        let mut message = rules().message().clone();
+        message
+            .power
+            .as_mut()
+            .expect("the power block")
+            .core_surplus_kw = u32::try_from(load + spare).expect("a surplus");
+        let table = RulesTable::from_message(&message).expect("the edited table loads");
+        let (mut world, home, here) = sentry_in(world_of(table), &arming, &algs);
+        let theirs = enemy_beacon(&mut world, here);
+        let spots = [ground(&world, here, -1, 9), ground(&world, here, 1, 9)];
+        let raider = world
+            .field_unit(ENEMY, theirs, UnitKind::Raider, spots[0])
+            .expect("a raider");
+        let (feed, end) = push(world, 300, &mut |world, tick| {
+            if tick % 20 == 0 && world.units().row_of(raider).is_ok() {
+                let side = usize::from(tick % 40 < 20);
+                world.send_unit_directly(raider.raw(), spots[side]);
+            }
+        });
+        let told = |kind: EventKind| {
+            of_kind(&feed, kind)
+                .iter()
+                .filter(|event| event.seat == Some(SEAT))
+                .count()
+        };
+        assert!(
+            !of_kind(&feed, EventKind::FiredOnCard).is_empty(),
+            "{spare} kW spare: the Sentry armed"
+        );
+        assert_eq!(
+            (
+                told(EventKind::BeaconBrownedOut),
+                told(EventKind::BeaconRevived)
+            ),
+            (sheds, 0),
+            "{spare} kW spare: the core goes dark {sheds} time(s) and does not flicker"
+        );
+        let row = end.beacons().row_of(home).expect("the core").index();
+        assert_eq!(end.beacons().dormant()[row], sheds > 0);
+    }
 }
 
 // --- Clear blast and own fire. ---------------------------------------------

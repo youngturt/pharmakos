@@ -63,11 +63,18 @@
 //!
 //! A dormant beacon revives only once supply exceeds draw by
 //! `power.revive_margin_kw` **with that beacon's own load added back**, so a
-//! grid on the edge does not oscillate and domes do not flicker. Reviving walks
+//! grid on the edge does not oscillate and domes do not flicker. **A dormant
+//! beacon whose relighting would cost the grid nothing, or would add supply,
+//! revives at once, whatever the margin** (decisions-log item 335 (1), the
+//! owner's answer to item 333 (5)): the brownout order skips a beacon whose
+//! shed relieves nothing, so at the load it was weighed with it is not shed
+//! again. It is weighed with its guns armed ([`arming_draw`]; item 338 (1)):
+//! a stood-down gun draws more once its beacon is lit and it holds a
+//! stranger, a load the dark beacon does not show. Reviving walks
 //! the same order backwards: the core first, then highest priority, nearest the
 //! core, lowest id. A shed core brings its deep-bore surplus back with it, so
 //! its revival is weighed with that surplus credited, and a core shed by the
-//! load homed to it comes back once that load leaves the margin spare; the
+//! load homed to it comes back once its surplus covers that load; the
 //! surplus is lost for good only when the core is destroyed (spec section 5,
 //! the Core row).
 //!
@@ -617,11 +624,12 @@ impl DarkLoad {
     /// less the supply that went dark with it. Positive when the brownout
     /// order shed a beacon, since each beacon it sheds relieves the grid
     /// when it is shed;
-    /// but it can fall to zero or below while a beacon stays dark, when its
-    /// load leaves it (its units killed, a structure recycled) or the supply
-    /// that went dark with it comes to count again (a lit Generator on the
-    /// same vent destroyed), and the revive margin still holds it dark
-    /// (decisions-log item 333).
+    /// but it can fall to zero or below when the load leaves a dark beacon
+    /// (its units killed, a structure recycled) or the supply that went dark
+    /// with it comes to count again (a lit Generator on the same vent
+    /// destroyed), and it reads so until the next settle, which relights such
+    /// a beacon whatever the margin (decisions-log items 333 and 335 (1)): the
+    /// phases after the power phase can change a load that tick.
     ///
     /// # Errors
     ///
@@ -636,7 +644,8 @@ impl DarkLoad {
     /// beacon lit: the shed less the headroom. Positive when the grid is short
     /// of power, which is the recap's **shortfall**; zero or less when supply
     /// would cover draw with every beacon lit, so that what keeps the dark
-    /// beacons dark is the revive margin (decisions-log item 333).
+    /// beacons dark is the revive margin, or that no settle has run since
+    /// their load left (decisions-log items 333 and 338 (4)).
     ///
     /// # Errors
     ///
@@ -1411,6 +1420,15 @@ fn shed_order(world: &World, seat: SeatId, order: &mut Vec<u32>, base: usize) {
 /// and then be shed again next tick. That is the whole anti-flicker rule, and
 /// it holds only because [`revive_cost`] measures that load with the same
 /// [`supply_of`] and [`draw_of`] the next settle sheds by.
+///
+/// A beacon whose [`revive_cost`], its guns armed ([`arming_draw`]), is zero
+/// or less revives with no margin at all (decisions-log item 335 (1)):
+/// relighting it leaves the headroom where it was or raises it, so its shed
+/// would relieve nothing and the brownout order skips it (item 127 (8)). Any
+/// other waits for the margin, or for what its guns would draw armed where
+/// that is more: the load it is weighed with must be the load it can come to,
+/// or a gun that arms itself sheds its own beacon and the beacon relights as
+/// the gun stands down (item 338 (1)).
 fn revive(
     world: &mut World,
     seat: SeatId,
@@ -1434,7 +1452,11 @@ fn revive(
             let after = headroom(world, seat, rules)?
                 .checked_sub(cost)
                 .ok_or(PowerError::Overflow)?;
-            if after < rules.revive_margin {
+            let arming = arming_draw(world, seat, rules, BeaconId::new(beacon))?;
+            let working = cost.checked_add(arming).ok_or(PowerError::Overflow)?;
+            // item 335 (1): a beacon that costs the grid nothing, or adds
+            // supply, needs no margin; its guns are weighed armed (item 338).
+            if working > 0 && after < rules.revive_margin.max(arming) {
                 continue;
             }
             set_dark(world, beacon, false);
@@ -1532,6 +1554,50 @@ fn revive_cost(
     let awake = headroom(world, seat, rules);
     set_dark(world, beacon.raw(), was);
     now.checked_sub(awake?).ok_or(PowerError::Overflow)
+}
+
+/// What the stood-down guns homed to `beacon` would add to its draw if each
+/// armed (M5, the arming alg; [`structure_draw_at`]): the whole draw less the
+/// draw it has now, over the seat's standing, finished guns there whose rote
+/// arms them. Zero where no gun there can arm itself, or each already draws
+/// its whole draw.
+///
+/// [`revive_cost`] cannot see this load: a dark beacon's guns hold no
+/// challenge, so they stand down until it is lit.
+///
+/// # Errors
+///
+/// [`PowerError::Overflow`] when the sum does not fit.
+fn arming_draw(
+    world: &World,
+    seat: SeatId,
+    rules: PowerRules,
+    beacon: BeaconId,
+) -> Result<i32, PowerError> {
+    let structures = world.structures();
+    let count = crate::math::index::row(structures.len());
+    let mut total: i32 = 0;
+    let mut row: usize = 0;
+    while row < count {
+        if structures.homes().get(row) == Some(&beacon)
+            && structure_counts(world, seat, row, Lighting::AllLit)
+            && let Some(kind) = structures
+                .kinds()
+                .get(row)
+                .copied()
+                .and_then(StructureKind::from_id)
+            && crate::rote::Machine::of_kind(kind)
+                .is_some_and(|machine| world.rotes().arms(beacon, machine))
+        {
+            let more = rules
+                .structure_draw(kind)
+                .checked_sub(structure_draw_at(world, rules, row, kind))
+                .ok_or(PowerError::Overflow)?;
+            total = total.checked_add(more).ok_or(PowerError::Overflow)?;
+        }
+        row = row.saturating_add(1);
+    }
+    Ok(total)
 }
 
 /// The rank a swap compares (S1-22): the brownout order's first two terms, the

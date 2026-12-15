@@ -18,6 +18,11 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m5` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- **A dark beacon that costs the grid nothing relights at once** (decisions-log item 335 (1)).
+  Before, a beacon the brownout had shed stayed dark until the grid had 2 kW spare, even when its
+  load had gone or lighting it would have added power. A beacon that would take more power than it
+  brings, with its guns armed, still waits for that margin.
+
 ## 0.4.0-m5
 
 S4's fifth milestone build, research (decisions-log items 324 to 334). **Your Stakes can study**:

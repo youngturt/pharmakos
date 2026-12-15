@@ -281,10 +281,10 @@ impl Surface {
     ///   outrunning supply with every beacon lit (the shed past the seat's
     ///   headroom; decisions-log item 333): `beacon_ids` names them, `b_NN`,
     ///   ascending, and `kw` is the grid's own shed read at that segment end
-    ///   (`power::dark_load`'s `shed`; the same item). Where the revive margin
-    ///   alone holds them dark, the grid is short of nothing: no `shortfall`
-    ///   is told, and the prose names the beacons and the margin instead
-    ///   ([`strings::held_dark`]).
+    ///   (`power::dark_load`'s `shed`; the same item). Where supply would cover
+    ///   draw with them lit, the grid is short of nothing: no `shortfall`
+    ///   is told, and the prose names the beacons and the rule that relights
+    ///   them instead ([`strings::held_dark`]).
     /// * **Why a step found nothing**: one sentence per distinct `step_failed`
     ///   the seat's playbook met in the segment, with how often, in the order
     ///   each first happened ([`strings::recap_step_failed`]): "3 matched,
@@ -2404,7 +2404,8 @@ enum DarkTold {
     /// beacons shed nothing: lighting them would not close it.
     Unrelieved(i32),
     /// Short of nothing: supply would cover draw with every beacon lit, and
-    /// the revive margin alone holds them dark.
+    /// the revive margin holds them dark, or no settle has run since their
+    /// load left (decisions-log item 338 (4)).
     Held,
 }
 
@@ -2449,10 +2450,10 @@ fn dark_told(dark: &crate::surface::DarkAtEnd) -> Result<DarkTold, Error> {
 /// [`Surface::get_recap`]: a sentence pushed onto `prose`, and the
 /// `shortfall` entry when its grid is short of power, which is when draw
 /// would outrun supply with every beacon lit ([`dark_told`]). The entry's
-/// `kw` is the shed, as `gp.api.v1.Shortfall` says. A seat whose dark beacons
-/// the revive margin `margin_kw` alone holds dark is short of nothing: no
-/// shortfall is told, and the sentence names the margin
-/// ([`strings::held_dark`]; decisions-log item 333). `None` for a seat with
+/// `kw` is the shed, as `gp.api.v1.Shortfall` says. A seat whose supply
+/// would cover draw with them lit is short of nothing: no shortfall is told,
+/// and the sentence names the rule that relights them, with the revive margin
+/// `margin_kw` ([`strings::held_dark`]; decisions-log item 333). `None` for a seat with
 /// no dark beacon.
 ///
 /// # Errors
@@ -4768,7 +4769,8 @@ mod tests {
         assert_eq!(
             prose,
             " When the segment ended, b_05 was dark, though supply would cover draw with it \
-             lit: a dark beacon relights only once the grid, with it lit, has 2 kW spare."
+             lit: a dark beacon that would add to draw relights only once the grid, with it \
+             lit, has 2 kW spare."
         );
         let mut prose = String::new();
         let entry = dark_lines(Some(&dark(-1, Some(-3))), 2, &mut prose).expect("told");
