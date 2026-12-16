@@ -59,9 +59,14 @@ section collects what lands, and the next tag's own pull request renames it to t
   beacon and it can strip one gun (8 s), or the whole Stake at its key-core (20 to 40 s, longer
   the higher the Stake's grade). A stripped gun forgets the rote it was given and runs its basic
   one until its own commander installs a rote there again or scans the beacon; a stripped core's own gun falls silent.
-  If your commander is hit, or the target falls, the work breaks and the time is lost. The editor
-  does not offer it yet: a playbook written by hand can (`tamper`, alone in its visit; `E0528` to
-  `E0530` say what it cannot do).
+  If your commander is hit, or the target falls, the work breaks and the time is lost. The visit
+  holds nothing else (`tamper`; `E0528` to `E0530` say what it cannot do).
+- **Tampering on the map and in the editor** (decisions-log item 346). Click an enemy's gun or Stake
+  to send your commander to strip it. The guns your side remembers but cannot see now are drawn
+  faint in the Lull, and take the same click. A Stake's Visit & change menu offers a scan by hand.
+  The map marks your Stakes in doubt, your stripped guns and the contacts only a Stake in doubt has
+  marked, which no card fires on from the mark alone. It shows your commander's work with the time
+  left, and the film stays on it unless something weightier happens.
 - **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
   not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
   before upgrading.

@@ -196,6 +196,11 @@ const EVERY_GRADE: Array[String] = ["unkeyed", "vouched", "commissioned"]
 const BUILD_COLOUR := Color(0.45, 0.9, 1.0)
 const BUILD_MARK_LIFT := 2.5
 
+## An enemy gun the seat remembers and does not see now: a faint body and its words.
+## PLACEHOLDER: the remembered gun's look — OWNER, at M6's demo.
+const REMEMBERED_COLOUR := Color(0.90, 0.45, 0.40, 0.45)
+const REMEMBERED_SIZE := Vector3(1.6, 2.4, 1.6)
+
 ## Menu item ids.
 const ITEM_GO := 1
 const ITEM_RECYCLE := 2
@@ -235,6 +240,13 @@ const ITEM_STRIKE := 37
 ## vouch and the view tells no pledge there yet, a branch on what was sent; its one row is the
 ## bridge's.
 const ITEM_UNDERWRITE := 38
+## Visit & change's scan by hand (M6's tamp4b): offered where the text holds none at the Stake
+## yet; its one row is the bridge's.
+const ITEM_SCAN := 39
+## An enemy gun's or Stake's menu (M6's tamp4b): strip the gun, or the whole Stake, by hand. The
+## visit is the gateway's to compose, since which Stake a gun answers to is not on the view.
+const ITEM_STRIP_MACHINE := 40
+const ITEM_STRIP_STAKE := 41
 const ENTRY_LISTS := {ITEM_LIST_MANDATE: ["mandate", "mandates", "menu_mandate"], ITEM_LIST_ADD_TARGET: ["add_target", "blueprints", "menu_add_target"], ITEM_LIST_QUEUE: ["queue", "queue_blueprints", "menu_queue"], ITEM_LIST_ROTE: ["install_rote", "rotes", "menu_install_rote"]}
 ## A locked entry's sentence colour. PLACEHOLDER: the entry list's look — OWNER, at S6.
 const LOCKED_COLOUR := Color(0.65, 0.65, 0.65)
@@ -297,6 +309,10 @@ var _attack_label: Label
 ## mark over each named beacon the vista draws, placed every frame because the vista
 ## redraws its markers with every view. id -> Label3D for the named beacons.
 var _attack_marks: Node3D
+## The enemy guns the seat remembers and does not see now, drawn faint where this Lull's briefing
+## says they stood (M6's tamp4b), and that list as the bridge sent it.
+var _remembered_marks: Node3D
+var _remembered_guns: Array = []
 var _attack_beacons := {}
 var _build_label: Label
 ## The map's marks for the Build targets the text writes: a mark per target whose anchor can be
@@ -801,7 +817,12 @@ func map_click(at: Vector2, alt: bool) -> bool:
 		_take_map_click()
 		_on_structure_clicked(structure, at)
 		return true
+	var gun := _enemy_gun_under(camera, at)
 	var vent := _vent_under(camera, at)
+	if not gun.is_empty() and _gun_is_nearer(camera, at, gun, vent):
+		_take_map_click()
+		_on_enemy_gun_clicked(gun, at)
+		return true
 	if not vent.is_empty():
 		_take_map_click()
 		_on_vent_clicked(vent, alt, at)
@@ -871,7 +892,8 @@ func _beacon_under(camera: Camera3D, at: Vector2) -> Dictionary:
 
 ## The structure of the seat's own nearest the click on screen, within PICK_PIXELS, as the vista
 ## draws them; empty when there is none. Menu routing, not a rule: the owner is the gateway's own
-## field on the view, as for a beacon, and another seat's structure is left to the ground pick.
+## field on the view, as for a beacon. An enemy's gun has its own pick, [method _enemy_gun_under];
+## any other structure is left to the ground pick.
 func _own_structure_under(camera: Camera3D, at: Vector2) -> Dictionary:
 	var best := {}
 	var best_distance := PICK_PIXELS
@@ -905,6 +927,100 @@ func _on_structure_clicked(structure: Dictionary, at: Vector2) -> void:
 			_menu.add_item(Strings.text("menu_" + String(TURNS[index])), ITEM_TURN_FIRST + index)
 	_menu.position = Vector2i(at)
 	_menu.popup()
+
+
+## The enemy gun nearest the click on screen, within PICK_PIXELS: a structure of another seat's
+## the view draws an arc or a danger area on, which is the view's word that it is a gun, or one
+## the seat remembers; empty when there is none. Each: `at`, the voxel named, `position`,
+## `heading`, the panel's words for it, and `core`, whether it is a core's own gun, which is
+## stripped with its Stake.
+func _enemy_gun_under(camera: Camera3D, at: Vector2) -> Dictionary:
+	var guns := []
+	for structure in vista.structures():
+		if String(structure["owner"]) not in ["", vista.my_seat] and (structure["arc"] > 0 or structure["reach"] > 0):
+			var where: Vector3i = structure["at"]
+			guns.append({"at": where, "position": structure["position"], "heading": Strings.text("enemy_gun_heading", {"x": where.x, "y": where.y}), "core": false})
+	for gun in _remembered_guns:
+		guns.append({"at": gun["at"], "position": _world(gun["at"]), "heading": remembered_text(gun), "core": String(gun["machine"]) == "core"})
+	var best := {}
+	var best_distance := PICK_PIXELS
+	for gun in guns:
+		var where: Vector3 = gun["position"]
+		if camera.is_position_behind(where):
+			continue
+		var distance := camera.unproject_position(where).distance_to(at)
+		if distance <= best_distance:
+			best_distance = distance
+			best = gun
+	return best
+
+
+## Whether `gun` is at least as near the click on screen as `vent`, or there is no vent: zoomed
+## out, a gun's pick reaches over a vent beside it, whose menu must stay in reach.
+func _gun_is_nearer(camera: Camera3D, at: Vector2, gun: Dictionary, vent: Dictionary) -> bool:
+	if vent.is_empty():
+		return true
+	var away := func(where: Vector3) -> float: return camera.unproject_position(where).distance_to(at)
+	return away.call(gun["position"]) <= away.call(_world(vent["at"]))
+
+
+## A click on an enemy's gun offers to strip it, or its whole Stake, by hand (M6's tamp4b).
+func _on_enemy_gun_clicked(gun: Dictionary, at: Vector2) -> void:
+	_open_strip_menu(String(gun["heading"]), gun["at"], not gun["core"], at)
+
+
+## The strip menu for an enemy's gun or Stake at `where`: the gun alone where `alone`, and the
+## whole Stake. What may be stripped, and by which visit, is the gateway's word and the Ledger's.
+func _open_strip_menu(heading: String, where: Vector3i, alone: bool, at: Vector2) -> void:
+	_selector = ""
+	_heading_id = ""
+	_beacon_label.text = heading
+	_menu_target = {"voxel": where}
+	_menu_targets = {}
+	_menu.clear()
+	if alone:
+		_menu.add_item(Strings.text("menu_strip_machine"), ITEM_STRIP_MACHINE)
+	_menu.add_item(Strings.text("menu_strip_its_stake" if alone else "menu_strip_this_stake"), ITEM_STRIP_STAKE)
+	_menu.position = Vector2i(at)
+	_menu.popup()
+
+
+## The words for an enemy gun the seat remembers: what it is, as the string table names the
+## machine the gateway sent (or the name sent, for one it has no words for), and how long ago it
+## was last seen.
+static func remembered_text(gun: Dictionary) -> String:
+	var machine := "machine_" + String(gun["machine"])
+	return Strings.text("remembered_gun", {"machine": Strings.text(machine) if Strings.TEXT.has(machine) else String(gun["machine"]), "age": gun["age"]})
+
+
+## Draws each enemy gun the seat remembers and does not see now, as the bridge sent them: a faint
+## body where it last stood with its words over it. The bridge sends none outside a Lull.
+func _draw_remembered(guns: Array) -> void:
+	if guns == _remembered_guns:
+		return
+	_remembered_guns = guns
+	for child in _remembered_marks.get_children():
+		_remembered_marks.remove_child(child)
+		child.queue_free()
+	for gun in guns:
+		var body := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = REMEMBERED_SIZE
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = REMEMBERED_COLOUR
+		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		box.material = paint
+		body.mesh = box
+		body.position = _world(gun["at"])
+		var words := Label3D.new()
+		words.name = "Words"
+		words.text = remembered_text(gun)
+		words.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		words.pixel_size = 0.03
+		words.modulate = REMEMBERED_COLOUR
+		words.position = Vector3(0.0, REMEMBERED_SIZE.y, 0.0)
+		body.add_child(words)
+		_remembered_marks.add_child(body)
 
 
 ## The heat vent nearest the click on screen, within PICK_PIXELS, as the bridge lists the
@@ -953,10 +1069,10 @@ static func vent_choices(vent_id: String, alt: bool) -> Array:
 
 func _on_beacon_clicked(beacon: Dictionary, alt: bool, at: Vector2) -> void:
 	# Menu routing, not a rule: the owner is the gateway's own field on the view, and the
-	# map route surface's menu is for the seat's own beacons (spec section 13). A visit
-	# to another seat's beacon is the verifier's E0401 if it is ever written by hand.
+	# map route surface's menu is for the seat's own beacons (spec section 13). Another seat's
+	# offers the one visit a commander makes there, the strip (M6's tamp4b).
 	if String(beacon["owner"]) != vista.my_seat:
-		_say_local("status_not_yours", {})
+		_open_strip_menu(beacon_panel(beacon, ""), beacon["at"], false, at)
 		return
 	var id := String(beacon["id"])
 	# The click maps onto get_beacon through the beacon's `b_NN` id (t16a notes section B,
@@ -1013,6 +1129,11 @@ static func beacon_heading(beacon: Dictionary) -> String:
 		said = Strings.text("beacon_holdfast_guarantor", {"said": said})
 	elif beacon.has("guarantors"):
 		said = Strings.text("beacon_holdfast_ward", {"said": said, "guarantors": ", ".join(PackedStringArray(beacon["guarantors"]))})
+	# Tampering as sent (M6's tamp4a): told of the seat's own Stake alone.
+	if beacon.get("in_doubt", false) == true:
+		said = Strings.text("beacon_in_doubt", {"said": said})
+	if beacon.get("stripped", false) == true:
+		said = Strings.text("beacon_stripped", {"said": said})
 	return said
 
 
@@ -1104,6 +1225,9 @@ func _on_menu(id: int) -> void:
 	if id == ITEM_UNDERWRITE:
 		bridge.editor_visit_row(_visit_beacon, "underwrite", 0)
 		return
+	if id == ITEM_SCAN:
+		bridge.editor_visit_row(_visit_beacon, "scan", 0)
+		return
 	var target := _menu_target.duplicate()
 	if _selector != "":
 		target = {"selector": _selector}
@@ -1116,6 +1240,10 @@ func _on_menu(id: int) -> void:
 			act("recycle_structure", target)
 		ITEM_TURN_FIRST, ITEM_TURN_FIRST + 1, ITEM_TURN_FIRST + 2, ITEM_TURN_FIRST + 3:
 			act(String(TURNS[id - ITEM_TURN_FIRST]), target)
+		ITEM_STRIP_MACHINE:
+			act("strip_machine", target)
+		ITEM_STRIP_STAKE:
+			act("strip_stake", target)
 		ITEM_PLACE:
 			act("place", target)
 		ITEM_COVER, ITEM_COVER_NEAREST:
@@ -1176,6 +1304,7 @@ func _draw_state(state: Dictionary) -> void:
 	_last_round_button.disabled = not open or not steward.get("last_round_listed", false)
 	_draw_own_steward(state.get("own_steward", {}))
 	_draw_chips(state.get("chips", []), state.get("chips_current", false), state.get("has_text", false), unchecked_text(state, "chips"))
+	_draw_remembered(state.get("remembered_guns", []))
 	_draw_attack(state.get("attack_targets", []))
 	_draw_build(state.get("build_targets", []), state.get("planned_turns", []))
 	_draw_dormant(state.get("dormant", {}))
@@ -1739,7 +1868,10 @@ func _fill_visit_menu(state: Dictionary) -> void:
 	# the pledge (`E0523`, `W0507`).
 	var planned_underwrite := (state.get("planned_underwrites", []) as Array).has(_visit_beacon)
 	var underwrite := vouched and not _visit_underwritten and not planned_underwrite
-	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, underwrite, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
+	# A scan by hand mends what was stripped and ends a doubt (M6): offered at any Stake the text
+	# does not scan yet, since a scan of one in no doubt tells the seat so.
+	var scan := not (state.get("planned_scans", []) as Array).has(_visit_beacon)
+	var drawn := var_to_str([_visit_beacon, vouch, commission, strike, underwrite, scan, detail, vocabulary.get("mandates", []), vocabulary.get("blueprints", []), vocabulary.get("queue_blueprints", []), vocabulary.get("rotes", [])])
 	if drawn == _visit_drawn:
 		return
 	_visit_drawn = drawn
@@ -1789,6 +1921,8 @@ func _fill_visit_menu(state: Dictionary) -> void:
 		_visit_menu.add_item(Strings.text("menu_strike"), ITEM_STRIKE)
 	if underwrite:
 		_visit_menu.add_item(Strings.text("menu_underwrite"), ITEM_UNDERWRITE)
+	if scan:
+		_visit_menu.add_item(Strings.text("menu_scan"), ITEM_SCAN)
 
 
 ## The id of a list submenu's clear item; its entry lines take the ids after it.
@@ -2851,6 +2985,8 @@ func _build_map_nodes() -> void:
 	vista.add_child(_route_labels)
 	_attack_marks = Node3D.new()
 	vista.add_child(_attack_marks)
+	_remembered_marks = Node3D.new()
+	vista.add_child(_remembered_marks)
 	_build_marks = Node3D.new()
 	vista.add_child(_build_marks)
 	_build_boxes = MeshInstance3D.new()

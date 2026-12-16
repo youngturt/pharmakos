@@ -76,6 +76,7 @@ fn recap_then_burst(continue_after: usize, latency: usize, seat_first: bool) -> 
         guarantors: Vec::new(),
         study: None,
         line: None,
+        tampering: pharmakos_client_gdext::view::Tampering::default(),
         fired: false,
     }]);
 

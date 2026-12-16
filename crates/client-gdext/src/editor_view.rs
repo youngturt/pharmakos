@@ -20,6 +20,7 @@ use crate::editor::{
     SizeMeter, Target, Unchecked, UndoForgot, rows_of,
 };
 use crate::error::BridgeError;
+use crate::pacer::clock_text;
 use crate::rig::{Meter, Recap};
 use crate::rule_list::{ChipEditor, Locked, NameKind, RuleChip, RuleList};
 use crate::steward::StewardList;
@@ -292,6 +293,7 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         ("planned_commissions", editor.planned_commissions()),
         ("planned_strikes", editor.planned_strikes()),
         ("planned_underwrites", editor.planned_underwrites()),
+        ("planned_scans", editor.planned_scans()),
     ] {
         let mut list = VarArray::new();
         for beacon in beacons {
@@ -299,6 +301,22 @@ fn put_marks(state: &mut VarDictionary, editor: &Editor) {
         }
         state.set(&key.to_variant(), &list.to_variant());
     }
+    // The enemy guns the seat remembers and does not see now (M6's `tamp4b`), each as told, its
+    // age as the pacer's `clock_text` draws it.
+    let mut guns = VarArray::new();
+    for gun in editor.remembered_guns() {
+        let mut one = VarDictionary::new();
+        one.set(&"owner".to_variant(), &gun.owner.to_variant());
+        one.set(&"machine".to_variant(), &gun.machine.to_variant());
+        let [x, y, z] = gun.at;
+        one.set(&"at".to_variant(), &Vector3i::new(x, y, z).to_variant());
+        one.set(
+            &"age".to_variant(),
+            &clock_text(u64::from(gun.age_ms)).to_variant(),
+        );
+        guns.push(&one.to_variant());
+    }
+    state.set(&"remembered_guns".to_variant(), &guns.to_variant());
 }
 
 /// The E0601 checkbox as the panel draws it: `shown`, `checked`, `enabled` (only the door

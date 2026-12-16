@@ -3448,6 +3448,7 @@ mod tests {
                     guarantors: Vec::new(),
                     study: None,
                     line: None,
+                    tampering: crate::view::Tampering::default(),
                     fired: false,
                 }]);
             }

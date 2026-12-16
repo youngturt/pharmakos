@@ -138,6 +138,20 @@ const SURETY_LINE_COLOUR := Color(0.95, 0.55, 1.0, 0.75)
 const BOOK_COLOURS := {"not_yet": Color(0.62, 0.64, 0.70), "due": Color(0.55, 0.95, 0.75), "marked": Color(1.0, 0.30, 0.25)}
 const BOOK_LIFT := 1.6
 const BOOK_SIZE := Vector3(1.4, 0.3, 1.0)
+## What the view says of tampering (M6's tamp4a; study.md, sections 3.4, 3.5 and 3.7), each a
+## mark over the thing it is said of: a Stake in doubt, over its book; a stripped gun, or a core
+## whose gun is; and a unit no Stake out of doubt has marked, whose mark lines are fainter too and
+## do not run. A commander at work by hand on another seat's gun or key-core has the gateway's
+## words and the time left over it, and a line to the work, in dashes until the work starts.
+## PLACEHOLDER: the tampering marks' looks and colours — OWNER, at M6's demo.
+const TAMPER_LIFT := HOLDFAST_LIFT + BOOK_LIFT * 2.0
+const TAMPER_PIXEL := 0.06
+const TAMPER_SPACING := 0.9
+const DOUBT_COLOUR := Color(1.0, 0.75, 0.15)
+const STRIPPED_COLOUR := Color(1.0, 0.30, 0.25)
+const UNCONFIRMED_LINE_COLOUR := Color(1.0, 0.30, 0.85, 0.35)
+const WORK_COLOUR := Color(1.0, 0.90, 0.55)
+const WORK_PIXEL := 0.03
 const ARC_LIFT := 0.12
 const ARC_HALF_TURN := PI / 4.0
 const ARC_SEGMENTS := 24
@@ -319,7 +333,8 @@ func marker_count() -> int:
 
 
 ## The beacons drawn: `id` (the `b_NN` id `get_beacon` takes), `owner`, and `position`, the
-## middle of the marker in the world, for the editor to pick by screen distance; and its
+## middle of the marker in the world, for the editor to pick by screen distance; `at`, the voxel
+## the view names; `in_doubt` and `stripped` where sent (M6's tamp4a); and its
 ## holdfast as the view sent it, `grade`, `pressed`, `entered`, `underwritten` and `guarantors`,
 ## each only where sent (S4's slice 2; M4's surety), which is how the editor knows a Stake's
 ## words and which presses to offer; and `study`, a Stake's study as sent, where sent (M5's
@@ -340,8 +355,11 @@ func beacon_of(id: String) -> Dictionary:
 		return {}
 	var marker: Dictionary = _markers[id]
 	var node: Node3D = marker["node"]
-	var beacon := {"id": id, "owner": marker["owner"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
+	var beacon := {"id": id, "owner": marker["owner"], "at": marker["at"], "position": node.global_position + Vector3(0.0, 4.5, 0.0)}
 	beacon.merge(marker["holdfast"])
+	for key in ["in_doubt", "stripped"]:
+		if (marker["tampering"] as Dictionary).has(key):
+			beacon[key] = marker["tampering"][key]
 	if not (marker["study"] as Dictionary).is_empty():
 		beacon["study"] = (marker["study"] as Dictionary).duplicate(true)
 	return beacon
@@ -361,7 +379,7 @@ func structures() -> Array:
 		var marker: Dictionary = _markers[id]
 		if marker["kind"] == "structure" and String((marker["look"] as Dictionary).get("shape", "")) != "slab":
 			var body: Node3D = marker["node"].get_node("Body")
-			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position, "arc": int(marker["arc"])})
+			out.append({"id": id, "owner": marker["owner"], "at": marker["at"], "position": body.global_position, "arc": int(marker["arc"]), "reach": int(marker["reach"])})
 	return out
 
 
@@ -414,7 +432,9 @@ func marked_by(id: String) -> Array:
 ## Redraws, each frame, what moves with the markers: the straight line of every cable whose run's
 ## ground the view does not hold (dashed when it is broken), the cross of every cut, over the
 ## column the view sent and on its ground when the run is held, and every mark's dashed line from
-## its Stake's top to its unit, its dashes running towards the unit. A cable whose run's ground is
+## its Stake's top to its unit, its dashes running towards the unit, or fainter and still where
+## the view says the contact is unconfirmed; and the line from a commander at work by hand to its
+## work (M6's tamp4b). A cable whose run's ground is
 ## held is a ribbon (`_build_ribbons`, once a view). A line whose end is not drawn as the kind it
 ## names (a beacon, a unit) is not drawn either.
 func _draw_links() -> void:
@@ -462,14 +482,24 @@ func _draw_links() -> void:
 			_dashes(points, colours, from, (ward["node"] as Node3D).position + lift, SURETY_LINE_COLOUR)
 	for id in _markers:
 		var marker: Dictionary = _markers[id]
+		var work: Dictionary = (marker["tampering"] as Dictionary).get("hand_work", {})
+		if not work.is_empty():
+			var place: Vector3i = work["at"]
+			var hand: Vector3 = (marker["node"] as Node3D).position + Vector3(0.0, MARK_TO_LIFT, 0.0)
+			var machine := Vector3(place.x + 0.5, place.z + MARK_TO_LIFT, place.y + 0.5)
+			if work["working"]:
+				_line(points, colours, hand, machine, WORK_COLOUR)
+			else:
+				_dashes(points, colours, hand, machine, WORK_COLOUR)
 		if (marker["marked_by"] as Array).is_empty() or marker["kind"] != "unit":
 			continue
+		var unconfirmed: bool = (marker["tampering"] as Dictionary).get("unconfirmed", false)
 		var unit: Vector3 = (marker["node"] as Node3D).position + Vector3(0.0, MARK_TO_LIFT, 0.0)
 		for stake in marker["marked_by"]:
 			if not _is_kind(String(stake), "beacon"):
 				continue
 			var top: Vector3 = (_markers[String(stake)]["node"] as Node3D).position + Vector3(0.0, MARK_FROM_LIFT, 0.0)
-			_dashes(points, colours, top, unit, MARK_LINE_COLOUR, _pulse)
+			_dashes(points, colours, top, unit, UNCONFIRMED_LINE_COLOUR if unconfirmed else MARK_LINE_COLOUR, 0.0 if unconfirmed else _pulse)
 	var mesh: ImmediateMesh = _links.mesh
 	mesh.clear_surfaces()
 	link_points = points.size()
@@ -677,6 +707,7 @@ func _show(entities: Array, snap: bool) -> void:
 				seen.erase(id)
 				continue
 			node.position = goal
+			var named := node.get_node_or_null("Name") as Label3D
 			if entity.has("yaw"):
 				node.rotation.y = float(entity["yaw"])
 			_holder.add_child(node)
@@ -699,6 +730,8 @@ func _show(entities: Array, snap: bool) -> void:
 				"holdfast": {},
 				"study": {},
 				"line": String(entity.get("line", "")),
+				"name": named.text if named != null else "",
+				"tampering": {},
 				"marked_by": [],
 			}
 		var marker: Dictionary = _markers[id]
@@ -712,6 +745,7 @@ func _show(entities: Array, snap: bool) -> void:
 		_set_danger(marker, entity)
 		_set_holdfast(marker, entity)
 		_set_study(marker, entity)
+		_set_tampering(marker, entity)
 		if snap:
 			marker["node"].position = goal
 	for id in _markers.keys():
@@ -1025,6 +1059,74 @@ static func book_badge(book: String) -> MeshInstance3D:
 	badge.mesh = slab
 	badge.position = Vector3(0.0, HOLDFAST_LIFT + BOOK_LIFT, 0.0)
 	return badge
+
+
+## Draws what the view sent of tampering on one marker (M6's tamp4a): `in_doubt`, `stripped`,
+## `unconfirmed` and a commander's `hand_work`, redrawn when any of them changes and taken away
+## when the view sends none. The bridge refuses each on anything the gateway never says it of, so
+## a doubt is always a Stake's and the work always a commander's.
+func _set_tampering(marker: Dictionary, entity: Dictionary) -> void:
+	var sent := {}
+	for key in ["in_doubt", "stripped", "unconfirmed", "hand_work"]:
+		if entity.has(key):
+			sent[key] = entity[key]
+	if sent == marker["tampering"]:
+		return
+	var node: Node3D = marker["node"]
+	var drawn := node.get_node_or_null("Tampering")
+	if drawn != null:
+		node.remove_child(drawn)
+		drawn.queue_free()
+	marker["tampering"] = sent
+	var named := node.get_node_or_null("Name") as Label3D
+	if named != null:
+		named.text = Strings.text("structure_stripped", {"title": marker["name"]}) if sent.get("stripped", false) else marker["name"]
+	if sent.is_empty():
+		return
+	var marks := _tampering(sent)
+	var body: Node3D = node.get_node("Body")
+	# Over a Stake's other marks; over anything else, clear of its bar and its name. A body's
+	# middle stands half its height over the marker's feet.
+	marks.position.y = TAMPER_LIFT if marker["kind"] == "beacon" else body.position.y * 2.0 + BAR_LIFT + NAME_LIFT * 2.0
+	node.add_child(marks)
+
+
+## The marks for one marker's `sent` tampering: a question mark for a Stake in doubt or an
+## unconfirmed contact, an exclamation mark for a stripped gun, beside the doubt where a core has
+## both, and the gateway's words for a commander's work with the time left.
+static func _tampering(sent: Dictionary) -> Node3D:
+	var marks := Node3D.new()
+	marks.name = "Tampering"
+	var both: bool = sent.get("in_doubt", false) and sent.get("stripped", false)
+	if sent.get("in_doubt", false):
+		marks.add_child(_mark("Doubt", Strings.text("mark_doubt"), DOUBT_COLOUR, TAMPER_PIXEL, -TAMPER_SPACING if both else 0.0))
+	if sent.get("stripped", false):
+		marks.add_child(_mark("Stripped", Strings.text("mark_stripped"), STRIPPED_COLOUR, TAMPER_PIXEL, TAMPER_SPACING if both else 0.0))
+	if sent.get("unconfirmed", false):
+		marks.add_child(_mark("Unconfirmed", Strings.text("mark_unconfirmed"), DOUBT_COLOUR, TAMPER_PIXEL, 0.0))
+	if sent.has("hand_work"):
+		var work: Dictionary = sent["hand_work"]
+		marks.add_child(_mark("Work", Strings.text("hand_work", {"title": work["title"], "left": work["left"]}), WORK_COLOUR, WORK_PIXEL, 0.0))
+	return marks
+
+
+## One mark of words, facing the camera, `across` voxels east of the marks' middle.
+static func _mark(called: String, text: String, colour: Color, pixel: float, across: float) -> Label3D:
+	var label := Label3D.new()
+	label.name = called
+	label.text = text
+	label.modulate = colour
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.pixel_size = pixel
+	label.position = Vector3(across, 0.0, 0.0)
+	return label
+
+
+## What the marker the view calls `id` draws of tampering, as sent; empty for none.
+func tampering_of(id: String) -> Dictionary:
+	if not _markers.has(id):
+		return {}
+	return (_markers[id]["tampering"] as Dictionary).duplicate(true)
 
 
 ## The study the marker the view calls `id` keeps, as sent; empty for none.

@@ -102,7 +102,9 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 #     both licences by the same block; godot_project.rs keeps the two identical;
 #   * view_study.jsonl copies tests/golden/gateway/view_study/expected.keyframe.jsonl (a
 #     Stake's study and a Proving House's line as served, M5's `study4b`); godot_project.rs
-#     keeps the two identical.
+#     keeps the two identical;
+#   * view_tamper.jsonl copies tests/golden/gateway/view_tamper/expected.keyframe.jsonl
+#     (tampering as served, M6's `tamp4b`); godot_project.rs keeps the two identical.
 [[annotations]]
 path = ["godot/fixtures/**"]
 precedence = "aggregate"

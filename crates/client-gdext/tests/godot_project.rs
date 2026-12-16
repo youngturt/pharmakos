@@ -1639,6 +1639,7 @@ fn the_first_click_on_the_panel_reaches_its_handler() {
     let click = gd_code(&editor, "map_click");
     for handler in [
         "_on_beacon_clicked(",
+        "_on_enemy_gun_clicked(",
         "_on_vent_clicked(",
         "_on_ground_clicked(",
     ] {
@@ -3314,6 +3315,8 @@ fn the_probation_fixtures_are_the_gateways_goldens() {
         ("view_built.jsonl", "view_built/expected.keyframe.jsonl"),
         // M5's `study4b`: a Stake's study and a House's line as served (`tests/study_view.rs`).
         ("view_study.jsonl", "view_study/expected.keyframe.jsonl"),
+        // M6's `tamp4b`: tampering as served (`tests/study_view.rs`).
+        ("view_tamper.jsonl", "view_tamper/expected.keyframe.jsonl"),
         (
             "list_templates_guided.json",
             "list_templates_guided/expected.response.json",

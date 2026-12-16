@@ -51,7 +51,7 @@ use pharmakos_mesher::{
 };
 use pharmakos_proto::chunk_rle;
 use pharmakos_proto::gp::api::v1::{GetViewResponse, Status, ViewEntity, stake_study, view_entity};
-use pharmakos_proto::gp::v1::build_target;
+use pharmakos_proto::gp::v1::{build_target, tamper_row};
 use pharmakos_proto::json::{self, Json};
 
 use crate::chunks;
@@ -276,10 +276,44 @@ pub struct Entity {
     /// On a Proving House of this viewer's own, the line it studies, as sent
     /// (`ViewEntity.line`). `None` on every other entity.
     pub line: Option<StudyLine>,
+    /// What the view says of tampering here, as sent (M6's `tamp4a`); nothing on most entities.
+    pub tampering: Tampering,
     /// On an armed unit, structure or beacon in a Push, whether its weapon fired since this
     /// viewer's last listing, in which it was listed too, as sent (`ViewEntity.fired`; the watch
     /// pass's W3b): the gateway's word, never worked out here.
     pub fired: bool,
+}
+
+/// What the view says of tampering on one entity, as sent (M6's `tamp4a`; `study.md`, sections
+/// 3.4, 3.5 and 3.7). Each is told to the one seat whose it is, and to a spectator with no fog,
+/// so an absent word is "not told", never "not so".
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Tampering {
+    /// On a Stake: something marked it, and its own commander has not scanned it since.
+    pub in_doubt: bool,
+    /// On a gun, or a core for its own gun: a commander's work left it stripped of the rote its
+    /// Stake installed.
+    pub stripped: bool,
+    /// On a marked unit: every Stake that marked it is in doubt.
+    pub unconfirmed: bool,
+    /// On a commander at work on another seat's gun or key-core: that work.
+    pub hand_work: Option<HandWork>,
+}
+
+/// A commander's work by hand at another seat's gun or key-core, as sent
+/// (`gp.api.v1.HandWork`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct HandWork {
+    /// The enemy Stake, by this viewer's name for it.
+    pub stake: String,
+    /// Where the work is, in the sim's axes.
+    pub at: [i32; 3],
+    /// Whether the work has started: false while the visit's handshake runs.
+    pub working: bool,
+    /// Game milliseconds left of the handshake, or of the work.
+    pub left_ms: u32,
+    /// What the commander is doing, in the gateway's words.
+    pub title: String,
 }
 
 /// A gun with no arc's danger area as the gateway sends it, on a view entity or a blueprint
@@ -767,6 +801,7 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
     let study = study_of(entity, kind).map_err(refused)?;
     let line = line_of(entity, kind).map_err(refused)?;
     marks_and_weapon_fit(entity, kind).map_err(refused)?;
+    let tampering = tampering_of(entity, kind).map_err(refused)?;
     Ok(Entity {
         id: entity.id.clone(),
         kind,
@@ -787,7 +822,73 @@ fn entity_of(entity: &ViewEntity) -> Result<Entity, BridgeError> {
         guarantors: entity.guarantors.clone(),
         study,
         line,
+        tampering,
         fired: entity.fired == Some(true),
+    })
+}
+
+/// What a view entity says of tampering (M6's `tamp4a`): the schema sends a doubt on a Stake
+/// only, a strip on a gun (a structure or a core told with its reach), an unconfirmed contact only beside the Stakes that marked
+/// it, and work by hand on a commander, and writes none of the three flags false.
+///
+/// # Errors
+///
+/// Why the word is drawn nowhere the gateway said: a flag on another kind, or false; an
+/// unconfirmed contact no Stake marked; work on anything but a commander, at no Stake or no
+/// place, of an act this build has no name for, with no title, or with negative time left.
+fn tampering_of(entity: &ViewEntity, kind: EntityKind) -> Result<Tampering, &'static str> {
+    let flag = |sent: Option<bool>, fits: bool, why: &'static str| match sent {
+        None => Ok(false),
+        Some(true) if fits => Ok(true),
+        Some(_) => Err(why),
+    };
+    let hand_work = match entity.hand_work.as_ref() {
+        None => None,
+        Some(_) if kind != EntityKind::Unit || entity.subtype != "commander" => {
+            return Err("is said to work by hand and is no commander");
+        }
+        Some(work) => {
+            if !matches!(
+                tamper_row::Act::try_from(work.act),
+                Ok(tamper_row::Act::StripMachine | tamper_row::Act::StripStake)
+            ) {
+                return Err("works by hand at an act this build has no name for");
+            }
+            if work.beacon_id.is_empty() || work.title.is_empty() {
+                return Err("works by hand at no Stake, or with no words for it");
+            }
+            let at = work
+                .at
+                .as_ref()
+                .ok_or("works by hand and says nothing of where")?;
+            Some(HandWork {
+                stake: work.beacon_id.clone(),
+                at: [at.x, at.y, at.z],
+                working: work.working,
+                left_ms: u32::try_from(work.left_ms)
+                    .map_err(|_| "works by hand with negative time left")?,
+                title: work.title.clone(),
+            })
+        }
+    };
+    Ok(Tampering {
+        in_doubt: flag(
+            entity.in_doubt,
+            kind == EntityKind::Beacon,
+            "is said to be in doubt and is no Stake, or is said not to be",
+        )?,
+        stripped: flag(
+            entity.stripped,
+            matches!(kind, EntityKind::Structure | EntityKind::Beacon)
+                && (entity.arc_reach_voxels.is_some() || entity.reach_voxels.is_some()),
+            "is said to be stripped and is no gun, or is said not to be",
+        )?,
+        unconfirmed: flag(
+            entity.unconfirmed,
+            !entity.marked_by.is_empty(),
+            "is said to be unconfirmed and no Stake marked it, or is said not to be",
+        )?,
+        hand_work,
     })
 }
 
@@ -2753,7 +2854,9 @@ mod tests {
         pressed.pressed = view_entity::Grade::Vouched.into();
         let mut unit = entity("u_1", view_entity::Kind::Unit, "seat.1");
         unit.marked_by = vec!["b_01".to_owned()];
-        let whole = with_entities(vec![guarantor, ward, pressed, unit]);
+        unit.unconfirmed = Some(true);
+        pressed.in_doubt = Some(true);
+        let whole = with_entities(vec![guarantor, ward, pressed, unit, at_work(|_| ())]);
         if let Err(error) = decode_page(&whole) {
             panic!("the whole page decodes: {error}");
         }
@@ -2772,6 +2875,13 @@ mod tests {
                         let vouched_alone = one.holdfast.is_some_and(|holdfast| {
                             holdfast.grade == Grade::Vouched && holdfast.pressed.is_none()
                         });
+                        let told = &one.tampering;
+                        assert!(
+                            (!told.in_doubt || one.kind == EntityKind::Beacon)
+                                && (!told.unconfirmed || !one.marked_by.is_empty())
+                                && (told.hand_work.is_none() || one.subtype == "commander"),
+                            "case {case}: tampering read where the view never sends it: {one:?}"
+                        );
                         assert!(
                             !(pledged && ward),
                             "case {case}: a guarantor read as a ward: {one:?}"
@@ -2816,6 +2926,189 @@ mod tests {
                 .expect_err("a shot on no armed kind");
             assert!(matches!(error, BridgeError::View(_)), "{error}");
         }
+    }
+
+    /// What the view says of tampering is carried as sent (M6's `tamp4a`).
+    #[test]
+    fn tampering_is_carried_as_sent() {
+        use view_entity::Kind;
+        let page = decode_page(&with_entities(vec![
+            told("b_00", Kind::Beacon, |one| {
+                one.in_doubt = Some(true);
+                one.stripped = Some(true);
+                one.reach_voxels = Some(24);
+            }),
+            told("s_1", Kind::Structure, |one| {
+                one.stripped = Some(true);
+                one.reach_voxels = Some(40);
+            }),
+            told("u_2", Kind::Unit, |one| {
+                one.marked_by = vec!["b_00".to_owned()];
+                one.unconfirmed = Some(true);
+            }),
+            at_work(|_| ()),
+            entity("u_3", Kind::Unit, "seat.0"),
+        ]))
+        .expect("decodes");
+        let carried: Vec<Tampering> = page
+            .entities
+            .iter()
+            .map(|one| one.tampering.clone())
+            .collect();
+        assert_eq!(
+            carried,
+            [
+                Tampering {
+                    in_doubt: true,
+                    stripped: true,
+                    ..Tampering::default()
+                },
+                Tampering {
+                    stripped: true,
+                    ..Tampering::default()
+                },
+                Tampering {
+                    unconfirmed: true,
+                    ..Tampering::default()
+                },
+                Tampering {
+                    hand_work: Some(HandWork {
+                        stake: "e_01".to_owned(),
+                        at: [7, 8, 9],
+                        working: true,
+                        left_ms: 8_000,
+                        title: "Stripping a Sentry".to_owned(),
+                    }),
+                    ..Tampering::default()
+                },
+                Tampering::default(),
+            ]
+        );
+    }
+
+    /// The gateway's own tampering pages, through their byte copy (M6's `tamp4b`): a commander's
+    /// work with its clock, the defender's Stake in doubt and its Sentry stripped, and a contact
+    /// only a Stake in doubt has marked, in the wire's own spelling.
+    #[test]
+    fn the_gateway_s_tampering_pages_decode_as_sent() {
+        let text = include_str!("../../../godot/fixtures/view_tamper.jsonl");
+        let told: Vec<Vec<(String, Tampering)>> = text
+            .lines()
+            .map(|line| {
+                decode_page_text(line)
+                    .expect("a get_view result")
+                    .entities
+                    .into_iter()
+                    .filter(|one| one.tampering != Tampering::default())
+                    .map(|one| (one.id, one.tampering))
+                    .collect()
+            })
+            .collect();
+        let one = |id: &str, tampering: Tampering| (id.to_owned(), tampering);
+        let in_doubt = || Tampering {
+            in_doubt: true,
+            ..Tampering::default()
+        };
+        assert_eq!(
+            told,
+            [
+                vec![one(
+                    "u_1",
+                    Tampering {
+                        hand_work: Some(HandWork {
+                            stake: "e_01".to_owned(),
+                            at: [363, 359, 29],
+                            working: true,
+                            left_ms: 7_800,
+                            title: "Stripping a Sentry".to_owned(),
+                        }),
+                        ..Tampering::default()
+                    }
+                )],
+                vec![
+                    one("b_00", in_doubt()),
+                    one(
+                        "s_1",
+                        Tampering {
+                            stripped: true,
+                            ..Tampering::default()
+                        }
+                    )
+                ],
+                vec![
+                    one("b_00", in_doubt()),
+                    one(
+                        "u_5",
+                        Tampering {
+                            unconfirmed: true,
+                            ..Tampering::default()
+                        }
+                    )
+                ],
+            ]
+        );
+    }
+
+    /// A word of tampering the gateway never sends refuses the page: a flag on another kind or
+    /// false, an unconfirmed contact no Stake marked, and work by hand on anything but a
+    /// commander, or missing a part.
+    #[test]
+    fn a_misplaced_word_of_tampering_is_refused() {
+        use view_entity::Kind;
+        let mut drone = at_work(|_| ());
+        drone.subtype = "drone".to_owned();
+        let refused = vec![
+            told("x_1", Kind::Structure, |one| one.in_doubt = Some(true)),
+            told("x_2", Kind::Beacon, |one| one.in_doubt = Some(false)),
+            told("x_3", Kind::Unit, |one| one.stripped = Some(true)),
+            told("x_4", Kind::Structure, |one| {
+                one.stripped = Some(false);
+                one.reach_voxels = Some(40);
+            }),
+            told("x_7", Kind::Structure, |one| one.stripped = Some(true)),
+            told("x_8", Kind::Beacon, |one| one.stripped = Some(true)),
+            told("x_5", Kind::Unit, |one| one.unconfirmed = Some(true)),
+            told("x_6", Kind::Unit, |one| {
+                one.marked_by = vec!["b_00".to_owned()];
+                one.unconfirmed = Some(false);
+            }),
+            drone,
+            at_work(|work| work.beacon_id.clear()),
+            at_work(|work| work.title.clear()),
+            at_work(|work| work.at = None),
+            at_work(|work| work.act = tamper_row::Act::Unspecified.into()),
+            at_work(|work| work.act = 99),
+            at_work(|work| work.left_ms = -1),
+        ];
+        for one in refused {
+            let said = format!("{one:?}");
+            let error = decode_page(&with_entities(vec![one])).expect_err(&said);
+            assert!(matches!(error, BridgeError::View(_)), "{said}: {error}");
+        }
+    }
+
+    /// An entity of seat 0's with `write` applied.
+    fn told(id: &str, kind: view_entity::Kind, write: fn(&mut ViewEntity)) -> ViewEntity {
+        let mut one = entity(id, kind, "seat.0");
+        write(&mut one);
+        one
+    }
+
+    /// Seat 0's commander stripping a Sentry by hand, its work with `change` applied.
+    fn at_work(change: fn(&mut pharmakos_proto::gp::api::v1::HandWork)) -> ViewEntity {
+        let mut work = pharmakos_proto::gp::api::v1::HandWork {
+            beacon_id: "e_01".to_owned(),
+            at: Some(Voxel { x: 7, y: 8, z: 9 }),
+            act: tamper_row::Act::StripMachine.into(),
+            working: true,
+            left_ms: 8_000,
+            title: "Stripping a Sentry".to_owned(),
+        };
+        change(&mut work);
+        let mut one = entity("u_9", view_entity::Kind::Unit, "seat.0");
+        one.subtype = "commander".to_owned();
+        one.hand_work = Some(work);
+        one
     }
 
     /// A cable and a mark are carried as sent (S4's slice 3): a cable's two ends, whether it

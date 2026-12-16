@@ -68,10 +68,10 @@ use pharmakos_proto::gp::api::v1::LeftOut;
 use pharmakos_proto::gp::api::v1::diagnostic::Severity;
 use pharmakos_proto::gp::api::v1::patch_suggestion::Applicability;
 use pharmakos_proto::gp::api::v1::{
-    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeTurnSentryResponse,
-    ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse, ListDraftsResponse,
-    NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SaveRoteResponse, SetValueTextResponse,
-    SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
+    ComposeBuildTargetResponse, ComposeRecycleStructureResponse, ComposeTamperResponse,
+    ComposeTurnSentryResponse, ComposeWallBoxResponse, GetBriefingResponse, GetDraftResponse,
+    ListDraftsResponse, NewRuleResponse, PatchPlanResponse, SaveNotesResponse, SaveRoteResponse,
+    SetValueTextResponse, SubmitPlanResponse, VerifyPlanResponse, VerifyReport,
 };
 use pharmakos_proto::json::{self, Json};
 
@@ -292,6 +292,25 @@ impl Priority {
     }
 }
 
+/// What a click asks the commander to strip by hand (`gp.v1.TamperRow.Act`; M6's `tamp4b`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Strip {
+    /// `STRIP_MACHINE`: the gun on the clicked column.
+    Machine,
+    /// `STRIP_STAKE`: the whole Stake the clicked gun answers to, or the clicked one.
+    Stake,
+}
+
+impl Strip {
+    /// Its name on the JSON-RPC wire.
+    const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Machine => "strip_machine",
+            Self::Stake => "strip_stake",
+        }
+    }
+}
+
 /// What the player chose from the map's menu (spec section 13, "Map route").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
@@ -313,6 +332,10 @@ pub enum Action {
     /// the seat's own Sentries, whose visit the gateway composes (`compose_turn_sentry`,
     /// decisions-log item 256), as Recycle a structure's is.
     TurnSentry(u8),
+    /// Strip an enemy's gun, or its whole Stake: a click on a gun or a Stake the seat has seen,
+    /// whose visit the gateway composes (`compose_tamper`, decisions-log item 345), since which
+    /// Stake a gun answers to is not on the view.
+    Strip(Strip),
     /// Place beacon: a place-beacon step at a voxel.
     Place,
     /// Place beacon covering a feature: a place-beacon step whose site is `covering` the
@@ -323,7 +346,7 @@ pub enum Action {
 impl Action {
     /// The action a name stands for: `go`, `visit_low`, `visit_normal`, `visit_high`,
     /// `recycle`, `recycle_structure`, `turn_north`, `turn_east`, `turn_south`, `turn_west`,
-    /// `place`, `place_covering`.
+    /// `strip_machine`, `strip_stake`, `place`, `place_covering`.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
@@ -337,6 +360,8 @@ impl Action {
             "turn_east" => Some(Self::TurnSentry(1)),
             "turn_south" => Some(Self::TurnSentry(2)),
             "turn_west" => Some(Self::TurnSentry(3)),
+            "strip_machine" => Some(Self::Strip(Strip::Machine)),
+            "strip_stake" => Some(Self::Strip(Strip::Stake)),
             "place" => Some(Self::Place),
             "place_covering" => Some(Self::PlaceCovering),
             _ => None,
@@ -350,6 +375,7 @@ impl Action {
             Self::Visit(_) => "visit",
             Self::Recycle | Self::RecycleStructure => "recycle",
             Self::TurnSentry(_) => "turn",
+            Self::Strip(_) => "strip",
             Self::Place | Self::PlaceCovering => "place",
         }
     }
@@ -1345,14 +1371,23 @@ enum Job {
         at: [i32; 3],
         facing: u8,
     },
-    /// The route step about one of the seat's own structures the gateway composed: a visit to
-    /// `beacon`, the one it is homed to, with its one `row` (a `recycle_structure` row, or an
-    /// `install_rote` row's turn), labelled `<stem>_N` against the text the patch is applied
-    /// to, as a map action is.
+    /// A click on an enemy's gun or Stake the seat has seen: `compose_tamper` for the clicked
+    /// column and what to strip (decisions-log item 345), whose answer becomes
+    /// [`Job::RecycleVisit`] with the `tamper` row.
+    ComposeStrip {
+        at: [i32; 3],
+        strip: Strip,
+    },
+    /// The route step the gateway composed for a click on a structure or an enemy's Stake: a
+    /// visit to `beacon`, the one named in its answer, with its one `row` (a
+    /// `recycle_structure` row, an `install_rote` row's turn or a `tamper` row), labelled
+    /// `<stem>_N` against the text the patch is applied to, as a map action is. `title` is the
+    /// gateway's words for the step where it sent some, said when the step lands.
     RecycleVisit {
         beacon: String,
         row: Json,
         stem: &'static str,
+        title: Option<String>,
     },
 }
 
@@ -1383,6 +1418,7 @@ impl Job {
                 | Self::ComposeTarget { .. }
                 | Self::ComposeRecycle { .. }
                 | Self::ComposeTurn { .. }
+                | Self::ComposeStrip { .. }
                 | Self::RecycleVisit { .. }
         )
     }
@@ -1412,6 +1448,7 @@ impl Job {
                 | Self::ComposeTarget { .. }
                 | Self::ComposeRecycle { .. }
                 | Self::ComposeTurn { .. }
+                | Self::ComposeStrip { .. }
                 | Self::RecycleVisit { .. }
         )
     }
@@ -1649,6 +1686,8 @@ enum Wire {
     ComposeRecycle { retry: Box<Job> },
     /// `compose_turn_sentry` for the clicked column, asked again as `retry` after a drop.
     ComposeTurn { retry: Box<Job> },
+    /// `compose_tamper` for the clicked column, asked again as `retry` after a drop.
+    ComposeStrip { retry: Box<Job> },
 }
 
 /// One call to send: the method and its params.
@@ -1798,6 +1837,9 @@ pub struct Editor {
     /// The beacons the text on screen underwrites by hand (M4's surety), so Visit & change
     /// offers no second pledge there.
     underwrite_marks: Vec<String>,
+    /// The beacons the text on screen scans by hand (M6's `tamp4b`), so Visit & change offers no
+    /// second scan there.
+    scan_marks: Vec<String>,
     chips_revision: Option<u64>,
     /// The chips (`resolve_refs`) are owed for the newest text.
     resolve_owed: bool,
@@ -1805,6 +1847,8 @@ pub struct Editor {
     features: Vec<Feature>,
     /// The Lull's "this round" sentence, from the last briefing; `None` when it had none.
     this_round: Option<String>,
+    /// The enemy guns this round's briefing told that the seat does not see now.
+    remembered: Vec<targeting::RememberedGun>,
     /// The verifier's own patch that sets `allow_dormant_beacons`, from E0601's suggestion
     /// in the report the rows came from; `None` when that report had no E0601.
     dormant_patch: Option<String>,
@@ -1959,6 +2003,15 @@ impl Editor {
             };
             self.queue.push_back(Job::ComposeTurn { at: *at, facing });
             self.say("turn_composing", "");
+            self.touch();
+            return true;
+        }
+        if let Action::Strip(strip) = action {
+            let Target::Voxel(at) = target else {
+                return false;
+            };
+            self.queue.push_back(Job::ComposeStrip { at: *at, strip });
+            self.say("strip_composing", "");
             self.touch();
             return true;
         }
@@ -2435,6 +2488,24 @@ impl Editor {
     #[must_use]
     pub fn planned_underwrites(&self) -> &[String] {
         &self.underwrite_marks
+    }
+
+    /// The beacons the text on screen scans by hand, in the file's order
+    /// ([`targeting::planned_presses`]; M6's `tamp4b`).
+    #[must_use]
+    pub fn planned_scans(&self) -> &[String] {
+        &self.scan_marks
+    }
+
+    /// The enemy guns the seat remembers and does not see now, as this Lull's briefing told them
+    /// ([`targeting::remembered_guns`]; M6's `tamp4b`): none outside a Lull, whose briefing is
+    /// the only one that tells them.
+    #[must_use]
+    pub fn remembered_guns(&self) -> &[targeting::RememberedGun] {
+        match self.door {
+            Door::Open | Door::Ready => &self.remembered,
+            Door::Push | Door::Recap | Door::Ended => &[],
+        }
     }
 
     /// The chips: what each feature reference in the text reads now, in the file's order.
@@ -3743,9 +3814,11 @@ impl Editor {
 
     /// Appends a visit to beacon `beacon` whose one row puts it on the roll by hand
     /// (`{"press":{"kind":"COMMISSION"}}`), strikes it from the roll (`STRIKE`), S4's slice 3,
-    /// or underwrites it (`UNDERWRITE`, M4's surety): composed from the click. Whether the press may be made is the Ledger's (`E0521` refuses
-    /// a commission no hand vouch can precede); the menu offers each row only where the view's
-    /// grades say the record holds a vouch, or a commission, and decides nothing of its own.
+    /// underwrites it (`UNDERWRITE`, M4's surety), or scans it (`SCAN`, M6's `tamp4b`): composed
+    /// from the click. Whether the press may be made is the Ledger's (`E0521` refuses a
+    /// commission no hand vouch can precede); the menu offers each row but the scan only where
+    /// the view's grades say the record holds a vouch, or a commission, and the scan where the
+    /// text holds none there, and decides nothing of its own.
     ///
     /// # Errors
     ///
@@ -3836,6 +3909,7 @@ impl Editor {
             // was last round's: so is its line, which no carried draft replaces, because the
             // gateway carries nothing after a round it filed (item 143 (3)).
             self.this_round = None;
+            self.remembered.clear();
             self.features.clear();
             self.filed = None;
             if self.status.key == "safe_filed" {
@@ -4266,7 +4340,8 @@ impl Editor {
                 Wire::WallBox { retry, .. }
                 | Wire::ComposeTarget { retry, .. }
                 | Wire::ComposeRecycle { retry }
-                | Wire::ComposeTurn { retry },
+                | Wire::ComposeTurn { retry }
+                | Wire::ComposeStrip { retry },
             ) => {
                 self.queue.push_front(*retry);
             }
@@ -4875,7 +4950,12 @@ impl Editor {
     /// ([`Job::ComposeRecycle`]) and the step it answers ([`Job::RecycleVisit`]).
     fn render_recycle(&mut self, job: Job) -> Option<Call> {
         match job {
-            Job::RecycleVisit { beacon, row, stem } => {
+            Job::RecycleVisit {
+                beacon,
+                row,
+                stem,
+                title,
+            } => {
                 let playbook = self.text.clone()?;
                 let revision = self.revision;
                 let label = fresh_label(&playbook, stem);
@@ -4884,7 +4964,12 @@ impl Editor {
                 Some(self.send(
                     Sent::Edit {
                         base: revision,
-                        retry: Box::new(Job::RecycleVisit { beacon, row, stem }),
+                        retry: Box::new(Job::RecycleVisit {
+                            beacon,
+                            row,
+                            stem,
+                            title,
+                        }),
                     },
                     "patch_plan",
                     params,
@@ -4900,6 +4985,19 @@ impl Editor {
                         retry: Box::new(Job::ComposeTurn { at, facing }),
                     }),
                     "compose_turn_sentry",
+                    params,
+                ))
+            }
+            Job::ComposeStrip { at, strip } => {
+                let params = object(vec![
+                    ("at", voxel_params(at)),
+                    ("act", text(strip.wire_name())),
+                ]);
+                Some(self.send(
+                    Sent::Wire(Wire::ComposeStrip {
+                        retry: Box::new(Job::ComposeStrip { at, strip }),
+                    }),
+                    "compose_tamper",
                     params,
                 ))
             }
@@ -4997,6 +5095,7 @@ impl Editor {
             } => Some(self.render_compose_target(beacon, blueprint, at, (rotation, into))),
             job @ (Job::ComposeRecycle { .. }
             | Job::ComposeTurn { .. }
+            | Job::ComposeStrip { .. }
             | Job::RecycleVisit { .. }) => self.render_recycle(job),
             other => self.render(other),
         }
@@ -5241,6 +5340,9 @@ impl Editor {
                 self.known.notes = true;
                 self.this_round = targeting::this_round_of(&response.prose);
                 self.lost_resolved("notes");
+                // Read last, so a gun told in no shape the gateway sends loses no notes.
+                self.remembered.clear();
+                self.remembered = targeting::remembered_guns(&response.known_guns)?;
             }
             Sent::Notes { .. } => {
                 let response: SaveNotesResponse =
@@ -5473,47 +5575,57 @@ impl Editor {
                 });
             }
             Wire::ComposeTarget { beacon, into, .. } => {
-                let answer: ComposeBuildTargetResponse =
-                    json::decode_json(&body(result, "gp.api.v1.ComposeBuildTargetResponse"))?;
-                let target = answer.target.ok_or_else(|| {
-                    BridgeError::Rpc("compose_build_target answered no target".to_owned())
-                })?;
-                match into {
-                    Composed::Row => {
-                        // The target as the gateway composed it, in the playbook's canonical
-                        // spelling.
-                        let target = json::encode_json(&target)?;
-                        self.queue.push_front(Job::Visit {
-                            beacon,
-                            row: vocabulary::add_composed_target_row(target),
-                            field: None,
-                        });
-                    }
-                    Composed::Chip { pointer, op } => {
-                        // The chip draws the anchor alone: the composed target's anchor is
-                        // written there, in the canonical spelling, with the chip's op.
-                        let anchor = target.anchor.ok_or_else(|| {
-                            BridgeError::Rpc(
-                                "compose_build_target answered a target with no anchor".to_owned(),
-                            )
-                        })?;
-                        let anchor = json::encode_json(&anchor)?;
-                        let patch =
-                            rule_list::chip_patch(op, &pointer, anchor).ok_or_else(|| {
-                                BridgeError::Rpc(
-                                    "a chip with no pick op was composed for".to_owned(),
-                                )
-                            })?;
-                        self.queue.push_front(Job::RuleEdit {
-                            patch,
-                            pointer,
-                            field: None,
-                        });
-                    }
-                }
+                self.settle_target(beacon, into, result)?;
             }
             Wire::ComposeRecycle { .. } => self.settle_recycle(result)?,
             Wire::ComposeTurn { .. } => self.settle_turn(result)?,
+            Wire::ComposeStrip { .. } => self.settle_strip(result)?,
+        }
+        Ok(())
+    }
+
+    /// `compose_build_target`'s answer: the composed target as a visit's row, or its anchor
+    /// written at the chip the player opened.
+    fn settle_target(
+        &mut self,
+        beacon: String,
+        into: Composed,
+        result: &Json,
+    ) -> Result<(), BridgeError> {
+        let answer: ComposeBuildTargetResponse =
+            json::decode_json(&body(result, "gp.api.v1.ComposeBuildTargetResponse"))?;
+        let target = answer.target.ok_or_else(|| {
+            BridgeError::Rpc("compose_build_target answered no target".to_owned())
+        })?;
+        match into {
+            Composed::Row => {
+                // The target as the gateway composed it, in the playbook's canonical
+                // spelling.
+                let target = json::encode_json(&target)?;
+                self.queue.push_front(Job::Visit {
+                    beacon,
+                    row: vocabulary::add_composed_target_row(target),
+                    field: None,
+                });
+            }
+            Composed::Chip { pointer, op } => {
+                // The chip draws the anchor alone: the composed target's anchor is
+                // written there, in the canonical spelling, with the chip's op.
+                let anchor = target.anchor.ok_or_else(|| {
+                    BridgeError::Rpc(
+                        "compose_build_target answered a target with no anchor".to_owned(),
+                    )
+                })?;
+                let anchor = json::encode_json(&anchor)?;
+                let patch = rule_list::chip_patch(op, &pointer, anchor).ok_or_else(|| {
+                    BridgeError::Rpc("a chip with no pick op was composed for".to_owned())
+                })?;
+                self.queue.push_front(Job::RuleEdit {
+                    patch,
+                    pointer,
+                    field: None,
+                });
+            }
         }
         Ok(())
     }
@@ -5532,6 +5644,7 @@ impl Editor {
             beacon: answer.beacon_id,
             row: object(vec![("recycle_structure", row)]),
             stem: Action::RecycleStructure.stem(),
+            title: None,
         });
         Ok(())
     }
@@ -5550,6 +5663,26 @@ impl Editor {
             beacon: answer.beacon_id,
             row: object(vec![("install_rote", row)]),
             stem: Action::TurnSentry(0).stem(),
+            title: None,
+        });
+        Ok(())
+    }
+
+    /// `compose_tamper`'s answer: the visit that strips the gun or the Stake, queued first
+    /// ([`Job::RecycleVisit`] with the `tamper` row; M6's `tamp4b`).
+    fn settle_strip(&mut self, result: &Json) -> Result<(), BridgeError> {
+        let answer: ComposeTamperResponse =
+            json::decode_json(&body(result, "gp.api.v1.ComposeTamperResponse"))?;
+        let row = answer
+            .row
+            .ok_or_else(|| BridgeError::Rpc("compose_tamper answered no row".to_owned()))?;
+        // The row as the gateway composed it, in the playbook's canonical spelling.
+        let row = json::encode_json(&row)?;
+        self.queue.push_front(Job::RecycleVisit {
+            beacon: answer.beacon_id,
+            row: object(vec![("tamper", row)]),
+            stem: Action::Strip(Strip::Stake).stem(),
+            title: Some(answer.title),
         });
         Ok(())
     }
@@ -5577,6 +5710,10 @@ impl Editor {
                 Job::SetOption { on: true, .. } => self.say("dormant_allowed", ""),
                 Job::SetOption { on: false, .. } => self.say("dormant_disallowed", ""),
                 Job::NewRule => self.say("rule_added", ""),
+                // Which Stake a gun answers to is the gateway's reading, so its words name it.
+                Job::RecycleVisit {
+                    title: Some(title), ..
+                } => self.say("visit_added", title),
                 // A map action has no line of its own, and the last one (a submission, a
                 // Fix, a template's playbook) no longer describes the text on screen.
                 _ => self.say("", ""),
@@ -5947,6 +6084,7 @@ impl Editor {
         self.commission_marks.clear();
         self.strike_marks.clear();
         self.underwrite_marks.clear();
+        self.scan_marks.clear();
         self.step_labels.clear();
         self.rule_ids.clear();
         self.revision = self.revision.wrapping_add(1);
@@ -5990,6 +6128,7 @@ impl Editor {
         self.commission_marks = targeting::planned_presses(&text, targeting::PressKind::Commission);
         self.strike_marks = targeting::planned_presses(&text, targeting::PressKind::Strike);
         self.underwrite_marks = targeting::planned_presses(&text, targeting::PressKind::Underwrite);
+        self.scan_marks = targeting::planned_presses(&text, targeting::PressKind::Scan);
         self.step_labels = vocabulary::step_labels(&text);
         self.rule_ids = vocabulary::rule_ids(&text);
         self.rule_refusal = None;
@@ -7128,8 +7267,12 @@ pub fn step_value(action: Action, target: &Target, label: &str) -> Option<Json> 
             };
             ("place_beacon", object(vec![("at", location)]))
         }
-        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`], [`Job::ComposeTurn`]).
-        Action::RecycleStructure | Action::TurnSentry(_) | Action::PlaceCovering => return None,
+        // Its visit is the gateway's to compose ([`Job::ComposeRecycle`], [`Job::ComposeTurn`],
+        // [`Job::ComposeStrip`]).
+        Action::RecycleStructure
+        | Action::TurnSentry(_)
+        | Action::Strip(_)
+        | Action::PlaceCovering => return None,
     };
     Some(object(vec![
         ("label", Json::String(label.to_owned())),
@@ -7711,6 +7854,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }]);
         // The load itself owes a route estimate.
@@ -8182,6 +8326,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11069,6 +11214,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11371,6 +11517,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11697,6 +11844,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11744,6 +11892,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         }]);
         assert_eq!(method_of(editor.next_call(false)), "estimate_route");
@@ -11781,6 +11930,7 @@ mod tests {
             guarantors: Vec::new(),
             study: None,
             line: None,
+            tampering: crate::view::Tampering::default(),
             fired: false,
         };
         for door in [Door::Push, Door::Recap, Door::Ended, Door::Ready] {
@@ -12706,6 +12856,13 @@ mod tests {
             visit_patch(&mut editor),
             visit_step_patch(r#"{"press":{"kind":"UNDERWRITE"}}"#)
         );
+        // And a scan (M6's `tamp4b`).
+        let mut editor = visit_editor();
+        assert_eq!(editor.press("b_00", targeting::PressKind::Scan), Ok(()));
+        assert_eq!(
+            visit_patch(&mut editor),
+            visit_step_patch(r#"{"press":{"kind":"SCAN"}}"#)
+        );
     }
 
     /// **A wall's Build target is two ground clicks and the gateway's box** (S3's `fixq-c`, item
@@ -13043,6 +13200,93 @@ mod tests {
             "NOT_FOUND: no Sentry of yours stands on this column"
         );
         assert!(!refused.has_pending_jobs());
+    }
+
+    /// **The map menu's Strip on an enemy's gun or Stake is the gateway's to compose** (M6's
+    /// `tamp4b`): a click asks `compose_tamper` for the clicked column and the act, and the step
+    /// is a visit to the Stake it answered, by the seat's handle, with the `tamper` row in the
+    /// playbook's spelling, labelled `strip_N`; its refusal is said, and nothing written.
+    #[test]
+    fn a_strip_is_composed_by_the_gateway() {
+        for (name, strip) in [
+            ("strip_machine", Strip::Machine),
+            ("strip_stake", Strip::Stake),
+        ] {
+            assert_eq!(Action::from_name(name), Some(Action::Strip(strip)));
+            let mut editor = visit_editor();
+            assert!(!editor.act(Action::Strip(strip), &Target::Beacon("e_01".to_owned())));
+            assert!(editor.act(Action::Strip(strip), &Target::Voxel([362, 361, 29])));
+            assert_eq!(editor.status().key, "strip_composing");
+            let call = editor.next_call(false).expect("the composition");
+            assert_eq!(call.method, "compose_tamper");
+            assert_eq!(
+                compact(&call.params),
+                format!(r#"{{"at":{{"x":362,"y":361,"z":29}},"act":"{name}"}}"#)
+            );
+        }
+        let mut editor = visit_editor();
+        assert!(editor.act(
+            Action::Strip(Strip::Machine),
+            &Target::Voxel([362, 361, 29])
+        ));
+        let _ = editor.next_call(false).expect("the composition");
+        // The hosted gateway's own answer: the committed golden its `tests/editor_wire.rs`
+        // writes.
+        let golden = read(include_str!(
+            "../../../tests/golden/gateway/compose_tamper/expected.response.json"
+        ));
+        let answer = golden.get("result").expect("the golden's result");
+        editor.answered(Ok(answer)).expect("settled");
+        assert_eq!(
+            visit_patch(&mut editor),
+            r#"[{"op":"add","path":"/declarative/route/-","value":{"label":"strip_1","interface":{"beacon":{"beacon_id":"e_01"},"rows":[{"tamper":{"act":"STRIP_MACHINE","machine":{"x":362,"y":361,"z":29}}}]}}}]"#
+        );
+        editor
+            .answered(Ok(&read(
+                r#"{"playbook_jsonc":"{}","inverse_json_patch":"[]"}"#,
+            )))
+            .expect("the step lands");
+        assert_eq!(editor.status().key, "visit_added");
+        assert_eq!(editor.status().detail, "Strip the Sentry at (362, 361)");
+        let mut refused = visit_editor();
+        assert!(refused.act(Action::Strip(Strip::Stake), &Target::Voxel([80, 11, 56])));
+        let _ = refused.next_call(false).expect("the composition");
+        refused
+            .answered(Err((
+                "NOT_FOUND",
+                "no enemy gun or Stake you have seen stands on this column",
+            )))
+            .expect("settled");
+        assert_eq!(
+            refused.status().detail,
+            "NOT_FOUND: no enemy gun or Stake you have seen stands on this column"
+        );
+        assert!(!refused.has_pending_jobs());
+    }
+
+    /// The guns a Lull's briefing tells (M6's `tamp4b`): held while the Lull lasts, none in a
+    /// Push, none of last round's in the next; and a gun in no shape the gateway sends is an
+    /// error that loses neither the notes nor the round's sentence of the same answer.
+    #[test]
+    fn the_remembered_guns_are_this_lulls() {
+        let told = |editor: &mut Editor, notes: &str, age: &str| {
+            editor.in_flight = Some(Sent::Briefing);
+            editor.answered(Ok(&read(&format!(
+                r#"{{"notes":"{notes}","prose":"Round 1 of 3, the Lull. This round: {notes}.","known_guns":[{{"owner":"seat.1","machine":"sentry","at":{{"x":4,"y":5,"z":6}},"sighting_age_ms":{age}}}]}}"#
+            ))))
+        };
+        let mut editor = visit_editor();
+        told(&mut editor, "first", "45000").expect("settled");
+        assert_eq!(editor.remembered_guns().len(), 1);
+        editor.door = Door::Push;
+        assert!(editor.remembered_guns().is_empty());
+        editor.door = Door::Open;
+        let round = editor.round;
+        editor.lull_opened(round.saturating_add(1));
+        assert!(editor.remembered_guns().is_empty());
+        assert!(told(&mut editor, "second", "-1").is_err());
+        assert_eq!(editor.notes(), "second");
+        assert_eq!(editor.this_round(), Some("This round: second."));
     }
 
     /// **Item 6: each Visit & change row is one route step with one row**, each exact.
