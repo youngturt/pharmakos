@@ -1247,7 +1247,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-158 codes. A code is language-neutral, append-only and never
+162 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1752,6 +1752,14 @@ W0511  WARNING  settings and recycle  raised at: semantics
   this Build target raises a Proving House at the Stake this step places, which starts Unkeyed: a Stake below Vouched is offline, so the House earns no proof until a visit vouches for the new Stake by hand, which holds only where the Ledger has entered the Stake.
   A new Stake starts Unkeyed, and a Proving House earns proof only at a Stake that is Vouched. Plan a visit that vouches for it where the Ledger has entered it.
 
+W0512  WARNING  settings and recycle  raised at: lint
+  `{id}` is in doubt, and no row of this playbook scans it: until a scan there clears it, its Proving Houses study at their slowest and add nothing for a clean book{marks}.
+  An enemy's hand was seen at this Stake, or its House found a machine running something you never installed. Send your commander to scan it: the scan mends what was stripped and clears the doubt.
+
+W0513  WARNING  settings and recycle  raised at: lint
+  every gun at `{id}` may hold its fire under the rote it is left with, and no gun of yours that fires covers its key-core: an enemy commander could work there unchallenged.
+  A commander who stands at a key-core long enough can strip every gun of the Stake. Leave one gun that fires where it can reach the key-core.
+
 E0601  ERROR  economy, power and messaging  raised at: estimate
   the playbook adds {found} kW of draw beyond supply; set `allow_dormant_beacons` to accept the shortfall instead.
   There is not enough power for everything this playbook switches on.
@@ -1852,6 +1860,10 @@ W0718  WARNING  schedule, conflicts and staleness  raised at: lint
   the cable from `{from}` to `{to}` runs under {what} at column ({x}, {y}), whose footing no edit reaches, so the cable is never whole while it stands.
   Nothing can be dug or laid under a building. Run the cable between two Stakes whose straight line passes no building of yours.
 
+W0719  WARNING  schedule, conflicts and staleness  raised at: lint
+  this work keeps your commander standing for {time} where {guns} may fire on it, and a hit breaks the work. Your side sees an enemy's gun and never the rote it runs, so it may hold its fire.
+  Your commander stands still while it strips a machine or a Stake, and one hit ends the work with nothing done. Pick a target no enemy gun reaches, or send a force to take the gun down first.
+
 I0001  INFO  information  raised at: estimate
   the route is at least {found} ms of walking, between the places it names.
   The least time the walking can take; going round anything in the way takes longer.
@@ -1883,6 +1895,10 @@ I0007  INFO  information  raised at: the report builder
 I0008  INFO  information  raised at: lint
   {gun} runs a rote that spares your units, but {what} may lie in {area}; its shell bursts where it lands, so a shell aimed at a stranger beside your units may hit them too.
   A shell that bursts hurts everything near where it lands. This gun's rote never aims at your own units, but a shell aimed at an enemy beside them can still hit them.
+
+I0009  INFO  information  raised at: lint
+  stripping `{id}` is priced at {found} ms of work: {why}.
+  The more an enemy trusts its Stake, the longer it takes to strip. The grade in force when the work starts sets the time.
 
 ## Shipped doctrines (library/doctrines)
 

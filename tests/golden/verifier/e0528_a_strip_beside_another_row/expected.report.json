@@ -28,12 +28,19 @@
           "applicability": "MACHINE_APPLICABLE"
         }
       ]
+    },
+    {
+      "code": "I0009",
+      "severity": "INFO",
+      "path": "/declarative/route/0/interface/rows/1/tamper/act",
+      "message": "stripping `e_01` is priced at 40000 ms of work: your side does not see it now, so this is the longest of the three grades' times.",
+      "beginner": "The more an enemy trusts its Stake, the longer it takes to strip. The grade in force when the work starts sets the time."
     }
   ],
-  "report_hash": "DgvRb6TpizU=",
+  "report_hash": "eDwJvAPvQ4o=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "qam8Rpfai4Q=",
-  "verifier_version": "0.1.0-s4.15",
+  "verifier_version": "0.1.0-s4.16",
   "size_units": 3,
   "size_budget": 128
 }

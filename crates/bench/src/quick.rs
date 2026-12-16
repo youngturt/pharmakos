@@ -43,15 +43,17 @@ use pharmakos_proto::gp::api::v1::verify_plan::Depth;
 use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
+use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::SeatEconomy;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Kw, Money};
+use pharmakos_sim::rote::Machine;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::{NOT_RUINED, SeatId};
+use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, SeatId, StructureKind};
 use pharmakos_verifier::{
-    FeatureKind, Input, KnownBeacon, KnownCable, KnownFeature, Ownership, Roll, Scope, Sighted,
-    Sighting, StakeHoldfast, verify,
+    FeatureKind, Input, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll, Scope,
+    Sighted, Sighting, StakeHoldfast, verify,
 };
 
 use crate::error::Error;
@@ -609,6 +611,7 @@ pub fn net_scope() -> Result<Scope, Error> {
         entered: true,
         roll: Roll::Joined,
         warded: false,
+        in_doubt: false,
     };
     cable_scope()?
         .with_holdfast("b_01", joined)
@@ -724,6 +727,117 @@ pub fn stake_snapshot() -> Result<Vec<u8>, Error> {
 /// `crates/verifier/tests/verifier.rs` lists them in `STAKE_CASES`.
 pub const STAKE_CASES: &[&str] = &["i0008_a_mortar_that_spares_its_own"];
 
+/// [`fixture_scope`] as a seat that has seen its enemy sees it, for M6's
+/// tampering cases, as
+/// `crates/verifier/tests/verifier.rs` writes it in `tamper_scope`:
+///
+/// | What | Where | Told |
+/// | --- | --- | --- |
+/// | `e_01`, seat 1's | 300, 300, 40 | in live vision, Vouched |
+/// | seat 1's Sentry | 290, 300, 40 | in live vision, facing east |
+/// | seat 1's autocannon | 310, 305, 40 | last seen 60 000 ms ago |
+/// | `b_01`, the seat's own | 80, 11, 55 | Commissioned in force, in doubt |
+/// | `b_02`, the seat's own | 100, 20, 58 | Commissioned in force |
+///
+/// # Errors
+///
+/// [`Error::Drift`] when the view refuses a fact, which it does only if
+/// [`fixture_scope`] no longer holds the Stakes it names.
+pub fn tamper_scope() -> Result<Scope, Error> {
+    let joined = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::Joined,
+        ..StakeHoldfast::default()
+    };
+    let gun =
+        |kind: StructureKind, at: (i32, i32, i32), facing: Option<u32>, age_ms: u32| KnownGun {
+            owner: SeatId::new(1),
+            machine: Machine::Structure(kind),
+            at: Voxel {
+                x: at.0,
+                y: at.1,
+                z: at.2,
+            },
+            facing: facing.and_then(QuarterTurns::new),
+            age_ms,
+        };
+    fixture_scope()
+        .with_sighting(Sighting {
+            what: Sighted::Beacon("e_01".to_owned()),
+            at: Voxel {
+                x: 300,
+                y: 300,
+                z: 40,
+            },
+            age_ms: 0,
+        })
+        .with_enemy_grade("e_01", Grade::Vouched)
+        .and_then(|scope| {
+            scope.with_known_gun(gun(StructureKind::Sentry, (290, 300, 40), Some(1), 0))
+        })
+        .and_then(|scope| {
+            scope.with_known_gun(gun(StructureKind::Autocannon, (310, 305, 40), None, 60_000))
+        })
+        .and_then(|scope| {
+            scope.with_holdfast(
+                "b_01",
+                StakeHoldfast {
+                    in_doubt: true,
+                    ..joined
+                },
+            )
+        })
+        .and_then(|scope| scope.with_holdfast("b_02", joined))
+        .map_err(|error| Error::Drift(format!("the tampering fixture's facts: {error}")))
+}
+
+/// The seat's frozen snapshot with `b_01`, `b_02` and the one gun the seat
+/// has, a Sentry of `b_02`'s beside its key-core, facing east, as
+/// `crates/verifier/tests/verifier.rs` writes it in `tamper_snapshot`.
+///
+/// # Errors
+///
+/// [`Error::Codec`] when the snapshot does not encode.
+pub fn tamper_snapshot() -> Result<Vec<u8>, Error> {
+    let raw = |voxels: i16| Fx::from_voxels(voxels).raw();
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7, 3],
+        beacon_seat: vec![0, 0],
+        beacon_hp: vec![100, 100],
+        beacon_free: vec![0, 0],
+        beacon_ordinal: vec![1, 2],
+        beacon_pressed: vec![3, 3],
+        beacon_pos: vec![raw(80), raw(11), raw(55), raw(100), raw(20), raw(58)],
+        beacon_in_doubt: vec![1, 0],
+        structure_kind: vec![StructureKind::Sentry.id()],
+        structure_seat: vec![0],
+        structure_free: vec![0],
+        structure_hp: vec![100],
+        structure_home: vec![3],
+        structure_rotation: vec![1],
+        structure_ruined_at: vec![NOT_RUINED],
+        structure_pos: vec![raw(98), raw(20), raw(58)],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .map_err(|error| Error::Codec {
+        what: "encoding the tampering snapshot".to_owned(),
+        reason: error.to_string(),
+    })
+}
+
+/// The cases checked against [`tamper_scope`] and [`tamper_snapshot`], as
+/// `crates/verifier/tests/verifier.rs` lists them in `TAMPER_CASES`.
+pub const TAMPER_CASES: &[&str] = &[
+    "w0512_a_stake_in_doubt_no_row_scans",
+    "w0513_a_stake_whose_only_gun_is_stood_down",
+    "w0719_a_strip_in_a_sentrys_arc",
+];
+
 /// Everything one QUICK call is a function of, apart from the playbook.
 #[derive(Debug)]
 pub struct Fixture {
@@ -740,20 +854,23 @@ pub struct Fixture {
     segment_snapshot: Vec<u8>,
     net_snapshot: Vec<u8>,
     stake_snapshot: Vec<u8>,
+    tamper_scope: Scope,
+    tamper_snapshot: Vec<u8>,
 }
 
 impl Fixture {
     /// The committed rules table, [`fixture_scope`], [`map_scope`],
     /// [`alg_scope`], [`short_scope`], [`sight_scope`], [`cable_scope`], [`net_scope`],
-    /// [`surety_scope`], [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
-    /// [`stake_snapshot`].
+    /// [`surety_scope`], [`tamper_scope`], [`fixture_snapshot`],
+    /// [`segment_snapshot`], [`net_snapshot`], [`stake_snapshot`] and
+    /// [`tamper_snapshot`].
     ///
     /// # Errors
     ///
     /// As [`committed_rules`], [`alg_scope`], [`cable_scope`], [`net_scope`],
-    /// [`surety_scope`],
-    /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`] and
-    /// [`stake_snapshot`].
+    /// [`surety_scope`], [`tamper_scope`],
+    /// [`fixture_snapshot`], [`segment_snapshot`], [`net_snapshot`],
+    /// [`stake_snapshot`] and [`tamper_snapshot`].
     pub fn committed(root: &Path) -> Result<Fixture, Error> {
         Ok(Fixture {
             rules: committed_rules(root)?,
@@ -769,12 +886,14 @@ impl Fixture {
             segment_snapshot: segment_snapshot()?,
             net_snapshot: net_snapshot()?,
             stake_snapshot: stake_snapshot()?,
+            tamper_scope: tamper_scope()?,
+            tamper_snapshot: tamper_snapshot()?,
         })
     }
 
     /// The view a case is checked against: [`map_scope`] for the cases
     /// [`MAP_CASES`] names, [`alg_scope`] for [`ALG_CASES`], [`net_scope`]
-    /// for [`NET_CASES`], [`sight_scope`]
+    /// for [`NET_CASES`], [`tamper_scope`] for [`TAMPER_CASES`], [`sight_scope`]
     /// for [`SIGHT_CASES`], [`surety_scope`] for [`SURETY_CASES`],
     /// [`cable_scope`] for [`CABLE_CASES`],
     /// [`short_scope`] for [`SHORT_CASES`], [`fixture_scope`] for every other.
@@ -782,6 +901,8 @@ impl Fixture {
     pub fn scope_for(&self, case: &Case) -> &Scope {
         if MAP_CASES.contains(&case.name.as_str()) {
             &self.map_scope
+        } else if TAMPER_CASES.contains(&case.name.as_str()) {
+            &self.tamper_scope
         } else if ALG_CASES.contains(&case.name.as_str()) {
             &self.alg_scope
         } else if NET_CASES.contains(&case.name.as_str()) {
@@ -801,14 +922,16 @@ impl Fixture {
 
     /// The snapshot a case is checked against: [`segment_snapshot`] for the
     /// cases [`SEGMENT_CASES`] names, [`net_snapshot`] for [`NET_CASES`],
-    /// [`stake_snapshot`] for [`STAKE_CASES`], [`fixture_snapshot`] for
-    /// every other.
+    /// [`stake_snapshot`] for [`STAKE_CASES`], [`tamper_snapshot`] for
+    /// [`TAMPER_CASES`], [`fixture_snapshot`] for every other.
     #[must_use]
     pub fn snapshot_for(&self, case: &Case) -> &[u8] {
         if SEGMENT_CASES.contains(&case.name.as_str()) {
             &self.segment_snapshot
         } else if NET_CASES.contains(&case.name.as_str()) {
             &self.net_snapshot
+        } else if TAMPER_CASES.contains(&case.name.as_str()) {
+            &self.tamper_snapshot
         } else if STAKE_CASES.contains(&case.name.as_str()) {
             &self.stake_snapshot
         } else {

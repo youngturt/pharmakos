@@ -1,0 +1,66 @@
+{
+  "qualifies": true,
+  "depth": "FULL",
+  "diagnostics": [
+    {
+      "code": "W0710",
+      "severity": "WARNING",
+      "message": "your Sentry at (98, 20, 58), which an install row's turn at a visit to its beacon re-faces, faces east, and your beacon b_02 may stand in its arc; a Sentry fires on whatever moves in the quarter in front of it, your own units included, unless its rote spares them.",
+      "beginner": "A gun whose rote fires on what moves fires on your own drones too; a kin rote challenges first and spares them. One of your beacons may be where this gun fires, and your drones come and go there.",
+      "suggestions": [
+        {
+          "title": "Recycle the Sentry: visit its beacon first and take it down",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0\",\"value\":{\"label\":\"recycle the Sentry\",\"interface\":{\"beacon\":{\"beacon_id\":\"b_02\"},\"rows\":[{\"recycle_structure\":{\"structure\":{\"x\":98,\"y\":20,\"z\":58}}}]}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 98,
+          "y": 20,
+          "z": 58
+        }
+      ]
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_01` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    },
+    {
+      "code": "W0716",
+      "severity": "WARNING",
+      "message": "`b_02` is on the roll, or a row puts it there, but no whole cable, and no cable a Build target lays, joins it to another Stake on the roll; it may be set apart, and then works as Vouched: a network needs two.",
+      "beginner": "Commissioned works only where whole cable joins a Stake to another Stake on your roll. Lay a cable from this Stake to another one you commission."
+    },
+    {
+      "code": "W0512",
+      "severity": "WARNING",
+      "path": "/declarative/route/0/interface/beacon/beacon_id",
+      "message": "`b_01` is in doubt, and no row of this playbook scans it: until a scan there clears it, its Proving Houses study at their slowest and add nothing for a clean book, and a contact that only Stakes in doubt marked is unconfirmed, which no card fires at.",
+      "beginner": "An enemy's hand was seen at this Stake, or its House found a machine running something you never installed. Send your commander to scan it: the scan mends what was stripped and clears the doubt.",
+      "suggestions": [
+        {
+          "title": "Scan the Stake first, in this visit",
+          "json_patch": "[{\"op\":\"add\",\"path\":\"/declarative/route/0/interface/rows/0\",\"value\":{\"press\":{\"kind\":\"SCAN\"}}}]",
+          "applicability": "MAYBE_INCORRECT"
+        }
+      ],
+      "map_refs": [
+        {
+          "x": 80,
+          "y": 11,
+          "z": 55
+        }
+      ]
+    }
+  ],
+  "report_hash": "x9xEpqLWttE=",
+  "rules_hash": "rI7kDv0JZIw=",
+  "plan_fingerprint": "E6qqLS1DMCk=",
+  "verifier_version": "0.1.0-s4.16",
+  "size_units": 2,
+  "size_budget": 128
+}
+

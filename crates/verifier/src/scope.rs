@@ -126,8 +126,10 @@ use pharmakos_proto::gp::v1::Voxel;
 use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_sim::encoding::Enc;
+use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::SeatEconomy;
-use pharmakos_sim::tables::SeatId;
+use pharmakos_sim::rote::Machine;
+use pharmakos_sim::tables::{QuarterTurns, SeatId, StructureKind};
 
 use crate::hash::{HashError, length};
 
@@ -281,6 +283,26 @@ pub struct Sighting {
     pub age_ms: u32,
 }
 
+/// An enemy gun the seat has seen (M6's `tamp2`; `docs/design/study.md`,
+/// section 4): what stood there, and where, from the seat's own live vision
+/// or its own memory. It never says what rote the gun runs, which is its own
+/// seat's sealed secret (AGENTS.md section 7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KnownGun {
+    /// The seat that owned it when it was seen.
+    pub owner: SeatId,
+    /// What it is: one of the machines a rote may name, each a gun.
+    pub machine: Machine,
+    /// Where it stands, or stood when it was last seen.
+    pub at: Voxel,
+    /// The way a Sentry in live vision faces. `None` for a Sentry remembered,
+    /// whose facing no seat's memory holds, and for a gun with no arc.
+    pub facing: Option<QuarterTurns>,
+    /// Game milliseconds since the seat last saw it; 0 while it is in live
+    /// vision now.
+    pub age_ms: u32,
+}
+
 /// Why a fact could not join a [`Scope`] (S3's `vfy5`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ScopeError {
@@ -293,6 +315,16 @@ pub enum ScopeError {
     /// The view holds this beacon as another seat's: its sphere and its
     /// structures are no part of this seat's view.
     NotOwnBeacon(String),
+    /// The view holds this beacon as the seat's own, and the fact is one the
+    /// view holds only of an enemy's (M6's `tamp2`): an own Stake's grade is
+    /// its [`StakeHoldfast`]'s.
+    NotEnemyBeacon(String),
+    /// A gun of the seat's own given as one of an enemy's it has seen (M6's
+    /// `tamp2`).
+    OwnGun,
+    /// A facing on a gun with no arc, or on one that is only remembered: the
+    /// one faces no way and the other is not known (M6's `tamp2`).
+    FacingUnknown,
     /// A sphere radius past the sim's `i16` load bound, which no rules table
     /// the sim loads can grow a sphere to.
     RadiusPastBound {
@@ -347,6 +379,19 @@ impl core::fmt::Display for ScopeError {
                 "`{id}` is another seat's beacon in this view, and the view carries its sphere \
                  and its structures for the seat's own beacons only"
             ),
+            ScopeError::NotEnemyBeacon(id) => write!(
+                formatter,
+                "`{id}` is the seat's own beacon in this view, and this fact is one the view \
+                 holds of an enemy's only"
+            ),
+            ScopeError::OwnGun => write!(
+                formatter,
+                "a gun of the seat's own given as an enemy's it has seen"
+            ),
+            ScopeError::FacingUnknown => write!(
+                formatter,
+                "a facing on a gun that has none, or that is only remembered"
+            ),
             ScopeError::RadiusPastBound { beacon, radius } => write!(
                 formatter,
                 "`{beacon}`'s sphere radius of {radius} voxels is past the {} the sim loads",
@@ -387,6 +432,10 @@ impl std::error::Error for ScopeError {}
 /// the seat's network joined it at the frozen tick. A Stake the view sets
 /// nothing for is none of these: the state every Stake is driven in under
 /// Cold start.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact of the Stake with its own meaning, hashed on its own: a Stake may be vouched, entered, warded and in doubt in any mix"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct StakeHoldfast {
     /// Its pressed record holds a hand vouch, so Vouched is in force there.
@@ -399,6 +448,9 @@ pub struct StakeHoldfast {
     /// with Vouched in force though no hand has vouched it (M4, surety;
     /// `holdfast.md`, section 7; [`pharmakos_sim::holdfast::Wards`]).
     pub warded: bool,
+    /// It is in doubt at the frozen tick (M6; `docs/design/study.md`, section
+    /// 3.4): something marked it, and no scan has cleared it since.
+    pub in_doubt: bool,
 }
 
 /// Where one of the seat's own Stakes stands on its roll at the frozen tick
@@ -464,6 +516,12 @@ pub struct Scope {
     /// Each ward's guarantors at the frozen tick, by the ward's id, each list
     /// ascending (M4's `sur2`; [`Scope::set_guarantors`]).
     guarantors: Vec<(String, Vec<String>)>,
+    /// The enemy guns the seat has seen, one a column, in ascending column
+    /// order (M6's `tamp2`; [`Scope::push_known_gun`]).
+    known_guns: Vec<KnownGun>,
+    /// The grade in force at each enemy Stake in the seat's live vision, in
+    /// ascending id order (M6's `tamp2`; [`Scope::set_enemy_grade`]).
+    enemy_grades: Vec<(String, Grade)>,
 }
 
 /// One of the seat's own cables as the frozen world names it (S4's slice 3):
@@ -509,7 +567,115 @@ impl Scope {
             enters_at_once: false,
             cables: Vec::new(),
             guarantors: Vec::new(),
+            known_guns: Vec::new(),
+            enemy_grades: Vec::new(),
         }
+    }
+
+    /// Add an enemy gun the seat has seen (M6's `tamp2`), keeping the list in
+    /// ascending column order.
+    ///
+    /// A column holds one structure, so the list holds one gun a column. Of
+    /// two the freshest is kept, since the seat's knowledge is its latest
+    /// look; of two as fresh, the lower machine id, so the list never depends
+    /// on the order the gateway added them in.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::OwnGun`] for one of the seat's own, and
+    /// [`ScopeError::FacingUnknown`] for a facing on anything but a Sentry in
+    /// live vision.
+    pub fn push_known_gun(&mut self, gun: KnownGun) -> Result<(), ScopeError> {
+        if gun.owner == self.seat {
+            return Err(ScopeError::OwnGun);
+        }
+        let faces = gun.machine == Machine::Structure(StructureKind::Sentry) && gun.age_ms == 0;
+        if gun.facing.is_some() && !faces {
+            return Err(ScopeError::FacingUnknown);
+        }
+        let column = |known: &KnownGun| (known.at.x, known.at.y);
+        match self
+            .known_guns
+            .binary_search_by(|held| column(held).cmp(&column(&gun)))
+        {
+            Ok(index) => {
+                if let Some(slot) = self.known_guns.get_mut(index)
+                    && (gun.age_ms, gun.machine.id()) < (slot.age_ms, slot.machine.id())
+                {
+                    *slot = gun;
+                }
+            }
+            Err(index) => self.known_guns.insert(index, gun),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::push_known_gun`].
+    pub fn with_known_gun(mut self, gun: KnownGun) -> Result<Scope, ScopeError> {
+        self.push_known_gun(gun)?;
+        Ok(self)
+    }
+
+    /// The enemy guns the seat has seen, in ascending column order.
+    #[must_use]
+    pub fn known_guns(&self) -> &[KnownGun] {
+        &self.known_guns
+    }
+
+    /// Record the grade in force at an enemy Stake in the seat's live vision,
+    /// which every viewer that sees it is told (M6's `tamp2`). A second call
+    /// for one Stake replaces the first.
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeError::UnknownBeacon`] for a beacon the view does not hold, and
+    /// [`ScopeError::NotEnemyBeacon`] for one of the seat's own.
+    pub fn set_enemy_grade(&mut self, beacon_id: &str, grade: Grade) -> Result<(), ScopeError> {
+        let known = self
+            .beacon(beacon_id)
+            .ok_or_else(|| ScopeError::UnknownBeacon(beacon_id.to_owned()))?;
+        if known.side == Ownership::Own {
+            return Err(ScopeError::NotEnemyBeacon(beacon_id.to_owned()));
+        }
+        match self
+            .enemy_grades
+            .binary_search_by(|(held, _)| held.as_str().cmp(beacon_id))
+        {
+            Ok(index) => {
+                if let Some((_, slot)) = self.enemy_grades.get_mut(index) {
+                    *slot = grade;
+                }
+            }
+            Err(index) => self
+                .enemy_grades
+                .insert(index, (beacon_id.to_owned(), grade)),
+        }
+        Ok(())
+    }
+
+    /// The same, as a builder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scope::set_enemy_grade`].
+    pub fn with_enemy_grade(mut self, beacon_id: &str, grade: Grade) -> Result<Scope, ScopeError> {
+        self.set_enemy_grade(beacon_id, grade)?;
+        Ok(self)
+    }
+
+    /// The grade in force at the enemy Stake `beacon_id`, when it is in the
+    /// seat's live vision; `None` for one only remembered, whose grade may
+    /// have changed since, and for any other.
+    #[must_use]
+    pub fn enemy_grade(&self, beacon_id: &str) -> Option<Grade> {
+        self.enemy_grades
+            .iter()
+            .find(|(held, _)| held == beacon_id)
+            .map(|(_, grade)| *grade)
     }
 
     /// Add a beacon, keeping the list in ascending `beacon_id` order.
@@ -1151,8 +1317,9 @@ impl Scope {
     /// length-prefixed. The features and the commander widened this
     /// encoding in S1, the sightings in S2 (task `vfy2`), and the licences,
     /// radii and Spires in S3 (task `vfy5`), the holdfast in S4's slice 2,
-    /// and the roll and the cables in its slice 3, and a Stake's ward in M4's
-    /// `sur0`, and `REPORT_HASH_DOMAIN`
+    /// and the roll and the cables in its slice 3, a Stake's ward in M4's
+    /// `sur0`, and a Stake's doubt, the enemy guns seen and the enemy grades
+    /// in live vision in M6's `tamp2`, and `REPORT_HASH_DOMAIN`
     /// moved each time, so every `report_hash` moved once each time, the
     /// view's content otherwise unchanged.
     ///
@@ -1252,6 +1419,8 @@ impl Scope {
             });
             // M4's `sur0`: whether a guarantor's holding covers it.
             enc.bool(facts.warded);
+            // M6's `tamp2`: whether it is in doubt.
+            enc.bool(facts.in_doubt);
         }
         enc.bool(self.enters_at_once);
         // S4's slice 3: the seat's own cables, each its two ends in the
@@ -1275,6 +1444,34 @@ impl Scope {
             for guarantor in guarantors {
                 encode_str(enc, "a ward's guarantor", guarantor)?;
             }
+        }
+        self.encode_enemy(enc)
+    }
+
+    /// The enemy part of [`Scope::encode`] (M6's `tamp2`): the guns the seat
+    /// has seen and the grades in its live vision. A facing is a presence
+    /// byte, then its quarter turns.
+    fn encode_enemy(&self, enc: &mut Enc) -> Result<(), HashError> {
+        enc.len(length("the view's enemy guns", self.known_guns.len())?);
+        for gun in &self.known_guns {
+            enc.u8(gun.owner.raw());
+            enc.u8(gun.machine.id());
+            enc.i32(gun.at.x);
+            enc.i32(gun.at.y);
+            enc.i32(gun.at.z);
+            match gun.facing {
+                None => enc.bool(false),
+                Some(facing) => {
+                    enc.bool(true);
+                    enc.u8(facing.raw());
+                }
+            }
+            enc.u32(gun.age_ms);
+        }
+        enc.len(length("the view's enemy grades", self.enemy_grades.len())?);
+        for (beacon_id, grade) in &self.enemy_grades {
+            encode_str(enc, "an enemy Stake's id", beacon_id)?;
+            enc.u8(grade.id());
         }
         Ok(())
     }

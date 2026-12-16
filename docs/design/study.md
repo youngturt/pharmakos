@@ -715,11 +715,27 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A
   settlement enters kept and loose proof alike; a bench that goes banks its kept proof and loses
   its loose.
-- **Not built; M6's later lanes' (tampering):** the doubt and tampering lines above: the warning
-  for a Stake in doubt with its scan Fix, the warning for a Commissioned Stake in doubt whose marked
-  contacts are unconfirmed, the warning for a stood-down Stake's uncovered approaches, the toucher's
-  warning for a `tamper` row in an enemy arc, and the recap's lines for marks, scans and
-  tampering. The refusals of `tamper` and `scan` rows are built (`tamp0`).
+- **Not built; M6's later lanes':** the recap's lines for marks, scans and tampering (`tamp4a`).
+  The refusals of `tamper` and `scan` rows are `tamp0`'s, and the warnings above `tamp2`'s.
+
+*As built by M6's `tamp2` (decisions-log item 343; each point decided, the main session's, the owner
+can veto).* The Ledger's warnings of tampering, each at a full check only:
+
+- **`W0512`, a Stake in doubt that no row scans.** One warning says both lines above: the study at
+  its slowest with no clean book, and, where Commissioned is in force, the unconfirmed contacts. A
+  scan anywhere in the playbook at its name, or at a visit whose beacon the file does not name,
+  quiets it, and so does its recycle in the route. Its Fix puts a scan first in the visit the route
+  already makes there.
+- **`W0513`, a Stake stood down.** Every gun homed there may be left holding its fire, and no gun
+  of the seat's that fires covers the key-core. The core's own gun is not counted among its guns.
+- **`W0719`, a strip in an enemy gun's fire.** Read from the guns the seat has seen: in sight now,
+  a Sentry with its facing; remembered, at its last place, a Sentry every way round. It names the
+  first in map order, counts the rest, gives the time the commander stands there, and says the
+  gun may hold its fire. The enemy's rote, a strip and a doubt are never told to the Ledger.
+- **`I0009`, what a whole Stake's strip is priced at,** and whether by the grade in the seat's
+  sight now or by the longest of the three.
+- **A gun of the seat's own that is stripped** is read by the arc warnings on its basic rote until
+  the first row of the route that mends it.
 
 **The recap**, the defender's: "A mark against B2 at 3:40: an enemy commander at work at Sentry 3.
 B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 3 was stripped." The

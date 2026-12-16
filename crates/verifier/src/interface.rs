@@ -161,6 +161,15 @@ fn length<T>(list: &[T]) -> u64 {
     u64::from_le_bytes(low)
 }
 
+/// A whole Stake's strip, by the grade in force when the work starts
+/// (`tamper.strip_core_ms`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct StripStake {
+    unkeyed: Ms,
+    vouched: Ms,
+    commissioned: Ms,
+}
+
 /// Spec section 5's rate card, read out of the rules table once.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Rates {
@@ -180,8 +189,7 @@ pub struct Rates {
     press_underwrite: Ms,
     press_scan: Ms,
     strip_machine: Ms,
-    strip_stake_most: Ms,
-    strip_stake_least: Ms,
+    strip_stake: StripStake,
     switch_mandate: Ms,
     recycle: Ms,
     place_beacon_deploy: Ms,
@@ -207,8 +215,6 @@ impl Rates {
         // whole ticks (`pharmakos_sim::tamper::TamperRows`).
         let tamper = rules.tamper();
         let strip_stake = |grade: Grade| Ms::new(tamper.work(Act::StripStake, grade).ms());
-        let by_grade = [Grade::Unkeyed, Grade::Vouched, Grade::Commissioned].map(strip_stake);
-        let [unkeyed, vouched, commissioned] = by_grade;
         Ok(Rates {
             visit_handshake: rate(
                 "interface_times.visit_handshake_ms",
@@ -252,8 +258,11 @@ impl Rates {
                     .work(Act::StripMachine { at: [0; 3] }, Grade::Unkeyed)
                     .ms(),
             ),
-            strip_stake_most: unkeyed.max(vouched).max(commissioned),
-            strip_stake_least: unkeyed.min(vouched).min(commissioned),
+            strip_stake: StripStake {
+                unkeyed: strip_stake(Grade::Unkeyed),
+                vouched: strip_stake(Grade::Vouched),
+                commissioned: strip_stake(Grade::Commissioned),
+            },
             recycle_structure: rate(
                 "interface_times.recycle_structure_ms",
                 times.recycle_structure_ms,
@@ -284,6 +293,43 @@ impl Rates {
     #[must_use]
     pub const fn build_target(&self) -> Ms {
         self.build_target
+    }
+
+    /// Stripping one enemy machine (M6's `tamp0`).
+    #[must_use]
+    pub const fn strip_machine(&self) -> Ms {
+        self.strip_machine
+    }
+
+    /// Stripping a whole enemy Stake at `grade`, the grade in force when the
+    /// work starts.
+    #[must_use]
+    pub const fn strip_stake(&self, grade: Grade) -> Ms {
+        match grade {
+            Grade::Unkeyed => self.strip_stake.unkeyed,
+            Grade::Vouched => self.strip_stake.vouched,
+            Grade::Commissioned => self.strip_stake.commissioned,
+        }
+    }
+
+    /// The longest a whole Stake's strip can take, at whichever grade.
+    #[must_use]
+    pub fn strip_stake_most(&self) -> Ms {
+        let by_grade = self.strip_stake;
+        by_grade
+            .unkeyed
+            .max(by_grade.vouched)
+            .max(by_grade.commissioned)
+    }
+
+    /// The shortest a whole Stake's strip can take, at whichever grade.
+    #[must_use]
+    pub fn strip_stake_least(&self) -> Ms {
+        let by_grade = self.strip_stake;
+        by_grade
+            .unkeyed
+            .min(by_grade.vouched)
+            .min(by_grade.commissioned)
     }
 
     /// Recycling a beacon.
@@ -371,7 +417,7 @@ pub fn row_ms(row: &InterfaceRow, rates: &Rates) -> WideMs {
         Some(interface_row::Row::Tamper(tamper)) => match tamper_row::Act::try_from(tamper.act) {
             Ok(tamper_row::Act::StripMachine) => WideMs::of(rates.strip_machine),
             Ok(tamper_row::Act::StripStake | tamper_row::Act::Unspecified) | Err(_) => {
-                WideMs::of(rates.strip_stake_most)
+                WideMs::of(rates.strip_stake_most())
             }
         },
         // A press, at its kind's rate, as the sim prices it (S4's slices 2
@@ -425,7 +471,7 @@ pub fn least_interface_ms(visit: &InterfaceStep, rates: &Rates) -> WideMs {
                 Some(interface_row::Row::Tamper(tamper))
                     if tamper.act == i32::from(tamper_row::Act::StripStake) =>
                 {
-                    WideMs::of(rates.strip_stake_least)
+                    WideMs::of(rates.strip_stake_least())
                 }
                 _ => row_ms(row, rates),
             })

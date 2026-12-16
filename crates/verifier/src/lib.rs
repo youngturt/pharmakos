@@ -188,6 +188,7 @@ mod resolve;
 mod semantics;
 mod size;
 mod structure;
+mod tampering;
 mod walk;
 
 use pharmakos_proto::gp::api::v1::VerifyReport;
@@ -244,8 +245,8 @@ pub use report::{
     ReportFault, argument_bytes_max, bounded, diagnostic_bytes, diagnostic_bytes_max, json_bytes,
 };
 pub use scope::{
-    FeatureKind, KnownBeacon, KnownCable, KnownFeature, Ownership, Roll, Scope, ScopeError,
-    Sighted, Sighting, StakeHoldfast,
+    FeatureKind, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll, Scope,
+    ScopeError, Sighted, Sighting, StakeHoldfast,
 };
 pub use size::size_units;
 pub use structure::omitted_roe;
@@ -498,7 +499,15 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// `0.1.0-s4.15` reads an unconfirmed contact (M6's `tamp1m`; decisions-log
 /// item 342): a card that fires at one, or marks what the network marked, is
 /// refused (`E0531`). Its reports are not comparable with `0.1.0-s4.14`'s.
-pub const VERIFIER_VERSION: &str = "0.1.0-s4.15";
+/// `0.1.0-s4.16` warns of tampering before the Push (M6's `tamp2`;
+/// decisions-log item 343): a Stake in doubt no row scans (`W0512`), a Stake
+/// stood down whose key-core no gun that fires covers (`W0513`), and a
+/// `tamper` row whose work keeps the commander where an enemy gun the seat
+/// has seen may fire (`W0719`); it says by which grade a whole Stake's strip
+/// is priced (`I0009`); and a gun the snapshot shows stripped is read on its
+/// basic rote by the arc warnings. Its reports are not comparable with
+/// `0.1.0-s4.15`'s.
+pub const VERIFIER_VERSION: &str = "0.1.0-s4.16";
 
 /// Everything one verification is a function of, apart from the depth.
 ///
@@ -914,6 +923,15 @@ pub fn verify_counted_at_cap(
             arc::run(playbook, input.scope, &snapshot, limits, units, &mut out);
             network::run(playbook, input.scope, &snapshot, limits, units, &mut out);
             recycle::run(playbook, input.scope, &snapshot, limits, &mut out);
+            tampering::run(
+                playbook,
+                input.scope,
+                input.rates(),
+                input.walk().interface_range(),
+                limits,
+                units,
+                &mut out,
+            );
         }
     }
 

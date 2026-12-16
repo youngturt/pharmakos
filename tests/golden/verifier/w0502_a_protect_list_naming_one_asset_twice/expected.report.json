@@ -27,10 +27,10 @@
       "beginner": "This asset is already on the list. Naming it again changes nothing."
     }
   ],
-  "report_hash": "gx44lnYNNvo=",
+  "report_hash": "Pn8Je/WkMV0=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "aMl/EhBAWS8=",
-  "verifier_version": "0.1.0-s4.15",
+  "verifier_version": "0.1.0-s4.16",
   "size_units": 4,
   "size_budget": 128
 }

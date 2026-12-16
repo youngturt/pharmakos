@@ -1201,6 +1201,21 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Semantics),
     },
+    // M6's `tamp2` (decisions-log item 343): a Stake of the seat's own in
+    // doubt that no row of the playbook scans, and one whose every gun holds
+    // its fire where no gun that fires covers its key-core.
+    Entry {
+        code: "W0512",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    Entry {
+        code: "W0513",
+        family: Family::SettingsAndRecycle,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Entry {
         code: "E0601",
@@ -1404,6 +1419,14 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Warning,
         emitter: Emitter::Stage(Stage::Lint),
     },
+    // M6's `tamp2`: a `tamper` row whose work keeps the commander where an
+    // enemy gun the seat has seen may fire.
+    Entry {
+        code: "W0719",
+        family: Family::ScheduleConflictsAndStaleness,
+        severity: Severity::Warning,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
     // --- I...: information ---------------------------------------------------
     Entry {
         code: "I0001",
@@ -1471,6 +1494,14 @@ pub const CATALOGUE: &[Entry] = &[
     // never aim at them (`crate::arc`).
     Entry {
         code: "I0008",
+        family: Family::Information,
+        severity: Severity::Info,
+        emitter: Emitter::Stage(Stage::Lint),
+    },
+    // M6's `tamp2`: how long a whole Stake's strip is priced at, and by which
+    // grade, or that it is the longest of the three.
+    Entry {
+        code: "I0009",
         family: Family::Information,
         severity: Severity::Info,
         emitter: Emitter::Stage(Stage::Lint),

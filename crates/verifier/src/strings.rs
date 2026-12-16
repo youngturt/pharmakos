@@ -860,6 +860,23 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    that is Vouched. Plan a visit that vouches for it where the Ledger has \
                    entered it.",
     },
+    Text {
+        code: "W0512",
+        message: "`{id}` is in doubt, and no row of this playbook scans it: until a scan there \
+                  clears it, its Proving Houses study at their slowest and add nothing for a \
+                  clean book{marks}.",
+        beginner: "An enemy's hand was seen at this Stake, or its House found a machine running \
+                   something you never installed. Send your commander to scan it: the scan mends \
+                   what was stripped and clears the doubt.",
+    },
+    Text {
+        code: "W0513",
+        message: "every gun at `{id}` may hold its fire under the rote it is left with, and no \
+                  gun of yours that fires covers its key-core: an enemy commander could work \
+                  there unchallenged.",
+        beginner: "A commander who stands at a key-core long enough can strip every gun of the \
+                   Stake. Leave one gun that fires where it can reach the key-core.",
+    },
     // --- E06xx and W06xx: economy, power and messaging -----------------------
     Text {
         code: "E0601",
@@ -1041,6 +1058,15 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "Nothing can be dug or laid under a building. Run the cable between two Stakes \
                    whose straight line passes no building of yours.",
     },
+    Text {
+        code: "W0719",
+        message: "this work keeps your commander standing for {time} where {guns} may fire on \
+                  it, and a hit breaks the work. Your side sees an enemy's gun and never the \
+                  rote it runs, so it may hold its fire.",
+        beginner: "Your commander stands still while it strips a machine or a Stake, and one hit \
+                   ends the work with nothing done. Pick a target no enemy gun reaches, or send a \
+                   force to take the gun down first.",
+    },
     // --- I...: information ---------------------------------------------------
     Text {
         code: "I0001",
@@ -1096,6 +1122,12 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         beginner: "A shell that bursts hurts everything near where it lands. This gun's rote \
                    never aims at your own units, but a shell aimed at an enemy beside them can \
                    still hit them.",
+    },
+    Text {
+        code: "I0009",
+        message: "stripping `{id}` is priced at {found} ms of work: {why}.",
+        beginner: "The more an enemy trusts its Stake, the longer it takes to strip. The grade \
+                   in force when the work starts sets the time.",
     },
 ];
 
@@ -1153,6 +1185,96 @@ pub(crate) const fn fix_recycle(gun: Gun) -> Option<&'static str> {
         Gun::Autocannon => Some("Recycle the autocannon: visit its beacon first and take it down"),
         Gun::Mortar => Some("Recycle the mortar: visit its beacon first and take it down"),
         Gun::Core => None,
+    }
+}
+
+/// The arc warnings' Fix on a stripped gun that stands, whose Stake's rote
+/// would spare the seat's own units were it mended (M6's `tamp2`).
+pub(crate) const FIX_SCAN_FIRST: &str =
+    "Scan its Stake first, which mends the gun: it then spares your own units";
+
+/// The label of the route step [`FIX_SCAN_FIRST`] adds.
+pub(crate) const SCAN_LABEL: &str = "scan the Stake";
+
+/// `W0512`'s Fix.
+pub(crate) const FIX_SCAN_HERE: &str = "Scan the Stake first, in this visit";
+
+/// `W0512`'s `{marks}` at a Stake Commissioned in force (decisions-log item
+/// 342).
+pub(crate) const DOUBT_MARKS: &str =
+    ", and a contact that only Stakes in doubt marked is unconfirmed, which no card fires at";
+
+/// `W0719`'s `{time}`: what the work keeps the commander for, or the most it
+/// may where its price is the longest of three.
+#[must_use]
+pub(crate) fn work_time(ms: i128, exact: bool) -> Said {
+    if exact {
+        pharmakos_proto::said!("{} ms", ms)
+    } else {
+        pharmakos_proto::said!("up to {} ms", ms)
+    }
+}
+
+/// `W0719`'s `{guns}`: one enemy gun the seat has seen, and how many more may
+/// fire there.
+#[must_use]
+pub(crate) fn enemy_guns(gun: &crate::scope::KnownGun, more: usize) -> Said {
+    let first = enemy_gun(gun);
+    match more {
+        0 => first,
+        1 => pharmakos_proto::said!("{} and one more enemy gun", first),
+        more => pharmakos_proto::said!("{} and {} more enemy guns", first, more),
+    }
+}
+
+/// One enemy gun the seat has seen: what it is, where, and either the way it
+/// faces or how long ago it was seen.
+fn enemy_gun(gun: &crate::scope::KnownGun) -> Said {
+    let kind = Gun::of_machine(gun.machine);
+    let what = pharmakos_proto::said!(
+        "seat {}'s {} at ({}, {}, {})",
+        gun.owner.raw(),
+        match kind {
+            Some(Gun::Core) => "core gun",
+            Some(gun) => gun_noun(gun),
+            None => "gun",
+        },
+        gun.at.x,
+        gun.at.y,
+        gun.at.z
+    );
+    let sentry = kind == Some(Gun::Sentry);
+    match (gun.facing, gun.age_ms) {
+        (Some(facing), _) => {
+            pharmakos_proto::said!("{}, facing {},", what, facing_word(facing.raw()))
+        }
+        (None, age) if sentry => pharmakos_proto::said!(
+            "{}, last seen {} ms ago and facing a way your side does not know,",
+            what,
+            age
+        ),
+        (None, 0) => what,
+        (None, age) => pharmakos_proto::said!("{}, last seen {} ms ago,", what, age),
+    }
+}
+
+/// `I0009`'s `{why}`: the grade the seat's snapshot shows the Stake at now,
+/// or that it shows none, so the longest of the three is read.
+#[must_use]
+pub(crate) const fn strip_priced_by(grade: Option<pharmakos_sim::holdfast::Grade>) -> &'static str {
+    use pharmakos_sim::holdfast::Grade;
+    match grade {
+        Some(Grade::Unkeyed) => {
+            "your snapshot shows it Unkeyed now, and the grade when the work starts sets the time"
+        }
+        Some(Grade::Vouched) => {
+            "your snapshot shows it Vouched now, and the grade when the work starts sets the time"
+        }
+        Some(Grade::Commissioned) => {
+            "your snapshot shows it Commissioned now, and the grade when the work starts sets the \
+             time"
+        }
+        None => "your side does not see it now, so this is the longest of the three grades' times",
     }
 }
 
@@ -1305,6 +1427,22 @@ pub fn arc_reset(facing: u8) -> Said {
 #[must_use]
 pub fn arc_no_until() -> Said {
     pharmakos_proto::said!("")
+}
+
+/// The arc warnings' `until` for a gun that is stripped (M6's `tamp2`): it
+/// runs its basic rote until it is mended, by the row of the route's step
+/// named, from 1, or by nothing this playbook does.
+#[must_use]
+pub fn arc_stripped(step: Option<usize>) -> Said {
+    match step {
+        Some(step) => pharmakos_proto::said!(
+            " (it was stripped, so it runs the basic rote until step {} mends it)",
+            step
+        ),
+        None => pharmakos_proto::said!(
+            " (it was stripped, so it runs the basic rote until a scan or a new install mends it)"
+        ),
+    }
 }
 
 /// The arc warnings' `until`: the Stake's Sentries run the rote they run
