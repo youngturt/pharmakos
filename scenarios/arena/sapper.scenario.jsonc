@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// An arena match-up (decisions-log item 344; scenarios/README.md): the
+// ladder's `sapper` rung (`docs/design/study.md`, section 6.4) against Easy.
+// Seat 0 is Easy; seat 1 plays Sapper, the doctrine
+// library/doctrines/sapper.jsonc: it builds, scouts, and in round 5 sends its
+// commander to strip an enemy Sentry it has seen. `gamectl arena` plays them
+// over a seed file, each seed with each seat's doctrine on each seat; the
+// result is development evidence, never proof, and nothing is tuned on it
+// (item 227, point 35).
+//
+// What a result depends on: Easy's mind (crates/operator), the two doctrines,
+// the template library (library/), the rules table and the seed file.
+{
+  "format": "pharmakos.scenario.v1",
+  "name": "sapper",
+  "summary": "Easy against Sapper, under the rules table's own 3 / 5 / 8 ladder to the default round limit: one rung of the shipped ladder, recorded.",
+
+  "map": {
+    "seed": "0x00000000ca5caded",
+    "generator": "skeleton"
+  },
+
+  "rules": "rules/rules.v1.json",
+
+  "seats": [
+    { "seat": 0, "kind": "builtin" },
+    { "seat": 1, "kind": "builtin", "doctrine": "library/doctrines/sapper.jsonc" }
+  ],
+
+  // The rules table's own 3 / 5 / 8 ladder: rounds past the third play the
+  // last length, and the match ends at the default round limit of six. A run
+  // on the file's own seed plays the three rounds listed.
+  "segments": [
+    { "index": 0, "length_ms": 180000, "note": "Round 1: 3 600 ticks." },
+    { "index": 1, "length_ms": 300000, "note": "Round 2: 6 000 ticks." },
+    { "index": 2, "length_ms": 480000, "note": "Round 3 and every round after it: 9 600 ticks." }
+  ],
+
+  "assertions": [
+    { "assert": "event_fired", "event": "plan_sealed", "seat": 1, "by_tick": 1,
+      "note": "Sapper sealed its own playbook." }
+  ]
+}

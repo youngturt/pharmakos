@@ -37,7 +37,8 @@
         "6, \"the network\": put the core and the Stake nearest it on your roll, joined by buried cable.",
         "7, \"arm the guns\": arm the guns at the core: the core's gun, running core.basic from the start, then core.stand_down once vouched, then core.armed in its place once you hold the alg it names; its autocannons, running autocannon.basic from the start, then autocannon.stand_down once vouched, then autocannon.armed in its place once you hold the alg it names; its mortars, running mortar.basic from the start, then mortar.stand_down once vouched, then mortar.armed in its place once you hold the alg it names. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.",
         "8, \"prove after own fire\": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1.",
-        "9, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign."
+        "9, \"countersign\": scan every Stake of yours where a bench stands: the commander's countersign.",
+        "10, \"clear doubt\": scan each Stake of yours in doubt that the route passes, which clears it, while a Stake of yours is in doubt."
       ]
     },
     {
@@ -94,6 +95,21 @@
         "2.3, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
         "2.4, \"tap vents\": tap a vent a beacon of yours covers.",
         "2.5, \"step out\": place a stepping stone toward ground further out.",
+        "3, \"the Spire\": queue the Resonance Spire at the core."
+      ]
+    },
+    {
+      "id": "sapper",
+      "title": "Sapper",
+      "note": "Builds and scouts for four rounds, then sends its commander to strip an enemy Sentry it has seen, once a match at most. Weakness: it guards nothing, so while its commander is away its own home is unwatched.",
+      "cards": [
+        "1, \"find them and build\": fund the cards below together, the one worth most for its time first.",
+        "1.1, \"look again\": place a Survey post beside the core.",
+        "1.2, \"cover seams\": place a Mine beacon on a seam no beacon of yours covers.",
+        "1.3, \"cover vents\": place a Build beacon on a vent no beacon of yours covers, a Generator first.",
+        "1.4, \"tap vents\": tap a vent a beacon of yours covers.",
+        "1.5, \"step out\": place a stepping stone toward ground further out.",
+        "2, \"strip a Sentry\": strip an enemy Sentry you have seen, an outpost's before a core's: it runs its basic rote until its own commander mends it, while the round is exactly 5.",
         "3, \"the Spire\": queue the Resonance Spire at the core."
       ]
     }

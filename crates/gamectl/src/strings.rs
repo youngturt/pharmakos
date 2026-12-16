@@ -470,6 +470,47 @@ pub fn operator_scan_refused(method: &str, code: &str, message: &str) -> String 
     )
 }
 
+/// A built-in seat's scans of its Stakes in doubt were not written: the
+/// gateway refused a call offering them, or answered one malformed (M6's
+/// `tamp3`).
+#[must_use]
+pub fn operator_doubt_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the scans of the Stakes in \
+         doubt, so the round went without them."
+    )
+}
+
+/// A built-in seat's own plan did not read as a playbook with a route, so no
+/// Stake in doubt was scanned on its way (M6's `tamp3`).
+#[must_use]
+pub fn operator_doubt_unread() -> String {
+    String::from(
+        "The round's own plan did not read as a playbook with a route, so its Stakes in doubt \
+         were not scanned.",
+    )
+}
+
+/// A built-in seat's own plan did not read as a playbook with a route, so its
+/// strip was not written (M6's `tamp3`).
+#[must_use]
+pub fn operator_strip_unread() -> String {
+    String::from(
+        "The round's own plan did not read as a playbook with a route, so no enemy Sentry was \
+         stripped.",
+    )
+}
+
+/// A built-in seat's strip was not written: the gateway refused a call
+/// offering it, or answered one malformed (M6's `tamp3`).
+#[must_use]
+pub fn operator_strip_refused(method: &str, code: &str, message: &str) -> String {
+    format!(
+        "The gateway refused {method} with {code} ({message}) for the strip of an enemy \
+         Sentry, so the round went without it."
+    )
+}
+
 /// A card of a built-in seat's doctrine reads the last Push's own fire, and
 /// the briefing did not tell it, the Push's record having dropped lines or
 /// having been read from a save that kept no count of it (format version 9

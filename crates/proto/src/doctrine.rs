@@ -25,16 +25,19 @@
 //!
 //! - **One of each engine play**: at most one card of each of
 //!   `raise_spire`, `raise_sentry`, `vouch`, `network`, `arm_guns`,
-//!   `underwrite` and `scan`, and one `raise_house` card a line, since the
-//!   engine raises one Spire and one Sentry at the core, writes one network,
-//!   arms the guns there once, pledges there once, scans once a round and
-//!   raises one House a line (M5's `study3`). A second would be a card that
-//!   never acts ([`DoctrineError::Twice`]).
-//! - **Only plays that offer candidates stand in a pool**: those eight offer
+//!   `underwrite` and `strip_sentry`, one `raise_house` card a line, one
+//!   `scan` card at the core or the benches and one at the Stakes in doubt,
+//!   since the engine raises one Spire and one Sentry at the core, writes one
+//!   network, arms the guns there once, pledges there once, countersigns once
+//!   a round, clears doubt once a round, strips one Sentry a round and raises
+//!   one House a line (M5's `study3`, M6's `tamp3`). A second would be a card
+//!   that never acts ([`DoctrineError::Twice`]).
+//! - **Only plays that offer candidates stand in a pool**: those nine offer
 //!   none to rank ([`DoctrineError::NotInAPool`]).
 //! - **Each play takes its own sites**: `raise_house` the core or the
-//!   quietest vouched Stake, `scan` the core or every bench, and every other
-//!   play that names a site the core ([`DoctrineError::SiteOff`]).
+//!   quietest vouched Stake, `scan` the core, every bench or the Stakes in
+//!   doubt, and every other play that names a site the core
+//!   ([`DoctrineError::SiteOff`]).
 //! - **A machine's rotes never fall in grade**, and list no rote twice: a
 //!   grade may be listed again, its later rote one that names an alg, which
 //!   is installed once the seat holds it ([`rote_at`]; M5's `study3`).
@@ -280,6 +283,8 @@ pub enum Reading {
     /// its own units and the assets of its own its blasts held, added (M5's
     /// `study3`).
     OwnFire(Compare),
+    /// A Stake of the seat's own is in doubt (M6's `tamp3`).
+    StakeInDoubt,
 }
 
 /// A licence a card may read (`gp.v1.Licence`): every value the schema
@@ -387,6 +392,8 @@ pub enum ScanSite {
     Core,
     /// Every Stake where a bench stands.
     Benches,
+    /// Every Stake in doubt that the round's route passes (M6's `tamp3`).
+    Doubted,
 }
 
 /// A comparison with a whole number, as `gp.v1.IntCompare` reads.
@@ -460,8 +467,12 @@ pub enum Play {
         /// The line it studies.
         line: Line,
     },
-    /// Scan Stakes where a bench stands (M5's `study3`).
+    /// Scan Stakes: where a bench stands (M5's `study3`), or in doubt (M6's
+    /// `tamp3`).
     Scan(ScanSite),
+    /// Strip an enemy Sentry the seat knows of, an outpost's before a
+    /// core's (M6's `tamp3`).
+    StripSentry,
 }
 
 /// A kind of gun with no arc that a doctrine arms (`gp.v1.StewardPlay.GunRotes`).
@@ -687,7 +698,8 @@ pub enum DoctrineError {
     /// than first.
     GunRotes(Place),
     /// A play naming a site it does not take: `raise_house` takes the core
-    /// or the quietest vouched Stake, `scan` the core or every bench, and
+    /// or the quietest vouched Stake, `scan` the core, every bench or the
+    /// Stakes in doubt, and
     /// every other play the core.
     SiteOff(Place),
     /// A `raise_house` card naming no line.
@@ -785,7 +797,8 @@ impl core::fmt::Display for DoctrineError {
             Self::SiteOff(at) => write!(
                 formatter,
                 "card {at} names a site its play does not take: a House is raised at the core \
-                 or the quietest vouched Stake, a scan is at the core or every bench, and \
+                 or the quietest vouched Stake, a scan is at the core, every bench or the \
+                 Stakes in doubt, and \
                  every other play is at the core"
             ),
             Self::HouseLine(at) => write!(
@@ -1061,6 +1074,8 @@ struct Seen {
     guns: Option<Place>,
     underwrite: Option<Place>,
     scan: Option<Place>,
+    doubted: Option<Place>,
+    strip: Option<Place>,
     houses: Vec<Line>,
 }
 
@@ -1081,7 +1096,9 @@ impl Seen {
             Play::Network => self.network.replace(place).is_some(),
             Play::Guns(_) => self.guns.replace(place).is_some(),
             Play::Underwrite => self.underwrite.replace(place).is_some(),
-            Play::Scan(_) => self.scan.replace(place).is_some(),
+            Play::Scan(ScanSite::Core | ScanSite::Benches) => self.scan.replace(place).is_some(),
+            Play::Scan(ScanSite::Doubted) => self.doubted.replace(place).is_some(),
+            Play::StripSentry => self.strip.replace(place).is_some(),
             Play::House { line, .. } => {
                 let twice = self.houses.contains(line);
                 self.houses.push(*line);
@@ -1177,6 +1194,7 @@ fn reading_of(
         Some(situation_reading::Reading::OwnFire(fire)) => {
             Ok(Reading::OwnFire(compare(fire.count.as_ref())?))
         }
+        Some(situation_reading::Reading::StakeInDoubt(_)) => Ok(Reading::StakeInDoubt),
     }
 }
 
@@ -1305,7 +1323,9 @@ fn wired(play: &gp::StewardPlay, place: Place) -> Result<Wired<'_>, DoctrineErro
         Some(Wire::Scan(scan)) => Wired::Engine(Play::Scan(match site_of(scan.site.as_ref())? {
             steward_play::site::Kind::Core => ScanSite::Core,
             steward_play::site::Kind::Benches => ScanSite::Benches,
+            steward_play::site::Kind::Doubted => ScanSite::Doubted,
             _ => return Err(DoctrineError::SiteOff(place)),
         })),
+        Some(Wire::StripSentry(_)) => Wired::Engine(Play::StripSentry),
     })
 }

@@ -701,7 +701,8 @@ commander at work the act, its `length` and `spent`). Hashed as blocks after the
 5's version), the event vocabulary, `library/**`, `holdfast.md`, `study.md`, the spec.
 
 **Measured** (`study.md` section 7): how often tampering pays and how often the commander dies doing
-it; how often a Stake falls in doubt, by cause; the share of route time spent scanning.
+it; how often a Stake falls in doubt, by cause; the share of route time spent scanning. First
+figures: decisions-log item 344 (6).
 
 ### 8.9 M7: each machine senses for itself (tag `v0.4.0-m7`)
 

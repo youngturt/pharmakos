@@ -211,6 +211,12 @@ message SituationReading {
     // count, or lost events), the card does not play, and the round says
     // why.
     OwnFire own_fire = 9;
+
+    // A Stake of the seat's own is in doubt (M6's `tamp3`; `study.md`,
+    // section 3.4), as its beacon list tells it
+    // (`gp.api.v1.BeaconSummary.in_doubt`): something marked it, and no scan
+    // of its own commander's has cleared it since.
+    StakeInDoubt stake_in_doubt = 10;
   }
 
   // Always true.
@@ -248,6 +254,9 @@ message SituationReading {
     // units and the assets of its own its blasts held, added.
     IntCompare count = 1;
   }
+
+  // True while any Stake of the seat's own is in doubt.
+  message StakeInDoubt {}
 }
 
 // One play: an engine word that adds steps to the round's route. One oneof,
@@ -340,9 +349,23 @@ message StewardPlay {
     // this Push, the commander's countersign, which sweeps the bench's
     // proof up as kept and adds the countersign's proof. Written only at a
     // Stake where a bench of the seat's stands, since a countersign adds
-    // proof only there; scanning a Stake in doubt arrives with doubt (M6).
-    // At most one card of a doctrine scans.
+    // proof only there, or, at the DOUBTED site (M6's `tamp3`), at a Stake
+    // in doubt, which the scan clears. At most one card of a doctrine scans
+    // at CORE or BENCHES, and at most one at DOUBTED.
     Scan scan = 15;
+
+    // Strip one enemy Sentry (M6's `tamp3`; `study.md`, section 3.5): the
+    // commander walks to it before the route's first step that takes it out of
+    // reach of where it stands, an enemy's home being most of a Push's walk
+    // away, and writes one `tamper` row, which returns it to its basic rote.
+    // Of the enemy Sentries the seat knows (`GetBriefingResponse.known_guns`)
+    // and could reach and strip within the Push, it is an outpost's before a
+    // core's, then the one nearest the seat's own core. A seat is never told
+    // which Stake a Sentry answers to, so the visit is to the nearest Stake of
+    // that enemy's the seat lists; a seat that knows of none writes nothing.
+    // Nothing is kept between rounds, so a card that means one strip a match
+    // reads one round (`round`). At most one card of a doctrine strips.
+    StripSentry strip_sentry = 16;
   }
 
   // A choice among a play's candidates, for a card outside a pool. Inside a
@@ -391,6 +414,15 @@ message StewardPlay {
       // Every Stake of the seat's own where a bench stands, in ascending
       // handle. `scan` only (M5's `study3`).
       BENCHES = 3;
+
+      // Every Stake of the seat's own in doubt that the round's route
+      // passes: one a step of it visits, or one within the commander's reach
+      // (`commander.interface_range_voxels`) of the straight line from where
+      // the commander stands to the first step, or from one step to the next,
+      // between places the file names. A Stake the route does not pass is left
+      // in doubt, since the walk there is the round's to weigh. `scan` only
+      // (M6's `tamp3`).
+      DOUBTED = 4;
     }
   }
 
@@ -408,10 +440,13 @@ message StewardPlay {
 
   // Scan Stakes.
   message Scan {
-    // Where: CORE (the core, while a bench stands there) or BENCHES.
-    // Required.
+    // Where: CORE (the core, while a bench stands there), BENCHES or
+    // DOUBTED. Required.
     Site site = 1;
   }
+
+  // Strip an enemy's Sentry.
+  message StripSentry {}
 
   // A Defend post beside the core.
   message GuardCore {}

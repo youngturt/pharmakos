@@ -40,9 +40,9 @@ use pharmakos_operator::easy::{
     NETWORK_CALLS, SENTRY_CALLS,
 };
 use pharmakos_operator::{
-    Drafting, Easy, FailedStones, GunsRound, HouseRound, LastWord, NetworkRound, OverTraffic,
-    PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown, Submitted,
-    SuretyRound, TapsUnread, Unarmed, Undrafted, Warning,
+    DoubtRound, Drafting, Easy, FailedStones, GunsRound, HouseRound, LastWord, NetworkRound,
+    OverTraffic, PushUnread, SENTRY_OFFSET_COLUMNS, SentryRound, StonesUnread, StoodDown,
+    StripRound, Submitted, SuretyRound, TapsUnread, Unarmed, Undrafted, Warning,
 };
 use pharmakos_proto::doctrine::{Gun, Line};
 use pharmakos_proto::json::{Json, read, write};
@@ -316,6 +316,11 @@ struct Script {
     /// `None`, as the gateway leaves it before the second round (M5's
     /// `study3`).
     own_fire: Option<(i64, i64)>,
+    /// The briefing's `known_guns`: each gun's owner, machine and place; left
+    /// out while empty, as the gateway leaves it (M6's `tamp3`).
+    known_guns: Vec<(u8, &'static str, [i32; 3])>,
+    /// The own beacons `list_beacons` tells in doubt, by id (M6's `tamp3`).
+    in_doubt: BTreeSet<String>,
     /// The briefing's `study`: each line's wire name, its steps held, its
     /// steps and the Stakes its benches stand at (M5's `study2`).
     study: Vec<(&'static str, i64, i64, Vec<&'static str>)>,
@@ -447,6 +452,8 @@ impl Script {
             radii: BTreeMap::new(),
             licences: Vec::new(),
             own_fire: None,
+            known_guns: Vec::new(),
+            in_doubt: BTreeSet::new(),
             study: Vec::new(),
             house_lines: BTreeMap::new(),
             lines: BTreeMap::new(),
@@ -788,6 +795,21 @@ impl Script {
                 ]),
             ));
         }
+        if !self.known_guns.is_empty() {
+            let guns = self
+                .known_guns
+                .iter()
+                .map(|(owner, machine, at)| {
+                    obj(vec![
+                        ("owner", Json::String(format!("seat.{owner}"))),
+                        ("machine", Json::String((*machine).to_owned())),
+                        ("at", voxel_json(*at)),
+                        ("sighting_age_ms", num(1_000)),
+                    ])
+                })
+                .collect();
+            briefing.push(("known_guns", Json::Array(guns)));
+        }
         if !self.study.is_empty() {
             let rows = self
                 .study
@@ -847,6 +869,9 @@ impl Script {
                         // out a default (M5's `study3`).
                         if self.build_beacons.contains(&beacon.id) {
                             row.push(("mandate", Json::String(String::from("build"))));
+                        }
+                        if self.in_doubt.contains(&beacon.id) {
+                            row.push(("in_doubt", Json::Bool(true)));
                         }
                         if let Some(lines) = self.house_lines.get(&beacon.id) {
                             row.push((
@@ -8108,6 +8133,107 @@ fn a_gun_whose_every_rote_is_locked_is_said() {
         "{}",
         played.why
     );
+}
+
+// ---------------------------------------------------------------------------
+// Doubt and the strip (M6's `tamp3`)
+// ---------------------------------------------------------------------------
+
+/// The Sapper the library ships.
+fn sapper() -> Steward {
+    let text = include_str!("../../../library/doctrines/sapper.jsonc");
+    let json: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let doctrine: pharmakos_proto::gp::v1::Doctrine =
+        pharmakos_proto::json::decode(&json.join("\n")).expect("the Sapper decodes");
+    Steward::of(&doctrine).expect("the Sapper is a doctrine")
+}
+
+/// A busy round `round` whose enemy has a Stake and a Sentry beside it the
+/// seat remembers.
+fn strippable(round: u32) -> Script {
+    let mut world = Script::busy(0);
+    world.round = round;
+    world.beacons.push(Beacon {
+        id: String::from("e_01"),
+        at: [60, 58, GROUND],
+        owner: 1,
+        core: false,
+        powered: true,
+        priority: "normal",
+    });
+    world.known_guns = vec![
+        (1, "core", [60, 58, GROUND]),
+        (1, "sentry", [60, 62, GROUND]),
+    ];
+    world
+}
+
+/// The Sapper strips in its one round, at the Sentry it remembers, and in no
+/// other; and Easy, told the same, never does.
+#[test]
+fn a_sapper_strips_the_sentry_it_remembers_once_a_match() {
+    let (script, played) = play_arm(strippable(5), sapper());
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(
+        played.strip,
+        StripRound::Written {
+            stake: String::from("e_01")
+        },
+        "{}",
+        played.why
+    );
+    let steps = appended_steps(&script.transcript, "strip_sentry");
+    let [step] = steps.as_slice() else {
+        panic!("one strip: {steps:?}");
+    };
+    assert!(compact(step).contains("STRIP_MACHINE"), "{step:?}");
+    assert!(played.why.contains("strip the Sentry"), "{}", played.why);
+
+    for round in [4, 6] {
+        let (script, played) = play_arm(strippable(round), sapper());
+        assert_eq!(played.strip, StripRound::NotWanted, "round {round}");
+        assert!(appended_steps(&script.transcript, "strip_sentry").is_empty());
+    }
+    let (_, easy) = play(strippable(5));
+    assert_eq!(easy.strip, StripRound::NotWanted, "Easy never tampers");
+}
+
+/// Easy's card reads doubt: with a Stake in doubt it looks for it along its
+/// route, and with none the card is false and asks for nothing. The script's
+/// plan is a template's own text with no patch applied, whose one place is a
+/// description, so its route is seen to pass nothing; the scans a real route
+/// writes are `crates/gamectl/tests/arena.rs`'s and the play's own tests'.
+#[test]
+fn easy_looks_for_doubt_on_its_way_only_while_a_stake_is_in_doubt() {
+    let mut world = guarded([-12, 0]);
+    world.in_doubt.insert(String::from("b_01"));
+    let (script, played) = play(world);
+    assert_eq!(played.submitted, Submitted::Own, "{}", played.why);
+    assert_eq!(
+        played.doubt,
+        DoubtRound::NotPassed {
+            stakes: vec![String::from("b_01")]
+        },
+        "{}",
+        played.why
+    );
+    assert!(appended_steps(&script.transcript, "clear_b_01").is_empty());
+    let (_, calm) = play(guarded([-12, 0]));
+    assert_eq!(calm.doubt, DoubtRound::NotWanted);
+}
+
+/// A known gun that does not read is a briefing that does not.
+#[test]
+fn a_known_gun_that_is_no_machine_is_refused() {
+    let mut world = strippable(5);
+    world.known_guns.push((1, "catapult", [1, 1, 1]));
+    let (_, played) = play_arm(world, sapper());
+    let refused = played.refused.expect("the round says why");
+    assert_eq!(refused.method, "get_briefing");
+    assert_eq!(refused.code, "MALFORMED");
 }
 
 // ---------------------------------------------------------------------------

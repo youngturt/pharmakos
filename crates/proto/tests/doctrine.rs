@@ -130,6 +130,13 @@ fn scan_card(kind: steward_play::site::Kind) -> StewardCard {
     }))
 }
 
+/// A `strip_sentry` card (M6's `tamp3`).
+fn strip_card() -> StewardCard {
+    play_card(steward_play::Play::StripSentry(
+        steward_play::StripSentry {},
+    ))
+}
+
 /// The judgement line, as the wire numbers it.
 fn judgement() -> i32 {
     pharmakos_proto::gp::v1::build_target::Line::Judgement.into()
@@ -532,12 +539,50 @@ fn changes() -> Vec<(&'static str, Change, DoctrineError)> {
             DoctrineError::Twice(at(10, None)),
         ),
         (
+            "a second scan of the Stakes in doubt",
+            |d| {
+                d.cards.push(scan_card(steward_play::site::Kind::Doubted));
+                d.cards.push(scan_card(steward_play::site::Kind::Doubted));
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "a second strip",
+            |d| {
+                d.cards.push(strip_card());
+                d.cards.push(strip_card());
+            },
+            DoctrineError::Twice(at(10, None)),
+        ),
+        (
+            "a House at the Stakes in doubt",
+            |d| {
+                d.cards
+                    .push(house_card(steward_play::site::Kind::Doubted, judgement()));
+            },
+            DoctrineError::SiteOff(at(9, None)),
+        ),
+        (
             "a House in a pool",
             |d| {
                 pool(card(d, 2))
                     .cards
                     .push(house_card(steward_play::site::Kind::Core, judgement()));
             },
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
+            "a scan of the Stakes in doubt in a pool",
+            |d| {
+                pool(card(d, 2))
+                    .cards
+                    .push(scan_card(steward_play::site::Kind::Doubted));
+            },
+            DoctrineError::NotInAPool(at(3, Some(3))),
+        ),
+        (
+            "a strip in a pool",
+            |d| pool(card(d, 2)).cards.push(strip_card()),
             DoctrineError::NotInAPool(at(3, Some(3))),
         ),
         (
@@ -793,6 +838,43 @@ fn a_house_a_scan_and_their_readings_are_taken() {
         )
     );
     assert_eq!(plays[2], (Reading::Always, Play::Scan(ScanSite::Benches)));
+}
+
+/// A countersign's scan and one at the Stakes in doubt stand in one doctrine,
+/// with a strip and the reading of doubt (M6's `tamp3`).
+#[test]
+fn a_scan_of_each_kind_and_a_strip_are_taken() {
+    use pharmakos_proto::doctrine::{Play, Reading, ScanSite};
+    let mut doctrine = good();
+    doctrine
+        .cards
+        .push(scan_card(steward_play::site::Kind::Benches));
+    let mut doubted = scan_card(steward_play::site::Kind::Doubted);
+    doubted.when = Some(pharmakos_proto::gp::v1::SituationReading {
+        reading: Some(situation_reading::Reading::StakeInDoubt(
+            situation_reading::StakeInDoubt {},
+        )),
+    });
+    doctrine.cards.push(doubted);
+    doctrine.cards.push(strip_card());
+    let checked = check(&doctrine).expect("each is taken once");
+    let plays: Vec<(Reading, Play)> = checked
+        .cards()
+        .iter()
+        .skip(8)
+        .map(|entry| match entry {
+            pharmakos_proto::doctrine::Entry::Play(card) => (card.when, card.play.clone()),
+            pharmakos_proto::doctrine::Entry::Pool { .. } => panic!("no pool stands last"),
+        })
+        .collect();
+    assert_eq!(
+        plays,
+        [
+            (Reading::Always, Play::Scan(ScanSite::Benches)),
+            (Reading::StakeInDoubt, Play::Scan(ScanSite::Doubted)),
+            (Reading::Always, Play::StripSentry),
+        ]
+    );
 }
 
 /// A Sentry's list holds exactly [`MAX_GRADE_ROTES`] rotes and is taken;

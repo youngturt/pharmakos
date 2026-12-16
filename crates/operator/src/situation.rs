@@ -99,6 +99,8 @@ pub(crate) struct Works {
     /// (`BeaconSummary.house_lines`): a House written and not yet raised, or
     /// fallen and to be raised again.
     pub(crate) house_lines: Vec<Line>,
+    /// True while it is in doubt (`BeaconSummary.in_doubt`, M6's `tamp3`).
+    pub(crate) in_doubt: bool,
 }
 
 impl Works {
@@ -141,6 +143,8 @@ impl Works {
         Ok(Works {
             building,
             house_lines,
+            in_doubt: bool_of(row, "in_doubt")
+                .map_err(|misread| misread.refused("list_beacons"))?,
         })
     }
 }
@@ -444,6 +448,9 @@ pub(crate) struct Situation {
     /// the first round, before any Push; `None` where the briefing does not
     /// tell it, so a card reading it does not play.
     pub(crate) own_fire: Option<i64>,
+    /// The enemy guns the briefing tells (`known_guns`, M6's `tamp3`), in
+    /// sight or remembered, the freshest first.
+    pub(crate) known_guns: Vec<KnownGun>,
     /// The seat's lines of study as the briefing tells them, in the
     /// briefing's order; a line it does not list is open, with no bench.
     pub(crate) study: Vec<Study>,
@@ -614,6 +621,7 @@ impl Situation {
         };
         let licences = read_licences(&briefing)?;
         let own_fire = read_own_fire(&briefing, round)?;
+        let known_guns = read_known_guns(&briefing)?;
         let study = read_study(&briefing)?;
 
         let beacons = read_beacons(wire, &own)?;
@@ -654,6 +662,7 @@ impl Situation {
             templates,
             licences,
             own_fire,
+            known_guns,
             study,
         })
     }
@@ -811,6 +820,63 @@ fn read_own_fire(briefing: &Json, round: u32) -> Result<Option<i64>, Refused> {
         .checked_add(blast_hits)
         .map(Some)
         .ok_or_else(|| malformed("get_briefing", "own-fire counts past the arithmetic"))
+}
+
+/// An enemy gun the briefing tells.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct KnownGun {
+    /// Whose it was when it was seen.
+    pub(crate) seat: u8,
+    /// What it is.
+    pub(crate) machine: KnownMachine,
+    /// Where it stands, or stood when it was last seen.
+    pub(crate) at: [i32; 3],
+}
+
+/// What a gun the briefing tells is, as far as a play reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum KnownMachine {
+    /// A core's own gun, which stands where the core does.
+    Core,
+    /// A Sentry.
+    Sentry,
+    /// An autocannon or a mortar, which no play reads.
+    Other,
+}
+
+/// The enemy guns the briefing tells (`known_guns`, M6's `tamp3`); none where
+/// it leaves them out, which is how it says the seat knows of none.
+///
+/// # Errors
+///
+/// `MALFORMED` for a gun with no place, an owner that is no seat or a machine
+/// this build does not name.
+fn read_known_guns(briefing: &Json) -> Result<Vec<KnownGun>, Refused> {
+    let misread = |misread: Misread| misread.refused("get_briefing");
+    array_of(briefing, "known_guns")
+        .map_err(misread)?
+        .iter()
+        .map(|gun| {
+            let at = gun
+                .get("at")
+                .ok_or_else(|| malformed("get_briefing", "a known gun with no place"))?;
+            Ok(KnownGun {
+                seat: seat_of("get_briefing", text_of(gun, "owner").map_err(misread)?)?,
+                machine: match text_of(gun, "machine").map_err(misread)? {
+                    "core" => KnownMachine::Core,
+                    "sentry" => KnownMachine::Sentry,
+                    "autocannon" | "mortar" => KnownMachine::Other,
+                    other => {
+                        return Err(malformed(
+                            "get_briefing",
+                            &format!("a known gun `{other}` that is no machine"),
+                        ));
+                    }
+                },
+                at: location_voxel(at).map_err(misread)?,
+            })
+        })
+        .collect()
 }
 
 /// The seat's lines of study as the briefing tells them (`study`, M5's
@@ -978,6 +1044,51 @@ struct Seen {
     /// The line of each Proving House of the seat's own, finished or going
     /// up (M5's `study3`; `ViewEntity.line`).
     houses: Vec<Line>,
+}
+
+#[cfg(test)]
+impl Situation {
+    /// A round of seat 0's for a play's own tests: its commander's place (a
+    /// view that did not complete for `None`), what it lists and what it
+    /// knows, and nothing else.
+    pub(crate) fn of_places(
+        commander: Option<[i32; 3]>,
+        beacons: Vec<Beacon>,
+        features: Vec<Feature>,
+        known_guns: Vec<KnownGun>,
+    ) -> Situation {
+        Situation {
+            seat: 0,
+            round: 5,
+            segment_ms: 480_000,
+            match_seed: String::new(),
+            map_size: [384, 384, 64],
+            beacons,
+            economy: Economy {
+                treasury: 0,
+                supply_kw: 0,
+                draw_kw: 0,
+            },
+            features,
+            view: commander.map(|at| Seen {
+                commander: Some(at),
+                enemies: Vec::new(),
+                own_spire: false,
+                standing_sentry: None,
+                own_structures: Vec::new(),
+                gun_areas: Vec::new(),
+                holds: Vec::new(),
+                underwritten: Vec::new(),
+                houses: Vec::new(),
+            }),
+            failed_steps: FailedSteps::Known(Vec::new()),
+            templates: Vec::new(),
+            licences: Vec::new(),
+            own_fire: None,
+            known_guns,
+            study: Vec::new(),
+        }
+    }
 }
 
 /// A gun with no arc of the seat's own that a complete view shows, finished

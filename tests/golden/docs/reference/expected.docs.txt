@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-174 messages. A field's name is the one the canonical form writes, which is
+176 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -851,6 +851,7 @@ gp.v1.SituationReading
   round                        7   gp.v1.SituationReading.RoundNumber
   house_stands                 8   gp.v1.SituationReading.HouseStands
   own_fire                     9   gp.v1.SituationReading.OwnFire
+  stake_in_doubt               10  gp.v1.SituationReading.StakeInDoubt
 
 gp.v1.SituationReading.Always
 
@@ -867,6 +868,8 @@ gp.v1.SituationReading.RoundNumber
   round                        1   gp.v1.IntCompare
 
 gp.v1.SituationReading.SightingsStale
+
+gp.v1.SituationReading.StakeInDoubt
 
 gp.v1.SituationReading.ThreatAtCore
 
@@ -920,6 +923,7 @@ gp.v1.StewardPlay
   underwrite                   13  gp.v1.StewardPlay.Underwrite
   raise_house                  14  gp.v1.StewardPlay.RaiseHouse
   scan                         15  gp.v1.StewardPlay.Scan
+  strip_sentry                 16  gp.v1.StewardPlay.StripSentry
 
 gp.v1.StewardPlay.ArmGuns
   site                         1   gp.v1.StewardPlay.Site
@@ -967,6 +971,8 @@ gp.v1.StewardPlay.Site
 
 gp.v1.StewardPlay.SteppingStone
   choose                       1   gp.v1.StewardPlay.Chooser
+
+gp.v1.StewardPlay.StripSentry
 
 gp.v1.StewardPlay.SurveyPost
 
@@ -1234,6 +1240,7 @@ gp.v1.StewardPlay.Site.Kind
   CORE                             1
   QUIETEST_VOUCHED                 2
   BENCHES                          3
+  DOUBTED                          4
 
 gp.v1.StewardPool.Order
   ORDER_UNSPECIFIED                0
@@ -1936,6 +1943,7 @@ easy  Easy
   7, "arm the guns": arm the guns at the core: the core's gun, running core.basic from the start, then core.stand_down once vouched, then core.armed in its place once you hold the alg it names; its autocannons, running autocannon.basic from the start, then autocannon.stand_down once vouched, then autocannon.armed in its place once you hold the alg it names; its mortars, running mortar.basic from the start, then mortar.stand_down once vouched, then mortar.armed in its place once you hold the alg it names. A kind whose rote may fire on your own units stands down while a way of yours runs inside one of its guns' danger area, the view tells no reach for one, or the Ledger warns that one fires on them.
   8, "prove after own fire": raise a Proving House on the judgement line at your quietest vouched Stake, the one enemies you see threaten least, while the times your own fire hit your own last Push are at least 1.
   9, "countersign": scan every Stake of yours where a bench stands: the commander's countersign.
+  10, "clear doubt": scan each Stake of yours in doubt that the route passes, which clears it, while a Stake of yours is in doubt.
 
 first.watch  First Watch
   Builds, guards its core, vouches for it and pledges it for the Stakes around it, and raids nobody. Weakness: an opponent that builds faster is never set back.
@@ -1980,4 +1988,15 @@ raider  Raider
   2.3, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
   2.4, "tap vents": tap a vent a beacon of yours covers.
   2.5, "step out": place a stepping stone toward ground further out.
+  3, "the Spire": queue the Resonance Spire at the core.
+
+sapper  Sapper
+  Builds and scouts for four rounds, then sends its commander to strip an enemy Sentry it has seen, once a match at most. Weakness: it guards nothing, so while its commander is away its own home is unwatched.
+  1, "find them and build": fund the cards below together, the one worth most for its time first.
+  1.1, "look again": place a Survey post beside the core.
+  1.2, "cover seams": place a Mine beacon on a seam no beacon of yours covers.
+  1.3, "cover vents": place a Build beacon on a vent no beacon of yours covers, a Generator first.
+  1.4, "tap vents": tap a vent a beacon of yours covers.
+  1.5, "step out": place a stepping stone toward ground further out.
+  2, "strip a Sentry": strip an enemy Sentry you have seen, an outpost's before a core's: it runs its basic rote until its own commander mends it, while the round is exactly 5.
   3, "the Spire": queue the Resonance Spire at the core.

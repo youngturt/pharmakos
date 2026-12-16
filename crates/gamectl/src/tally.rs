@@ -52,7 +52,9 @@
 //! friendly kills after one, and the share of Stakes commissioned), `study`,
 //! what M5 asks it to measure ([`study`]: the Proving Houses stood, the algs
 //! granted and the round of the first, proof and steps by line, clean books,
-//! countersigns, benches lost, challenges passed and own fire), and
+//! countersigns, benches lost, challenges passed and own fire), `tampering`,
+//! what M6 asks it to measure ([`tampering`]: strips done and broken, marks by
+//! cause, and scans with what they mended and the doubts they ended), and
 //! `counts`, one line for each round, seat and kind that occurred, with how
 //! often.
 //!
@@ -114,10 +116,12 @@ pub mod holdfast;
 pub mod network;
 pub mod shots;
 pub mod study;
+pub mod tampering;
 
 /// The tally's format name: v3 added `holdfast` (decisions-log item 264), v4
-/// `network` (item 274), and v5 adds `study` (item 332).
-pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v5";
+/// `network` (item 274), v5 `study` (item 332), and v6 adds `tampering` (item
+/// 344).
+pub const TALLY_FORMAT: &str = "pharmakos.match-tally.v6";
 
 /// The folder of a match's cache that holds its rounds' chains, and a
 /// chain's file name after its round: the gateway's own layout
@@ -194,6 +198,8 @@ pub struct Tally {
     pub network: network::Network,
     /// What M5 measures ([`study`]).
     pub study: study::Study,
+    /// What M6 measures ([`tampering`]).
+    pub tampering: tampering::Tampering,
     /// The counts, by round, then seat (everybody's last), then kind.
     pub counts: Vec<Count>,
 }
@@ -293,6 +299,7 @@ pub fn tally(root: &Path, dir: &Path) -> Result<Tally, Failure> {
             ticks_played(&played.segments)?,
         )?,
         study: study::study_of(&played.kept, config.seats, played.dropped)?,
+        tampering: tampering::tampering_of(&played.kept, config.seats, played.dropped)?,
         counts: counts_of(&played.events)?,
     })
 }
@@ -555,26 +562,15 @@ pub fn render(tally: &Tally) -> String {
     ] {
         let _ = writeln!(out, "  {}: {},", compact(&text(key)), compact(&value));
     }
-    let _ = writeln!(
-        out,
-        "  \"shots\": {},",
-        compact(&shots::render(&tally.shots))
-    );
-    let _ = writeln!(
-        out,
-        "  \"holdfast\": {},",
-        compact(&holdfast::render(&tally.holdfast))
-    );
-    let _ = writeln!(
-        out,
-        "  \"network\": {},",
-        compact(&network::render(&tally.network))
-    );
-    let _ = writeln!(
-        out,
-        "  \"study\": {},",
-        compact(&study::render(&tally.study))
-    );
+    for (key, value) in [
+        ("shots", shots::render(&tally.shots)),
+        ("holdfast", holdfast::render(&tally.holdfast)),
+        ("network", network::render(&tally.network)),
+        ("study", study::render(&tally.study)),
+        ("tampering", tampering::render(&tally.tampering)),
+    ] {
+        let _ = writeln!(out, "  {}: {},", compact(&text(key)), compact(&value));
+    }
     let lines: Vec<String> = tally
         .counts
         .iter()
@@ -674,6 +670,10 @@ mod tests {
                 seats: Vec::new(),
             },
             study: super::study::Study {
+                complete: true,
+                seats: Vec::new(),
+            },
+            tampering: super::tampering::Tampering {
                 complete: true,
                 seats: Vec::new(),
             },

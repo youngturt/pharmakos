@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What a seat has seen of its enemies' guns and Stakes' grades, for its
-//! verifier scope (M6's `tamp2`; `docs/design/study.md`, section 4).
+//! verifier scope (M6's `tamp2`; `docs/design/study.md`, section 4) and, the
+//! guns, for its briefing (`tamp3`).
 //!
 //! The Ledger warns a commander that works in an enemy gun's fire, and prices
 //! the strip of a whole Stake by its grade. Both are facts of another seat's,
@@ -28,8 +29,8 @@
 //! read for it: a gun the seat's own force took down is told again whenever
 //! its place is out of the seat's sight, since the sighting table keeps the
 //! last sight of a thing alive, records no ruin, and forgets one only when a
-//! Survey scout of the seat's re-checks its place (decisions-log item 343
-//! (8)).
+//! Survey scout of the seat's re-checks its place or the seat needs the room
+//! for a newer sighting (decisions-log item 343 (8)).
 //!
 //! **Never** the rote a gun runs, whether it is stripped, whether it is still
 //! going up, or its Stake's doubt: those are its own seat's (AGENTS.md
@@ -38,6 +39,7 @@
 use std::collections::BTreeMap;
 
 use pharmakos_proto::gp::v1::Voxel;
+use pharmakos_proto::json::Json;
 use pharmakos_proto::said;
 use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::AssetKind;
@@ -52,6 +54,36 @@ use crate::host::LiveVision;
 use crate::surface::Surface;
 use crate::surface::knowledge::{Remembered, beacon_of, core_beacon_of, sightings_of};
 use crate::view;
+
+/// One known gun as the briefing tells it.
+fn told_gun(gun: KnownGun) -> Result<Json, Error> {
+    let age = i32::try_from(gun.age_ms).map_err(|_| {
+        Error::internal(said!(
+            "a sighting {} ms old does not fit the wire's int32 age",
+            gun.age_ms
+        ))
+    })?;
+    let number = |value: i32| Json::Number(value.to_string());
+    Ok(Json::Object(vec![
+        (
+            String::from("owner"),
+            Json::String(crate::token::Subject::Seat(gun.owner).render()),
+        ),
+        (
+            String::from("machine"),
+            Json::String(gun.machine.wire_name().to_owned()),
+        ),
+        (
+            String::from("at"),
+            Json::Object(vec![
+                (String::from("x"), number(gun.at.x)),
+                (String::from("y"), number(gun.at.y)),
+                (String::from("z"), number(gun.at.z)),
+            ]),
+        ),
+        (String::from("sighting_age_ms"), number(age)),
+    ]))
+}
 
 impl Surface {
     /// Every enemy gun `seat` has seen (the module doc), live ones at an age
@@ -123,6 +155,28 @@ impl Surface {
             });
         }
         Ok(guns)
+    }
+
+    /// [`Surface::known_guns`] as the briefing tells them (`known_guns`, M6's
+    /// `tamp3`): the freshest first, then by owner, place and machine, with no
+    /// facing, which the view feed tells of a Sentry in sight.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::known_guns`], and [`crate::error::Code::Internal`] for
+    /// an age past the wire's `int32`.
+    pub(crate) fn told_guns(&self, seat: SeatId) -> Result<Vec<Json>, Error> {
+        let vision = LiveVision::of(self.host()?.world());
+        let mut guns = self.known_guns(seat, &vision)?;
+        guns.sort_unstable_by_key(|gun| {
+            (
+                gun.age_ms,
+                gun.owner.raw(),
+                (gun.at.x, gun.at.y, gun.at.z),
+                gun.machine,
+            )
+        });
+        guns.into_iter().map(told_gun).collect()
     }
 
     /// The grade in force at each enemy Stake in `seat`'s live vision, by the

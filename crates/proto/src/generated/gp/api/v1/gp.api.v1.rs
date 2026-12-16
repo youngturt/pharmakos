@@ -595,11 +595,43 @@ pub struct GetBriefingResponse {
     /// then be short.
     #[prost(message, optional, tag="17")]
     pub own_fire: ::core::option::Option<OwnFire>,
+    /// In a Lull only: every enemy gun the seat knows of, the freshest first
+    /// (M6's `tamp3`; `study.md`, section 4). It is the list the Ledger warns a
+    /// commander's work by, from the seat's OWN live vision and its OWN memory,
+    /// so a remembered gun may have moved hands or be gone. It never says what
+    /// rote a gun runs, whether it is stripped or whether its Stake is in
+    /// doubt: those are its own seat's. Left out while the seat knows of none.
+    #[prost(message, repeated, tag="18")]
+    pub known_guns: ::prost::alloc::vec::Vec<KnownGun>,
 }
 impl ::prost::Name for GetBriefingResponse {
 const NAME: &'static str = "GetBriefingResponse";
 const PACKAGE: &'static str = "gp.api.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.GetBriefingResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.GetBriefingResponse".into() }}
+/// An enemy gun as the calling seat last saw it
+/// (`GetBriefingResponse.known_guns`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KnownGun {
+    /// Whose it was when it was seen: "seat.1".
+    #[prost(string, tag="1")]
+    pub owner: ::prost::alloc::string::String,
+    /// What it is, as `gp.v1.Rote.machine` names one: "sentry", "autocannon",
+    /// "mortar", or "core" for the gun of that seat's core, whose place is the
+    /// core's.
+    #[prost(string, tag="2")]
+    pub machine: ::prost::alloc::string::String,
+    /// Where it stands, or stood when it was last seen.
+    #[prost(message, optional, tag="3")]
+    pub at: ::core::option::Option<super::super::v1::Voxel>,
+    /// Game milliseconds since the seat last saw it; 0 while it is in live
+    /// vision.
+    #[prost(int32, tag="4")]
+    pub sighting_age_ms: i32,
+}
+impl ::prost::Name for KnownGun {
+const NAME: &'static str = "KnownGun";
+const PACKAGE: &'static str = "gp.api.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.KnownGun".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.api.v1.KnownGun".into() }}
 /// The last Push's own fire (`GetBriefingResponse.own_fire`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OwnFire {
@@ -1210,6 +1242,12 @@ pub struct BeaconSummary {
     /// beacon. On the JSON-RPC wire lower case: "judgement", "kin".
     #[prost(enumeration="super::super::v1::build_target::Line", repeated, tag="17")]
     pub house_lines: ::prost::alloc::vec::Vec<i32>,
+    /// OWN beacons only: true while the Stake is in doubt (M6's `tamp3`;
+    /// docs/design/study.md, section 3.4): something marked it, and no scan of
+    /// its own commander's has cleared it since. False on another seat's beacon
+    /// whatever the truth there: a seat is never told another's doubt.
+    #[prost(bool, tag="18")]
+    pub in_doubt: bool,
 }
 impl ::prost::Name for BeaconSummary {
 const NAME: &'static str = "BeaconSummary";

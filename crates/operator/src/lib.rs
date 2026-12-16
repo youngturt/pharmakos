@@ -97,6 +97,7 @@ mod sentry;
 mod site;
 mod situation;
 mod surety;
+mod tamper;
 mod tuning;
 
 pub use compose::START_HERE_WHY;
@@ -160,6 +161,7 @@ pub use sentry::{
 };
 pub use situation::PushUnread;
 pub use surety::SuretyRound;
+pub use tamper::{DoubtRound, StripRound};
 pub use tuning::RulesError;
 pub use wire::{Call, Refused};
 

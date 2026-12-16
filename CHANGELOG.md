@@ -38,6 +38,14 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **The Ledger reads a stripped gun as it really fires** (decisions-log item 343). A gun of yours
   that an enemy stripped runs its basic rote, so the arc warnings now read it that way until a
   row of your route mends it, and on what it may run from then on.
+- **Easy scans a Stake an enemy touched, when its route passes it** (decisions-log item 344). It
+  makes no detour, and its notes name the Stakes it leaves in doubt. Easy itself never strips.
+- **A new opponent: Sapper** (decisions-log item 344). It builds and scouts for four rounds, then in
+  round 5 sends its commander to strip a Sentry of yours it has seen. It guards nothing, so while its
+  commander is away its home is unwatched.
+- **Your own doctrine can tamper and scan for doubt** (decisions-log item 344). A Steward's card can
+  now read "a Stake of yours is in doubt", scan the ones its route passes, and strip an enemy Sentry
+  you have seen.
 - **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
   dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
   guns once they arm. So raising a beacon can darken a lower one to make room for its guns even
@@ -57,6 +65,16 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
   not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
   before upgrading.
+
+### For programs and testing
+
+- **What the gateway tells a program of tampering** (decisions-log item 344): the beacon list says
+  which of the seat's own Stakes are in doubt (`in_doubt`), and the briefing, in a Lull, the enemy
+  guns the seat knows of, each with its owner, kind, place and the sighting's age (`known_guns`).
+- **Tampering counted** (experimental; decisions-log item 344): `gamectl match tally`
+  (`pharmakos.match-tally.v6`) and each match of `gamectl arena --format json`
+  (`pharmakos.arena-result.v4`) count each seat's strips, the marks against it, its scans and the
+  doubts they cleared (`tampering`).
 
 ## 0.4.0-m5
 

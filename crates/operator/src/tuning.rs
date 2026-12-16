@@ -161,6 +161,10 @@ pub(crate) struct Tuning {
     pub(crate) house_cost_dollars: i64,
     /// `structures.proving_house.draw_kw`: what it draws once it stands.
     pub(crate) house_draw_kw: i64,
+    /// `commander.interface_range_voxels`: how far from a Stake the
+    /// commander may work on it, which bounds what a route passes
+    /// ([`crate::tamper`]).
+    pub(crate) interface_range_voxels: u16,
     /// `structures.sentry.weapon.range_voxels`: how far its gun reaches,
     /// which bounds what Easy reads of its arc ([`crate::sentry`]).
     pub(crate) sentry_range_voxels: i64,
@@ -509,7 +513,41 @@ impl SpireRows {
     }
 }
 
+/// How near its target a commander works, in voxels: zero means the row is
+/// missing, and one past a `u16` is no reach on any map.
+fn reach(commander: &Commander) -> Result<u16, RulesError> {
+    let voxels = u16::try_from(commander.interface_range_voxels).map_err(|error| {
+        RulesError(format!(
+            "`commander.interface_range_voxels` is past a u16: {error}"
+        ))
+    })?;
+    if voxels == 0 {
+        return Err(RulesError(String::from(
+            "the rules text has no `commander.interface_range_voxels` row",
+        )));
+    }
+    Ok(voxels)
+}
+
+/// Zero (or, for a time, below it) where zero means nothing is a missing row.
+fn refuse_zeros(rows: &[(&str, i64)]) -> Result<(), RulesError> {
+    match rows.iter().find(|(_, value)| *value <= 0) {
+        Some((row, _)) => Err(RulesError(format!("the rules text has no `{row}` row"))),
+        None => Ok(()),
+    }
+}
+
 impl Tuning {
+    /// The least time a commander takes to walk `voxels` along one axis, game
+    /// milliseconds: every step at the cheapest cost. A floor, never an
+    /// estimate; `None` for a figure that does not fit.
+    pub(crate) fn least_walk_ms(&self, voxels: i64) -> Option<i64> {
+        voxels
+            .checked_mul(self.step_cost_min)?
+            .checked_mul(1_000)?
+            .checked_div(self.commander_cost_per_second)
+    }
+
     /// Read the rows from the rules text.
     ///
     /// # Errors
@@ -538,6 +576,7 @@ impl Tuning {
         let locomotion = table.locomotion.ok_or_else(|| missing("locomotion"))?;
         let commander = table.commander.ok_or_else(|| missing("commander"))?;
         let (step_cost_min, commander_cost_per_second) = walking(&locomotion, &commander)?;
+        let interface_range_voxels = reach(&commander)?;
         let threats = Threats::read(&units, &structures)?;
         let build_drone = units
             .build_drone
@@ -555,8 +594,7 @@ impl Tuning {
             .proving_house
             .ok_or_else(|| missing("structures.proving_house"))?;
         let rates = Times::read(&times, table.tamper.as_ref())?;
-        // Zero (or, for a time, below it) where zero means nothing: refused.
-        for (row, value) in [
+        refuse_zeros(&[
             (
                 "beacon.sphere_radius_voxels",
                 i64::from(beacon.sphere_radius_voxels),
@@ -574,11 +612,7 @@ impl Tuning {
                 "structures.sentry.weapon.range_voxels",
                 i64::from(sentry_range),
             ),
-        ] {
-            if value <= 0 {
-                return Err(missing(row));
-            }
-        }
+        ])?;
         let (tap_cost_dollars, vent_cost_dollars, guard_cost_dollars, survey_cost_dollars) =
             route_prices(
                 generator_row.cost_dollars,
@@ -613,6 +647,7 @@ impl Tuning {
             sentry_range_voxels: i64::from(sentry_range),
             house_cost_dollars: i64::from(house_row.cost_dollars),
             house_draw_kw: i64::from(house_row.draw_kw),
+            interface_range_voxels,
             walk_allowance_ms: walk_allowance_ms(locomotion.repath_cap_per_tick)?,
             step_cost_min,
             commander_cost_per_second,

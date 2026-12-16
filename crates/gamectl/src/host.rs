@@ -585,10 +585,43 @@ fn study_said(played: &Played) -> Vec<String> {
             | pharmakos_operator::ScanRound::Withdrawn { .. }
             | pharmakos_operator::ScanRound::Written { .. } => None,
         };
+    let doubt =
+        match &played.doubt {
+            pharmakos_operator::DoubtRound::Refused(refused) => Some(
+                strings::operator_doubt_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::DoubtRound::Unread => Some(strings::operator_doubt_unread()),
+            pharmakos_operator::DoubtRound::NotWanted
+            | pharmakos_operator::DoubtRound::NoneInDoubt
+            | pharmakos_operator::DoubtRound::Countersigned
+            | pharmakos_operator::DoubtRound::NotPassed { .. }
+            | pharmakos_operator::DoubtRound::NotSealed
+            | pharmakos_operator::DoubtRound::Withdrawn { .. }
+            | pharmakos_operator::DoubtRound::Written { .. } => None,
+        };
+    let strip =
+        match &played.strip {
+            pharmakos_operator::StripRound::Refused(refused) => Some(
+                strings::operator_strip_refused(&refused.method, &refused.code, &refused.message),
+            ),
+            pharmakos_operator::StripRound::Unread => Some(strings::operator_strip_unread()),
+            pharmakos_operator::StripRound::NotWanted
+            | pharmakos_operator::StripRound::NoneSeen
+            | pharmakos_operator::StripRound::TooFar
+            | pharmakos_operator::StripRound::NotSealed
+            | pharmakos_operator::StripRound::Withdrawn { .. }
+            | pharmakos_operator::StripRound::Written { .. } => None,
+        };
     let own_fire = played
         .own_fire_untold
         .then(strings::operator_own_fire_untold);
-    house.into_iter().chain(scan).chain(own_fire).collect()
+    house
+        .into_iter()
+        .chain(scan)
+        .chain(doubt)
+        .chain(strip)
+        .chain(own_fire)
+        .collect()
 }
 
 /// What became of the round's guns at the core, when it is worth saying: a
@@ -1047,6 +1080,8 @@ mod tests {
             unarmed: Vec::new(),
             house: pharmakos_operator::HouseRound::NotWanted,
             scan: pharmakos_operator::ScanRound::NotWanted,
+            doubt: pharmakos_operator::DoubtRound::NotWanted,
+            strip: pharmakos_operator::StripRound::NotWanted,
             own_fire_untold: false,
         }
     }

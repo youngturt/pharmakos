@@ -54,7 +54,7 @@
 //! # The result
 //!
 //! `--format text` (the default) is for a person; `--format json` is one
-//! document, `pharmakos.arena-result.v3`, a match per line. Two numberings
+//! document, `pharmakos.arena-result.v4`, a match per line. Two numberings
 //! run through it and each key says which it counts in: `contestant_by_seat`
 //! holds, at each seat's index, the contestant that sat there;
 //! `winning_contestants` and the standings count in contestants; `winners`,
@@ -80,11 +80,13 @@ use crate::strings;
 use crate::tally::holdfast::{self, Holdfast};
 use crate::tally::shots::{self, Shots};
 use crate::tally::study::{self, Study};
+use crate::tally::tampering::{self, Tampering};
 
 /// The value of the result's `format` key. A new shape is a new string: v3
 /// adds each match's `shots`, `holdfast` and `study`, the measures
-/// `gamectl match tally` counts (decisions-log item 332).
-pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v3";
+/// `gamectl match tally` counts (decisions-log item 332), and v4 `tampering`
+/// (item 344).
+pub const RESULT_FORMAT: &str = "pharmakos.arena-result.v4";
 
 /// What a contestant plays.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -165,6 +167,8 @@ pub struct MatchResult {
     pub holdfast: Holdfast,
     /// What M5 measures, by seat ([`crate::tally::study`]).
     pub study: Study,
+    /// What M6 measures, by seat ([`crate::tally::tampering`]).
+    pub tampering: Tampering,
 }
 
 /// One contestant's counts over every match.
@@ -445,6 +449,7 @@ fn play_one(
     let shots = shots::shots_of(&played.kept, seats)?;
     let holdfast = holdfast::holdfast_of(&played.kept, seats, ending.rounds, played.dropped)?;
     let study = study::study_of(&played.kept, seats, played.dropped)?;
+    let tampering = tampering::tampering_of(&played.kept, seats, played.dropped)?;
     Ok(One {
         rules_hash: crate::verify::hex(&played.rules_hash.to_be_bytes()),
         fingerprints: played.fingerprints,
@@ -459,6 +464,7 @@ fn play_one(
             shots,
             holdfast,
             study,
+            tampering,
         },
     })
 }
@@ -555,10 +561,14 @@ fn match_json(played: &MatchResult) -> Json {
         (String::from("shots"), shots::render(&played.shots)),
         (String::from("holdfast"), holdfast::render(&played.holdfast)),
         (String::from("study"), study::render(&played.study)),
+        (
+            String::from("tampering"),
+            tampering::render(&played.tampering),
+        ),
     ])
 }
 
-/// The result as one JSON document, `pharmakos.arena-result.v3`: the header
+/// The result as one JSON document, `pharmakos.arena-result.v4`: the header
 /// keys, a contestant per line, a match per line and a standing per line, LF
 /// endings and a trailing newline, so a golden of it diffs match by match.
 ///
@@ -697,6 +707,77 @@ fn contestant_text(result: &ArenaResult, index: usize, contestant: &Contestant) 
     }
 }
 
+/// One match's line of the result for a person.
+fn match_text(played: &MatchResult) -> String {
+    let winners: Vec<String> = played
+        .winning_contestants
+        .iter()
+        .map(|index| named(*index))
+        .collect();
+    let launched: Vec<String> = played
+        .launches
+        .iter()
+        .enumerate()
+        .map(|(seat, per_round)| format!("seat {seat} {}", listed_of(per_round)))
+        .collect();
+    let audited: Vec<String> = played
+        .ending
+        .audit
+        .iter()
+        .map(|line| {
+            format!(
+                "seat {} held {} destroyed {} lost {} beacon(s)",
+                line.seat, line.held, line.destroyed, line.beacons_lost
+            )
+        })
+        .collect();
+    let first_algs: Vec<String> = played
+        .study
+        .seats
+        .iter()
+        .map(|seat| match seat.first_alg_round() {
+            Some(round) => format!("seat {} round {round}", seat.seat),
+            None => format!("seat {} none", seat.seat),
+        })
+        .collect();
+    let strips: Vec<String> = played
+        .tampering
+        .seats
+        .iter()
+        .map(|seat| {
+            format!(
+                "seat {} {} machine(s) {} Stake(s) {} broken",
+                seat.seat, seat.machines_stripped, seat.stakes_stripped, seat.strips_broken
+            )
+        })
+        .collect();
+    format!(
+        "  {}  rotation {}, the seats holding contestants {}: {} after {} round(s), tick {}, \
+         won by {}; launches by round {}; hunts never launched by seat {}; the audit: {}; \
+         the first alg: {}; strips: {}",
+        seeds::spell(played.seed),
+        played.rotation,
+        listed_of(&played.contestant_by_seat),
+        played.ending.reason,
+        played.ending.rounds,
+        played.ending.end_tick,
+        if winners.is_empty() {
+            String::from("nobody")
+        } else {
+            winners.join(" and ")
+        },
+        launched.join(", "),
+        listed_of(&played.hunts_unlaunched),
+        if audited.is_empty() {
+            String::from("no seat")
+        } else {
+            audited.join(", ")
+        },
+        first_algs.join(", "),
+        strips.join(", ")
+    )
+}
+
 /// The result for a person: the contestants, a line per match and a line per
 /// standing.
 #[must_use]
@@ -720,62 +801,7 @@ pub fn render_text(result: &ArenaResult) -> String {
         );
     }
     for played in &result.matches {
-        let winners: Vec<String> = played
-            .winning_contestants
-            .iter()
-            .map(|index| named(*index))
-            .collect();
-        let launched: Vec<String> = played
-            .launches
-            .iter()
-            .enumerate()
-            .map(|(seat, per_round)| format!("seat {seat} {}", listed_of(per_round)))
-            .collect();
-        let audited: Vec<String> = played
-            .ending
-            .audit
-            .iter()
-            .map(|line| {
-                format!(
-                    "seat {} held {} destroyed {} lost {} beacon(s)",
-                    line.seat, line.held, line.destroyed, line.beacons_lost
-                )
-            })
-            .collect();
-        let first_algs: Vec<String> = played
-            .study
-            .seats
-            .iter()
-            .map(|seat| match seat.first_alg_round() {
-                Some(round) => format!("seat {} round {round}", seat.seat),
-                None => format!("seat {} none", seat.seat),
-            })
-            .collect();
-        let _ = writeln!(
-            out,
-            "  {}  rotation {}, the seats holding contestants {}: {} after {} round(s), tick {}, \
-             won by {}; launches by round {}; hunts never launched by seat {}; the audit: {}; \
-             the first alg: {}",
-            seeds::spell(played.seed),
-            played.rotation,
-            listed_of(&played.contestant_by_seat),
-            played.ending.reason,
-            played.ending.rounds,
-            played.ending.end_tick,
-            if winners.is_empty() {
-                String::from("nobody")
-            } else {
-                winners.join(" and ")
-            },
-            launched.join(", "),
-            listed_of(&played.hunts_unlaunched),
-            if audited.is_empty() {
-                String::from("no seat")
-            } else {
-                audited.join(", ")
-            },
-            first_algs.join(", ")
-        );
+        let _ = writeln!(out, "{}", match_text(played));
     }
     let standings: Vec<String> = result
         .standings
@@ -852,6 +878,10 @@ mod tests {
                 stakes: Vec::new(),
             },
             study: crate::tally::study::Study {
+                complete: true,
+                seats: Vec::new(),
+            },
+            tampering: crate::tally::tampering::Tampering {
                 complete: true,
                 seats: Vec::new(),
             },
@@ -996,7 +1026,7 @@ mod tests {
         };
         let json = render_json(&result).expect("json");
         assert!(
-            json.contains("\"format\": \"pharmakos.arena-result.v3\""),
+            json.contains("\"format\": \"pharmakos.arena-result.v4\""),
             "{json}"
         );
         assert!(
@@ -1021,6 +1051,7 @@ mod tests {
         assert!(text.contains("plan fingerprint 1122334455667788"), "{text}");
         assert!(text.contains("the seats holding contestants 1/0"), "{text}");
         assert!(text.contains("win_rate_percent 50"), "{text}");
+        assert!(text.contains("strips: "), "{text}");
         assert!(!text.contains("operator"), "{text}");
 
         let with_easy = ArenaResult {

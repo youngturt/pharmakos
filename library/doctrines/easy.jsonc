@@ -29,9 +29,12 @@
 // listed twice takes the last rote the seat may install). Card 8 raises a
 // Proving House on the judgement line at its quietest vouched Stake once its
 // own fire has hit its own in the last Push. Card 9 scans every Stake where
-// a bench of its stands, to countersign the book there. A card's place
+// a bench of its stands, to countersign the book there. Card 10 scans each
+// Stake of its own in doubt that its route passes, which clears the doubt;
+// it never walks out of its way for one, and never tampers. A card's place
 // orders only what the round funds: the guns', the network's, the pledge's
-// and the scans' steps always come last, in that order, and the House's
+// and the countersigns' steps always come last, in that order, the scans of
+// Stakes in doubt go in where the route passes them, and the House's comes
 // after them, at a second seal once they have sealed (a House at the core
 // at the route's start, behind the guns' step when that stands first); the
 // pledge is written only in a round after the vouch is on the core's record.
@@ -95,6 +98,7 @@
       "site": {"kind": "QUIETEST_VOUCHED"},
       "line": "JUDGEMENT"
     }}},
-    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}},
+    {"label": "clear doubt", "when": {"stake_in_doubt": {}}, "play": {"scan": {"site": {"kind": "DOUBTED"}}}}
   ]
 }

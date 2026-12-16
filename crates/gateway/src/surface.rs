@@ -7386,17 +7386,13 @@ mod tests {
         assert_eq!(unseen.enemy_grade("e_01"), None);
     }
 
-    /// M6's `tamp2`, from memory: a remembered Sentry is told where it was
-    /// last seen, at its age and with no facing, whatever has become of it,
-    /// for the structure table holds none here; a remembered core has its
-    /// gun, and no grade; a remembered machine that is no gun is not told;
-    /// and one remembered at a place in sight now, where nothing stands, is
-    /// not told from memory.
-    #[test]
-    fn the_verifier_scope_carries_the_enemy_guns_the_seat_remembers() {
+    /// A fogged match in which seat 0 remembers, of seat 1's, its core, a
+    /// Sentry four voxels east of it, a Generator there and a Mortar beside
+    /// seat 0's own core, where none stands: the match, and where the core and
+    /// the Sentry were.
+    fn remembering_guns() -> (Surface, [pharmakos_proto::gp::v1::Voxel; 2]) {
         use pharmakos_sim::knowledge::{AssetId, AssetKind};
         use pharmakos_sim::math::fixed::Fx;
-        use pharmakos_sim::rote::Machine;
         use pharmakos_sim::tables::{BeaconId, StructureId, StructureKind};
         let far = std::cell::Cell::new(None);
         let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
@@ -7459,6 +7455,20 @@ mod tests {
             }
         });
         let (core_at, sentry_at) = far.get().expect("the fixture ran");
+        (surface, [core_at, sentry_at])
+    }
+
+    /// M6's `tamp2`, from memory: a remembered Sentry is told where it was
+    /// last seen, at its age and with no facing, whatever has become of it,
+    /// for the structure table holds none here; a remembered core has its
+    /// gun, and no grade; a remembered machine that is no gun is not told;
+    /// and one remembered at a place in sight now, where nothing stands, is
+    /// not told from memory.
+    #[test]
+    fn the_verifier_scope_carries_the_enemy_guns_the_seat_remembers() {
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::StructureKind;
+        let (surface, [core_at, sentry_at]) = remembering_guns();
         let scope = surface.verifier_scope(SeatId::new(0)).expect("a scope");
         let age_ms = scope
             .sightings()
@@ -7493,6 +7503,56 @@ mod tests {
             scope,
             "a resume remembers the same"
         );
+    }
+
+    /// M6's `tamp3`: the briefing tells a seat the enemy guns it remembers, the
+    /// Ledger's own list, in a Lull; not in a Push; and another seat's briefing
+    /// says nothing of them.
+    #[test]
+    fn the_briefing_tells_the_guns_a_seat_remembers_to_it_alone_in_a_lull() {
+        let (mut surface, [core_at, sentry_at]) = remembering_guns();
+        let [ours, theirs] = [0, 1].map(|seat| seat_token(&mut surface, seat));
+        let told = |surface: &mut Surface, token: &Token| {
+            result(&surface.call(Some(token), &request("get_briefing", "{}"), &Blind))
+                .get("known_guns")
+                .cloned()
+        };
+        let Some(Json::Array(guns)) = told(&mut surface, &ours) else {
+            panic!("seat 0 is told");
+        };
+        let shown: Vec<(Option<&Json>, Option<&Json>, Option<&Json>)> = guns
+            .iter()
+            .map(|gun| (gun.get("owner"), gun.get("machine"), gun.get("at")))
+            .collect();
+        let word = |text: &str| Json::String(text.to_owned());
+        let [core_json, sentry_json] = [core_at, sentry_at].map(|at| {
+            pharmakos_proto::json::read(&format!(
+                r#"{{"x": {}, "y": {}, "z": {}}}"#,
+                at.x, at.y, at.z
+            ))
+            .expect("a place")
+        });
+        let owner = word("seat.1");
+        assert_eq!(
+            shown,
+            [
+                (Some(&owner), Some(&word("core")), Some(&core_json)),
+                (Some(&owner), Some(&word("sentry")), Some(&sentry_json)),
+            ]
+        );
+        for gun in &guns {
+            let typed: pharmakos_proto::gp::api::v1::KnownGun =
+                pharmakos_proto::json::decode_json(gun).expect("the schema's KnownGun");
+            assert_eq!(typed.owner, "seat.1");
+            assert!(
+                typed.at.is_some() && typed.sighting_age_ms >= 0,
+                "{typed:?}"
+            );
+        }
+        assert_eq!(told(&mut surface, &theirs), None, "seat 1 remembers none");
+
+        assert!(surface.begin_push().expect("the Push begins"));
+        assert_eq!(told(&mut surface, &ours), None, "no orders to write");
     }
 
     /// M6's `tamp2`, under the fog: a Sentry of seat 1's that stands in seat

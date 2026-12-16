@@ -956,9 +956,10 @@ pub mod press_row {
         /// the seat's commander looks into its own Stake's key-core and machines.
         /// Only the beacon's own seat scans it. It takes the rules table's
         /// `scan.base_ms`, and `scan.per_stripped_ms` more for each machine it has
-        /// to mend, fixed at its first tick; the Ledger prices the base, since it
-        /// cannot see what the scan will find. Every stripped machine there runs
-        /// its Stake's install again, a doubt ends, and the seat is told what was
+        /// to mend, fixed at its first tick; the Ledger prices the base, since what
+        /// the scan will find is settled when the commander stands there. Every
+        /// stripped machine there runs its Stake's install again, a doubt ends, and
+        /// the seat is told what was
         /// found (M6's `tamp1`). A scan that found something or ended a doubt
         /// restarts the Stake's run. One that did neither leaves the run alone,
         /// and at a Stake that is online (standing, lit, Vouched or
@@ -3954,7 +3955,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPool".into() }f
 /// playbook predicate means, it is that predicate, with its name and words.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SituationReading {
-    #[prost(oneof="situation_reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof="situation_reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub reading: ::core::option::Option<situation_reading::Reading>,
 }
 /// Nested message and enum types in `SituationReading`.
@@ -4030,6 +4031,14 @@ impl ::prost::Name for OwnFire {
 const NAME: &'static str = "OwnFire";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.OwnFire".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.OwnFire".into() }}
+    /// True while any Stake of the seat's own is in doubt.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct StakeInDoubt {
+    }
+impl ::prost::Name for StakeInDoubt {
+const NAME: &'static str = "StakeInDoubt";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.StakeInDoubt".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.SituationReading.StakeInDoubt".into() }}
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Reading {
         /// Always true: the card is gated only by its play's own preconditions.
@@ -4076,6 +4085,12 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading.OwnFi
         /// why.
         #[prost(message, tag="9")]
         OwnFire(OwnFire),
+        /// A Stake of the seat's own is in doubt (M6's `tamp3`; `study.md`,
+        /// section 3.4), as its beacon list tells it
+        /// (`gp.api.v1.BeaconSummary.in_doubt`): something marked it, and no scan
+        /// of its own commander's has cleared it since.
+        #[prost(message, tag="10")]
+        StakeInDoubt(StakeInDoubt),
     }
 }
 impl ::prost::Name for SituationReading {
@@ -4087,7 +4102,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.SituationReading".into
 /// "A play knows when it has nothing to do").
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StewardPlay {
-    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof="steward_play::Play", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16")]
     pub play: ::core::option::Option<steward_play::Play>,
 }
 /// Nested message and enum types in `StewardPlay`.
@@ -4171,6 +4186,14 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
             /// Every Stake of the seat's own where a bench stands, in ascending
             /// handle. `scan` only (M5's `study3`).
             Benches = 3,
+            /// Every Stake of the seat's own in doubt that the round's route
+            /// passes: one a step of it visits, or one within the commander's reach
+            /// (`commander.interface_range_voxels`) of the straight line from where
+            /// the commander stands to the first step, or from one step to the next,
+            /// between places the file names. A Stake the route does not pass is left
+            /// in doubt, since the walk there is the round's to weigh. `scan` only
+            /// (M6's `tamp3`).
+            Doubted = 4,
         }
         impl Kind {
             /// String value of the enum field names used in the ProtoBuf definition.
@@ -4183,6 +4206,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
                     Self::Core => "CORE",
                     Self::QuietestVouched => "QUIETEST_VOUCHED",
                     Self::Benches => "BENCHES",
+                    Self::Doubted => "DOUBTED",
                 }
             }
             /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4192,6 +4216,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Chooser".i
                     "CORE" => Some(Self::Core),
                     "QUIETEST_VOUCHED" => Some(Self::QuietestVouched),
                     "BENCHES" => Some(Self::Benches),
+                    "DOUBTED" => Some(Self::Doubted),
                     _ => None,
                 }
             }
@@ -4226,8 +4251,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.RaiseHouse
     /// Scan Stakes.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Scan {
-        /// Where: CORE (the core, while a bench stands there) or BENCHES.
-        /// Required.
+        /// Where: CORE (the core, while a bench stands there), BENCHES or
+        /// DOUBTED. Required.
         #[prost(message, optional, tag="1")]
         pub site: ::core::option::Option<Site>,
     }
@@ -4235,6 +4260,14 @@ impl ::prost::Name for Scan {
 const NAME: &'static str = "Scan";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Scan".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.Scan".into() }}
+    /// Strip an enemy's Sentry.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct StripSentry {
+    }
+impl ::prost::Name for StripSentry {
+const NAME: &'static str = "StripSentry";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.StripSentry".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.StewardPlay.StripSentry".into() }}
     /// A Defend post beside the core.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct GuardCore {
@@ -4587,10 +4620,24 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.StewardPlay.Underwrite
         /// this Push, the commander's countersign, which sweeps the bench's
         /// proof up as kept and adds the countersign's proof. Written only at a
         /// Stake where a bench of the seat's stands, since a countersign adds
-        /// proof only there; scanning a Stake in doubt arrives with doubt (M6).
-        /// At most one card of a doctrine scans.
+        /// proof only there, or, at the DOUBTED site (M6's `tamp3`), at a Stake
+        /// in doubt, which the scan clears. At most one card of a doctrine scans
+        /// at CORE or BENCHES, and at most one at DOUBTED.
         #[prost(message, tag="15")]
         Scan(Scan),
+        /// Strip one enemy Sentry (M6's `tamp3`; `study.md`, section 3.5): the
+        /// commander walks to it before the route's first step that takes it out of
+        /// reach of where it stands, an enemy's home being most of a Push's walk
+        /// away, and writes one `tamper` row, which returns it to its basic rote.
+        /// Of the enemy Sentries the seat knows (`GetBriefingResponse.known_guns`)
+        /// and could reach and strip within the Push, it is an outpost's before a
+        /// core's, then the one nearest the seat's own core. A seat is never told
+        /// which Stake a Sentry answers to, so the visit is to the nearest Stake of
+        /// that enemy's the seat lists; a seat that knows of none writes nothing.
+        /// Nothing is kept between rounds, so a card that means one strip a match
+        /// reads one round (`round`). At most one card of a doctrine strips.
+        #[prost(message, tag="16")]
+        StripSentry(StripSentry),
     }
 }
 impl ::prost::Name for StewardPlay {

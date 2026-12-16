@@ -858,6 +858,20 @@ S5, a named sleeper).
   scans no Stake in doubt and never tampers, both waiting on M6. `bastion` vouches for its core
   and proves the kin line there; `network` proves the judgement line at its core and scans;
   `raider` and `first.watch` have no House card; `sapper` waits on M6's tamper play.
+- **As built** (M6's `tamp3`, decisions-log item 344; decided, the main session's, the owner can
+  veto): the reading is `stake_in_doubt`, true while one of the seat's own Stakes is; the plays are
+  `scan` at a new site, the Stakes in doubt (`DOUBTED`), and `strip_sentry`. A scan of the Stakes in
+  doubt is written in front of the step whose leg passes one: a step that stands at the Stake, or a
+  straight line from where the commander stands to the first step, or from one step to the next,
+  that comes within the commander's reach of it. The memo names the Stakes it scans and the ones it
+  leaves in doubt; Easy makes no detour. `strip_sentry` takes, of the enemy Sentries the seat has
+  seen and could strip within the Push, an outpost's before a core's and then the one nearest its
+  own core, visits the nearest Stake that seat is known to hold, and goes before the route's first
+  step that needs a walk, since the walk takes most of a Push. `sapper` plays it in round 5 alone, so
+  once a match at most; where it has seen no Sentry by then it strips nothing. It strips a core's
+  Sentry where it knows of no outpost's, which the rung's line above does not say: Easy raises its
+  Sentries at home, so an outpost's alone left it nothing to do. No other rung tampers, and only
+  Easy scans a Stake in doubt.
 
 ### 6.5 Later stages
 
@@ -983,7 +997,9 @@ doubt arriving with tampering (3.4).
   common, play becomes a round of walks. Measured as the share of route time spent scanning.
 - **Tampering is too strong or too weak.** One stand that strips a home Sentry beside traffic may
   decide a match; a stand that always dies to the guns is never ordered. The work times and the
-  Ledger's arc warning for the toucher are the levers; measured with the `sapper` rung.
+  Ledger's arc warning for the toucher are the levers; measured with the `sapper` rung. First
+  measured on ten seeds, twice each (decisions-log item 344): 12 strips in 20 matches, every one
+  seen, scanned and ended, for about 78 s of Easy's commander's time in all.
 - **Algs open your own machines** (from S5, item 336). A seat that proves clear line exposes every clear-line gun to an
   enemy holding clear line. That is the pharmakon by design; the harness checks it does not make
   proving a trap.
