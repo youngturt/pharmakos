@@ -92,7 +92,7 @@ jobs:
       # Claude Code 2.1.293 (the action's v1.0.245), failed in "Run Claude Code" with
       # "bubblewrap is required for subprocess env scrubbing and isolation" (decisions-log
       # item 124 (5)(d)). The Claude Code version comes with the action's pin: v1.0.270
-      # installs 2.1.321, v1.0.277 installs 2.1.325 and v1.0.295 installs 2.1.337
+      # installs 2.1.321, v1.0.277 installs 2.1.325, and v1.0.295 and v1.0.296 install 2.1.337
       # (src/entrypoints/run.ts sets claudeCodeVersion, base-action/action.yml's
       # CLAUDE_CODE_VERSION matches it, and the root bun.lock pins the agent SDK at 0.3.321,
       # 0.3.325 and 0.3.337; re-check all three on a bump). The fix keeps the isolation
@@ -137,7 +137,7 @@ jobs:
       # No persisted credentials: claude-code-action brings its own App token. From checkout
       # v6 the job's read-only token sits in a RUNNER_TEMP file pulled in by an
       # `includeIf.gitdir` entry; claude-code-action (v1.0.245, and still at v1.0.270,
-      # v1.0.277 and v1.0.295, src/github/operations/git-config.ts) clears the header from
+      # v1.0.277 and v1.0.296, src/github/operations/git-config.ts) clears the header from
       # .git/config and `include.path` files only, so git would keep sending that token ahead
       # of the App token and a push would be refused. Keep this line even if a later action
       # handles `includeIf`: nothing here needs the token. The action's first fetches run
@@ -171,11 +171,18 @@ jobs:
           # arguments after its own and the last --permission-mode wins
           # (src/modes/tag/index.ts; base-action/src/parse-sdk-options.ts overwrites a repeated
           # flag), and its docs/usage.md names this line as the opt-out for a workflow that
-          # relies on --allowedTools as a strict list. From v1.0.277 the action also adds a
-          # --disallowedTools of its own before these arguments when the workflow has deny
-          # rules (this one has none); these arguments still come last. All of this was
-          # re-checked at v1.0.295; re-check it at every bump of the action. Keep comments
-          # out of the block below: it is passed as text.
+          # relies on --allowedTools as a strict list. From v1.0.273 the action also adds a
+          # --disallowedTools of its own before these arguments when they deny a git command its
+          # wrappers run (`git commit` and `git push`; by v1.0.277 also `git add` and `git rm`);
+          # these arguments deny nothing, and they still come last. From v1.0.296 every session
+          # also gets a deny rule for edits under ~/.mix, Elixir's tool folder, and under any
+          # folder the MIX_* variables name in its place
+          # (src/github/operations/session-guard.ts, mixHomeDenyRules). The action passes it
+          # outside these arguments, and it only takes away. So does the longer list it passes
+          # there on an open pull request whose author lacks write access, as bots do: it
+          # denies cargo, so a run on a Dependabot pull request cannot use the three commands
+          # below. All of this was re-checked at v1.0.296; re-check it at every bump of the
+          # action. Keep comments out of the block below: it is passed as text.
           claude_args: |
             --permission-mode acceptEdits
             --allowedTools "Bash(cargo fmt --all),Bash(cargo check --workspace --all-targets),Bash(cargo xtask ci --quick)"
@@ -183,7 +190,7 @@ jobs:
 
       # The action's own hardening for a scrubbed run (its "Pin bun binary for post-steps",
       # "Prepend system bin dirs to PATH" and "Re-prepend system bin dirs to PATH" steps, at
-      # v1.0.270, v1.0.277 and v1.0.295) is gated on `allowed_non_write_users`, which this
+      # v1.0.270, v1.0.277 and v1.0.296) is gated on `allowed_non_write_users`, which this
       # workflow does not set, so none of it runs. A subprocess of Claude's that writes the
       # runner's $GITHUB_ENV or $GITHUB_PATH file could otherwise steer every later step. At
       # v1.0.270 nothing else guards those files. From v1.0.273 the action, whatever its
