@@ -2411,6 +2411,17 @@ fn radius_for(scope: &Scope, limits: &Limits, beacon: Option<&KnownBeacon>) -> R
     }
 }
 
+/// Whether `holder`'s holding takes `stake`'s place, at the radius the view
+/// holds for it: what makes one a guarantor of the other.
+pub(crate) fn holding_takes(
+    scope: &Scope,
+    limits: &Limits,
+    holder: &KnownBeacon,
+    stake: &KnownBeacon,
+) -> bool {
+    squared_distance(&holder.at, &stake.at) <= squared(radius_for(scope, limits, Some(holder)))
+}
+
 /// The holding of a beacon that holds a Build target, as the view knows it:
 /// where the beacon stands and its sphere's radius.
 #[derive(Clone, Copy)]

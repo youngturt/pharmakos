@@ -1,0 +1,285 @@
+// SPDX-FileCopyrightText: 2026 Pharmakos contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a seat has seen of its enemies' guns and Stakes' grades, for its
+//! verifier scope (M6's `tamp2`; `docs/design/study.md`, section 4).
+//!
+//! The Ledger warns a commander that works in an enemy gun's fire, and prices
+//! the strip of a whole Stake by its grade. Both are facts of another seat's,
+//! so each is told only as the seat itself learned it, through the match's
+//! fog filter or the sim's own sighting table:
+//!
+//! * **in live vision**, what every viewer that sees the thing is told on the
+//!   view feed (`ViewEntity`): a gun's kind and place, a Sentry's facing, a
+//!   core's gun, and a Stake's grade in force;
+//! * **remembered**, what the sighting table holds: a structure's kind, its
+//!   place and when it was seen. A Sentry's facing is not held, so none is
+//!   told; nor is a Stake's grade. A core remembered has its gun, since which
+//!   beacon is a seat's core never changes and is public from the first tick
+//!   (the ruling the `max_hp` note in [`crate::surface::knowledge`]'s beacon
+//!   summary records).
+//!
+//! A remembered gun whose place is in sight now is not told from memory: the
+//! live look has said what stands there, and it may be nothing. Nor is one
+//! whose column the seat has since seen something else on, a gun or not, nor
+//! one of a seat that has left the match, whose structures fell with it and
+//! whose leaving every seat is told. Any other whose place is out of sight is
+//! told whatever has become of it since, because the structure table is never
+//! read for it: a gun the seat's own force took down is told again whenever
+//! its place is out of the seat's sight, since the sighting table keeps the
+//! last sight of a thing alive, records no ruin, and forgets one only when a
+//! Survey scout of the seat's re-checks its place (decisions-log item 343
+//! (8)).
+//!
+//! **Never** the rote a gun runs, whether it is stripped, whether it is still
+//! going up, or its Stake's doubt: those are its own seat's (AGENTS.md
+//! section 7).
+
+use std::collections::BTreeMap;
+
+use pharmakos_proto::gp::v1::Voxel;
+use pharmakos_proto::said;
+use pharmakos_sim::holdfast::Grade;
+use pharmakos_sim::knowledge::AssetKind;
+use pharmakos_sim::rote::Machine;
+use pharmakos_sim::tables::{BeaconId, NOT_RUINED, QuarterTurns, SeatId, StructureKind};
+use pharmakos_sim::world::World;
+use pharmakos_verifier::KnownGun;
+
+use crate::error::Error;
+use crate::fog::{Audience, FogFilter, Viewer};
+use crate::host::LiveVision;
+use crate::surface::Surface;
+use crate::surface::knowledge::{Remembered, beacon_of, core_beacon_of, sightings_of};
+use crate::view;
+
+impl Surface {
+    /// Every enemy gun `seat` has seen (the module doc), live ones at an age
+    /// of 0 first, then the remembered, one a column at most. `vision` is the
+    /// hosted world's own.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when a sim table lacks a column or
+    /// holds a kind this build does not name, and as
+    /// [`crate::surface::knowledge::sightings_of`].
+    pub(crate) fn known_guns(
+        &self,
+        seat: SeatId,
+        vision: &LiveVision,
+    ) -> Result<Vec<KnownGun>, Error> {
+        let world = self.host()?.world();
+        let filter = FogFilter::new(self.fog_policy(), vision);
+        let sees = |owner: SeatId, at: Voxel| {
+            filter.visible(
+                Viewer::Seat(seat),
+                &Audience::World {
+                    owner: Some(owner),
+                    at,
+                },
+            )
+        };
+        let mut guns = guns_in_sight(world, seat, &sees)?;
+        guns.extend(core_guns_in_sight(world, seat, &sees)?);
+        // The last thing seen on each column, a gun or not: its age, then a
+        // gun before anything else seen as freshly.
+        let mut last: BTreeMap<(i32, i32), (Remembered, Option<Machine>)> = BTreeMap::new();
+        for remembered in sightings_of(world, seat)? {
+            let machine = match remembered.kind {
+                AssetKind::Structure => remembered.blueprint.and_then(Machine::of_kind),
+                AssetKind::Beacon => (core_beacon_of(world, remembered.owner)
+                    == Some(beacon_of(&remembered)?))
+                .then_some(Machine::Core),
+                // Nothing that moves or lies about stands on a column.
+                AssetKind::Commander | AssetKind::Unit | AssetKind::Wreck | AssetKind::Unknown => {
+                    continue;
+                }
+            };
+            let key = |(seen, machine): &(Remembered, Option<Machine>)| {
+                (seen.age_ms, machine.is_none(), seen.asset)
+            };
+            let column = (remembered.at.x, remembered.at.y);
+            let found = (remembered, machine);
+            match last.get(&column) {
+                Some(held) if key(held) <= key(&found) => {}
+                Some(_) | None => {
+                    last.insert(column, found);
+                }
+            }
+        }
+        for (seen, machine) in last.into_values() {
+            let Some(machine) = machine else {
+                continue;
+            };
+            if seen.owner == seat || !is_in_match(world, seen.owner) || sees(seen.owner, seen.at) {
+                continue;
+            }
+            guns.push(KnownGun {
+                owner: seen.owner,
+                machine,
+                at: seen.at,
+                facing: None,
+                age_ms: seen.age_ms,
+            });
+        }
+        Ok(guns)
+    }
+
+    /// The grade in force at each enemy Stake in `seat`'s live vision, by the
+    /// Stake's handle, which every viewer that sees it is told. `vision` is
+    /// the hosted world's own.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::Internal`] when a beacon in sight has no grade,
+    /// or no handle, which [`Surface::name_sightings`] gives it before any
+    /// verification.
+    pub(crate) fn enemy_grades(
+        &self,
+        seat: SeatId,
+        vision: &LiveVision,
+    ) -> Result<Vec<(String, Grade)>, Error> {
+        let world = self.host()?.world();
+        let mut grades = Vec::new();
+        for row in 0..world.beacons().ids().len() {
+            let Some(id) = self.enemy_beacon_in_sight(seat, vision, row)? else {
+                continue;
+            };
+            let handle = self
+                .views
+                .foreign_beacon_handle(Viewer::Seat(seat), id)
+                .ok_or_else(|| {
+                    Error::internal(said!(
+                        "seat {} sees beacon {} and holds no handle for it",
+                        seat.raw(),
+                        id
+                    ))
+                })?;
+            let grade = world.grade_in_force(BeaconId::new(id)).ok_or_else(|| {
+                Error::internal(said!("beacon {}, in sight, has no grade in force", id))
+            })?;
+            grades.push((handle, grade));
+        }
+        Ok(grades)
+    }
+}
+
+/// Whether `owner` is still in the match: one the seat table does not hold
+/// is not.
+fn is_in_match(world: &World, owner: SeatId) -> bool {
+    let seats = world.seats();
+    seats
+        .seats()
+        .iter()
+        .position(|held| *held == owner.raw())
+        .is_some_and(|index| seats.is_alive(index))
+}
+
+/// One column of a sim table at `row`.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for a column shorter than its table.
+fn at_row<T: Copy>(column: &[T], row: usize, name: &'static str) -> Result<T, Error> {
+    column
+        .get(row)
+        .copied()
+        .ok_or_else(|| Error::internal(said!("a sim table has no {} in row {}", name, row)))
+}
+
+/// Other seats' guns in `seat`'s live vision that are structures: standing or
+/// going up, never a ruin, each with a Sentry's facing.
+///
+/// # Errors
+///
+/// As [`Surface::known_guns`].
+fn guns_in_sight(
+    world: &World,
+    seat: SeatId,
+    sees: &impl Fn(SeatId, Voxel) -> bool,
+) -> Result<Vec<KnownGun>, Error> {
+    let structures = world.structures();
+    let mut guns = Vec::new();
+    for row in 0..structures.ids().len() {
+        let owner = SeatId::new(at_row(structures.seats(), row, "structure seat")?);
+        // A ruin is nobody's, as a freed row is.
+        if at_row(structures.frees(), row, "structure free flag")?
+            || !at_row(structures.hit_points(), row, "structure hit points")?.is_alive()
+            || at_row(structures.ruined_at(), row, "structure ruined-at tick")? != NOT_RUINED
+            || !owner.is_some()
+            || owner == seat
+        {
+            continue;
+        }
+        let raw = at_row(structures.kinds(), row, "structure kind")?;
+        let kind = StructureKind::from_id(raw).ok_or_else(|| {
+            Error::internal(said!(
+                "a structure row holds kind {}, which this build does not name",
+                raw
+            ))
+        })?;
+        let Some(machine) = Machine::of_kind(kind) else {
+            continue;
+        };
+        let at = view::voxel_of(at_row(structures.positions(), row, "structure position")?);
+        if !sees(owner, at) {
+            continue;
+        }
+        let facing = if kind == StructureKind::Sentry {
+            let turns = at_row(structures.rotations(), row, "structure rotation")?;
+            Some(QuarterTurns::new(u32::from(turns)).ok_or_else(|| {
+                Error::internal(said!(
+                    "a Sentry holds a rotation of {}, past the sim's three",
+                    turns
+                ))
+            })?)
+        } else {
+            None
+        };
+        guns.push(KnownGun {
+            owner,
+            machine,
+            at,
+            facing,
+            age_ms: 0,
+        });
+    }
+    Ok(guns)
+}
+
+/// Other seats' cores in `seat`'s live vision, each a gun: every viewer that
+/// sees a core is told the reach of its gun.
+///
+/// # Errors
+///
+/// As [`Surface::known_guns`].
+fn core_guns_in_sight(
+    world: &World,
+    seat: SeatId,
+    sees: &impl Fn(SeatId, Voxel) -> bool,
+) -> Result<Vec<KnownGun>, Error> {
+    let beacons = world.beacons();
+    let mut guns = Vec::new();
+    for row in 0..beacons.ids().len() {
+        let owner = SeatId::new(at_row(beacons.seats(), row, "beacon seat")?);
+        if at_row(beacons.frees(), row, "beacon free flag")?
+            || !at_row(beacons.hit_points(), row, "beacon hit points")?.is_alive()
+            || !owner.is_some()
+            || owner == seat
+            || core_beacon_of(world, owner) != Some(at_row(beacons.ids(), row, "beacon id")?)
+        {
+            continue;
+        }
+        let at = view::voxel_of(at_row(beacons.positions(), row, "beacon position")?);
+        if sees(owner, at) {
+            guns.push(KnownGun {
+                owner,
+                machine: Machine::Core,
+                at,
+                facing: None,
+                age_ms: 0,
+            });
+        }
+    }
+    Ok(guns)
+}

@@ -30,6 +30,14 @@ section collects what lands, and the next tag's own pull request renames it to t
   unconfirmed contact, and may only hold its fire on one (`unconfirmed_in_range`; `E0531`).
 - **A machine marks only what its own sensor finds** (decisions-log item 342). A card that marks a
   contact because another Stake marked it is refused (`E0531`); no shipped rote had one.
+- **The Ledger warns about tampering before you seal** (decisions-log item 343). It warns when you
+  leave a Stake in doubt unscanned, with a Fix where your route already visits it; when every gun at
+  a Stake is left holding its fire and nothing else covers its key-core; and when your commander would
+  stand stripping something where an enemy gun you have seen may fire. It knows only the guns your
+  side has seen, never the rotes they run. It also says what a whole Stake's strip is priced at.
+- **The Ledger reads a stripped gun as it really fires** (decisions-log item 343). A gun of yours
+  that an enemy stripped runs its basic rote, so the arc warnings now read it that way until a
+  row of your route mends it, and on what it may run from then on.
 - **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
   dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
   guns once they arm. So raising a beacon can darken a lower one to make room for its guns even

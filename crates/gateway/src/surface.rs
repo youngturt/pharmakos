@@ -145,6 +145,7 @@ pub mod last_push;
 pub mod plan_words;
 pub mod planning;
 mod sealed;
+mod seen;
 pub mod steward;
 pub mod watch;
 
@@ -4213,6 +4214,12 @@ impl Surface {
     /// verifier's `E0418` and `W0703` read, and nothing else. Every one is a
     /// `report_hash` input.
     ///
+    /// # Enemy guns and grades (M6's `tamp2`)
+    ///
+    /// The enemy guns the seat has seen, live or remembered, and the grade in
+    /// force at each enemy Stake in its live vision (`surface/seen.rs`'s module doc):
+    /// what the Ledger's tampering warnings read. Never what rote a gun runs.
+    ///
     /// `is_core` marks the seat's `b_00`, by the rule
     /// `crate::surface::knowledge::core_beacon_of` states and the wire's
     /// `BeaconSummary.core` reads (the register's S1-13).
@@ -4251,6 +4258,19 @@ impl Surface {
             scope.push_sighting(sighting);
         }
         push_enemy_beacons(&sighted, &mut scope)?;
+        // M6's `tamp2`: the enemy guns the seat has seen and the grades in
+        // its live vision, after the beacons they are said beside.
+        let vision = LiveVision::of(world);
+        for gun in self.known_guns(seat, &vision)? {
+            scope
+                .push_known_gun(gun)
+                .map_err(|error| scope_refused(&error))?;
+        }
+        for (handle, grade) in self.enemy_grades(seat, &vision)? {
+            scope
+                .set_enemy_grade(&handle, grade)
+                .map_err(|error| scope_refused(&error))?;
+        }
         push_own_licence_facts(world, seat, &mut scope)?;
         // M4's `sur2`: each ward's guarantors, after its holdfast facts, so
         // the scope's check reads the two together.
@@ -5360,6 +5380,11 @@ fn push_own_licence_facts(
                 (true, true) => pharmakos_verifier::Roll::Joined,
             },
             warded: world.is_warded(beacon),
+            doubt: if column_of(beacons.in_doubt(), index, "doubt")? {
+                pharmakos_verifier::Doubt::InDoubt
+            } else {
+                pharmakos_verifier::Doubt::Clear
+            },
         };
         scope.set_holdfast(&name, facts).map_err(refused)?;
     }
@@ -7228,6 +7253,426 @@ mod tests {
         );
     }
 
+    /// A match whose seat 1 has three machines of its own beside its core: a
+    /// Sentry facing south, a mortar, and a Generator, which is no gun; with
+    /// `secrets`, its core's Stake also holds a rote that holds fire, its
+    /// Sentry is stripped and the Stake is in doubt, none of which seat 0 may
+    /// learn. The Sentry's place and the mortar's.
+    fn seat_one_armed(policy: FogPolicy, secrets: bool) -> (Surface, [i32; 3], [i32; 3]) {
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::rote::{Act, Card, Machine, Reading};
+        use pharmakos_sim::tables::{BeaconId, StructureKind};
+        let places = std::cell::Cell::new(None);
+        let surface = resumed_with(policy, |snapshot, world| {
+            let mut world = world.clone();
+            let (_, core, at) = seat_one_core(&world);
+            let core = BeaconId::new(core);
+            let mut raised = Vec::new();
+            for (kind, east) in [
+                (StructureKind::Sentry, 4_i16),
+                (StructureKind::Mortar, 8),
+                (StructureKind::Generator, 12),
+            ] {
+                let place = [at[0].saturating_add(Fx::from_voxels(east)), at[1], at[2]];
+                world
+                    .raise_structure(SeatId::new(1), core, kind, place)
+                    .expect("room for the machine");
+                let voxel = crate::view::voxel_of(place);
+                raised.push([voxel.x, voxel.y, voxel.z]);
+            }
+            if secrets {
+                world
+                    .install_rote(
+                        core,
+                        Machine::Structure(StructureKind::Sentry),
+                        &[Card {
+                            when: Reading::MotionInArc,
+                            act: Act::HoldFire,
+                        }],
+                    )
+                    .expect("the rote installs");
+                assert!(world.strip_directly(core), "its machines are stripped");
+                assert!(world.doubt_directly(core), "a live Stake falls in doubt");
+            }
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+            let sentry = snapshot
+                .structure_kind
+                .iter()
+                .position(|kind| *kind == StructureKind::Sentry.id())
+                .expect("the Sentry's row");
+            *snapshot
+                .structure_rotation
+                .get_mut(sentry)
+                .expect("its facing") = 2;
+            let [sentry, mortar, _] = raised[..] else {
+                panic!("three machines were raised: {raised:?}");
+            };
+            places.set(Some((sentry, mortar)));
+        });
+        let (sentry, mortar) = places.get().expect("the fixture ran");
+        (surface, sentry, mortar)
+    }
+
+    /// M6's `tamp2`: an enemy's guns in the seat's sight now join its
+    /// verifier scope at an age of 0, a Sentry with the way it faces, the
+    /// core as a gun and no machine that is none; and so does the grade in
+    /// force at the Stake. What rote a gun runs, whether it is stripped and
+    /// whether its Stake is in doubt are the owner's, so two worlds that
+    /// differ in those alone make one scope.
+    #[test]
+    fn the_verifier_scope_carries_the_enemy_guns_in_sight_and_no_secret_of_theirs() {
+        use pharmakos_sim::holdfast::Grade;
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::{QuarterTurns, StructureKind};
+        let (plain, sentry_at, mortar_at) = seat_one_armed(FogPolicy::casual(), false);
+        let scope = plain.verifier_scope(SeatId::new(0)).expect("a scope");
+        let voxel = |at: [i32; 3]| pharmakos_proto::gp::v1::Voxel {
+            x: at[0],
+            y: at[1],
+            z: at[2],
+        };
+        let gun = |machine, at, facing| pharmakos_verifier::KnownGun {
+            owner: SeatId::new(1),
+            machine,
+            at,
+            facing,
+            age_ms: 0,
+        };
+        let core_at = scope.beacon("e_01").expect("seat 1's core").at;
+        let mut expected = vec![
+            gun(Machine::Core, core_at, None),
+            gun(
+                Machine::Structure(StructureKind::Sentry),
+                voxel(sentry_at),
+                QuarterTurns::new(2),
+            ),
+            gun(
+                Machine::Structure(StructureKind::Mortar),
+                voxel(mortar_at),
+                None,
+            ),
+        ];
+        expected.sort_by_key(|gun| (gun.at.x, gun.at.y));
+        assert_eq!(scope.known_guns(), expected);
+        assert_eq!(scope.enemy_grade("e_01"), Some(Grade::Unkeyed));
+
+        let (secret, ..) = seat_one_armed(FogPolicy::casual(), true);
+        assert_eq!(
+            secret.verifier_scope(SeatId::new(0)).expect("a scope"),
+            scope,
+            "a rote, a strip and a doubt of seat 1's reach no scope of seat 0's"
+        );
+        let own = |surface: &Surface| {
+            surface
+                .verifier_scope(SeatId::new(1))
+                .expect("a scope")
+                .holdfast("b_00")
+                .doubt
+        };
+        assert_eq!(
+            (own(&plain), own(&secret)),
+            (
+                pharmakos_verifier::Doubt::Clear,
+                pharmakos_verifier::Doubt::InDoubt
+            ),
+            "its own seat is told of its doubt"
+        );
+
+        // Under the fog, with nothing of seat 0's near, it has seen none.
+        let (fogged, ..) = seat_one_armed(FogPolicy::fogged(), false);
+        let unseen = fogged.verifier_scope(SeatId::new(0)).expect("a scope");
+        assert!(unseen.known_guns().is_empty(), "{:?}", unseen.known_guns());
+        assert_eq!(unseen.enemy_grade("e_01"), None);
+    }
+
+    /// M6's `tamp2`, from memory: a remembered Sentry is told where it was
+    /// last seen, at its age and with no facing, whatever has become of it,
+    /// for the structure table holds none here; a remembered core has its
+    /// gun, and no grade; a remembered machine that is no gun is not told;
+    /// and one remembered at a place in sight now, where nothing stands, is
+    /// not told from memory.
+    #[test]
+    fn the_verifier_scope_carries_the_enemy_guns_the_seat_remembers() {
+        use pharmakos_sim::knowledge::{AssetId, AssetKind};
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::{BeaconId, StructureId, StructureKind};
+        let far = std::cell::Cell::new(None);
+        let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let (_, core, at) = seat_one_core(world);
+            let beacons = world.beacons();
+            let own = (0..beacons.ids().len())
+                .find(|row| beacons.seats().get(*row) == Some(&0))
+                .expect("seat 0's core");
+            let mut near = *beacons.positions().get(own).expect("its place");
+            near[0] = near[0].saturating_add(Fx::from_voxels(2));
+            let mut east = at;
+            east[0] = east[0].saturating_add(Fx::from_voxels(4));
+            far.set(Some((
+                crate::view::voxel_of(at),
+                crate::view::voxel_of(east),
+            )));
+            let structure = |id: u32| {
+                AssetId::of_structure(StructureId::new(id))
+                    .expect("an asset")
+                    .raw()
+            };
+            let core = AssetId::of_beacon(BeaconId::new(core))
+                .expect("an asset")
+                .raw();
+            let mut rows = vec![
+                (
+                    core,
+                    AssetKind::Beacon,
+                    pharmakos_sim::tables::NO_BLUEPRINT,
+                    at,
+                ),
+                (
+                    structure(900),
+                    AssetKind::Structure,
+                    StructureKind::Sentry.id(),
+                    east,
+                ),
+                (
+                    structure(901),
+                    AssetKind::Structure,
+                    StructureKind::Generator.id(),
+                    at,
+                ),
+                (
+                    structure(902),
+                    AssetKind::Structure,
+                    StructureKind::Mortar.id(),
+                    near,
+                ),
+            ];
+            rows.sort_unstable_by_key(|row| row.0);
+            for (asset, kind, blueprint, at) in rows {
+                snapshot.sighting_seat.push(0);
+                snapshot.sighting_asset.push(asset);
+                snapshot.sighting_owner.push(1);
+                snapshot.sighting_kind.push(kind.id());
+                snapshot.sighting_blueprint.push(blueprint);
+                snapshot.sighting_at.extend(at.map(Fx::raw));
+                snapshot.sighting_seen_at.push(0);
+            }
+        });
+        let (core_at, sentry_at) = far.get().expect("the fixture ran");
+        let scope = surface.verifier_scope(SeatId::new(0)).expect("a scope");
+        let age_ms = scope
+            .sightings()
+            .first()
+            .expect("the remembered core")
+            .age_ms;
+        let gun = |machine, at| pharmakos_verifier::KnownGun {
+            owner: SeatId::new(1),
+            machine,
+            at,
+            facing: None,
+            age_ms,
+        };
+        assert_eq!(
+            scope.known_guns(),
+            [
+                gun(Machine::Core, core_at),
+                gun(Machine::Structure(StructureKind::Sentry), sentry_at),
+            ]
+        );
+        assert_eq!(
+            scope.enemy_grade("e_01"),
+            None,
+            "a grade is told only in sight"
+        );
+        let theirs = surface.verifier_scope(SeatId::new(1)).expect("a scope");
+        assert!(theirs.known_guns().is_empty(), "seat 1 remembers nothing");
+
+        let again = resumed_from(FogPolicy::fogged(), &surface);
+        assert_eq!(
+            again.verifier_scope(SeatId::new(0)).expect("a scope"),
+            scope,
+            "a resume remembers the same"
+        );
+    }
+
+    /// M6's `tamp2`, under the fog: a Sentry of seat 1's that stands in seat
+    /// 0's sight is told with the way it faces, and nothing of seat 1's out of
+    /// its sight is.
+    #[test]
+    fn the_verifier_scope_under_fog_carries_only_the_guns_in_sight() {
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::rote::Machine;
+        use pharmakos_sim::tables::{BeaconId, QuarterTurns, StructureKind};
+        let place = std::cell::Cell::new(None);
+        let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+            let mut world = world.clone();
+            let (_, core, _) = seat_one_core(&world);
+            let own = (0..world.beacons().ids().len())
+                .find(|row| world.beacons().seats().get(*row) == Some(&0))
+                .expect("seat 0's core");
+            let mut near = *world.beacons().positions().get(own).expect("its place");
+            near[0] = near[0].saturating_add(Fx::from_voxels(3));
+            world
+                .raise_structure(
+                    SeatId::new(1),
+                    BeaconId::new(core),
+                    StructureKind::Sentry,
+                    near,
+                )
+                .expect("room for the Sentry");
+            place.set(Some(crate::view::voxel_of(near)));
+            *snapshot =
+                pharmakos_sim::snapshot::Snapshot::capture(&world).expect("a world between ticks");
+            *snapshot.structure_rotation.last_mut().expect("its facing") = 3;
+        });
+        let scope = surface.verifier_scope(SeatId::new(0)).expect("a scope");
+        assert_eq!(
+            scope.known_guns(),
+            [pharmakos_verifier::KnownGun {
+                owner: SeatId::new(1),
+                machine: Machine::Structure(StructureKind::Sentry),
+                at: place.get().expect("the fixture ran"),
+                facing: QuarterTurns::new(3),
+                age_ms: 0,
+            }]
+        );
+        assert_eq!(scope.enemy_grade("e_01"), None);
+    }
+
+    /// M6's `tamp2`: the guns told at an age of 0, the core's own apart, are
+    /// the ones seat 0's own view lists, at the same places and facing the
+    /// same ways; and a match resumed from its frozen snapshot makes both
+    /// seats' scopes as the match it was taken from did
+    /// ([`the_verifier_scope_carries_the_enemy_guns_the_seat_remembers`] holds
+    /// the same of what is remembered).
+    #[test]
+    fn the_verifier_scopes_guns_are_the_views_and_survive_a_resume() {
+        use pharmakos_sim::rote::Machine;
+        let (mut first, ..) = seat_one_armed(FogPolicy::casual(), true);
+        let scopes = |surface: &Surface| {
+            [0, 1].map(|seat| surface.verifier_scope(SeatId::new(seat)).expect("a scope"))
+        };
+        let told = scopes(&first);
+        let again = resumed_from(FogPolicy::casual(), &first);
+        assert_eq!(scopes(&again), told);
+
+        let number = |json: Option<&Json>| match json {
+            Some(Json::Number(number)) => number.parse::<i32>().expect("a whole number"),
+            // proto3 JSON leaves a zero out.
+            None => 0,
+            other => panic!("a number: {other:?}"),
+        };
+        let mut listed: Vec<(i32, i32, i32, Option<i32>)> = structures_seen(&mut first, 0)
+            .iter()
+            .filter(|entity| {
+                matches!(
+                    entity.get("subtype"),
+                    Some(Json::String(id)) if ["sentry", "autocannon", "mortar"].contains(&id.as_str())
+                )
+            })
+            .map(|entity| {
+                let at = entity.get("at").expect("its place");
+                let heading = entity.get("heading").map(|_| number(entity.get("heading")));
+                (
+                    number(at.get("x")),
+                    number(at.get("y")),
+                    number(at.get("z")),
+                    heading,
+                )
+            })
+            .collect();
+        listed.sort_unstable();
+        let mut known: Vec<(i32, i32, i32, Option<i32>)> = told[0]
+            .known_guns()
+            .iter()
+            .filter(|gun| gun.machine != Machine::Core)
+            .map(|gun| {
+                // The view's units: 65 536 to the turn, east 0, north 16 384.
+                let heading = gun.facing.map(|facing| match facing.raw() {
+                    0 => 16_384,
+                    1 => 0,
+                    2 => 49_152,
+                    _ => 32_768,
+                });
+                (gun.at.x, gun.at.y, gun.at.z, heading)
+            })
+            .collect();
+        known.sort_unstable();
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert_eq!(known, listed);
+    }
+
+    /// M6's `tamp2`: what a seat remembers of a column is the last thing it
+    /// saw stand there, so a gun seen before something else on its column is
+    /// not told, though one a drone was last seen over is; and nothing is told
+    /// of a seat that has left the match.
+    #[test]
+    fn the_verifier_scope_forgets_a_gun_replaced_and_a_seat_gone() {
+        use pharmakos_sim::knowledge::{AssetId, AssetKind};
+        use pharmakos_sim::math::fixed::Fx;
+        use pharmakos_sim::tables::{NO_BLUEPRINT, StructureId, StructureKind, UnitId};
+        let told = |later: StructureKind, gone: bool| {
+            let surface = resumed_with(FogPolicy::fogged(), |snapshot, world| {
+                let (_, _, mut at) = seat_one_core(world);
+                at[0] = at[0].saturating_add(Fx::from_voxels(4));
+                snapshot.tick = 40;
+                let structure = |id: u32| {
+                    AssetId::of_structure(StructureId::new(id))
+                        .expect("an asset")
+                        .raw()
+                };
+                let drone = AssetId::of_unit(UnitId::new(900)).expect("an asset").raw();
+                let mut rows = vec![
+                    (
+                        structure(900),
+                        AssetKind::Structure,
+                        StructureKind::Sentry.id(),
+                        10,
+                    ),
+                    (structure(901), AssetKind::Structure, later.id(), 20),
+                    (drone, AssetKind::Unit, NO_BLUEPRINT, 30),
+                ];
+                rows.sort_unstable_by_key(|row| row.0);
+                for (asset, kind, blueprint, seen_at) in rows {
+                    snapshot.sighting_seat.push(0);
+                    snapshot.sighting_asset.push(asset);
+                    snapshot.sighting_owner.push(1);
+                    snapshot.sighting_kind.push(kind.id());
+                    snapshot.sighting_blueprint.push(blueprint);
+                    snapshot.sighting_at.extend(at.map(Fx::raw));
+                    snapshot.sighting_seen_at.push(seen_at);
+                }
+                if gone {
+                    let seat = snapshot
+                        .seat_id
+                        .iter()
+                        .position(|seat| *seat == 1)
+                        .expect("seat 1's row");
+                    *snapshot
+                        .seat_eliminated_at
+                        .get_mut(seat)
+                        .expect("its column") = 30;
+                }
+            });
+            surface
+                .verifier_scope(SeatId::new(0))
+                .expect("a scope")
+                .known_guns()
+                .iter()
+                .map(|gun| gun.machine)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            told(StructureKind::Mortar, false),
+            [pharmakos_sim::rote::Machine::Structure(
+                StructureKind::Mortar
+            )],
+            "the last gun seen there"
+        );
+        assert_eq!(told(StructureKind::Generator, false), [], "no gun now");
+        assert_eq!(told(StructureKind::Mortar, true), [], "its seat has left");
+    }
+
     /// A match whose seat 0 has a Stake six voxels east of its core and a
     /// whole cable between the two, which the core's Build list lays (S4's
     /// slice 3); the core's and the Stake's beacon ids.
@@ -7632,6 +8077,14 @@ mod tests {
             .expect("a custom match takes a countdown");
         surface.open_lull().expect("the Lull");
         surface
+    }
+
+    /// `surface`'s match, resumed by a fresh host from its own frozen snapshot.
+    fn resumed_from(policy: FogPolicy, surface: &Surface) -> Surface {
+        let bytes = surface.snapshot_bytes().expect("the frozen snapshot");
+        resumed_with(policy, |snapshot, _| {
+            *snapshot = pharmakos_sim::snapshot::Snapshot::from_bytes(&bytes).expect("it decodes");
+        })
     }
 
     /// Seat 1's core's row in `world`, its id and its place.

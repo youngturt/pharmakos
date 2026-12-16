@@ -29,7 +29,8 @@ use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::{BeaconId, SeatId, StructureKind};
 use pharmakos_sim::world::{World, WorldConfig};
 use pharmakos_verifier::{
-    FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Roll, Scope, StakeHoldfast, verify,
+    Doubt, FeatureKind, Input, KnownBeacon, KnownFeature, Ownership, Roll, Scope, StakeHoldfast,
+    verify,
 };
 use std::path::PathBuf;
 
@@ -459,6 +460,7 @@ fn entered(scope: Scope) -> Scope {
                 entered: true,
                 roll: Roll::Off,
                 warded: false,
+                doubt: Doubt::Clear,
             },
         )
         .expect("the core is in the scope")

@@ -2063,6 +2063,24 @@ impl Surface {
         })
     }
 
+    /// The id of the beacon in `row` of the beacon table when it is another
+    /// seat's and in `seat`'s live vision.
+    ///
+    /// # Errors
+    ///
+    /// As [`Surface::live_beacon`].
+    pub(super) fn enemy_beacon_in_sight(
+        &self,
+        seat: SeatId,
+        vision: &crate::host::LiveVision,
+        row: usize,
+    ) -> Result<Option<u32>, Error> {
+        Ok(match self.live_beacon(Viewer::Seat(seat), vision, row)? {
+            Some((id, _, _, Seen::Live { .. })) => Some(id),
+            Some(_) | None => None,
+        })
+    }
+
     fn live_beacon<V: Vision>(
         &self,
         viewer: Viewer,
@@ -2245,6 +2263,8 @@ pub(crate) struct Remembered {
     pub asset: pharmakos_sim::knowledge::AssetId,
     /// Of what kind.
     pub kind: pharmakos_sim::knowledge::AssetKind,
+    /// What a structure was when it was seen; `None` for anything else.
+    pub blueprint: Option<pharmakos_sim::tables::StructureKind>,
     /// The seat that owned it.
     pub owner: SeatId,
     /// Where it was last seen, as a whole voxel.
@@ -2315,9 +2335,27 @@ pub(crate) fn sightings_of(
             .get(row)
             .copied()
             .ok_or_else(|| short("ticks"))?;
+        let raw_blueprint = table
+            .blueprints()
+            .get(row)
+            .copied()
+            .ok_or_else(|| short("blueprints"))?;
+        let blueprint = if raw_blueprint == pharmakos_sim::tables::NO_BLUEPRINT {
+            None
+        } else {
+            Some(
+                pharmakos_sim::tables::StructureKind::from_id(raw_blueprint).ok_or_else(|| {
+                    Error::internal(said!(
+                        "a sighting holds blueprint {}, which this build does not name",
+                        raw_blueprint
+                    ))
+                })?,
+            )
+        };
         out.push(Remembered {
             asset: pharmakos_sim::knowledge::AssetId::new(asset),
             kind,
+            blueprint,
             owner: SeatId::new(owner),
             at: view::voxel_of(place),
             age_ms: age_ms(now, seen_at)?,

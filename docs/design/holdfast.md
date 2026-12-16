@@ -509,6 +509,10 @@ owner as its own batch:
   and no surety that no row vouches for and no planned underwrite would cover (`W0510`, with the
   vouch Fix where a vouch can hold) or at a new Stake (`W0511`, which only a vouch at a selector
   under Warm start quiets), since a Stake below Vouched is offline and its House earns no proof.
+  From M6's `tamp2` (decisions-log item 343) it also warns of a Stake in doubt no row scans
+  (`W0512`, with the scan Fix), a Stake whose guns all hold fire where no other gun covers its
+  key-core (`W0513`), and a strip where an enemy gun the seat has seen may fire (`W0719`); and it
+  reads a stripped gun's arc on its basic rote until it is mended.
 - **During the Push and in the recap:** "B1 was vouched by hand." "Guarantor B1 fell at 4:12: B3
   and B4 dropped to Unkeyed." "The cable B1 to B3 was cut at 4:12: B3 is off the network." And
   for the tower that did nothing, on the tower and in the recap: "Sentry 4 at B3 saw a Raider at

@@ -52,17 +52,19 @@ use pharmakos_proto::gp::v1::beacon_filter::MandateKind;
 use pharmakos_proto::gp::v1::by_richness::Richness;
 use pharmakos_proto::gp::v1::{Licence, Voxel};
 use pharmakos_proto::json;
+use pharmakos_sim::holdfast::Grade;
 use pharmakos_sim::knowledge::SeatEconomy;
 use pharmakos_sim::math::fixed::Fx;
 use pharmakos_sim::math::quantity::{Kw, Money};
+use pharmakos_sim::rote::Machine;
 use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
-use pharmakos_sim::tables::{NOT_RUINED, SeatId};
+use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, SeatId, StructureKind};
 use pharmakos_verifier::catalogue::{CATALOGUE, Emitter, Stage, catalogue_json};
 use pharmakos_verifier::{
-    FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, MAX_PER_CODE,
-    MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted, Sighting,
-    StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
+    Doubt, FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, KnownGun,
+    MAX_PER_CODE, MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted,
+    Sighting, StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
 };
 
 // ---------------------------------------------------------------------------
@@ -513,6 +515,7 @@ fn net_scope() -> Scope {
         entered: true,
         roll: Roll::Joined,
         warded: false,
+        doubt: Doubt::Clear,
     };
     cable_scope()
         .with_holdfast("b_01", joined)
@@ -640,10 +643,108 @@ fn alg_scope() -> Scope {
 /// The cases checked against [`alg_scope`].
 const ALG_CASES: &[&str] = &["budget_128_alg_cards"];
 
+/// [`fixture_scope`] as a seat that has seen its enemy sees it, for M6's
+/// tampering cases:
+///
+/// | What | Where | Told |
+/// | --- | --- | --- |
+/// | `e_01`, seat 1's | 300, 300, 40 | in live vision, Vouched |
+/// | seat 1's Sentry | 290, 300, 40 | in live vision, facing east |
+/// | seat 1's autocannon | 310, 305, 40 | last seen 60 000 ms ago |
+/// | `b_01`, the seat's own | 80, 11, 55 | Commissioned in force, in doubt |
+/// | `b_02`, the seat's own | 100, 20, 58 | Commissioned in force |
+fn tamper_scope() -> Scope {
+    let joined = StakeHoldfast {
+        vouched: true,
+        entered: true,
+        roll: Roll::Joined,
+        ..StakeHoldfast::default()
+    };
+    let gun =
+        |kind: StructureKind, at: (i32, i32, i32), facing: Option<u32>, age_ms: u32| KnownGun {
+            owner: SeatId::new(1),
+            machine: Machine::Structure(kind),
+            at: Voxel {
+                x: at.0,
+                y: at.1,
+                z: at.2,
+            },
+            facing: facing.and_then(QuarterTurns::new),
+            age_ms,
+        };
+    fixture_scope()
+        .with_sighting(Sighting {
+            what: Sighted::Beacon("e_01".to_owned()),
+            at: Voxel {
+                x: 300,
+                y: 300,
+                z: 40,
+            },
+            age_ms: 0,
+        })
+        .with_enemy_grade("e_01", Grade::Vouched)
+        .and_then(|scope| {
+            scope.with_known_gun(gun(StructureKind::Sentry, (290, 300, 40), Some(1), 0))
+        })
+        .and_then(|scope| {
+            scope.with_known_gun(gun(StructureKind::Autocannon, (310, 305, 40), None, 60_000))
+        })
+        .and_then(|scope| {
+            scope.with_holdfast(
+                "b_01",
+                StakeHoldfast {
+                    doubt: Doubt::InDoubt,
+                    ..joined
+                },
+            )
+        })
+        .and_then(|scope| scope.with_holdfast("b_02", joined))
+        .unwrap_or_else(|error| panic!("the tampering fixture builds: {error:?}"))
+}
+
+/// The seat's frozen snapshot with `b_01`, `b_02` and the one gun the seat
+/// has, a Sentry of `b_02`'s beside its key-core, facing east.
+fn tamper_snapshot() -> Vec<u8> {
+    let raw = |voxels: i16| raw_voxels(voxels);
+    Snapshot {
+        version: SNAPSHOT_VERSION,
+        match_seed: 0x0102_0304_0506_0708,
+        tick: 3_600,
+        beacon_id: vec![7, 3],
+        beacon_seat: vec![0, 0],
+        beacon_hp: vec![100, 100],
+        beacon_free: vec![0, 0],
+        beacon_ordinal: vec![1, 2],
+        beacon_pressed: vec![3, 3],
+        beacon_pos: vec![raw(80), raw(11), raw(55), raw(100), raw(20), raw(58)],
+        beacon_in_doubt: vec![1, 0],
+        structure_kind: vec![StructureKind::Sentry.id()],
+        structure_seat: vec![0],
+        structure_free: vec![0],
+        structure_hp: vec![100],
+        structure_home: vec![3],
+        structure_rotation: vec![1],
+        structure_ruined_at: vec![NOT_RUINED],
+        structure_pos: vec![raw(98), raw(20), raw(58)],
+        ..Snapshot::default()
+    }
+    .to_bytes()
+    .unwrap_or_else(|error| panic!("encoding the tampering snapshot: {error}"))
+}
+
+/// The cases checked against [`tamper_scope`] and [`tamper_snapshot`].
+const TAMPER_CASES: &[&str] = &[
+    "w0512_a_stake_in_doubt_no_row_scans",
+    "w0513_a_stake_whose_only_gun_is_stood_down",
+    "w0719_a_strip_in_a_sentrys_arc",
+];
+
 /// The view a case is checked against.
 fn scope_for(case: &str) -> Scope {
     if MAP_CASES.contains(&case) {
         map_scope()
+    } else if TAMPER_CASES.contains(&case) {
+        tamper_scope()
     } else if ALG_CASES.contains(&case) {
         alg_scope()
     } else if NET_CASES.contains(&case) {
@@ -691,6 +792,8 @@ fn snapshot_for(case: &str) -> Vec<u8> {
         segment_snapshot()
     } else if NET_CASES.contains(&case) {
         net_snapshot()
+    } else if TAMPER_CASES.contains(&case) {
+        tamper_snapshot()
     } else if STAKE_CASES.contains(&case) {
         stake_snapshot()
     } else {
@@ -3710,6 +3813,8 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0509", Carries::Engine),
     ("W0510", Carries::Engine),
     ("W0511", Carries::Engine),
+    ("W0512", Carries::Engine),
+    ("W0513", Carries::Engine),
     ("E0601", Carries::Engine),
     ("E0602", Carries::Engine),
     ("E0603", Carries::Engine),
@@ -3738,6 +3843,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("W0716", Carries::Engine),
     ("W0717", Carries::Engine),
     ("W0718", Carries::Engine),
+    ("W0719", Carries::Engine),
     ("I0001", Carries::Engine),
     ("I0002", Carries::Engine),
     ("I0003", Carries::Engine),
@@ -3746,6 +3852,7 @@ const CARRIES: &[(&str, Carries)] = &[
     ("I0006", Carries::Engine),
     ("I0007", Carries::Engine),
     ("I0008", Carries::Engine),
+    ("I0009", Carries::Engine),
 ];
 
 /// ESC, BEL, U+202E RIGHT-TO-LEFT OVERRIDE and 200,000 more characters.
