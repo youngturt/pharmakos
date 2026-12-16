@@ -164,7 +164,8 @@ fn card_row(card: &Card, off: bool) -> Row {
         | Play::Guns(_)
         | Play::Underwrite
         | Play::House { .. }
-        | Play::Scan(_) => None,
+        | Play::Scan(_)
+        | Play::StripSentry => None,
     };
     row(
         card.place,
@@ -275,6 +276,8 @@ fn play_words(play: &Play) -> Said {
         }
         Play::Scan(ScanSite::Core) => Said::from(words::SCAN_CORE),
         Play::Scan(ScanSite::Benches) => Said::from(words::SCAN_BENCHES),
+        Play::Scan(ScanSite::Doubted) => Said::from(words::SCAN_DOUBTED),
+        Play::StripSentry => Said::from(words::STRIP_SENTRY),
     }
 }
 
@@ -410,6 +413,7 @@ fn reading_words(reading: Reading) -> Option<Said> {
             Line::Judgement => words::HOUSE_STANDS_JUDGEMENT,
             Line::Kin => words::HOUSE_STANDS_KIN,
         })),
+        Reading::StakeInDoubt => Some(Said::from(words::STAKE_IN_DOUBT)),
         Reading::OwnFire(compare) => Some(said!(
             "{}{} {}",
             words::OWN_FIRE,

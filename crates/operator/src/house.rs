@@ -73,10 +73,10 @@
 //! Stake is online and the scan adds proof; each press is safe to repeat,
 //! and a Stake already countersigned this Push is left as it was. The visits
 //! come at the route's very end, after the pledge, ascending by handle, each
-//! skipped rather than retried if it fails. Scanning a Stake in doubt
-//! arrives with doubt (M6).
+//! skipped rather than retried if it fails. Scanning a Stake in doubt is
+//! [`crate::tamper`]'s.
 
-use pharmakos_proto::doctrine::{HouseSite, Line, ScanSite};
+use pharmakos_proto::doctrine::{HouseSite, Line};
 use pharmakos_proto::json::Json;
 
 use crate::situation::{Beacon, Hold, Situation};
@@ -216,6 +216,16 @@ pub(crate) struct House {
     pub(crate) cost_dollars: i64,
     /// Its draw once it stands, whole kW.
     pub(crate) draw_kw: i64,
+}
+
+/// Where a countersign's scans go: the sites of a `scan` card that names a
+/// bench, so [`scans`] is never asked for the Stakes in doubt.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum CountersignSite {
+    /// The core, while a bench stands there.
+    Core,
+    /// Every Stake where a bench stands.
+    Benches,
 }
 
 /// What became of a round's scans.
@@ -517,7 +527,7 @@ pub(crate) fn unsealed(house: Result<House, HouseRound>) -> HouseRound {
 ///
 /// [`ScanRound::NotWanted`] when the seat is shown no complete view, so no
 /// Stake's grade is told; [`ScanRound::NoBench`] when no Stake qualifies.
-pub(crate) fn scans(situation: &Situation, site: ScanSite) -> Result<Scans, ScanRound> {
+pub(crate) fn scans(situation: &Situation, site: CountersignSite) -> Result<Scans, ScanRound> {
     if !situation.view_complete() {
         return Err(ScanRound::NotWanted);
     }
@@ -525,7 +535,7 @@ pub(crate) fn scans(situation: &Situation, site: ScanSite) -> Result<Scans, Scan
     let stakes: Vec<String> = situation
         .benches()
         .into_iter()
-        .filter(|stake| site == ScanSite::Benches || Some(*stake) == core)
+        .filter(|stake| site == CountersignSite::Benches || Some(*stake) == core)
         .filter(|stake| {
             situation.own_beacons().any(|beacon| {
                 beacon.id == *stake && beacon.powered && online_grade(situation, &beacon.id)

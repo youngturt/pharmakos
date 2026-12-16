@@ -261,6 +261,15 @@ fn line_of<'a>(
     seats: u8,
     event: &Event,
 ) -> Result<&'a mut SeatStudy, Failure> {
+    let seat = seat_of(event, seats)?;
+    lines
+        .iter_mut()
+        .find(|line| line.seat == seat)
+        .ok_or_else(|| Failure::internal("a seat the match's list lacks"))
+}
+
+/// The seat `event` names, held to a match of `seats`.
+pub(super) fn seat_of(event: &Event, seats: u8) -> Result<u8, Failure> {
     let seat = event
         .seat
         .map(pharmakos_sim::tables::SeatId::raw)
@@ -276,14 +285,11 @@ fn line_of<'a>(
             event.kind.name()
         )));
     }
-    lines
-        .iter_mut()
-        .find(|line| line.seat == seat)
-        .ok_or_else(|| Failure::internal("a seat the match's list lacks"))
+    Ok(seat)
 }
 
 /// A value this build cannot read.
-fn unreadable(event: &Event) -> Failure {
+pub(super) fn unreadable(event: &Event) -> Failure {
     Failure::internal(format!(
         "the sim emitted `{}` with a value this build cannot read: {}",
         event.kind.name(),
@@ -292,7 +298,7 @@ fn unreadable(event: &Event) -> Failure {
 }
 
 /// Add `more` to `count`, refusing a count past a `u64`.
-fn add(count: &mut u64, more: u64) -> Result<(), Failure> {
+pub(super) fn add(count: &mut u64, more: u64) -> Result<(), Failure> {
     *count = count
         .checked_add(more)
         .ok_or_else(|| Failure::internal("more events than a u64 counts"))?;

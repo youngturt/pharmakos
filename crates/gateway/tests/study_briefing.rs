@@ -298,6 +298,37 @@ fn a_stake_in_doubt_is_paced_from_a_scan_and_named() {
     assert!(line.prose.contains("In doubt: b_00."), "{}", line.prose);
 }
 
+/// A Stake in doubt is told on its own seat's beacon list, for that Stake
+/// alone, and on nobody else's (M6's `tamp3`).
+#[test]
+fn doubt_is_told_on_its_own_seats_beacon_list_alone() {
+    let listed = |surface: &mut Surface, seat: u8| {
+        let token = seat_token(surface, seat);
+        let words = result(&call(surface, &token, "list_beacons", "{}"), "list_beacons");
+        let typed: pharmakos_proto::gp::api::v1::ListBeaconsResponse =
+            pharmakos_proto::json::decode_json(&canonical_answer(
+                "gp.api.v1.ListBeaconsResponse",
+                &words,
+            ))
+            .expect("the list decodes as the schema's");
+        typed
+            .beacons
+            .iter()
+            .filter(|beacon| beacon.in_doubt)
+            .map(|beacon| beacon.beacon_id.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut surface = resumed(|snapshot| {
+        let core = core_id(snapshot);
+        let row = snapshot.beacon_id.iter().position(|id| *id == core);
+        snapshot.beacon_in_doubt[row.expect("the core's row")] = 1;
+    });
+    assert_eq!(listed(&mut surface, 0), ["b_00"]);
+    assert!(listed(&mut surface, 1).is_empty());
+    let mut calm = resumed(|_| {});
+    assert!(listed(&mut calm, 0).is_empty());
+}
+
 /// In a Push the coming Push is the one being played: the estimate is left
 /// out, of the line and of each bench, and the sentence names the Stakes
 /// with no figure (as `travel_ms`, decisions-log item 170).

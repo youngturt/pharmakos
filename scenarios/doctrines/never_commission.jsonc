@@ -58,6 +58,7 @@
       "site": {"kind": "QUIETEST_VOUCHED"},
       "line": "JUDGEMENT"
     }}},
-    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}}
+    {"label": "countersign", "when": {"always": {}}, "play": {"scan": {"site": {"kind": "BENCHES"}}}},
+    {"label": "clear doubt", "when": {"stake_in_doubt": {}}, "play": {"scan": {"site": {"kind": "DOUBTED"}}}}
   ]
 }

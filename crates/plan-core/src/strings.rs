@@ -1144,6 +1144,14 @@ pub mod doctrine {
     /// `scan` at every bench.
     pub const SCAN_BENCHES: &str =
         "scan every Stake of yours where a bench stands: the commander's countersign";
+    /// `scan` at the Stakes in doubt (M6's `tamp3`).
+    pub const SCAN_DOUBTED: &str =
+        "scan each Stake of yours in doubt that the route passes, which clears it";
+    /// `strip_sentry` (M6's `tamp3`).
+    pub const STRIP_SENTRY: &str = "strip an enemy Sentry you have seen, an outpost's before a core's: it \
+         runs its basic rote until its own commander mends it";
+    /// `stake_in_doubt` (M6's `tamp3`).
+    pub const STAKE_IN_DOUBT: &str = "while a Stake of yours is in doubt";
     /// A machine's rote listed again at the grade before it, which waits on
     /// an alg (M5's `study3`): after the rote's name.
     pub const ONCE_HELD: &str = "in its place once you hold the alg it names";

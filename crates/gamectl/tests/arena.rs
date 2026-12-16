@@ -38,6 +38,7 @@ const MATCH_UPS: &[&str] = &[
     FIRST_WATCH,
     BASTION,
     RAIDER,
+    SAPPER,
     NETWORK,
     NEVER_PROVE,
     PROVE_EARLY,
@@ -53,6 +54,7 @@ const MATCH_UPS: &[&str] = &[
 const FIRST_WATCH: &str = "scenarios/arena/first-watch.scenario.jsonc";
 const BASTION: &str = "scenarios/arena/bastion.scenario.jsonc";
 const RAIDER: &str = "scenarios/arena/raider.scenario.jsonc";
+const SAPPER: &str = "scenarios/arena/sapper.scenario.jsonc";
 const NETWORK: &str = "scenarios/arena/network.scenario.jsonc";
 
 /// The three kinds of contestant: Easy, the placeholder playbook and the safe
@@ -692,6 +694,55 @@ fn the_arenas_result_counts_each_seats_study() {
     assert!(json.contains("\"first_alg_round\": null"), "{json}");
 }
 
+/// The whole of M6's loop in a played match (decisions-log item 344): Sapper's
+/// commander strips a Sentry in its one round, Easy's sensors see the hand,
+/// and Easy's own commander scans the Stake on its way and ends the doubt. Easy
+/// strips nothing. One seed, each contestant on each seat.
+#[test]
+fn a_sapper_strips_a_sentry_and_easy_scans_the_stake_it_left_in_doubt() {
+    let loaded = scenario::load(&root(), Path::new(SAPPER)).expect("a valid match-up");
+    let contestants = arena::contestants_of(&loaded).expect("two contestants");
+    let seeds = [Listed {
+        seed: 0x1641_dd80_12cf_3111,
+        line: 1,
+    }];
+    let result = arena::play_seeds(
+        &root(),
+        &loaded,
+        &contestants,
+        &seeds,
+        Operator::Easy,
+        "one seed",
+    )
+    .expect("the match-up plays");
+    assert_eq!(result.matches.len(), 2, "each contestant on each seat");
+    for played in &result.matches {
+        assert!(played.tampering.complete, "no event dropped");
+        assert_eq!(played.tampering.seats.len(), 2, "every seat is listed");
+        for (seat, contestant) in played.contestant_by_seat.iter().enumerate() {
+            let counted = played
+                .tampering
+                .seats
+                .get(seat)
+                .unwrap_or_else(|| panic!("seat {seat}'s tampering"));
+            if *contestant == 0 {
+                assert_eq!(counted.machines_stripped, 0, "Easy never tampers");
+                assert_eq!(counted.first_strip_round, None);
+                assert_eq!(counted.hands_seen, 1, "it saw the hand: {counted:?}");
+                assert_eq!(counted.doubts_cleared, 1, "and cleared it: {counted:?}");
+                assert_eq!(counted.scans_mended, 1, "and mended it: {counted:?}");
+            } else {
+                assert_eq!(counted.machines_stripped, 1, "one a match: {counted:?}");
+                assert_eq!(counted.first_strip_round, Some(5), "in its own round");
+                assert_eq!(counted.stakes_stripped, 0);
+            }
+        }
+    }
+    let json = arena::render_json(&result).expect("the result as JSON");
+    assert!(json.contains("\"first_strip_round\": 5"), "{json}");
+    assert!(json.contains("\"first_strip_round\": null"), "{json}");
+}
+
 /// A match-up's `first_round` key reaches the match: the setting's id is
 /// hashed with the match, so each setting's chain is its own, and a file
 /// that names `cold_start` plays the match one that names none plays
@@ -801,7 +852,7 @@ fn the_never_commission_arm_commissions_nothing_and_easy_joins_a_stake() {
 
 /// A seat that plays a doctrine is named by it in both of the arena's
 /// writings (S4's plan, section 8.4): the JSON names the file and the
-/// doctrine as it was read (`pharmakos.arena-result.v3`), the text names the
+/// doctrine as it was read (`pharmakos.arena-result.v4`), the text names the
 /// file, and the seat that plays Easy's own names neither.
 #[test]
 fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
@@ -826,7 +877,7 @@ fn a_doctrine_seat_is_named_by_its_file_and_as_it_was_read() {
     assert_eq!(
         read.get("format"),
         Some(&pharmakos_proto::json::Json::String(String::from(
-            "pharmakos.arena-result.v3"
+            "pharmakos.arena-result.v4"
         )))
     );
     let listed = match read.get("contestants") {

@@ -143,27 +143,7 @@ impl Steward {
                 Entry::Play(card(4, "trust the core", Play::Vouch)),
                 Entry::Play(card(5, "pledge the core", Play::Underwrite)),
                 Entry::Play(card(6, "the network", Play::Network)),
-                Entry::Play(card(
-                    7,
-                    "arm the guns",
-                    Play::Guns(
-                        [Gun::Core, Gun::Autocannon, Gun::Mortar]
-                            .into_iter()
-                            .map(|gun| {
-                                let stand_down = format!("{}.stand_down", gun.machine());
-                                let armed = format!("{}.armed", gun.machine());
-                                (
-                                    gun,
-                                    vec![
-                                        (Grade::Unkeyed, String::from(gun.basic())),
-                                        (Grade::Vouched, stand_down),
-                                        (Grade::Vouched, armed),
-                                    ],
-                                )
-                            })
-                            .collect(),
-                    ),
-                )),
+                Entry::Play(card(7, "arm the guns", Play::Guns(easys_guns()))),
                 Entry::Play(Card {
                     place: Place {
                         card: 8,
@@ -180,6 +160,15 @@ impl Steward {
                     },
                 }),
                 Entry::Play(card(9, "countersign", Play::Scan(ScanSite::Benches))),
+                Entry::Play(Card {
+                    place: Place {
+                        card: 10,
+                        member: None,
+                    },
+                    label: String::from("clear doubt"),
+                    when: Reading::StakeInDoubt,
+                    play: Play::Scan(ScanSite::Doubted),
+                }),
             ],
         }
     }
@@ -335,6 +324,27 @@ impl Steward {
     }
 }
 
+/// Easy's guns at the core, each kind's rotes by the grade they ask for: its
+/// basic rote until the core is vouched, then holding fire until the seat
+/// holds arming, then the armed rote.
+fn easys_guns() -> Vec<(Gun, Vec<(Grade, String)>)> {
+    [Gun::Core, Gun::Autocannon, Gun::Mortar]
+        .into_iter()
+        .map(|gun| {
+            let stand_down = format!("{}.stand_down", gun.machine());
+            let armed = format!("{}.armed", gun.machine());
+            (
+                gun,
+                vec![
+                    (Grade::Unkeyed, String::from(gun.basic())),
+                    (Grade::Vouched, stand_down),
+                    (Grade::Vouched, armed),
+                ],
+            )
+        })
+        .collect()
+}
+
 /// What a Steward plays in one round ([`Steward::round`]): the claims on the
 /// round's one purse, in card order, and what else its true cards ask.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -367,9 +377,15 @@ pub(crate) struct Round {
     /// ([`crate::house`]).
     pub(crate) houses: Vec<crate::house::HouseCard>,
     /// Where the scans go, when a true card scans (M5's `study3`).
-    pub(crate) scan: Option<ScanSite>,
+    pub(crate) scan: Option<crate::house::CountersignSite>,
     /// The card that scans, by its name, when one does.
     pub(crate) scan_card: Option<String>,
+    /// The card that scans the Stakes in doubt the route passes, by its
+    /// name, when a true one does (M6's `tamp3`; [`crate::tamper`]).
+    pub(crate) doubt_card: Option<String>,
+    /// The card that strips an enemy Sentry, by its name, when a true one
+    /// does (M6's `tamp3`).
+    pub(crate) strip_card: Option<String>,
 }
 
 /// The card a claim on the round's purse comes from, by its name
@@ -444,9 +460,18 @@ impl Round {
                 self.by.push(ClaimCard::One(name()));
             }
             Play::Scan(site) => {
-                self.scan = Some(*site);
+                let site = match site {
+                    ScanSite::Core => crate::house::CountersignSite::Core,
+                    ScanSite::Benches => crate::house::CountersignSite::Benches,
+                    ScanSite::Doubted => {
+                        self.doubt_card = Some(name());
+                        return;
+                    }
+                };
+                self.scan = Some(site);
                 self.scan_card = Some(name());
             }
+            Play::StripSentry => self.strip_card = Some(name()),
             Play::Lone(lone) => {
                 let order = match lone {
                     Lone::CoverSeam(choose)
@@ -685,10 +710,9 @@ mod tests {
             ]
         );
         assert_eq!(round.kinds, Kinds::all());
-        assert_eq!(
-            round.scan,
-            Some(pharmakos_proto::doctrine::ScanSite::Benches)
-        );
+        assert_eq!(round.scan, Some(crate::house::CountersignSite::Benches));
+        assert!(round.doubt_card.is_some(), "Easy clears doubt on its way");
+        assert_eq!(round.strip_card, None, "Easy never tampers");
         assert!(round.vouch && round.network);
         assert!(round.underwrite, "Easy pledges its core (item 322)");
         assert_eq!(round.sentry.map(|rotes| rotes.len()), Some(2));

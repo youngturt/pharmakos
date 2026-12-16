@@ -845,6 +845,33 @@ message GetBriefingResponse {
   // the sim's event bus dropped events in that Push, since the counts would
   // then be short.
   OwnFire own_fire = 17;
+
+  // In a Lull only: every enemy gun the seat knows of, the freshest first
+  // (M6's `tamp3`; `study.md`, section 4). It is the list the Ledger warns a
+  // commander's work by, from the seat's OWN live vision and its OWN memory,
+  // so a remembered gun may have moved hands or be gone. It never says what
+  // rote a gun runs, whether it is stripped or whether its Stake is in
+  // doubt: those are its own seat's. Left out while the seat knows of none.
+  repeated KnownGun known_guns = 18;
+}
+
+// An enemy gun as the calling seat last saw it
+// (`GetBriefingResponse.known_guns`).
+message KnownGun {
+  // Whose it was when it was seen: "seat.1".
+  string owner = 1;
+
+  // What it is, as `gp.v1.Rote.machine` names one: "sentry", "autocannon",
+  // "mortar", or "core" for the gun of that seat's core, whose place is the
+  // core's.
+  string machine = 2;
+
+  // Where it stands, or stood when it was last seen.
+  gp.v1.Voxel at = 3;
+
+  // Game milliseconds since the seat last saw it; 0 while it is in live
+  // vision. A remembered one is never 0.
+  int32 sighting_age_ms = 4;
 }
 
 // The last Push's own fire (`GetBriefingResponse.own_fire`).
@@ -1317,6 +1344,12 @@ message BeaconSummary {
   // from the list whatever writ the beacon is on. Empty on another seat's
   // beacon. On the JSON-RPC wire lower case: "judgement", "kin".
   repeated gp.v1.BuildTarget.Line house_lines = 17;
+
+  // OWN beacons only: true while the Stake is in doubt (M6's `tamp3`;
+  // docs/design/study.md, section 3.4): something marked it, and no scan of
+  // its own commander's has cleared it since. False on another seat's beacon
+  // whatever the truth there: a seat is never told another's doubt.
+  bool in_doubt = 18;
 }
 
 message GetBeaconRequest {

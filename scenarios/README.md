@@ -141,11 +141,12 @@ n`), so every contestant plays every seat on every seed. Each match is played
 to its end under the file's rules, `segment_lengths_ms`, `round_limit` and
 `first_round`; the file's assertions and golden are not read. The result says
 who won how often and from which seat (`--format json`:
-`pharmakos.arena-result.v3`; v2 named a built-in contestant's doctrine by its
+`pharmakos.arena-result.v4`; v2 named a built-in contestant's doctrine by its
 file and the doctrine as it was read, `{"path", "read"}`, where v1 named an
-arm, and v3 adds each match's `shots`, `holdfast` and `study`, counted as
-`gamectl match tally`'s members of those names are: what S4's slices 1 and 2
-and M5 ask the play harness to measure, decisions-log item 332). The seed
+arm, v3 adds each match's `shots`, `holdfast` and `study`, and v4 its
+`tampering`, counted as `gamectl match tally`'s members of those names are: what
+S4's slices 1 and 2, M5 and M6 ask the play harness to measure, decisions-log
+items 332 and 344). The seed
 file `scenarios/arena/hundred.seeds.txt` holds a hundred seeds for a measure
 that twenty cannot resolve (item 332). It is
 development evidence, never proof, and it has no alarm band.

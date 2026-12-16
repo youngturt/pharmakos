@@ -42,6 +42,7 @@ const SOURCES: &[&str] = &[
     "src/site.rs",
     "src/situation.rs",
     "src/surety.rs",
+    "src/tamper.rs",
     "src/tuning.rs",
     "src/wire.rs",
 ];

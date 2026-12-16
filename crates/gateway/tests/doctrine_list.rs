@@ -129,8 +129,16 @@ fn the_shipped_doctrines_are_listed_in_words_to_every_seat() {
         .collect();
     assert_eq!(
         cards.len(),
-        16,
-        "nine cards and the pool's seven: {cards:#?}"
+        17,
+        "ten cards and the pool's seven: {cards:#?}"
+    );
+    // M6's `tamp3` (decisions-log item 344): Easy clears doubt on its way.
+    assert_eq!(
+        cards.get(16).map(String::as_str),
+        Some(
+            "10, \"clear doubt\": scan each Stake of yours in doubt that the route passes, \
+             which clears it, while a Stake of yours is in doubt."
+        )
     );
     // M5's `study3` (decisions-log item 330): the House after Easy's own
     // fire hits its own, and the scans, each said in words.

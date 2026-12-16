@@ -38,6 +38,14 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **The Ledger reads a stripped gun as it really fires** (decisions-log item 343). A gun of yours
   that an enemy stripped runs its basic rote, so the arc warnings now read it that way until a
   row of your route mends it, and on what it may run from then on.
+- **Easy scans a Stake an enemy touched, when its route passes it** (decisions-log item 344). It
+  makes no detour, and says which Stakes in doubt it passed by. Easy itself never strips.
+- **A new opponent: Sapper** (decisions-log item 344). It builds and scouts for four rounds, then in
+  round 5 sends its commander to strip a Sentry of yours it has seen. It guards nothing, so while its
+  commander is away its home is unwatched.
+- **Your own doctrine can tamper and scan for doubt** (decisions-log item 344). A Steward's card can
+  now read "a Stake of yours is in doubt", scan the ones its route passes, and strip an enemy Sentry
+  you have seen.
 - **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
   dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
   guns once they arm. So raising a beacon can darken a lower one to make room for its guns even

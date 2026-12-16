@@ -240,6 +240,14 @@ impl Surface {
         if let Some(own_fire) = own_fire(self.recap_facts(), seat)? {
             entries.push((String::from("own_fire"), own_fire));
         }
+        // M6's `tamp3`: the enemy guns the Ledger checks this seat's orders
+        // by, in a Lull, when there are orders to write.
+        if host.runner().phase() == pharmakos_sim::runner::MatchPhase::Lull {
+            let guns = self.told_guns(seat)?;
+            if !guns.is_empty() {
+                entries.push((String::from("known_guns"), Json::Array(guns)));
+            }
+        }
         Ok(Json::Object(entries))
     }
 
@@ -3999,8 +4007,9 @@ pub(crate) const fn line_proto_name(line: pharmakos_sim::study::Line) -> &'stati
 }
 
 /// An own beacon's work (M5's `study3`): the writ it is on, left out when
-/// it is on none as proto3 leaves out a default, and the lines its Build
-/// list raises a Proving House on, left out when there are none.
+/// it is on none as proto3 leaves out a default, the lines its Build list
+/// raises a Proving House on, left out when there are none, and whether it is
+/// in doubt (M6's `tamp3`).
 fn own_works(
     world: &pharmakos_sim::world::World,
     mandate: u8,
@@ -4020,6 +4029,17 @@ fn own_works(
     let lines = house_lines(world, pharmakos_sim::tables::BeaconId::new(id))?;
     if !lines.is_empty() {
         entries.push((String::from("house_lines"), Json::Array(lines)));
+    }
+    // Its doubt (M6's `tamp3`), left out while it is in none, as proto3
+    // leaves out a default.
+    let doubted = world
+        .beacons()
+        .row_of(pharmakos_sim::tables::BeaconId::new(id))
+        .ok()
+        .and_then(|row| world.beacons().in_doubt().get(row.index()).copied())
+        .ok_or_else(|| Error::internal(said!("the beacon table holds no doubt for {}", id)))?;
+    if doubted {
+        entries.push((String::from("in_doubt"), Json::Bool(true)));
     }
     Ok(())
 }

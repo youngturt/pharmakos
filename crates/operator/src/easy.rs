@@ -648,6 +648,10 @@ pub struct Played {
     pub house: crate::HouseRound,
     /// What became of the round's scans (M5's `study3`).
     pub scan: crate::ScanRound,
+    /// What became of the round's scans of Stakes in doubt (M6's `tamp3`).
+    pub doubt: crate::DoubtRound,
+    /// What became of the round's strip (M6's `tamp3`).
+    pub strip: crate::StripRound,
     /// A card of the doctrine reads the last Push's own fire, and the
     /// briefing did not tell it (the record dropped lines, or was read from
     /// a save of format version 9 or earlier): the card read false.
@@ -765,6 +769,8 @@ impl Played {
             unarmed: Vec::new(),
             house: crate::HouseRound::NotWanted,
             scan: crate::ScanRound::NotWanted,
+            doubt: crate::DoubtRound::NotWanted,
+            strip: crate::StripRound::NotWanted,
             own_fire_untold: false,
         }
     }
@@ -1086,8 +1092,14 @@ impl Easy {
             };
             let with = (&mut text, &mut reads);
             let house = crate::house::funded(house, composed.house);
-            let sealed =
-                seal_with_the_rest(wire, situation, (&cards, &sites, house), with, round, door);
+            let sealed = seal_with_the_rest(
+                wire,
+                (situation, &self.tuning),
+                (&cards, &sites, house),
+                with,
+                round,
+                door,
+            );
             round.sentry = match (sentry.is_some(), withdrawn, funded, sealed) {
                 (true, true, _, true) => crate::SentryRound::Withdrawn,
                 (true, _, false, _) => crate::SentryRound::Unfunded,
@@ -1108,18 +1120,8 @@ impl Easy {
                 Door::Seal => Ok(Vec::new()),
             };
         }
-        if sentry.is_some() {
-            round.sentry = if funded {
-                crate::SentryRound::NotSealed
-            } else {
-                crate::SentryRound::Unfunded
-            };
-        }
-        // No plan of its own qualified: the House and the scans go unsealed.
         round.house = crate::house::unsealed(house);
-        if cards.scan.is_some() {
-            round.scan = crate::ScanRound::NotSealed;
-        }
+        last_steps_unsealed(&cards, sentry.map(|_| funded), round);
         if door == Door::Seal {
             seal_safe(wire, situation, &declared, round);
         }
@@ -1262,6 +1264,7 @@ fn reads(situation: &Situation, tuning: &Tuning, reading: Reading) -> bool {
         Reading::SightingsStale => candidates::sightings_stale(situation, tuning),
         Reading::Holds(licence) => situation.holds(licence),
         Reading::HouseStands(line) => situation.house_seen(line),
+        Reading::StakeInDoubt => situation.own_beacons().any(|beacon| beacon.works.in_doubt),
         // Untold (a record with lines dropped) reads false, and the round
         // says so ([`Played::own_fire_untold`]).
         Reading::OwnFire(compare) => situation
@@ -1630,6 +1633,41 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
     Ok(out.to_owned())
 }
 
+/// No plan of the round's own qualified: the Sentry, where the round weighed
+/// one (`Some`, and whether it was funded), and each scan and strip a card
+/// asked for go unsealed with it.
+fn last_steps_unsealed(
+    cards: &crate::doctrine::Round,
+    sentry_funded: Option<bool>,
+    round: &mut Played,
+) {
+    match sentry_funded {
+        Some(true) => round.sentry = crate::SentryRound::NotSealed,
+        Some(false) => round.sentry = crate::SentryRound::Unfunded,
+        None => {}
+    }
+    if cards.scan.is_some() {
+        round.scan = crate::ScanRound::NotSealed;
+    }
+    if cards.doubt_card.is_some() {
+        round.doubt = crate::DoubtRound::NotSealed;
+    }
+    if cards.strip_card.is_some() {
+        round.strip = crate::StripRound::NotSealed;
+    }
+}
+
+/// The countersigns a card asked for, or why there is none.
+fn scans_of(
+    cards: &crate::doctrine::Round,
+    situation: &Situation,
+) -> Result<crate::house::Scans, crate::ScanRound> {
+    match cards.scan {
+        Some(site) => crate::house::scans(situation, site),
+        None => Err(crate::ScanRound::NotWanted),
+    }
+}
+
 /// Seal `text` with the round's last steps added to its route: the guns'
 /// ([`crate::guns`]), the House's ([`crate::house`]), the network's
 /// ([`crate::network`]), the pledge ([`crate::surety`]) and the scans, in
@@ -1641,7 +1679,7 @@ fn patch_text(wire: &mut Wire<'_, '_>, text: &str, json_patch: &str) -> Result<S
 /// is whether anything was sealed, and `round` is told what became of each.
 fn seal_with_the_rest(
     wire: &mut Wire<'_, '_>,
-    situation: &Situation,
+    (situation, tuning): (&Situation, &Tuning),
     (cards, sites, house): (
         &crate::doctrine::Round,
         &[[i32; 2]],
@@ -1666,11 +1704,9 @@ fn seal_with_the_rest(
         Err(crate::NetworkRound::NotWanted)
     };
     let surety = pledge_of(cards, situation, &network);
-    let scans = match cards.scan {
-        Some(site) => crate::house::scans(situation, site),
-        None => Err(crate::ScanRound::NotWanted),
-    };
-    let rest = last_ops(&guns, &network, &surety, &scans);
+    let scans = scans_of(cards, situation);
+    let tampering = Tampering::of(cards, situation, tuning, text);
+    let rest = tampering.ahead_of(last_ops(&guns, &network, &surety, &scans));
     // The House is offered at a second seal, once the rest has sealed, so a
     // House the Ledger turns down never costs the round the rest: the guns'
     // stand-down above all (M5's `study3`, the review's finding). With no
@@ -1719,7 +1755,7 @@ fn seal_with_the_rest(
             (Some(again), no_stand_down) => {
                 let again = Ok(again);
                 resealed = true;
-                let ops = last_ops(&again, &network, &surety, &scans);
+                let ops = tampering.ahead_of(last_ops(&again, &network, &surety, &scans));
                 last_word = match offered_with(wire, door, text, ops) {
                     Ok(with) => {
                         sealed_with = Some(with);
@@ -1747,6 +1783,7 @@ fn seal_with_the_rest(
         },
     };
     told_rest(round, (network, surety, scans), turned.as_ref());
+    tampering.told(round, turned.as_ref());
     round.house = house_sealed(
         wire,
         door,
@@ -1795,6 +1832,60 @@ fn told_rest(
             stakes: scans.stakes,
         },
     };
+}
+
+/// The round's scans of Stakes in doubt and its strip (M6's `tamp3`;
+/// [`crate::tamper`]): two of its last steps, or why there is none of each.
+struct Tampering {
+    /// The scans.
+    doubt: Result<crate::tamper::Clears, crate::DoubtRound>,
+    /// The strip.
+    strip: Result<crate::tamper::Strip, crate::StripRound>,
+}
+
+impl Tampering {
+    /// What the round's cards ask for, over the plan `text` that qualified.
+    fn of(
+        cards: &crate::doctrine::Round,
+        situation: &Situation,
+        tuning: &Tuning,
+        text: &str,
+    ) -> Tampering {
+        Tampering {
+            doubt: match cards.doubt_card {
+                Some(_) => crate::tamper::clears(situation, tuning, text),
+                None => Err(crate::DoubtRound::NotWanted),
+            },
+            strip: match cards.strip_card {
+                Some(_) => crate::tamper::strip(situation, tuning, text),
+                None => Err(crate::StripRound::NotWanted),
+            },
+        }
+    }
+
+    /// Both, then the round's other last steps, `ops`: the places these two
+    /// name are the qualified route's own.
+    fn ahead_of(&self, ops: Vec<Json>) -> Vec<Json> {
+        let mut all = crate::tamper::ops(&self.doubt, &self.strip);
+        all.extend(ops);
+        all
+    }
+
+    /// What became of each, once the last steps were offered.
+    fn told(self, round: &mut Played, turned: Option<&Turned>) {
+        round.doubt = match (self.doubt, turned) {
+            (Err(why), _) => why,
+            (Ok(clears), Some(turned)) => turned.doubt(clears.stakes()),
+            (Ok(clears), None) => crate::DoubtRound::Written {
+                stakes: clears.stakes(),
+            },
+        };
+        round.strip = match (self.strip, turned) {
+            (Err(why), _) => why,
+            (Ok(strip), Some(turned)) => turned.strip(strip.stake),
+            (Ok(strip), None) => crate::StripRound::Written { stake: strip.stake },
+        };
+    }
 }
 
 /// A plan the seal took, and its report.
@@ -1909,6 +2000,24 @@ impl Turned {
             Turned::Withdrawn => crate::HouseRound::Withdrawn { stake, line },
             Turned::NotSealed => crate::HouseRound::NotSealed,
             Turned::Refused(refused) => crate::HouseRound::Refused(refused.clone()),
+        }
+    }
+
+    /// What became of the scans of these Stakes in doubt.
+    fn doubt(&self, stakes: Vec<String>) -> crate::DoubtRound {
+        match self {
+            Turned::Withdrawn => crate::DoubtRound::Withdrawn { stakes },
+            Turned::NotSealed => crate::DoubtRound::NotSealed,
+            Turned::Refused(refused) => crate::DoubtRound::Refused(refused.clone()),
+        }
+    }
+
+    /// What became of the strip at this enemy Stake.
+    fn strip(&self, stake: String) -> crate::StripRound {
+        match self {
+            Turned::Withdrawn => crate::StripRound::Withdrawn { stake },
+            Turned::NotSealed => crate::StripRound::NotSealed,
+            Turned::Refused(refused) => crate::StripRound::Refused(refused.clone()),
         }
     }
 
@@ -2281,6 +2390,8 @@ fn sealed_why(situation: &Situation, composed: &str, round: &Played) -> String {
         crate::network::network_why(&round.network),
         crate::surety::surety_why(&round.surety),
         crate::house::scan_why(&round.scan),
+        crate::tamper::doubt_why(&round.doubt),
+        crate::tamper::strip_why(&round.strip),
     ]
     .into_iter()
     .flatten()
@@ -2396,7 +2507,32 @@ fn written(
             });
         }
     }
+    tampering_written(&mut out, cards, round);
     Ok(out)
+}
+
+/// [`written`]'s parts of the scans of Stakes in doubt and of the strip.
+fn tampering_written(out: &mut Vec<Written>, cards: &crate::doctrine::Round, round: &Played) {
+    if let (crate::DoubtRound::Written { stakes }, Some(card), Some(line)) = (
+        &round.doubt,
+        &cards.doubt_card,
+        crate::tamper::doubt_why(&round.doubt),
+    ) {
+        for stake in stakes {
+            out.push(Written {
+                label: crate::tamper::clear_label(stake),
+                card: card.clone(),
+                line: line.clone(),
+            });
+        }
+    }
+    if let (Some(card), Some(line)) = (&cards.strip_card, crate::tamper::strip_why(&round.strip)) {
+        out.push(Written {
+            label: String::from(crate::tamper::STRIP_SENTRY),
+            card: card.clone(),
+            line,
+        });
+    }
 }
 
 /// One suggestion per template Easy knows and the library lists, in
