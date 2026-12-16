@@ -323,27 +323,79 @@ impl World {
             .iter()
             .zip(self.seats.seats())
             .find_map(|(state, seat)| {
-                let by = SeatId::new(*seat);
-                if state.stage != VisitState::Tampering
-                    || state.visit_beacon != beacon.raw()
-                    || by == owner
-                {
-                    return None;
-                }
-                let commander = self.units.row_of(self.commander_of(by)?).ok()?.index();
-                if !self.units.hit_points().get(commander)?.is_alive() {
-                    return None;
-                }
-                let stands_at = *self.units.positions().get(commander)?;
-                if !self.sees_place(owner, stands_at) {
+                if state.stage != VisitState::Tampering || state.visit_beacon != beacon.raw() {
                     return None;
                 }
                 let at = crate::interpreter::exec::pinned_point(state.pinned_at)?;
-                let machine = self
-                    .machine_on(beacon, crate::targeting::column_of(at), &())
-                    .map(|(_, kind)| kind);
-                Some((Mark::HandSeen { by, machine }, at))
+                self.hand_at(owner, SeatId::new(*seat), beacon, at)
             })
+    }
+
+    /// The mark `by`'s commander makes working at `at`, a machine of the Stake
+    /// `beacon` or its key-core, where a sensor of `owner`'s sees it. `None`
+    /// too where the machine it worked at is gone: that work breaks at its
+    /// commander's next decision, and a hand at nothing is no mark.
+    fn hand_at(
+        &self,
+        owner: SeatId,
+        by: SeatId,
+        beacon: BeaconId,
+        at: [Fx; 3],
+    ) -> Option<(Mark, [Fx; 3])> {
+        if by == owner {
+            return None;
+        }
+        let commander = self.units.row_of(self.commander_of(by)?).ok()?.index();
+        if !self.units.hit_points().get(commander)?.is_alive() {
+            return None;
+        }
+        let stands_at = *self.units.positions().get(commander)?;
+        if !self.sees_place(owner, stands_at) {
+            return None;
+        }
+        let column = crate::targeting::column_of(at);
+        let stake = self.beacons.row_of(beacon).ok()?.index();
+        let key_core = crate::targeting::column_of(*self.beacons.positions().get(stake)?);
+        let machine = if column == key_core {
+            None
+        } else {
+            let (_, kind) = self.machine_on(beacon, column, &())?;
+            Some(kind)
+        };
+        Some((Mark::HandSeen { by, machine }, at))
+    }
+
+    /// Mark the Stake `beacon` for the work `by`'s commander finishes there
+    /// this decision, at `at`, where it is not in doubt already and its seat
+    /// sees the hand. [`World::mark_stakes`] reads work still going, so a
+    /// Stake whose own commander's scan ended the doubt earlier in this same
+    /// decision would be left clean with a gun just stripped; a scan later in
+    /// the decision finds the strip and mends it.
+    pub(crate) fn mark_finished_work(&mut self, by: SeatId, beacon: BeaconId, at: [Fx; 3]) {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return;
+        };
+        let row = row.index();
+        if self.beacons.in_doubt().get(row) != Some(&false) {
+            return;
+        }
+        if let Some((owner, _)) = self.standing_stake(row)
+            && let Some((mark, at)) = self.hand_at(owner, by, beacon, at)
+        {
+            self.mark(owner, beacon, row, mark, at);
+        }
+    }
+
+    /// What tampering left on the beacon row `row` goes as its Stake falls:
+    /// the doubt, and the strip of a core's own gun. A core keeps its row for
+    /// the rest of the match, so neither may outlast it there.
+    pub(super) fn forget_tampering(&mut self, row: usize) {
+        if let Some(slot) = self.beacons.in_doubt_mut().get_mut(row) {
+            *slot = false;
+        }
+        if let Some(slot) = self.beacons.stripped_mut().get_mut(row) {
+            *slot = false;
+        }
     }
 
     /// Whether a sensor of `seat`'s sees `place` now, as its sightings are

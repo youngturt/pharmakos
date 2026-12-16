@@ -2578,7 +2578,7 @@ impl Snapshot {
     }
 
     /// Doubt stands only where the sim can have put it (M6's `tamp1`): on a
-    /// beacon row in use, and no bench of a Stake in doubt holds loose proof,
+    /// Stake that stands, since a fall takes its doubt with it, and no bench of a Stake in doubt holds loose proof,
     /// since the mark voids it and a Stake in doubt is offline, which gathers
     /// none. The lengths are the table's own check, and each byte `0` or `1`
     /// is `flags`'.
@@ -2590,11 +2590,12 @@ impl Snapshot {
         let possible = self
             .beacon_in_doubt
             .iter()
-            .zip(&self.beacon_free)
+            .zip(self.beacon_free.iter().zip(&self.beacon_hp))
             .zip(&self.beacon_id)
-            .all(|((in_doubt, free), id)| {
+            .all(|((in_doubt, (free, hp)), id)| {
                 *in_doubt == 0
                     || (*free == 0
+                        && *hp > 0
                         && self
                             .study_bench
                             .iter()

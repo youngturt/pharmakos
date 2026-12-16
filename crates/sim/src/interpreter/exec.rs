@@ -1316,6 +1316,7 @@ fn run_tamper(
         emission = emission.subject_of(subject);
     }
     world.emit(tick, emission);
+    world.mark_finished_work(seat, beacon, at);
     complete(world, seat, index);
     Outcome::Complete
 }

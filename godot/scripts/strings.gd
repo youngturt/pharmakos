@@ -652,7 +652,7 @@ const TEXT := {
 	"holdfast_unnamed": "The holdfast grade {grade} has no drawing.",
 	# A Stake's study as the view sent it (M5's study4), each witness on its own line.
 	"study_run": "Time online: {run}",
-	"study_never_online": "Time online: never",
+	"study_no_run": "Time online: none yet",
 	"study_log_online": "The log: online, entering proof",
 	"study_log_offline": "The log: offline, entering nothing",
 	"study_network_witnessed": "The network: witnessed",
@@ -776,7 +776,7 @@ static func study_lines(study: Dictionary) -> PackedStringArray:
 	if study.has("run"):
 		lines.append(text("study_run", {"run": study["run"]}))
 	else:
-		lines.append(text("study_never_online"))
+		lines.append(text("study_no_run"))
 	match String(study["standing"]):
 		"witnessed":
 			lines.append(text("study_log_online"))

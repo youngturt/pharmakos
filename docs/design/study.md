@@ -317,7 +317,7 @@ the main session's, the owner can veto).* The view feed tells a Stake's own seat
 Stake's entry (`ViewEntity.study`), wherever the Stake has a bench or a finished House of its
 seat is homed there, as the world stood at the last tick's end. The sim reads it through the
 study pass's own tests (`World::stake_study`), never a second copy of them: the run
-in game milliseconds (left out while the Stake has never been online), whether it is online and
+in game milliseconds (left out while the Stake has not been online since its run last started), whether it is online and
 whether the network witnesses it, each its own fact; in a Push only, the commander's countersign
 this Push, the Ledger's book as it stands (not yet due, due, or marked, which is M6's; due only
 while a bench there is on a line its seat has still to complete, since the Ledger pays a clean
@@ -688,9 +688,10 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   step, carries or banks proof, or has a bench: the steps held and the line's length, the next
   step's title (left out once the line is complete), the proof entered, the next threshold, the
   proof banked, and each bench: its Stake, the Stake's run in game milliseconds, and its kept and
-  loose proof. A Stake that has never been online has no run yet (the sim starts it the first tick
-  the Stake is online), so its bench leaves out the run and the estimate paces it from run 0, as
-  the sim would. **In a Lull only**, the estimate: what a whole Push online adds at each bench,
+  loose proof. A Stake that has not been online since its run last started (it never was, or a scan
+  restarted the run) has no run yet, so its bench leaves out the run and the estimate paces it from
+  run 0, as the sim would. A Stake in doubt is named, and its estimate is what it would add were the
+  scan done at once: the ramp from run 0 and no clean book (M6's `tamp1`). **In a Lull only**, the estimate: what a whole Push online adds at each bench,
   alone and if the network witnesses it throughout, the line's totals on both, and the steps
   each total would grant beyond those held. In a Push the coming Push is the one being played, so
   the estimate is left out, as `get_map_summary` leaves out a walk's time (decisions-log item
@@ -703,10 +704,11 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A
   settlement enters kept and loose proof alike; a bench that goes banks its kept proof and loses
   its loose.
-- **Not built; M6's later lanes' (tampering):** the doubt and tampering lines above: the
-  warning for a Stake in doubt with its scan Fix, the warning for a Commissioned Stake in doubt whose marked contacts are unconfirmed, the warning for a stood-down
-  Stake's uncovered approaches, the toucher's warning for a `tamper` row in an enemy arc, the
-  refusals of `tamper` and `scan` rows, and the recap's lines for marks, scans and tampering.
+- **Not built; M6's later lanes' (tampering):** the doubt and tampering lines above: the warning
+  for a Stake in doubt with its scan Fix, the warning for a Commissioned Stake in doubt whose marked
+  contacts are unconfirmed, the warning for a stood-down Stake's uncovered approaches, the toucher's
+  warning for a `tamper` row in an enemy arc, the refusals of `tamper` and `scan` rows, and the
+  recap's lines for marks, scans and tampering.
 
 **The recap**, the defender's: "A mark against B2 at 3:40: an enemy commander at work at Sentry 3.
 B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 3 was stripped." The

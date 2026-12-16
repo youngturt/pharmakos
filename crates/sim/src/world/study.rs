@@ -97,7 +97,7 @@ impl World {
             StakeBook::NotYet
         };
         Some(StakeStudy {
-            run: stake.map(|stake| stake.run).filter(|run| *run > 0),
+            run: self.study.run_told(seat, beacon.raw()),
             standing,
             book,
             countersigned: flag(StakeRow::COUNTERSIGNED),

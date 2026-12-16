@@ -14,7 +14,8 @@
 //! - **The Stakes' runs** ([`StakeRow`]): for every Stake of a seat that has
 //!   a finished House, how many ticks it has been online, and three flags
 //!   for the Push (online at least one tick, countersigned, its book
-//!   marked). The run waits through an outage and is never reset in M5.
+//!   marked). The run waits through an outage and a doubt, and only a scan
+//!   that found something or ended a doubt restarts it.
 //! - **The benches** ([`BenchRow`]): per Stake per line, while at least one
 //!   finished House on the line stands there, the proof kept and loose.
 //! - **The seats' lines** ([`LineRow`]): per seat per line, the step the
@@ -35,10 +36,11 @@
 //!
 //! # Doubt
 //!
-//! Marks against a Stake, and with them doubt, arrive with tampering (M6):
-//! no Stake is ever in doubt in this build, so the book's mark is never set
-//! and a loose proof is never voided. The flag is kept, hashed and saved
-//! now so that M6 adds behaviour, not a column.
+//! A mark against a Stake puts it in doubt (M6's `tamp1`;
+//! [`crate::world::World::mark_stakes`]; `study.md` 3.4): it is offline, its
+//! benches' loose proof is void, and every Push in which it is in doubt on any
+//! tick has its book marked, which pays no clean book. Its own commander's
+//! scan ends the doubt. The doubt itself is a beacon column, not a row here.
 
 use crate::reserved::Reserved;
 use crate::rules::RulesError;
@@ -511,6 +513,17 @@ impl StudyRows {
         let alone = self
             .log_proof(run, ticks)?
             .checked_add(self.clean_book_proof)?;
+        let witnessed = alone.checked_add(self.witness_pace.checked_mul(ticks)?)?;
+        Some(IfOnline { alone, witnessed })
+    }
+
+    /// What one Push of `ticks` adds to a bench at a Stake in doubt, at most:
+    /// as [`StudyRows::if_online`] were its commander's scan done at once. The
+    /// scan restarts the run, and a Push that opens in doubt pays no clean
+    /// book. `None` past a `u64`.
+    #[must_use]
+    pub fn if_scanned(&self, ticks: u64) -> Option<IfOnline> {
+        let alone = self.log_proof(0, ticks)?;
         let witnessed = alone.checked_add(self.witness_pace.checked_mul(ticks)?)?;
         Some(IfOnline { alone, witnessed })
     }
@@ -1147,6 +1160,17 @@ impl StudyTable {
             .binary_search_by_key(&(seat, beacon), |row| (row.seat, row.beacon))
             .ok()?;
         self.stakes.get(at)
+    }
+
+    /// The run of `beacon`'s a seat is told, in ticks: `None` where the Stake
+    /// has not been online since its run last started, whether it never was
+    /// or a scan restarted it. A row alone does not say so, since a marked
+    /// book keeps one at a run of 0.
+    #[must_use]
+    pub fn run_told(&self, seat: u8, beacon: u32) -> Option<u64> {
+        self.stake(seat, beacon)
+            .map(|stake| stake.run)
+            .filter(|run| *run > 0)
     }
 
     /// The Stake row of `beacon`'s, added at a run of 0 if absent. `None`,

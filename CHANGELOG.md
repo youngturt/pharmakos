@@ -38,9 +38,9 @@ section collects what lands, and the next tag's own pull request renames it to t
   one until its own commander installs a rote there again; a stripped core's own gun falls silent.
   If your commander is hit, or the target falls, the work breaks and the time is lost. The editor
   does not offer it yet: a playbook written by hand can (`tamper`, alone in its visit; `E0528` to
-  `E0530` say what it cannot do). The seat whose guns were stripped is not told yet.
+  `E0530` say what it cannot do).
 - **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
-  not play back, since the rules table changed (revision 19). Finish or abandon an older match
+  not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
   before upgrading.
 
 ## 0.4.0-m5

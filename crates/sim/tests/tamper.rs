@@ -147,7 +147,10 @@ fn fixture_in(segment_ms: i32) -> Fixture {
 }
 
 fn fixture_of(seats: u32, segment_ms: i32) -> Fixture {
-    let mut world = world_with(seats, segment_ms);
+    fixture_by(world_with(seats, segment_ms))
+}
+
+fn fixture_by(mut world: World) -> Fixture {
     let here = field(&world);
     let stake = world
         .place_beacon_directly(ENEMY, here, MandateKind::None, PRIORITY_NORMAL)
@@ -1362,6 +1365,191 @@ fn a_strip_nobody_saw_is_found_by_the_house_alone_and_once() {
     assert!(in_doubt(runner.world(), fixture.stake));
 }
 
+/// The House records nothing while its Stake is dark, and finds the strip the
+/// tick it is lit again.
+#[test]
+fn a_dark_house_finds_the_strip_when_it_is_lit_again() {
+    let mut message = rules().message().clone();
+    let power = message.power.as_mut().expect("the power block");
+    power.core_surplus_kw = 40;
+    power.map_ceiling_kw = 250;
+    let structures = message.structures.as_mut().expect("the structures block");
+    let post = structures.survey_post.as_mut().expect("the post's rows");
+    post.draw_kw = 60;
+    let rules = RulesTable::from_message(&message).unwrap_or_else(|error| panic!("{error}"));
+    let mut fixture = fixture_by(world_by(rules, 2, SEGMENT_MS));
+    let stake = fixture.stake;
+    with_a_house(&mut fixture.world, stake);
+    let dark = |runner: &Runner| {
+        let beacons = runner.world().beacons();
+        beacons.dormant()[beacons.row_of(stake).expect("a beacon").index()]
+    };
+    let at = ground(&fixture.world, beacon_at(&fixture.world, stake), -12, 0);
+    let mut runner = quiet(fixture.world);
+    let mut feed = Vec::new();
+    play(&mut runner, 5, &mut feed);
+    assert!(!dark(&runner));
+    let heavy = runner
+        .world_mut()
+        .raise_structure(ENEMY, stake, StructureKind::SurveyPost, at)
+        .expect("a post");
+    play(&mut runner, 5, &mut feed);
+    assert!(dark(&runner), "the post's load darkens its Stake");
+    assert!(runner.world_mut().strip_directly(stake));
+    play(&mut runner, 20, &mut feed);
+    assert!(marks(&feed).is_empty(), "a dark House records nothing");
+    assert!(!in_doubt(runner.world(), stake));
+    hurt(&mut runner, DamageTarget::Structure(heavy), 100_000, ENEMY);
+    play(&mut runner, 5, &mut feed);
+    assert!(!dark(&runner), "the load is gone");
+    assert_eq!(marks(&feed).len(), 1);
+    assert!(in_doubt(runner.world(), stake));
+}
+
+/// A core's own gun is found and mended as a Stake's guns are, and named as the
+/// core's.
+#[test]
+fn a_cores_own_gun_is_found_and_mended() {
+    let mut world = world_of(SEGMENT_MS);
+    let keep = core(&world, ENEMY);
+    world
+        .install_rote(keep, Machine::Core, &REACH_BASIC)
+        .expect("installs");
+    with_a_house(&mut world, keep);
+    assert!(world.strip_directly(keep));
+    let mut runner = quiet(world);
+    let mut feed = Vec::new();
+    play(&mut runner, 5, &mut feed);
+    assert_eq!(marks(&feed), vec![Mark::LogAnomaly { machine: None }]);
+    runner.world_mut().scan_directly(keep);
+    play(&mut runner, 5, &mut feed);
+    assert!(nothing_stripped(runner.world()));
+    assert!(!in_doubt(runner.world(), keep));
+    assert_eq!(
+        scans(&feed),
+        vec![ScanFound {
+            core: true,
+            doubt: true,
+            ..ScanFound::default()
+        }]
+    );
+}
+
+/// A gun that falls under the hand at it leaves no hand to see: until the work
+/// breaks at the commander's next decision, nothing is said of the key-core,
+/// where it never was.
+#[test]
+fn a_hand_at_a_gun_that_has_fallen_is_no_mark() {
+    let fixture = fixture();
+    let (stake, sentry) = (fixture.stake, fixture.sentry);
+    let route = fixture.strip_the_sentry();
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    until_working(&mut runner, &mut feed);
+    assert_eq!(marks(&feed).len(), 1);
+    hurt(&mut runner, DamageTarget::Structure(sentry), 100_000, ENEMY);
+    runner.world_mut().scan_directly(stake);
+    play(&mut runner, 1, &mut feed);
+    assert_eq!(stage(&runner), VisitState::Tampering, "not broken yet");
+    play(&mut runner, 10, &mut feed);
+    assert_told_broken(&runner, &feed, stake);
+    assert_eq!(marks(&feed).len(), 1, "and no second mark");
+    assert!(!in_doubt(runner.world(), stake));
+}
+
+/// An install by hand mends a gun and ends no doubt: the scan still finds it,
+/// and restarts the run for the doubt alone.
+#[test]
+fn an_install_mends_and_leaves_the_doubt_to_a_scan() {
+    let mut fixture = fixture();
+    let stake = fixture.stake;
+    with_a_house(&mut fixture.world, stake);
+    let mut runner = quiet(fixture.world);
+    let mut feed = Vec::new();
+    play(&mut runner, 20, &mut feed);
+    assert!(runner.world_mut().strip_directly(stake));
+    play(&mut runner, 5, &mut feed);
+    for machine in [SENTRY, CANNON] {
+        runner
+            .world_mut()
+            .install_rote(stake, machine, machine.stand_down())
+            .expect("the stand-down rote installs");
+    }
+    play(&mut runner, 5, &mut feed);
+    assert!(nothing_stripped(runner.world()));
+    assert!(in_doubt(runner.world(), stake));
+    runner.world_mut().scan_directly(stake);
+    play(&mut runner, 1, &mut feed);
+    let found = ScanFound {
+        doubt: true,
+        ..ScanFound::default()
+    };
+    assert_eq!(scans(&feed), vec![found]);
+    assert_eq!(stake_row(runner.world(), stake).run, 1);
+}
+
+/// The owner's scan and an enemy's strip that end in one decision, the owner
+/// deciding first: the scan ends the doubt, and the strip that lands after it
+/// marks the Stake again, so no gun is left stripped at a Stake told clean.
+#[test]
+fn a_strip_that_lands_after_the_scan_in_one_decision_is_marked_again() {
+    let met = |wait_ms: u32| {
+        let mut world = world_of(SEGMENT_MS);
+        let here = field(&world);
+        // Seat 0's Stake, which decides before seat 1's commander.
+        let stake = world
+            .place_beacon_directly(SEAT, here, MandateKind::None, PRIORITY_NORMAL)
+            .expect("a beacon for seat 0");
+        let at = ground(&world, here, 12, 0);
+        let sentry = world
+            .raise_structure(SEAT, stake, StructureKind::Sentry, at)
+            .expect("a Sentry");
+        world
+            .install_rote(stake, SENTRY, SENTRY.stand_down())
+            .expect("the stand-down rote installs");
+        let beside = ground(&world, here, 0, -2);
+        stand(&mut world, beside);
+        let hand = world.commander_of(ENEMY).expect("seat 1's commander");
+        let at_the_gun = ground(&world, at, 2, 0);
+        assert!(world.place_unit_directly(hand, at_the_gun));
+        let scan = format!(
+            r#"{{"label":"wait","hold":{{"ms":{wait_ms}}},"on_fail":{{"action":"SKIP"}}}},{{"label":"look","interface":{{"beacon":{{"beacon_id":"b_01"}},"rows":[{{"press":{{"kind":"SCAN"}}}}]}},"timeout_ms":60000,"on_fail":{{"action":"SKIP"}}}}"#
+        );
+        let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
+        for (seat, orders) in [
+            (SEAT, plan(&scan, None)),
+            (ENEMY, plan(&strip_at(column(at)), Some(stake))),
+        ] {
+            runner
+                .seal_playbook(seat, orders)
+                .expect("a Lull takes a seal");
+        }
+        runner.clear_events();
+        assert!(runner.begin_push().unwrap());
+        for _ in 0..400 {
+            let mut feed = Vec::new();
+            play(&mut runner, 1, &mut feed);
+            let scanned = !scans(&feed).is_empty();
+            let done = !of_kind(&feed, EventKind::TamperDone).is_empty();
+            if scanned && done {
+                assert!(scans(&feed)[0].doubt, "the hand was seen at its work");
+                assert_eq!(marks(&feed).len(), 1, "marked again");
+                assert!(stripped(runner.world(), sentry));
+                assert!(in_doubt(runner.world(), stake));
+                return true;
+            }
+            if scanned || done {
+                return false;
+            }
+        }
+        panic!("neither ended");
+    };
+    assert!(
+        (1..40).any(|step| met(step * 250)),
+        "some wait ends both in one decision"
+    );
+}
+
 #[test]
 fn a_strip_that_changed_nothing_a_gun_runs_is_no_anomaly() {
     // The Sentry's install is its basic rote and the autocannon has none.
@@ -1512,17 +1700,25 @@ fn a_doubt_costs_the_pushs_clean_book_and_outlasts_the_settlement() {
     let (runner, stake, feed) = played(true, true);
     assert_eq!(books(&feed), 0);
     assert!(!in_doubt(runner.world(), stake));
-    let (runner, stake, feed) = played(true, false);
+    let (mut runner, stake, feed) = played(true, false);
     assert_eq!(books(&feed), 0);
     assert!(in_doubt(runner.world(), stake));
     assert!(!stake_row(runner.world(), stake).has(StakeRow::BOOK_MARKED));
+    assert_eq!(runner.end_recap(), Ok(true), "the recap ends");
+    assert_eq!(runner.begin_push(), Ok(true), "the next Push begins");
+    let mut feed = Vec::new();
+    play(&mut runner, 1, &mut feed);
+    assert!(stake_row(runner.world(), stake).has(StakeRow::BOOK_MARKED));
+    assert!(marks(&feed).is_empty(), "the same doubt, told once");
 }
 
 /// The scan a commander makes in a visit takes the base, and as much again for
-/// each gun it finds stripped, read as the row starts.
+/// each gun it finds stripped, read as the row starts: a gun stripped while the
+/// commander stands there is mended at no more time, and a match saved and
+/// restored in the middle of it ends on the same tick.
 #[test]
 fn a_scans_length_is_read_at_its_first_tick_from_what_it_will_mend() {
-    let committed_after = |guns: usize| {
+    let committed_after = |guns: usize, late: Option<u32>, save: Option<u32>| {
         let Fixture {
             mut world,
             stake,
@@ -1551,25 +1747,40 @@ fn a_scans_length_is_read_at_its_first_tick_from_what_it_will_mend() {
         let plan = Plan::compile(&playbook(route, ""), &rules()).expect("compiles");
         let mut runner = Runner::new(world).unwrap_or_else(|error| panic!("{error}"));
         runner
-            .seal_playbook(ENEMY, plan)
+            .seal_playbook(ENEMY, plan.clone())
             .expect("a Lull takes a seal");
         runner.clear_events();
         assert!(runner.begin_push().unwrap());
         let mut feed = Vec::new();
         for tick in 0..400_u32 {
+            if late == Some(tick) {
+                assert!(runner.world_mut().strip_directly(stake));
+            }
+            if save == Some(tick) {
+                let file = saved(runner.world());
+                runner =
+                    Runner::new(world_of(SEGMENT_MS)).unwrap_or_else(|error| panic!("{error}"));
+                assert!(runner.world_mut().seal_playbook(ENEMY, plan.clone()));
+                runner.restore(&file).expect("the save restores");
+            }
             play(&mut runner, 1, &mut feed);
             if let Some(found) = scans(&feed).first() {
-                assert_eq!(usize::try_from(found.stripped()).unwrap(), guns);
+                let mended = if late.is_some() { 2 } else { guns };
+                assert_eq!(usize::try_from(found.stripped()).unwrap(), mended);
                 assert!(nothing_stripped(runner.world()));
                 return tick;
             }
         }
         panic!("no scan: {:?}", failures(&feed));
     };
-    let quiet = committed_after(0);
+    let quiet = committed_after(0, None, None);
     assert!(quiet >= HANDSHAKE + SCAN);
-    assert_eq!(committed_after(1), quiet + PER_GUN);
-    assert_eq!(committed_after(2), quiet + 2 * PER_GUN);
+    assert_eq!(committed_after(1, None, None), quiet + PER_GUN);
+    let both = quiet + 2 * PER_GUN;
+    assert_eq!(committed_after(2, None, None), both);
+    // Ten ticks before the end is in the middle of the scan.
+    assert_eq!(committed_after(0, Some(quiet - 10), None), quiet);
+    assert_eq!(committed_after(2, None, Some(both - 10)), both);
 }
 
 #[test]
@@ -1612,11 +1823,78 @@ fn a_world_saved_in_doubt_restores_to_the_same_chain_and_an_impossible_doubt_is_
     ));
     // Loose proof on a bench the doubt voided.
     assert_eq!(refused(&|file| file.study_bench[0].4 = 1), name);
-    // A row nobody uses.
     assert!(matches!(
         refused(&|file| file.beacon_in_doubt.push(0)),
         SnapshotError::Ragged(_)
     ));
+}
+
+/// A Stake's doubt goes with its fall, the strip of a core's own gun with it,
+/// and a beacon raised where one fell starts clean; a restore refuses doubt on
+/// a core that has fallen, whose row stays, and on a row nobody uses.
+#[test]
+fn a_fall_takes_the_doubt_with_it() {
+    let mut fixture = fixture();
+    let stake = fixture.stake;
+    let keep = core(&fixture.world, ENEMY);
+    fixture
+        .world
+        .install_rote(keep, Machine::Core, &REACH_BASIC)
+        .expect("installs");
+    for beacon in [stake, keep] {
+        with_a_house(&mut fixture.world, beacon);
+    }
+    let still = plan(STAND, None);
+    let mut runner = push(fixture.world, still.clone());
+    let mut feed = Vec::new();
+    play(&mut runner, 5, &mut feed);
+    for beacon in [stake, keep] {
+        assert!(runner.world_mut().strip_directly(beacon));
+    }
+    play(&mut runner, 5, &mut feed);
+    let row = |beacon| runner.world().beacons().row_of(beacon).expect("a row");
+    let (stake_row, core_row) = (row(stake).index(), row(keep).index());
+    assert!(in_doubt(runner.world(), stake) && in_doubt(runner.world(), keep));
+    // The core first, so its seat plays on from the other Stake.
+    hurt(&mut runner, DamageTarget::Beacon(keep), 100_000, ENEMY);
+    play(&mut runner, 5, &mut feed);
+    let refused = |file: &Snapshot| {
+        Runner::new(world_of(SEGMENT_MS))
+            .unwrap_or_else(|error| panic!("{error}"))
+            .restore(file)
+            .expect_err("an impossible doubt is refused")
+    };
+    let beacons = runner.world().beacons();
+    assert!(!beacons.in_doubt()[core_row] && !beacons.stripped()[core_row]);
+    assert!(in_doubt(runner.world(), stake), "the other's stands");
+    let mut file = saved(runner.world());
+    let _ = resume(&file, &still);
+    assert_eq!(file.beacon_free[core_row], 0, "a core keeps its row");
+    file.beacon_in_doubt[core_row] = 1;
+    let name = SnapshotError::OutOfRange("beacon_in_doubt");
+    assert_eq!(refused(&file), name);
+
+    let second = ground(runner.world(), beacon_at(runner.world(), stake), 40, 0);
+    let spare = runner
+        .world_mut()
+        .place_beacon_directly(ENEMY, second, MandateKind::None, PRIORITY_NORMAL)
+        .expect("a beacon to play on with");
+    hurt(&mut runner, DamageTarget::Beacon(stake), 100_000, ENEMY);
+    play(&mut runner, 5, &mut feed);
+    assert!(!runner.world().beacons().in_doubt().contains(&true));
+    let mut file = saved(runner.world());
+    assert_ne!(file.beacon_free[stake_row], 0, "the row is free");
+    file.beacon_in_doubt[stake_row] = 1;
+    assert_eq!(refused(&file), name);
+    assert!(!in_doubt(runner.world(), spare));
+    let here = field(runner.world());
+    let next = runner
+        .world_mut()
+        .place_beacon_directly(ENEMY, here, MandateKind::None, PRIORITY_NORMAL)
+        .expect("a beacon on the freed row");
+    let row_again = runner.world().beacons().row_of(next).expect("a row");
+    assert_eq!(row_again.index(), stake_row);
+    assert!(!in_doubt(runner.world(), next));
 }
 
 /// Doubt is hashed state, and a world whose doubt a scan has ended hashes it no

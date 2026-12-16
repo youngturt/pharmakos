@@ -2471,9 +2471,18 @@ pub fn study_line(line: &StudyLineWords<'_>) -> String {
              only what is banked."
         );
     }
+    let doubt = if line.in_doubt.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " In doubt: {}. A Stake in doubt studies again only once your commander scans it, its \
+             run from the start, and a Push it was in doubt in pays it no clean book.",
+            line.in_doubt.join(", ")
+        )
+    };
     let Some(estimate) = line.estimate else {
         return format!(
-            "{stands}. Its Proving Houses stand at {}.",
+            "{stands}. Its Proving Houses stand at {}.{doubt}",
             line.stakes.join(", ")
         );
     };
@@ -2484,7 +2493,7 @@ pub fn study_line(line: &StudyLineWords<'_>) -> String {
     };
     format!(
         "{stands}. A whole Push online at {} would bring it to {} ({}); if the network \
-         witnesses it throughout, {} ({}).",
+         witnesses it throughout, {} ({}).{doubt}",
         line.stakes.join(", "),
         estimate.if_online,
         steps(estimate.steps_if_online),
@@ -2511,6 +2520,9 @@ pub struct StudyLineWords<'a> {
     pub threshold: u64,
     /// The Stakes with a bench on the line, by name.
     pub stakes: &'a [String],
+    /// Those of them in doubt (M6's `tamp1`), which study nothing until a
+    /// scan.
+    pub in_doubt: &'a [String],
     /// What the coming Push would bring, told in a Lull only.
     pub estimate: Option<StudyEstimate>,
 }

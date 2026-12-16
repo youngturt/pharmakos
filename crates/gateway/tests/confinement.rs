@@ -2805,8 +2805,8 @@ const KEPT_FALLBACKS: &[(&str, &str, &str)] = &[
     ),
     (
         "knowledge.rs",
-        "let from = run.unwrap_or(0);",
-        "a Stake with no run row has never been online, and the sim starts its run at 0 the first tick it is (`count_runs`), so the estimate paces it from 0 as the sim would (M5's `study2`)",
+        "rows.if_online(run.unwrap_or(0), ticks)",
+        "a Stake told no run has not been online since its run last started, and the sim counts it from 0 the first tick it is (`count_runs`), so the estimate paces it from 0 as the sim would (M5's `study2`)",
     ),
     (
         "save.rs",

@@ -7188,6 +7188,7 @@ impl World {
         self.attack.close(beacon);
         // A rote is installed at a Stake and goes with it.
         self.rotes.forget(beacon);
+        self.forget_tampering(row);
     }
 
     /// Re-home every living unit of `seat` bound to `gone` on to the nearest
