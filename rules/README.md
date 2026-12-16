@@ -280,6 +280,17 @@ S4's stage demo. The `note` also gains the third grid rule no row holds
 (below; item 338). The rows move `rules_hash`; no chain moves until a
 commander tampers.
 
+Revision 20 (M6, doubt and the scan; S4's plan, section 8.8, `tamp1`;
+`docs/design/study.md`, sections 3.4 and 3.8; decisions-log item 341) adds one
+row and moves no other value: `scan.per_stripped_ms` 2 000, what each stripped
+machine a scan has to mend adds to `scan.base_ms`. It loads only as a positive
+whole number of ticks, and a table whose longest scan, every machine the world
+holds stripped, passes the sim's tick counter is refused. A PLACEHOLDER, the
+owner's at S4's stage demo. The `note` also says that a dark beacon's guns are
+counted as armed in a priority swap and in the revive margin (below; item
+340). The row moves `rules_hash`; no chain moves until a commander scans a
+Stake an enemy stripped.
+
 On `tune3`'s final tree (revision 8 and the lane's Survey fix,
 `crates/sim/src/survey.rs`'s `seen_under_a_gun`), over the twenty nightly
 seeds: the Rusher is the sole winner of 16 of 20 (Hunter 9, Turtle 0), over
@@ -344,13 +355,13 @@ authoritative one in each, because that is where the rule lives:
   it (draw no higher than supply after the swap), and the core outranks every
   priority, so a dark core may shed a lit HIGH expansion (item 127 (7) and
   item 135 (2) (a), register S1-22). The dark beacon's guns are counted as
-  armed (item 340); the `note` gains those words with `tamp1`.
+  armed (item 340; in the `note` from revision 20).
 
 - **A dark beacon that costs the grid nothing relights at once**, its guns
   counted as armed, whatever `power.revive_margin_kw` says (decisions-log
   items 335 (1) and 338; in the `note` from revision 19). Any other waits for
-  that margin, its guns counted as armed there too (item 340; the `note`
-  gains this with `tamp1` as well).
+  that margin, its guns counted as armed there too (item 340; in the `note`
+  from revision 20).
 
 Nothing in the schema makes a pair move together, and the two halves are often
 re-derived at different stages (item 90 moves the drone speed at S1 and the
@@ -431,6 +442,7 @@ so it is the first place the omission is visible.
 | `interface_times.press_strike_ms` 3000 | `holdfast.md` §§8 and 15, S4's plan step 4, item 266 (revision 12) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a strike press (`press` with `kind: STRIKE`) |
 | `interface_times.press_underwrite_ms` 3000 | `holdfast.md` §7, item 314 (revision 15) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of an underwrite press (`press` with `kind: UNDERWRITE`), priced as the vouch is |
 | `interface_times.set_kin_tag_ms` 1500 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. The time of a `set_kin_tag` row, which turns a beacon's kin-tag setting on or off, priced as the other one-setting rows |
+| `scan.per_stripped_ms` 2000 | `study.md` §3.8 and §3.9, item 341 (revision 20) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each stripped machine a commander's scan has to mend adds to `scan.base_ms`, counted as the scan starts; loaded only as a positive whole number of ticks |
 | `tamper.strip_machine_ms` 8000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip one enemy machine to its basic rote |
 | `tamper.strip_core_ms` 20000 / 30000 / 40000 | `study.md` §3.5 and §3.9, item 339 (revision 19) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. How long a commander works to strip a whole Stake, by the grade in force when the work starts: Unkeyed, Vouched, Commissioned |
 | `units.kin_tag_cost_dollars` 5 | `study.md` §5, item 326 (revision 18) | **PLACEHOLDER** — tuning, owner, at S4's stage demo. What each unit a beacon makes while its kin-tag setting is on pays for its tag, on top of its kind's price; loaded only as a positive whole number, since a free part would be a tag on every unit |

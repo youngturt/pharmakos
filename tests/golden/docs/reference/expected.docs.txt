@@ -728,6 +728,7 @@ gp.v1.RulesTable.Power
 
 gp.v1.RulesTable.Scan
   base_ms                      1   uint32
+  per_stripped_ms              2   uint32
 
 gp.v1.RulesTable.StructureKind
   oneof: _idle_draw_kw

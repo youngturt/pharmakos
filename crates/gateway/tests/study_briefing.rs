@@ -118,7 +118,9 @@ fn a_seats_study_is_told_to_it_by_the_sims_own_arithmetic() {
     let mut core = 0;
     let mut surface = resumed(|snapshot| {
         core = core_id(snapshot);
-        snapshot.study_stake = vec![(0, core, 0, 0)];
+        // A run is no longer than the match has been.
+        snapshot.tick = 12_000;
+        snapshot.study_stake = vec![(0, core, 1_200, 0)];
         snapshot.study_bench = vec![(0, core, Line::Judgement.id(), KEPT, LOOSE)];
         snapshot.study_line = vec![(0, Line::Judgement.id(), 0, BANKED, ENTERED)];
     });
@@ -134,7 +136,7 @@ fn a_seats_study_is_told_to_it_by_the_sims_own_arithmetic() {
     let rows = *rules().study();
     assert_eq!(line.threshold, rows.thresholds(Line::Judgement)[0]);
     let ticks = u64::from(Ms::new(SEGMENT_MS).to_ticks_ceil());
-    let push = rows.if_online(0, ticks).expect("a Push's proof");
+    let push = rows.if_online(1_200, ticks).expect("a Push's proof");
     let carried = ENTERED + BANKED + KEPT + LOOSE;
     assert_eq!(line.if_online, carried + push.alone);
     assert_eq!(line.if_witnessed, carried + push.witnessed);
@@ -150,7 +152,7 @@ fn a_seats_study_is_told_to_it_by_the_sims_own_arithmetic() {
     assert_eq!(line.benches.len(), 1);
     let bench = &line.benches[0];
     assert_eq!(bench.beacon_id, "b_00");
-    assert_eq!(bench.run_ms, Some(0));
+    assert_eq!(bench.run_ms, Some(60_000));
     assert_eq!(bench.kept, KEPT);
     assert_eq!(bench.loose, LOOSE);
     assert_eq!(bench.if_online, push.alone);
@@ -250,6 +252,50 @@ fn a_stake_never_online_is_paced_from_the_start() {
     let push = rules().study().if_online(0, ticks).expect("a Push's proof");
     assert_eq!(bench.if_online, push.alone);
     assert!(bench.if_online > 0);
+}
+
+/// A Stake whose run has not started again keeps a row at 0, as a scan or a
+/// marked book leaves one: it is told no run, as the view feed tells none.
+#[test]
+fn a_run_not_started_again_is_told_as_none() {
+    let mut surface = resumed(|snapshot| {
+        let core = core_id(snapshot);
+        snapshot.study_stake = vec![(0, core, 0, 0)];
+        snapshot.study_bench = vec![(0, core, Line::Judgement.id(), 0, 0)];
+    });
+    let study = briefing(&mut surface, 0).study;
+    assert_eq!(study[0].benches[0].run_ms, None);
+    assert!(!study[0].prose.contains("doubt"), "{}", study[0].prose);
+}
+
+/// A Stake in doubt studies nothing until a scan, which restarts its run, and
+/// the Push it opens in doubt pays it no clean book: the estimate is the most
+/// a scan done at once would leave it, and the sentence names the Stake.
+#[test]
+fn a_stake_in_doubt_is_paced_from_a_scan_and_named() {
+    let mut surface = resumed(|snapshot| {
+        let core = core_id(snapshot);
+        let row = snapshot.beacon_id.iter().position(|id| *id == core);
+        snapshot.beacon_in_doubt[row.expect("the core's row")] = 1;
+        // A run is no longer than the match has been.
+        snapshot.tick = 12_000;
+        snapshot.study_stake = vec![(0, core, 9_600, 0)];
+        snapshot.study_bench = vec![(0, core, Line::Judgement.id(), KEPT, 0)];
+    });
+    let study = briefing(&mut surface, 0).study;
+    let (line, bench) = (&study[0], &study[0].benches[0]);
+    assert_eq!(bench.run_ms, Some(480_000), "the run waits");
+    let rows = *rules().study();
+    let ticks = u64::from(Ms::new(SEGMENT_MS).to_ticks_ceil());
+    let scanned = rows.if_scanned(ticks).expect("a Push's proof");
+    let fresh = rows.if_online(0, ticks).expect("a Push's proof");
+    let standing = rows.if_online(9_600, ticks).expect("a Push's proof");
+    assert_eq!(bench.if_online, scanned.alone);
+    assert_eq!(bench.if_witnessed, scanned.witnessed);
+    assert!(scanned.alone < fresh.alone, "no clean book");
+    assert!(fresh.alone < standing.alone, "and the ramp from the start");
+    assert_eq!(line.if_online, KEPT + scanned.alone);
+    assert!(line.prose.contains("In doubt: b_00."), "{}", line.prose);
 }
 
 /// In a Push the coming Push is the one being played: the estimate is left

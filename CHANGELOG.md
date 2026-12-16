@@ -18,6 +18,11 @@ built with `-dev` (item 228 (9) (c)). The development tags `v0.1.0-dev.<n>` shar
 S4, Signals, in progress: builds from `main` between the `v0.4.0-m5` tag and S4's next tag. This
 section collects what lands, and the next tag's own pull request renames it to that tag's version.
 
+- **A Stake an enemy touched is in doubt, and your commander's scan clears it** (decisions-log item
+  341). When your side sees an enemy commander at work at one of your Stakes, or a Proving House
+  there finds a gun running other than what you installed, that Stake stops studying and loses the
+  proof it had not yet secured. Scanning it by hand mends every stripped gun, ends the doubt and
+  tells you what was found. It takes 2 s longer for each gun it has to mend.
 - **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
   dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
   guns once they arm. So raising a beacon can darken a lower one to make room for its guns even
@@ -30,12 +35,12 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Your commander can strip an enemy's guns by hand** (decisions-log item 339). Send it to an enemy
   beacon and it can strip one gun (8 s), or the whole Stake at its key-core (20 to 40 s, longer
   the higher the Stake's grade). A stripped gun forgets the rote it was given and runs its basic
-  one until its own commander installs a rote there again; a stripped core's own gun falls silent.
+  one until its own commander installs a rote there again or scans the beacon; a stripped core's own gun falls silent.
   If your commander is hit, or the target falls, the work breaks and the time is lost. The editor
   does not offer it yet: a playbook written by hand can (`tamper`, alone in its visit; `E0528` to
-  `E0530` say what it cannot do). The seat whose guns were stripped is not told yet.
+  `E0530` say what it cannot do).
 - **Saves:** a match saved by `0.4.0-m5` does not load in this build, and its private replay does
-  not play back, since the rules table changed (revision 19). Finish or abandon an older match
+  not play back, since the rules table changed (revisions 19 and 20). Finish or abandon an older match
   before upgrading.
 
 ## 0.4.0-m5

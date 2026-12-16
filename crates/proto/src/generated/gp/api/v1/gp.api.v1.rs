@@ -695,15 +695,17 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.StudyLine".into() 
 /// (`World::stake_study`), never worked out by the gateway.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StakeStudy {
-    /// The Stake's run, in game milliseconds: its time online, which an outage
-    /// pauses and never resets (the log's witness; `study.md` section 3.2).
-    /// Left out where the Stake has never been online. An int32, as every
-    /// duration on the wire is, and as the briefing's run is
+    /// The Stake's run, in game milliseconds: its time online (the log's
+    /// witness; `study.md` section 3.2). An outage and a doubt pause it, and a
+    /// scan that found something or ended a doubt restarts it. Left out where
+    /// the Stake has not been online since its run last started. An int32, as
+    /// every duration on the wire is, and as the briefing's run is
     /// (`StudyBench.run_ms`).
     #[prost(int32, optional, tag="1")]
     pub run_ms: ::core::option::Option<i32>,
-    /// Online now: its seat holds a finished House, it stands, it is lit and
-    /// Vouched or better is in force (`study.md` section 3.2).
+    /// Online now: its seat holds a finished House, it stands, it is lit, it
+    /// is not in doubt and Vouched or better is in force (`study.md` section
+    /// 3.2).
     #[prost(bool, tag="2")]
     pub online: bool,
     /// Witnessed by the network now: online, and another Stake its network
@@ -748,8 +750,8 @@ pub mod stake_study {
         /// Online this Push, a bench here on an open line, and never in doubt:
         /// the clean book is due at the settlement.
         Due = 2,
-        /// In doubt this Push: no clean book (M6, tampering; never in this
-        /// build).
+        /// In doubt on at least one tick of this Push: no clean book (M6,
+        /// tampering).
         Marked = 3,
     }
     impl Book {
@@ -804,17 +806,16 @@ fn full_name() -> ::prost::alloc::string::String { "gp.api.v1.LineProof".into() 
 pub struct StudyBench {
     #[prost(string, tag="1")]
     pub beacon_id: ::prost::alloc::string::String,
-    /// The Stake's run, in game milliseconds: the time it has been online,
-    /// which an outage pauses and never resets (`study.md` section 3.2). Left
-    /// out where the Stake has never been online: the Ledger starts its run at
-    /// 0 the first tick it is, and the estimate paces it from there.
+    /// The Stake's run, in game milliseconds: its time online, as
+    /// `StakeStudy.run_ms`. Left out where the Stake has not been online since
+    /// its run last started: the Ledger counts it from 0 the first tick it is,
+    /// and the estimate paces it from there.
     #[prost(int32, optional, tag="2")]
     pub run_ms: ::core::option::Option<i32>,
     /// Proof kept (witnessed by the network or swept up by a countersign) and
     /// loose (unwitnessed). A settlement enters both; a bench that goes banks
-    /// its kept proof and loses its loose (`study.md` section 3.2). A mark
-    /// against the Stake will void loose proof once tampering arrives (M6);
-    /// nothing voids it in this build.
+    /// its kept proof and loses its loose (`study.md` section 3.2), and a mark
+    /// against the Stake voids its loose (section 3.4).
     #[prost(uint64, tag="3")]
     pub kept: u64,
     #[prost(uint64, tag="4")]
@@ -823,7 +824,9 @@ pub struct StudyBench {
     /// here if the Stake is online for the whole of
     /// it: the log's ramp from `run_ms` over the Push's length, and the clean
     /// book at its settlement; and the same plus the network's pace over every
-    /// tick, as when the Stake is witnessed from the first.
+    /// tick, as when the Stake is witnessed from the first. A Stake in doubt is
+    /// told what it would add were its commander's scan done at once: the ramp
+    /// from 0, and no clean book.
     #[prost(uint64, tag="5")]
     pub if_online: u64,
     #[prost(uint64, tag="6")]

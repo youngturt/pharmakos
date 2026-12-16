@@ -134,8 +134,9 @@ pub const ROW_PRESS_STRIKE: &str = "strike it from the roll by hand";
 pub const ROW_PRESS_UNDERWRITE: &str =
     "underwrite it by hand, so it vouches for every entered Stake of yours in its holding";
 /// `press` with `kind: SCAN` (M5, research; study.md, section 3.3).
-pub const ROW_PRESS_SCAN: &str =
-    "scan it by hand, so its benches keep their loose proof and gain a countersign";
+pub const ROW_PRESS_SCAN: &str = "scan it by hand, which takes longer for each machine stripped there: what was stripped is \
+     mended and a doubt ends, and where nothing is found its benches keep their loose proof and \
+     gain a countersign";
 /// A `press` row of no kind, which the verifier refuses.
 pub const ROW_PRESS_NOTHING: &str = "press its key-core for no kind the row names";
 /// `tamper` with `act: STRIP_MACHINE` (M6; study.md, section 3.5), before the

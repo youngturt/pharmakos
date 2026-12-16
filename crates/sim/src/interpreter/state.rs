@@ -444,6 +444,11 @@ impl Interpreter {
         self.plans.get(seat)?.as_ref()
     }
 
+    /// Every seat's state, in the seat table's order.
+    pub(crate) fn states(&self) -> &[PlanState] {
+        &self.states
+    }
+
     /// One seat's execution state.
     #[must_use]
     pub fn state(&self, seat: usize) -> Option<&PlanState> {

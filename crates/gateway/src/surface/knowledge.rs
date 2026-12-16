@@ -3719,6 +3719,7 @@ fn study_lines(
             carried: 0,
             threshold: 0,
             stakes: &benches.names,
+            in_doubt: &benches.in_doubt,
             estimate: None,
         };
         if !complete {
@@ -3857,6 +3858,8 @@ struct StudyBenches {
     witnessed: u64,
     /// Each bench's Stake name, in order.
     names: Vec<String>,
+    /// Those of them in doubt (M6's `tamp1`).
+    in_doubt: Vec<String>,
     /// Each bench's `gp.api.v1.StudyBench`.
     json: Vec<Json>,
 }
@@ -3889,6 +3892,7 @@ fn study_benches(
         alone: 0,
         witnessed: 0,
         names: Vec::with_capacity(benches.len()),
+        in_doubt: Vec::new(),
         json: Vec::with_capacity(benches.len()),
     };
     for bench in &benches {
@@ -3898,10 +3902,13 @@ fn study_benches(
             .checked_add(bench.kept)
             .and_then(|sum| sum.checked_add(bench.loose))
             .ok_or_else(|| study_past("proof"))?;
-        // A Stake keeps a run row from the first tick it is online
-        // (`count_runs`): one with none has never been online, and the sim
-        // would start its run at 0.
-        let run = study.stake(seat.raw(), bench.beacon).map(|stake| stake.run);
+        // Left out where the Stake has not been online since its run last
+        // started: the sim would count it from 0.
+        let run = study.run_told(seat.raw(), bench.beacon);
+        let doubted = world
+            .beacons()
+            .row_of(pharmakos_sim::tables::BeaconId::new(bench.beacon))
+            .is_ok_and(|row| world.beacons().in_doubt().get(row.index()) == Some(&true));
         let mut fields = vec![(String::from("beacon_id"), Json::String(name.clone()))];
         if let Some(run) = run {
             let run_ms = run
@@ -3917,10 +3924,12 @@ fn study_benches(
             (String::from("loose"), wide(bench.loose)),
         ]);
         if estimate {
-            let from = run.unwrap_or(0);
-            let push = rows
-                .if_online(from, ticks)
-                .ok_or_else(|| study_past("Push"))?;
+            let push = if doubted {
+                rows.if_scanned(ticks)
+            } else {
+                rows.if_online(run.unwrap_or(0), ticks)
+            }
+            .ok_or_else(|| study_past("Push"))?;
             out.alone = out
                 .alone
                 .checked_add(push.alone)
@@ -3935,6 +3944,9 @@ fn study_benches(
             ]);
         }
         out.json.push(Json::Object(fields));
+        if doubted {
+            out.in_doubt.push(name.clone());
+        }
         out.names.push(name);
     }
     Ok(out)

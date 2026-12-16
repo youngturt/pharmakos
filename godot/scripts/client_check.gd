@@ -1743,7 +1743,7 @@ func _check_a_stakes_study(editor: CanvasLayer, failures: Array[String]) -> void
 	var cases := [
 		["b_00", "", [headed.call("b_00")] + push_study],
 		["b_00", "Yours.", [headed.call("b_00"), "Yours."] + push_study],
-		["b_01", "", [headed.call("b_01"), Strings.text("study_never_online"), Strings.text("study_log_offline"), Strings.text("study_network_unwitnessed"), Strings.text("study_push_only"), Strings.text("study_no_bench")]],
+		["b_01", "", [headed.call("b_01"), Strings.text("study_no_run"), Strings.text("study_log_offline"), Strings.text("study_network_unwitnessed"), Strings.text("study_push_only"), Strings.text("study_no_bench")]],
 		["b_02", "", [headed.call("b_02"), Strings.text("study_run", {"run": "0:05"}), Strings.text("study_log_online"), Strings.text("study_network_unwitnessed"), Strings.text("study_countersigned"), Strings.text("study_book_not_yet"), Strings.text("study_challenges", {"count": 0}), Strings.text("study_bench", {"line": Strings.text("study_line_kin"), "kept": "0", "loose": "18446744073709551615"})]],
 	]
 	for one in cases:

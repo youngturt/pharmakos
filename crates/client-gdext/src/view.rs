@@ -542,7 +542,7 @@ pub struct BenchProof {
 /// what the House panel draws, each witness on its own line, and never works out.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Study {
-    /// Its run, game milliseconds, as sent; `None` where the Stake has never been online.
+    /// Its run, game milliseconds, as sent; `None` where the Stake has not been online since its run last started.
     pub run_ms: Option<u32>,
     /// Offline, online, or online and witnessed.
     pub standing: Standing,

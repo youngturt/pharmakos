@@ -14,7 +14,8 @@
 //! - **The Stakes' runs** ([`StakeRow`]): for every Stake of a seat that has
 //!   a finished House, how many ticks it has been online, and three flags
 //!   for the Push (online at least one tick, countersigned, its book
-//!   marked). The run waits through an outage and is never reset in M5.
+//!   marked). The run waits through an outage and a doubt, and only a scan
+//!   that found something or ended a doubt restarts it.
 //! - **The benches** ([`BenchRow`]): per Stake per line, while at least one
 //!   finished House on the line stands there, the proof kept and loose.
 //! - **The seats' lines** ([`LineRow`]): per seat per line, the step the
@@ -35,10 +36,11 @@
 //!
 //! # Doubt
 //!
-//! Marks against a Stake, and with them doubt, arrive with tampering (M6):
-//! no Stake is ever in doubt in this build, so the book's mark is never set
-//! and a loose proof is never voided. The flag is kept, hashed and saved
-//! now so that M6 adds behaviour, not a column.
+//! A mark against a Stake puts it in doubt (M6's `tamp1`;
+//! [`crate::world::World::mark_stakes`]; `study.md` 3.4): it is offline, its
+//! benches' loose proof is void, and every Push in which it is in doubt on any
+//! tick has its book marked, which pays no clean book. Its own commander's
+//! scan ends the doubt. The doubt itself is a beacon column, not a row here.
 
 use crate::reserved::Reserved;
 use crate::rules::RulesError;
@@ -129,6 +131,69 @@ const _: () = assert!(StudyDrop::ALL.len() == STUDY_DROPS);
 /// load. A bound on the rules text, not on play.
 pub const MAX_RAMP_STEPS: usize = 16;
 
+/// The most machines one Stake can hold stripped: every structure the world's
+/// table holds, and a core's own gun.
+const MOST_STRIPPED: u32 = crate::world::STRUCTURE_ROWS + 1;
+
+/// The `scan` block of the rules table, typed at load.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ScanRows {
+    base_ticks: NonZeroU32,
+    base_ms: i32,
+    per_stripped_ticks: NonZeroU32,
+}
+
+impl ScanRows {
+    /// Read the block.
+    ///
+    /// # Errors
+    ///
+    /// [`RulesError::MissingBlock`] without it, and [`RulesError::OutOfRange`]
+    /// naming the row for a time that is nought or no whole number of ticks, a
+    /// base past the longest time a row prices, and a time a machine that
+    /// would let the longest scan pass the tick counter.
+    fn read(message: &gp::v1::RulesTable) -> Result<ScanRows, RulesError> {
+        let scan = message
+            .scan
+            .as_ref()
+            .ok_or(RulesError::MissingBlock("scan"))?;
+        let base_ticks = whole_ticks("scan.base_ms", scan.base_ms)?;
+        let base_ticks = u32::try_from(base_ticks)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or_else(|| RulesError::OutOfRange {
+                field: "scan.base_ms".to_owned(),
+                value: format!("{}; a scan takes a positive time", scan.base_ms),
+            })?;
+        let base_ms = i32::try_from(scan.base_ms).map_err(|_| RulesError::OutOfRange {
+            field: "scan.base_ms".to_owned(),
+            value: format!("{}; past the longest time a row prices", scan.base_ms),
+        })?;
+        let per_stripped_refused = |why: &str| RulesError::OutOfRange {
+            field: "scan.per_stripped_ms".to_owned(),
+            value: format!("{}; {why}", scan.per_stripped_ms),
+        };
+        let per_stripped_ticks =
+            u32::try_from(whole_ticks("scan.per_stripped_ms", scan.per_stripped_ms)?)
+                .ok()
+                .and_then(NonZeroU32::new)
+                .ok_or_else(|| per_stripped_refused("a stripped machine takes a positive time"))?;
+        // The longest scan there can be, every structure the world holds and
+        // a core's own gun stripped, is a time a tick count holds: refused
+        // here, so no scan's length is ever capped while the match runs.
+        per_stripped_ticks
+            .get()
+            .checked_mul(MOST_STRIPPED)
+            .and_then(|found| found.checked_add(base_ticks.get()))
+            .ok_or_else(|| per_stripped_refused("the longest scan passes the tick counter"))?;
+        Ok(ScanRows {
+            base_ticks,
+            base_ms,
+            per_stripped_ticks,
+        })
+    }
+}
+
 /// The `study` and `scan` blocks of the rules table, typed at load
 /// (`study.md` section 3.9's rules door).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -145,8 +210,7 @@ pub struct StudyRows {
     judgement: [u64; 4],
     kin: [u64; 1],
     clear_line_voxels: i16,
-    scan_ticks: NonZeroU32,
-    scan_ms: i32,
+    scan: ScanRows,
 }
 
 /// `ms` as whole ticks, or the refusal naming `field`.
@@ -232,10 +296,7 @@ impl StudyRows {
             .study
             .as_ref()
             .ok_or(RulesError::MissingBlock("study"))?;
-        let scan = message
-            .scan
-            .as_ref()
-            .ok_or(RulesError::MissingBlock("scan"))?;
+        let scan = ScanRows::read(message)?;
         let ramp_refused = |why: &str| RulesError::OutOfRange {
             field: "study.ramp_after_ms".to_owned(),
             value: format!("{:?} / {:?}; {why}", study.ramp_after_ms, study.ramp_pace),
@@ -293,18 +354,6 @@ impl StudyRows {
             }
         };
         let clear_line_voxels = clear_line_of(study.clear_line_voxels, message.map.as_ref())?;
-        let scan_ticks = whole_ticks("scan.base_ms", scan.base_ms)?;
-        let scan_ticks = u32::try_from(scan_ticks)
-            .ok()
-            .and_then(NonZeroU32::new)
-            .ok_or_else(|| RulesError::OutOfRange {
-                field: "scan.base_ms".to_owned(),
-                value: format!("{}; a scan takes a positive time", scan.base_ms),
-            })?;
-        let scan_ms = i32::try_from(scan.base_ms).map_err(|_| RulesError::OutOfRange {
-            field: "scan.base_ms".to_owned(),
-            value: format!("{}; past the longest time a row prices", scan.base_ms),
-        })?;
         Ok(StudyRows {
             ramp,
             later_steps: study.ramp_after_ms.len().checked_sub(1).ok_or_else(|| {
@@ -321,8 +370,7 @@ impl StudyRows {
             judgement: thresholds("study.judgement_thresholds", &study.judgement_thresholds)?,
             kin: thresholds("study.kin_thresholds", &study.kin_thresholds)?,
             clear_line_voxels,
-            scan_ticks,
-            scan_ms,
+            scan,
         })
     }
 
@@ -387,13 +435,26 @@ impl StudyRows {
     /// `scan.base_ms`, in ticks.
     #[must_use]
     pub const fn scan_ticks(&self) -> NonZeroU32 {
-        self.scan_ticks
+        self.scan.base_ticks
+    }
+
+    /// How many ticks a scan that finds `stripped` stripped machines takes
+    /// (M6's `tamp1`; section 3.8): `scan.base_ms`, plus
+    /// `scan.per_stripped_ms` for each.
+    #[must_use]
+    pub const fn scan_length(&self, stripped: u32) -> u32 {
+        // E7: rule: the load refuses a table whose longest scan, every machine a world holds stripped, passes a u32, so neither sum saturates
+        self.scan
+            .per_stripped_ticks
+            .get()
+            .saturating_mul(stripped)
+            .saturating_add(self.scan.base_ticks.get())
     }
 
     /// `scan.base_ms`, as the interpreter prices a row.
     #[must_use]
     pub const fn scan_ms(&self) -> i32 {
-        self.scan_ms
+        self.scan.base_ms
     }
 
     /// The log's proof over `ticks` online ticks of a Stake whose run is
@@ -456,6 +517,17 @@ impl StudyRows {
         Some(IfOnline { alone, witnessed })
     }
 
+    /// What one Push of `ticks` adds to a bench at a Stake in doubt, at most:
+    /// as [`StudyRows::if_online`] were its commander's scan done at once. The
+    /// scan restarts the run, and a Push that opens in doubt pays no clean
+    /// book. `None` past a `u64`.
+    #[must_use]
+    pub fn if_scanned(&self, ticks: u64) -> Option<IfOnline> {
+        let alone = self.log_proof(0, ticks)?;
+        let witnessed = alone.checked_add(self.witness_pace.checked_mul(ticks)?)?;
+        Some(IfOnline { alone, witnessed })
+    }
+
     /// The Ledger's grant of a settlement on `line` to a seat that holds
     /// `step` of its steps with `entered` proof toward the next (section
     /// 3.3): each next step whose threshold the proof meets is granted in
@@ -514,14 +586,16 @@ pub struct HouseRow {
     pub line: u8,
 }
 
-/// A Stake's run, for a seat with a finished House.
+/// A Stake's run, for a seat with a finished House, and the Push's marks on
+/// its book, which any Stake in doubt keeps.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct StakeRow {
     /// The Stake's seat.
     pub seat: u8,
     /// The Stake's beacon id, row and generation.
     pub beacon: u32,
-    /// Ticks online, never reset in M5.
+    /// Ticks online since the run last started: an outage and a doubt pause
+    /// it, and only a scan that found something or ended a doubt restarts it.
     pub run: u64,
     /// [`StakeRow::ONLINE_THIS_PUSH`], [`StakeRow::COUNTERSIGNED`] and
     /// [`StakeRow::BOOK_MARKED`].
@@ -533,7 +607,8 @@ impl StakeRow {
     pub const ONLINE_THIS_PUSH: u8 = 1;
     /// Countersigned by its seat's commander this Push.
     pub const COUNTERSIGNED: u8 = 2;
-    /// Its book was marked this Push: in doubt at least once (M6 sets it).
+    /// Its book was marked this Push: in doubt on at least one tick of it
+    /// (M6's `tamp1`), whether or not the Stake was ever online.
     pub const BOOK_MARKED: u8 = 4;
     /// Every flag this build defines.
     pub const KNOWN: u8 = Self::ONLINE_THIS_PUSH | Self::COUNTERSIGNED | Self::BOOK_MARKED;
@@ -552,7 +627,8 @@ impl StakeRow {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StakeStudy {
     /// The Stake's run in ticks: its time online, which an outage pauses
-    /// and never resets. `None` where it has never been online.
+    /// and a scan that found something restarts. `None` where it has not been
+    /// online since the run last started.
     pub run: Option<u64>,
     /// Whether it is online now, and witnessed.
     pub standing: StakeStanding,
@@ -568,7 +644,7 @@ pub struct StakeStudy {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StakeStanding {
     /// Not online: the study pass's test fails (its seat holds no finished
-    /// House, or it fell, is dark, or is below Vouched in force).
+    /// House, or it fell, is dark, is in doubt, or is below Vouched in force).
     Offline,
     /// Online, its network not witnessing it.
     Online,
@@ -597,8 +673,8 @@ pub enum StakeBook {
     /// open line, and not marked: the Ledger's clean book is due at the
     /// settlement.
     Due,
-    /// Marked this Push (M6 marks a book; never in this build): no clean
-    /// book.
+    /// Marked this Push: the Stake was in doubt on at least one tick of it
+    /// (M6's `tamp1`), so no clean book.
     Marked,
 }
 
@@ -1086,6 +1162,17 @@ impl StudyTable {
         self.stakes.get(at)
     }
 
+    /// The run of `beacon`'s a seat is told, in ticks: `None` where the Stake
+    /// has not been online since its run last started, whether it never was
+    /// or a scan restarted it. A row alone does not say so, since a marked
+    /// book keeps one at a run of 0.
+    #[must_use]
+    pub fn run_told(&self, seat: u8, beacon: u32) -> Option<u64> {
+        self.stake(seat, beacon)
+            .map(|stake| stake.run)
+            .filter(|run| *run > 0)
+    }
+
     /// The Stake row of `beacon`'s, added at a run of 0 if absent. `None`,
     /// counted, past the room.
     pub(crate) fn stake_mut(&mut self, seat: u8, beacon: u32) -> Option<&mut StakeRow> {
@@ -1112,6 +1199,34 @@ impl StudyTable {
             }
         };
         self.stakes.get_mut(at)
+    }
+
+    /// Restart the run of `beacon`'s, where it has one: a scan that found
+    /// something or ended a doubt (M6's `tamp1`; section 3.8).
+    pub(crate) fn restart_run(&mut self, seat: u8, beacon: u32) {
+        if self.stake(seat, beacon).is_some()
+            && let Some(stake) = self.stake_mut(seat, beacon)
+        {
+            stake.run = 0;
+        }
+    }
+
+    /// Mark the Push's book at `beacon`, a Stake in doubt (M6's `tamp1`;
+    /// section 3.9): the Ledger pays it no clean book.
+    pub(crate) fn mark_book(&mut self, seat: u8, beacon: u32) {
+        if let Some(stake) = self.stake_mut(seat, beacon) {
+            stake.flags |= StakeRow::BOOK_MARKED;
+        }
+    }
+
+    /// Void the loose proof of every bench at `beacon`, the Stake marked
+    /// against (M6's `tamp1`; section 3.4).
+    pub(crate) fn void_loose(&mut self, beacon: u32) {
+        for bench in &mut self.benches {
+            if bench.beacon == beacon {
+                bench.loose = 0;
+            }
+        }
     }
 
     /// Every Stake row, to write into.
@@ -1437,12 +1552,47 @@ mod tests {
     #[test]
     fn the_rules_door_refuses_a_scan_of_no_time() {
         let mut message = committed();
-        message.scan = Some(gp::v1::rules_table::Scan { base_ms: 0 });
-        assert!(StudyRows::read(&message).is_err());
-        message.scan = Some(gp::v1::rules_table::Scan { base_ms: 30 });
-        assert!(StudyRows::read(&message).is_err());
+        let mut read = |base_ms: u32, per_stripped_ms: u32| {
+            message.scan = Some(gp::v1::rules_table::Scan {
+                base_ms,
+                per_stripped_ms,
+            });
+            StudyRows::read(&message)
+        };
+        for (base_ms, per_stripped_ms) in [(0, 2_000), (30, 2_000), (3_000, 0), (3_000, 30)] {
+            assert!(read(base_ms, per_stripped_ms).is_err());
+        }
+        assert!(read(3_000, 2_000).is_ok());
         message.scan = None;
         assert!(StudyRows::read(&message).is_err());
+    }
+
+    /// A scan's length is its base and its time for each machine, and no table
+    /// the door lets in can make one that a tick count does not hold: the
+    /// longest that loads is said exactly, and a tick a machine more is refused.
+    #[test]
+    fn the_longest_scan_the_rules_allow_is_exact() {
+        let rows = StudyRows::read(&committed()).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(rows.scan_length(0), 60);
+        assert_eq!(rows.scan_length(1), 100);
+        assert_eq!(rows.scan_length(3), 180);
+        let widest = (u32::MAX - 60)
+            .checked_div(super::MOST_STRIPPED)
+            .unwrap_or_else(|| panic!("a world holds a machine"));
+        let mut message = committed();
+        let mut read = |ticks: u32| {
+            message.scan = Some(gp::v1::rules_table::Scan {
+                base_ms: 3_000,
+                per_stripped_ms: ticks * 50,
+            });
+            StudyRows::read(&message)
+        };
+        let rows = read(widest).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(
+            u64::from(rows.scan_length(super::MOST_STRIPPED)),
+            u64::from(widest) * u64::from(super::MOST_STRIPPED) + 60
+        );
+        assert!(read(widest + 1).is_err());
     }
 
     #[test]

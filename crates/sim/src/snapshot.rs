@@ -314,7 +314,11 @@ use serde::{Deserialize, Serialize};
 /// two stages a step in progress may be in, the handshake and the work of a
 /// tampering step ([`crate::interpreter::VisitState`] 5 and 6). A version-25
 /// file is refused rather than read, by the same rule.
-pub const SNAPSHOT_VERSION: u32 = 26;
+///
+/// **Version 27 is doubt** (M6's `tamp1`). It adds whether each Stake is in
+/// doubt (`beacon_in_doubt`), one flag a row, after `beacon_stripped`. A
+/// version-26 file is refused rather than read, by the same rule.
+pub const SNAPSHOT_VERSION: u32 = 27;
 
 /// A flat, fixed-width projection of the world.
 ///
@@ -826,6 +830,8 @@ pub struct Snapshot {
     pub structure_stripped: Vec<u8>,
     /// Whether each core's own gun is stripped, one flag a beacon row.
     pub beacon_stripped: Vec<u8>,
+    /// Whether each Stake is in doubt, one flag a beacon row (M6's `tamp1`).
+    pub beacon_in_doubt: Vec<u8>,
 }
 
 /// An empty snapshot in an **opening Lull**, not an empty one in no phase at
@@ -1057,6 +1063,7 @@ impl Default for Snapshot {
             unit_kin_tag: Vec::new(),
             structure_stripped: Vec::new(),
             beacon_stripped: Vec::new(),
+            beacon_in_doubt: Vec::new(),
         }
     }
 }
@@ -1896,6 +1903,7 @@ impl Snapshot {
             unit_kin_tag: units.kin_tags().iter().map(|f| u8::from(*f)).collect(),
             structure_stripped: structures.stripped().iter().map(|f| u8::from(*f)).collect(),
             beacon_stripped: beacons.stripped().iter().map(|f| u8::from(*f)).collect(),
+            beacon_in_doubt: beacons.in_doubt().iter().map(|f| u8::from(*f)).collect(),
         }
     }
 
@@ -2037,6 +2045,7 @@ impl Snapshot {
         self.check_codes()?;
         self.check_kin_tags()?;
         self.check_stripped()?;
+        self.check_doubt()?;
         self.check_rows()?;
 
         // E7: rule: a capacity only; the unit table's restore checks the columns it is handed
@@ -2102,6 +2111,7 @@ impl Snapshot {
             priority: self.beacon_priority.clone(),
             kin_tag: flags(&self.beacon_kin_tag, "beacon_kin_tag")?,
             stripped: flags(&self.beacon_stripped, "beacon_stripped")?,
+            in_doubt: flags(&self.beacon_in_doubt, "beacon_in_doubt")?,
             scouts: self.beacon_scouts.clone(),
             ordinal: self.beacon_ordinal.clone(),
             dig_depth: self.beacon_dig_depth.clone(),
@@ -2565,6 +2575,37 @@ impl Snapshot {
             return Err(SnapshotError::OutOfRange("beacon_stripped"));
         }
         Ok(())
+    }
+
+    /// Doubt stands only where the sim can have put it (M6's `tamp1`): on a
+    /// Stake that stands, since a fall takes its doubt with it, and no bench of a Stake in doubt holds loose proof,
+    /// since the mark voids it and a Stake in doubt is offline, which gathers
+    /// none. The lengths are the table's own check, and each byte `0` or `1`
+    /// is `flags`'.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError::OutOfRange`], naming the column.
+    fn check_doubt(&self) -> Result<(), SnapshotError> {
+        let possible = self
+            .beacon_in_doubt
+            .iter()
+            .zip(self.beacon_free.iter().zip(&self.beacon_hp))
+            .zip(&self.beacon_id)
+            .all(|((in_doubt, (free, hp)), id)| {
+                *in_doubt == 0
+                    || (*free == 0
+                        && *hp > 0
+                        && self
+                            .study_bench
+                            .iter()
+                            .all(|(_, beacon, _, _, loose)| beacon != id || *loose == 0))
+            });
+        if possible {
+            Ok(())
+        } else {
+            Err(SnapshotError::OutOfRange("beacon_in_doubt"))
+        }
     }
 
     /// Every byte-coded column names a value this build defines (S2's #116

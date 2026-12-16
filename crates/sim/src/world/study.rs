@@ -97,7 +97,7 @@ impl World {
             StakeBook::NotYet
         };
         Some(StakeStudy {
-            run: stake.map(|stake| stake.run),
+            run: self.study.run_told(seat, beacon.raw()),
             standing,
             book,
             countersigned: flag(StakeRow::COUNTERSIGNED),
@@ -132,17 +132,19 @@ impl World {
         self.study.set_house(id.raw(), line).then_some(id)
     }
 
-    /// File a countersign at `beacon` directly, as a `scan` press row's
-    /// commit does ([`World::commit_press`]); the study pass applies it.
+    /// Scan the Stake `beacon` directly, as a `scan` press row's commit does
+    /// ([`World::commit_press`]): what it finds is mended at once, and one
+    /// that finds nothing files the countersign the study pass applies.
     ///
     /// Fixture API.
     pub fn scan_directly(&mut self, beacon: BeaconId) {
-        self.study.file_countersign(beacon.raw());
+        self.scan(beacon, &());
     }
 
     /// The study pass (`study.md` section 3.9), once each Push tick in the
     /// Match phase, after the tick's deaths have settled and before the
-    /// segment may close: the Houses and their benches, the runs, the pace,
+    /// segment may close: the Houses and their benches, the marks against
+    /// Stakes ([`World::mark_stakes`]; M6), the runs, the pace,
     /// then the challenges passed and the countersigns this tick filed.
     /// The network and the grade in force are as the last tick's end worked
     /// them out, as every reader in the tick sees them.
@@ -151,6 +153,7 @@ impl World {
         self.study.forget_landed_before(tick);
         self.forget_fallen_houses();
         let housed = self.settle_benches();
+        self.mark_stakes();
         self.count_runs(housed);
         self.pace_benches(housed);
         self.credit_due(housed);
@@ -194,8 +197,20 @@ impl World {
         Some((seat, home, self.study.house_line(structure)?))
     }
 
+    /// Whether the Stake `beacon` of `owner`'s keeps a log that can say what
+    /// its machines run (`study.md`, section 3.4): a finished House homed
+    /// there, at a Stake that is lit, since a dark House records nothing. One
+    /// dark when a machine was stripped finds it when it is lit again.
+    pub(super) fn keeps_a_log(&self, owner: SeatId, beacon: BeaconId) -> bool {
+        crate::power::beacon_is_live(self, beacon)
+            && self.study.houses().iter().any(|house| {
+                self.finished_house(house.structure)
+                    .is_some_and(|(seat, home, _)| seat == owner.raw() && home == beacon)
+            })
+    }
+
     /// Whether the seat `seat` is still in the match.
-    fn seat_is_in_match(&self, seat: u8) -> bool {
+    pub(super) fn seat_is_in_match(&self, seat: u8) -> bool {
         self.seats
             .seats()
             .iter()
@@ -260,7 +275,7 @@ impl World {
     }
 
     /// Emit `kind` for the Stake `beacon` of `seat`, with its place.
-    fn emit_at_stake(&mut self, kind: EventKind, seat: u8, beacon: u32, value: i64) {
+    pub(super) fn emit_at_stake(&mut self, kind: EventKind, seat: u8, beacon: u32, value: i64) {
         let beacon = BeaconId::new(beacon);
         let mut emission = Emission::of(kind).seat(SeatId::new(seat)).value(value);
         if let Ok(asset) = AssetId::of_beacon(beacon) {
@@ -279,8 +294,8 @@ impl World {
 
     /// Whether the Stake in beacon row `row` is online (`study.md` section
     /// 3.2): its seat holds a finished House; it stands, of a seat still in
-    /// the match; it is lit; and Vouched or better is in force. No Stake is
-    /// in doubt before tampering (M6).
+    /// the match; it is not in doubt; it is lit; and Vouched or better is in
+    /// force.
     fn stake_online(&self, row: usize, housed: Housed) -> bool {
         let Some(seat) = self.beacons.seats().get(row).copied() else {
             return false;
@@ -291,6 +306,7 @@ impl World {
         housed.has(seat)
             && self.beacons.stands(row)
             && self.seat_is_in_match(seat)
+            && self.beacons.in_doubt().get(row) == Some(&false)
             && crate::power::beacon_is_live(self, id)
             && self
                 .grade_in_force(id)

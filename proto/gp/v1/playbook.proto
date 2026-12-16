@@ -574,7 +574,7 @@ message KinTagRow {
 //
 // A stripped machine ignores the rote its Stake installed and runs its kind's
 // basic rote, until its own seat's commander installs a rote for its kind
-// there again. Stripping a machine that runs its basic rote already, or that
+// there again or scans the Stake. Stripping a machine that runs its basic rote already, or that
 // is stripped already, takes the same time and is told in the same words, so
 // the act tells nobody what another seat installed. No act changes a Stake's
 // grade, its record or its orders.
@@ -869,15 +869,19 @@ message PressRow {
     // The scan (M5, research; docs/design/study.md, sections 1.6 and 3.8):
     // the seat's commander looks into its own Stake's key-core and machines.
     // Only the beacon's own seat scans it. It takes the rules table's
-    // `scan.base_ms`. At a Stake that is online (standing, lit, Vouched or
+    // `scan.base_ms`, and `scan.per_stripped_ms` more for each machine it has
+    // to mend, fixed at its first tick; the Ledger prices the base, since it
+    // cannot see what the scan will find. Every stripped machine there runs
+    // its Stake's install again, a doubt ends, and the seat is told what was
+    // found (M6's `tamp1`). A scan that found something or ended a doubt
+    // restarts the Stake's run. One that did neither leaves the run alone,
+    // and at a Stake that is online (standing, lit, Vouched or
     // better in force) and has not been countersigned this Push, the scan is
     // the commander's countersign on the Stake's book: every bench at the
     // Stake moves its loose proof to kept and gains `study.countersign_proof`
     // kept. Anywhere else, or a second time in one Push, it commits and
-    // changes nothing. It never changes the grade, and it never restarts the
-    // run. Finding and mending a stripped machine arrives with M6's scan,
-    // whose time then grows with what it finds; a sleeper and a seeded
-    // key-core are the next stage's (decisions-log item 336).
+    // changes nothing. It never changes the grade. Finding a sleeper and
+    // purging a seeded key-core are the next stage's (decisions-log item 336).
     SCAN = 5;
   }
 }

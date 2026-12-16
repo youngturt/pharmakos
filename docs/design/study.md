@@ -317,7 +317,7 @@ the main session's, the owner can veto).* The view feed tells a Stake's own seat
 Stake's entry (`ViewEntity.study`), wherever the Stake has a bench or a finished House of its
 seat is homed there, as the world stood at the last tick's end. The sim reads it through the
 study pass's own tests (`World::stake_study`), never a second copy of them: the run
-in game milliseconds (left out while the Stake has never been online), whether it is online and
+in game milliseconds (left out while the Stake has not been online since its run last started), whether it is online and
 whether the network witnesses it, each its own fact; in a Push only, the commander's countersign
 this Push, the Ledger's book as it stands (not yet due, due, or marked, which is M6's; due only
 while a bench there is on a line its seat has still to complete, since the Ledger pays a clean
@@ -329,7 +329,7 @@ from `challenge_passed`, at the seat's Stake standing at each one's place, from 
 Push; the count is not saved, since a sealed save's Push is played again from its start. *As
 drawn by M5's `study4b` (decisions-log item 329):* the editor's beacon panel draws a Stake's
 study under its heading and the gateway's sentence of it, one line a fact as sent: its time
-online (the run, as `m:ss`, or never), the log, the network, and in a Push the countersign, the
+online (the run, as `m:ss`, or none yet), the log, the network, and in a Push the countersign, the
 Ledger's book and the challenges passed, then each bench's kept and loose proof; outside a Push
 it says those three are told in a Push. The panel is drawn again from the view each frame while
 it is open. The vista draws the book as a badge above the holdfast marks in a Push, hollow while
@@ -345,6 +345,12 @@ Proving House with its line.
 |---|---|
 | **A hand seen**: an enemy commander seen by the seat's sensors at work on a tamper act (3.5) at the key-core or at a machine homed here, that is, within `commander.interface_range_voxels` (4 today, `rules/rules.v1.json`) of its target on at least the act's first tick. A commander seen passing by, however close, without starting an act, is not a mark against the Stake. | In doubt. |
 | **A log anomaly**: the House's log finds a machine homed here that is **stripped** while the Stake holds an install for its kind that is not the basic rote: what it runs is not what was installed. It is one mark, made when the Stake is not already in doubt, and not one a tick. Needs a finished House at the Stake. (From S5, item 336, also: a beat on which a machine had, as its first true card, a card outside the rote it runs, whose action differs from what that rote's first true card would have done. Only a sleeper supplies such a card.) | In doubt. |
+
+*As built by `tamp1` (decisions-log item 341):* the hand is looked for on every tick of the act, and
+a Stake already in doubt is marked no more, so a mark is one line a doubt. The House keeps its log
+only while its Stake is lit, and finds a strip made in the dark when it is lit again. Until sight
+is blocked by ground and walls (M7, item 337 (4)) nearly every strip is seen: a gun sees the hand
+at it.
 
 Nothing else is a mark against a Stake: shelling, damage, strangers in the holding, a shelled wall,
 a planted charge, a cut cable, a dark key-core, a fallen guarantor and enemies nearby are attack or
@@ -478,8 +484,8 @@ only), by the Stake's own seat's commander only, safe to repeat.
   stripped machine, and from S5 (item 336) plus `scan.per_sleeper_ms` for each sleeper in a machine
   homed to the Stake and `scan.purge_ms` if the key-core is seeded; the total is fixed at the scan's first tick from
   the Stake's state, so the sim is deterministic and the commander's stand is as long as the
-  trouble. Built so far, a press's time is read from its row when the playbook is compiled; `tamp1`
-  makes a scan's the run-time length above.
+  trouble. Built by `tamp1` (decisions-log item 341 (5)): the length is read from the world as the
+  row starts, and a gun stripped while the commander stands there is mended too, at no more time.
 - **What it does**: re-installs every stripped machine from the Stake's install (clearing
   `stripped`), clears doubt, and reports what it found ("Scan at B2: Sentry 3 was stripped"). From
   S5 it also removes every sleeper and clears a seed, and the report names the sleeper's kind and the seat that planted it (ruled, item 336).
@@ -682,9 +688,10 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   step, carries or banks proof, or has a bench: the steps held and the line's length, the next
   step's title (left out once the line is complete), the proof entered, the next threshold, the
   proof banked, and each bench: its Stake, the Stake's run in game milliseconds, and its kept and
-  loose proof. A Stake that has never been online has no run yet (the sim starts it the first tick
-  the Stake is online), so its bench leaves out the run and the estimate paces it from run 0, as
-  the sim would. **In a Lull only**, the estimate: what a whole Push online adds at each bench,
+  loose proof. A Stake that has not been online since its run last started (it never was, or a scan
+  restarted the run) has no run yet, so its bench leaves out the run and the estimate paces it from
+  run 0, as the sim would. A Stake in doubt is named, and its estimate is what it would add were the
+  scan done at once: the ramp from run 0 and no clean book (M6's `tamp1`). **In a Lull only**, the estimate: what a whole Push online adds at each bench,
   alone and if the network witnesses it throughout, the line's totals on both, and the steps
   each total would grant beyond those held. In a Push the coming Push is the one being played, so
   the estimate is left out, as `get_map_summary` leaves out a walk's time (decisions-log item
@@ -697,11 +704,11 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A
   settlement enters kept and loose proof alike; a bench that goes banks its kept proof and loses
   its loose.
-- **Not built; M6's (tampering):** a mark against a Stake voiding its loose proof, and the doubt
-  and tampering lines above: the warning for a Stake in doubt with its scan Fix, the warning for a
-  Commissioned Stake in doubt whose marked contacts are unconfirmed, the warning for a stood-down
-  Stake's uncovered approaches, the toucher's warning for a `tamper` row in an enemy arc, the
-  refusals of `tamper` and `scan` rows, and the recap's lines for marks, scans and tampering.
+- **Not built; M6's later lanes' (tampering):** the doubt and tampering lines above: the warning
+  for a Stake in doubt with its scan Fix, the warning for a Commissioned Stake in doubt whose marked
+  contacts are unconfirmed, the warning for a stood-down Stake's uncovered approaches, the toucher's
+  warning for a `tamper` row in an enemy arc, and the recap's lines for marks, scans and
+  tampering. The refusals of `tamper` and `scan` rows are built (`tamp0`).
 
 **The recap**, the defender's: "A mark against B2 at 3:40: an enemy commander at work at Sentry 3.
 B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 3 was stripped." The
