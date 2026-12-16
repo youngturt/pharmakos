@@ -245,7 +245,7 @@ pub use report::{
     ReportFault, argument_bytes_max, bounded, diagnostic_bytes, diagnostic_bytes_max, json_bytes,
 };
 pub use scope::{
-    FeatureKind, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll, Scope,
+    Doubt, FeatureKind, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll, Scope,
     ScopeError, Sighted, Sighting, StakeHoldfast,
 };
 pub use size::size_units;

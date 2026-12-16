@@ -128,11 +128,17 @@
 //! section 3.5): it then runs its kind's basic rote, whatever its Stake
 //! installed, until a scan of the Stake or a new install for its kind mends
 //! it. The snapshot says which of the seat's own guns are stripped, so such a
-//! gun is read on its basic rote, and the warning says so and names the first
-//! row of the route that mends it, where one does; a facing written at or
-//! after that row is read on its Stake's rotes as any other is. Where the
-//! Stake's rotes spare the seat's own units and no row mends it, the Fix on a
-//! gun that stands is a scan, first in the route, in place of the recycle.
+//! gun is read on its basic rote until the first row of the route that mends
+//! it, and from then on what it may run once mended: the rotes the rows
+//! install there, and, where a scan may mend it before one of them replaces
+//! it, the rote installed there now. It spares the seat's own units only where
+//! both do. Where the basic rote alone is the hazard, the warning says so and
+//! names the row that mends it; where the mended gun may fire on them too, the
+//! warning is worded as any other gun's, since mending ends nothing. A facing
+//! written at or after the row that mends it is read on its Stake's rotes as
+//! any other is. Where the Stake's rotes spare the seat's own units and no row
+//! mends it, the Fix on a gun that stands is a scan, first in the route, in
+//! place of the recycle.
 //!
 //! # A shell that bursts
 //!
@@ -367,8 +373,7 @@ pub(crate) struct LeftGun {
     /// The snapshot id of the Stake it is homed to, where the snapshot and
     /// the file say which.
     pub(crate) home: Option<u32>,
-    /// It is a core's own gun, which is no structure.
-    pub(crate) core: bool,
+    pub(crate) gun: Gun,
     /// Whether it may fire at all, on the rote it may be left with.
     pub(crate) fires: bool,
     column: Column,
@@ -406,6 +411,7 @@ pub(crate) fn run(
         installs: Vec::new(),
         vouches: Vec::new(),
         commissions: Vec::new(),
+        underwrites: Vec::new(),
         scans: Vec::new(),
     };
     walk::walk(playbook, &mut written);
@@ -516,7 +522,7 @@ fn stood_down(
         .iter()
         .map(|facing| LeftGun {
             home: facing.home,
-            core: facing.gun == Gun::Core,
+            gun: facing.gun,
             fires: rotes.left_firing(facing),
             column: facing.column,
             range: facing.gun.range(limits),
@@ -786,9 +792,14 @@ struct Written<'a> {
     /// The column of each Stake a commission row of this playbook presses
     /// at, as [`Arc::vouches`] holds a vouch's.
     commissions: Vec<Option<Column>>,
-    /// Each scan the route presses at a Stake the file names (M6): its
-    /// column and its row's place.
-    scans: Vec<(Column, Place)>,
+    /// The column of each Stake an underwrite row of this playbook names by
+    /// its handle: one at a selector names no guarantor, as the Ledger's
+    /// surety check reads it (`W0510`).
+    underwrites: Vec<Column>,
+    /// Each scan a row of this playbook presses (M6): the column of its
+    /// Stake, `None` for one the file does not name, and its row's place,
+    /// `None` in a rule's response.
+    scans: Vec<(Option<Column>, Option<Place>)>,
 }
 
 /// A gun's rote an install row installs.
@@ -808,6 +819,21 @@ struct Install {
     place: Option<Place>,
     /// The JSON Pointer of its row's `rote`.
     rote_at: String,
+}
+
+impl Install {
+    /// Whether the rote may fire at all at `grade`: one whose cards cannot be
+    /// read is read as one that may.
+    fn fires(&self, grade: pharmakos_sim::holdfast::Grade) -> bool {
+        self.cards
+            .as_ref()
+            .is_none_or(|cards| fires(self.gun.machine(), cards, grade))
+    }
+
+    /// Whether it is a row of the route at a Stake the file names.
+    const fn sure(&self) -> bool {
+        self.beacon.is_some() && self.place.is_some()
+    }
 }
 
 /// A row's step of the route and its index among that visit's rows, each
@@ -833,21 +859,42 @@ struct Until {
 struct Firing {
     now: bool,
     installs: bool,
-    /// On the rote its Stake may be left with once the route has run: one a
-    /// row installs, or the one it runs now where no row of the route at
-    /// the Stake's own name puts another in its place (M6's `tamp2`).
+    /// On the rote its Stake may be left with once the route has run: the
+    /// last one a row of the route installs at the Stake's own name, or the
+    /// one it runs now where none does; or one a rule's response, or a row at
+    /// a Stake the file does not name, may install (M6's `tamp2`).
     left: bool,
 }
 
-/// What a gun's basic rote does at its Stake's grade, which is what a
-/// stripped one runs (M6; `docs/design/study.md`, section 3.5), and the first
-/// row of the route that mends it: a scan of its Stake, or a rote installed
-/// there for its kind, at the Stake's name.
+/// What some rotes do at a Stake's grade: whether they all spare the seat's
+/// own units, and whether any may fire at all.
 #[derive(Clone, Copy)]
-struct Raw {
+struct Reads {
     spares: bool,
     fires: bool,
+}
+
+/// What a stripped gun runs (M6; `docs/design/study.md`, section 3.5): its
+/// basic rote, and what it may run once mended; and the first row of the route
+/// that mends it: a scan of its Stake, or a rote installed there for its kind,
+/// at the Stake's name.
+#[derive(Clone, Copy)]
+struct Raw {
+    basic: Reads,
+    after: Reads,
     mend: Option<Place>,
+}
+
+impl Raw {
+    /// Whether it spares the seat's own units, stripped and mended alike.
+    const fn spares(self) -> bool {
+        self.basic.spares && self.after.spares
+    }
+
+    /// Whether it may fire at all, stripped or mended.
+    const fn fires(self) -> bool {
+        self.basic.fires || self.after.fires
+    }
 }
 
 /// The Stakes, each with a gun, whose guns of that kind spare the seat's own
@@ -863,9 +910,9 @@ struct StakeRotes {
     firing: BTreeMap<(u32, Gun), Firing>,
     unspared: BTreeMap<(u32, Gun), Vec<String>>,
     raw: BTreeMap<(u32, Gun), Raw>,
-    /// The first rote a row installs at each Stake that never fires there,
-    /// by the JSON Pointer of the row's `rote`.
-    quiet: BTreeMap<u32, String>,
+    /// The last rote a row of the route installs at each Stake for each gun,
+    /// where it never fires there, by the JSON Pointer of the row's `rote`.
+    quiet: BTreeMap<(u32, Gun), String>,
 }
 
 impl StakeRotes {
@@ -886,8 +933,8 @@ impl StakeRotes {
     fn mending(&self, stood: &Standing) -> Mending {
         let key = (stood.home, stood.gun);
         match self.raw.get(&key).filter(|_| stood.stripped) {
-            Some(Raw { mend: Some(_), .. }) => Mending::Planned,
-            Some(Raw { mend: None, .. }) if self.spared.contains(&key) => Mending::WouldSpare,
+            Some(raw) if raw.mend.is_some() && raw.after.spares => Mending::Planned,
+            Some(raw) if raw.mend.is_none() && self.spared.contains(&key) => Mending::WouldSpare,
             Some(_) | None => Mending::NotStripped,
         }
     }
@@ -897,7 +944,7 @@ impl StakeRotes {
     /// read as one that may.
     fn left_firing(&self, facing: &Facing) -> bool {
         if let Some(raw) = self.raw(facing).filter(|raw| raw.mend.is_none()) {
-            return raw.fires;
+            return raw.fires();
         }
         facing
             .home
@@ -910,7 +957,7 @@ impl StakeRotes {
     /// installs the first sparing rote there has run (the module doc).
     fn spares(&self, facing: &Facing) -> bool {
         if let Some(raw) = self.raw(facing) {
-            return raw.spares;
+            return raw.spares();
         }
         facing.home.is_some_and(|home| {
             let key = (home, facing.gun);
@@ -930,7 +977,7 @@ impl StakeRotes {
     /// not read, is read as one that may: the note is the safer reading.
     fn may_fire(&self, facing: &Facing) -> bool {
         if let Some(raw) = self.raw(facing) {
-            return raw.fires;
+            return raw.fires();
         }
         let Some(home) = facing.home else {
             return true;
@@ -949,9 +996,18 @@ impl StakeRotes {
     /// The warnings' `until` for a facing's Stake and gun: empty where
     /// nothing is said of a later rote.
     fn words(&self, facing: &Facing) -> Said {
+        // Only where mending it ends the hazard is the strip what is said.
         if let Some(raw) = self.raw(facing) {
-            // Steps are numbered from 1 in every message.
-            return strings::arc_stripped(raw.mend.map(|(step, _)| step.wrapping_add(1)));
+            let ends = match raw.mend {
+                Some(_) => raw.after.spares,
+                None => facing
+                    .home
+                    .is_some_and(|home| self.spared.contains(&(home, facing.gun))),
+            };
+            if ends {
+                // Steps are numbered from 1 in every message.
+                return strings::arc_stripped(raw.mend.map(|(step, _)| step.wrapping_add(1)));
+            }
         }
         match facing
             .home
@@ -974,7 +1030,8 @@ enum Mending {
     /// It is not stripped, or mending it would leave it a rote that may fire
     /// on the seat's own all the same.
     NotStripped,
-    /// It is stripped, and a row of the route mends it.
+    /// It is stripped, and a row of the route mends it, after which it spares
+    /// the seat's own units.
     Planned,
     /// It is stripped, no row mends it, and mended it would spare the seat's
     /// own units.
@@ -993,9 +1050,64 @@ impl Written<'_> {
         let scanned = self
             .scans
             .iter()
-            .filter(|(beacon, _)| here(*beacon))
-            .map(|(_, place)| *place);
+            .filter(|(beacon, _)| beacon.is_some_and(&here))
+            .filter_map(|(_, place)| *place);
         installed.chain(scanned).min()
+    }
+
+    /// What a stripped gun of a kind at the Stake `id` may run once it is
+    /// mended (the module doc's "A gun that is stripped"): a rote a row
+    /// installs, and the one installed there now (`now`) where a scan may mend
+    /// it before a row of the route at the Stake's own name replaces that
+    /// rote.
+    fn once_mended(
+        &self,
+        snapshot: &Snapshot,
+        id: u32,
+        installs: &[&Install],
+        now: Reads,
+        installed: Reads,
+    ) -> Reads {
+        let replaced = installs
+            .iter()
+            .filter(|install| install.sure())
+            .filter_map(|install| install.place)
+            .min();
+        let scanned = self.scans.iter().any(|(beacon, place)| {
+            self.reaches(snapshot, *beacon, id)
+                && match (place, replaced) {
+                    (Some(scan), Some(replaced)) => *scan < replaced,
+                    (Some(_), None) | (None, _) => true,
+                }
+        });
+        Reads {
+            spares: installed.spares && (!scanned || now.spares),
+            fires: installed.fires || (scanned && now.fires),
+        }
+    }
+
+    /// Whether an underwrite of this playbook may cover the Stake `stake`, as
+    /// the Ledger's surety check reads one (`W0510`): at a Stake the file
+    /// names, vouched by hand now or by a row where the Ledger has entered it,
+    /// whose holding takes this one's place, entered too.
+    fn may_be_warded(&self, stake: &str) -> bool {
+        let enters = |id: &str| self.scope.holdfast(id).entered || self.scope.enters_at_once();
+        let Some(known) = self.scope.beacon(stake).filter(|_| enters(stake)) else {
+            return false;
+        };
+        self.scope.own_beacons().any(|guarantor| {
+            let column = (guarantor.at.x, guarantor.at.y);
+            let id = guarantor.beacon_id.as_str();
+            id != stake
+                && self.underwrites.contains(&column)
+                && (self.scope.holdfast(id).vouched
+                    || (enters(id)
+                        && self
+                            .vouches
+                            .iter()
+                            .any(|vouch| vouch.is_none_or(|at| at == column))))
+                && crate::semantics::holding_takes(self.scope, self.limits, guarantor, known)
+        })
     }
 
     /// The seat's own Stakes whose guns of each kind spare its own units,
@@ -1018,12 +1130,23 @@ impl Written<'_> {
             let Some(ordinal) = snapshot.beacon_ordinal.get(row).copied() else {
                 continue;
             };
-            let facts = self
-                .scope
-                .holdfast(&pharmakos_sim::tables::own_beacon_name(ordinal));
+            let name = pharmakos_sim::tables::own_beacon_name(ordinal);
+            let facts = self.scope.holdfast(&name);
             let grade = self.grade_read(snapshot, *id, record, facts);
+            // What it is left with counts the surety this playbook plans,
+            // which may wake a card that fires; the warnings on the seat's own
+            // units leave that to the surety check ([`Written::grade_read`]).
+            let left = if self.may_be_warded(&name) {
+                grade.max(pharmakos_sim::holdfast::grade_in_force(
+                    record,
+                    facts.joined(),
+                    true,
+                ))
+            } else {
+                grade
+            };
             for gun in GUNS {
-                self.gun_rotes(snapshot, *id, gun, grade, &mut rotes);
+                self.gun_rotes(snapshot, *id, gun, [grade, left], &mut rotes);
             }
         }
         rotes
@@ -1063,13 +1186,14 @@ impl Written<'_> {
     }
 
     /// What the guns of kind `gun` at the Stake `id` run now and may run once
-    /// a row of this playbook has installed a rote there, at `grade`.
+    /// a row of this playbook has installed a rote there, at `grade`, and what
+    /// the route leaves them, at `left`.
     fn gun_rotes(
         &self,
         snapshot: &Snapshot,
         id: u32,
         gun: Gun,
-        grade: pharmakos_sim::holdfast::Grade,
+        [grade, left]: [pharmakos_sim::holdfast::Grade; 2],
         rotes: &mut StakeRotes,
     ) {
         let here = |beacon: Option<Column>| self.reaches(snapshot, beacon, id);
@@ -1099,41 +1223,49 @@ impl Written<'_> {
             .map(|install| install.rote_at.clone())
             .collect();
         let installs_spare = unspared.is_empty();
-        let fires_once_in = |install: &Install| {
-            install
-                .cards
-                .as_ref()
-                .is_none_or(|cards| fires(machine, cards, grade))
-        };
         let now_fires = running.is_none_or(|cards| fires(machine, cards, grade));
-        let installs_fire = installs.iter().any(|install| fires_once_in(install));
-        let replaced = installs
+        let installs_fire = installs.iter().any(|install| install.fires(grade));
+        // The last row of the route at the Stake's own name is what it is left
+        // with, and a row the Push may run elsewhere or later may replace it.
+        let last = installs
             .iter()
-            .any(|install| install.beacon.is_some() && install.place.is_some());
+            .filter(|install| install.sure())
+            .max_by_key(|install| install.place);
+        let left_by_name = match last {
+            Some(last) => last.fires(left),
+            None => running.is_none_or(|cards| fires(machine, cards, left)),
+        };
         rotes.firing.insert(
             (id, gun),
             Firing {
                 now: now_fires,
                 installs: installs_fire,
-                left: installs_fire || (now_fires && !replaced),
+                left: left_by_name
+                    || installs
+                        .iter()
+                        .any(|install| !install.sure() && install.fires(left)),
             },
         );
+        let reads = |spares, fires| Reads { spares, fires };
         rotes.raw.insert(
             (id, gun),
             Raw {
-                spares: spares(machine, machine.basic(), grade),
-                fires: fires(machine, machine.basic(), grade),
+                basic: reads(
+                    spares(machine, machine.basic(), grade),
+                    fires(machine, machine.basic(), grade),
+                ),
+                after: self.once_mended(
+                    snapshot,
+                    id,
+                    &installs,
+                    reads(now_spares, now_fires),
+                    reads(installs_spare, installs_fire),
+                ),
                 mend: self.mend(&installs, |column| here(Some(column))),
             },
         );
-        if let Some(quiet) = installs
-            .iter()
-            .find(|install| install.beacon.is_some() && !fires_once_in(install))
-        {
-            rotes
-                .quiet
-                .entry(id)
-                .or_insert_with(|| quiet.rote_at.clone());
+        if let Some(quiet) = last.filter(|last| !last.fires(left)) {
+            rotes.quiet.insert((id, gun), quiet.rote_at.clone());
         }
         rotes.unspared.insert((id, gun), unspared);
         if now_spares && installs_spare {
@@ -1428,13 +1560,12 @@ impl Visit for Written<'_> {
                 Ok(Kind::Commission) => self.commissions.push(beacon),
                 Ok(Kind::Scan) => {
                     let row_at = pointer::at(&pointer::child(at, "rows"), index);
-                    if let (Some(beacon), Some(place)) = (beacon, row_in_route(&row_at)) {
-                        self.scans.push((beacon, place));
-                    }
+                    self.scans.push((beacon, row_in_route(&row_at)));
                 }
+                Ok(Kind::Underwrite) => self.underwrites.extend(beacon),
                 // A kind that moves no rote and wakes no card, and a kind
                 // the enum check refuses.
-                Ok(Kind::Strike | Kind::Underwrite | Kind::Unspecified) | Err(_) => {}
+                Ok(Kind::Strike | Kind::Unspecified) | Err(_) => {}
             }
         }
         for (index, row) in interface.rows.iter().enumerate() {
@@ -1848,6 +1979,37 @@ pub(crate) fn stand(leg: Leg, reach: u32) -> Column {
     leg.to
 }
 
+/// Whether a gun of `shape` on `at`, facing `turns`, may fire on some column
+/// of the map within `reach` voxels of `round`: every place a commander that
+/// works there may stand, where the file names no way it comes from.
+pub(crate) fn covers_round(
+    shape: Shape,
+    (at, turns): (Column, u8),
+    (round, reach): (Column, u32),
+    limits: &Limits,
+) -> bool {
+    // A gun further off than its radius and the reach together covers none of
+    // them, so only the columns round a gun that near are tried.
+    let apart = Shape::Reach(shape.radius().saturating_add(i64::from(reach)));
+    if !apart.covers(at, 0, round) {
+        return false;
+    }
+    let within = Shape::Reach(i64::from(reach));
+    let Ok(reach) = i32::try_from(reach) else {
+        // No map is that wide, so the reach takes in every column of one.
+        return true;
+    };
+    let side = |centre: i32| centre.saturating_sub(reach)..=centre.saturating_add(reach);
+    side(round.0).any(|x| {
+        side(round.1).any(|y| {
+            let stand = (x, y);
+            on_the_map(stand, limits)
+                && within.covers(round, 0, stand)
+                && shape.covers(at, turns, stand)
+        })
+    })
+}
+
 /// The haul between one of the seat's mining beacons and a live seam inside
 /// its sphere: the beacon's id, the seam's column and the walk between them.
 struct Haul<'a> {
@@ -2023,9 +2185,10 @@ fn facings_that_cover(at: Column, shape: Shape, to: Column) -> Facings {
 /// The facings of a gun on `at` that may fire on some column of the straight
 /// leg.
 ///
-/// The leg is the columns of its line ([`Line`]). Only the steps that run beside the gun are walked: those whose place along
-/// the longer side is within the gun's range of the gun's, at most twice
-/// the range and one, whatever the leg's length.
+/// The leg is the columns of its line ([`Line`]). Only the steps that run
+/// beside the gun are walked: those whose place along the longer side is
+/// within the gun's range of the gun's, at most twice the range and one,
+/// whatever the leg's length.
 fn facings_a_leg_crosses(at: Column, shape: Shape, leg: Leg) -> Facings {
     let range = shape.radius();
     // The leg's box against the gun's: a leg that never comes within the

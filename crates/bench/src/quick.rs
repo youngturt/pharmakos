@@ -52,8 +52,8 @@ use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, SeatId, StructureKind};
 use pharmakos_verifier::{
-    FeatureKind, Input, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll, Scope,
-    Sighted, Sighting, StakeHoldfast, verify,
+    Doubt, FeatureKind, Input, KnownBeacon, KnownCable, KnownFeature, KnownGun, Ownership, Roll,
+    Scope, Sighted, Sighting, StakeHoldfast, verify,
 };
 
 use crate::error::Error;
@@ -611,7 +611,7 @@ pub fn net_scope() -> Result<Scope, Error> {
         entered: true,
         roll: Roll::Joined,
         warded: false,
-        in_doubt: false,
+        doubt: Doubt::Clear,
     };
     cable_scope()?
         .with_holdfast("b_01", joined)
@@ -783,7 +783,7 @@ pub fn tamper_scope() -> Result<Scope, Error> {
             scope.with_holdfast(
                 "b_01",
                 StakeHoldfast {
-                    in_doubt: true,
+                    doubt: Doubt::InDoubt,
                     ..joined
                 },
             )

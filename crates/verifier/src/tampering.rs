@@ -36,11 +36,15 @@
 //! The work keeps the commander within `commander.interface_range_voxels` of
 //! its target: the machine's column, or the key-core's. The Ledger holds no
 //! pathfinder, so it takes the straight leg the arc warnings take, from the
-//! last place the route names, and reads the first column of it that is
-//! within that range ([`arc::stand`]). Where the file names no place before
-//! the step, and in a rule's response, which may start anywhere, it reads the
-//! target's own column. A real walk may end elsewhere round the target, so
-//! the warning says "may".
+//! place of the step before, or the commander's in the snapshot for the
+//! first, and reads the first column of it that is within that range
+//! ([`arc::stand`]). Where that start is not known (the step before names no
+//! place the file can place) and in a rule's response, which may start
+//! anywhere, it reads every column within that range ([`arc::covers_round`]).
+//! A real walk may end elsewhere round the target, so the warning says "may".
+//!
+//! A commander at work stands still, and many rotes fire only on what moves,
+//! so the warning says that the walk in is a risk too.
 //!
 //! # A scan anywhere quiets the doubt
 //!
@@ -67,7 +71,7 @@ use crate::interface::{Rates, WideMs};
 use crate::limits::Limits;
 use crate::pointer;
 use crate::report::{Builder, Diag, patch_add};
-use crate::scope::{KnownGun, Ownership, Scope};
+use crate::scope::{KnownBeacon, KnownGun, Ownership, Scope};
 use crate::strings;
 use crate::walk::{self, Visit};
 
@@ -99,7 +103,7 @@ pub(crate) fn run(
                 Diag::new("I0009", pointer::child(&work.row_at, "act"))
                     .arg_text("id", &work.beacon)
                     .arg("found", time.most.raw())
-                    .arg("why", strings::strip_priced_by(time.grade)),
+                    .arg("why", strings::strip_priced_by(time.priced)),
             );
         }
         let target = (work.target.x, work.target.y);
@@ -107,8 +111,8 @@ pub(crate) fn run(
             continue;
         }
         let stand = match work.step.and_then(|step| legs.get(&step)) {
-            Some(leg) => arc::stand(*leg, reach),
-            None => target,
+            Some(leg) => Stand::At(arc::stand(*leg, reach)),
+            None => Stand::Round(target, reach),
         };
         let mut guns = scope
             .known_guns()
@@ -118,7 +122,7 @@ pub(crate) fn run(
             // The visit's handshake is time spent standing there too.
             let stay = WideMs::of(rates.visit_handshake()).plus(time.most);
             let mut diag = Diag::new("W0719", work.row_at.clone())
-                .arg("time", strings::work_time(stay.raw(), time.exact))
+                .arg("time", strings::work_time(stay.raw(), time.priced))
                 .arg("guns", strings::enemy_guns(first, guns.count()))
                 .map_ref(first.at);
             // The gun may be the very machine the row strips.
@@ -131,21 +135,34 @@ pub(crate) fn run(
     doubts(&visits, scope, out);
 }
 
+/// Where the work may keep the commander (the module doc).
+#[derive(Clone, Copy)]
+enum Stand {
+    /// On this column.
+    At(Column),
+    /// Somewhere within this many voxels of this column.
+    Round(Column, u32),
+}
+
 /// Whether an enemy gun the seat has seen may fire on `stand`, its shell's
 /// blast counted: a Sentry whose facing is not known is read every way round
 /// (the module doc).
-fn may_fire_on(known: &KnownGun, stand: Column, limits: &Limits) -> bool {
+fn may_fire_on(known: &KnownGun, stand: Stand, limits: &Limits) -> bool {
     let Some(gun) = Gun::of_machine(known.machine) else {
         // Every machine a rote may name is a gun.
         return false;
     };
     let shape = gun.shape(limits);
     let at = (known.at.x, known.at.y);
-    match known.facing {
-        Some(facing) => shape.covers(at, facing.raw(), stand),
-        None => shape
-            .all_round()
-            .covers(at, QuarterTurns::NONE.raw(), stand),
+    let (shape, turns) = match known.facing {
+        Some(facing) => (shape, facing),
+        None => (shape.all_round(), QuarterTurns::NONE),
+    };
+    match stand {
+        Stand::At(column) => shape.covers(at, turns.raw(), column),
+        Stand::Round(round, reach) => {
+            arc::covers_round(shape, (at, turns.raw()), (round, reach), limits)
+        }
     }
 }
 
@@ -157,7 +174,10 @@ fn doubts(visits: &Visits, scope: &Scope, out: &mut Builder) {
     for own in scope.own_beacons() {
         let id = own.beacon_id.as_str();
         let facts = scope.holdfast(id);
-        if !facts.in_doubt || visits.scans.contains(id) || visits.recycled.contains(id) {
+        if facts.doubt == crate::scope::Doubt::Clear
+            || visits.scans.contains(id)
+            || visits.recycled.contains(id)
+        {
             continue;
         }
         let visit = visits.route.iter().find(|visit| visit.beacon == id);
@@ -198,39 +218,50 @@ fn doubts(visits: &Visits, scope: &Scope, out: &mut Builder) {
 /// holding its fire, and whose key-core no gun that fires covers, so an enemy
 /// commander could work there unchallenged (`study.md`, section 4). The
 /// core's own gun is no structure and holds its fire on its basic rote, so a
-/// core with no other gun is not stood down, and is not warned on. `quiet`
-/// names, by a Stake's snapshot id, the row that installs the rote that holds
-/// its fire, where this playbook does.
+/// core with no other gun is not stood down, and is not warned on; and a gun
+/// at a Stake the route recycles goes with it, so it covers nothing. `quiet`
+/// names, by a Stake's snapshot id and a gun, the row that installs the rote
+/// that gun is left holding its fire on, where this playbook does.
 pub(crate) fn stood_down(
     playbook: &Playbook,
     scope: &Scope,
     snapshot: &Snapshot,
     guns: &[LeftGun],
-    quiet: &BTreeMap<u32, String>,
+    quiet: &BTreeMap<(u32, Gun), String>,
     out: &mut Builder,
 ) {
     let recycled = Visits::of(playbook, scope).recycled;
-    for own in scope.own_beacons() {
-        if recycled.contains(&own.beacon_id) {
-            continue;
-        }
+    let stands = |own: &&KnownBeacon| !recycled.contains(&own.beacon_id);
+    let placed = |own: &KnownBeacon| {
+        crate::recycle::own_beacon_id(snapshot, scope.seat().raw(), (own.at.x, own.at.y))
+    };
+    let gone: BTreeSet<u32> = scope
+        .own_beacons()
+        .filter(|own| !stands(own))
+        .filter_map(placed)
+        .collect();
+    let covering: Vec<&LeftGun> = guns
+        .iter()
+        .filter(|gun| gun.fires && gun.home.is_none_or(|home| !gone.contains(&home)))
+        .collect();
+    for own in scope.own_beacons().filter(stands) {
         let column = (own.at.x, own.at.y);
-        let Some(id) = crate::recycle::own_beacon_id(snapshot, scope.seat().raw(), column) else {
+        let Some(id) = placed(own) else {
             continue;
         };
-        let mut homed = guns
+        let homed: Vec<&LeftGun> = guns
             .iter()
-            .filter(|gun| !gun.core && gun.home == Some(id))
-            .peekable();
-        if homed.peek().is_none() || homed.any(|gun| gun.fires) {
-            continue;
-        }
-        if guns.iter().any(|gun| gun.fires && gun.covers(column)) {
+            .filter(|gun| gun.gun != Gun::Core && gun.home == Some(id))
+            .collect();
+        if homed.is_empty()
+            || homed.iter().any(|gun| gun.fires)
+            || covering.iter().any(|gun| gun.covers(column))
+        {
             continue;
         }
         // Rotes already installed are no row's of the file, so the fact is
         // the file's as a whole.
-        let at = match quiet.get(&id) {
+        let at = match homed.iter().find_map(|gun| quiet.get(&(id, gun.gun))) {
             Some(row) => row.clone(),
             None => pointer::ROOT.to_owned(),
         };
@@ -269,14 +300,21 @@ struct Work {
 
 /// How long one piece of work takes.
 struct Time {
-    /// The most it takes.
+    /// What it takes as it is priced, or the most it may.
     most: WideMs,
-    /// Whether that is what it takes: one machine's time, or a whole Stake's
-    /// at the grade the view shows. A Stake whose grade the view does not
-    /// show is priced at the longest of the three.
-    exact: bool,
-    /// The grade a whole Stake's strip was priced by.
-    grade: Option<Grade>,
+    priced: Priced,
+}
+
+/// What a piece of work's time was read from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Priced {
+    /// One machine's strip, which has one time.
+    Machine,
+    /// A whole Stake's, at the grade the view shows it at now: the grade in
+    /// force when the work starts sets it.
+    Shown(Grade),
+    /// A whole Stake's the view does not show: the longest of the three.
+    Unseen,
 }
 
 impl Work {
@@ -284,18 +322,18 @@ impl Work {
         if !self.stake {
             return Time {
                 most: WideMs::of(rates.strip_machine()),
-                exact: true,
-                grade: None,
+                priced: Priced::Machine,
             };
         }
-        let grade = scope.enemy_grade(&self.beacon);
-        Time {
-            most: WideMs::of(match grade {
-                Some(grade) => rates.strip_stake(grade),
-                None => rates.strip_stake_most(),
-            }),
-            exact: grade.is_some(),
-            grade,
+        match scope.enemy_grade(&self.beacon) {
+            Some(grade) => Time {
+                most: WideMs::of(rates.strip_stake(grade)),
+                priced: Priced::Shown(grade),
+            },
+            None => Time {
+                most: WideMs::of(rates.strip_stake_most()),
+                priced: Priced::Unseen,
+            },
         }
     }
 }

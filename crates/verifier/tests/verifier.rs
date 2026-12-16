@@ -62,9 +62,9 @@ use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, SeatId, StructureKind};
 use pharmakos_verifier::catalogue::{CATALOGUE, Emitter, Stage, catalogue_json};
 use pharmakos_verifier::{
-    FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, KnownGun, MAX_PER_CODE,
-    MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted, Sighting,
-    StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
+    Doubt, FeatureKind, Input, InputError, KnownBeacon, KnownCable, KnownFeature, KnownGun,
+    MAX_PER_CODE, MAX_PLAYBOOK_CHARS, ONCE_PER_REPORT, Ownership, Roll, Scope, ScopeError, Sighted,
+    Sighting, StakeHoldfast, VERIFIER_VERSION, hash, is_too_long, is_too_long_in_bytes, verify,
 };
 
 // ---------------------------------------------------------------------------
@@ -515,7 +515,7 @@ fn net_scope() -> Scope {
         entered: true,
         roll: Roll::Joined,
         warded: false,
-        in_doubt: false,
+        doubt: Doubt::Clear,
     };
     cable_scope()
         .with_holdfast("b_01", joined)
@@ -693,7 +693,7 @@ fn tamper_scope() -> Scope {
             scope.with_holdfast(
                 "b_01",
                 StakeHoldfast {
-                    in_doubt: true,
+                    doubt: Doubt::InDoubt,
                     ..joined
                 },
             )

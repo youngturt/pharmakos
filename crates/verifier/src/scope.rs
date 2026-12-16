@@ -432,10 +432,6 @@ impl std::error::Error for ScopeError {}
 /// the seat's network joined it at the frozen tick. A Stake the view sets
 /// nothing for is none of these: the state every Stake is driven in under
 /// Cold start.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one fact of the Stake with its own meaning, hashed on its own: a Stake may be vouched, entered, warded and in doubt in any mix"
-)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct StakeHoldfast {
     /// Its pressed record holds a hand vouch, so Vouched is in force there.
@@ -448,9 +444,19 @@ pub struct StakeHoldfast {
     /// with Vouched in force though no hand has vouched it (M4, surety;
     /// `holdfast.md`, section 7; [`pharmakos_sim::holdfast::Wards`]).
     pub warded: bool,
-    /// It is in doubt at the frozen tick (M6; `docs/design/study.md`, section
-    /// 3.4): something marked it, and no scan has cleared it since.
-    pub in_doubt: bool,
+    /// Whether it is in doubt at the frozen tick (M6).
+    pub doubt: Doubt,
+}
+
+/// Whether one of the seat's own Stakes is in doubt at the frozen tick (M6;
+/// `docs/design/study.md`, section 3.4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Doubt {
+    /// Nothing marked it, or a scan has cleared it since.
+    #[default]
+    Clear,
+    /// Something marked it, and no scan has cleared it since.
+    InDoubt,
 }
 
 /// Where one of the seat's own Stakes stands on its roll at the frozen tick
@@ -577,8 +583,9 @@ impl Scope {
     ///
     /// A column holds one structure, so the list holds one gun a column. Of
     /// two the freshest is kept, since the seat's knowledge is its latest
-    /// look; of two as fresh, the lower machine id, so the list never depends
-    /// on the order the gateway added them in.
+    /// look; of two as fresh, the lower machine id, then owner, height and
+    /// facing, so the list never depends on the order the gateway added them
+    /// in.
     ///
     /// # Errors
     ///
@@ -599,8 +606,17 @@ impl Scope {
             .binary_search_by(|held| column(held).cmp(&column(&gun)))
         {
             Ok(index) => {
+                let key = |known: &KnownGun| {
+                    (
+                        known.age_ms,
+                        known.machine.id(),
+                        known.owner,
+                        known.at.z,
+                        known.facing,
+                    )
+                };
                 if let Some(slot) = self.known_guns.get_mut(index)
-                    && (gun.age_ms, gun.machine.id()) < (slot.age_ms, slot.machine.id())
+                    && key(&gun) < key(slot)
                 {
                     *slot = gun;
                 }
@@ -1420,7 +1436,7 @@ impl Scope {
             // M4's `sur0`: whether a guarantor's holding covers it.
             enc.bool(facts.warded);
             // M6's `tamp2`: whether it is in doubt.
-            enc.bool(facts.in_doubt);
+            enc.bool(facts.doubt == Doubt::InDoubt);
         }
         enc.bool(self.enters_at_once);
         // S4's slice 3: the seat's own cables, each its two ends in the

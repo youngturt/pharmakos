@@ -1004,7 +1004,7 @@
     "family": "settings and recycle",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "`{id}` is in doubt, and no row of this playbook scans it: until a scan there clears it, its Proving Houses study at their slowest and add nothing for a clean book{marks}.",
+    "message": "`{id}` is in doubt, and no row of this playbook scans it: until a scan there clears it, a Proving House there earns no proof{marks}. Once cleared, its run starts again, and this Push's book there is not clean either way.",
     "beginner": "An enemy's hand was seen at this Stake, or its House found a machine running something you never installed. Send your commander to scan it: the scan mends what was stripped and clears the doubt."
   },
   {
@@ -1220,7 +1220,7 @@
     "family": "schedule, conflicts and staleness",
     "severity": "WARNING",
     "emitter": "lint",
-    "message": "this work keeps your commander standing for {time} where {guns} may fire on it, and a hit breaks the work. Your side sees an enemy's gun and never the rote it runs, so it may hold its fire.",
+    "message": "this work keeps your commander standing for {time} where {guns} may fire on the commander, and a hit breaks the work. Your side sees an enemy's gun and never the rote it runs, so it may hold its fire; many rotes fire only on what moves, so the walk in is a risk too.",
     "beginner": "Your commander stands still while it strips a machine or a Stake, and one hit ends the work with nothing done. Pick a target no enemy gun reaches, or send a force to take the gun down first."
   },
   {

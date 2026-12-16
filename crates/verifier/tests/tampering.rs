@@ -29,7 +29,8 @@ use pharmakos_sim::rules::RulesTable;
 use pharmakos_sim::snapshot::{SNAPSHOT_VERSION, Snapshot};
 use pharmakos_sim::tables::{NOT_RUINED, QuarterTurns, SeatId, StructureKind};
 use pharmakos_verifier::{
-    Input, KnownBeacon, KnownGun, Limits, Ownership, Roll, Scope, ScopeError, StakeHoldfast, verify,
+    Doubt, Input, KnownBeacon, KnownGun, Limits, Ownership, Roll, Scope, ScopeError, StakeHoldfast,
+    verify,
 };
 use std::path::PathBuf;
 
@@ -88,7 +89,7 @@ fn scope() -> Scope {
 }
 
 /// `stake` joined and vouched, Commissioned in force, in doubt or not.
-fn commissioned(scope: Scope, stake: &str, in_doubt: bool) -> Scope {
+fn commissioned(scope: Scope, stake: &str, doubt: Doubt) -> Scope {
     scope
         .with_holdfast(
             stake,
@@ -97,7 +98,7 @@ fn commissioned(scope: Scope, stake: &str, in_doubt: bool) -> Scope {
                 entered: true,
                 roll: Roll::Joined,
                 warded: false,
-                in_doubt,
+                doubt,
             },
         )
         .expect("the Stake is the seat's own")
@@ -162,10 +163,12 @@ fn playbook(route: &str) -> String {
     )
 }
 
-/// A visit to `stake` whose rows are `rows`.
+/// A visit to `stake` whose rows are `rows`. Its label tells two visits to one
+/// Stake apart by the length of their rows, since a route names each step once.
 fn visit(stake: &str, rows: &str) -> String {
+    let length = rows.len();
     format!(
-        r#"{{"label":"{stake}","interface":{{"beacon":{{"beacon_id":"{stake}"}},"rows":[{rows}]}},"on_fail":{{"action":"SKIP"}}}}"#
+        r#"{{"label":"{stake}_{length}","interface":{{"beacon":{{"beacon_id":"{stake}"}},"rows":[{rows}]}},"on_fail":{{"action":"SKIP"}}}}"#
     )
 }
 
@@ -175,12 +178,20 @@ const STRIP: &str = r#"{"tamper":{"act":"STRIP_STAKE"}}"#;
 /// Seat 0's Sentry told to hold its fire.
 const STAND_DOWN: &str = r#"{"install_rote":{"rote":{"id":"sentry.stand_down","machine":"sentry","cards":[{"when":{"motion_in_arc":{}},"act":{"hold_fire":{}}}]}}}"#;
 
-/// Every diagnostic of `code`.
+/// Seat 0's Sentry on its basic rote, which fires on what moves.
+const BASIC: &str = r#"{"install_rote":{"rote":{"id":"sentry.basic","machine":"sentry","cards":[{"when":{"motion_in_arc":{}},"act":{"fire":{}}}]}}}"#;
+
+/// Every diagnostic of `code`, from a playbook the Ledger would seal: one it
+/// refuses may raise no warning, and would pass every check that none is.
 fn of(code: &str, text: &str, scope: &Scope, snapshot: &[u8], depth: Depth) -> Vec<Diagnostic> {
     let rules = rules();
     let input = Input::new(text.as_bytes(), snapshot, scope, &rules).expect("the input");
-    verify(&input, depth)
-        .diagnostics
+    let found = verify(&input, depth).diagnostics;
+    assert!(
+        !found.iter().any(|found| found.code.starts_with('E')),
+        "the Ledger refuses the playbook: {found:?}"
+    );
+    found
         .into_iter()
         .filter(|found| found.code == code)
         .collect()
@@ -216,10 +227,10 @@ fn only(found: &[Diagnostic]) -> &Diagnostic {
     found.first().expect("counted")
 }
 
-/// A strip written with no place before it is read at the key-core's own
-/// column; a gun warns there only where it may fire on that column: in a
-/// Sentry's arc and never behind it, and within a gun's reach and never past
-/// it. A Sentry only remembered is read every way round.
+/// A strip written with no place before it is read wherever the work may keep
+/// the commander round the key-core; a gun warns only where it may fire there:
+/// in a Sentry's arc and never behind it, and within a gun's reach and never
+/// past it. A Sentry only remembered is read every way round.
 #[test]
 fn a_strip_is_warned_only_where_a_known_gun_may_fire() {
     let none = snapshot(&[], &[]);
@@ -264,7 +275,8 @@ fn a_strip_is_warned_only_where_a_known_gun_may_fire() {
 /// The commander stops within its reach of the key-core on the straight leg
 /// from the last place the file names, so a gun just past its range of the
 /// key-core itself warns on a walk that ends on the gun's side of it, and not
-/// on one that ends on the other side, nor where the file names no place.
+/// on one that ends on the other side; where the file names no place the
+/// commander may stand on either side, so it warns.
 #[test]
 fn the_stand_is_read_on_the_leg_the_route_walks() {
     let none = snapshot(&[], &[]);
@@ -282,9 +294,38 @@ fn the_stand_is_read_on_the_leg_the_route_walks() {
     };
     assert_eq!(from(ENEMY.0 + 60), 1, "a walk from the gun's side");
     assert_eq!(from(ENEMY.0 - 60), 0, "a walk from the other side");
-    assert!(
-        full("W0719", &strip, &scope, &none).is_empty(),
+    assert_eq!(
+        full("W0719", &strip, &scope, &none).len(),
+        1,
         "no place named"
+    );
+    let seen = scope.with_commander(voxel((ENEMY.0 - 60, ENEMY.1, 40)));
+    assert!(
+        full("W0719", &strip, &seen, &none).is_empty(),
+        "the first step walks from the commander's own place"
+    );
+}
+
+/// The gun may be the very machine the row strips: with no place to walk from,
+/// the commander stands somewhere round it, in its arc for some of them.
+#[test]
+fn a_sentry_stripped_from_an_unknown_side_is_warned_on() {
+    let none = snapshot(&[], &[]);
+    let strip = format!(
+        r#"{{"tamper":{{"act":"STRIP_MACHINE","machine":{{"x":{},"y":{},"z":{}}}}}}}"#,
+        ENEMY.0 + 6,
+        ENEMY.1,
+        ENEMY.2
+    );
+    let at = (ENEMY.0 + 6, ENEMY.1, ENEMY.2);
+    let scope = scope()
+        .with_known_gun(gun(StructureKind::Sentry, at, Some(2), 0))
+        .expect("an enemy's gun");
+    let found = full("W0719", &visit("e_01", &strip), &scope, &none);
+    let message = &only(&found).message;
+    assert!(
+        !message.contains("about") && !message.contains("up to"),
+        "one machine's strip has one time: {message}"
     );
 }
 
@@ -313,7 +354,7 @@ fn one_warning_names_one_gun_and_counts_the_rest() {
         .visit_handshake_ms;
     let stay = i64::from(strip_ms(Grade::Unkeyed)) + i64::from(handshake);
     assert!(
-        message.contains(&format!("for {stay} ms where"))
+        message.contains(&format!("for about {stay} ms where"))
             && message
                 .contains("seat 1's Sentry at (295, 300, 40), facing east, and 2 more enemy guns"),
         "{message}"
@@ -366,7 +407,7 @@ fn a_whole_stakes_strip_is_priced_by_what_the_seat_sees() {
 #[test]
 fn a_stake_in_doubt_is_warned_until_a_row_scans_it() {
     let none = snapshot(&[], &[]);
-    let doubted = commissioned(scope(), "b_01", true);
+    let doubted = commissioned(scope(), "b_01", Doubt::InDoubt);
     let found = |route: &str| full("W0512", route, &doubted, &none);
 
     let idle = found(WAIT);
@@ -403,11 +444,11 @@ fn a_stake_in_doubt_is_warned_until_a_row_scans_it() {
     );
     assert_eq!(found(&visit("b_00", SCAN)).len(), 1, "another Stake's scan");
     let unnamed = format!(
-        r#"{{"label":"scan","interface":{{"beacon":{{"nearest":{{"own_beacons":{{}}}}}},"rows":[{SCAN}]}},"on_fail":{{"action":"SKIP"}}}}"#
+        r#"{{"label":"scan","interface":{{"beacon":{{"nearest":{{"filter":{{"side":"OWN"}}}}}},"rows":[{SCAN}]}},"on_fail":{{"action":"SKIP"}}}}"#
     );
     assert!(found(&unnamed).is_empty(), "it may reach the Stake");
 
-    let calm = commissioned(scope(), "b_01", false);
+    let calm = commissioned(scope(), "b_01", Doubt::Clear);
     assert!(full("W0512", WAIT, &calm, &none).is_empty(), "no doubt");
     // Only a Stake Commissioned in force marks for the network.
     assert!(idle.message.contains("contact"), "{}", idle.message);
@@ -415,7 +456,7 @@ fn a_stake_in_doubt_is_warned_until_a_row_scans_it() {
         .with_holdfast(
             "b_01",
             StakeHoldfast {
-                in_doubt: true,
+                doubt: Doubt::InDoubt,
                 ..StakeHoldfast::default()
             },
         )
@@ -522,11 +563,240 @@ fn a_stripped_gun_is_read_on_its_basic_rote() {
     );
 }
 
+/// A rote that fires on what moves, for the core's gun: `core.raw`'s.
+const CORE_RAW: &str = r#"{"install_rote":{"rote":{"id":"core.raw","machine":"core","cards":[{"when":{"motion_in_reach":{}},"act":{"fire":{}}}]}}}"#;
+
+/// [`snapshot`]'s bytes with each Stake's own gun stripped or not.
+fn with_cores_stripped(bytes: &[u8], stripped: [u8; 2]) -> Vec<u8> {
+    let mut snapshot = Snapshot::from_bytes(bytes).expect("it decodes");
+    snapshot.beacon_stripped = stripped.to_vec();
+    snapshot.to_bytes().expect("the snapshot encodes")
+}
+
+/// A stripped core's gun holds its fire on its basic rote, and not once a row
+/// mends it: a rote that fires, installed by a row or there already and
+/// brought back by a scan, is warned on as it is at a core nothing stripped.
+#[test]
+fn a_mend_that_leaves_a_core_firing_is_warned_on() {
+    use pharmakos_sim::rote::{Act, Reading};
+    let calm = snapshot(&[], &[]);
+    let stripped = with_cores_stripped(&calm, [1, 0]);
+    let install = visit("b_00", CORE_RAW);
+    let found = |route: &str, bytes: &[u8]| full("W0710", route, &scope(), bytes).len();
+    assert!(found(&install, &calm) > 0, "the hazard itself");
+    assert_eq!(found(&install, &stripped), found(&install, &calm));
+    assert_eq!(found(WAIT, &stripped), 0, "stripped, it holds its fire");
+
+    let raw = snapshot(
+        &[],
+        &[Rote(
+            1,
+            Machine::Core.id(),
+            Reading::MotionInReach.id(),
+            Act::Fire(pharmakos_sim::rote::Shot::RAW).id(),
+        )],
+    );
+    let raw = with_cores_stripped(&raw, [1, 0]);
+    assert_eq!(found(WAIT, &raw), 0, "nothing mends it");
+    assert!(found(&visit("b_00", SCAN), &raw) > 0, "a scan mends it");
+    let unnamed = format!(
+        r#"{{"label":"scan","interface":{{"beacon":{{"nearest":{{"filter":{{"side":"OWN"}}}}}},"rows":[{SCAN}]}},"on_fail":{{"action":"SKIP"}}}}"#
+    );
+    assert!(found(&unnamed, &raw) > 0, "a scan that may reach it");
+}
+
+/// The strip is blamed only where mending ends the hazard. A Sentry whose
+/// Stake runs the basic rote fires on what moves once mended too: its warning
+/// promises no end and its Fix is the recycle; and where a later row installs
+/// the rote that spares, the warning runs to that row and not to the scan.
+#[test]
+fn a_mend_that_ends_nothing_is_not_said_to() {
+    let bytes = snapshot(
+        &[OwnGun(StructureKind::Sentry, (128, 60, 40), 3, 2, true)],
+        &[],
+    );
+    let scan = visit("b_01", SCAN);
+    let found = full("W0710", &scan, &scope(), &bytes);
+    let found = only(&found);
+    assert!(!found.message.contains("stripped"), "{}", found.message);
+    assert!(
+        found
+            .suggestions
+            .first()
+            .is_some_and(|fix| fix.json_patch.contains("recycle_structure")),
+        "{found:?}"
+    );
+    let later = format!("{scan},{}", visit("b_01", STAND_DOWN));
+    let found = full("W0710", &later, &scope(), &bytes);
+    let message = &only(&found).message;
+    assert!(
+        message.contains("until a row of step 2 installs") && !message.contains("stripped"),
+        "{message}"
+    );
+}
+
+/// What a Stake is left with is the last rote the route installs there, in
+/// either order.
+#[test]
+fn the_last_rote_installed_is_what_a_stake_is_left_with() {
+    let one = snapshot(
+        &[OwnGun(StructureKind::Sentry, (130, 60, 40), 1, 2, false)],
+        &[],
+    );
+    let route =
+        |first: &str, then: &str| format!("{},{}", visit("b_01", first), visit("b_01", then));
+    let down = full("W0513", &route(BASIC, STAND_DOWN), &scope(), &one);
+    assert_eq!(
+        only(&down).path,
+        "/declarative/route/1/interface/rows/0/install_rote/rote"
+    );
+    assert!(full("W0513", &route(STAND_DOWN, BASIC), &scope(), &one).is_empty());
+    // A row for a gun the Stake has none of is no reason its guns hold fire.
+    let mortar = STAND_DOWN
+        .replace("sentry", "mortar")
+        .replace("motion_in_arc", "motion_in_reach");
+    let held = snapshot(
+        &[OwnGun(StructureKind::Sentry, (130, 60, 40), 1, 2, false)],
+        &[Rote(
+            2,
+            StructureKind::Sentry.id(),
+            pharmakos_sim::rote::Reading::MotionInArc.id(),
+            pharmakos_sim::rote::Act::HoldFire.id(),
+        )],
+    );
+    let found = full("W0513", &visit("b_01", &mortar), &scope(), &held);
+    assert_eq!(only(&found).path, "", "the rote already there holds it");
+}
+
+/// Surety this playbook plans wakes the cards that need Vouched, so a Stake
+/// it would cover is not stood down; without the underwrite it is.
+#[test]
+fn surety_a_playbook_plans_wakes_a_stakes_guns() {
+    use pharmakos_sim::rote::{Act, Reading};
+    let bytes = snapshot(
+        &[OwnGun(StructureKind::Sentry, (130, 60, 40), 1, 2, false)],
+        &[Rote(
+            2,
+            StructureKind::Sentry.id(),
+            Reading::UnansweredInArc.id(),
+            Act::Fire(pharmakos_sim::rote::Shot::RAW).id(),
+        )],
+    );
+    let mut bytes = Snapshot::from_bytes(&bytes).expect("it decodes");
+    bytes.beacon_pressed = vec![1, 0];
+    let bytes = bytes.to_bytes().expect("it encodes");
+    let entered = |vouched: bool| StakeHoldfast {
+        vouched,
+        entered: true,
+        ..StakeHoldfast::default()
+    };
+    let near = |radius: u32| {
+        scope()
+            .with_holdfast("b_00", entered(true))
+            .expect("the seat's own")
+            .with_holdfast("b_01", entered(false))
+            .expect("the seat's own")
+            .with_sphere_radius("b_00", std::num::NonZeroU32::new(radius).expect("a radius"))
+            .expect("the seat's own")
+    };
+    let pledge = visit("b_00", r#"{"press":{"kind":"UNDERWRITE"}}"#);
+    let down = |route: &str, radius: u32| full("W0513", route, &near(radius), &bytes).len();
+    assert_eq!(down(WAIT, 48), 1, "Unkeyed, its card sleeps");
+    assert_eq!(down(&pledge, 48), 0, "covered, it fires on a stranger");
+    assert_eq!(down(&pledge, 30), 1, "outside the guarantor's holding");
+}
+
+/// A gun at a Stake the route recycles goes with it, so it covers nothing.
+#[test]
+fn a_recycled_stakes_gun_covers_nothing() {
+    let bytes = snapshot(
+        &[
+            OwnGun(StructureKind::Sentry, (70, 60, 40), 3, 1, false),
+            OwnGun(StructureKind::Autocannon, (84, 60, 40), 0, 2, false),
+        ],
+        &[],
+    );
+    let down = visit("b_00", STAND_DOWN);
+    assert!(full("W0513", &down, &scope(), &bytes).is_empty(), "covered");
+    let gone = format!("{down},{}", visit("b_01", r#"{"recycle":{}}"#));
+    assert_eq!(full("W0513", &gone, &scope(), &bytes).len(), 1);
+}
+
+/// A rule's response runs only if the rule fires, and may start anywhere: a
+/// strip there is read all round its target; a scan there quiets the doubt,
+/// as one anywhere does; and of two rotes installed there, the one that fires
+/// may wake a Stake's gun, so it quiets the warning, and the one that holds
+/// may never run, so it raises none.
+#[test]
+fn a_rules_response_is_read_as_one_that_may_never_run() {
+    let ruled = |route: &str, body: &str| {
+        playbook(route).replace(
+            "]},\"fallback\"",
+            &format!(
+                r#"],"handlers":[{{"id":"h","when":{{"cmdr_hp_pct":{{"cmp":"LE","pct":40}}}},"body":[{body}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":1}}]}},"fallback""#
+            ),
+        )
+    };
+    let none = snapshot(&[], &[]);
+    let at_gun = scope()
+        .with_commander(voxel((ENEMY.0 - 60, ENEMY.1, 40)))
+        .with_known_gun(gun(
+            StructureKind::Sentry,
+            (ENEMY.0 + sentry_range() + 2, ENEMY.1, 40),
+            None,
+            5_000,
+        ))
+        .expect("an enemy's gun");
+    let strip = ruled(WAIT, &visit("e_01", STRIP));
+    assert_eq!(
+        of("W0719", &strip, &at_gun, &none, Depth::Full).len(),
+        1,
+        "from any side"
+    );
+
+    let doubted = commissioned(scope(), "b_01", Doubt::InDoubt);
+    let scan = ruled(WAIT, &visit("b_01", SCAN));
+    assert!(of("W0512", &scan, &doubted, &none, Depth::Full).is_empty());
+
+    let one = snapshot(
+        &[OwnGun(StructureKind::Sentry, (130, 60, 40), 1, 2, false)],
+        &[],
+    );
+    let wakes = ruled(&visit("b_01", STAND_DOWN), &visit("b_01", BASIC));
+    assert!(of("W0513", &wakes, &scope(), &one, Depth::Full).is_empty());
+    let holds = ruled(WAIT, &visit("b_01", STAND_DOWN));
+    assert!(of("W0513", &holds, &scope(), &one, Depth::Full).is_empty());
+}
+
+/// Off the map is nowhere a commander stands: a Sentry at the edge that faces
+/// off it covers none of the places round its neighbour.
+#[test]
+fn a_gun_that_covers_only_ground_off_the_map_is_no_hazard() {
+    let edge = (2, 300, 40);
+    let scope = |facing: u32| {
+        Scope::new(
+            SeatId::new(0),
+            SeatEconomy {
+                treasury: Money::new(200),
+                supply: Kw::new(10),
+                draw: Kw::new(4),
+            },
+        )
+        .with_beacon(beacon("b_00", Ownership::Own, HOME))
+        .with_beacon(beacon("e_01", Ownership::EnemyKnown, edge))
+        .with_known_gun(gun(StructureKind::Sentry, (0, 300, 40), Some(facing), 0))
+        .expect("an enemy's gun")
+    };
+    let none = snapshot(&[], &[]);
+    let warned = |facing: u32| full("W0719", &visit("e_01", STRIP), &scope(facing), &none).len();
+    assert_eq!((warned(1), warned(3)), (1, 0), "east and west");
+}
+
 /// The warnings are FULL's alone.
 #[test]
 fn a_quick_check_raises_none_of_them() {
     let none = snapshot(&[], &[]);
-    let scope = commissioned(scope(), "b_01", true)
+    let scope = commissioned(scope(), "b_01", Doubt::InDoubt)
         .with_known_gun(gun(StructureKind::Autocannon, ENEMY, None, 0))
         .expect("an enemy's gun");
     let text = playbook(&visit("e_01", STRIP));
@@ -591,8 +861,8 @@ fn every_new_fact_is_hashed() {
     };
     let views = [
         scope(),
-        commissioned(scope(), "b_01", false),
-        commissioned(scope(), "b_01", true),
+        commissioned(scope(), "b_01", Doubt::Clear),
+        commissioned(scope(), "b_01", Doubt::InDoubt),
         with_gun(seen),
         with_gun(gun(StructureKind::Sentry, ENEMY, Some(2), 0)),
         with_gun(gun(StructureKind::Sentry, ENEMY, None, 1)),

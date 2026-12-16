@@ -37,6 +37,7 @@
 use pharmakos_proto::json::grammar::Said;
 
 use crate::arc::Gun;
+use crate::tampering::Priced;
 
 /// One row of the string table: a code and the two strings it shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -863,8 +864,8 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0512",
         message: "`{id}` is in doubt, and no row of this playbook scans it: until a scan there \
-                  clears it, its Proving Houses study at their slowest and add nothing for a \
-                  clean book{marks}.",
+                  clears it, a Proving House there earns no proof{marks}. Once cleared, its run \
+                  starts again, and this Push's book there is not clean either way.",
         beginner: "An enemy's hand was seen at this Stake, or its House found a machine running \
                    something you never installed. Send your commander to scan it: the scan mends \
                    what was stripped and clears the doubt.",
@@ -1061,8 +1062,9 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     Text {
         code: "W0719",
         message: "this work keeps your commander standing for {time} where {guns} may fire on \
-                  it, and a hit breaks the work. Your side sees an enemy's gun and never the \
-                  rote it runs, so it may hold its fire.",
+                  the commander, and a hit breaks the work. Your side sees an enemy's gun and \
+                  never the rote it runs, so it may hold its fire; many rotes fire only on what \
+                  moves, so the walk in is a risk too.",
         beginner: "Your commander stands still while it strips a machine or a Stake, and one hit \
                    ends the work with nothing done. Pick a target no enemy gun reaches, or send a \
                    force to take the gun down first.",
@@ -1204,14 +1206,15 @@ pub(crate) const FIX_SCAN_HERE: &str = "Scan the Stake first, in this visit";
 pub(crate) const DOUBT_MARKS: &str =
     ", and a contact that only Stakes in doubt marked is unconfirmed, which no card fires at";
 
-/// `W0719`'s `{time}`: what the work keeps the commander for, or the most it
-/// may where its price is the longest of three.
+/// `W0719`'s `{time}`: what the work keeps the commander for; about that where
+/// the grade it is priced by may change before it starts; or the most it may
+/// where its price is the longest of three.
 #[must_use]
-pub(crate) fn work_time(ms: i128, exact: bool) -> Said {
-    if exact {
-        pharmakos_proto::said!("{} ms", ms)
-    } else {
-        pharmakos_proto::said!("up to {} ms", ms)
+pub(crate) fn work_time(ms: i128, priced: Priced) -> Said {
+    match priced {
+        Priced::Machine => pharmakos_proto::said!("{} ms", ms),
+        Priced::Shown(_) => pharmakos_proto::said!("about {} ms", ms),
+        Priced::Unseen => pharmakos_proto::said!("up to {} ms", ms),
     }
 }
 
@@ -1259,22 +1262,26 @@ fn enemy_gun(gun: &crate::scope::KnownGun) -> Said {
 }
 
 /// `I0009`'s `{why}`: the grade the seat's snapshot shows the Stake at now,
-/// or that it shows none, so the longest of the three is read.
+/// or that it shows none, so the longest of the three is read. The note is a
+/// whole Stake's; one machine's strip has one time and no note.
 #[must_use]
-pub(crate) const fn strip_priced_by(grade: Option<pharmakos_sim::holdfast::Grade>) -> &'static str {
+pub(crate) const fn strip_priced_by(priced: Priced) -> &'static str {
     use pharmakos_sim::holdfast::Grade;
-    match grade {
-        Some(Grade::Unkeyed) => {
+    match priced {
+        Priced::Machine => "one machine's strip has one time",
+        Priced::Shown(Grade::Unkeyed) => {
             "your snapshot shows it Unkeyed now, and the grade when the work starts sets the time"
         }
-        Some(Grade::Vouched) => {
+        Priced::Shown(Grade::Vouched) => {
             "your snapshot shows it Vouched now, and the grade when the work starts sets the time"
         }
-        Some(Grade::Commissioned) => {
+        Priced::Shown(Grade::Commissioned) => {
             "your snapshot shows it Commissioned now, and the grade when the work starts sets the \
              time"
         }
-        None => "your side does not see it now, so this is the longest of the three grades' times",
+        Priced::Unseen => {
+            "your side does not see it now, so this is the longest of the three grades' times"
+        }
     }
 }
 
