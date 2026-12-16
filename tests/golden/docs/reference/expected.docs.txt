@@ -1706,7 +1706,7 @@ E0530  ERROR  settings and recycle  raised at: structure
 
 E0531  ERROR  settings and recycle  raised at: structure
   a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.
-  A mark says what a machine found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.
+  A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.
 
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.

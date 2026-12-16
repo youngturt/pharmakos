@@ -26,9 +26,10 @@ use crate::tables::{BeaconId, SeatId};
 
 /// The most marks one seat holds at once: a technical bound, so the table is
 /// reserved once and a mark posted inside a tick allocates nothing. At its
-/// room, a seat's Stake not in doubt takes the place of the seat's oldest mark
-/// by a Stake in doubt, so a doubtful word never keeps a trusted one out
-/// (M6; decisions-log item 342); any other new mark is refused until one
+/// room, a Stake not in doubt that marks a contact takes the place of the
+/// seat's oldest mark of it by a Stake in doubt, or else of the seat's oldest
+/// mark of any contact by one, so a doubtful word never keeps a trusted one
+/// out (M6; decisions-log item 342); any other new mark is refused until one
 /// lapses. Each mark refused or displaced is counted
 /// ([`MarkTable::refused`]), never hashed.
 ///
@@ -141,17 +142,19 @@ impl MarkTable {
             self.refused = self.refused.saturating_add(1);
             // The rows stand in the order first posted, so the first found is
             // the oldest.
-            let oldest = if doubted(poster) {
+            let doubtful = |row: &MarkRow| row.seat == seat.raw() && doubted(row.poster);
+            let displaced = if doubted(poster) {
                 None
             } else {
                 self.rows
                     .iter()
-                    .position(|row| row.seat == seat.raw() && doubted(row.poster))
+                    .position(|row| row.unit == unit && doubtful(row))
+                    .or_else(|| self.rows.iter().position(doubtful))
             };
-            let Some(oldest) = oldest else {
+            let Some(displaced) = displaced else {
                 return Posted::Full;
             };
-            self.rows.remove(oldest);
+            self.rows.remove(displaced);
         }
         self.rows.push(MarkRow {
             seat: seat.raw(),
@@ -285,8 +288,9 @@ mod tests {
         }
         assert_eq!(table.post(seat, 99, wary, 2, doubted), Posted::Full);
         assert_eq!(table.refused(), 1);
-        assert_eq!(table.post(seat, 1, trusted, 2, doubted), Posted::New);
-        assert_eq!(table.refused(), 2, "the mark displaced is counted");
+        assert_eq!(table.post(seat, 5, trusted, 2, doubted), Posted::New);
+        assert_eq!(table.post(seat, 98, trusted, 2, doubted), Posted::New);
+        assert_eq!(table.refused(), 3, "each mark displaced is counted");
         let held: Vec<(u32, BeaconId)> = table
             .rows()
             .iter()
@@ -295,8 +299,16 @@ mod tests {
             .collect();
         assert_eq!(held.len(), usize::try_from(MARKS_PER_SEAT).unwrap_or(0));
         assert_eq!(held.first(), Some(&(0, trusted)));
-        assert_eq!(held.get(1), Some(&(2, wary)), "unit 1's was the oldest");
-        assert_eq!(held.last(), Some(&(1, trusted)));
+        assert!(
+            !held.contains(&(5, wary)),
+            "the doubtful mark of the same contact goes first"
+        );
+        assert_eq!(
+            held.get(1),
+            Some(&(2, wary)),
+            "then the oldest, which was unit 1's"
+        );
+        assert!(held.ends_with(&[(5, trusted), (98, trusted)]), "{held:?}");
         assert!(
             table.rows().iter().any(|row| row.seat == 1),
             "the other seat's mark stands"

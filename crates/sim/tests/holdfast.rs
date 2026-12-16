@@ -1145,6 +1145,67 @@ fn a_mark_by_a_stake_not_in_doubt_confirms_the_contact() {
     );
 }
 
+/// The seat's room of marks, filled by the second Stake with contacts that
+/// never move: the first Sentry's mark of the raider is held once that Stake
+/// is in doubt, in place of its oldest, and refused while it is not.
+#[test]
+fn a_trusted_mark_is_held_though_a_stake_in_doubt_filled_the_room() {
+    for doubt in [true, false] {
+        let (runner, raider, a, b) = marking_pair(true);
+        let (trusted, other) = (home_of(runner.world(), a), home_of(runner.world(), b));
+        let mut world = runner.world().clone();
+        let here = field(&world);
+        let contacts: Vec<u32> = (0..4)
+            .flat_map(|north| (0..4).map(move |east| (14 + east, -14 - north)))
+            .map(|(dx, dy)| {
+                let spot = ground(&world, here, dx, dy);
+                world
+                    .field_unit(SEAT, other, UnitKind::Scout, spot)
+                    .expect("a unit that stands")
+                    .raw()
+            })
+            .collect();
+        assert_eq!(
+            u32::try_from(contacts.len()),
+            Ok(pharmakos_sim::marks::MARKS_PER_SEAT),
+            "as many contacts as a seat holds marks"
+        );
+        if doubt {
+            assert!(world.doubt_directly(other));
+        }
+        let save = Snapshot::capture(&world).expect("between ticks");
+        let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+        let mut feed = Vec::new();
+        for _ in 0..120 {
+            let held = runner.world().marks().rows().to_vec();
+            if held.iter().any(|row| row.poster == trusted) {
+                break;
+            }
+            for contact in &contacts {
+                assert!(runner.world_mut().post_mark_directly(SEAT, *contact, other));
+            }
+            play(&mut runner, 1, &mut feed);
+        }
+        let held = runner.world().marks().rows();
+        assert_eq!(held.len(), contacts.len(), "the room is full");
+        assert_eq!(
+            held.iter()
+                .any(|row| row.poster == trusted && row.unit == raider.raw()),
+            doubt,
+            "in doubt: {doubt}: {feed:?}"
+        );
+        assert_eq!(
+            held.iter().any(|row| row.unit == contacts[0]),
+            !doubt,
+            "the oldest gives its room"
+        );
+        assert!(
+            runner.world().marks().refused() > 0,
+            "the room was asked for"
+        );
+    }
+}
+
 /// A Stake's gun does not fire on its own mark while the Stake is in doubt:
 /// read by the raider's hit points, since a gun tells a fire line only as it
 /// opens fire, and from a rote whose only fire card reads the marks.

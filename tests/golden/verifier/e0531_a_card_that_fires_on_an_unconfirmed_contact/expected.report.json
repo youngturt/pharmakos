@@ -6,7 +6,7 @@
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act",
       "message": "a card of a rote for `sentry` acts with `fire` on `unconfirmed_in_range`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.",
-      "beginner": "A mark says what a machine found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.",
+      "beginner": "A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.",
       "suggestions": [
         {
           "title": "Hold fire on it instead",

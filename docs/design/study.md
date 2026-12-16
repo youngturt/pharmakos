@@ -480,8 +480,8 @@ also marks only what its own sensor finds: a card that marks what the network ma
 not, is refused under the same code, since it would pass another Stake's word on as its own and keep
 the mark alive with nobody looking. Target choice's "marked first" counts the same marks as
 `marked_in_range`, and a Stake not in doubt that finds its seat's room of marks full takes the place
-of the oldest one by a Stake in doubt. A Stake in doubt does not fire on its own marks
-either: they are a doubtful Stake's word like any other.
+of a doubtful mark of the same contact, or else of the oldest mark by a Stake in doubt. A Stake in
+doubt does not fire on its own marks either: they are a doubtful Stake's word like any other.
 
 ### 3.8 The scan
 

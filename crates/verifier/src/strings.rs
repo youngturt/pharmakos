@@ -756,7 +756,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
         message: "a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks \
                   only what its own sensor finds, and fires at nothing that only Stakes in doubt \
                   marked.",
-        beginner: "A mark says what a machine found for itself, so no card marks a contact \
+        beginner: "A machine marks only what it found for itself, so no card marks a contact \
                    because another Stake did. A contact is unconfirmed while only Stakes in doubt \
                    have marked it, and a card may only hold its fire on one. It counts again once \
                    a Stake not in doubt marks it, or your commander scans the doubtful one.",
