@@ -376,12 +376,12 @@ fn tamper_done_line(event: &Event, seat: &str) -> String {
     match Stripped::of_value(event.value) {
         Some(Stripped::Machine(kind)) => format!(
             "The commander of {seat} stripped an enemy {}: it runs its basic rote until its own \
-             commander installs one there by hand.",
+             commander installs one there by hand or scans the Stake.",
             blueprint_title(kind)
         ),
         Some(Stripped::Stake) => format!(
             "The commander of {seat} stripped an enemy Stake: every machine there runs its basic \
-             rote until its own commander installs one by hand."
+             rote until its own commander installs one by hand or scans the Stake."
         ),
         None => format!(
             "The commander of {seat} stripped something this build does not name (code {}).",
@@ -2677,12 +2677,12 @@ mod tests {
                 Stripped::Machine(StructureKind::Sentry).encode()
             ),
             "The commander of seat 0 stripped an enemy Sentry: it runs its basic rote until its \
-             own commander installs one there by hand."
+             own commander installs one there by hand or scans the Stake."
         );
         assert_eq!(
             said(EventKind::TamperDone, Stripped::Stake.encode()),
             "The commander of seat 0 stripped an enemy Stake: every machine there runs its basic \
-             rote until its own commander installs one by hand."
+             rote until its own commander installs one by hand or scans the Stake."
         );
         assert!(said(EventKind::TamperDone, -1).contains("(code -1)"));
         assert_eq!(

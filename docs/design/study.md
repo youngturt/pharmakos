@@ -329,7 +329,7 @@ from `challenge_passed`, at the seat's Stake standing at each one's place, from 
 Push; the count is not saved, since a sealed save's Push is played again from its start. *As
 drawn by M5's `study4b` (decisions-log item 329):* the editor's beacon panel draws a Stake's
 study under its heading and the gateway's sentence of it, one line a fact as sent: its time
-online (the run, as `m:ss`, or never), the log, the network, and in a Push the countersign, the
+online (the run, as `m:ss`, or none yet), the log, the network, and in a Push the countersign, the
 Ledger's book and the challenges passed, then each bench's kept and loose proof; outside a Push
 it says those three are told in a Push. The panel is drawn again from the view each frame while
 it is open. The vista draws the book as a badge above the holdfast marks in a Push, hollow while
@@ -707,8 +707,8 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
 - **Not built; M6's later lanes' (tampering):** the doubt and tampering lines above: the warning
   for a Stake in doubt with its scan Fix, the warning for a Commissioned Stake in doubt whose marked
   contacts are unconfirmed, the warning for a stood-down Stake's uncovered approaches, the toucher's
-  warning for a `tamper` row in an enemy arc, the refusals of `tamper` and `scan` rows, and the
-  recap's lines for marks, scans and tampering.
+  warning for a `tamper` row in an enemy arc, and the recap's lines for marks, scans and
+  tampering. The refusals of `tamper` and `scan` rows are built (`tamp0`).
 
 **The recap**, the defender's: "A mark against B2 at 3:40: an enemy commander at work at Sentry 3.
 B2 is in doubt; its marked contacts are unconfirmed." "Scan at B2: Sentry 3 was stripped." The

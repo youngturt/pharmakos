@@ -35,7 +35,7 @@ section collects what lands, and the next tag's own pull request renames it to t
 - **Your commander can strip an enemy's guns by hand** (decisions-log item 339). Send it to an enemy
   beacon and it can strip one gun (8 s), or the whole Stake at its key-core (20 to 40 s, longer
   the higher the Stake's grade). A stripped gun forgets the rote it was given and runs its basic
-  one until its own commander installs a rote there again; a stripped core's own gun falls silent.
+  one until its own commander installs a rote there again or scans the beacon; a stripped core's own gun falls silent.
   If your commander is hit, or the target falls, the work breaks and the time is lost. The editor
   does not offer it yet: a playbook written by hand can (`tamper`, alone in its visit; `E0528` to
   `E0530` say what it cannot do).

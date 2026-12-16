@@ -821,13 +821,15 @@ fn the_row_read_scan_finds_what_it_is_for() {
     assert!(id_row_reads(negative).is_empty());
 }
 
-/// The sources a seat's decision runs in: the interpreter, and the seam
-/// upkeep `phase_decision` runs for each seat after it (dunit part 2).
+/// The sources a seat's decision runs in: the interpreter, the tampering and
+/// the scan it calls (M6), and the seam upkeep `phase_decision` runs for each
+/// seat after it (dunit part 2).
 const DECISION_SOURCES: &[&str] = &[
     "interpreter/exec.rs",
     "interpreter/cond.rs",
     "interpreter/state.rs",
     "mining.rs",
+    "world/tamper.rs",
 ];
 
 /// Every function the crate offers in a metered form, by its plain name:

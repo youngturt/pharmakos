@@ -5,9 +5,9 @@
 //! `gp.v1.TamperRow`): a commander walks to another seat's machine or its
 //! Stake's key-core, pays the handshake, works for the act's own time and
 //! strips it; a stripped gun runs its kind's basic rote until its own seat's
-//! commander installs one for its kind there again; and the work breaks, with
-//! nothing applied, when the commander is hit, leaves reach or withdraws, the
-//! target falls, or the Push ends. What is stripped is hashed state, carried
+//! commander installs one for its kind there again or scans the Stake; and the
+//! work breaks, with nothing applied, when the commander is hit, leaves reach
+//! or withdraws, the target falls, or the Push ends. What is stripped is hashed state, carried
 //! by the snapshot, and a restore refuses a strip no run could have made.
 //!
 //! And what the Stake's own seat makes of it (M6's `tamp1`; sections 3.4 and

@@ -574,7 +574,7 @@ message KinTagRow {
 //
 // A stripped machine ignores the rote its Stake installed and runs its kind's
 // basic rote, until its own seat's commander installs a rote for its kind
-// there again. Stripping a machine that runs its basic rote already, or that
+// there again or scans the Stake. Stripping a machine that runs its basic rote already, or that
 // is stripped already, takes the same time and is told in the same words, so
 // the act tells nobody what another seat installed. No act changes a Stake's
 // grade, its record or its orders.

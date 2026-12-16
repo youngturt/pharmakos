@@ -156,7 +156,7 @@ impl World {
 
     /// Write the stripped flag of every finished machine homed to `beacon`,
     /// of `only` one kind when it names one. One unit to `meter` a structure
-    /// row read.
+    /// row read, and a beacon row where a core's own gun is among them.
     fn set_stripped(
         &mut self,
         beacon: BeaconId,
@@ -183,7 +183,8 @@ impl World {
             return;
         };
         let owner = self.beacons.seats().get(row.index()).copied();
-        if owner.and_then(|owner| crate::power::core_of(self, SeatId::new(owner))) == Some(beacon)
+        if owner.and_then(|owner| crate::power::core_of_metered(self, SeatId::new(owner), meter))
+            == Some(beacon)
             && let Some(slot) = self.beacons.stripped_mut().get_mut(row.index())
         {
             *slot = stripped;
@@ -327,7 +328,7 @@ impl World {
                     return None;
                 }
                 let at = crate::interpreter::exec::pinned_point(state.pinned_at)?;
-                self.hand_at(owner, SeatId::new(*seat), beacon, at)
+                self.hand_at(owner, SeatId::new(*seat), beacon, at, &())
             })
     }
 
@@ -341,6 +342,7 @@ impl World {
         by: SeatId,
         beacon: BeaconId,
         at: [Fx; 3],
+        meter: &dyn crate::seams::Meter,
     ) -> Option<(Mark, [Fx; 3])> {
         if by == owner {
             return None;
@@ -350,7 +352,7 @@ impl World {
             return None;
         }
         let stands_at = *self.units.positions().get(commander)?;
-        if !self.sees_place(owner, stands_at) {
+        if !self.sees_place(owner, stands_at, meter) {
             return None;
         }
         let column = crate::targeting::column_of(at);
@@ -359,7 +361,7 @@ impl World {
         let machine = if column == key_core {
             None
         } else {
-            let (_, kind) = self.machine_on(beacon, column, &())?;
+            let (_, kind) = self.machine_on(beacon, column, meter)?;
             Some(kind)
         };
         Some((Mark::HandSeen { by, machine }, at))
@@ -370,8 +372,15 @@ impl World {
     /// sees the hand. [`World::mark_stakes`] reads work still going, so a
     /// Stake whose own commander's scan ended the doubt earlier in this same
     /// decision would be left clean with a gun just stripped; a scan later in
-    /// the decision finds the strip and mends it.
-    pub(crate) fn mark_finished_work(&mut self, by: SeatId, beacon: BeaconId, at: [Fx; 3]) {
+    /// the decision finds the strip and mends it. `meter` is the decision's:
+    /// one unit a sensor and a structure row read.
+    pub(crate) fn mark_finished_work(
+        &mut self,
+        by: SeatId,
+        beacon: BeaconId,
+        at: [Fx; 3],
+        meter: &dyn crate::seams::Meter,
+    ) {
         let Ok(row) = self.beacons.row_of(beacon) else {
             return;
         };
@@ -380,7 +389,7 @@ impl World {
             return;
         }
         if let Some((owner, _)) = self.standing_stake(row)
-            && let Some((mark, at)) = self.hand_at(owner, by, beacon, at)
+            && let Some((mark, at)) = self.hand_at(owner, by, beacon, at, meter)
         {
             self.mark(owner, beacon, row, mark, at);
         }
@@ -399,10 +408,11 @@ impl World {
     }
 
     /// Whether a sensor of `seat`'s sees `place` now, as its sightings are
-    /// taken ([`crate::survey::record_sightings`]).
-    fn sees_place(&self, seat: SeatId, place: [Fx; 3]) -> bool {
+    /// taken ([`crate::survey::record_sightings`]). One unit to `meter` a
+    /// sensor's position read.
+    fn sees_place(&self, seat: SeatId, place: [Fx; 3], meter: &dyn crate::seams::Meter) -> bool {
         let mut at: usize = 0;
-        while let Some((sensor, next)) = self.sensor_at(at) {
+        while let Some((sensor, next)) = self.sensor_at_metered(at, meter) {
             at = next;
             if sensor.seat == seat && sensor.sees(&RadiusOnly, place) {
                 return true;
@@ -440,12 +450,15 @@ impl World {
     }
 
     /// Put the Stake `beacon` of `owner`'s in doubt for `mark`, made at `at`:
-    /// its benches' loose proof is void, and its seat is told.
+    /// its benches' loose proof is void, the Push's book is marked, since the
+    /// owner's scan may end the doubt before this tick's study pass reads it,
+    /// and its seat is told.
     fn mark(&mut self, owner: SeatId, beacon: BeaconId, row: usize, mark: Mark, at: [Fx; 3]) {
         if let Some(slot) = self.beacons.in_doubt_mut().get_mut(row) {
             *slot = true;
         }
         self.study.void_loose(beacon.raw());
+        self.study.mark_book(owner.raw(), beacon.raw());
         let mut emission = Emission::of(EventKind::MarkedAgainst)
             .seat(owner)
             .at(Position::from_array(at))
@@ -504,6 +517,7 @@ mod tests {
     use crate::rules::RulesTable;
     use crate::runner::MatchSettings;
     use crate::seams::MandateKind;
+    use crate::study::StakeRow;
     use crate::tables::{BeaconId, PRIORITY_NORMAL, SeatId, StructureKind};
     use crate::tamper::{Act, Found};
     use crate::world::{World, WorldConfig};
@@ -617,5 +631,45 @@ mod tests {
             Err(StepFailure::NoSuchMachine),
             "homed to the other Stake"
         );
+    }
+
+    /// Finished work a seat sees marks its Stake there and then, charges the
+    /// decision for every sensor and row it read, and costs the Push its clean
+    /// book though a scan ends the doubt before the study pass.
+    #[test]
+    fn finished_work_is_marked_counted_and_costs_the_book() {
+        let (mut world, beacon, row, gun, _) = stake();
+        let at = world.standing_point([i32::from(gun[0]), i32::from(gun[1]), 0]);
+        let hand = world
+            .commander_of(MINE)
+            .unwrap_or_else(|| panic!("a commander"));
+        assert!(world.place_unit_directly(hand, at));
+        let units = crate::seams::UnitTally::new();
+        world.mark_finished_work(MINE, beacon, at, &units);
+        let stake = world
+            .beacons
+            .row_of(beacon)
+            .unwrap_or_else(|error| panic!("{error:?}"))
+            .index();
+        assert_eq!(world.beacons.in_doubt().get(stake), Some(&true));
+        let structures = u64::try_from(row).unwrap_or_else(|_| panic!("a row")) + 1;
+        let read = units.read().unwrap_or_else(|_| panic!("a count"));
+        assert!(
+            read > structures,
+            "{read}: the rows up to the gun, and the sensors before them"
+        );
+        world.scan(beacon, &());
+        assert_eq!(world.beacons.in_doubt().get(stake), Some(&false));
+        assert!(
+            world
+                .study
+                .stake(THEIRS.raw(), beacon.raw())
+                .is_some_and(|stake| stake.has(StakeRow::BOOK_MARKED))
+        );
+        // A Stake in doubt already is read no further.
+        world.mark_finished_work(MINE, beacon, at, &());
+        let again = crate::seams::UnitTally::new();
+        world.mark_finished_work(MINE, beacon, at, &again);
+        assert_eq!(again.read().unwrap_or_else(|_| panic!("a count")), 0);
     }
 }
