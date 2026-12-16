@@ -75,6 +75,11 @@ section collects what lands, and the next tag's own pull request renames it to t
   (`pharmakos.match-tally.v6`) and each match of `gamectl arena --format json`
   (`pharmakos.arena-result.v4`) count each seat's strips, the marks against it, its scans and the
   doubts they cleared (`tampering`).
+- **The recap tells both sides of tampering** (decisions-log item 345). Yours: what your commander
+  stripped and when, and why its work broke if it did. Theirs against you: the hand seen at work, or
+  the gun a Proving House logged running other than your rote, that put each Stake in doubt, what
+  each scan found, and which Stakes are still in doubt. A match saved by an earlier build still loads; its last round says
+  it kept no record of tampering.
 
 ## 0.4.0-m5
 

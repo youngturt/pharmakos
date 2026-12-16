@@ -3596,6 +3596,60 @@ fn compose_turn_sentry_reads_the_frozen_world_and_steps_nothing() {
     );
 }
 
+/// `compose_tamper` reads the frozen world in a Lull and steps nothing (M6's
+/// `tamp4a`), and what it answers of an enemy's is what the seat has seen:
+/// it names no table of the sim's, only the two readers of the seat's own
+/// knowledge.
+#[test]
+fn compose_tamper_reads_what_the_seat_has_seen_and_steps_nothing() {
+    let text = std::fs::read_to_string("src/surface/planning.rs").expect("planning.rs");
+    let mut body: Vec<String> = Vec::new();
+    for (opening, closing) in [
+        ("pub(super) fn compose_tamper(", "\n    }\n"),
+        ("\nfn tamper_act_of(", "\n}\n"),
+        ("\nfn strip_stake_json(", "\n}\n"),
+        ("\nfn strip_gun_json(", "\n}\n"),
+        ("\nfn tamper_visit_json(", "\n}\n"),
+    ] {
+        let start = text.find(opening).expect("the function is in planning.rs");
+        let rest = &text[start..];
+        let end = rest.find(closing).expect("its body ends");
+        body.extend(code_lines(&rest[..end]).into_iter().map(|(_, line)| line));
+    }
+    assert!(body.len() > 40, "the scan reads the handler: {body:?}");
+    for banned in [
+        "host_mut",
+        "runner(",
+        "Runner",
+        "_mut(",
+        "seal",
+        "phased",
+        ".tick(",
+        "crater",
+        ".set(",
+        "restore",
+        "snapshot(",
+        "structures(",
+        "beacons(",
+        "units(",
+        "site::",
+        "homes(",
+        "stripped(",
+        "in_doubt(",
+    ] {
+        assert!(
+            !body.iter().any(|line| line.contains(banned)),
+            "compose_tamper or its helpers name `{banned}`"
+        );
+    }
+    for reader in ["self.known_guns(", "self.known_stakes("] {
+        assert!(
+            body.iter().any(|line| line.contains(reader)),
+            "compose_tamper reads through `{reader}`"
+        );
+    }
+}
+
 /// S3's `fixq`: `compose_wall_box` reads the frozen world in a Lull and steps
 /// nothing. Its body, comments aside, names no stepping, sealing or mutating
 /// call: no runner, no `host_mut`, no world accessor that writes, no voxel

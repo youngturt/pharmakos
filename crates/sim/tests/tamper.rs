@@ -39,7 +39,7 @@ use pharmakos_sim::study::{Line, StakeBook, StakeRow};
 use pharmakos_sim::tables::{
     BeaconId, PRIORITY_NORMAL, SeatId, StructureId, StructureKind, UnitKind,
 };
-use pharmakos_sim::tamper::{Mark, ScanFound, Stripped};
+use pharmakos_sim::tamper::{Broken, BrokenBy, Mark, ScanFound, Stripped};
 use pharmakos_sim::voxels::{Material, VoxelEdit};
 use pharmakos_sim::world::{DamageOrder, DamageTarget};
 use pharmakos_sim::{RulesTable, World, WorldConfig};
@@ -317,19 +317,22 @@ fn until_working(runner: &mut Runner, feed: &mut Vec<Event>) {
     panic!("the work never started: {:?}", failures(feed));
 }
 
-/// The work broke: one line saying so, the step failed `tamper_broken`, and
-/// nothing is stripped.
-fn assert_broken(runner: &Runner, feed: &[Event], stake: BeaconId) {
+/// The work broke: one line saying so and what broke it, the step failed
+/// `tamper_broken`, and nothing is stripped.
+fn assert_broken(runner: &Runner, feed: &[Event], stake: BeaconId, by: BrokenBy) {
     assert_eq!(failures(feed), vec![StepFailure::TamperBroken]);
-    assert_told_broken(runner, feed, stake);
+    assert_told_broken(runner, feed, stake, by);
 }
 
-fn assert_told_broken(runner: &Runner, feed: &[Event], stake: BeaconId) {
+fn assert_told_broken(runner: &Runner, feed: &[Event], stake: BeaconId, by: BrokenBy) {
     let broken = of_kind(feed, EventKind::TamperBroken);
     assert_eq!(broken.len(), 1, "told once");
     assert_eq!(broken[0].seat, Some(SEAT));
     assert_eq!(broken[0].subject, AssetId::of_beacon(stake).ok());
-    assert!(broken[0].value > 0, "some of the work was left");
+    let said = Broken::of_value(broken[0].value).expect("a value this build wrote");
+    assert!(said.left > 0, "some of the work was left");
+    assert_eq!(said.by, Some(by));
+    assert_eq!(runner.world().hand_at_work(SEAT), None, "no hand is left");
     assert!(of_kind(feed, EventKind::TamperDone).is_empty());
     assert!(nothing_stripped(runner.world()));
 }
@@ -646,7 +649,7 @@ fn a_hit_on_the_commander_breaks_the_work_and_one_in_the_handshake_does_not() {
     assert!(failures(&feed).is_empty(), "the handshake holds");
     hit_the_commander(&mut runner, 1);
     play(&mut runner, 10, &mut feed);
-    assert_broken(&runner, &feed, stake);
+    assert_broken(&runner, &feed, stake, BrokenBy::Hit);
     play(&mut runner, 300, &mut feed);
     assert!(nothing_stripped(runner.world()), "nothing lands later");
 }
@@ -682,7 +685,7 @@ fn a_hit_healed_at_once_still_breaks_the_work() {
     );
     assert_eq!(commander_hp(runner.world()), before);
     play(&mut runner, 5, &mut feed);
-    assert_broken(&runner, &feed, stake);
+    assert_broken(&runner, &feed, stake, BrokenBy::Hit);
 }
 
 /// Damage lands before the interpreter decides, so a hit on the tick the work
@@ -754,8 +757,35 @@ fn an_eliminated_seats_work_breaks_when_it_is_eliminated() {
     hurt(&mut runner, DamageTarget::Beacon(keep), 1_000_000, ENEMY);
     play(&mut runner, 3, &mut feed);
     assert_eq!(of_kind(&feed, EventKind::SeatEliminated).len(), 1);
-    assert_told_broken(&runner, &feed, stake);
+    assert_told_broken(&runner, &feed, stake, BrokenBy::Stopped);
     assert_eq!(stage(&runner), VisitState::NotStarted);
+}
+
+/// A hit the handshake withstood, then work that its seat's elimination ends
+/// before the next decision: its orders stopped it, not the hit (a review's
+/// finding).
+#[test]
+fn a_hit_in_the_handshake_is_no_cause_of_work_that_elimination_ends() {
+    let fixture = fixture_of(3, SEGMENT_MS);
+    let stake = fixture.stake;
+    let route = fixture.strip_the_sentry();
+    let keep = core(&fixture.world, SEAT);
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    let mut feed = Vec::new();
+    for _ in 0..400 {
+        if stage(&runner) == VisitState::Tampering {
+            break;
+        }
+        if stage(&runner) == VisitState::TamperHandshake {
+            hit_the_commander(&mut runner, 1);
+        }
+        play(&mut runner, 1, &mut feed);
+    }
+    assert_eq!(stage(&runner), VisitState::Tampering, "the work started");
+    hurt(&mut runner, DamageTarget::Beacon(keep), 1_000_000, ENEMY);
+    play(&mut runner, 2, &mut feed);
+    assert_eq!(of_kind(&feed, EventKind::SeatEliminated).len(), 1);
+    assert_told_broken(&runner, &feed, stake, BrokenBy::Stopped);
 }
 
 #[test]
@@ -769,7 +799,48 @@ fn a_commander_out_of_reach_breaks_the_work() {
     until_working(&mut runner, &mut feed);
     stand(runner.world_mut(), away);
     play(&mut runner, 10, &mut feed);
-    assert_broken(&runner, &feed, stake);
+    assert_broken(&runner, &feed, stake, BrokenBy::OutOfReach);
+}
+
+/// What a client draws of a hand at work (`tamp4a`): the handshake, then the
+/// work from its first tick, counting down to the strip; and nothing before
+/// the commander is there or after it is done.
+#[test]
+fn a_hand_at_work_is_read_with_what_is_left_of_it() {
+    let fixture = fixture();
+    let (stake, sentry_at) = (fixture.stake, fixture.sentry_at);
+    let route = fixture.strip_the_sentry();
+    let mut runner = push(fixture.world, plan(&route, Some(stake)));
+    assert_eq!(runner.world().hand_at_work(SEAT), None);
+    let mut feed = Vec::new();
+    let mut seen: Vec<(bool, u32)> = Vec::new();
+    for _ in 0..400 {
+        play(&mut runner, 1, &mut feed);
+        let Some(hand) = runner.world().hand_at_work(SEAT) else {
+            continue;
+        };
+        assert_eq!(hand.beacon, stake);
+        assert_eq!(column(hand.at), column(sentry_at));
+        assert_eq!(hand.strips, Stripped::Machine(StructureKind::Sentry));
+        assert_eq!(runner.world().hand_at_work(ENEMY), None);
+        seen.push((hand.working, hand.left));
+    }
+    let [done] = of_kind(&feed, EventKind::TamperDone)[..] else {
+        panic!("told once");
+    };
+    let count = |working| seen.iter().filter(|(held, _)| *held == working).count();
+    assert_eq!(count(false), usize::try_from(HANDSHAKE).expect("ticks"));
+    assert_eq!(count(true), usize::try_from(MACHINE).expect("ticks"));
+    for pair in seen.windows(2) {
+        let [(before, left), (after, next)] = pair else {
+            panic!("a pair");
+        };
+        assert!(
+            (before == after && next + 1 == *left) || (!before && *after && *next == MACHINE),
+            "{pair:?}"
+        );
+    }
+    assert_eq!(seen.last(), Some(&(true, 1)), "done at {:?}", done.tick);
 }
 
 #[test]
@@ -788,7 +859,7 @@ fn the_machine_or_its_stake_falling_breaks_the_work() {
         };
         hurt(&mut runner, target, 1_000_000, SEAT);
         play(&mut runner, 10, &mut feed);
-        assert_broken(&runner, &feed, stake);
+        assert_broken(&runner, &feed, stake, BrokenBy::TargetGone);
     }
 }
 
@@ -821,7 +892,7 @@ fn the_reflex_and_the_commanders_death_break_the_work() {
                 "the work was no visit"
             );
         }
-        assert_told_broken(&runner, &feed, stake);
+        assert_told_broken(&runner, &feed, stake, BrokenBy::Hit);
     }
 }
 
@@ -837,7 +908,7 @@ fn the_push_ending_breaks_the_work() {
         runner.clear_events();
     }
     assert_eq!(of_kind(&feed, EventKind::SegmentEnded).len(), 1);
-    assert_told_broken(&runner, &feed, stake);
+    assert_told_broken(&runner, &feed, stake, BrokenBy::Stopped);
     assert_eq!(stage(&runner), VisitState::NotStarted);
 }
 
@@ -1287,7 +1358,7 @@ fn a_hand_at_the_key_core_is_named_so_and_broken_work_is_still_a_mark() {
     until_working(&mut runner, &mut feed);
     hit_the_commander(&mut runner, 1);
     play(&mut runner, 10, &mut feed);
-    assert_broken(&runner, &feed, fixture.stake);
+    assert_broken(&runner, &feed, fixture.stake, BrokenBy::Hit);
     let seen = Mark::HandSeen {
         by: SEAT,
         machine: None,
@@ -1452,7 +1523,7 @@ fn a_hand_at_a_gun_that_has_fallen_is_no_mark() {
     play(&mut runner, 1, &mut feed);
     assert_eq!(stage(&runner), VisitState::Tampering, "not broken yet");
     play(&mut runner, 10, &mut feed);
-    assert_told_broken(&runner, &feed, stake);
+    assert_told_broken(&runner, &feed, stake, BrokenBy::TargetGone);
     assert_eq!(marks(&feed).len(), 1, "and no second mark");
     assert!(!in_doubt(runner.world(), stake));
 }

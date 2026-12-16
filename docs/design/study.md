@@ -409,13 +409,12 @@ batch (held, section 6.3): whether a Lapsed key-core shortens the work.
   applied and the time lost, if the commander is hit, leaves reach, or the target falls. A hit the
   commander's drones heal at once is a hit. A hit that makes it withdraw breaks the work too, and
   the step starts again once it is home, as a visit does. A broken act is said in the toucher's
-  feed (built) and in its recap (`tamp4a`'s).
+  feed and in its recap (built).
 - **Mending a stripped machine** (decided, one rule): a scan of its Stake (3.8), or a new install
   row for its kind on a visit by the seat's own commander. Either re-installs the machine from the
   Stake's install and clears `stripped`.
-- **What the toucher learns of a strip** (decided): the feed (built) and the recap (`tamp4a`'s)
-  say the act was finished, in one
-  line that is the same whether or not a rote was installed, since "nothing to strip" would tell
+- **What the toucher learns of a strip** (decided; built): the feed and the recap say the act was
+  finished, in one line that is the same whether or not a rote was installed, since "nothing to strip" would tell
   the toucher something of another seat's sealed rote.
 - **What the toucher learns of a sleeper** (S5). Working draft, held (section 9): a finished sleeper or seed act
   against a machine that runs no alg the seat holds applies nothing, and the toucher's recap says
@@ -715,8 +714,8 @@ owner can veto).* What the Ledger, the editor and the briefing say of study befo
   no challenge passed and no countersign, and steps nothing (AGENTS.md section 3, rule 2). A
   settlement enters kept and loose proof alike; a bench that goes banks its kept proof and loses
   its loose.
-- **Not built; M6's later lanes':** the recap's lines for marks, scans and tampering (`tamp4a`).
-  The refusals of `tamper` and `scan` rows are `tamp0`'s, and the warnings above `tamp2`'s.
+- **M6's lanes:** the refusals of `tamper` and `scan` rows are `tamp0`'s, the warnings above
+  `tamp2`'s, and the recap's lines for marks, scans and tampering `tamp4a`'s (below).
 
 *As built by M6's `tamp2` (decisions-log item 343; each point decided, the main session's, the owner
 can veto).* The Ledger's warnings of tampering, each at a full check only:
@@ -747,6 +746,31 @@ scan line names the sleeper's kind and the seat that planted it ("Scan at B2: Se
 'spare' sleeper planted by seat 2"; ruled, item 336). Working draft, held (section 9): the toucher's
 line for a finished sleeper ("Your commander planted a 'spare' sleeper in their Sentry 1 at B2").
 
+*As built by M6's `tamp4a` (decisions-log item 345; each point decided, the main session's, the owner
+can veto).*
+
+- **The recap's lines,** each seat's own side alone, in the order the sim told them, at most a page
+  and then how many more there are. The toucher's: "At 2:10 your commander stripped the Sentry at
+  (120, 88, 1), of their Stake e_01." and "Your commander's work at their Stake e_01 was broken at
+  2:15, with 4 s of it left: it was hit." The defender's: "A mark against b_02 at 2:10: the commander
+  of seat 0 was seen at work at your Sentry at (120, 88, 1)."; what its Proving House logged; "Scan
+  at b_02 at 3:20: it found stripped, and mended, 1 Sentry and the core's own gun; its doubt
+  ended."; and last the Stakes still in doubt as the Push ended, with what a doubt costs. A machine
+  is named by its kind and place, since it has no number a player is shown. The record is kept in
+  the save from format version 15; a round read from an older save says "no record of tampering".
+- **Why work broke,** in the feed and the recap: the commander was hit, it left reach, what it was
+  working at was gone, or its orders there ended (the Push ended, or its seat left the match).
+- **The view** tells a Stake's own seat that it is in doubt and which of its machines are stripped, and
+  a commander's own seat what its commander is doing at an enemy's and how long is left. It marks a
+  contact unconfirmed where every Stake that marked it is in doubt. A spectator with no fog is told
+  all of it, and no other seat any of it.
+- **`compose_tamper`** writes the visit from a click on an enemy's gun or Stake the seat has seen, and
+  has one answer for every column where it has seen neither. It reads what the seat last saw on a
+  column, so a fallen Stake never stands in for the one raised there since. A gun's Stake is the
+  nearest its owner is known to hold, measured as a doctrine's strip measures it (6.4), and may be
+  the wrong one, since whose Stake a
+  gun answers to is not told; the row names the machine, which is what is stripped.
+
 *As built by M5's `study4a` (decisions-log item 328; decided, the main session's, the owner can
 veto):* the recap tells each seat its own study of the Push and its settlement, and never another
 seat's, one sentence a kind, in this order: the proof the Ledger entered on each line and the
@@ -758,7 +782,7 @@ fell or was relined), each Stake and line once, with how many times and the loos
 Stake that no longer stood when the event was told is said as "a fallen Stake". Each sentence
 names at most a page of Stakes or benches and counts the rest, so one answer stays a page. The record behind it is kept in the save from format version
 13; a round read from an older save says "no record of your study". The recap's marks, scans and
-tampering lines are M6's, above. The client draws the recap's prose whole, as sent, so the
+tampering lines are M6's `tamp4a`'s, above. The client draws the recap's prose whole, as sent, so the
 study lines need no piece of their own (`study4b`, decisions-log item 329).
 
 ## 5. Costs

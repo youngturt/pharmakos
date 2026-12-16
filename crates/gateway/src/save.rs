@@ -233,11 +233,23 @@ pub const SAVE_FORMAT: &str = "pharmakos.save";
 /// tells a shortfall wherever the dark beacons shed draw, as the build that
 /// wrote it did.
 ///
+/// **15 is M6's `tamp4a`**: the last Push's record lists each seat's side of
+/// tampering (`tampering`: `notes`, a row a strip done or broken, a mark made
+/// or a scan, each with when and where, and `doubt`, a row a Stake in doubt
+/// as the segment ended; or `null` for a record that holds none), required in
+/// a version-15 save. It is **additive**: a version-14 or older save still
+/// loads ([`TAMPERING_ABSENT`]) with the list absent, `None`, which the recap
+/// says was not kept.
+///
 /// Every version from [`LAST_PUSH_ABSENT`] to this one is read, so a member
 /// a version added is read and written by every later one: the checks below
 /// compare a version with the last one written before its member, never
 /// against a list.
-pub const SAVE_FORMAT_VERSION: u32 = 14;
+pub const SAVE_FORMAT_VERSION: u32 = 15;
+
+/// The last format version written before the last Push's record listed the
+/// seats' sides of tampering: still read, with the list absent.
+pub const TAMPERING_ABSENT: u32 = 14;
 
 /// The last format version written before each dark-beacon row of the last
 /// Push's record carried its seat's headroom: still read, with the headroom
@@ -1466,8 +1478,8 @@ impl Save {
     ///   segment and `DRAINS_BEYOND_TICKS` more, for the longest segment of
     ///   this match's **own** ladder over the rounds it plays
     ///   ([`longest_segment_ticks`]), each line at most `MAX_LINE_CHARS`, and
-    ///   the recap's record beside it, whose failed steps and rows of Sentry
-    ///   fire are each no more than those lines;
+    ///   the recap's record beside it, whose failed steps, rows of Sentry
+    ///   fire and rows of tampering are each no more than those lines;
     /// * the planning snapshot, at [`SNAPSHOT_BYTES_PER_VOXEL`] a voxel of
     ///   the rules' map.
     ///
@@ -1688,8 +1700,8 @@ mod tests {
     /// start a new match; so is one from a later build.
     #[test]
     fn a_save_from_another_format_version_is_refused_naming_both_versions() {
-        assert_eq!(super::SAVE_FORMAT_VERSION, 14);
-        for other in [2_u32, 15] {
+        assert_eq!(super::SAVE_FORMAT_VERSION, 15);
+        for other in [2_u32, 16] {
             let text = save().render().replace(
                 &format!("\"format_version\": {}", super::SAVE_FORMAT_VERSION),
                 &format!("\"format_version\": {other}"),

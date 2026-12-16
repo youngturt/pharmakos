@@ -38,6 +38,7 @@ compose_wall_box         plan
 compose_build_target     plan
 compose_recycle_structure plan
 compose_turn_sentry      plan
+compose_tamper           plan
 get_steward_draft        plan
 get_steward              plan
 patch_doctrine           plan

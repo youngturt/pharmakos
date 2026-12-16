@@ -1192,6 +1192,137 @@ impl Surface {
             facing,
         ))
     }
+
+    /// `compose_tamper`: the visit that strips an enemy's gun or its whole
+    /// Stake, from a click on its column (M6's `tamp4a`; `study.md`, section
+    /// 3.5). It answers from what the calling seat itself has seen
+    /// ([`Surface::known_guns`], [`Surface::known_stakes`]) and reads nothing
+    /// else of the enemy's, so a column where the seat has seen neither
+    /// answers the same whatever stands there.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Code::PhaseClosed`] outside a Lull, before anything is
+    /// parsed; [`crate::error::Code::InvalidArgument`] for an act it does not
+    /// know, or one machine asked for on a Stake's own column;
+    /// [`crate::error::Code::NotFound`] when the seat has seen no enemy gun or
+    /// Stake on the column, or no Stake of the gun's owner.
+    pub(super) fn compose_tamper(
+        &self,
+        subject: crate::token::Subject,
+        request: &Request,
+    ) -> Result<Json, Error> {
+        if !self.time.planning_open() {
+            return Err(Error::phase_closed(said!(
+                "`compose_tamper` reads the frozen planning world, which is open only in a Lull: \
+                 ask in a Lull"
+            )));
+        }
+        let seat = Surface::seat_of(subject, "an enemy's gun or Stake to strip")?;
+        let act = tamper_act_of(request)?;
+        let [x, y, _] = corner_of(request, "at")?;
+        let vision = crate::host::LiveVision::of(self.host()?.world());
+        let guns = self.known_guns(seat, &vision)?;
+        let stakes = self.known_stakes(seat, &vision)?;
+        let here = |at: pharmakos_proto::gp::v1::Voxel| at.x == x && at.y == y;
+        if let Some(stake) = stakes.iter().find(|stake| here(stake.at)) {
+            return match act {
+                TamperAct::Stake => Ok(strip_stake_json(&stake.handle)),
+                TamperAct::Machine => Err(Error::invalid(crate::strings::STAKE_IS_STRIPPED_WHOLE)),
+            };
+        }
+        let gun = guns
+            .iter()
+            .find(|gun| here(gun.at))
+            .ok_or_else(|| Error::not_found(crate::strings::NO_ENEMY_SEEN_HERE))?;
+        let stake = crate::surface::seen::nearest_stake(&stakes, gun)
+            .ok_or_else(|| Error::not_found(crate::strings::NO_STAKE_OF_THE_GUNS))?;
+        Ok(match act {
+            TamperAct::Stake => strip_stake_json(&stake.handle),
+            TamperAct::Machine => strip_gun_json(&stake.handle, gun),
+        })
+    }
+}
+
+/// `gp.v1.TamperRow.Act`'s full name, for its wire spellings.
+pub(crate) const TAMPER_ACT_ENUM: &str = "gp.v1.TamperRow.Act";
+
+/// What `compose_tamper` is asked to strip.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TamperAct {
+    Machine,
+    Stake,
+}
+
+/// The act a `compose_tamper` request names.
+///
+/// # Errors
+///
+/// [`crate::error::Code::InvalidArgument`] when it names none this build
+/// knows.
+fn tamper_act_of(request: &Request) -> Result<TamperAct, Error> {
+    use pharmakos_proto::gp::v1::tamper_row::Act;
+    let act = request
+        .string_param("act")?
+        .and_then(|text| pharmakos_proto::scope::from_wire_name(TAMPER_ACT_ENUM, text))
+        .and_then(|name| Act::from_str_name(&name));
+    match act {
+        Some(Act::StripMachine) => Ok(TamperAct::Machine),
+        Some(Act::StripStake) => Ok(TamperAct::Stake),
+        Some(Act::Unspecified) | None => Err(Error::invalid(crate::strings::TAMPER_ACT_UNKNOWN)),
+    }
+}
+
+/// The `ComposeTamperResponse` that strips the whole Stake `stake`.
+fn strip_stake_json(stake: &str) -> Json {
+    tamper_visit_json(
+        stake,
+        pharmakos_proto::gp::v1::tamper_row::Act::StripStake,
+        None,
+        crate::strings::strip_stake_title(stake),
+    )
+}
+
+/// The `ComposeTamperResponse` that strips `gun` on a visit to `stake`.
+fn strip_gun_json(stake: &str, gun: &pharmakos_verifier::KnownGun) -> Json {
+    tamper_visit_json(
+        stake,
+        pharmakos_proto::gp::v1::tamper_row::Act::StripMachine,
+        Some([gun.at.x, gun.at.y, gun.at.z]),
+        crate::strings::strip_gun_title(gun.machine, [gun.at.x, gun.at.y]),
+    )
+}
+
+/// A `ComposeTamperResponse`: the visit to `stake` with one `tamper` row, the
+/// machine's voxel written whole, zeros included.
+fn tamper_visit_json(
+    stake: &str,
+    act: pharmakos_proto::gp::v1::tamper_row::Act,
+    machine: Option<[i32; 3]>,
+    title: String,
+) -> Json {
+    let mut row = vec![(
+        String::from("act"),
+        Json::String(pharmakos_proto::scope::wire_name(
+            TAMPER_ACT_ENUM,
+            act.as_str_name(),
+        )),
+    )];
+    if let Some([x, y, z]) = machine {
+        row.push((
+            String::from("machine"),
+            Json::Object(vec![
+                (String::from("x"), Json::Number(x.to_string())),
+                (String::from("y"), Json::Number(y.to_string())),
+                (String::from("z"), Json::Number(z.to_string())),
+            ]),
+        ));
+    }
+    Json::Object(vec![
+        (String::from("beacon_id"), Json::String(stake.to_owned())),
+        (String::from("row"), Json::Object(row)),
+        (String::from("title"), Json::String(title)),
+    ])
 }
 
 /// The handle, `b_NN`, of the beacon the seat's live structure `found` is

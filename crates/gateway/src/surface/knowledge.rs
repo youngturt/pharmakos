@@ -401,6 +401,7 @@ impl Surface {
             sentry_lines(facts, seat, &mut prose, &mut unkept);
             blast_lines(facts, seat, &mut prose, &mut unkept);
             study_recap_lines(facts, seat, &mut prose, &mut unkept);
+            tamper_recap_lines(facts, seat, &mut prose, &mut unkept);
             if let Some(sentence) = strings::recap_unkept(&unkept) {
                 prose.push(' ');
                 prose.push_str(&sentence);
@@ -2818,6 +2819,64 @@ fn study_recap_lines(
     }
 }
 
+/// The calling seat's own side of tampering in the segment (M6's `tamp4a`;
+/// `study.md` section 4), for [`Surface::get_recap`], in the order it was
+/// told: its commander's work at an enemy's, done or broken; each mark against
+/// its own Stakes and each scan of one; at most [`RECAP_LINES_OF_A_KIND`]
+/// sentences and then how many more there are; and its Stakes still in doubt
+/// as the segment ended. Or, for a record that holds none (one read from a
+/// save of format version 14 or earlier), [`strings::Unkept::Tampering`]
+/// pushed onto `unkept`. Another seat's rows are never counted.
+fn tamper_recap_lines(
+    facts: &RecapFacts,
+    seat: SeatId,
+    prose: &mut String,
+    unkept: &mut Vec<strings::Unkept>,
+) {
+    use crate::surface::TamperTold;
+    let Some(tampering) = &facts.tampering else {
+        unkept.push(strings::Unkept::Tampering);
+        return;
+    };
+    let mut own = tampering.notes.iter().filter(|note| note.seat == seat);
+    for note in own.by_ref().take(RECAP_LINES_OF_A_KIND) {
+        let stake = note.stake.map(if note.told.is_own_stake() {
+            pharmakos_sim::tables::own_beacon_name
+        } else {
+            pharmakos_sim::tables::foreign_beacon_name
+        });
+        let (stake, when) = (stake.as_deref(), Ms::from_ticks(note.after));
+        prose.push(' ');
+        prose.push_str(&match note.told {
+            TamperTold::Done(stripped) => {
+                strings::recap_tamper_done(stripped, stake, note.at, when)
+            }
+            TamperTold::Broken(broken) => strings::recap_tamper_broken(broken, stake, when),
+            TamperTold::Marked(mark) => strings::recap_marked(mark, stake, note.at, when),
+            TamperTold::Scanned(found) => strings::recap_scanned(found, stake, when),
+        });
+    }
+    if let Some(more) = NonZeroUsize::new(own.count()) {
+        prose.push(' ');
+        prose.push_str(&strings::recap_tampering_unlisted(
+            RECAP_LINES_OF_A_KIND,
+            more,
+        ));
+    }
+    let (doubt, more) = study_page(
+        tampering
+            .doubt
+            .iter()
+            .filter(|(held, _)| *held == seat)
+            .map(|(_, stake)| pharmakos_sim::tables::own_beacon_name(*stake))
+            .collect::<Vec<String>>(),
+    );
+    if !doubt.is_empty() {
+        prose.push(' ');
+        prose.push_str(&strings::recap_in_doubt(doubt, more));
+    }
+}
+
 /// `get_briefing`'s `own_fire` (M5's `study3`): what the seat's own fire hit
 /// of its own in the last Push, from the record the recap reads. `fire_opened` is
 /// every time one of its guns opened fire on a unit of its own (its rows of
@@ -4922,6 +4981,7 @@ mod tests {
             blast_own,
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
+            tampering: Some(crate::surface::Tampering::default()),
         };
         let counted = facts(
             Some(vec![fire(0, 2), fire(1, 5), fire(0, 1)]),
@@ -4983,6 +5043,7 @@ mod tests {
             blast_own,
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
+            tampering: Some(crate::surface::Tampering::default()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5036,6 +5097,7 @@ mod tests {
             blast_own: Some(Vec::new()),
             ward_drops: Some(Vec::new()),
             study,
+            tampering: Some(crate::surface::Tampering::default()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5141,6 +5203,7 @@ mod tests {
             blast_own: Some(Vec::new()),
             ward_drops: Some(Vec::new()),
             study,
+            tampering: Some(crate::surface::Tampering::default()),
         };
         let lines = |facts: &super::RecapFacts, seat: SeatId| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5203,6 +5266,176 @@ mod tests {
         );
     }
 
+    /// A tampering row at (120, 88, 1), `after` ticks into its segment.
+    fn tampered(
+        seat: pharmakos_sim::tables::SeatId,
+        after: u32,
+        stake: Option<u32>,
+        told: crate::surface::TamperTold,
+    ) -> crate::surface::TamperNote {
+        crate::surface::TamperNote {
+            seat,
+            after,
+            stake,
+            at: [120, 88, 1],
+            told,
+        }
+    }
+
+    /// The recap's tampering lines as `seat` is told them, of a record that
+    /// holds `tampering`, and the records it says were not kept.
+    fn tampering_lines(
+        tampering: Option<crate::surface::Tampering>,
+        seat: pharmakos_sim::tables::SeatId,
+    ) -> (String, Vec<crate::strings::Unkept>) {
+        let facts = super::RecapFacts {
+            round: 1,
+            ticks: 6_000,
+            settled: Vec::new(),
+            dark: Vec::new(),
+            held: Vec::new(),
+            failures: Vec::new(),
+            dropped: 0,
+            tallies: Vec::new(),
+            sentry_fire: Some(Vec::new()),
+            blast_own: Some(Vec::new()),
+            ward_drops: Some(Vec::new()),
+            study: Some(Vec::new()),
+            tampering,
+        };
+        let (mut prose, mut unkept) = (String::new(), Vec::new());
+        super::tamper_recap_lines(&facts, seat, &mut prose, &mut unkept);
+        (prose, unkept)
+    }
+
+    /// The recap's tampering lines (M6's `tamp4a`; `study.md` section 4), the
+    /// toucher's: its own work, done or broken and why, and never the marks it
+    /// left or the doubt they made.
+    #[test]
+    fn the_recap_tells_the_toucher_its_own_work_alone() {
+        use crate::surface::{TamperTold, Tampering};
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        use pharmakos_sim::tamper::{Broken, BrokenBy, Mark, Stripped};
+        let [ours, theirs] = [0, 1].map(SeatId::new);
+        let sentry = StructureKind::Sentry;
+        // 2:10 is 2 600 ticks at 20 a second.
+        let done = |stripped| TamperTold::Done(stripped);
+        let broken = |left, by| TamperTold::Broken(Broken { left, by });
+        let seen = Mark::HandSeen {
+            by: ours,
+            machine: Some(sentry),
+        };
+        let told = Tampering {
+            notes: vec![
+                tampered(ours, 2_600, Some(1), done(Stripped::Machine(sentry))),
+                tampered(theirs, 2_600, Some(2), TamperTold::Marked(seen)),
+                tampered(ours, 2_700, Some(1), broken(84, Some(BrokenBy::Hit))),
+                tampered(ours, 2_800, None, broken(19, None)),
+                tampered(ours, 2_900, Some(1), done(Stripped::Stake)),
+            ],
+            doubt: vec![(theirs, 2)],
+        };
+        assert_eq!(
+            tampering_lines(Some(told.clone()), ours),
+            (
+                String::from(
+                    " At 2:10 your commander stripped the Sentry at (120, 88, 1), of their Stake \
+                     e_01. Your commander's work at their Stake e_01 was broken at 2:15, with 4 s \
+                     of it left: it was hit. Your commander's work at a Stake of theirs was broken \
+                     at 2:20, with less than a second of it left. At 2:25 your commander stripped \
+                     their Stake e_01, every machine there."
+                ),
+                Vec::new()
+            )
+        );
+        assert_eq!(
+            tampering_lines(Some(told), SeatId::new(2)),
+            (String::new(), Vec::new()),
+            "a seat with no part in it reads nothing"
+        );
+    }
+
+    /// The defender's: each mark against its own Stakes, each scan of one, and
+    /// its Stakes still in doubt.
+    #[test]
+    fn the_recap_tells_the_defender_its_marks_its_scans_and_its_doubt() {
+        use crate::surface::{TamperTold, Tampering};
+        use pharmakos_sim::tables::{SeatId, StructureKind};
+        use pharmakos_sim::tamper::{Mark, ScanFound};
+        let [ours, theirs] = [0, 1].map(SeatId::new);
+        let sentry = Some(StructureKind::Sentry);
+        let mark = |after, stake, mark| tampered(theirs, after, stake, TamperTold::Marked(mark));
+        let scan = |after, found| tampered(theirs, after, Some(2), TamperTold::Scanned(found));
+        let seen = |machine| Mark::HandSeen { by: ours, machine };
+        let logged = |machine| Mark::LogAnomaly { machine };
+        let quiet = ScanFound::default();
+        let doubted = ScanFound {
+            doubt: true,
+            ..quiet
+        };
+        let mended = ScanFound {
+            sentries: 1,
+            core: true,
+            ..doubted
+        };
+        let told = Tampering {
+            notes: vec![
+                mark(2_600, Some(2), seen(sentry)),
+                mark(3_000, Some(0), seen(None)),
+                mark(3_000, None, logged(sentry)),
+                mark(3_000, Some(0), logged(None)),
+                scan(4_000, mended),
+                scan(4_100, doubted),
+                scan(4_200, quiet),
+            ],
+            doubt: vec![(theirs, 0), (theirs, 3)],
+        };
+        assert_eq!(
+            tampering_lines(Some(told.clone()), theirs).0,
+            " A mark against b_02 at 2:10: the commander of seat 0 was seen at work at your Sentry \
+             at (120, 88, 1). A mark against b_00 at 2:30: the commander of seat 0 was seen at \
+             work at its key-core. A mark against a fallen Stake at 2:30: its Proving House logged \
+             your Sentry at (120, 88, 1) running other than the rote installed for it. A mark \
+             against b_00 at 2:30: its Proving House logged the core's own gun running other than \
+             the rote installed for it. Scan at b_02 at 3:20: it found stripped, and mended, 1 \
+             Sentry and the core's own gun; its doubt ended. Scan at b_02 at 3:25: no machine was \
+             stripped, and its doubt ended. Scan at b_02 at 3:30: it found nothing. Still in \
+             doubt: b_00 and b_03. Until your own commander scans it, a Stake in doubt studies \
+             nothing, and a contact only Stakes in doubt have marked is unconfirmed."
+        );
+        assert_eq!(tampering_lines(Some(told), ours).0, "");
+    }
+
+    /// A page of lines and of Stakes, and the rest of each counted, the other
+    /// seat's rows never among them; and the sentence for a record that kept
+    /// none.
+    #[test]
+    fn the_recap_pages_its_tampering_and_says_when_none_was_kept() {
+        use crate::surface::{TamperTold, Tampering};
+        use pharmakos_sim::tables::SeatId;
+        use pharmakos_sim::tamper::Broken;
+        let seats = [0, 1].map(SeatId::new);
+        let [ours, _] = seats;
+        let page = u32::try_from(super::RECAP_LINES_OF_A_KIND).expect("a page");
+        let broken = TamperTold::Broken(Broken { left: 0, by: None });
+        let many = Tampering {
+            notes: (0..page + 2)
+                .flat_map(|after| seats.map(|seat| tampered(seat, after, None, broken)))
+                .collect(),
+            doubt: (0..=page).map(|stake| (ours, stake)).collect(),
+        };
+        let (paged, _) = tampering_lines(Some(many), ours);
+        assert_eq!(paged.matches("was broken").count(), 32);
+        let rest = "Those are the first 32 lines of tampering; 2 more are not listed here.";
+        assert!(paged.contains(rest), "{paged}");
+        assert!(paged.contains("b_31 and 1 more Stake."), "{paged}");
+        assert_eq!(
+            tampering_lines(None, ours),
+            (String::new(), vec![crate::strings::Unkept::Tampering]),
+            "a record a save of version 14 or earlier read keeps none"
+        );
+    }
+
     /// The recap's ward lines (M4's surety; decisions-log item 321): the
     /// calling seat's dropped wards, one sentence for each guarantor at each
     /// moment, in the record's order; nothing of another seat's; past
@@ -5232,6 +5465,7 @@ mod tests {
             blast_own: Some(Vec::new()),
             ward_drops,
             study: Some(Vec::new()),
+            tampering: Some(crate::surface::Tampering::default()),
         };
         let lines = |facts: &super::RecapFacts, seat: u8| {
             let (mut prose, mut unkept) = (String::new(), Vec::new());
@@ -5384,6 +5618,7 @@ mod tests {
             blast_own: Some(Vec::new()),
             ward_drops: Some(Vec::new()),
             study: Some(Vec::new()),
+            tampering: Some(crate::surface::Tampering::default()),
         };
         let row = |seat: &str, round: u32| {
             Json::Object(vec![

@@ -769,9 +769,26 @@ fn visible_beacons<V: Vision>(
             // Study (M5's `study4`): a Stake's run, witnesses and proof are
             // its own seat's alone, as its surety is.
             let study = study_field(views, world, owner, beacon, in_push)?;
+            // Doubt, and a core's own gun stripped (M6's `tamp4a`): told to
+            // the Stake's own seat alone, and never written false.
+            let told = [
+                (
+                    "in_doubt",
+                    column(beacons.in_doubt().get(row), "beacon", "doubt")?,
+                ),
+                (
+                    "stripped",
+                    column(beacons.stripped().get(row), "beacon", "strip")?,
+                ),
+            ];
             if let Json::Object(entries) = &mut listed {
                 entries.extend(surety);
                 entries.extend(study.map(|study| (String::from("study"), study)));
+                entries.extend(
+                    told.into_iter()
+                        .filter(|(_, on)| *on)
+                        .map(|(name, on)| (String::from(name), Json::Bool(on))),
+                );
             }
         }
         let asset = if armed {
@@ -845,15 +862,22 @@ fn visible_units<V: Vision>(
             at,
             condition,
         );
-        let marked_by = marks_of(views, world, viewer, id)?;
+        let (marked_by, confirmed) = marks_of(views, world, viewer, id)?;
         if !marked_by.is_empty() {
-            extend(
-                &mut listed,
-                vec![(
-                    String::from("marked_by"),
-                    Json::Array(marked_by.into_iter().map(Json::String).collect()),
-                )],
-            )?;
+            let mut fields = vec![(
+                String::from("marked_by"),
+                Json::Array(marked_by.into_iter().map(Json::String).collect()),
+            )];
+            if !confirmed {
+                fields.push((String::from("unconfirmed"), Json::Bool(true)));
+            }
+            extend(&mut listed, fields)?;
+        }
+        if kind == UnitKind::Commander
+            && private_to(viewer, Some(owner))
+            && let Some(work) = hand_work_field(views, world, viewer, SeatId::new(owner))?
+        {
+            extend(&mut listed, vec![(String::from("hand_work"), work)])?;
         }
         let asset = if world.rules().unit(kind).weapon.is_some() {
             Some(asset_of(pharmakos_sim::knowledge::AssetId::of_unit(
@@ -874,6 +898,73 @@ fn visible_units<V: Vision>(
         out.push(listed);
     }
     Ok(())
+}
+
+/// The work `owner`'s commander has under way at an enemy's gun or key-core
+/// (M6's `tamp4a`; `gp.api.v1.HandWork`), read through the sim's own
+/// `World::hand_at_work`, or `None` while it does none. For the commander's
+/// own seat and a spectator with no fog alone: the enemy is never told the
+/// clock.
+///
+/// # Errors
+///
+/// [`crate::error::Code::Internal`] for work at a beacon the table does not
+/// hold, or a time past the wire's milliseconds, and as [`visible_entities`].
+fn hand_work_field(
+    views: &mut ViewFeed,
+    world: &World,
+    viewer: Viewer,
+    owner: SeatId,
+) -> Result<Option<Json>, Error> {
+    use pharmakos_proto::gp::v1::tamper_row::Act;
+    use pharmakos_sim::tamper::Stripped;
+    let Some(hand) = world.hand_at_work(owner) else {
+        return Ok(None);
+    };
+    let row = world
+        .beacons()
+        .row_of(hand.beacon)
+        .map_err(|_| Error::internal("a commander works at a Stake the beacon table lacks"))?;
+    let stake = views.beacon_name(viewer, world, row.index())?;
+    let act = match hand.strips {
+        Stripped::Machine(_) => Act::StripMachine,
+        Stripped::Stake => Act::StripStake,
+    };
+    let left_ms = i32::try_from(hand.left)
+        .ok()
+        .and_then(|ticks| ticks.checked_mul(pharmakos_sim::math::quantity::MS_PER_TICK))
+        .ok_or_else(|| {
+            Error::internal(said!(
+                "a commander's work has {} ticks left, past the wire's milliseconds",
+                hand.left
+            ))
+        })?;
+    let at = view::voxel_of(hand.at);
+    let number = |value: i32| Json::Number(value.to_string());
+    Ok(Some(Json::Object(vec![
+        (String::from("beacon_id"), Json::String(stake)),
+        (
+            String::from("at"),
+            Json::Object(vec![
+                (String::from("x"), number(at.x)),
+                (String::from("y"), number(at.y)),
+                (String::from("z"), number(at.z)),
+            ]),
+        ),
+        (
+            String::from("act"),
+            Json::String(pharmakos_proto::scope::wire_name(
+                crate::surface::planning::TAMPER_ACT_ENUM,
+                act.as_str_name(),
+            )),
+        ),
+        (String::from("working"), Json::Bool(hand.working)),
+        (String::from("left_ms"), number(left_ms)),
+        (
+            String::from("title"),
+            Json::String(strings::hand_work_title(hand.strips, hand.working)),
+        ),
+    ])))
 }
 
 /// An asset's id, for [`tell_fired`]; a row whose id makes no asset id is the sim and the
@@ -978,7 +1069,9 @@ fn extend(listed: &mut Json, fields: Vec<(String, Json)>) -> Result<(), Error> {
 /// unit `unit` now, in the order the marks were posted, each once: told only
 /// to the seat whose marks they are, and to a spectator with no fog (S4's
 /// slice 3; `ViewEntity.marked_by`). A mark whose Stake is gone names
-/// nothing: the sim drops it at its next beat.
+/// nothing: the sim drops it at its next beat. And whether one of them is not
+/// in doubt, so that the contact counts for a card (`ViewEntity.unconfirmed`;
+/// M6's `tamp4a`).
 ///
 /// # Errors
 ///
@@ -988,8 +1081,9 @@ fn marks_of(
     world: &World,
     viewer: Viewer,
     unit: u32,
-) -> Result<Vec<String>, Error> {
+) -> Result<(Vec<String>, bool), Error> {
     let mut names: Vec<String> = Vec::new();
+    let mut confirmed = false;
     for mark in world.marks().rows() {
         if mark.unit != unit || !private_to(viewer, Some(mark.seat)) {
             continue;
@@ -1006,12 +1100,13 @@ fn marks_of(
                 mark.poster.raw()
             )));
         }
+        confirmed |= !world.beacons().is_in_doubt(mark.poster);
         let name = views.beacon_name(viewer, world, row.index())?;
         if !names.contains(&name) {
             names.push(name);
         }
     }
-    Ok(names)
+    Ok((names, confirmed))
 }
 
 /// The cables of [`visible_entities`] (S4's slice 3): the viewer's own, or
@@ -1273,12 +1368,8 @@ fn visible_structures<V: Vision>(
             at,
             condition,
         );
-        if kind == StructureKind::ProvingHouse
-            && !ruined
-            && private_to(viewer, owner)
-            && let Json::Object(entries) = &mut listed
-        {
-            entries.push(house_line_field(world, id)?);
+        if !ruined && private_to(viewer, owner) {
+            extend(&mut listed, own_structure_fields(world, row, kind, id)?)?;
         }
         let asset = structure_asset(world, kind, ruined, id)?;
         let fired = fire_slot(world, asset)?;
@@ -1286,6 +1377,29 @@ fn visible_structures<V: Vision>(
         out.push(listed);
     }
     Ok(())
+}
+
+/// What only a standing structure's own seat and a spectator with no fog are
+/// told of it, beyond its condition: a Proving House's line, and that a gun was
+/// stripped by a hand (M6's `tamp4a`), never written false.
+///
+/// # Errors
+///
+/// As [`visible_entities`].
+fn own_structure_fields(
+    world: &World,
+    row: usize,
+    kind: StructureKind,
+    id: u32,
+) -> Result<Vec<(String, Json)>, Error> {
+    let mut fields = Vec::new();
+    if kind == StructureKind::ProvingHouse {
+        fields.push(house_line_field(world, id)?);
+    }
+    if column(world.structures().stripped().get(row), "structure", "strip")? {
+        fields.push((String::from("stripped"), Json::Bool(true)));
+    }
+    Ok(fields)
 }
 
 /// The walls of [`visible_entities`] (S3's `probw`, item 5, as its review's

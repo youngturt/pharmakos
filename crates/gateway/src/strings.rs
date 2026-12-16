@@ -338,10 +338,7 @@ pub fn event_text(event: &Event) -> String {
         }
         EventKind::OwnFire => own_fire_line(event, &seat),
         EventKind::TamperDone => tamper_done_line(event, &seat),
-        EventKind::TamperBroken => format!(
-            "The commander of {seat} was working at an enemy's machines when the work broke: \
-             nothing was stripped, and the time is lost."
-        ),
+        EventKind::TamperBroken => tamper_broken_line(event, &seat),
         EventKind::MarkedAgainst => marked_against_line(event, &seat),
         EventKind::StakeScanned => stake_scanned_line(event, &seat),
         EventKind::BenchLost => format!(
@@ -387,6 +384,56 @@ fn tamper_done_line(event: &Event, seat: &str) -> String {
             "The commander of {seat} stripped something this build does not name (code {}).",
             event.value
         ),
+    }
+}
+
+/// A `tamper_broken` line (M6's `tamp0`), with what broke the work from
+/// `tamp4a`.
+fn tamper_broken_line(event: &Event, seat: &str) -> String {
+    let lost = "Nothing was stripped, and the time is lost.";
+    let opening = format!("The commander of {seat} was working at an enemy's machines");
+    match pharmakos_sim::tamper::Broken::of_value(event.value) {
+        Some(pharmakos_sim::tamper::Broken { by: Some(by), .. }) => {
+            format!("{opening} when the work broke: {}. {lost}", broken_by(by))
+        }
+        Some(pharmakos_sim::tamper::Broken { by: None, .. }) => {
+            format!("{opening} when the work broke. {lost}")
+        }
+        None => format!(
+            "{opening} when the work broke, for a cause this build does not name (code {}). {lost}",
+            event.value
+        ),
+    }
+}
+
+/// What broke a commander's work, as a clause about the commander ("it was
+/// hit").
+const fn broken_by(by: pharmakos_sim::tamper::BrokenBy) -> &'static str {
+    use pharmakos_sim::tamper::BrokenBy;
+    match by {
+        BrokenBy::Hit => "it was hit",
+        BrokenBy::OutOfReach => "it left reach",
+        BrokenBy::TargetGone => "what it was working at was gone",
+        BrokenBy::Stopped => "its orders there ended",
+    }
+}
+
+/// What a commander at an enemy's gun or key-core is doing, for the view
+/// (`HandWork.title`): "Stripping a Sentry" once it works, "About to strip a
+/// Sentry" while its handshake runs.
+#[must_use]
+pub fn hand_work_title(strips: pharmakos_sim::tamper::Stripped, working: bool) -> String {
+    use pharmakos_sim::tamper::Stripped;
+    let what = match strips {
+        Stripped::Machine(kind) => {
+            a_machine(pharmakos_plan_core::vocabulary::blueprint_title(kind))
+        }
+        Stripped::Stake => String::from("a Stake"),
+    };
+    if working {
+        format!("Stripping {what}")
+    } else {
+        format!("About to strip {what}")
     }
 }
 
@@ -445,18 +492,7 @@ fn stake_scanned_line(event: &Event, seat: &str) -> String {
             event.value
         );
     };
-    let mut guns: Vec<String> = [
-        ("Sentry", "Sentries", found.sentries),
-        ("Autocannon", "Autocannons", found.autocannons),
-        ("Mortar", "Mortars", found.mortars),
-    ]
-    .into_iter()
-    .filter(|(_, _, count)| *count > 0)
-    .map(|(one, many, count)| format!("{count} {}", if count == 1 { one } else { many }))
-    .collect();
-    if found.core {
-        guns.push(String::from("the core's own gun"));
-    }
+    let guns = stripped_guns(found);
     let opening = format!("The commander of {seat} scanned a Stake");
     match (guns.is_empty(), found.doubt) {
         (true, false) => format!("{opening} and found nothing."),
@@ -475,6 +511,24 @@ fn stake_scanned_line(event: &Event, seat: &str) -> String {
             }
         ),
     }
+}
+
+/// The guns a scan found stripped, each kind with its count: "2 Sentries",
+/// "1 Mortar", "the core's own gun".
+fn stripped_guns(found: pharmakos_sim::tamper::ScanFound) -> Vec<String> {
+    let mut guns: Vec<String> = [
+        ("Sentry", "Sentries", found.sentries),
+        ("Autocannon", "Autocannons", found.autocannons),
+        ("Mortar", "Mortars", found.mortars),
+    ]
+    .into_iter()
+    .filter(|(_, _, count)| *count > 0)
+    .map(|(one, many, count)| format!("{count} {}", if count == 1 { one } else { many }))
+    .collect();
+    if found.core {
+        guns.push(String::from("the core's own gun"));
+    }
+    guns
 }
 
 /// Why a Build target waits, or was not written, in the player's words
@@ -1904,6 +1958,160 @@ pub fn recap_benches_closed(
     )
 }
 
+/// An enemy Stake as the recap names it: by the reader's handle for it, or
+/// "a Stake of theirs" where it holds none.
+fn their_stake(stake: Option<&str>) -> String {
+    match stake {
+        Some(name) => format!("their Stake {name}"),
+        None => String::from("a Stake of theirs"),
+    }
+}
+
+/// The recap's line for the seat's commander's finished work at an enemy's
+/// (M6's `tamp4a`; `study.md` section 4): what was stripped, where and when,
+/// and never whether a rote was installed there, as the feed's line.
+#[must_use]
+pub fn recap_tamper_done(
+    stripped: pharmakos_sim::tamper::Stripped,
+    stake: Option<&str>,
+    at: [i32; 3],
+    when: Ms,
+) -> String {
+    use pharmakos_sim::tamper::Stripped;
+    let [x, y, z] = at;
+    let (when, stake) = (clock(when), their_stake(stake));
+    match stripped {
+        Stripped::Machine(kind) => format!(
+            "At {when} your commander stripped the {} at ({x}, {y}, {z}), of {stake}.",
+            pharmakos_plan_core::vocabulary::blueprint_title(kind)
+        ),
+        Stripped::Stake => {
+            format!("At {when} your commander stripped {stake}, every machine there.")
+        }
+    }
+}
+
+/// The recap's line for the seat's commander's work at an enemy's that broke
+/// (M6's `tamp4a`): when, how much of it was left, and why.
+#[must_use]
+pub fn recap_tamper_broken(
+    broken: pharmakos_sim::tamper::Broken,
+    stake: Option<&str>,
+    when: Ms,
+) -> String {
+    let left = Ms::from_ticks(broken.left);
+    let left = if left.raw() < 1_000 {
+        String::from("less than a second")
+    } else {
+        clock(left)
+    };
+    let why = match broken.by {
+        Some(by) => format!(": {}", broken_by(by)),
+        None => String::new(),
+    };
+    format!(
+        "Your commander's work at {} was broken at {}, with {left} of it left{why}.",
+        their_stake(stake),
+        clock(when)
+    )
+}
+
+/// The recap's line for a mark against one of the seat's own Stakes (M6's
+/// `tamp4a`; `study.md` section 4): when, and whose hand was seen at what, or
+/// what the Stake's House logged.
+#[must_use]
+pub fn recap_marked(
+    mark: pharmakos_sim::tamper::Mark,
+    stake: Option<&str>,
+    at: [i32; 3],
+    when: Ms,
+) -> String {
+    use pharmakos_plan_core::vocabulary::blueprint_title;
+    use pharmakos_sim::tamper::Mark;
+    let [x, y, z] = at;
+    let opening = format!("A mark against {} at {}", stake_said(stake), clock(when));
+    match mark {
+        Mark::HandSeen {
+            by,
+            machine: Some(kind),
+        } => format!(
+            "{opening}: the commander of seat {} was seen at work at your {} at ({x}, {y}, {z}).",
+            by.raw(),
+            blueprint_title(kind)
+        ),
+        Mark::HandSeen { by, machine: None } => format!(
+            "{opening}: the commander of seat {} was seen at work at its key-core.",
+            by.raw()
+        ),
+        Mark::LogAnomaly {
+            machine: Some(kind),
+        } => format!(
+            "{opening}: its Proving House logged your {} at ({x}, {y}, {z}) running other than \
+             the rote installed for it.",
+            blueprint_title(kind)
+        ),
+        Mark::LogAnomaly { machine: None } => format!(
+            "{opening}: its Proving House logged the core's own gun running other than the rote \
+             installed for it."
+        ),
+    }
+}
+
+/// The recap's line for a scan of one of the seat's own Stakes (M6's
+/// `tamp4a`; `study.md` section 4): when, what it found stripped, and whether
+/// it ended a doubt.
+#[must_use]
+pub fn recap_scanned(
+    found: pharmakos_sim::tamper::ScanFound,
+    stake: Option<&str>,
+    when: Ms,
+) -> String {
+    let opening = format!("Scan at {} at {}", stake_said(stake), clock(when));
+    let guns = stripped_guns(found);
+    match (guns.is_empty(), found.doubt) {
+        (true, false) => format!("{opening}: it found nothing."),
+        (true, true) => format!("{opening}: no machine was stripped, and its doubt ended."),
+        (false, doubt) => format!(
+            "{opening}: it found stripped, and mended, {}{}.",
+            and_list(&guns),
+            if doubt { "; its doubt ended" } else { "" }
+        ),
+    }
+}
+
+/// The recap's sentence after its tampering lines when there are more than it
+/// lists, as [`recap_sentry_fire_unlisted`] is for the guns.
+#[must_use]
+pub fn recap_tampering_unlisted(listed: usize, more: core::num::NonZeroUsize) -> String {
+    format!("Those are the first {listed} lines of tampering; {more} more are not listed here.")
+}
+
+/// The recap's line for the seat's Stakes still in doubt as the segment ended
+/// (M6's `tamp4a`), and `more` not listed: what a doubt costs, and what ends
+/// it.
+#[must_use]
+pub fn recap_in_doubt(stakes: Vec<String>, more: usize) -> String {
+    format!(
+        "Still in doubt: {}. Until your own commander scans it, a Stake in doubt studies \
+         nothing, and a contact only Stakes in doubt have marked is unconfirmed.",
+        listed_and_more(stakes, more, ("Stake", "Stakes"))
+    )
+}
+
+/// `compose_tamper`'s title for stripping one gun.
+#[must_use]
+pub fn strip_gun_title(machine: pharmakos_sim::rote::Machine, at: [i32; 2]) -> String {
+    let [x, y] = at;
+    format!("Strip the {} at ({x}, {y})", machine_title(machine))
+}
+
+/// `compose_tamper`'s title for stripping a whole Stake, by the caller's
+/// handle for it.
+#[must_use]
+pub fn strip_stake_title(stake: &str) -> String {
+    format!("Strip the Stake {stake}")
+}
+
 /// A part of the round's record that a save an earlier build wrote did not
 /// keep, said by [`recap_unkept`] in place of that part's lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1920,6 +2128,9 @@ pub enum Unkept {
     /// The seat's study: a save of format version 12 or earlier
     /// (`crate::save::STUDY_ABSENT`).
     Study,
+    /// The seat's side of tampering: a save of format version 14 or earlier
+    /// (`crate::save::TAMPERING_ABSENT`).
+    Tampering,
 }
 
 impl Unkept {
@@ -1930,6 +2141,7 @@ impl Unkept {
             Self::SentryFire => "no count of Sentry fire",
             Self::BlastOwn => "no count of the blasts that hit your own",
             Self::Study => "no record of your study",
+            Self::Tampering => "no record of tampering",
         }
     }
 }
@@ -2352,6 +2564,17 @@ pub const NO_OWN_STRUCTURE_HERE: &str = "no structure of yours stands on this co
 /// going up on the clicked column, one answer for every cause (decisions-log
 /// item 256).
 pub const NO_OWN_SENTRY_HERE: &str = "no Sentry of yours stands on this column";
+/// `compose_tamper`: the calling seat has seen no enemy gun or Stake on the
+/// clicked column, one answer for every cause, so it never says that
+/// something unseen stands there (M6's `tamp4a`).
+pub const NO_ENEMY_SEEN_HERE: &str = "no enemy gun or Stake you have seen stands on this column";
+/// `compose_tamper`: the gun's seat has no Stake the calling seat knows of,
+/// so there is none to visit.
+pub const NO_STAKE_OF_THE_GUNS: &str = "you have seen no Stake of the seat this gun belongs to, and a gun is stripped on a visit to its Stake";
+/// `compose_tamper`: one machine asked for on a Stake's own column.
+pub const STAKE_IS_STRIPPED_WHOLE: &str = "a Stake stands on this column, and a Stake is stripped whole, its own gun with it: ask for `strip_stake`";
+/// `compose_tamper`: an act it does not know.
+pub const TAMPER_ACT_UNKNOWN: &str = "`act` is `strip_machine` or `strip_stake`";
 /// `compose_build_target`: a rotation past three quarter turns.
 pub const TARGET_ROTATION_PAST_THREE: &str =
     "`rotation_quarter_turns` is 0 to 3: quarter turns clockwise from north";
@@ -2674,7 +2897,7 @@ mod tests {
     #[test]
     fn a_strip_is_said_by_what_it_stripped() {
         use pharmakos_sim::tables::StructureKind;
-        use pharmakos_sim::tamper::Stripped;
+        use pharmakos_sim::tamper::{Broken, BrokenBy, Stripped};
         let said = |kind, value| event_text(&event(kind, Some(0), value));
         assert_eq!(
             said(
@@ -2692,8 +2915,40 @@ mod tests {
         assert!(said(EventKind::TamperDone, -1).contains("(code -1)"));
         assert_eq!(
             said(EventKind::TamperBroken, 40),
-            "The commander of seat 0 was working at an enemy's machines when the work broke: \
-             nothing was stripped, and the time is lost."
+            "The commander of seat 0 was working at an enemy's machines when the work broke. \
+             Nothing was stripped, and the time is lost.",
+            "a line written before the cause was said"
+        );
+        for (by, why) in [
+            (BrokenBy::Hit, "it was hit"),
+            (BrokenBy::OutOfReach, "it left reach"),
+            (BrokenBy::TargetGone, "what it was working at was gone"),
+            (BrokenBy::Stopped, "its orders there ended"),
+        ] {
+            let value = Broken {
+                left: 40,
+                by: Some(by),
+            };
+            assert_eq!(
+                said(EventKind::TamperBroken, value.encode()),
+                format!(
+                    "The commander of seat 0 was working at an enemy's machines when the work \
+                     broke: {why}. Nothing was stripped, and the time is lost."
+                )
+            );
+        }
+        assert!(said(EventKind::TamperBroken, -1).contains("(code -1)"));
+        // The view's words for the same work.
+        let sentry = Stripped::Machine(StructureKind::Sentry);
+        let cannon = Stripped::Machine(StructureKind::Autocannon);
+        assert_eq!(super::hand_work_title(sentry, true), "Stripping a Sentry");
+        assert_eq!(
+            super::hand_work_title(cannon, false),
+            "About to strip an Autocannon"
+        );
+        assert_eq!(
+            super::hand_work_title(Stripped::Stake, true),
+            "Stripping a Stake"
         );
     }
 

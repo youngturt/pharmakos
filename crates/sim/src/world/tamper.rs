@@ -14,7 +14,7 @@ use crate::math::fixed::Fx;
 use crate::rote::{Machine, Runs};
 use crate::sight::RadiusOnly;
 use crate::tables::{BeaconId, SeatId, StructureKind};
-use crate::tamper::{Act, Found, Mark, ScanFound};
+use crate::tamper::{Act, Found, HandAtWork, Mark, ScanFound, Stripped};
 
 /// The stripped block's tag in the state hash, after the kin tag's 18.
 const STRIPPED_HASH_TAG: u8 = 19;
@@ -109,6 +109,54 @@ impl World {
             });
         meter.rows(read);
         found
+    }
+
+    /// What a commander working at `at` strips once it is done: the Stake
+    /// `beacon` where `at` is its key-core's column, and otherwise the finished
+    /// machine homed to it there. `None` where that target is gone.
+    pub(crate) fn worked_at(&self, beacon: BeaconId, at: [Fx; 3]) -> Option<Stripped> {
+        let row = self.beacons.row_of(beacon).ok()?.index();
+        if !self.beacons.stands(row) {
+            return None;
+        }
+        let column = crate::targeting::column_of(at);
+        if column == crate::targeting::column_of(*self.beacons.positions().get(row)?) {
+            return Some(Stripped::Stake);
+        }
+        self.machine_on(beacon, column, &())
+            .map(|(_, kind)| Stripped::Machine(kind))
+    }
+
+    /// The tampering `seat`'s commander has under way, its handshake among it:
+    /// where, at what, and how long is left. `None` while it does none, and
+    /// where its target is already gone, so that its work breaks at its next
+    /// decision. Read-only, and read by no phase: what a client draws.
+    #[must_use]
+    pub fn hand_at_work(&self, seat: SeatId) -> Option<HandAtWork> {
+        let (state, _) = self
+            .interpreter
+            .states()
+            .iter()
+            .zip(self.seats.seats())
+            .find(|(_, held)| **held == seat.raw())?;
+        let working = match state.stage {
+            VisitState::Tampering => true,
+            VisitState::TamperHandshake => false,
+            VisitState::NotStarted
+            | VisitState::Running
+            | VisitState::Handshake
+            | VisitState::Committing
+            | VisitState::Deploying => return None,
+        };
+        let beacon = BeaconId::new(state.visit_beacon);
+        let at = crate::interpreter::exec::pinned_point(state.pinned_at)?;
+        Some(HandAtWork {
+            beacon,
+            at,
+            strips: self.worked_at(beacon, at)?,
+            working,
+            left: state.visit_due.saturating_sub(self.tick.raw()),
+        })
     }
 
     /// Strip what [`World::tamper_target`] found at `beacon`. Stripping a
