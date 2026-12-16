@@ -226,6 +226,12 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             quoted(machine),
             *check
         ),
+        E::ObeysTheUnconfirmed { machine, act } => said!(
+            "a card of a rote for `{}` acts with `{}` on an unconfirmed contact, which only \
+             Stakes in doubt marked: such a card may only hold its fire",
+            quoted(machine),
+            *act
+        ),
         E::TooManyCards { found, limit } => {
             said!("a rote holds {} cards; the ceiling is {}", *found, *limit)
         }

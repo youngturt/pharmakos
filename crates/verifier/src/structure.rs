@@ -249,7 +249,8 @@ fn budget(playbook: &Playbook, limits: &Limits, out: &mut Builder) {
 /// sim compiles (`E0115`, the ceiling the sim's own `MAX_ROTE_CARDS`), a rote
 /// for a machine that runs none (`E0516`), a card that reads what its
 /// machine's sensor does not read (`E0522`, by the sim's own
-/// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), and a turn that
+/// `rote::off_the_sensor`, as `PlanError::OffTheSensor`), a card that acts on
+/// an unconfirmed contact (`E0531`, [`obeys_the_unconfirmed`]), and a turn that
 /// names no tower (`E0101`), and a reline that names no House (`E0101`) or
 /// no line (`E0524`; M5). The turn's rotation and its tower's place on the
 /// map, and the House's, are the semantic stage's (`E0505`, `E0402`).
@@ -329,7 +330,7 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
                 }
                 Some(act) if act.action.is_none() => out
                     .emit(Diag::new("E0111", pointer::child(&here, "act")).arg("field", "action")),
-                Some(_) => {}
+                Some(_) => obeys_the_unconfirmed(&here, &rote.machine, card, out),
             }
         }
     }
@@ -344,6 +345,42 @@ fn install_row(at: &str, install: &pharmakos_proto::gp::v1::InstallRoteRow, out:
             .arg("what", "`tower`"),
         );
     }
+}
+
+/// `E0531`: a card that fires at an unconfirmed contact, or marks one (M6;
+/// `study.md`, section 3.7), by the sim's own
+/// `rote::Card::obeys_the_unconfirmed`, as `PlanError::ObeysTheUnconfirmed`.
+/// A card the sim cannot map is another code's. The Fix keeps the act and
+/// reads the contact that counts.
+fn obeys_the_unconfirmed(
+    here: &str,
+    machine: &str,
+    card: &pharmakos_proto::gp::v1::Card,
+    out: &mut Builder,
+) {
+    let Ok(card) = pharmakos_sim::rote::card_of(card) else {
+        return;
+    };
+    if !card.obeys_the_unconfirmed() {
+        return;
+    }
+    let when_at = pointer::child(here, "when");
+    let counted = Json::Object(vec![(
+        pharmakos_sim::rote::Reading::MarkedInRange
+            .wire_name()
+            .to_owned(),
+        Json::Object(Vec::new()),
+    )]);
+    out.emit(
+        Diag::new("E0531", pointer::child(here, "act"))
+            .arg_text("id", machine)
+            .arg("act", card.act.wire_name())
+            .fix(
+                strings::FIX_READ_A_CONTACT_THAT_COUNTS,
+                patch_replace(&when_at, &counted),
+                Applicability::MaybeIncorrect,
+            ),
+    );
 }
 
 /// `E0113`: more handlers than the sim compiles (decisions-log item 145 (5)).

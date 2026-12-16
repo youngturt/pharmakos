@@ -414,6 +414,17 @@ enum Challenged {
     Stranger,
 }
 
+/// What a seat's network says of a marked contact ([`World::word_of`]; M6,
+/// `study.md` section 3.7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Word {
+    /// A Stake not in doubt marked it: `marked_in_range`, and the chooser
+    /// that puts a marked contact first.
+    Counts,
+    /// Only Stakes in doubt marked it: `unconfirmed_in_range`.
+    Unconfirmed,
+}
+
 /// Whether `point` lies within `width` of the segment from `from` to `to`
 /// and ahead of `from`, all in Q16.16 voxels (the clear line's test; M5,
 /// `study.md` section 3.1): a point behind or level with the gun is off the
@@ -1017,7 +1028,13 @@ impl World {
                 if in_force < crate::holdfast::Grade::Commissioned {
                     return None;
                 }
-                self.nearest_marked(gun, machine, aim)
+                self.nearest_marked(gun, machine, aim, Word::Counts)
+            }
+            crate::rote::Reading::UnconfirmedInRange => {
+                if in_force < crate::holdfast::Grade::Commissioned {
+                    return None;
+                }
+                self.nearest_marked(gun, machine, aim, Word::Unconfirmed)
             }
         }
     }
@@ -1025,9 +1042,9 @@ impl World {
     /// Whether the mark `posted` reached a Stake of `seat`'s on the network
     /// component `network` by `tick`: a mark of that seat, posted on an
     /// earlier beat (a mark is read only from a later beat than the one it
-    /// was posted on), by a poster on the same component. The one test
-    /// `marked_in_range` and the marked-first chooser both read
-    /// (`holdfast.md`, section 8).
+    /// was posted on), by a poster on the same component. The one test of
+    /// what reaches a Stake (`holdfast.md`, section 8); whether it counts is
+    /// its poster's doubt ([`World::word_of`]).
     fn mark_reached(
         &self,
         posted: &crate::marks::MarkRow,
@@ -1045,9 +1062,36 @@ impl World {
                 == Some(network)
     }
 
-    /// The nearest contact a mark that reached the machine's Stake names,
-    /// inside its weapon's range in any direction and seen by its seat, with
-    /// its kind and seat (S4's slice 3; `gp.v1.MarkedInRange`). A mark
+    /// What the network says of `seat`'s contact `unit` at a Stake on the
+    /// network component `network`, by `tick` (M6, `study.md` section 3.7):
+    /// [`Word::Counts`] where a mark that reached it was posted by a Stake not
+    /// in doubt, [`Word::Unconfirmed`] where only Stakes in doubt posted one,
+    /// and `None` where no mark reached it. Derived from the marks and the
+    /// Stakes' doubt each time it is asked, and never stored: a doubt, or a
+    /// scan that ends one, changes it at once.
+    fn word_of(&self, unit: u32, seat: u8, network: u32, tick: u32) -> Option<Word> {
+        let mut word = None;
+        for posted in self.marks.rows() {
+            if posted.unit != unit || !self.mark_reached(posted, seat, network, tick) {
+                continue;
+            }
+            let doubted = self
+                .beacons
+                .row_of(posted.poster)
+                .is_ok_and(|row| self.beacons.in_doubt().get(row.index()) == Some(&true));
+            if !doubted {
+                return Some(Word::Counts);
+            }
+            word = Some(Word::Unconfirmed);
+        }
+        word
+    }
+
+    /// The nearest contact a mark that reached the machine's Stake names and
+    /// whose `word` is the one asked for ([`World::word_of`]), inside its
+    /// weapon's range in any direction and seen by its seat, with its kind and
+    /// seat (S4's slice 3; `gp.v1.MarkedInRange`, and M6's
+    /// `gp.v1.UnconfirmedInRange`). A mark
     /// reaches the Stake while the network joined both it and the Stake that
     /// posted it into one network at the last tick's end, and only from a
     /// later beat than the one it was first posted on. The machine's own
@@ -1059,6 +1103,7 @@ impl World {
         gun: &Gun,
         machine: Mount,
         aim: Option<Aim<'_>>,
+        word: Word,
     ) -> Option<(Mark, u8, u8)> {
         let tick = self.tick.raw();
         let home = self.beacons.row_of(machine.home).ok()?.index();
@@ -1088,6 +1133,7 @@ impl World {
                 || Sq::between(gun.at, at) > reach
                 || !self.seen_by(gun.seat, at)
                 || !self.shot_allowed(gun, aim, at, seat)
+                || self.word_of(posted.unit, gun.seat, network, tick) != Some(word)
             {
                 continue;
             }
@@ -1700,8 +1746,8 @@ impl World {
     /// 3.1): the nearest, 0 for every contact; furthest from own, the
     /// distance to the nearest unit of the seat's own inside the gun's range,
     /// counted down from the most, or 0 where none stands; nearest my Stake,
-    /// the distance to the machine's beacon; marked first, 0 for a contact the
-    /// seat's network has marked and 1 otherwise. A card that does not fire
+    /// the distance to the machine's beacon; marked first, 0 for a contact a
+    /// mark that counts names ([`World::word_of`]) and 1 otherwise. A card that does not fire
     /// ranks every contact alike.
     fn rank(&self, gun: &Gun, machine: Mount, aim: Option<Aim<'_>>, at: [Fx; 3], unit: u32) -> i64 {
         let Some(aim) = aim else {
@@ -1733,8 +1779,8 @@ impl World {
             },
             crate::rote::Chooser::MarkedFirst => {
                 // Only a mark that reached the machine's Stake over its
-                // network, from an earlier beat, as `marked_in_range` reads
-                // one ([`World::mark_reached`]).
+                // network, from an earlier beat, and that counts, as
+                // `marked_in_range` reads one ([`World::word_of`]).
                 let tick = self.tick.raw();
                 let network = self
                     .beacons
@@ -1742,9 +1788,7 @@ impl World {
                     .ok()
                     .and_then(|row| self.network.component(row.index()));
                 let marked = network.is_some_and(|network| {
-                    self.marks.rows().iter().any(|row| {
-                        row.unit == unit && self.mark_reached(row, gun.seat, network, tick)
-                    })
+                    self.word_of(unit, gun.seat, network, tick) == Some(Word::Counts)
                 });
                 i64::from(!marked)
             }

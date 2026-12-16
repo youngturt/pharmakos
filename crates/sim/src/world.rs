@@ -5882,6 +5882,9 @@ impl World {
         if unfit {
             return Err(crate::rote::RoteRefusal::CheckOffTheGun);
         }
+        if cards.iter().any(|card| card.obeys_the_unconfirmed()) {
+            return Err(crate::rote::RoteRefusal::ObeysTheUnconfirmed);
+        }
         self.rotes.install(beacon, machine, cards)?;
         self.mend(beacon, machine, &());
         Ok(())

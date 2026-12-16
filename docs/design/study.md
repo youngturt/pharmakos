@@ -472,6 +472,15 @@ network's marked contacts and still fires on its own sensors' contacts. There is
 state. In M8, every contact that arrives by radio is unconfirmed by the same rule, so radio's
 "informs and never commands" and doubt share one mechanism.
 
+*As built by M6's `tamp1m` (decisions-log item 342; decided, the main session's, the owner can
+veto):* the reading is `unconfirmed_in_range` (`gp.v1.Reading`, 8): true while a contact that only
+Stakes in doubt marked lies in the machine's range, in any direction, and its seat sees it; it
+needs Commissioned, as `marked_in_range` does. Such a card may only hold fire. `fire` is refused
+by the rule above, and `mark` is refused too, since a trusted Stake that marked a contact on a
+doubtful one's word would confirm it with no look of its own (`E0531`). Target choice's "marked
+first" counts the same marks as `marked_in_range`. A Stake in doubt does not fire on its own marks
+either: they are a doubtful Stake's word like any other.
+
 ### 3.8 The scan
 
 *Ruled: the scan scales with depth, says what it found, leaves the grade and restores a clean

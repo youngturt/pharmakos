@@ -1015,3 +1015,214 @@ fn a_world_saved_with_marks_restores_to_the_same_chain() {
         assert_eq!(a, b, "tick {tick} after the restore");
     }
 }
+
+// --- Unconfirmed contacts (M6's `tamp1m`; `study.md`, section 3.7). -----------
+
+/// The Stake a structure is homed to.
+fn home_of(world: &World, id: StructureId) -> BeaconId {
+    let row = world.structures().row_of(id).expect("a structure").index();
+    world.structures().homes()[row]
+}
+
+/// The match as it stands, with `stake` put in doubt or out of it: the column
+/// a mark against a Stake writes, set in a save. Nothing else changes.
+fn with_doubt(runner: &Runner, stake: BeaconId, doubt: bool) -> Runner {
+    let mut save = Snapshot::capture(runner.world()).expect("between ticks");
+    let row = runner
+        .world()
+        .beacons()
+        .row_of(stake)
+        .expect("a beacon")
+        .index();
+    save.beacon_in_doubt[row] = u8::from(doubt);
+    resumed(&save).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The match `save` holds, resumed, or why it is refused.
+fn resumed(save: &Snapshot) -> Result<Runner, String> {
+    let mut runner =
+        Runner::new(world_with(None, 600_000)).unwrap_or_else(|error| panic!("{error}"));
+    runner.restore(save).map_err(|error| error.to_string())?;
+    runner.clear_events();
+    Ok(runner)
+}
+
+fn fired_by(feed: &[Event], gun: StructureId) -> Vec<Event> {
+    of_kind(feed, EventKind::FiredOnCard)
+        .into_iter()
+        .filter(|event| event.subject == AssetId::of_structure(gun).ok())
+        .collect()
+}
+
+/// The marking pair, its first Stake in doubt before anything is marked.
+fn doubtful_pair() -> (Runner, UnitId, StructureId, StructureId) {
+    let (runner, raider, a, b) = marking_pair(true);
+    assert!(runner.world().marks().is_empty(), "nothing is marked yet");
+    let home = home_of(runner.world(), a);
+    (with_doubt(&runner, home, true), raider, a, b)
+}
+
+#[test]
+fn no_gun_fires_on_a_contact_only_a_stake_in_doubt_marked() {
+    let (mut runner, _, a, b) = doubtful_pair();
+    let mut feed = Vec::new();
+    play(&mut runner, 120, &mut feed);
+    let posted = of_kind(&feed, EventKind::MarkPosted);
+    assert_eq!(posted.len(), 1, "a Stake in doubt still marks: {posted:?}");
+    assert_eq!(posted[0].subject, AssetId::of_structure(a).ok());
+    assert!(
+        fired_by(&feed, b).is_empty(),
+        "its mark commands no gun on the network: {feed:?}"
+    );
+    let own = fired_by(&feed, a);
+    assert!(
+        !own.is_empty(),
+        "it still fires on its own sensor's contact"
+    );
+    assert!(
+        own.iter()
+            .all(|event| (event.value >> 24) & 0xFF != i64::from(Reading::MarkedInRange.id())),
+        "and never on its own mark: {own:?}"
+    );
+    let home = home_of(runner.world(), a);
+    assert_eq!(
+        runner.world().grade_in_force(home),
+        Some(Grade::Commissioned),
+        "doubt takes no grade"
+    );
+}
+
+#[test]
+fn a_mark_counts_again_at_once_when_the_doubt_ends() {
+    let (mut runner, _, a, b) = doubtful_pair();
+    let mut feed = Vec::new();
+    play(&mut runner, 40, &mut feed);
+    assert!(!runner.world().marks().is_empty());
+    assert!(fired_by(&feed, b).is_empty());
+    let home = home_of(runner.world(), a);
+    let mut cleared = with_doubt(&runner, home, false);
+    feed.clear();
+    play(&mut cleared, 2, &mut feed);
+    let first = fired_by(&feed, b);
+    assert_eq!(first.len(), 1, "the mark it already held counts: {feed:?}");
+    assert_eq!(
+        (first[0].value >> 24) & 0xFF,
+        i64::from(Reading::MarkedInRange.id())
+    );
+    // And the other way: a doubt rests the gun on the marks its Stake posted
+    // before it. The line is told when a gun opens fire, so a gun that had
+    // fired on through the doubt would tell none after it.
+    let mut doubted = with_doubt(&cleared, home, true);
+    feed.clear();
+    play(&mut doubted, 4, &mut feed);
+    assert!(fired_by(&feed, b).is_empty(), "{feed:?}");
+    let mut cleared = with_doubt(&doubted, home, false);
+    play(&mut cleared, 30, &mut feed);
+    assert_eq!(fired_by(&feed, b).len(), 1, "it opens fire anew: {feed:?}");
+}
+
+#[test]
+fn a_mark_by_a_stake_not_in_doubt_confirms_the_contact() {
+    let (mut runner, raider, _, b) = doubtful_pair();
+    let mut feed = Vec::new();
+    play(&mut runner, 40, &mut feed);
+    assert!(fired_by(&feed, b).is_empty());
+    // The second Stake marks the same contact itself, a beat before now.
+    let mut save = Snapshot::capture(runner.world()).expect("between ticks");
+    let beat = save.mark_posted[0];
+    save.mark_seat.push(SEAT.raw());
+    save.mark_unit.push(raider.raw());
+    save.mark_poster.push(home_of(runner.world(), b).raw());
+    save.mark_posted.push(beat);
+    save.mark_seen.push(save.mark_seen[0]);
+    let mut runner = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+    feed.clear();
+    play(&mut runner, 2, &mut feed);
+    assert_eq!(fired_by(&feed, b).len(), 1, "it counts again: {feed:?}");
+    assert!(
+        runner.world().beacons().in_doubt().contains(&true),
+        "the first Stake is in doubt still"
+    );
+}
+
+/// A hold on an unconfirmed contact, above a card that fires on anything
+/// moving in the arc.
+const WARY: [Card; 2] = [
+    Card {
+        when: Reading::UnconfirmedInRange,
+        act: Act::HoldFire,
+    },
+    Card {
+        when: Reading::MotionInArc,
+        act: Act::Fire(pharmakos_sim::rote::Shot::RAW),
+    },
+];
+
+#[test]
+fn a_hold_on_an_unconfirmed_contact_holds_only_while_it_is_one() {
+    // The first Sentry's own Stake marks the raider and the same Sentry reads
+    // the hold; the second, whose arc the raider never enters, reads its arc
+    // alone, so every hit is the first one's.
+    let rote = [MARK[0], WARY[0], WARY[1]];
+    let sentry = pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry);
+    for (doubt, holds) in [(true, true), (false, false)] {
+        let (runner, raider, a, b) = marking_pair(true);
+        let home = home_of(runner.world(), a);
+        let mut world = runner.world().clone();
+        let other = home_of(&world, b);
+        for (stake, cards) in [(home, &rote[..]), (other, &WARY[1..])] {
+            world
+                .install_rote(stake, sentry, cards)
+                .expect("the rote installs");
+        }
+        let save = Snapshot::capture(&world).expect("between ticks");
+        let wary = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+        let mut runner = with_doubt(&wary, home, doubt);
+        let mut feed = Vec::new();
+        while runner.world().marks().is_empty() {
+            play(&mut runner, 1, &mut feed);
+        }
+        // The mark is read from the next beat, and a direct shot lands on the
+        // beat it is fired.
+        play(&mut runner, 1, &mut feed);
+        let marked = unit_hp(runner.world(), raider);
+        play(&mut runner, 60, &mut feed);
+        let alive = runner.world().units().row_of(raider).is_ok();
+        let unharmed = alive && unit_hp(runner.world(), raider) == marked;
+        assert_eq!(unharmed, holds, "in doubt: {doubt}: {feed:?}");
+        assert!(
+            fired_by(&feed, b).is_empty(),
+            "the second Sentry never fires: {feed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_card_that_acts_on_an_unconfirmed_contact_is_never_stored() {
+    let (runner, _, a, _) = marking_pair(true);
+    let home = home_of(runner.world(), a);
+    let machine = pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry);
+    for act in [Act::Fire(pharmakos_sim::rote::Shot::RAW), Act::Mark] {
+        let card = Card {
+            when: Reading::UnconfirmedInRange,
+            act,
+        };
+        let mut world = runner.world().clone();
+        assert_eq!(
+            world.install_rote(home, machine, &[card]),
+            Err(pharmakos_sim::rote::RoteRefusal::ObeysTheUnconfirmed)
+        );
+        assert_eq!(
+            world.state_hash(),
+            runner.world().state_hash(),
+            "a refused install writes nothing"
+        );
+        // A save that holds one is refused too.
+        let mut save = Snapshot::capture(runner.world()).expect("between ticks");
+        save.rote_reading[0] = Reading::UnconfirmedInRange.id();
+        save.rote_act[0] = act.id();
+        assert!(resumed(&save).is_err(), "{act:?}");
+        save.rote_act[0] = Act::HoldFire.id();
+        assert!(resumed(&save).is_ok());
+    }
+}

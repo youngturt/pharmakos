@@ -26,10 +26,10 @@
       "beginner": "The core is where the seat begins, and it cannot be taken apart."
     }
   ],
-  "report_hash": "NnlP1qLJ5jE=",
+  "report_hash": "jDjXuAL+x9g=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "VkYL9/W6cs4=",
-  "verifier_version": "0.1.0-s4.14",
+  "verifier_version": "0.1.0-s4.15",
   "size_units": 2,
   "size_budget": 128
 }

@@ -155,6 +155,10 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
                         "a contact that has not answered its challenge stands in its Stake's holding"
                     )
                 },
+                Choice::new(
+                    r#"{"unconfirmed_in_range":{}}"#,
+                    "a contact only Stakes in doubt marked is within its reach, in any direction"
+                ),
             ]
         }
     );

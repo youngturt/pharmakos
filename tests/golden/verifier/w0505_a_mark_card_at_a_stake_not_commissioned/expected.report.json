@@ -24,13 +24,13 @@
         "/declarative/route/0/interface/beacon/beacon_id"
       ],
       "message": "this rote's cards from card 1 on that need `b_01` to be Commissioned (1 in all) are skipped by the Sentries there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
-      "beginner": "Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
+      "beginner": "Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
     }
   ],
-  "report_hash": "X+ErdpjbqVk=",
+  "report_hash": "pLNPx1NctuI=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "hxVxJLdUsFI=",
-  "verifier_version": "0.1.0-s4.14",
+  "verifier_version": "0.1.0-s4.15",
   "size_units": 3,
   "size_budget": 128
 }

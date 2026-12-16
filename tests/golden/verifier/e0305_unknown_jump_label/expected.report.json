@@ -9,10 +9,10 @@
       "beginner": "There is no step by that name to jump to."
     }
   ],
-  "report_hash": "WiSDdPsekY8=",
+  "report_hash": "2TGIA3qThq4=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "1G1d1brwA0I=",
-  "verifier_version": "0.1.0-s4.14",
+  "verifier_version": "0.1.0-s4.15",
   "size_units": 1,
   "size_budget": 128
 }

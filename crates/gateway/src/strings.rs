@@ -537,6 +537,10 @@ pub const READING_UNANSWERED_IN_REACH: &str = "unanswered motion in reach";
 /// alg).
 pub const READING_STRANGER_IN_HOLDING: &str = "a stranger in the holding";
 
+/// The reading `unconfirmed_in_range`, in the player's words (M6): no gun
+/// fires on one, so no fire line says it.
+pub const READING_UNCONFIRMED_IN_RANGE: &str = "an unconfirmed contact in range";
+
 /// A card's reading, from the id a `fired_on_card` value carries in bits
 /// 24-31 (`pharmakos_sim::rote::Reading::id`), which the sim writes on every
 /// line; an id this build does not name, 0 among them, is said as the code
@@ -556,6 +560,7 @@ pub fn reading_words(reading: i64) -> String {
         Some(Reading::MotionInReach) => String::from(READING_MOTION_IN_REACH),
         Some(Reading::UnansweredInReach) => String::from(READING_UNANSWERED_IN_REACH),
         Some(Reading::StrangerInHolding) => String::from(READING_STRANGER_IN_HOLDING),
+        Some(Reading::UnconfirmedInRange) => String::from(READING_UNCONFIRMED_IN_RANGE),
         None => format!("a reading this build does not name (code {reading})"),
     }
 }

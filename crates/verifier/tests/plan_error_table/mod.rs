@@ -90,6 +90,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::TamperNotEnemy => ("TamperNotEnemy", Row::Refused(&["E0529"])),
         PlanError::TamperMachineUnread => ("TamperMachineUnread", Row::Refused(&["E0530"])),
         PlanError::CheckOffTheGun { .. } => ("CheckOffTheGun", Row::Refused(&["E0525"])),
+        PlanError::ObeysTheUnconfirmed { .. } => ("ObeysTheUnconfirmed", Row::Refused(&["E0531"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
             ("RepairThresholdOutOfRange", Row::Refused(&["E0501"]))
@@ -133,7 +134,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
 /// How many variants `PlanError` has: `classify`'s arms. A variant added to
 /// the sim fails `classify` to compile; this count then fails the test until
 /// the variant has its text or its unreachable sample below.
-pub(crate) const VARIANTS: usize = 52;
+pub(crate) const VARIANTS: usize = 53;
 
 /// One instance of each unreachable variant, so its row is asserted.
 pub(crate) fn unreachable_samples() -> Vec<PlanError> {
@@ -226,6 +227,7 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0528_a_strip_beside_another_row",
         "e0529_a_strip_at_a_description",
         "e0530_a_whole_strip_naming_a_machine",
+        "e0531_a_card_that_fires_on_an_unconfirmed_contact",
         "e0101_a_strip_without_its_machine",
         "e0018_a_study_line_this_build_does_not_name",
     ]
@@ -323,6 +325,10 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             machine: String::new(),
             check: "x",
         },
+        PlanError::ObeysTheUnconfirmed {
+            machine: String::new(),
+            act: "x",
+        },
         PlanError::AreaInsideOut,
         PlanError::RepairThresholdOutOfRange { found: 0 },
         PlanError::WallWithoutBox,
@@ -406,6 +412,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::TamperNotAlone
         | PlanError::TamperNotEnemy
         | PlanError::TamperMachineUnread
+        | PlanError::ObeysTheUnconfirmed { .. }
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

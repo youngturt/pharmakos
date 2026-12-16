@@ -96,6 +96,7 @@ fn cards(rote: &Json) -> Vec<Card> {
                 "answered" => Reading::Answered,
                 "marked_in_range" => Reading::MarkedInRange,
                 "stranger_in_holding" => Reading::StrangerInHolding,
+                "unconfirmed_in_range" => Reading::UnconfirmedInRange,
                 other => panic!("a reading this test does not know: {other}"),
             },
             act: match only_key(card.get("act")) {

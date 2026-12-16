@@ -26,10 +26,10 @@
       "beginner": "A Stake can be vouched for only once the Ledger has entered it, at the end of a round. Vouch for this one in a later round."
     }
   ],
-  "report_hash": "LXJnetBQQbQ=",
+  "report_hash": "Y/YqDX0emTg=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "3EX7C3C9S/A=",
-  "verifier_version": "0.1.0-s4.14",
+  "verifier_version": "0.1.0-s4.15",
   "size_units": 2,
   "size_budget": 128
 }
