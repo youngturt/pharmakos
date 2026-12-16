@@ -166,8 +166,9 @@ passes; "challenge, then fire" is right where friends work.
 
 **Commissioned.** The Stake is on the seat's network. A machine there may post a contact it has
 challenged without an answer as a mark, and may act on other Stakes' marks: a Sentry may fire on
-a marked contact inside its gun's range and outside its own arc. *Earned* by a commission press on
-a Stake vouched by hand, which puts the Stake on the seat's roll (section 8). *In force* while
+a marked contact inside its gun's range and outside its own arc. A machine marks only what its own
+sensor finds, and a contact only Stakes in doubt marked does not count (section 21). *Earned* by a commission
+press on a Stake vouched by hand, which puts the Stake on the seat's roll (section 8). *In force* while
 Vouched is in force there and whole cable joins the Stake to at least one other Stake where
 Commissioned is in force. A Commissioned Stake joined to nobody works as Vouched until it is
 joined, and the Ledger warns of it before the Push. *The decision:* which Stakes are worth a

@@ -23,6 +23,13 @@ section collects what lands, and the next tag's own pull request renames it to t
   there finds a gun running other than what you installed, that Stake stops studying and loses the
   proof it had not yet secured. Scanning it by hand mends every stripped gun, ends the doubt and
   tells you what was found. It takes 2 s longer for each gun it has to mend.
+- **No gun fires on a doubtful Stake's word alone** (decisions-log item 342). While a Stake is in
+  doubt, the contacts it marks for your network are unconfirmed: no gun fires on its word alone,
+  its own guns included, until a Stake not in doubt marks the same contact or your commander scans
+  the doubtful one. Every gun still fires on what its own sensor finds. A rote can read an
+  unconfirmed contact, and may only hold its fire on one (`unconfirmed_in_range`; `E0531`).
+- **A machine marks only what its own sensor finds** (decisions-log item 342). A card that marks a
+  contact because another Stake marked it is refused (`E0531`); no shipped rote had one.
 - **A beacon no longer flickers on a short grid as its own guns arm** (decisions-log item 340). A
   dark beacon relights, on spare power or by a raised priority, only where the grid also carries its
   guns once they arm. So raising a beacon can darken a lower one to make room for its guns even

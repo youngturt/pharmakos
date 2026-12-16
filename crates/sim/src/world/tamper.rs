@@ -130,6 +130,36 @@ impl World {
         }
     }
 
+    /// Put `beacon` in doubt, as a mark against it does, its benches' loose
+    /// proof and the Push's clean book with it, and tell nobody: `false` when
+    /// it is no live Stake of a seat's.
+    ///
+    /// Fixture API: a Stake falls in doubt by a mark against it, a hand seen
+    /// at work or its Proving House's log.
+    pub fn doubt_directly(&mut self, beacon: BeaconId) -> bool {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return false;
+        };
+        if self.standing_stake(row.index()).is_none() {
+            return false;
+        }
+        let owner = self.seat_of_beacon(beacon);
+        self.put_in_doubt(owner, beacon, row.index());
+        true
+    }
+
+    /// What a mark against the Stake `beacon` of `owner`'s changes: it is in
+    /// doubt, its benches' loose proof is void, and the Push's book is marked,
+    /// since the owner's scan may end the doubt before this tick's study pass
+    /// reads it.
+    fn put_in_doubt(&mut self, owner: SeatId, beacon: BeaconId, row: usize) {
+        if let Some(slot) = self.beacons.in_doubt_mut().get_mut(row) {
+            *slot = true;
+        }
+        self.study.void_loose(beacon.raw());
+        self.study.mark_book(owner.raw(), beacon.raw());
+    }
+
     /// Strip the Stake `beacon` directly, as a commander's finished work
     /// does, telling no line: `false` for a beacon with no live row.
     ///
@@ -449,16 +479,10 @@ impl World {
         ))
     }
 
-    /// Put the Stake `beacon` of `owner`'s in doubt for `mark`, made at `at`:
-    /// its benches' loose proof is void, the Push's book is marked, since the
-    /// owner's scan may end the doubt before this tick's study pass reads it,
-    /// and its seat is told.
+    /// Put the Stake `beacon` of `owner`'s in doubt for `mark`, made at `at`
+    /// ([`World::put_in_doubt`]), and tell its seat.
     fn mark(&mut self, owner: SeatId, beacon: BeaconId, row: usize, mark: Mark, at: [Fx; 3]) {
-        if let Some(slot) = self.beacons.in_doubt_mut().get_mut(row) {
-            *slot = true;
-        }
-        self.study.void_loose(beacon.raw());
-        self.study.mark_book(owner.raw(), beacon.raw());
+        self.put_in_doubt(owner, beacon, row);
         let mut emission = Emission::of(EventKind::MarkedAgainst)
             .seat(owner)
             .at(Position::from_array(at))

@@ -229,8 +229,15 @@ impl World {
     ///
     /// Fixture API: a machine posts a mark through a rote's `mark` card.
     pub fn post_mark_directly(&mut self, seat: SeatId, unit: u32, poster: BeaconId) -> bool {
-        self.is_seats_beacon(seat, poster)
-            && self.marks.post(seat, unit, poster, self.tick.raw()) != crate::marks::Posted::Full
+        let is_theirs = self.is_seats_beacon(seat, poster);
+        let beacons = &self.beacons;
+        is_theirs
+            && self
+                .marks
+                .post(seat, unit, poster, self.tick.raw(), |stake| {
+                    beacons.is_in_doubt(stake)
+                })
+                != crate::marks::Posted::Full
     }
 
     /// Write a `cable` Build target on `beacon` between the two Stakes of

@@ -1752,6 +1752,7 @@ fn card_words(
                     reading::Reading::MotionInReach(_) => s::READING_MOTION_IN_REACH,
                     reading::Reading::UnansweredInReach(_) => s::READING_UNANSWERED_IN_REACH,
                     reading::Reading::StrangerInHolding(_) => s::READING_STRANGER_IN_HOLDING,
+                    reading::Reading::UnconfirmedInRange(_) => s::READING_UNCONFIRMED_IN_RANGE,
                 },
                 when_at,
                 // The readings its machine's sensor reads (decisions-log

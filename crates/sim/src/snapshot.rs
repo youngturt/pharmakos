@@ -3416,10 +3416,16 @@ impl Snapshot {
                     return Err(SnapshotError::OutOfRange("rote_act"));
                 }
             }
+            let card = crate::rote::Card { when, act };
+            // M6: a card that marks what the network marked, or fires at an
+            // unconfirmed contact, which no install stores (`E0531`).
+            if card.misuses_a_mark() {
+                return Err(SnapshotError::OutOfRange("rote_act"));
+            }
             rows.push(crate::rote::RoteRow {
                 beacon,
                 kind: *kind,
-                card: crate::rote::Card { when, act },
+                card,
             });
         }
         let mut table = crate::rote::RoteTable::with_room(crate::math::index::row(beacon_limit));

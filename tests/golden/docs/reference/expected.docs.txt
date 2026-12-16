@@ -61,7 +61,7 @@ match serve                 experimental: answer that seat's calls on this proce
 
 ## The playbook vocabulary (gp.v1)
 
-173 messages. A field's name is the one the canonical form writes, which is
+174 messages. A field's name is the one the canonical form writes, which is
 the .proto spelling and not lowerCamelCase. A reserved number is one held on
 purpose: field numbers are added, never renumbered or reused.
 
@@ -536,6 +536,7 @@ gp.v1.Reading
   motion_in_reach              5   gp.v1.MotionInReach
   unanswered_in_reach          6   gp.v1.UnansweredInReach
   stranger_in_holding          7   gp.v1.StrangerInHolding
+  unconfirmed_in_range         8   gp.v1.UnconfirmedInRange
 
 gp.v1.RecycleRow
 
@@ -1014,6 +1015,8 @@ gp.v1.UnansweredInArc
 
 gp.v1.UnansweredInReach
 
+gp.v1.UnconfirmedInRange
+
 gp.v1.VentPick
   rank                         1   gp.v1.FeatureRef.Rank
   coverage                     2   gp.v1.FeatureRef.Coverage
@@ -1244,7 +1247,7 @@ gp.v1.TamperRow.Act
 
 ## Diagnostics
 
-157 codes. A code is language-neutral, append-only and never
+158 codes. A code is language-neutral, append-only and never
 reused; only an ERROR stops a playbook qualifying. `none at the skeleton` names the
 task that owes the emitter, which is honesty about coverage rather than a gap.
 
@@ -1701,6 +1704,10 @@ E0530  ERROR  settings and recycle  raised at: structure
   this `tamper` row strips the whole Stake, at its key-core, and names one machine as well, which is never read.
   Strip the whole Stake, or one machine of it. To strip one machine, pick that act instead.
 
+E0531  ERROR  settings and recycle  raised at: structure
+  a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.
+  A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.
+
 W0501  WARNING  settings and recycle  raised at: none at the skeleton (retired by S2's `dfnd`, which built the threat estimate)
   `seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs the nearest seam no known threat's weapon reaches, and this code is retired and raised by nothing.
   "Safest" digs the nearest seam that no enemy weapon your side sees can reach.
@@ -1719,7 +1726,7 @@ W0504  WARNING  settings and recycle  raised at: semantics
 
 W0505  WARNING  settings and recycle  raised at: semantics
   this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by {machines} there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.
-  Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are.
+  Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are.
 
 W0506  WARNING  settings and recycle  raised at: semantics
   `{id}` may hold no hand vouch when this row runs: the vouch this playbook presses there may come after it or not at all, and a commission there then fails.

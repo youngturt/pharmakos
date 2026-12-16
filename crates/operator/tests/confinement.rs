@@ -102,6 +102,10 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
         "a charge is planted by its carrier",
     ),
     (
+        "doubt_directly",
+        "a Stake falls in doubt by a mark against it",
+    ),
+    (
         "strip_directly",
         "a machine is stripped by a commander's work",
     ),

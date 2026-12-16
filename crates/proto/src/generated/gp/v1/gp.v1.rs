@@ -1073,7 +1073,7 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.Card".into() }fn type_
 /// slice 3, the marks sent to it). One oneof, extended at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Reading {
-    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof="reading::Reading", tags="1, 2, 3, 4, 5, 6, 7, 8")]
     pub reading: ::core::option::Option<reading::Reading>,
 }
 /// Nested message and enum types in `Reading`.
@@ -1102,9 +1102,11 @@ pub mod reading {
         /// machine's challenge. Needs Vouched, as `answered` does.
         #[prost(message, tag="3")]
         UnansweredInArc(super::UnansweredInArc),
-        /// A contact a machine of the seat's network marked, this one among them,
-        /// lies inside this machine's reach, in any direction (S4's slice 3;
-        /// holdfast.md, sections 6 and 12). Needs Commissioned.
+        /// A contact a Stake not in doubt marked for the seat's network, this
+        /// machine's own Stake among them, lies inside this machine's reach, in
+        /// any direction (S4's slice 3; holdfast.md, sections 6 and 12;
+        /// study.md, section 3.7). A card may fire at what it finds and never
+        /// `mark` it (E0531). Needs Commissioned.
         #[prost(message, tag="4")]
         MarkedInRange(super::MarkedInRange),
         /// Something moved inside the machine's reach on this beat, in any
@@ -1125,6 +1127,12 @@ pub mod reading {
         /// and a card may name it only where its seat holds `ARMING`.
         #[prost(message, tag="7")]
         StrangerInHolding(super::StrangerInHolding),
+        /// A contact only Stakes in doubt marked lies inside this machine's reach,
+        /// in any direction (M6; docs/design/study.md, section 3.7). It informs and
+        /// never commands: a card that reads it may only hold its fire. Needs
+        /// Commissioned.
+        #[prost(message, tag="8")]
+        UnconfirmedInRange(super::UnconfirmedInRange),
     }
 }
 impl ::prost::Name for Reading {
@@ -1227,7 +1235,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnansweredInReach".int
 /// True while a marked contact lies inside the machine's weapon range, in
 /// any direction, its arc or not, and its seat sees it: this is how a
 /// Sentry fires outside its own arc (holdfast.md, section 18). `fire` then
-/// takes the nearest such contact.
+/// takes the nearest such contact. A mark counts here only while a Stake that
+/// is not in doubt posted one of the contact, as `UnconfirmedInRange` says.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MarkedInRange {
 }
@@ -1235,6 +1244,26 @@ impl ::prost::Name for MarkedInRange {
 const NAME: &'static str = "MarkedInRange";
 const PACKAGE: &'static str = "gp.v1";
 fn full_name() -> ::prost::alloc::string::String { "gp.v1.MarkedInRange".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.MarkedInRange".into() }}
+/// A marked contact is unconfirmed while every mark of it that reached the
+/// machine's Stake was posted by a Stake in doubt (docs/design/study.md,
+/// section 3.7), the machine's own Stake included: `marked_in_range` does not
+/// find it and the chooser `MARKED_FIRST` does not put it first. It counts
+/// again, at once, when a Stake not in doubt marks it or a commander's scan
+/// ends the doubt. A Stake in doubt keeps its grade, still reads its network's
+/// marks and still fires on what its own sensors find.
+///
+/// True while such a contact lies inside the machine's weapon range, in any
+/// direction, and its seat sees it. The one action a card may take on it is
+/// `hold_fire`. `fire` is refused, since no gun fires on a doubtful Stake's
+/// word alone, and `mark` is refused, since a machine marks only what its own
+/// sensor finds (E0531).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UnconfirmedInRange {
+}
+impl ::prost::Name for UnconfirmedInRange {
+const NAME: &'static str = "UnconfirmedInRange";
+const PACKAGE: &'static str = "gp.v1";
+fn full_name() -> ::prost::alloc::string::String { "gp.v1.UnconfirmedInRange".into() }fn type_url() -> ::prost::alloc::string::String { "/gp.v1.UnconfirmedInRange".into() }}
 /// What a card does: only what its machine has. One oneof, extended at the
 /// end.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1263,7 +1292,10 @@ pub mod card_action {
         #[prost(message, tag="2")]
         HoldFire(super::HoldFire),
         /// Post the contact the reading found as a mark on the seat's network
-        /// (S4's slice 3; see `MarkedInRange`). Needs Commissioned.
+        /// (S4's slice 3; see `MarkedInRange`). Needs Commissioned. A machine
+        /// marks only what its own sensor finds: a card that marks what
+        /// `marked_in_range` or `unconfirmed_in_range` found is refused (E0531),
+        /// since it would pass another Stake's word on as this one's own.
         ///
         /// A mark is a signal, not a shot: `fire` and `hold_fire` settle what the
         /// machine's gun does, `mark` what it signals, and on each beat the first
@@ -1346,8 +1378,8 @@ pub mod fire {
         /// The one nearest the machine's Stake (its beacon). Needs
         /// `TARGET_CHOICE`.
         NearestMyStake = 2,
-        /// A contact the seat's network has marked before one it has not, the
-        /// nearest among each. Needs `TARGET_CHOICE`.
+        /// A contact a Stake not in doubt has marked for the seat's network
+        /// before one none has, the nearest among each. Needs `TARGET_CHOICE`.
         MarkedFirst = 3,
     }
     impl Chooser {

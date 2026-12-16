@@ -1695,7 +1695,9 @@ fn compile_row(
 /// kind of machine that runs none; a rote of no card or of more than
 /// [`crate::rote::MAX_ROTE_CARDS`]; a card without its reading or its
 /// action; a card whose reading its machine's sensor does not read (a
-/// reading of the reach on a machine with an arc; decisions-log item 299);
+/// reading of the reach on a machine with an arc; decisions-log item 299); a
+/// card that marks what the network marked, or fires at an unconfirmed
+/// contact (item 342);
 /// a turn without its tower, with a tower off the map or with a rotation
 /// past three quarter turns.
 fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Result<Row, PlanError> {
@@ -1751,6 +1753,15 @@ fn compile_install(install: &gp::v1::InstallRoteRow, names: &Names<'_>) -> Resul
                 return Err(PlanError::CheckOffTheGun {
                     machine: rote.machine.clone(),
                     check,
+                });
+            }
+            // A machine marks only what its own sensor finds, and an
+            // unconfirmed contact informs and never commands (M6).
+            if card.misuses_a_mark() {
+                return Err(PlanError::MisusesAMark {
+                    machine: rote.machine.clone(),
+                    act: card.act.wire_name(),
+                    reading: card.when.wire_name(),
                 });
             }
             cards.push(card);
@@ -3633,6 +3644,16 @@ pub enum PlanError {
         /// The check, as the playbook's JSON names it.
         check: &'static str,
     },
+    /// A card of a rote marks what the network marked, or fires at an
+    /// unconfirmed contact (M6; [`crate::rote::Card::misuses_a_mark`]).
+    MisusesAMark {
+        /// The rote's machine, as the playbook spells it.
+        machine: String,
+        /// The act, as the playbook's JSON names it.
+        act: &'static str,
+        /// The reading, as the playbook's JSON names it.
+        reading: &'static str,
+    },
     /// A rote holds more cards than a rote may ([`crate::rote::MAX_ROTE_CARDS`]).
     TooManyCards {
         /// What the rote holds.
@@ -3983,6 +4004,16 @@ impl core::fmt::Display for PlanError {
                 "a card of a rote for `{machine}` holds its shot to `{check}`, which its gun \
                  does not fit: clear line is for a gun whose shot does not burst, clear blast \
                  for one whose shell does"
+            ),
+            PlanError::MisusesAMark {
+                machine,
+                act,
+                reading,
+            } => write!(
+                f,
+                "a card of a rote for `{machine}` acts with `{act}` on `{reading}`: a machine \
+                 marks only what its own sensor finds, and fires at nothing that only Stakes in \
+                 doubt marked"
             ),
             PlanError::TooManyCards { found, limit } => {
                 write!(f, "a rote holds {found} cards; the ceiling is {limit}")

@@ -752,6 +752,16 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                    that act instead.",
     },
     Text {
+        code: "E0531",
+        message: "a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks \
+                  only what its own sensor finds, and fires at nothing that only Stakes in doubt \
+                  marked.",
+        beginner: "A machine marks only what it found for itself, so no card marks a contact \
+                   because another Stake did. A contact is unconfirmed while only Stakes in doubt \
+                   have marked it, and a card may only hold its fire on one. It counts again once \
+                   a Stake not in doubt marks it, or your commander scans the doubtful one.",
+    },
+    Text {
         code: "W0501",
         message: "`seam_choice` SAFEST read as NEAREST until S2's threat estimate landed; it digs \
                   the nearest seam no known threat's weapon reaches, and this code is retired \
@@ -789,7 +799,7 @@ pub const VERIFIER_STRINGS: &[Text] = &[
                   ({count} in all) are skipped by {machines} there while it is not on the \
                   roll and joined by whole cable to another Stake on the roll, and it may not \
                   be when this row runs; they read on down the list.",
-        beginner: "Cards that mark, or fire on a mark, work only at a Stake on your roll that a \
+        beginner: "Cards that mark, or read a mark, work only at a Stake on your roll that a \
                    whole cable joins to another. Commission the Stake and cable it, or leave \
                    those cards to Stakes that are.",
     },
@@ -1586,6 +1596,14 @@ pub const FIX_DROP_WALL_BOX: &str = "Leave the box out";
 
 /// `E0522`'s fix: the same reading on the machine's own sensor.
 pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's sensor";
+
+/// `E0531`'s Fix for a card that fires at an unconfirmed contact (M6's
+/// `tamp1m`).
+pub const FIX_HOLD_FIRE_ON_IT: &str = "Hold fire on it instead";
+
+/// `E0531`'s Fix for a card that marks what the network marked.
+pub const FIX_MARK_WHAT_ITS_SENSOR_FINDS: &str =
+    "Mark a contact that did not answer this machine instead";
 
 /// `E0525`'s fix: the check the card's gun fits.
 pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";

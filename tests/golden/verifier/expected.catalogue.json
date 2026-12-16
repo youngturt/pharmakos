@@ -904,6 +904,14 @@
     "beginner": "Strip the whole Stake, or one machine of it. To strip one machine, pick that act instead."
   },
   {
+    "code": "E0531",
+    "family": "settings and recycle",
+    "severity": "ERROR",
+    "emitter": "structure",
+    "message": "a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.",
+    "beginner": "A machine marks only what it found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one."
+  },
+  {
     "code": "W0501",
     "family": "settings and recycle",
     "severity": "WARNING",
@@ -941,7 +949,7 @@
     "severity": "WARNING",
     "emitter": "semantics",
     "message": "this rote's cards from card {first} on that need `{id}` to be Commissioned ({count} in all) are skipped by {machines} there while it is not on the roll and joined by whole cable to another Stake on the roll, and it may not be when this row runs; they read on down the list.",
-    "beginner": "Cards that mark, or fire on a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
+    "beginner": "Cards that mark, or read a mark, work only at a Stake on your roll that a whole cable joins to another. Commission the Stake and cable it, or leave those cards to Stakes that are."
   },
   {
     "code": "W0506",

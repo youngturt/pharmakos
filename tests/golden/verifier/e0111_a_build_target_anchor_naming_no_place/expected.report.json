@@ -23,10 +23,10 @@
       "beginner": "One of the choices here has been left blank."
     }
   ],
-  "report_hash": "hZPrrrgM/QI=",
+  "report_hash": "N7bmJdiIkCc=",
   "rules_hash": "rI7kDv0JZIw=",
   "plan_fingerprint": "MAqP7NUjCnM=",
-  "verifier_version": "0.1.0-s4.14",
+  "verifier_version": "0.1.0-s4.15",
   "size_units": 2,
   "size_budget": 128
 }

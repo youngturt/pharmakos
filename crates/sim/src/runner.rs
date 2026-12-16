@@ -1542,6 +1542,9 @@ pub enum LayoutMachine {
     /// A card of the rote holds its shot to a check its machine's gun does
     /// not fit (M5; `E0525`).
     CheckOffTheGun,
+    /// A card of the rote marks what the network marked, or fires at an
+    /// unconfirmed contact (M6; `E0531`).
+    MisusesAMark,
 }
 
 impl LayoutMachine {
@@ -1561,6 +1564,9 @@ impl LayoutMachine {
             LayoutMachine::RoteRoom => "the rote table has no room left for it",
             LayoutMachine::CheckOffTheGun => {
                 "a card holds its shot to a check its machine's gun does not fit"
+            }
+            LayoutMachine::MisusesAMark => {
+                "a card marks what the network marked, or fires at an unconfirmed contact"
             }
         }
     }

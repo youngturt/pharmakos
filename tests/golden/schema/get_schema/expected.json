@@ -4215,6 +4215,9 @@
         },
         "stranger_in_holding": {
           "$ref": "#/$defs/StrangerInHolding"
+        },
+        "unconfirmed_in_range": {
+          "$ref": "#/$defs/UnconfirmedInRange"
         }
       },
       "allOf": [
@@ -4269,6 +4272,14 @@
         {
           "not": {
             "required": [
+              "motion_in_arc",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "answered",
               "unanswered_in_arc"
             ]
@@ -4309,6 +4320,14 @@
         {
           "not": {
             "required": [
+              "answered",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_arc",
               "marked_in_range"
             ]
@@ -4341,6 +4360,14 @@
         {
           "not": {
             "required": [
+              "unanswered_in_arc",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "marked_in_range",
               "motion_in_reach"
             ]
@@ -4365,6 +4392,14 @@
         {
           "not": {
             "required": [
+              "marked_in_range",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "motion_in_reach",
               "unanswered_in_reach"
             ]
@@ -4381,8 +4416,32 @@
         {
           "not": {
             "required": [
+              "motion_in_reach",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
               "unanswered_in_reach",
               "stranger_in_holding"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "unanswered_in_reach",
+              "unconfirmed_in_range"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "stranger_in_holding",
+              "unconfirmed_in_range"
             ]
           }
         }
@@ -4759,6 +4818,12 @@
     "UnansweredInReach": {
       "type": "object",
       "description": "gp.v1.UnansweredInReach",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "UnconfirmedInRange": {
+      "type": "object",
+      "description": "gp.v1.UnconfirmedInRange",
       "additionalProperties": false,
       "properties": {}
     },

@@ -65,8 +65,10 @@ pub enum Reading {
     /// Something moved inside the arc on this beat and has run its
     /// challenge's time without answering (needs Vouched).
     UnansweredInArc,
-    /// A contact a machine of the seat's network marked lies inside the
-    /// machine's reach, in any direction (needs Commissioned; S4's slice 3).
+    /// A contact a Stake not in doubt marked for the seat's network lies
+    /// inside the machine's reach, in any direction (needs Commissioned; S4's
+    /// slice 3, and M6's `study.md` section 3.7). A card may fire at what it
+    /// finds and never mark it ([`Card::misuses_a_mark`]).
     MarkedInRange,
     /// Something moved inside the reach of a gun with no arc on this beat:
     /// [`Reading::MotionInArc`]'s twin (decisions-log item 299 (3)).
@@ -80,6 +82,11 @@ pub enum Reading {
     /// sensor's cover, moving or not (needs Vouched, and the arming alg; M5,
     /// `study.md` section 3.1). Every sensor reads it: it is its own twin.
     StrangerInHolding,
+    /// A contact only Stakes in doubt marked lies inside the machine's reach,
+    /// in any direction (needs Commissioned; M6, `study.md` section 3.7). It
+    /// informs and never commands: no card fires at what it finds or marks it
+    /// ([`Card::misuses_a_mark`]). Every sensor reads it.
+    UnconfirmedInRange,
 }
 
 impl Reading {
@@ -94,6 +101,7 @@ impl Reading {
             Reading::MotionInReach => 5,
             Reading::UnansweredInReach => 6,
             Reading::StrangerInHolding => 7,
+            Reading::UnconfirmedInRange => 8,
         }
     }
 
@@ -106,7 +114,9 @@ impl Reading {
             | Reading::UnansweredInArc
             | Reading::UnansweredInReach
             | Reading::StrangerInHolding => crate::holdfast::Grade::Vouched,
-            Reading::MarkedInRange => crate::holdfast::Grade::Commissioned,
+            Reading::MarkedInRange | Reading::UnconfirmedInRange => {
+                crate::holdfast::Grade::Commissioned
+            }
         }
     }
 
@@ -124,11 +134,15 @@ impl Reading {
     }
 
     /// Whether the reading reads the motion sensor's cover: its arc on a
-    /// machine with one, its reach on a gun with none. `answered` and
-    /// `marked_in_range` read every machine's sensor.
+    /// machine with one, its reach on a gun with none. `answered`,
+    /// `marked_in_range` and `unconfirmed_in_range` read every machine's
+    /// sensor.
     #[must_use]
     pub const fn reads_the_cover(self) -> bool {
-        !matches!(self, Reading::Answered | Reading::MarkedInRange)
+        !matches!(
+            self,
+            Reading::Answered | Reading::MarkedInRange | Reading::UnconfirmedInRange
+        )
     }
 
     /// The reading's name on the wire (`gp.v1.Reading`'s JSON arm).
@@ -142,6 +156,7 @@ impl Reading {
             Reading::MotionInReach => "motion_in_reach",
             Reading::UnansweredInReach => "unanswered_in_reach",
             Reading::StrangerInHolding => "stranger_in_holding",
+            Reading::UnconfirmedInRange => "unconfirmed_in_range",
         }
     }
 
@@ -158,6 +173,7 @@ impl Reading {
             Reading::Answered => Reading::Answered,
             Reading::MarkedInRange => Reading::MarkedInRange,
             Reading::StrangerInHolding => Reading::StrangerInHolding,
+            Reading::UnconfirmedInRange => Reading::UnconfirmedInRange,
         }
     }
 
@@ -185,6 +201,7 @@ impl Reading {
             5 => Some(Reading::MotionInReach),
             6 => Some(Reading::UnansweredInReach),
             7 => Some(Reading::StrangerInHolding),
+            8 => Some(Reading::UnconfirmedInRange),
             _ => None,
         }
     }
@@ -200,7 +217,8 @@ impl Reading {
             | Reading::UnansweredInArc
             | Reading::MarkedInRange
             | Reading::MotionInReach
-            | Reading::UnansweredInReach => None,
+            | Reading::UnansweredInReach
+            | Reading::UnconfirmedInRange => None,
         }
     }
 }
@@ -290,7 +308,8 @@ pub enum Chooser {
     FurthestFromOwn,
     /// The one nearest the machine's Stake (its beacon).
     NearestMyStake,
-    /// A contact the seat's network has marked before one it has not.
+    /// A contact a Stake not in doubt has marked for the seat's network
+    /// before one none has.
     MarkedFirst,
 }
 
@@ -455,6 +474,16 @@ impl Act {
     #[must_use]
     pub const fn signals(self) -> bool {
         matches!(self, Act::Mark)
+    }
+
+    /// The action's name on the wire (`gp.v1.CardAction`'s JSON arm).
+    #[must_use]
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Act::Fire(_) => "fire",
+            Act::HoldFire => "hold_fire",
+            Act::Mark => "mark",
+        }
     }
 
     /// The action an id names, or `None` for one this build does not define.
@@ -844,6 +873,32 @@ impl Algs {
 }
 
 impl Card {
+    /// Whether the card acts on a mark as no card may (M6, `study.md` section
+    /// 3.7): it marks what its machine read off the network, which would pass
+    /// another Stake's word on as this one's own and keep the mark alive with
+    /// nobody looking; or it fires at an unconfirmed contact. Such a card is
+    /// refused wherever a rote is taken: at the seal (`E0531`), in a layout
+    /// and in a save.
+    #[must_use]
+    pub const fn misuses_a_mark(self) -> bool {
+        match self.when {
+            Reading::UnconfirmedInRange => match self.act {
+                Act::Fire(_) | Act::Mark => true,
+                Act::HoldFire => false,
+            },
+            Reading::MarkedInRange => match self.act {
+                Act::Mark => true,
+                Act::Fire(_) | Act::HoldFire => false,
+            },
+            Reading::MotionInArc
+            | Reading::Answered
+            | Reading::UnansweredInArc
+            | Reading::MotionInReach
+            | Reading::UnansweredInReach
+            | Reading::StrangerInHolding => false,
+        }
+    }
+
     /// The algs the card names: arming for `stranger_in_holding`, and for a
     /// fire card its check's and its chooser's (`study.md` section 3.1).
     #[must_use]
@@ -943,6 +998,7 @@ pub const fn reading_of(reading: pharmakos_proto::gp::v1::reading::Reading) -> R
         Wire::MotionInReach(_) => Reading::MotionInReach,
         Wire::UnansweredInReach(_) => Reading::UnansweredInReach,
         Wire::StrangerInHolding(_) => Reading::StrangerInHolding,
+        Wire::UnconfirmedInRange(_) => Reading::UnconfirmedInRange,
     }
 }
 
@@ -1074,6 +1130,10 @@ pub enum RoteRefusal {
     /// A card holds its shot to a check its machine's gun does not fit
     /// ([`Check::fits`]; `E0525`), which the compile refuses too.
     CheckOffTheGun,
+    /// A card marks what the network marked, or fires at an unconfirmed
+    /// contact ([`Card::misuses_a_mark`]; `E0531`), which the compile refuses
+    /// too.
+    MisusesAMark,
     /// The table has no room left, which its reservation rules out.
     NoRoom,
 }
@@ -1329,6 +1389,8 @@ mod tests {
             Wire::MarkedInRange(gp::MarkedInRange {}),
             Wire::MotionInReach(gp::MotionInReach {}),
             Wire::UnansweredInReach(gp::UnansweredInReach {}),
+            Wire::StrangerInHolding(gp::StrangerInHolding {}),
+            Wire::UnconfirmedInRange(gp::UnconfirmedInRange {}),
         ];
         for reading in readings {
             assert!(
@@ -1414,6 +1476,7 @@ mod tests {
             for shared in [
                 Wire::Answered(gp::Answered {}),
                 Wire::MarkedInRange(gp::MarkedInRange {}),
+                Wire::UnconfirmedInRange(gp::UnconfirmedInRange {}),
             ] {
                 assert_eq!(off_the_sensor(machine, shared), None, "{machine:?}");
             }
@@ -1504,11 +1567,38 @@ mod tests {
             Reading::MarkedInRange,
             Reading::MotionInReach,
             Reading::UnansweredInReach,
+            Reading::UnconfirmedInRange,
         ] {
             for act in [Act::Fire(Shot::RAW), Act::HoldFire, Act::Mark] {
                 assert_eq!(Card { when, act }.algs(), Algs::NONE);
             }
         }
+    }
+
+    /// A machine marks only what its own sensor finds, and an unconfirmed
+    /// contact informs and never commands: the one card that may read one
+    /// holds its fire (M6, `study.md` section 3.7).
+    #[test]
+    fn no_card_marks_a_mark_and_only_a_hold_reads_an_unconfirmed_contact() {
+        let acts = [Act::Fire(Shot::RAW), Act::HoldFire, Act::Mark];
+        for when in (1..=u8::MAX).map_while(Reading::from_id) {
+            for act in acts {
+                assert_eq!(
+                    Card { when, act }.misuses_a_mark(),
+                    match when {
+                        Reading::UnconfirmedInRange => act != Act::HoldFire,
+                        Reading::MarkedInRange => act == Act::Mark,
+                        _ => false,
+                    },
+                    "{when:?} {act:?}"
+                );
+            }
+        }
+        assert_eq!(
+            acts.map(Act::wire_name),
+            ["fire", "hold_fire", "mark"],
+            "the acts by their JSON names"
+        );
     }
 
     /// The alg arm (M5, `study.md` section 3.1): a card naming an alg runs

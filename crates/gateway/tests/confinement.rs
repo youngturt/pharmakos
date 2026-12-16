@@ -213,6 +213,10 @@ const SIM_FIXTURES: &[(&str, &str)] = &[
     ),
     ("post_mark_directly", "a mark is passed over a live link"),
     ("press_directly", "a Stake is pressed on site, by a visit"),
+    (
+        "doubt_directly",
+        "a Stake falls in doubt by a mark against it",
+    ),
     ("scan_directly", "a Stake is scanned on site, by a visit"),
     ("set_kin_tag_directly", "a machine's mark is its beacon's"),
 ];

@@ -25,8 +25,12 @@ use crate::reserved::Reserved;
 use crate::tables::{BeaconId, SeatId};
 
 /// The most marks one seat holds at once: a technical bound, so the table is
-/// reserved once and a mark posted inside a tick allocates nothing. A seat at
-/// its room posts no new mark until one lapses, and each refusal is counted
+/// reserved once and a mark posted inside a tick allocates nothing. At its
+/// room, a Stake not in doubt that marks a contact takes the place of the
+/// seat's oldest mark of it by a Stake in doubt, or else of the seat's oldest
+/// mark of any contact by one, so a doubtful word never keeps a trusted one
+/// out (M6; decisions-log item 342); any other new mark is refused until one
+/// lapses. Each mark refused or displaced is counted
 /// ([`MarkTable::refused`]), never hashed.
 ///
 /// PLACEHOLDER: marks a seat holds at once, 16 — owner, at S4's stage demo.
@@ -63,7 +67,7 @@ pub enum Posted {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MarkTable {
     rows: Reserved<MarkRow>,
-    /// Marks refused for room, counted and never hashed or saved.
+    /// Marks refused or displaced for room, counted and never hashed or saved.
     refused: u64,
 }
 
@@ -99,8 +103,8 @@ impl MarkTable {
         self.rows.is_empty()
     }
 
-    /// How many marks were refused for room since the world was built or
-    /// restored. Never hashed.
+    /// How many marks were refused or displaced for room since the world was
+    /// built or restored. Never hashed.
     #[must_use]
     pub const fn refused(&self) -> u64 {
         self.refused
@@ -108,8 +112,16 @@ impl MarkTable {
 
     /// `seat`'s machine at `poster` marks the unit `unit` on beat `tick`.
     /// A mark the Stake already holds is only marked again: its first beat,
-    /// from which it is read, never moves.
-    pub fn post(&mut self, seat: SeatId, unit: u32, poster: BeaconId, tick: u32) -> Posted {
+    /// from which it is read, never moves. `doubted` says whether a Stake is
+    /// in doubt, for a seat at its room ([`MARKS_PER_SEAT`]).
+    pub fn post(
+        &mut self,
+        seat: SeatId,
+        unit: u32,
+        poster: BeaconId,
+        tick: u32,
+        doubted: impl Fn(BeaconId) -> bool,
+    ) -> Posted {
         if let Some(row) = self
             .rows
             .iter_mut()
@@ -128,7 +140,21 @@ impl MarkTable {
             .is_none_or(|held| held >= MARKS_PER_SEAT)
         {
             self.refused = self.refused.saturating_add(1);
-            return Posted::Full;
+            // The rows stand in the order first posted, so the first found is
+            // the oldest.
+            let doubtful = |row: &MarkRow| row.seat == seat.raw() && doubted(row.poster);
+            let displaced = if doubted(poster) {
+                None
+            } else {
+                self.rows
+                    .iter()
+                    .position(|row| row.unit == unit && doubtful(row))
+                    .or_else(|| self.rows.iter().position(doubtful))
+            };
+            let Some(displaced) = displaced else {
+                return Posted::Full;
+            };
+            self.rows.remove(displaced);
         }
         self.rows.push(MarkRow {
             seat: seat.raw(),
@@ -206,10 +232,10 @@ mod tests {
         let seat = SeatId::new(0);
         let a = BeaconId::new(1);
         let b = BeaconId::new(2);
-        assert_eq!(table.post(seat, 7, b, 10), Posted::New);
-        assert_eq!(table.post(seat, 7, b, 12), Posted::Again);
+        assert_eq!(table.post(seat, 7, b, 10, |_| false), Posted::New);
+        assert_eq!(table.post(seat, 7, b, 12, |_| false), Posted::Again);
         assert_eq!(
-            table.post(seat, 7, a, 12),
+            table.post(seat, 7, a, 12, |_| false),
             Posted::New,
             "another Stake's mark of the same contact is its own"
         );
@@ -221,7 +247,7 @@ mod tests {
                 .map(|row| (row.posted, row.seen, row.poster)),
             Some((10, 12, b))
         );
-        assert_eq!(table.post(SeatId::new(1), 7, a, 12), Posted::New);
+        assert_eq!(table.post(SeatId::new(1), 7, a, 12, |_| false), Posted::New);
     }
 
     #[test]
@@ -229,17 +255,63 @@ mod tests {
         let mut table = MarkTable::with_room(2);
         let seat = SeatId::new(0);
         for unit in 0..MARKS_PER_SEAT {
-            assert_eq!(table.post(seat, unit, BeaconId::new(1), 1), Posted::New);
+            assert_eq!(
+                table.post(seat, unit, BeaconId::new(1), 1, |_| false),
+                Posted::New
+            );
         }
         assert_eq!(
-            table.post(seat, MARKS_PER_SEAT, BeaconId::new(1), 1),
+            table.post(seat, MARKS_PER_SEAT, BeaconId::new(1), 1, |_| false),
             Posted::Full
         );
         assert_eq!(table.refused(), 1);
         assert_eq!(
-            table.post(SeatId::new(1), 0, BeaconId::new(1), 1),
+            table.post(SeatId::new(1), 0, BeaconId::new(1), 1, |_| false),
             Posted::New,
             "one seat's room never fills another's"
+        );
+    }
+
+    /// At a seat's room, a Stake not in doubt takes the place of the oldest
+    /// mark by one in doubt; a Stake in doubt takes nobody's, and neither
+    /// takes another seat's.
+    #[test]
+    fn a_doubtful_mark_gives_its_room_to_a_trusted_one() {
+        let seat = SeatId::new(0);
+        let (trusted, wary) = (BeaconId::new(1), BeaconId::new(2));
+        let doubted = |stake| stake == wary;
+        let mut table = MarkTable::with_room(2);
+        assert_eq!(table.post(SeatId::new(1), 9, wary, 1, doubted), Posted::New);
+        assert_eq!(table.post(seat, 0, trusted, 1, doubted), Posted::New);
+        for unit in 1..MARKS_PER_SEAT {
+            assert_eq!(table.post(seat, unit, wary, 1, doubted), Posted::New);
+        }
+        assert_eq!(table.post(seat, 99, wary, 2, doubted), Posted::Full);
+        assert_eq!(table.refused(), 1);
+        assert_eq!(table.post(seat, 5, trusted, 2, doubted), Posted::New);
+        assert_eq!(table.post(seat, 98, trusted, 2, doubted), Posted::New);
+        assert_eq!(table.refused(), 3, "each mark displaced is counted");
+        let held: Vec<(u32, BeaconId)> = table
+            .rows()
+            .iter()
+            .filter(|row| row.seat == seat.raw())
+            .map(|row| (row.unit, row.poster))
+            .collect();
+        assert_eq!(held.len(), usize::try_from(MARKS_PER_SEAT).unwrap_or(0));
+        assert_eq!(held.first(), Some(&(0, trusted)));
+        assert!(
+            !held.contains(&(5, wary)),
+            "the doubtful mark of the same contact goes first"
+        );
+        assert_eq!(
+            held.get(1),
+            Some(&(2, wary)),
+            "then the oldest, which was unit 1's"
+        );
+        assert!(held.ends_with(&[(5, trusted), (98, trusted)]), "{held:?}");
+        assert!(
+            table.rows().iter().any(|row| row.seat == 1),
+            "the other seat's mark stands"
         );
     }
 
@@ -247,15 +319,15 @@ mod tests {
     fn a_mark_lapses_after_its_time_or_with_its_contact() {
         let mut table = MarkTable::with_room(1);
         let seat = SeatId::new(0);
-        table.post(seat, 1, BeaconId::new(1), 10);
-        table.post(seat, 2, BeaconId::new(1), 10);
+        table.post(seat, 1, BeaconId::new(1), 10, |_| false);
+        table.post(seat, 2, BeaconId::new(1), 10, |_| false);
         table.lapse(14, 5, |_| true, |_, _| true);
         assert_eq!(table.rows().len(), 2, "still within its time");
         table.lapse(14, 5, |unit| unit != 2, |_, _| true);
         assert_eq!(table.rows().len(), 1, "its contact gone");
         table.lapse(14, 5, |_| true, |_, _| false);
         assert!(table.rows().is_empty(), "its Stake gone");
-        table.post(seat, 1, BeaconId::new(1), 10);
+        table.post(seat, 1, BeaconId::new(1), 10, |_| false);
         table.lapse(15, 5, |_| true, |_, _| true);
         assert!(table.rows().is_empty(), "unmarked for its whole time");
     }

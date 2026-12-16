@@ -226,6 +226,17 @@ pub fn plan_refusal(error: &pharmakos_sim::interpreter::PlanError) -> Said {
             quoted(machine),
             *check
         ),
+        E::MisusesAMark {
+            machine,
+            act,
+            reading,
+        } => said!(
+            "a card of a rote for `{}` acts with `{}` on `{}`: a machine marks only what its own \
+             sensor finds, and fires at nothing that only Stakes in doubt marked",
+            quoted(machine),
+            *act,
+            *reading
+        ),
         E::TooManyCards { found, limit } => {
             said!("a rote holds {} cards; the ceiling is {}", *found, *limit)
         }
