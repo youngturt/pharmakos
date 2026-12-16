@@ -1102,9 +1102,11 @@ pub mod reading {
         /// machine's challenge. Needs Vouched, as `answered` does.
         #[prost(message, tag="3")]
         UnansweredInArc(super::UnansweredInArc),
-        /// A contact a machine of the seat's network marked, this one among them,
-        /// lies inside this machine's reach, in any direction (S4's slice 3;
-        /// holdfast.md, sections 6 and 12). Needs Commissioned.
+        /// A contact a Stake not in doubt marked for the seat's network, this
+        /// machine's own Stake among them, lies inside this machine's reach, in
+        /// any direction (S4's slice 3; holdfast.md, sections 6 and 12;
+        /// study.md, section 3.7). A card may fire at what it finds and never
+        /// `mark` it (E0531). Needs Commissioned.
         #[prost(message, tag="4")]
         MarkedInRange(super::MarkedInRange),
         /// Something moved inside the machine's reach on this beat, in any
@@ -1253,8 +1255,8 @@ fn full_name() -> ::prost::alloc::string::String { "gp.v1.MarkedInRange".into() 
 /// True while such a contact lies inside the machine's weapon range, in any
 /// direction, and its seat sees it. The one action a card may take on it is
 /// `hold_fire`. `fire` is refused, since no gun fires on a doubtful Stake's
-/// word alone, and `mark` is refused, since it would pass that word on as this
-/// Stake's own (E0531).
+/// word alone, and `mark` is refused, since a machine marks only what its own
+/// sensor finds (E0531).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnconfirmedInRange {
 }
@@ -1290,7 +1292,10 @@ pub mod card_action {
         #[prost(message, tag="2")]
         HoldFire(super::HoldFire),
         /// Post the contact the reading found as a mark on the seat's network
-        /// (S4's slice 3; see `MarkedInRange`). Needs Commissioned.
+        /// (S4's slice 3; see `MarkedInRange`). Needs Commissioned. A machine
+        /// marks only what its own sensor finds: a card that marks what
+        /// `marked_in_range` or `unconfirmed_in_range` found is refused (E0531),
+        /// since it would pass another Stake's word on as this one's own.
         ///
         /// A mark is a signal, not a shot: `fire` and `hold_fire` settle what the
         /// machine's gun does, `mark` what it signals, and on each beat the first
@@ -1373,8 +1378,8 @@ pub mod fire {
         /// The one nearest the machine's Stake (its beacon). Needs
         /// `TARGET_CHOICE`.
         NearestMyStake = 2,
-        /// A contact the seat's network has marked before one it has not, the
-        /// nearest among each. Needs `TARGET_CHOICE`.
+        /// A contact a Stake not in doubt has marked for the seat's network
+        /// before one none has, the nearest among each. Needs `TARGET_CHOICE`.
         MarkedFirst = 3,
     }
     impl Chooser {

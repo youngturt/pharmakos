@@ -3417,9 +3417,9 @@ impl Snapshot {
                 }
             }
             let card = crate::rote::Card { when, act };
-            // M6: a card that acts on an unconfirmed contact, which no
-            // install stores (`E0531`).
-            if card.obeys_the_unconfirmed() {
+            // M6: a card that marks what the network marked, or fires at an
+            // unconfirmed contact, which no install stores (`E0531`).
+            if card.misuses_a_mark() {
                 return Err(SnapshotError::OutOfRange("rote_act"));
             }
             rows.push(crate::rote::RoteRow {

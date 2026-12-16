@@ -90,7 +90,7 @@ pub(crate) fn classify(error: &PlanError) -> (&'static str, Row) {
         PlanError::TamperNotEnemy => ("TamperNotEnemy", Row::Refused(&["E0529"])),
         PlanError::TamperMachineUnread => ("TamperMachineUnread", Row::Refused(&["E0530"])),
         PlanError::CheckOffTheGun { .. } => ("CheckOffTheGun", Row::Refused(&["E0525"])),
-        PlanError::ObeysTheUnconfirmed { .. } => ("ObeysTheUnconfirmed", Row::Refused(&["E0531"])),
+        PlanError::MisusesAMark { .. } => ("MisusesAMark", Row::Refused(&["E0531"])),
         PlanError::AreaInsideOut => ("AreaInsideOut", Row::Refused(&["E0406"])),
         PlanError::RepairThresholdOutOfRange { .. } => {
             ("RepairThresholdOutOfRange", Row::Refused(&["E0501"]))
@@ -178,6 +178,20 @@ pub(crate) fn placing(mandate: &str) -> String {
     ))
 }
 
+/// A condition far past the limit, beside the committed case one node past it:
+/// an edit of that case mostly brings it under, so the two-node probe drew a
+/// condition too big from it by luck, and one more text could lose it.
+fn a_wide_condition() -> String {
+    let items = vec![r#"{"cmdr_hp_pct":{"cmp":"LE","pct":50}}"#; 96].join(",");
+    playbook(r#"[{"label":"s1","hold":{"ms":1000}}]"#).replacen(
+        r#"},"fallback":"#,
+        &format!(
+            r#","handlers":[{{"id":"h1","when":{{"all":{{"items":[{items}]}}}},"body":[{{"label":"b1","hold":{{"ms":1000}}}}],"resume":"CONTINUE","cooldown_ms":5000,"max_fires":2}}]}},"fallback":"#
+        ),
+        1,
+    )
+}
+
 /// A text for each reachable variant: the committed case that refuses it,
 /// or one written here where no case reached it.
 pub(crate) fn texts() -> Vec<(String, String)> {
@@ -228,6 +242,7 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "e0529_a_strip_at_a_description",
         "e0530_a_whole_strip_naming_a_machine",
         "e0531_a_card_that_fires_on_an_unconfirmed_contact",
+        "e0531_a_card_that_marks_what_the_network_marked",
         "e0101_a_strip_without_its_machine",
         "e0018_a_study_line_this_build_does_not_name",
     ]
@@ -241,6 +256,7 @@ pub(crate) fn texts() -> Vec<(String, String)> {
         "257 route steps".to_owned(),
         playbook(&format!("[{}]", steps.join(","))),
     ));
+    found.push(("a condition of 97 nodes".to_owned(), a_wide_condition()));
     found.push((
         "an enemy commander past any seat".to_owned(),
         placing(
@@ -325,9 +341,10 @@ pub(crate) fn every_variant() -> Vec<PlanError> {
             machine: String::new(),
             check: "x",
         },
-        PlanError::ObeysTheUnconfirmed {
+        PlanError::MisusesAMark {
             machine: String::new(),
             act: "x",
+            reading: "x",
         },
         PlanError::AreaInsideOut,
         PlanError::RepairThresholdOutOfRange { found: 0 },
@@ -412,7 +429,7 @@ pub(crate) fn rules_of(error: &PlanError) -> Rules {
         | PlanError::TamperNotAlone
         | PlanError::TamperNotEnemy
         | PlanError::TamperMachineUnread
-        | PlanError::ObeysTheUnconfirmed { .. }
+        | PlanError::MisusesAMark { .. }
         | PlanError::AreaInsideOut
         | PlanError::RepairThresholdOutOfRange { .. }
         | PlanError::WallWithoutBox

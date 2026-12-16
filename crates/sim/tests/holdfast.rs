@@ -1145,6 +1145,36 @@ fn a_mark_by_a_stake_not_in_doubt_confirms_the_contact() {
     );
 }
 
+/// A Stake's gun does not fire on its own mark while the Stake is in doubt:
+/// read by the raider's hit points, since a gun tells a fire line only as it
+/// opens fire, and from a rote whose only fire card reads the marks.
+#[test]
+fn a_stake_in_doubt_never_fires_on_its_own_mark() {
+    let sentry = pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry);
+    for (doubt, unharmed) in [(true, true), (false, false)] {
+        let (runner, raider, a, b) = marking_pair(true);
+        let home = home_of(runner.world(), a);
+        let mut world = runner.world().clone();
+        world
+            .install_rote(home, sentry, &[MARK[0], MARK[2]])
+            .expect("the rote installs");
+        // The other Stake's Sentry rests, so every hit is the first one's.
+        world
+            .install_rote(home_of(&world, b), sentry, &[MARK[3]])
+            .expect("the rote installs");
+        let save = Snapshot::capture(&world).expect("between ticks");
+        let only_marks = resumed(&save).unwrap_or_else(|error| panic!("{error}"));
+        let mut runner = with_doubt(&only_marks, home, doubt);
+        let mut feed = Vec::new();
+        play(&mut runner, 60, &mut feed);
+        assert_eq!(of_kind(&feed, EventKind::MarkPosted).len(), 1, "{feed:?}");
+        let full = runner.world().unit_max_hp(UnitKind::Raider).raw();
+        let held = runner.world().units().row_of(raider).is_ok()
+            && unit_hp(runner.world(), raider) == full;
+        assert_eq!(held, unharmed, "in doubt: {doubt}");
+    }
+}
+
 /// A hold on an unconfirmed contact, above a card that fires on anything
 /// moving in the arc.
 const WARY: [Card; 2] = [
@@ -1198,19 +1228,21 @@ fn a_hold_on_an_unconfirmed_contact_holds_only_while_it_is_one() {
 }
 
 #[test]
-fn a_card_that_acts_on_an_unconfirmed_contact_is_never_stored() {
+fn a_card_that_misuses_a_mark_is_never_stored() {
     let (runner, _, a, _) = marking_pair(true);
     let home = home_of(runner.world(), a);
     let machine = pharmakos_sim::rote::Machine::Structure(StructureKind::Sentry);
-    for act in [Act::Fire(pharmakos_sim::rote::Shot::RAW), Act::Mark] {
-        let card = Card {
-            when: Reading::UnconfirmedInRange,
-            act,
-        };
+    let raw = Act::Fire(pharmakos_sim::rote::Shot::RAW);
+    for (when, act) in [
+        (Reading::UnconfirmedInRange, raw),
+        (Reading::UnconfirmedInRange, Act::Mark),
+        (Reading::MarkedInRange, Act::Mark),
+    ] {
+        let card = Card { when, act };
         let mut world = runner.world().clone();
         assert_eq!(
             world.install_rote(home, machine, &[card]),
-            Err(pharmakos_sim::rote::RoteRefusal::ObeysTheUnconfirmed)
+            Err(pharmakos_sim::rote::RoteRefusal::MisusesAMark)
         );
         assert_eq!(
             world.state_hash(),
@@ -1219,9 +1251,9 @@ fn a_card_that_acts_on_an_unconfirmed_contact_is_never_stored() {
         );
         // A save that holds one is refused too.
         let mut save = Snapshot::capture(runner.world()).expect("between ticks");
-        save.rote_reading[0] = Reading::UnconfirmedInRange.id();
+        save.rote_reading[0] = when.id();
         save.rote_act[0] = act.id();
-        assert!(resumed(&save).is_err(), "{act:?}");
+        assert!(resumed(&save).is_err(), "{when:?} {act:?}");
         save.rote_act[0] = Act::HoldFire.id();
         assert!(resumed(&save).is_ok());
     }

@@ -1075,11 +1075,7 @@ impl World {
             if posted.unit != unit || !self.mark_reached(posted, seat, network, tick) {
                 continue;
             }
-            let doubted = self
-                .beacons
-                .row_of(posted.poster)
-                .is_ok_and(|row| self.beacons.in_doubt().get(row.index()) == Some(&true));
-            if !doubted {
+            if !self.beacons.is_in_doubt(posted.poster) {
                 return Some(Word::Counts);
             }
             word = Some(Word::Unconfirmed);
@@ -1238,11 +1234,13 @@ impl World {
             if seat == gun.seat {
                 continue;
             }
+            let beacons = &self.beacons;
             let posted = self.marks.post(
                 SeatId::new(gun.seat),
                 unit.raw(),
                 machine.home,
                 self.tick.raw(),
+                |stake| beacons.is_in_doubt(stake),
             );
             if posted == crate::marks::Posted::New {
                 let value = crate::events::ChallengeRead {

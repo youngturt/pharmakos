@@ -512,6 +512,24 @@ fn rote_refusal_cases() -> Vec<(&'static str, LayoutMachines, LayoutRefused)> {
                 why: LayoutMachine::CheckOffTheGun,
             },
         ),
+        (
+            "a card that marks what the network marked",
+            LayoutMachines {
+                licences: vec![],
+                structures: vec![],
+                rotes: vec![LayoutRote {
+                    cards: vec![Card {
+                        when: Reading::MarkedInRange,
+                        act: Act::Mark,
+                    }],
+                    ..rote(1)
+                }],
+            },
+            LayoutRefused::Rote {
+                index: 0,
+                why: LayoutMachine::MisusesAMark,
+            },
+        ),
     ]
 }
 

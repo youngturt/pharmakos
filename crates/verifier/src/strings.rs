@@ -753,11 +753,13 @@ pub const VERIFIER_STRINGS: &[Text] = &[
     },
     Text {
         code: "E0531",
-        message: "a card of a rote for `{id}` acts with `{act}` on an unconfirmed contact; a \
-                  card that reads one may only hold its fire.",
-        beginner: "A contact is unconfirmed while only Stakes in doubt have marked it. No gun \
-                   fires at one, and no machine marks it on their word. It counts again once a \
-                   Stake you can trust marks it too, or your commander scans the doubtful one.",
+        message: "a card of a rote for `{id}` acts with `{act}` on `{reading}`; a machine marks \
+                  only what its own sensor finds, and fires at nothing that only Stakes in doubt \
+                  marked.",
+        beginner: "A mark says what a machine found for itself, so no card marks a contact \
+                   because another Stake did. A contact is unconfirmed while only Stakes in doubt \
+                   have marked it, and a card may only hold its fire on one. It counts again once \
+                   a Stake not in doubt marks it, or your commander scans the doubtful one.",
     },
     Text {
         code: "W0501",
@@ -1595,9 +1597,13 @@ pub const FIX_DROP_WALL_BOX: &str = "Leave the box out";
 /// `E0522`'s fix: the same reading on the machine's own sensor.
 pub const FIX_READ_THE_TWIN: &str = "Read the same thing through this machine's sensor";
 
-/// `E0531`'s Fix (M6's `tamp1m`): the marked contact that counts in the
-/// unconfirmed one's place.
-pub const FIX_READ_A_CONTACT_THAT_COUNTS: &str = "Read a marked contact that counts instead";
+/// `E0531`'s Fix for a card that fires at an unconfirmed contact (M6's
+/// `tamp1m`).
+pub const FIX_HOLD_FIRE_ON_IT: &str = "Hold fire on it instead";
+
+/// `E0531`'s Fix for a card that marks what the network marked.
+pub const FIX_MARK_WHAT_ITS_SENSOR_FINDS: &str =
+    "Mark a contact that did not answer this machine instead";
 
 /// `E0525`'s fix: the check the card's gun fits.
 pub const FIX_THE_CHECK_ITS_GUN_FITS: &str = "Hold the shot to the check its gun fits";

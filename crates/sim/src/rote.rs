@@ -65,8 +65,10 @@ pub enum Reading {
     /// Something moved inside the arc on this beat and has run its
     /// challenge's time without answering (needs Vouched).
     UnansweredInArc,
-    /// A contact a machine of the seat's network marked lies inside the
-    /// machine's reach, in any direction (needs Commissioned; S4's slice 3).
+    /// A contact a Stake not in doubt marked for the seat's network lies
+    /// inside the machine's reach, in any direction (needs Commissioned; S4's
+    /// slice 3, and M6's `study.md` section 3.7). A card may fire at what it
+    /// finds and never mark it ([`Card::misuses_a_mark`]).
     MarkedInRange,
     /// Something moved inside the reach of a gun with no arc on this beat:
     /// [`Reading::MotionInArc`]'s twin (decisions-log item 299 (3)).
@@ -83,7 +85,7 @@ pub enum Reading {
     /// A contact only Stakes in doubt marked lies inside the machine's reach,
     /// in any direction (needs Commissioned; M6, `study.md` section 3.7). It
     /// informs and never commands: no card fires at what it finds or marks it
-    /// ([`Card::obeys_the_unconfirmed`]). Every sensor reads it.
+    /// ([`Card::misuses_a_mark`]). Every sensor reads it.
     UnconfirmedInRange,
 }
 
@@ -306,7 +308,8 @@ pub enum Chooser {
     FurthestFromOwn,
     /// The one nearest the machine's Stake (its beacon).
     NearestMyStake,
-    /// A contact the seat's network has marked before one it has not.
+    /// A contact a Stake not in doubt has marked for the seat's network
+    /// before one none has.
     MarkedFirst,
 }
 
@@ -870,21 +873,26 @@ impl Algs {
 }
 
 impl Card {
-    /// Whether the card would act on an unconfirmed contact: fire at one, or
-    /// mark one, which would pass a doubtful Stake's word on as this Stake's
-    /// own (M6, `study.md` section 3.7). Such a card is refused wherever a
-    /// rote is taken: at the seal (`E0531`), in a layout and in a save.
+    /// Whether the card acts on a mark as no card may (M6, `study.md` section
+    /// 3.7): it marks what its machine read off the network, which would pass
+    /// another Stake's word on as this one's own and keep the mark alive with
+    /// nobody looking; or it fires at an unconfirmed contact. Such a card is
+    /// refused wherever a rote is taken: at the seal (`E0531`), in a layout
+    /// and in a save.
     #[must_use]
-    pub const fn obeys_the_unconfirmed(self) -> bool {
+    pub const fn misuses_a_mark(self) -> bool {
         match self.when {
             Reading::UnconfirmedInRange => match self.act {
                 Act::Fire(_) | Act::Mark => true,
                 Act::HoldFire => false,
             },
+            Reading::MarkedInRange => match self.act {
+                Act::Mark => true,
+                Act::Fire(_) | Act::HoldFire => false,
+            },
             Reading::MotionInArc
             | Reading::Answered
             | Reading::UnansweredInArc
-            | Reading::MarkedInRange
             | Reading::MotionInReach
             | Reading::UnansweredInReach
             | Reading::StrangerInHolding => false,
@@ -1122,9 +1130,10 @@ pub enum RoteRefusal {
     /// A card holds its shot to a check its machine's gun does not fit
     /// ([`Check::fits`]; `E0525`), which the compile refuses too.
     CheckOffTheGun,
-    /// A card acts on an unconfirmed contact ([`Card::obeys_the_unconfirmed`];
-    /// `E0531`), which the compile refuses too.
-    ObeysTheUnconfirmed,
+    /// A card marks what the network marked, or fires at an unconfirmed
+    /// contact ([`Card::misuses_a_mark`]; `E0531`), which the compile refuses
+    /// too.
+    MisusesAMark,
     /// The table has no room left, which its reservation rules out.
     NoRoom,
 }
@@ -1566,16 +1575,21 @@ mod tests {
         }
     }
 
-    /// An unconfirmed contact informs and never commands: the one card that
-    /// may read one holds its fire (M6, `study.md` section 3.7).
+    /// A machine marks only what its own sensor finds, and an unconfirmed
+    /// contact informs and never commands: the one card that may read one
+    /// holds its fire (M6, `study.md` section 3.7).
     #[test]
-    fn only_a_hold_may_read_an_unconfirmed_contact() {
+    fn no_card_marks_a_mark_and_only_a_hold_reads_an_unconfirmed_contact() {
         let acts = [Act::Fire(Shot::RAW), Act::HoldFire, Act::Mark];
         for when in (1..=u8::MAX).map_while(Reading::from_id) {
             for act in acts {
                 assert_eq!(
-                    Card { when, act }.obeys_the_unconfirmed(),
-                    when == Reading::UnconfirmedInRange && act != Act::HoldFire,
+                    Card { when, act }.misuses_a_mark(),
+                    match when {
+                        Reading::UnconfirmedInRange => act != Act::HoldFire,
+                        Reading::MarkedInRange => act == Act::Mark,
+                        _ => false,
+                    },
                     "{when:?} {act:?}"
                 );
             }

@@ -1102,9 +1102,9 @@ pub const CATALOGUE: &[Entry] = &[
         severity: Severity::Error,
         emitter: Emitter::Stage(Stage::Structure),
     },
-    // M6's `tamp1m` (`study.md` section 3.7): a card that fires at an
-    // unconfirmed contact, or marks one (`PlanError::ObeysTheUnconfirmed`). A
-    // question about the file alone.
+    // M6's `tamp1m` (`study.md` section 3.7): a card that marks what the
+    // network marked, or fires at an unconfirmed contact
+    // (`PlanError::MisusesAMark`). A question about the file alone.
     Entry {
         code: "E0531",
         family: Family::SettingsAndRecycle,

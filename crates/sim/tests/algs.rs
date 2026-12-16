@@ -731,6 +731,18 @@ fn first_hit_marked(
     marker: Option<(i32, i32)>,
     cabled_to_the_core: bool,
 ) -> char {
+    first_hit_in_doubt(choose, (a, b), scout_by, marker, cabled_to_the_core, false)
+}
+
+/// [`first_hit_marked`], the marking Sentry's Stake in doubt when `doubt`.
+fn first_hit_in_doubt(
+    choose: Chooser,
+    (a, b): ((i32, i32), (i32, i32)),
+    scout_by: Option<(i32, i32)>,
+    marker: Option<(i32, i32)>,
+    cabled_to_the_core: bool,
+    doubt: bool,
+) -> char {
     let card = fire(Reading::UnansweredInArc, Check::None, choose);
     let (mut world, home, here) = sentry(&[card], &[Licence::TargetChoice]);
     if let Some((dx, dy)) = marker {
@@ -767,6 +779,9 @@ fn first_hit_marked(
         world
             .install_rote(stake, Machine::Structure(StructureKind::Sentry), &[mark])
             .expect("the marking rote installs");
+        if doubt {
+            assert!(world.doubt_directly(stake));
+        }
     }
     let theirs = enemy_beacon(&mut world, here);
     let spots = [a, b].map(|(dx, dy)| {
@@ -843,6 +858,21 @@ fn marked_first_takes_the_contact_its_seat_has_marked() {
         first_hit_marked(Chooser::MarkedFirst, a, b, None, Some((-14, 0)), true),
         'a'
     );
+}
+
+#[test]
+fn marked_first_passes_over_a_contact_only_a_stake_in_doubt_marked() {
+    // The same scene, the marker's Stake in doubt: its mark puts nothing
+    // first, and the gun takes the nearer contact (decisions-log item 342).
+    let spots = ((-5, 12), (3, 10));
+    let marker = Some((-14, 0));
+    for (doubt, first) in [(false, 'a'), (true, 'b')] {
+        assert_eq!(
+            first_hit_in_doubt(Chooser::MarkedFirst, spots, None, marker, true, doubt),
+            first,
+            "in doubt: {doubt}"
+        );
+    }
 }
 
 #[test]

@@ -144,7 +144,7 @@ fn a_cards_label_is_typed_as_text_and_its_reading_and_action_are_choices() {
                 ),
                 Choice::new(
                     r#"{"marked_in_range":{}}"#,
-                    "a contact the network marked is within its reach, in any direction"
+                    "a contact a Stake not in doubt marked is within its reach, in any direction"
                 ),
                 // Seat 0 holds no alg, so arming's reading is offered locked
                 // (M5's `study2`).

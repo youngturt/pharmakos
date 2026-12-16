@@ -4185,6 +4185,13 @@ impl BeaconTable {
         &self.in_doubt
     }
 
+    /// Whether the Stake `beacon` stands and is in doubt.
+    #[must_use]
+    pub fn is_in_doubt(&self, beacon: BeaconId) -> bool {
+        self.row_of(beacon)
+            .is_ok_and(|row| self.in_doubt.get(row.index()) == Some(&true))
+    }
+
     /// Mutable doubt column: a mark and the scan that answers it
     /// (`crates/sim/src/world/tamper.rs`).
     pub(crate) fn in_doubt_mut(&mut self) -> &mut [bool] {

@@ -496,8 +496,8 @@ pub const fn is_too_long_in_bytes(bytes: usize) -> bool {
 /// an enemy's beacon that holds one is no longer `E0405`, and that code's
 /// words name the row. Its reports are not comparable with `0.1.0-s4.13`'s.
 /// `0.1.0-s4.15` reads an unconfirmed contact (M6's `tamp1m`; decisions-log
-/// item 342): a card that fires at one or marks one is refused (`E0531`). Its
-/// reports are not comparable with `0.1.0-s4.14`'s.
+/// item 342): a card that fires at one, or marks what the network marked, is
+/// refused (`E0531`). Its reports are not comparable with `0.1.0-s4.14`'s.
 pub const VERIFIER_VERSION: &str = "0.1.0-s4.15";
 
 /// Everything one verification is a function of, apart from the depth.

@@ -204,7 +204,7 @@ pub const READING_UNANSWERED_IN_ARC: &str =
     "something moves in its arc that has not answered its challenge";
 /// `gp.v1.Reading.marked_in_range` (S4's slice 3).
 pub const READING_MARKED_IN_RANGE: &str =
-    "a contact the network marked is within its reach, in any direction";
+    "a contact a Stake not in doubt marked is within its reach, in any direction";
 /// `gp.v1.Reading.motion_in_reach` (M3; decisions-log item 299).
 pub const READING_MOTION_IN_REACH: &str = "something moves within its reach";
 /// `gp.v1.Reading.unanswered_in_reach` (M3; decisions-log item 299).

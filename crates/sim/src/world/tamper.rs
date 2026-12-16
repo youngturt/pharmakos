@@ -130,6 +130,27 @@ impl World {
         }
     }
 
+    /// Put `beacon` in doubt, as a mark against it does, and tell nobody:
+    /// `false` when it is no live Stake of a seat's.
+    ///
+    /// Fixture API: a Stake falls in doubt by a mark against it, a hand seen
+    /// at work or its Proving House's log.
+    pub fn doubt_directly(&mut self, beacon: BeaconId) -> bool {
+        let Ok(row) = self.beacons.row_of(beacon) else {
+            return false;
+        };
+        if self.standing_stake(row.index()).is_none() {
+            return false;
+        }
+        self.beacons
+            .in_doubt_mut()
+            .get_mut(row.index())
+            .is_some_and(|slot| {
+                *slot = true;
+                true
+            })
+    }
+
     /// Strip the Stake `beacon` directly, as a commander's finished work
     /// does, telling no line: `false` for a beacon with no live row.
     ///

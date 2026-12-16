@@ -5,12 +5,12 @@
       "code": "E0531",
       "severity": "ERROR",
       "path": "/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act",
-      "message": "a card of a rote for `sentry` acts with `fire` on an unconfirmed contact; a card that reads one may only hold its fire.",
-      "beginner": "A contact is unconfirmed while only Stakes in doubt have marked it. No gun fires at one, and no machine marks it on their word. It counts again once a Stake you can trust marks it too, or your commander scans the doubtful one.",
+      "message": "a card of a rote for `sentry` acts with `fire` on `unconfirmed_in_range`; a machine marks only what its own sensor finds, and fires at nothing that only Stakes in doubt marked.",
+      "beginner": "A mark says what a machine found for itself, so no card marks a contact because another Stake did. A contact is unconfirmed while only Stakes in doubt have marked it, and a card may only hold its fire on one. It counts again once a Stake not in doubt marks it, or your commander scans the doubtful one.",
       "suggestions": [
         {
-          "title": "Read a marked contact that counts instead",
-          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/when\",\"value\":{\"marked_in_range\":{}}}]",
+          "title": "Hold fire on it instead",
+          "json_patch": "[{\"op\":\"replace\",\"path\":\"/declarative/route/0/interface/rows/0/install_rote/rote/cards/0/act\",\"value\":{\"hold_fire\":{}}}]",
           "applicability": "MAYBE_INCORRECT"
         }
       ]

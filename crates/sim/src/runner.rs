@@ -1542,8 +1542,9 @@ pub enum LayoutMachine {
     /// A card of the rote holds its shot to a check its machine's gun does
     /// not fit (M5; `E0525`).
     CheckOffTheGun,
-    /// A card of the rote acts on an unconfirmed contact (M6; `E0531`).
-    ObeysTheUnconfirmed,
+    /// A card of the rote marks what the network marked, or fires at an
+    /// unconfirmed contact (M6; `E0531`).
+    MisusesAMark,
 }
 
 impl LayoutMachine {
@@ -1564,8 +1565,8 @@ impl LayoutMachine {
             LayoutMachine::CheckOffTheGun => {
                 "a card holds its shot to a check its machine's gun does not fit"
             }
-            LayoutMachine::ObeysTheUnconfirmed => {
-                "a card fires at an unconfirmed contact, or marks one"
+            LayoutMachine::MisusesAMark => {
+                "a card marks what the network marked, or fires at an unconfirmed contact"
             }
         }
     }
